@@ -14,7 +14,7 @@ provider setup in **Settings, with step-by-step instructions**.
 This page is the plan: what each platform needs, what Rem0te would run, what the owner has to obtain from Apple
 and Google, the Settings wizard, the security model, an invariant sketch, and the order of pull requests. It
 builds on the data model, driver interface and stand-in of 0.80.0 *Tablet* ([mobile-devices.md](mobile-devices.md),
-CLAUDE.md §90), and says how the own MDM becomes that interface's first real driver.
+`docs/security-invariants.md` §90), and says how the own MDM becomes that interface's first real driver.
 
 Every fact about Apple or Google below cites the vendor's own documentation. Where a fact could not be confirmed
 from a primary source it says **unconfirmed**, and the PR that needs it must confirm it first. Nothing here has

@@ -1,0 +1,6029 @@
+# Security invariants
+
+Maintainer and agent reference: what `node scripts/check-security-invariants.mjs`
+checks, section by section (§13 onwards), and why. CI runs the script on every
+push and pull request, and the script reads the paragraphs below by their
+`§n (0.x)` opening, so a release that adds or changes an invariant changes its
+paragraph here in the same commit.
+
+Until 0.194.1 this text was the *Security invariants* section of `CLAUDE.md`.
+It moved here because `CLAUDE.md` is loaded into every agent session, and these
+~370k characters were over 90% of it. `CLAUDE.md` keeps the command, the first
+review's checks and the rules that apply to every session; this page is the
+detail. A `§n` named anywhere in the repository refers to a section of this
+page.
+
+This page is not in the in-app docs bundle (`NOT_IN_APP` in
+`apps/web/scripts/gen-docs-bundle.mjs`).
+
+## The sections
+
+The 0.18.22 review added four more: sudoers naming only the root-owned
+wrappers in `deploy/sbin`, never `fail2ban-client` or `dpkg`; no first-sight
+binding of a device secret on heartbeat; claim tokens consumed conditionally;
+and device-reported names reduced to an inert charset before they reach the
+Connect `.cmd`. Its behavioural proof is `apps/api/scripts/e2e-security-audit.mjs`.
+It writes fixtures, so run it against a scratch API and database
+(`API_BASE=http://127.0.0.1:3101/api/v1`), never port 3001.
+
+0.26.0 added §14 for approved actions: the approval signer loads no Nest,
+Prisma or portal module and the portal never imports it or loads its key; there
+is no approve route; the agent catalog is closed (originally Spooler-only;
+see 0.32 below) and journals before it executes; and no DTO array of objects lacks `@Type(() => Object)` —
+class-transformer's implicit conversion silently turns those into `[[]]`, which
+is how command-result events went missing in production. The signer is its own
+install (`apps/api/scripts/build-approval-signer.mjs`), never run from the
+portal's `dist`. Its behavioural proof is `apps/api/scripts/e2e-approved-action.mjs`
+(needs `RELEASE_BIN` and `ACTION_SIM` built from `tools/windows-installer`).
+
+0.27.0 added §15 for staged patching: the agent's update params are closed
+(`updates` + `reboot`, which from 0.34 is exactly `"never"` or
+`"if_required_in_window"`, + an optional narrowing `allow`), its update risk is
+always high, `wua.ps1` has no restart, `AcceptEula`, `Invoke-Expression` or download-and-run, the agent
+checks other update managers before installing, the patching API has no
+approve route, the canary gate requires *effective* (for a canary rollout;
+0.62's all-at-once rollouts have no canary, §75), and updates cannot be
+requested one computer at a time (`ACTION_NOT_DIRECT`). §14's agent-catalog
+check now expects exactly the two actions. Its behavioural proof is
+`apps/api/scripts/e2e-staged-patching.mjs` (same `RELEASE_BIN` / `ACTION_SIM`;
+the sim takes `-wua` / `-registry` fixture files). An `ActionJob` is now one
+signed plan with an `ActionTarget` row per computer; `endpointId` on the job is
+only the first target, so per-computer state lives on the target.
+
+0.42 widened §15's classification allowlist to exactly six classes, the same
+GUIDs on the agent (`patch.Installable`) and in the portal (`CLASSIFICATIONS`):
+Security, Critical, Update Rollups, Updates, Drivers and Definition Updates.
+Upgrades, Feature Packs, Service Packs and Tools stay out, and §15 fails if
+any of them reaches either list. `UserInput` refuses an update except in the
+one tolerated class, Drivers (`UserInputTolerated` / `USER_INPUT_TOLERATED`,
+exactly that one on both sides); `BrowseOnly` and an un-accepted EULA still
+refuse every class. A patch policy may name the new classes but the UI never
+ticks Drivers by default. An agent older than 0.42 refuses them
+(`excluded_classification`), and the UI says to update the agent.
+
+0.32 widened §14's catalog checks to an exact, ordered list of six actions —
+the Spooler start, update install, and four maintenance actions
+(`windows.service.restart`, `windows.reboot.schedule`, `windows.reboot.cancel`,
+`windows.logs.collect`) — the same on the agent and in the portal. Every agent
+entry's `ParamsOK` must be one of the known closed forms; the service restart's
+allowlist (`RestartableServices` / `RESTARTABLE_SERVICES`) must agree on both
+sides, pass the charset check first and hold no security or core service; the
+restart delay floor is 5 minutes on both sides; every maintenance action is
+`high` risk and the restart (and a RustDesk restart) waits for no open session,
+"cannot tell" counting as open; an action's `Precheck` runs after the signed
+pause and before the *executing* journal entry; the agent's action package runs
+no process and the Windows side only `shutdown.exe` / `wevtutil.exe` from
+System32; and the maintenance actions are not offered to ClientSt0r
+(`integration: false`). Its behavioural proof is
+`apps/api/scripts/e2e-maintenance-actions.mjs` (port 3251, same `RELEASE_BIN` /
+`ACTION_SIM`; the sim takes `-sessions`, `-stop-fails`, `-events-dir`,
+`-rustdesk-logs`). Adding an action, or a service to the allowlist, is a new
+agent release and a review: change the invariant's list in the same commit.
+
+**0.192 reverses the RustDesk restart's session rule for one signed form, at
+the owner's request** ("We need a way to kill a 'locked' privacy session"), as
+§67 did for the scheduled restart. RustDesk refuses every new connection while
+any session holds privacy mode, so a technician locked out by their own
+session elsewhere had no way back in. *Unlock remote desktop* is
+`windows.service.restart@1` with exactly `{ service: "RustDesk",
+ignoreRemoteSession: true }`:
+
+- **Closed, the same on both sides.** The flag is present only when exactly
+  `true` and only beside `RustDesk` (`UnlockService` / `RestartUnlocks` on the
+  agent, `UNLOCK_SERVICE` and the zod union in `catalog.ts`, which the signer
+  loads). Any other service, value or extra key is `params_not_allowed`.
+- **Only it skips the session check.** `restartPrecheck` returns nil for the
+  unlock form and asks `sessionCheck` for every other RustDesk restart, "cannot
+  tell" still counting as open. The agent records `sessionOverride` and how
+  many sessions it ended.
+- **Nothing else is relaxed.** It stays high risk, one computer, never
+  ClientSt0r, signed and approved like any restart, under the `actions` pause.
+- **Old agents.** An agent before 0.192.0 would refuse the plan, so the portal
+  refuses it first (`409 UNLOCK_NEEDS_NEWER_AGENT`). Publish the agent before
+  relying on it.
+- **The console** offers it beside the remote health card and in Tools, only
+  where the Tools rule opens it, and asks with `useConfirm()` first.
+
+Proof: `e2e-maintenance-actions.mjs` (its unlock section), unit
+`unit-unlock-remote-desktop.mjs` (in CI) and the Go
+`TestRustdeskUnlockIgnoresTheSession` / `TestRustdeskUnlockClosedForm`;
+browser: `e2e-ui.mjs` (`unlockRemoteDesktopUi`). **It has never run on real
+Windows.**
+
+0.28.0 added §16 for containment and evidence: the signer has no HTTP route
+that lifts a pause, lifting a portal pause needs `assertFresh`, the
+customer-suspension and SAME_PERSON rules hold, every write path consults
+containment (evaluateAction, evaluateLaunch, forHeartbeat, heartbeat update
+flags and rollout dispatch, Quick Connect admission, integration submit and
+worker, and from 0.158 the revision 3 intake and request-event delivery,
+§150), the agent checks the signed pause before journaling *executing*, an
+unreadable listed pause fails closed, the audit trigger is in migration 0027,
+and `/healthz` gives no detail without `HEALTH_TOKEN`. Its behavioural proof is
+`apps/api/scripts/e2e-containment.mjs` (same `RELEASE_BIN` / `ACTION_SIM`; the
+sim takes `-pause`).
+
+0.29.0 added §17 for monitoring: the agent's monitor block only reads
+(`Get-Service`, `Get-WinEvent`) and checks every service name and log against
+a charset before using it, the server keeps only the services and event keys
+it asked about, event monitors must name ids, levels or a provider, the
+monitor report needs the device secret and only an authenticated heartbeat is
+handed monitor queries, monitoring never sets or lifts containment, changing
+who is notified needs `assertFresh`, business destinations are public HTTPS
+hosts, one open alert per problem is a partial unique index, and linking a
+ClientSt0r ticket grants nothing. §18 checks that every capture script refuses
+https and ports 3000/443, and that `screenshots.mjs` refuses any database but
+`reboot_remote_docs`. Unit proof: `apps/api/scripts/unit-monitoring.mjs` (set
+`PWSH` to also run the agent's monitor block under pwsh against stubs).
+Behavioural proof: `apps/api/scripts/e2e-monitoring.mjs` — it refuses a
+database that already has global monitors or a global notification policy,
+because the sweep acts on everything in it.
+
+0.34 added thirteen sections, §33 to §45, one per part of the release.
+
+§33 is data retention. The retention sweep names no audit table (`ActivityLog`,
+`AuditCheckpoint`, `AuditChainState`); its one audit entry per pass is an
+insert. It deletes or trims only in seventeen allow-listed tables (nine until
+0.139 added the four security history tables, §131, thirteen until 0.144
+added the three chained security histories, §136, and sixteen until 0.152
+added the dismissed remediation requests, §144). Every statement names
+the finished states and keeps the newest command and diagnostic, is bounded,
+and runs through the batch loop. `RETENTION_SWEEP=off` stops it and is
+exported by `scripts/run-e2e.sh`. `GET /admin/retention` is one Platform Admin
+read with no way to run or change the sweep. Behavioural proof:
+`apps/api/scripts/e2e-retention.mjs` (port 3411); unit: `unit-retention.mjs`.
+
+§34 is API keys and device-group membership. Creating *any* API key needs
+`assertFresh`, after scope and validation and before the write, naming its
+catalog key `apikey.create` (§62; until 0.49 it was not configurable). Keys are immutable: there are list, create and revoke routes
+only, and nothing widens a key's scopes or clears `revokedAt`. Membership is
+the `EndpointGroupMember` table (`Endpoint.endpointGroupId` is gone). Two 0049
+triggers enforce the business rule: a cross-business insert is refused, and a
+computer that changes business or tenant leaves the old business's groups.
+Behavioural proof: `e2e-enrol-stepup.mjs` and `e2e-device-views.mjs`. From
+0.161 a key, once made, is a machine principal and never its creator (§152).
+
+0.121 throttles the public API per key. The global guard is
+`KeyAwareThrottlerGuard`, a `ThrottlerGuard` with both named throttlers
+unchanged. It counts a `@ThrottleByApiKey()` controller (only
+`PublicApiController`) by the key's record id, looked up by its SHA-256.
+Anything without a known key is counted by address. The bearer is never the
+tracker and is never logged. `docs/contracts/public-api/openapi.json` is
+generated from the compiled controller by `gen-public-openapi.mjs`, whose
+`--check` runs in CI. Proof: `e2e-public-api-limits.mjs` (port 4151);
+unit: `unit-public-api-limits.mjs`.
+
+§35 is rule-based device groups. A rule group's members are computed on every
+read as the rule AND the group's business AND `scopedWhere`, through the
+device list's own `parseListFilters` / `filterConds`. A rule's values reach SQL
+only as bound parameters. Nothing adds a computer to a rule group: not bulk,
+an enrolment token, the claim, endpoint creation, or a direct insert (0053
+trigger). A group's kind never changes. A rule on alerts is not evaluated for a
+reader without `monitoring:alerts`. Bulk on a group (`targetGroupId`) resolves
+the members as the caller at request time, refuses more than 200, then takes
+the ordinary per-computer path. Behavioural proof: `e2e-dynamic-groups.mjs`
+(port 3481); unit: `unit-dynamic-groups.mjs`.
+
+§36 is the hbbs peer snapshot. `rustdeskRegistered` is answered from one shared
+read of hbbs's peer table, and its window is the only staleness allowed. The
+window is clamped to 30 s and measured from when the read started; a clock
+that went backwards is stale. A failed read answers `null` and discards the
+older snapshot. Digit IDs only, in the SQL and in the parser. Nothing else on
+the heartbeat path spawns `sqlite3`. Behavioural proof:
+`e2e-presence-cache.mjs` (port 3403, a counting `sqlite3` wrapper); unit:
+`unit-hbbs-peer-snapshot.mjs`.
+
+§37 is the update restart rule. Under `if_required_in_window` the agent
+restarts only after something was installed and Windows reports a restart
+required. It goes only through `scheduleWarnedRestart`, the one
+`Maint.ScheduleRestart` call that `windows.reboot.schedule` also uses, with the
+same fixed message. There is a fixed 15-minute warning (the same constant on
+both sides). The window check runs first, then `sessionCheck` ("cannot tell"
+counts as open). Anything else is `restart_deferred`, never a restart outside
+the signed window. Every way to ask for an install defaults to `never`. The
+signer refuses a plan asking for more than its policy (`rebootWithin` →
+`reboot_not_allowed`). The database CHECKs `PatchDeployment.reboot`. The portal
+keeps a `restart` report only from a plan whose rule allowed one. The UI and
+`docs/staged-patching.md` say it has not run on real Windows. The portal asks
+for a patch scan due just after the restart (`patchScanRequestedAt` may be in
+the future; `patchScanDue` waits for it), so the canary gate opens only on a
+post-restart scan. Behavioural proof: `e2e-staged-patching.mjs`
+(`rem0te-action-sim -fire-restart` is the restart happening, `-clock-offset`
+moves the agent's clock, `-sessions` opens a session) and
+`e2e-patch-policies.mjs`.
+
+§38 is agent-signed results. A patch policy's later ring opens only on results
+and scans the computers signed with their own Ed25519 key. Two approvers
+bound that key to the computer in the policy, and the signer pinned it
+write-once in `device-keys/`; only the operator CLI's `device-key forget`
+removes one. The statement prefixes live in one file (`actions/device-result.ts`),
+which signs nothing. The signer verifies every previous-ring statement under
+the *policy's* key, never the key a statement names, before `evaluateRingGate`,
+and the gate reads only signed facts. A missing signature only counts against a
+ring. The portal relays signatures as received, and a policy whose gating
+computers have no key is refused (`RESULT_KEY_MISSING`); from 0.50 a
+company-wide revision puts keyless computers only in its last ring (§63). The agent signs every
+final result in one place (`final()`), with the verifier's prefixes; the
+result-status table (`RESULT_STATUS`) is shared by the portal and the signer.
+Behavioural proof: `e2e-patch-policies.mjs` (five forged canary successes
+refused); unit: `unit-patch-policy.mjs`, `unit-approval-signer.mjs`. From
+0.62 all of this holds for a canary policy only: an all-at-once policy (§75)
+has no ring that opens another, so it needs no result key and the signer
+refuses any evidence offered for it.
+
+§39 is `windows.script.run@1`. There is no run without an APPROVED library
+version and an ACTIVE entry on the approval signer's *own* allowlist. Only two
+passkey approvals on the signer's origin make an entry ACTIVE. The portal can
+propose, read and revoke, never write. Revocation is by content hash and
+write-once, and the store's only deletion is the device-pin removal above.
+The typed argument schema is checked by the portal, the signer and the agent,
+with identical charsets. The agent runs one constant command line with a fixed
+wrapper and never builds one from the plan. Output is redacted on the computer
+and again by the portal, stored apart and pruned after 90 days
+(`SCRIPT_OUTPUT_SWEEP=off` stops that). Behavioural proof:
+`apps/api/scripts/e2e-script-run.mjs`. It needs `RELEASE_BIN`, `ACTION_SIM` and
+PowerShell 7 (`PWSH`, or `pwsh` on PATH); the sim takes `-script`, `-pwsh`,
+`-script-minute`. Unit: `unit-script-run.mjs`.
+
+§40 is software deployment (`windows.software.install@1` / `uninstall@1`). The
+five closed parameters use the same charsets on the agent and in the portal; a
+package id can never start with `-`. `internal/winget` is the only exec site:
+an argument array, no shell, no override or hash-skipping flag, download and
+uninstall always `--exact --source winget --scope machine`. The agent hashes
+the downloaded installer and refuses a mismatch before installing; from 0.184
+(§174) the install is `install --manifest` of that verified manifest, so
+winget refuses any other bytes, and the agent only ever switches
+`LocalManifestFiles` (back off afterwards). It refuses
+`managed_elsewhere` before asking winget anything. The portal makes plans only
+through `createPlan`. Catalog writes need `assertFresh`. There is no upload,
+approve or sign route. Canary of one, rings of at most 25. The manifest fetch
+is bounded, with a loopback-only `WINGET_MANIFEST_BASE`. Behavioural proof:
+`e2e-software-deploy.mjs` (ports 3461–3464, same `RELEASE_BIN` / `ACTION_SIM`;
+the sim takes `-winget STATE.json` and `-winget-timeout`); unit:
+`unit-software.mjs`.
+
+With §39, §40, §59 and §61, §14's exact, ordered catalog list is twelve
+actions: the six through 0.32, then `windows.script.run`,
+`windows.software.install`, `windows.software.uninstall`, (0.41)
+`windows.software.remove`, and (0.45) `windows.service.control` and
+`windows.process.stop`. It is the same on the agent and in the portal, with
+`scriptParamsOK`, `softwareParamsOK`, `removeParamsOK`, `serviceControlParamsOK`
+and `processStopParamsOK` among the closed forms and ten `integration: false`
+entries. From 0.79 every entry also declares its rollback and whether it is
+safe to repeat, the same on both sides (§89).
+
+§41 (0.48, reversing 0.34's "AI without a provider key" at the owner's
+request) is AI providers and PSA tickets. Provider endpoints, key headers and
+names appear only in `apps/api/src/ai/`, and no provider SDK is a dependency.
+The one call site is `ai/client.ts`, through `common/safe-https.ts`'s
+`safePost`: a public DNS name, resolved and judged on every call, connected to
+the checked address with SNI, certificates verified, redirects refused, 60 s
+and a size cap; plain http only to 127.0.0.1 under `NODE_ENV=test`
+(`testLoopbackAllowed`, which is the only way `AI_TEST_BASE_URL` is read). The
+key is AES-256-GCM (`common/secret-box.ts`, purpose `rem0te-ai-key-v1`), is in
+no response, audit row or log line (nothing in `ai/` logs), and only its last
+four characters are kept in the clear; a changed provider, base URL or auth
+style drops it. Setting it is Platform Admin (class guard) with `assertFresh`
+naming `ai.settings` (§62). Every prompt is the fixed system prompt plus a payload built by
+`eventPayload` / `alertPayload` through `redactForAi` (which ends in
+`redactForPeer`) from the server's own copy of the entry: the browser names an
+entry with a strict source object and cannot supply text. Scope, then the
+entry's capability (`computers:event_logs` / `monitoring:alerts`), before
+anything is read; `AI_ASKED` is written with `logOrFail` before the request
+leaves; audit meta never carries text; a per-user budget sits on top of the
+route limit. PSA tickets need the same plus `tickets:create`, the budget and
+no `notifications` pause before the send; their audit carries ids, the kind
+and the reference, never the subject, note or body. Connector writes need
+`assertFresh` naming `psa.connector` (§62). The webhook URL obeys the same typed-destination
+rule, its secret is sealed, kept only for the same URL and never shown (only
+the host is shown or audited). Email-to-ticket goes only to a confirmed
+recipient of the connector's own scope, through `EmailService`. The ClientSt0r
+connector is offered only when the peer's signed capabilities list
+`ticket_create_request_v1` (proposed, §5C). 0070 CHECKs the provider, kind and
+scope. A native PSA connector is one file in `apps/api/src/psa/connectors/`
+implementing `PsaDriver`, plus `KINDS` and 0070's CHECK. The ClientSt0r
+device-timeline summary keeps its 0.34 checks: it goes only `timeline.service
+→ timeline.client → signer.signedPost(peer, 'inference')`, only when the
+peer's signed capabilities list `device_timeline_v1`, after capabilities and
+containment, audited before it leaves without text, from a snapshot with no
+name, hostname, address, business, site, tag, author or RustDesk field, every
+free-text field through `redactForPeer`. From 0.158 a revision 3 diagnostic
+result goes through `redactForPeer` too, string by string, before it is bounded
+and signed (§150). Behavioural proof: `e2e-ai-psa.mjs`
+(ports 3751–3754, loopback stubs for the provider, the webhook and SMTP) and
+`e2e-ai-timeline.mjs`; unit: `unit-ai-psa.mjs` and `unit-ai-timeline.mjs`.
+**No real provider or PSA has been called from this server.** Never point a
+test at one.
+
+§42 is outbound email. The relay is Platform Admin only and saved with
+`assertFresh`. Its host is a public DNS name, checked on save and resolved and
+checked on every send, and the connection is made to the checked address (SSRF
+and DNS rebinding). Plaintext goes only to loopback, certificates are verified,
+STARTTLS is required, and nodemailer gets no file or URL access. Mail goes only
+to mailbox-confirmed recipients of the policy's or schedule's own scope; the
+token is consumed conditionally and there is no GET verify route. The relay
+password appears in no audit row, view, log or error code, and moving the relay
+drops it. A `notifications` pause stops every send. A scheduled report period
+is claimed (unique) before it is sent, and the owner is rebuilt from the
+database before the export. `REPORT_SCHEDULE_SWEEP=off` stops the sweep and is
+exported by `run-e2e.sh`. Behavioural proof: `e2e-email.mjs` (ports
+3491–3493, an SMTP server in the test); unit: `unit-email.mjs`.
+
+§43 is agent upgrade from the console. A per-computer migration to the signed
+agent never writes the update-trust mode. In *Signed only* it is refused, held
+and served nothing. The served script pins the digest of
+`windows/rem0te-agent.exe` in the signed targets, and is served only for an
+open nonce handed to that computer's own authenticated heartbeat. A request
+needs `computers:edit` and `assertFresh`, single or bulk, and is recorded only
+with its audit entry. §29's bulk list is six actions (`agent.update`,
+`agent.migrate` added). Behavioural proof: `e2e-agent-upgrade.mjs` (with
+`RELEASE_BIN`); unit: `unit-agent-migration.mjs`.
+
+§44 is the browser UI suite, `apps/web/scripts/e2e-ui.mjs`. It refuses ports
+3000, 3001, 443, 4000 and 4001 and https before starting anything. It refuses a
+database not named `test` or `scratch` before Prisma loads. It writes only to
+its temporary copy of the standalone build, and stops if the build's baked-in
+API destination (on this host, production's 3001) survives the patch. Its API
+runs with every sweep off (eleven switches in 0.35, found from the API source;
+`TRAY_SWEEP` and `AGENT_AUTO_UPDATE` joined them in 0.36).
+§18 covers it too. CI runs it as the `UI suite (browser)` step of the `e2e`
+job.
+
+§45 is chat with the person at a computer. Every portal route names its
+capability (`computers:view` to read, `support:chat` to start, write and end)
+and reaches the computer through the visibility rule AND-ed with the id;
+starting and sending consult the `remote` containment pause, whose label is
+now "remote connections and chat". The two device routes need the device
+secret (`authenticateDevice` / `secretMatches`), and the heartbeat offers chat
+only to an authenticated signed agent. Audit rows carry ids and counts, never
+message text, and chat never updates or deletes an `ActivityLog` row. The
+2,000-character cap agrees in TS, SQL and Go, and `CHAT_RETENTION_SWEEP=off`
+is exported by `run-e2e.sh` — a separate sweep from `RETENTION_SWEEP`, so
+both switches are needed. On the agent (0.36: the tray replaced the 0.34 Win32
+chat window and its host) the signed tray holds no secret and speaks no HTTP:
+it talks only over two first-instance, local-only pipes whose DACL names
+SYSTEM and the session user, with the client PID checked. Its chat window is a
+WebView2 control that loads only `/assist` on the pinned portal, with dev
+tools, host objects and web messages off, and the page draws text with
+`textContent`. **The tray has never run on real Windows.** Behavioural proof:
+`e2e-chat.mjs` (port 3531); unit: `unit-chat.mjs` and the Go `internal/tray`
+tests.
+
+0.44 extended §45 for emoji, files and the console's chat inbox. The 2,000 cap
+is UTF-16 code units everywhere: TS `text.length`, Go `utf16Len`, the
+textarea's `maxlength`, and 0067's CHECK (`char_length` plus the
+astral-plane count; the old code-point CHECK let 1,500 emoji through that
+both ends refused). The emoji pickers are built in, one 132-entry list that
+must agree between `apps/api/src/chat/emoji.ts` and `apps/web/lib/emoji.ts`,
+drawn with `textContent`. An attachment is an image only by its magic bytes
+(`sniff`: PNG, JPEG, GIF, WebP; never SVG, never the declared type), and is
+served inert: an image as its sniffed type inline, anything else
+`application/octet-stream` + `attachment`, always nosniff and
+`default-src 'none'; sandbox`, with a sanitised name. Reading a file needs
+what reading the transcript needs (`computers:view` + `visibleEndpoint`, and
+the id, conversation and endpoint together); sending needs `support:chat`,
+the `remote` pause, the 10 MB multer limit in memoryStorage, and the
+20-file / 50 MB caps claimed in one conditional update. Files are `bytea`
+rows that cascade with their message and chat, so the prune and an
+unrecorded chat's end take them; the prune's audit counts them. The audit
+meta of `CHAT_ATTACHMENT_SENT` is ids, kind, type and size, never a name or
+bytes. `GET /chat/inbox` is `computers:view`, lists only open chats through
+`endpointVisibilityWhere`, and reads only the caller's own `ChatReadState`;
+a read mark only moves forward. The web proxy's (`apps/web/proxy.ts`, 0.177) matcher excludes `api/`
+and `assist/`, because Next buffers a proxied body and cuts it at 10 MB. On
+Next 16 the rewrite cuts at 10 MB too, matched or not, so from 0.190 Caddy
+sends `/assist/*` straight to the API as it does `/api/*` (§180).
+Behavioural proof: `e2e-chat-attachments.mjs` (port 3703); unit:
+`unit-chat.mjs`.
+
+0.35 added five sections, §46 to §50, one per part of the release. §44 also
+now requires every `*_SWEEP` / `*_SEALER` off switch the API reads to be
+`'off'` in `e2e-ui.mjs`, found from the source rather than listed, because two
+more arrived in 0.35 from two different branches.
+
+§46 is device groups as a policy scope. Monitors and client-update policies
+may be set for a group; membership is computed, never stored — the membership
+service writes nothing and holds no Map between calls, and a rule group goes
+through the device list's own `evaluateRuleGroups` as the business AND its
+rule AND `endpointVisibilityWhere`, with an unreadable or alert-reading rule
+matching nothing. The sweeps build membership once per tick, locally.
+Precedence is computer > group > site > business > global, groups by priority
+and then id, never row order. 0057 refuses priority ties (partial unique
+indexes), mixed scopes, another business's group (trigger) and deleting a
+group that carries a policy (NO ACTION). Another business's group is a 404;
+enabling or removing a group client-update policy needs fresh authentication;
+who is notified stays global or business (§17). Behavioural proof:
+`e2e-group-policies.mjs` (port 3541); unit: `unit-group-policy.mjs`.
+
+§47 is the browser coverage of the 0.34 screens. The Run panel offers
+*Request a run* and *Revoke* only when an approval signer is configured.
+Saving Email settings puts the saved relay into the cache before the form is
+rebuilt, or it came back blank one Save away from switching mail off.
+`e2e-ui.mjs`'s SMTP sink and reference ClientSt0r peer listen on loopback, on
+ports inside its refusal loop (`UI_SMTP_PORT` 3503, `UI_PEER_PORT` 3504), and
+it puts the global SMTP settings back.
+
+§48 is groups on the device page. `GET /endpoints/:id` checks scope first and
+takes its `groups` from `deviceList.groupsOfComputer`, which evaluates only
+the computer's own business, as the caller, over that one computer, and drops
+a rule the caller may not evaluate (the alert gate). It runs no rule-group
+query of its own.
+
+§49 is "reachable is not reporting". There is one heartbeat window,
+`HEARTBEAT_STALE_MS` (30 minutes), in `apps/api/src/common/connectivity.ts`
+and its web copy, which must agree; the stale sweep's default reads it and it
+is called with no literal; the automatic-snapshot scheduler's "agent silent"
+is the same constant. The device list's `online` filter needs a heartbeat
+inside it and `silent` is the rest of `isOnline`; the dashboard and the map
+count online from it, never from `isOnline`. Behavioural proof:
+`e2e-polish.mjs` (port 3551); unit: `unit-polish.mjs`.
+
+§50 is automatic snapshots. Only `process_list`, `service_list` and
+`network_adapters` can be asked for with no requester (0059's CHECK, and the
+scheduler iterating `SNAPSHOT_KEYS`); the scheduler runs only inside
+`forHeartbeat`, which only an authenticated heartbeat reaches; a requester-less
+run skips the requester re-check only for a snapshot key; a read marks a tab
+"watched" only after the visibility and capability checks; automatic runs are
+not audited one by one but a schedule change is, Platform Admin only; pruning
+deletes only finished automatic runs and never touches `ActivityLog`; and
+`SNAPSHOT_SWEEP=off` is exported by `run-e2e.sh` and set by `e2e-ui.mjs`.
+Behavioural proof: `e2e-auto-snapshots.mjs` (ports 3571–3573); unit:
+`unit-snapshot-schedule.mjs`.
+
+**0.120 widens §50 at the owner's request** (decision D1 of 2026-12-03,
+`docs/security-center-design.md`): the six read-only security keys
+(`defender_status`, `firewall_status`, `bitlocker_status`, `secure_boot_tpm`,
+`local_admins`, `security_baseline`) may also run with no requester, once a day
+per computer at a minute taken from its id. The list of keys that may run with
+no requester is now exactly nine, the same in `security-schedule.ts`
+(`AUTOMATIC_KEYS`), in 0113's CHECK (`DiagnosticRun_automatic_keys_only`,
+replacing 0059's) and in §50. There are two requester-less creates:
+`scheduleAutomatic` for the snapshot keys and `scheduleSecurity` for the
+security keys, both only from `forHeartbeat`. The delivery check is
+`isAutomaticKey`. `SECURITY_SWEEP=off` is exact, exported by `run-e2e.sh`, set
+by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. Nothing else is relaxed: the
+runs are still read-only catalog keys, not audited one by one, and pruned
+without touching `ActivityLog`. §114 holds the findings.
+
+0.36 added §51 to §55, one per branch, numbered in merge order. Each branch
+wrote its section as §51; the integrator renumbers, so a branch's own notes
+and fragment say §51 whatever its final number.
+
+§51 is agent health. The agent-silent monitor (`AGENT_SILENT`) is opt-in: it
+is in `OPTIONAL`, never `RECOMMENDED`, `addRecommended` iterates only the
+latter, and no code or migration creates such a rule. Its threshold floor is
+`HEARTBEAT_STALE_MS`, so an alert never contradicts a header still saying
+Online. It skips an agent that never checked in, clears when the silence is
+under the threshold, holds (neither raises nor resolves) while the computer
+is unreachable, and only then breaches; it is swept, not heartbeat-driven.
+`AlertEventsService.emit` sends ClientSt0r only the kinds the contract's
+`Alert.kind` names, so this one stays in Rem0te until a contract revision.
+The client-update sweep calls `reconcileQueued` first, unconditionally, every
+tick, records `updatePolicyId` when it queues, and a withdraw or re-plan is
+a conditional write audited with its reason (`CLIENT_UPDATE_AUTO_WITHDRAWN` /
+`_REPLANNED`). The snapshot scheduler's quiet window only skips, is capped at
+an hour and 50,000 computers, and is dropped by an open tab, a result, an
+expiry or a schedule change. Behavioural proof: `e2e-agent-health.mjs` (ports
+3601/3602); unit: `unit-agent-health.mjs`.
+
+§52 is the signed revocation statement. The signer signs it under its own
+prefix, `rem0te-revocations-v1\n`, and the agent verifies the same prefix
+against `approval/keys.json` only, with `seq` equal to the entry count and at
+most 5,000 entries on both sides. The published set is the union of the
+ledger and what is on disk, so it never shrinks; software revocations are
+write-once (`flag: 'wx'`) and nothing over HTTP or the CLI un-revokes. The
+signer refuses `software_revoked` at admission and again at approval, and a
+software plan naming no entry. The agent keeps the newest statement and
+refuses a lower `seq` or one leaving out an entry it holds. Its check sits
+after the signed pause and before Precheck and the *executing* journal: a
+stale statement is `revocations_stale`, not final and not journaled; a
+revoked plan is final. The Windows agent fetches the statement from the
+pinned portal for every job, capped at 1 MB. The portal revokes on the signer
+before it archives (`409 APPROVAL_SIGNER_REFUSED` otherwise), its relay is
+one public GET passing the four envelope fields, and `dispatchBlock` cancels
+an undelivered revoked target first. Behavioural proof: `e2e-revocation.mjs`
+(needs `RELEASE_BIN`, `ACTION_SIM` and pwsh); unit: `unit-approval-signer.mjs`
+and the Go `internal/action` tests.
+
+§53 is automatic agent self-update. The heartbeat step runs only for an
+authenticated heartbeat outside an `updates` pause, adds a flag only when
+none is already going out, and comes before the containment override. It
+sends only `reinstallAgent` or `updateRustdesk`, with no nonce. Nothing is
+dispatched under a pause, a rollout, another queued install, a closed window
+or an open session, and the attempt cap is checked first. One attempt hands
+the flag out for 20 minutes, under the agent's 30-minute floor, and attempts
+back off. The global pace is counted under `pg_advisory_xact_lock`, and the
+node moves only from the state that heartbeat read. Linux and macOS agents,
+and computers without a device secret, are never asked. Attempts are
+`AgentAutoUpdateAttempt` history rows, not audit entries; the settings route
+is Platform Admin, `assertFresh` and audited, and a policy agent mode other
+than `OFF` needs fresh authentication. The signed heartbeat's daily check
+runs only `rem0te-agent.exe update`, only when the portal allows it, and the
+legacy channel has none. `AGENT_AUTO_UPDATE=off` is exact and set by
+`run-e2e.sh` and `e2e-ui.mjs`. 0.46 added a per-computer setting,
+`Endpoint.agentAutoUpdate`, which is null, `'on'` or `'off'` (0068's CHECK).
+It sits above every policy: computer > group > site > business > default On.
+`modesFor` reads it for every computer in one query and hands it to
+`resolveMode`, and every dispatch decision goes through `modeFor`. Off always
+wins. `resolveMode` returns OFF for it before looking at any policy. `decide()`
+checks the platform and process switches before the mode, so either one, when
+off, still beats a computer's On. On never yields OFF. It keeps a WINDOW the
+governing policy sets. Changing the setting needs `computers:edit`
+(`assertEndpointInScope`). Anything but Off needs `assertFresh` before the
+write, and the write is conditional on the value read. It is audited
+(`AGENT_AUTO_UPDATE_COMPUTER_SET`, before and after), and only
+`setComputer` writes the column. The business page's selector
+(`putAgentMode`) writes only the business policy's agent mode. It has the
+same `assertEdit` and fresh rule, never sets `enabled`, and creates a missing
+row with `enabled: false`. Behavioural proof: `e2e-agent-auto-update.mjs`
+(ports 3641/3642); unit: `unit-agent-auto-update.mjs`.
+
+§54 is test stacks and the GeoIP database. `GeoipService` falls back to the
+production path when `GEOIP_DB_PATH` is unset, so on this host the browser
+suite used to read production's file. `e2e-ui.mjs` now writes its own City
+database with `apps/api/scripts/lib/mmdb-fixture.mjs` and hands it to its
+API; the fixture's networks are RFC 5737 only; nothing under `apps/api/src`
+imports the writer, which is IPv4-only. The login band and Quick Connect take
+their ink on the accent from `inkOn()`, never a fixed `text-white`.
+
+§55 is the tray. Three credentials, none of them the device secret in a
+user's hands: the signed tray holds nothing and asks the SYSTEM tray host over
+the pipes; the standard tray holds a tray key that opens only `/tray/*`,
+paired by the SYSTEM heartbeat with the device secret, replaced on every
+pairing (from 0.185 one key per signed-in Windows account, readable only by
+that account, and the account is the key's, never the caller's: §175),
+never able to run or report an elevated tool, while a standard
+computer's device secret is refused there; and the chat page holds an
+`HttpOnly; Secure; SameSite=Strict` cookie on `Path=/assist`, the only
+credential the page accepts. The link the tray opens carries a one-time code
+consumed by one conditional update with nothing read first, and no device
+secret, tray key or code reaches the page. `/assist` has its own strict CSP,
+the console's is not applied there, and page writes need `x-assist`. The
+self-help catalog is the same six tools, elevated flags and containment kinds
+in the API, the agent and 0062's CHECK; the tray host runs only `ipconfig` and
+`ping` from System32 (and the RustDesk restart), under the containment kinds
+each tool names, records refused runs, and starts only the tray whose SHA-256
+the signed install recorded. Changing chat recording is owner or Platform
+Admin, `assertFresh` and audited; an unrecorded chat keeps no text. Tray audit
+rows hold ids, tools and outcomes only; screenshots and usage are served,
+inert, only to someone who can see the computer; and `TRAY_SWEEP=off` is exact
+and set by `run-e2e.sh` and `e2e-ui.mjs`. Behavioural proof: `e2e-tray.mjs` (port 3632);
+unit: `unit-tray.mjs` and the Go `internal/tray` tests.
+
+0.44 extended §55 for files on `/assist`: there are six `assertPageWrite`
+calls, and the upload's `AssistUploadGuard` checks `x-assist` and the cookie
+before multer reads a byte. A file is read only through the cookie's own
+chat (`bound()`). The page loads pictures by same-origin URL, so
+`ASSIST_CSP` keeps `img-src 'self'` with no `blob:`, `data:` or `https:`.
+The page makes exactly one link, a file's download, built from its id. In an
+unrecorded chat a file outlives `ack` and `purgeRead`
+(`attachment: { is: null }`), because both sides load it from the server, and
+goes when the chat ends. Nothing about files goes through the tray pipes.
+WebView2's handling of pictures, the file picker and downloads has never run
+on Windows.
+
+0.51 extended §55 for support requests. The tray offers *Open a support
+request* only when `/tray/status` says `supportRequests`, which is
+`PsaService.trayOffered`: the business's *enabled* connector, or else the
+global one. Go's `OffersSupport` needs it and `hasBusiness`, and the item is
+hidden, never greyed. Without a connector a request is
+`409 SUPPORT_REQUEST_NOT_CONFIGURED`, before anything is stored.
+`trayPrecheck` runs in this order:
+
+1. the connector;
+2. the `notifications` pause, which now stops a tray request (`remote` and
+   `actions` still do not);
+3. `ready()`.
+
+Then `agentSubmit` runs; it is called once, in the tray service. Then
+`trayTicket` takes the per-computer budget and makes the only send.
+
+- The ticket's audit meta holds ids, the connector, `source: 'tray'` and the
+  reference, never text.
+- `PsaTicket.createdById` is `'tray'` and `sourceRef` is `support:<id>`.
+- No connector is sent the screenshot or usage.
+- The request row is always kept, and a failed send is `502 PSA_SEND_FAILED`.
+- The Go reply frame carries only `ticket`, cleaned by `CleanTicketRef`; the
+  support frame's fields are unchanged.
+
+Also in 0.51:
+
+- The tray host has a second exec. A host that leaves because its binary was
+  replaced starts its successor, `exec.Command(paths.AgentExe(), "tray-host")`,
+  after releasing its lock.
+- A tool reply goes through `FitReply` so it fits one frame.
+- The tray and chat offer on the heartbeat need `mayAct` (§64).
+- `identify` decides "signed" by `runsSignedAgent` (§64).
+
+Behavioural proof: `e2e-tray.mjs` (webhook stub on `TRAY_PSA_HOOK_PORT`,
+3633–3639). Unit: `unit-ai-psa.mjs` and the Go `internal/tray` tests.
+
+0.37 added §56 for signed releases on one host (`deploy/release/`). The
+keys live on the portal host under the `rem0te-release` system user, in
+`/var/lib/rem0te-release` (0700), and the portal (`reboot`) must never be able
+to read them. So: nothing in `apps/api/src` names that directory, a key file or
+the `rem0te-signed-*` commands, or spawns `rem0te-release` — the one exception
+is the three exported `*_COMMAND` strings in `agent-migration.ts` that the Full
+agent page shows (§57), matched exactly;
+`UPDATE_REPO_DIR` is read only by `UpdateTrustService`, which writes nothing.
+Keys are generated only into `$KEY_DIR`, by the release user under umask 077.
+Every other `.pem` path is under `$KEY_DIR`, except export-root's off-host copy,
+and export-root deletes only after `yes`. A build is `git archive HEAD`
+unpacked by the release user, never the working tree. The owner's root is
+written only into `$BUILD/src/…/trustroot/root.json`, and the checkout's (and
+HEAD's) copy must be `{}`; the tracked file is checked to be `{}`. The
+checkout's JavaScript (the install.ps1 step) runs as the checkout's owner,
+never as the key holder. The published repository is 2750/0640, staged,
+verified and moved in by renames with `timestamp.json` last. Publish refuses a
+downgrade or the same version from another commit. A RustDesk build needs
+GitHub's published SHA-256. The refresh unit runs as `rem0te-release` with no
+access to `/etc/reboot-remote`. Nothing under `.github` names these scripts.
+Behavioural proof: `apps/api/scripts/e2e-signed-release.mjs` (ports 3901–3902,
+needs Go; runs setup with `--prefix --no-user --no-systemd` in a temp dir);
+unit: `unit-signed-release.mjs`.
+
+§57 (0.37) is automatic migration to the signed agent. Its only effect on a
+computer is an `AgentMigration` row written by
+`AgentMigrationService.requestAutomatic`. That runs `block()` (the 0.34
+`migrationBlock`: Signed only, an `updates` pause, a staged rollout…) before
+it writes, records no requester and no audit entry, and the heartbeat hands
+the row out and holds it exactly as it does a person's. The service writes no
+migration, flag or command itself, never writes the update-trust mode, and
+writes `PlatformSettings` once, with only its own two columns. In Signed only,
+with or without portal migration, it does nothing (`gate()`, then `tick()`
+returns). The rest move only after the canary was confirmed on the published
+build's digest and soaked: `nextStep` has one `start_rolling`, after the soak
+and a later check-in. There is one conditional write to `rolling`, from
+`soaking`, and 0064's CHECK refuses `rolling` without `canaryConfirmedAt`.
+Rolling is paced by `budget(perHour, usedLastHour)` over automatic requests,
+at most 50 a pass, and takes only computers checking in. A halt stops only
+automatic requests. Settings, resume and restart are Platform Admin.
+`isWidening` (on, or a shorter soak) and resume/restart need `assertFresh`;
+off never does. The Full agent page's `GET /agent-signing/overview` is
+`computers:view`, reads computers only through `endpointVisibilityWhere`,
+names the canary through the same where, and gives fleet progress only to
+Platform Admins. Its commands are the four strings in `agent-migration.ts`, and
+neither the page nor the API claims the timestamp timer runs.
+`AUTO_MIGRATION_SWEEP=off` is exact and set by `run-e2e.sh` and `e2e-ui.mjs`.
+Behavioural proof: `e2e-auto-migration.mjs` (ports 3911–3912, `RELEASE_BIN`);
+unit: `unit-auto-migration.mjs`.
+
+§58 (0.40) is direct mode, approved actions for a single operator. The
+setting lives only in the approval signer's policy store, per business with a
+`default`, and only the signer CLI writes it (`policy set --business <id|default>
+--approval direct|signed`; absent means signed), logging each change to
+`policy-changes.log`. No HTTP route on the signer or the portal writes it; the
+portal mirrors it read-only. Direct and customer sign-off are mutually
+exclusive in the CLI and in `policyFor`. Under direct the signer signs a plan at
+admission, after every admission check and the signed-pause check, with no
+approvers; the plan carries `policy.approval: "direct"` and `approvalsRequired:
+0`, and a flag that disagrees with the signer's policy is `policy_mismatch`.
+The agent relaxes its approver count and same-person rules only on that signed
+field, and refuses any other value (`bad_plan`); older agents refuse direct
+plans, so publish the agent before turning it on. Every portal request path
+needs `assertFresh` under direct (rings under an already-approved policy
+excepted), and ClientSt0r cannot make a direct request
+(`DIRECT_MODE_PORTAL_ONLY`). Patch policies go ACTIVE at admission and count
+only while their business stays direct; the script allowlist goes ACTIVE at
+admission only when `default` is direct (author self-review is
+`ScriptVersion.selfReviewed`, migration 0065). Behavioural proof:
+`e2e-approved-action.mjs` (its direct section); unit: `unit-approval-signer.mjs`
+and the Go `internal/action` direct tests.
+
+§59 (0.41) is the winget catalog and removing installed programs.
+`windows.software.remove@1` names an uninstall key, its view (`64`/`32`) and
+the expected DisplayName, never a command; the key and name charsets are the
+same regular expression on the agent and the portal. It is high risk, one
+computer per plan, never direct and `integration: false`. The agent reads the
+key itself, refuses one whose DisplayName changed (`program_changed`), decides
+the command, journals, and only then runs it: System32 `msiexec /x {GUID} /qn
+/norestart` for that key's own product, or the key's `QuietUninstallString` as
+an absolute `.exe` with no shell characters and nothing on `NeverRun`, through
+one exec site with no shell; an interactive-only key is `no_silent_uninstall`.
+From 0.184 (§174) an uninstaller whose file or any folder above it a
+non-administrator owns or could change is `uninstaller_not_protected`, decided
+in the precheck and again just before it runs. It is succeeded only when the key is gone afterwards. The portal plans only a
+program its inventory of that computer lists, through `createPlan`, and keeps
+inventory keys only in the remove charset. One-click install writes a catalog
+entry only for the Business Owner or a Platform Admin, after `assertFresh`,
+audited, with hash source winget-pkgs, then requests through the ordinary
+install path. The index comes from one fixed URL (a loopback-only test
+override), by one bounded GET with no credentials and no redirects, read by
+`sqlite3 -readonly` with an argument array and two fixed queries; ids that
+could not be a `packageId` are skipped, and nothing outside the software module
+imports it. `WINGET_INDEX_SWEEP=off` is exact, exported by `run-e2e.sh` and set
+by `e2e-ui.mjs`. The host needs `sqlite3`. **The remove action has never run on
+real Windows.** Behavioural proof: `e2e-software-catalog.mjs` (ports 3661–3665,
+`RELEASE_BIN` / `ACTION_SIM`, `sqlite3`); unit: `unit-software.mjs` and the Go
+`internal/action` remove tests.
+
+0.42 widened §59 to a closed set of recognised silent forms, decided by
+`RecognizeUninstall` from the key's own `UninstallString` (which first passes
+the same checks as a `QuietUninstallString`): System32 msiexec `/I` or `/X` of
+the key's *own* product code (the MSI path), Inno Setup (`_is1` key,
+`unins###.exe`, no arguments) with fixed `InnoArgs`, NSIS (an `*unins*` or
+Mozilla `uninstall\helper.exe`, at most `/allusers`/`/currentuser`, and the
+file's first megabyte holding `NSISMarker`) with fixed `NSISArgs`, and Chromium
+`setup.exe --uninstall … --system-level` plus `--force-uninstall`. Nothing else
+is recognised: Office Click-to-Run is `office`, driver packages `driver`, both
+refused. `FileHead` refuses a reparse point or a non-regular file. RustDesk and
+Rem0te are protected first, on the agent (`ProtectedProgram`,
+`protected_program`) and in the portal (`PROTECTED_PROGRAM_RE`,
+`PROTECTED_PROGRAM`), the same pattern. The heartbeat collector reports a
+`kind` by the same rules; it only reads, the portal keeps it only from the
+closed `REMOVAL_KINDS`, and it is a hint — the agent decides again. Both sides
+are tested against one fixture,
+`tools/windows-installer/internal/action/testdata/removal-kinds.json` (Go, and
+`unit-software.mjs` under pwsh). **None of the new forms has run on real
+Windows.** The mutation harness for §15 and §59 is in the 0.42 changelog.
+
+§60 (0.43) is building catalogs by selection. `GET software/winget/packages`
+with `page` or `pageSize` is a browse: still View computers, a page of at most
+100 (`BROWSE_MAX_PAGE_SIZE`, capped rather than refused), every parameter
+checked by `parseBrowse` before Prisma sees it, each row marked only with
+global entries and the one business looked at. `POST
+software/winget/catalog/bulk` is Edit computers and `@RateLimit(3)`: the
+25-package cap (`TOO_MANY_PACKAGES`), then who may change that catalog, then
+`assertFresh` once, then the packages. Each one goes through `resolveWinget`
+and `wingetEntry(…, 'bulk')`, so it is audited per entry exactly as one click
+is, and the bulk path writes nothing itself. `catalogBusiness` makes another
+business's catalog a 404 for both routes. Behavioural proof:
+`e2e-software-browse.mjs` (ports 3721–3722, no signer, no Go); unit:
+`unit-software.mjs`.
+
+§61 (0.45) is service control and ending a process (`windows.service.control@1`,
+`windows.process.stop@1`). (§60 is 0.43's.) Both are high risk on any computer,
+one computer per plan, never from the Actions tab, never offered to ClientSt0r,
+and requested only from the Services and Processes tabs
+(`apps/api/src/device-control`, three `computers:view` routes) after the
+portal's own refusal and a match in its latest `service_list` / `process_list`
+snapshot, through `createPlan` with the fresh sign-in passed on (§58 lists both
+callers). The service-name, display-name, process-name and start-time charsets
+are the same regex source on both sides; so are the protected lists
+(`ProtectedServices` / `PROTECTED_SERVICES`, the `Rem0te` prefix, RustDesk
+keep-running, the Windows Update no-disable list, `ProtectedProcesses`, the
+64-process tree cap), compared case-insensitively. The agent reads the service
+or process itself in `Precheck`, after the signed pause and before *executing*:
+a driver or a boot/system start type is `not_a_service`, another display name
+`service_changed`, and a process whose name or start time (to the millisecond,
+`SameCreation`) is not the plan's is `process_changed` — PID reuse. Every change
+is journaled as a step first. A RustDesk restart waits for no open session
+(from 0.192, except the signed *Unlock remote desktop* form above).
+The Windows side (`svcproc_windows.go`) runs no process — no `sc.exe`,
+`taskkill` or PowerShell; its one configuration write is `ChangeServiceConfig`
+with `SERVICE_NO_CHANGE` and nil for everything but the start type (never
+`UpdateConfig`, which rewrites the binary path and account), plus the delayed
+flag; `TerminateProcess` is called once, on a handle whose creation time was
+checked first. Nothing anywhere carries a binary path, account, password,
+recovery action or dependency. **None of it has run on real Windows.**
+Behavioural proof: `e2e-service-process.mjs` (ports 3711–3713; `RELEASE_BIN`,
+`ACTION_SIM`, whose `-scm STATE.json` is the simulated service manager and
+process table); unit: `unit-service-process.mjs` and the Go
+`internal/action/svcproc_test.go`.
+
+§62 (0.49, replacing 0.47's) is *Settings → Confirm it is you*: which functions
+ask a signed-in person to confirm it is them again. **This reverses the "the
+step-up is not configurable" rule at the owner's request** ("authenticator
+challenge should be optional for features once you login"), as §41 was in
+0.48. Every invariant that used to say a step-up could not be configured
+(§16, §17, §27, §34, §42, §43, §53, §57, §59, §60 and the rest) now says the
+site names its catalog key; whether that key asks is the policy's.
+
+There is one catalog, `apps/api/src/security-controls/confirm-catalog.ts`,
+plain data with no imports: about thirty functions in nine groups, each with a
+stable key, a label, a description, a prompt and a default (`off` from 0.64,
+below). The web
+holds no copy. It reads `GET /security/confirm-policy` (`lib/confirm-policy.ts`,
+`useAsks('key')`), and every key it words a prompt by must be in the catalog.
+Every step-up site in the API names exactly one key: `assertFresh`'s required
+`action`, `StepUpService.assert`'s action, and client updates' `FreshAuthNeeded`.
+§62 holds the exact keys per file (`SITE_KEYS`), so adding a step-up, or moving
+one to another key, changes that list in the same commit. Every catalog key
+must be named by some site.
+
+The policy is `ConfirmPolicy` rows (0071; CHECK `ask` / `off`, key charset).
+`confirmRequired(key)` asks until the rows have been read, and for an
+always-ask key or one the catalog does not name. A key's row skips only when
+it is exactly `'off'`; a key with no row takes its catalog default
+(`DEFAULTS` in `review.ts`, built from the catalog, never a literal). A
+phishing-resistant check (a protected-device exception) always asks. The
+policy is read at start and every 30 s, and set again after a change. Only
+`ConfirmPolicyService` touches the rows. The always-ask set is exactly
+`passkey.manage`, `fresh.auth.passkey` and `confirm.relax`. It is not in the
+catalog, and `PUT` refuses it (`CONFIRM_ALWAYS_ASKS`) as it refuses an unknown
+key (`UNKNOWN_CONFIRM_KEY`). Password and authenticator changes ask for the
+current password or a code in their own forms. `PUT /security/confirm-policy`
+is a Platform Admin's. Any change from `ask` to `off` needs `assertFresh` with
+`confirm.relax` before the write; back to `ask` never does. It is audited
+(`CONFIRM_POLICY_CHANGED`, the changed keys before and after, nothing else).
+
+0071 sets 0.47's seven everyday keys to `off` only where `routineConfirm` was
+`'off'`. Any of the five configurable `StepUpService` actions missing from
+`stepUpActions` becomes an `off` row. Both columns are then dropped.
+
+**0.64 reverses "every key defaults to ask" at the owner's request** ("2fa is
+still enabled on all features, turn off by default, just on login"), as §41,
+§62 itself, §67, §75 and §76 were. Every catalog key now defaults to `off`, so
+a fresh install asks only at sign-in, and an install that never saved a
+choice stops asking when it upgrades (saved rows are kept). The always-ask set
+is unchanged, and so is everything that fails closed: an unread policy, an
+unknown key, a phishing-resistant check and a row saying anything but exactly
+`off` all ask. A fresh database therefore no longer proves the step-ups by
+itself. Every suite that proves one writes an `ask` row per catalog key before
+its API reads the policy, through `apps/api/scripts/lib/confirm-asks.mjs`
+(scratch or test databases only), and `run-e2e.sh` runs it after the seed for
+the scratch-API suites. Nothing under `apps/api/src`, and not the seed, writes
+an `ask` row. `e2e-confirm-policy.mjs` (port 3761) starts from no rows, proves
+the defaults, then proves every rule on `ask` rows, and restores the rows it
+found. Behavioural proof: `e2e-confirm-policy.mjs`; unit:
+`apps/api/scripts/unit-confirm-policy.mjs`.
+
+§63 (0.50) is company-wide patch policies and the per-computer Patch policy
+setting. A series (`PatchPolicySeries`, `business` or `assigned`) exists only in
+the portal. Each revision is an ordinary `PolicyDoc`, which is still a strict,
+closed list of named computers. It is admitted only through
+`PatchPolicyService.admit`, the one `submitPolicy` and the one
+`patchPolicy.create`. The signer has no series code. `admit` calls
+`heldElsewhere` for every computer before `validatePolicyDoc` and the signer
+(`COMPUTER_IN_POLICY`). No document is ever rewritten. Member rows
+(`PatchPolicyComputer`) are created only at admission. A running revision is
+replaced, never widened. 0072 holds the one-live-row partial unique index, a
+trigger allowing `live` only for an ACTIVE policy, a release trigger, one
+active company-wide series per business, the setting's CHECK, and a trigger
+refusing another business's or a non-assignable series. The sweep proposes
+only under a series' running revision, and `notReady` requires the computer's
+live row and honours Exclude. The setting is written only by
+`PatchSeriesService.setOverride`, in this order: scope with `computers:edit`,
+the capability, `assertFresh` (`patching.override`), a conditional write, then
+`PATCH_POLICY_OVERRIDE_SET` with before and after. Re-proposal is bounded in
+`revisionDecision`: `mid_ring`, then `settling`, then `rate_limited`, before
+its one propose. `PATCH_POLICY_REVISION_MINUTES` defaults to 60 with a
+1-minute floor outside tests. The per-business claim is one conditional upsert,
+taken before `proposeRevision`, its only caller. The series runs only inside
+`PATCH_POLICY_SWEEP`, with no timer of its own. Take-over waits for ACTIVE and
+no open deployment, in one transaction. Revoking a revision retires its series.
+§38 still holds for revisions: a keyless computer goes only in the last ring.
+0.62 (§75), at the owner's request: a series made from the console installs
+all at once (`planAllAtOnce`: no canary, at most five rings of 25 that wait
+for nothing, keyless computers anywhere); a series stored without `staging`
+keeps its canary (`seriesStaging`).
+Behavioural proof: `e2e-patch-assignment.mjs` (ports 3741–3743, `RELEASE_BIN` /
+`ACTION_SIM`); unit: `unit-patch-assignment.mjs`.
+
+§64 (0.51) is which agent a computer runs. It is one rule,
+`runsSignedAgent` in `apps/api/src/common/agent-identity.ts`: signed while an
+authenticated signed heartbeat was seen within `SIGNED_STICKY_MS` (7 days,
+`Endpoint.signedSeenAt`, 0073), else while the computer reports signed. The
+signed install script's own check-ins (`Register`, `Test-Registered`) carry
+the device secret but no channel. Before 0.51 they flipped a signed computer
+to legacy, and it was handed standard installs, the old migration and
+`standard_pre015` auto-updates, and its tray host was refused.
+
+The heartbeat reads the computer's identity before it writes. `heartbeatKind`
+names each report, and only `signed` and `standard` may act
+(`heartbeatMayAct`). A report that may not act:
+
+- writes no agent field (version, channel, build, actions, chat, tray,
+  update check), clears nothing on the node and pairs no tray;
+- returns right after the endpoint update, before any update step, with every
+  flag null and `rustdeskRegistered` kept.
+
+`signedSeenAt` is written only by a signed heartbeat, only in the heartbeat.
+An installer check-in (`isInstallerCheckIn`) starts no automatic update on any
+computer (§53). A leftover standard heartbeat on a signed computer sets
+`legacySeenAt`. It is audited as `AGENT_DUAL_REPORT` at most once a day, and
+answered `retireStandard`. The standard `heartbeat.ps1` acts on that only by
+running the installed signed agent's own `update` (a signed build hash in
+`agent-status.json`, at most every 30 minutes). `identify`, `pair` and the
+Agent card's `kindOf` use the rule.
+
+The signed agent removes the standard leftovers by exact name
+(`internal/agent/retire.go`): `Rem0teEnrollment`, `retry-enroll.ps1`,
+`enroll.dat`, `tray\tray.json`, and the HKLM Run value `Rem0teTray`. It never
+deletes `Rem0teHeartbeat`, which both agents use. It runs System32
+`schtasks.exe` as an argument array, with the allowlist checked in both
+calls. It runs only after a successful stage 2, and once per tray-host start.
+**None of it has run on real Windows.** Behavioural proof:
+`e2e-dual-agent.mjs` (port 3771, in `run-e2e.sh`, with `AGENT_AUTO_UPDATE` on).
+Unit: `unit-agent-identity.mjs` (with `PWSH`: four scripts parsed, the
+hand-over run against a stub agent) and the Go `internal/agent/retire_test.go`.
+
+§65 (0.52) is task progress and scheduled installs: the task views only read,
+through `endpointVisibilityWhere`, and a schedule reaches a plan only as its
+signed `notBefore`. §66 (0.53) is monthly patch windows: a closed window union,
+one occurrence function shared by the portal and the signer, unknown kinds
+refused, and weekly documents unchanged byte for byte.
+
+§67 (0.54) is restart scheduling and restart windows. **It reverses part of §32
+and §37 at the owner's request** ("there should be an override exception
+checkbox"), as §41 and §62 were. A restart may carry `ignoreRemoteSession:
+true`. The field is present only when true and is never ticked by default. The
+agent honours it only from the signed plan, and it skips only the RustDesk
+session check: the 15-minute warning always shows. The signer refuses it under
+a policy that does not allow it, and agents older than 0.54 refuse the plan, so
+publish the agent first. A signed-in Windows user never blocks a restart; only
+an open RustDesk session (`rustdesk.exe --cm`) does, and the UI must never say
+otherwise. Policy restart plans are proposed only inside the restart window,
+only for policy computers reporting a required restart (unless the rule is
+"always"). The signer checks the restart window with the shared occurrence
+function. Older documents keep their bytes. Behavioural proof:
+`e2e-restart-windows.mjs` (ports 3801–3803, `RELEASE_BIN` / `ACTION_SIM`,
+`PRE054_ACTION_SIM`); unit: `unit-restart-windows.mjs` and the Go
+`restart054_test.go`. From 0.192 the same signed field, beside `RustDesk` on
+`windows.service.restart@1` and nothing else, is *Unlock remote desktop*
+(see 0.32's paragraph above): no warning is shown there, because RustDesk is
+restarted, not Windows.
+
+§68 (0.55) is alert conditions and automatic PSA tickets. Four monitor kinds,
+`DRIVE_FREE`, `UPTIME_LONG`, `UPDATES_MISSING` and `UPDATE_FAILED`, read only
+what the server stores. They are `INVENTORY_KINDS`, evaluated by the sweep, and
+`AGENT_KINDS` is unchanged, so there is no agent change.
+
+- **Drive alerts** are one per drive, keyed `<rule>:<computer>:<letter>`. The
+  letter must pass `DRIVE_LETTER` (`^[A-Z]:$`) first.
+- **One ticket per alert.** `MonitorAlertTicket.alertId` is unique, with
+  attempts `CHECK 1..4`, a closed status, and a retry time only on `failed`
+  (0076).
+- **Where it runs.** `AlertTicketsService.pass` is called once, from the
+  monitoring sweep after `notifyPass`, and has no timer, so `MONITOR_SWEEP=off`
+  stops it.
+- **The order:**
+  1. `autoTicketDecision`: the rule, the backlog (`enabledAt`), severity, kinds,
+     `notifyFrom`, an open site outage, a maintenance window;
+  2. the `notifications` pause;
+  3. the per-business hourly budget (`PSA_AUTO_TICKETS_PER_HOUR`);
+  4. `PsaService.alertTicket`: the claim (a unique insert, or a conditional
+     update from `failed`), `PSA_AUTO_TICKET_REQUESTED` with `logOrFail`, then
+     its one `drv.send`.
+- **What is sent.** The draft is a manual alert ticket's, with detail null, no
+  note and AI null. The audit meta carries ids only.
+- **Changing the rule.** PUT and DELETE `ticket-policy` need `assertFresh`
+  naming `monitoring.autoticket`, and are audited.
+- **Recent alerts** on the dashboard is the alerts list's `active` where AND
+  `endpointVisibilityWhere`.
+
+Behavioural proof: `e2e-alert-tickets.mjs` (ports 3811–3812, a loopback
+webhook stub, in `run-e2e.sh`). Unit: `unit-alert-conditions.mjs`. **No real
+PSA has been called, and none of it has run against a real Windows
+inventory.**
+
+§69 (0.56) is hardware warranty and support links. (§68 is 0.55's.) The support-link
+table is one pure module, `apps/api/src/warranty/vendors.ts`, with a byte-identical
+web copy, `apps/web/lib/hardware-support.ts`. Every link in it is https to a host on
+`VENDOR_HOSTS`. Only Dell puts the serial in a URL, after `DELL_TAG_RE` and
+`encodeURIComponent`, and every vendor anchor in the console has `target="_blank"`
+and `rel="noopener noreferrer"`. A virtual machine gets no links and is never
+looked up.
+
+The Dell and Lenovo lookups are called only from `warranty/client.ts`, only through
+safe-https (`safeGet` / `safePost`, which share one `safeRequest`), with a 20 s
+bound and a 256 KB cap. The client reads `WARRANTY_TEST_BASE_URL` only through
+`testLoopbackAllowed`, which from 0.56 admits a query in `[A-Za-z0-9._~=&-]`.
+`lookup()` takes the serial and nothing else about the computer, and the service
+calls it in one place.
+
+The credential is sealed (`rem0te-warranty-key-v1`) and appears in no response or
+audit row; only its last four characters are kept. Settings are a Platform Admin's,
+with `assertFresh` naming `warranty.settings`.
+
+- **The sweep.** `WARRANTY_SWEEP=off` stops it, and `run-e2e.sh` and `e2e-ui.mjs`
+  set it. It is bounded per hour (`WARRANTY_LOOKUPS_PER_HOUR`, at most 500) and asks
+  each computer at most every 30 days. It skips an `integration` pause and claims
+  each computer with a conditional write.
+- **Check now** needs computers:edit, checks the same pause, and is audited.
+- **Manual entries.** One needs computers:edit, is a conditional write, and is
+  audited (`WARRANTY_SET`, before and after). A vendor answer never overwrites one.
+- **Migration 0077** CHECKs the source, the dates, the coverage charset and the
+  vendor list.
+- **The report** reads through `devicesWhere`.
+- **`WARRANTY_EXPIRING`** is opt-in, never in `RECOMMENDED`, and the 0.36
+  `SWEEP_KINDS` set is unchanged.
+
+**No real vendor API has been called from this server; never point a test at one.**
+Behavioural proof: `e2e-warranty.mjs` (ports 3821–3823, a loopback vendor stub,
+in `run-e2e.sh`). Unit: `unit-warranty.mjs`.
+
+§74 (0.61) is the HP and Apple warranty lookups and "why is there no date".
+§69 holds for every vendor; the lookup list is one constant,
+`LOOKUP_VENDORS` in `vendors.ts` (`dell`, `lenovo`, `hp`, `apple`), which
+the client re-exports and migration 0082's two CHECKs name exactly. HPE,
+Microsoft, ASUS and Acer have no lookup, each with its reason in
+`NO_LOOKUP_REASON`.
+
+- **Hosts.** Every vendor URL in `client.ts` is https to one of its five
+  `LOOKUP_HOSTS`. `warranty.api.hp.com`, `account.apple.com` and
+  `api-business.apple.com` appear nowhere else in the API.
+- **HP** is sent `[{ sn: serial }]` and nothing else: no product number
+  (the inventory does not collect one) and no country. Its job id passes
+  `JOB_ID_RE` before it is put in a URL. Polling is bounded by
+  `HP_MAX_POLLS` (6), and an unfinished job is `VENDOR_PENDING`, transient.
+- **Apple's** pasted key must be EC P-256 (`normaliseApplePrivateKey`) before
+  it is sealed. Its client assertion is ES256 and lives five minutes. `keyId`
+  is Apple's alone (0082 CHECK). A changed client id or key id drops the
+  saved secret.
+- **Tokens** live only in an unexported in-memory map, keyed by a SHA-256 of
+  the credential.
+- **Why no date.** One pure function, `warrantyGap`, gives the reason. The
+  device card, the report (and its CSV) and the dashboard use it. The report
+  and the dashboard read only enabled vendors' names, never a credential.
+- **The console and `docs/warranty.md`** say HP and Apple were tested only
+  against a stand-in.
+
+**No real HP or Apple API has been called from this server.** Behavioural
+proof: `e2e-warranty-vendors.mjs` (ports 3881–3883, a loopback stand-in for
+HP's token, job, status and results and Apple's assertion token and
+coverage, in `run-e2e.sh`). Unit: `unit-warranty-vendors.mjs`.
+
+§75 (0.62) is patch staging: all at once, or one computer first. **It
+reverses §15's and §38's "a canary first, then gated rings" at the owner's
+request** ("remove the goofy canary thing in update policy"), as §41, §62 and
+§67 were. Deployments, patch policies and company-wide policies all install
+all at once by default; *Test on one computer first* is an option, never
+ticked by default, and is the old behaviour.
+
+- **One closed list.** `STAGINGS = ['none', 'canary']` in
+  `actions/patch-policy.ts`, read only through `stagingOf`: absent is canary,
+  anything else is null and refused (`staging_unknown`) by `validatePolicyDoc`
+  first and by the evaluator.
+- **The signed document.** `PolicyDoc.staging` is an optional enum. The portal
+  writes it only for `'none'`, so a canary document is byte-for-byte 0.61's and
+  every pre-0.62 policy keeps its digest and gate. It asks for the signer's
+  `patchStaging: 1` capability first (`SIGNER_TOO_OLD`); an older signer's
+  strict schema refuses the field anyway. The field is inside the digest, so a
+  portal that edits it is `policy_digest_mismatch`.
+- **What all at once skips.** Only ring order, the gate and the result keys.
+  The evaluator reaches the staging branch after the standing, filter,
+  display, requester, window, restart-rule and computer checks; under
+  `'none'` it refuses any evidence (`bad_evidence`) and keeps
+  `ring_already_signed` and `ring_retry_limit`. The signed pause and the
+  ledger are unchanged, and the agent is unchanged.
+- **Bounds.** Rings of at most 25, at most five: 125 computers
+  (`MAX_ALL_AT_ONCE_COMPUTERS`, `planAllAtOnce`).
+- **Deployments.** `PatchDeployment.staging` (0083, CHECK `none`/`canary`,
+  default `canary`). `evaluateRingGate` skips its canary checks only when
+  told `canary: false`, which `PatchingService.gate` says only for a `'none'`
+  row. A single-computer install from the Patches tab stays canary.
+- **Defaults.** Every API create (`CreatePolicyDto`, `CreateDeploymentDto`,
+  `CreateSeriesDto`) defaults to `canary`, so a caller that leaves it out
+  keeps the gate; the console always sends it.
+- **Direct mode** (the same release): the policy, company-wide policy,
+  deployment, automation schedule and restart window forms say *Create
+  policy* / *Install* / *Save*, hide the approvers' reason and send
+  `DIRECT_DEFAULT_REASON` ("Created in Rem0te (direct mode)"). Signed mode's
+  wording and flow are unchanged, and the signer's checks are untouched.
+
+Deploy: reinstall the approval signer from 0.62 before anyone makes an
+all-at-once policy. Unit: `unit-patch-policy.mjs` (ungated rings, an old
+document still gated, unknown values refused, a forged field caught) and
+`unit-patch-assignment.mjs`. Behavioural: `e2e-patch-policies.mjs` and
+`e2e-staged-patching.mjs`.
+
+§76 (0.63) is policies that never expire. **It reverses "every approved
+policy expires within 90 days" (the 0.32 patch policy, §63's revisions, §71's
+automation schedules and §73's restart windows) at the owner's request**
+("Does this mean the policy expires? Policies shouldnt expire"), as §41, §62,
+§67 and §75 were. The console sends no expiry, and the forms and cards no
+longer ask for or warn about one.
+
+- **One signed value.** `EXPIRY_NEVER = 'never'` in `actions/patch-policy.ts`.
+  `PolicyDoc` and `AutomationDoc` carry `expiresAt` optional and `expiry:
+  z.literal('never')` optional, in strict schemas, so an older signer refuses
+  the field. An old document's bytes, digest and expiry are unchanged.
+- **One reader.** `expiryMsOf` returns Infinity only for exactly `"never"`
+  with no date, the date for a date alone, and null for anything else. Every
+  caller treats null as expired, never as "never". Nothing else parses a
+  document's `expiresAt` (a missing one is NaN, which compares as never
+  expired).
+- **One admission rule.** `expiryProblem`, in `validatePolicyDoc` and
+  `validateAutomationDoc`: an unknown value (`expiry_unknown`), both fields
+  (`expiry_conflict`) or neither (`expiry_missing`) is refused, and a date
+  keeps the 90-day cap (`expiry_too_far`).
+- **The evaluators.** `policyStanding` and `evaluateAutomationPlan` refuse a
+  null expiry (`expiry_unknown`) after revocation and before `policy_expired`,
+  and bound the plan's `notAfter` by a date when there is one. The signer's
+  effective statuses read null as `EXPIRED`. The field is in the digest, so a
+  portal that adds or drops it is `policy_digest_mismatch`.
+- **The portal.** `CreatePolicyDto`, `CreateAutomationDto` and `SetWindowDto`
+  take an optional `expiresInDays` with no default; without it the document
+  says `"never"`, and only after the signer's `neverExpires: 1` capability
+  (`SIGNER_TOO_OLD`). `CreateSeriesDto` refuses one, and no revision carries
+  one. An expiring revision made before 0.63 is renewed once more, into one
+  that never expires.
+- **The database.** 0084 makes `PatchPolicy.expiresAt` and
+  `AutomationPolicy.expiresAt` nullable, null exactly for a `"never"`
+  document (two CHECKs against the stored document). The sweeps read null as
+  "never", never as expired.
+- **Nothing else is relaxed.** Revocation, pause, window, computers, restart
+  rules, the signed pause, the ledger and the retry limits are unchanged.
+  Device result keys are pinned at approval and never tied to expiry.
+
+Deploy: reinstall the approval signer from 0.63 before anyone saves a policy,
+schedule or restart window. Unit: `unit-patch-policy.mjs` (signed 105 days
+on, an old document still stops, unknown values refused, a forged field
+caught), `unit-automation-schedule.mjs`, `unit-patch-assignment.mjs`,
+`unit-approval-signer.mjs` and `unit-restart-window-settings.mjs`.
+Behavioural: `e2e-patch-policies.mjs`, `e2e-patch-assignment.mjs`,
+`e2e-automation-schedule.mjs` and `e2e-restart-window-settings.mjs`.
+
+**0.188 reverses part of §76 at the owner's request** (R05, decided
+2026-12-10: "secure default expiry, indefinite only as an explicit audited
+exception"), as §41, §62, §67, §75 and §76 itself were. A new patch policy,
+company-wide policy revision, automation schedule or restart window expires
+after **90 days** unless the request asks for fewer (inside the unchanged
+90-day cap). "Never expires" is no longer what an absent expiry means: it is
+the explicit `neverExpires: true`, never ticked by default, which asks
+`policy.neverexpire` (default `ask`), is audited and reviewed every 90 days
+(§178). Everything else in §76 holds: `EXPIRY_NEVER`, `expiryMsOf`,
+`expiryProblem`, the signer's checks and `neverExpires: 1`, the 0084
+CHECKs, and every document already signed keeps its bytes and digest.
+
+§70 (0.57) is device discovery and adoption. The unassigned pool is
+`common/unassigned.ts`: `tenantId` null OR `customerId` null
+(`UNASSIGNED_WHERE`, `isUnassigned`). `assertAssigned` refuses a pooled
+computer with `403 ENDPOINT_UNASSIGNED`, even for a Platform Admin. It sits at
+every remote and action choke point:
+
+- `sessions.create`, `authorizeConnect` (`endpoint_unassigned`, which also
+  covers Connect, the `.cmd` and the launcher), and `admitWrite` for WRITE
+  (password, rotate, reinstall, agent update and migrate);
+- `createPlan` (actions, scripts, patch rings) and diagnostics;
+- device-control, software (four paths) and patch install;
+- tray pair, self-help and support requests;
+- Quick Connect (`refusePooled`, also on the launcher's ad-hoc path).
+
+RustDesk update staging skips pooled computers. The device edit route refuses to
+move one (`USE_ADOPTION`). An authenticated heartbeat from a pooled computer
+takes the `if (authenticated && pooled)` branch before rotation. It records
+live state, hands out only the automatic inventory commands, and returns every
+flag null with `pending: true`.
+
+The pool, assignment rules and deployment keys are Platform Admin only
+(`assertPlatformAdmin` on every method). Three keys in §62 name their step-up:
+
+- `devices.adopt` (adopt and forget);
+- `adoption.mappings` (create a rule);
+- `deployment.keys` (create a key).
+
+Revoking a key and deleting a rule never ask. Adoption is a conditional
+`updateMany` from `UNASSIGNED_WHERE` with `ENDPOINT_ADOPTED` (approver,
+before/after, key, rule, groups) in the same transaction, and anything else
+is `not_unassigned`. Forget is a conditional `deleteMany` with
+`ENDPOINT_FORGOTTEN`.
+
+Deployment keys are 96 hex characters. Every installer's existing 16–128 hex
+token check accepts them, so no installer changed. The claim looks a token up
+as a claim token first. Only the SHA-256 is stored, and the key is returned
+once. 0078's CHECKs hold the limits: at most 90 days and 10,000 uses, mode
+`review` (default) or `active`. A use is one conditional UPDATE
+(`useCount < maxUses`), so parallel claims never pass the ceiling. A re-run on
+an enrolled computer is a no-op and uses nothing. An existing node must prove
+its device secret. A computer in another business is refused, and nothing
+moves it. A review key pools the computer, tagged with the key. Only an
+`active` key places a computer automatically, and only in its own business.
+
+Assignment rules have four kinds: `deployment_key`, `domain`, `cidr` and
+`hostname_prefix`. `PoolFacts` carries exactly the key, domain, source address
+and hostname, never a signed-in user or an e-mail address, and the adoption
+code names neither. Rules are suggestions only and nothing applies one. 0078
+triggers keep keys and rules inside one business. `arrivedVia` is CHECKed, and
+a NOT VALID CHECK refuses a business without a tenant.
+
+The old `POST /admin/unassigned-devices/:id/assign` is gone. Behavioural proof:
+`e2e-adoption.mjs` (port 3831, in `run-e2e.sh`). Unit: `unit-adoption.mjs`.
+**No deployment method (GPO, Intune, RMM, the macOS MDM script) has been run on
+a real fleet**; they run the existing installers with the key as the token.
+
+§71 (0.58) is automation schedules. A recurring script run or software install is an automation policy:
+
+- **The document** is one signer document (`actions/automation-policy.ts`, pure, on the signer's ALLOWED list), with
+  its own digest and signing prefixes.
+- **Its recurrence** is hourly (automation's own closed shape) or the patch policy's weekly or monthly window.
+  `PolicyWindow` is not widened, so §66 and every patch document's bytes are unchanged, and `recurrenceKind` fails
+  closed.
+- **Approval.** Two passkey approvers on the signer's origin approve it, never its author
+  (`requester_cannot_approve`) and never a script's contributor (`contributor_cannot_approve`). In direct mode it is
+  active at admission, decided only by the signer's `policyFor`, and the portal asks `actions.direct` first.
+- **Each run.** The signer signs a run only after the ordinary `admitPlan` (allowlist, software revocation, pauses)
+  and `evaluateAutomationPlan`. Revocation is checked first, then:
+  - the exact task;
+  - the named computers bound to their identity, or the group's business and cap;
+  - the window;
+  - the offline rule as `notAfter`;
+  - no overlap;
+  - at most three plans per window.
+- **Signer routes.** The internal routes are propose, read, revoke and plans only, and revocations are write-once.
+- **Portal routes** are list, create, preview, read, pause, resume and revoke. There is no approve route. Create,
+  resume and revoke need `assertFresh` naming `automation.policy`; pause never does, and cancels undelivered plans.
+- **The sweep** (`AUTOMATION_SWEEP`; `=off` is exact, exported by `run-e2e.sh` and set by `e2e-ui.mjs`) makes one
+  `ActionsService.createPlan` as the author with `underPolicy.kind: 'automation'`. It does so only after checking:
+  1. no open plan;
+  2. the `actions` containment pause;
+  3. the author;
+  4. the task still allowlisted or unarchived.
+- **Disabled by default.** Only `AutomationService.create` writes an `AutomationPolicy` row, and 0079 keeps REVOKED
+  final.
+- **The agent is unchanged**: a run is an ordinary script or software plan.
+- **This amends 0.34's wording, not §39.** A scheduled run is approved once per schedule, not per run, by two people
+  who are still not the script's writers. §39's allowlist and constant-command-line checks hold as before. §65 and
+  §66 are unchanged; one-time script and software schedules reuse `common/schedule.ts` as the signed `notBefore`.
+
+Behavioural proof: `e2e-automation-schedule.mjs` (ports 3841–3843, `RELEASE_BIN` / `ACTION_SIM` / pwsh). Unit:
+`unit-automation-schedule.mjs`.
+
+§72 (0.59, "Agit8or Identity P0") is SSO identity: the groundwork for trusting
+a self-hosted Keycloak. Every decision made from a provider's claims lives in
+`apps/api/src/sso/identity-policy.ts`, which imports nothing. A sign-in's
+level is its `acr`, lowered until `amr` agrees. A Platform Admin is refused
+through SSO unless the provider has `allowPlatformAdmin` (off by default), and
+then admitted only at the passkey level. `bindOrgId` is a gate on the
+`organization` claim, never a grant.
+
+The SSO step-up asks `max_age=0`, `prompt=login` and the acr. It is judged
+against the login-state row's own start, user and session `iat`. It issues
+`sso-passkey` only from a provider with `trustIdpPasskey`;
+`PHISHING_RESISTANT_METHODS` is exactly `passkey` and `sso-passkey`, and
+there is no catalog key for the step-up itself.
+
+Back-channel logout (public, rate-limited) checks the signature against the
+provider's JWKS (asymmetric algorithms only) before acting on any claim. It
+refuses a `nonce`, then records the `jti` in `SsoLogoutReplay`, and only then
+revokes. Revocation is per account. Refresh and ID tokens and the
+private_key_jwt key are sealed under their own secret-box purposes; the
+private key is in no view.
+
+`SSO_SESSION_SWEEP=off` is exact, exported by `run-e2e.sh` and set by
+`e2e-ui.mjs`. **Never set it in production**: no session ended at a provider
+without back-channel logout would end here. `invalid_grant` ends a session;
+an unreachable provider keeps it (`open`, with an alert) or ends it
+(`closed`).
+
+A link suggestion is never acted on automatically. The only ExternalIdentity
+insert in `SsoIdentityService` is the admin's confirm (`sso.configure`). No
+Platform Admin or break-glass account is ever suggested.
+
+`ssoMode` (`Customer`, and `PlatformSettings.staffSsoMode`) `required`
+refuses a *linked* account's password and passkey sign-in, only after the
+credential verifies. It needs every active account in scope linked and
+`sso.enforce` to tighten; lowering never asks. The recovery CLI's
+`--sso-mode` only lowers.
+
+`User.breakGlass` is Platform Admins only (0080 CHECK), at most two (0080
+trigger), needs TOTP and a passkey, and changes under `breakglass.manage`.
+Each use is a sealed `BREAK_GLASS_LOGIN` written with `logOrFail` before the
+session, plus an alert and mail to confirmed Platform Admin recipients.
+
+`JwtStrategy` accepts HS256 only and refuses any payload with integration or
+IdP claims. The integration guard refuses any `Authorization` header. The
+delegation check refuses an IdP-looking token.
+
+The login lockout is the `LoginLockout` table, not memory. **No real identity
+provider has been called**; `docs/sso-keycloak.md` is untried.
+
+Behavioural proof: `e2e-sso-identity.mjs` (ports 3851–3853, a loopback mock
+provider, `SSO_SESSION_SWEEP` on and fast); unit: `unit-sso-identity.mjs`.
+
+§73 (0.60) is the simple restart window: "restart if Windows needs it (or
+always), nightly 02:00–04:00" on a business, a device group or one computer,
+which may instead say "no automatic restarts". Precedence is computer > group
+(priority) > business through `restart-windows/resolve.ts` (pure, the 0.35
+rule). A window not in force (awaiting approval, rejected, revoked, paused,
+expired) governs nothing and the next one down applies. With nothing set,
+nothing restarts a computer automatically.
+
+A window is an automation policy (§71) whose task is `restart`. `RestartTask`
+is strict: a rule of two and `ignoreRemoteSession` only as `true`, never by
+default. Its targets are `business`, `group_members` or one named computer;
+those two kinds are refused for a script or software task. It is never
+hourly, always `run_when_online`, and at least 30 minutes long.
+
+Each restart is one `windows.reboot.schedule@1` plan for one computer with
+exactly `restartParamsFor(task)`. The signer decides it in
+`evaluateAutomationRestart`, in order: `restart_rule_unknown`,
+`action_not_in_policy`, `override_not_allowed`, `restart_params_not_allowed`,
+`script_not_in_policy`, `bad_display`, `requester_mismatch`,
+`computer_not_in_policy`, `outside_restart_window` (the shared occurrence
+function), `restart_already_signed` and `restart_retry_limit`. The last two
+are per computer, from its own ledger, three a window.
+
+The portal asks only in `RestartWindowsService.proposeFor`, through one
+`ActionsService.createPlan`. Containment (`actions`) comes before it reads a
+computer. It skips a computer that a patch policy's own restart window
+governs. Under "if required" it asks only when the last scan says a restart
+is pending. A retry is 0.54's rule: 15 minutes apart, after a RustDesk session
+or "cannot tell", or a plan that never arrived.
+
+A window, and removing a group's or computer's own setting, need
+`assertFresh` naming `restart.window`. "No automatic restarts" and removing a
+business's window never do. 0081 holds the setting's CHECKs, the
+same-business trigger and `attempt BETWEEN 1 AND 3`. A group carrying a window
+cannot be deleted. `RESTART_WINDOW_SWEEP=off` is exact and set by `run-e2e.sh`
+and `e2e-ui.mjs`. The signer must be 0.60 (`restartWindows: 1`); the agent is
+unchanged. **No restart window has restarted a real Windows computer.**
+
+Behavioural proof: `e2e-restart-window-settings.mjs` (ports 3871–3873,
+`RELEASE_BIN` / `ACTION_SIM`); unit: `unit-restart-window-settings.mjs`.
+
+§78 (0.66) is alert classification. The pre-0.66 recommended `disk-errors`
+monitor named no level and no provider, so Kernel-General's informational
+event 11 for a registry hive inside a read-only shadow copy (0xC00000A2) was
+a critical disk alert on DS-HOME1. Every event-monitor match now goes through
+`apps/api/src/monitoring/classify.ts`, which is pure (it imports only
+`node:crypto`) and versioned (`CLASSIFIER_VERSION`).
+
+- **Known-harmless patterns** (`KNOWN_BENIGN`) each name the log, provider,
+  event id, levels 4 or 5 only, an 8-digit status code and a component.
+  `benignMatch` compares all six and never message words. The status code
+  and component come from the `0x…` code and the NT device path in the
+  message, which Windows does not translate.
+- **Never above the monitor.** The monitor's severity is the ceiling
+  (`minSev(…, ruleSeverity)` everywhere). An unknown event keeps it. The
+  Security log and level 0 are never lowered by level. Events counted but not
+  sent keep an alert at WARNING at least.
+- **Fingerprints** keep 8-digit status codes; only 9+ hex digits are taken
+  out.
+- **The recommended monitor** (`DISK_ERRORS_PARAMS`) asks for levels 1–3 and
+  names no provider, on purpose: every storage controller driver logs its own
+  event 11.
+- **On start**, `AlertQualityService` corrects a `disk-errors` monitor only by
+  a conditional write on the exact `DISK_ERRORS_PRE066_PARAMS`, audited
+  (`MONITOR_RULE_CHANGED`, `op: corrected`). It reclassifies open event
+  alerts conditionally on the version it read, audited
+  (`MONITOR_ALERT_RECLASSIFIED`) and in the alert's history. It deletes
+  nothing.
+- **`ingestReport`** classifies, then records fingerprints
+  (`MonitorEventFingerprint`, 0085), then evaluates the classified count,
+  then raises. Similar alerts are read through `alertWhere`.
+- **The agent** sends at most five samples of 300 characters. Older agents
+  keep working with one.
+
+Behavioural proof: `e2e-alert-quality.mjs` (port 3921, in `run-e2e.sh`);
+unit: `unit-alert-classification.mjs` (in CI) and `unit-monitoring.mjs` with
+`PWSH`. **The samples block has never run on real Windows.**
+
+§79 (0.67) is false positives and alert quality rules. Reporting a false
+positive is a record, never a change: `FalsePositiveService.report` writes the
+report, may resolve that one alert and may count towards a recommendation; it
+writes no monitor and no rule, and its audit meta carries no comment.
+Recommendations rank by reports, reporters and computers and approve nothing.
+
+- **One pure module**, `monitoring/quality-rules.ts` (node:crypto, zod,
+  `./engine`, `./classify` only): the schemas, `RULE_TOO_BROAD`, risk,
+  precedence (endpoint > group > business > monitor > os > platform, then
+  conditions, then what keeps more), `inForce` (active and unexpired), and
+  `scopeCovers`, which never crosses a business.
+- **Only `QualityRulesService`** creates or changes an `AlertQualityRule`.
+  `QualityEngineService` caches rules for 30 s and writes only match
+  counters, conditionally. A pending rule is shadow: counted, never applied.
+- **Approval**, in order: scope (`assertConfigure`), a simulation of the
+  current revision under seven days old, `acceptDangerous` when it found
+  dangerous matches, a different second approver for a high-risk rule, then
+  `assertFresh` naming `monitoring.qualityrule` (default `off`), then the
+  first write. A platform rule and `allowBroad` are a Platform Admin's.
+  Reject and rollback never ask. Rollback restores a superseded predecessor.
+- **Where rules apply**: in `ingestReport` after fingerprints are recorded
+  and before the threshold, and in `raise()` for a threshold alert, so
+  notifications and PSA tickets see the result. A rule only lowers.
+- **Expiry** is a `MonitoringService.addSweepStep`; nothing in the quality
+  services has its own timer, so `MONITOR_SWEEP=off` stops it.
+- **Mail** goes only to confirmed recipients, stops under a `notifications`
+  pause, and never throws.
+- **Tickets**: `linkDuplicate` links one event signature on one computer to
+  its ticket for 24 hours instead of sending another.
+- **0086** holds one active rule per scope and conditions, the approval and
+  distinct-second-approver CHECKs, `simulatedRevision = revision` and the
+  same-business trigger.
+
+Behavioural proof: `e2e-alert-quality-rules.mjs` (ports 3931–3933, a loopback
+webhook and SMTP, `MONITOR_SWEEP` on, in `run-e2e.sh`); unit:
+`unit-alert-quality-rules.mjs` (in CI); `e2e-ui.mjs` drives the dialog and
+the page.
+
+§80 (0.69) is Managed Secure Access readiness: build step 2 of
+`docs/managed-secure-access.md`, **read-only**. Nothing changes on any
+computer and nothing can be Managed.
+
+- **The agent only reads.** `rem0te-agent.exe rustdesk-preflight` builds its
+  argv only through `msa.ReadArgs` — exactly `{"--option", key}` for the
+  eleven keys of `msa.Keys`, the same list as the portal's `PREFLIGHT_KEYS` —
+  and nothing in the preflight names `--password`. From 0.72 `--option` is
+  named only by the preflight and `internal/msa/enforce/args.go`, and
+  `--password` only by `args.go` (§82).
+- **One exec site** (`preflightRunner.Read`): the installed
+  `%ProgramFiles%\RustDesk\rustdesk.exe` (`installedRustdeskExe()`) by
+  absolute path, an argument array, no shell, no window, output capped. It
+  runs only when that file is installed (no reparse point) and is what the
+  RustDesk service runs; the service is opened with query rights only. The
+  subcommand takes no path (only `--force`, never from the heartbeat).
+- **The portal** accepts `rustdeskPreflight` only in the heartbeat's one
+  `msa.recordPreflight` call, behind `authenticated && mayAct && kind ===
+  'signed'` and after the not-may-act and pooled returns (§64, §70). The DTO
+  only `@Allow`s it; a strict zod parse drops anything else and never fails
+  the heartbeat. Only `MsaService` writes `RustdeskPreflight` (0087's CHECKs).
+- **`msa/readiness.ts`** is pure (two pure imports) and returns only
+  `PRODUCIBLE_STATES`; `managed`, `managed_verified` and
+  `enforcement_failure` are in the type and unreachable, and every answer is
+  `verified: false`. RustDesk below 1.4.1 is "not lab-tested", never "broken".
+- **Routes** are two GETs under `computers:view`, reading computers only
+  through `endpointVisibilityWhere`.
+
+Behavioural proof: `e2e-msa-readiness.mjs` (port 3941, in `run-e2e.sh`);
+unit: `unit-msa-readiness.mjs` (in CI) and the Go `internal/msa` tests; lab:
+`TestLabRustdeskPreflight` in the Windows lab's RustDesk jobs (as the
+administrator, and as SYSTEM through the real agent). **It has run only on
+Windows Server in the lab**, never on a desktop or the fleet.
+
+§81 (0.71) is Managed Secure Access grants and the long-poll: build step 3,
+**behind `MSA_GRANTS`, off**. Nothing on a computer acts on a grant, and the
+agent binary is unchanged.
+
+- **The switch** is `msaGrantsEnabled()` in `msa/msa-grants-flag.ts`, exactly
+  `MSA_GRANTS === 'on'`, read nowhere else. `MsaGrantsGate`, a middleware on
+  both grant controllers, answers `404 MSA_NOT_ENABLED` before the throttler,
+  the session guard or the handler. Every public `MsaGrantService` method
+  asserts it again first. Nothing under `deploy/` and not `run-e2e.sh` sets it.
+- **Writers.** Only `MsaGrantService` writes `MsaGrant` and `MsaGrantKey`, and
+  only it uses the purposes `rem0te-msa-grant-key-v1`, `-pw-v1` and
+  `-envelope-v1`. No audit meta, log line or answer carries the private key,
+  the password or the envelope. `MSA_GRANT_KEY_CREATED` is the key id;
+  `MSA_GRANT_ISSUED` is ids, mode, consent and key id.
+- **Issuing** is `POST /msa/grants/test/:endpointId`, Platform Admin, then
+  `assertFresh` naming `msa.grant`. The service then checks, in order:
+  scope; `assertAssigned`; Windows and `runsSignedAgent`; the `remote`
+  pause; the key. It writes the audit row (`logOrFail`) before the grant
+  row. `issueTest` has one caller, and the module exports nothing. From
+  0.73 there are exactly three issuers, each with one caller: `issueTest`
+  (this route), `issueForConnect` (`MsaSessionService.connect`, after
+  `authorizeConnect`, §83) and `issueVerification` (a cutover run, §83).
+  The Legacy Connect, sessions and launcher code outside `msa/` reaches
+  none of them.
+- **The poll** (`POST /msa/agent/poll`, `@Public`, `@RateLimit(120)`) calls
+  `authenticateDevice` before reading anything. It then admits only an
+  assigned Windows computer whose identity is the signed agent. An ack is
+  conditional on the computer's own issued, unexpired grants. A superseded
+  poll hands nothing over.
+- **The document.** `msa/grant.ts` imports only `node:crypto` and zod. Its
+  `GRANT_PREFIX` (`rem0te-msa-grant-v1\n`) and `REASONS` order are the Go
+  verifier's (`internal/msa/grant`). That package is pure (no clock, file,
+  network or process). It lives outside `internal/msa` because the agent
+  imports that package for the preflight; from 0.72 only
+  `internal/msa/enforce` and `internal/agent` import it (§82).
+- **0088** CHECKs the four states, the five-minute window, the limits and
+  the sealed columns, and holds one active key (partial unique index).
+
+Behavioural proof: `e2e-msa-grants.mjs` (port 3951, in `run-e2e.sh`). Unit:
+`unit-msa-grants.mjs` (in CI), which rebuilds the shared fixture
+`internal/msa/testdata/msa-grants.json` (`gen-msa-grant-fixture.mjs`,
+test-only keys) and asserts every case, and the Go `internal/msa/grant`
+tests, which assert the same file. **No agent polls, and none of it has run
+on Windows.**
+
+§82 (0.72) is Managed Secure Access enforcement, the managed test session,
+cutover and rollback: build step 4, **behind `MSA_GRANTS`, off**. This is a
+new signed agent build, but a computer changes only when a Platform Admin
+moves that **one** computer; a Legacy computer behaves exactly as 0.71.
+
+- **The heartbeat** says `msaPoll: true` only to an authenticated signed
+  agent that may act, only with the switch on and a `MsaManagedComputer`
+  row. The signed heartbeat starts `rem0te-agent.exe msa-poller` (no
+  argument) only on that answer. One poller at a time (`poller.lock`); it
+  exits when idle or told the computer is Legacy.
+- **Writers.** Only `MsaManagedService` writes `MsaManagedComputer` (0089),
+  except that the poll records `lastPollAt` (0.73, one field write in
+  `MsaGrantService`, no state). Every public method asserts the switch first. `MsaManagedService`
+  moves grants only by conditional `updateMany`; only `MsaGrantService`
+  creates them.
+- **Who.** Cutover and confirming verified are a Platform Admin's with
+  `assertFresh` naming `msa.cutover`; revealing a test session's one-time
+  password (once) names `msa.reveal`; rollback never asks. No route on
+  `msa/managed` takes a group or a business; group and business cutover is
+  the run controller's (§83), one computer at a time through `cutover`.
+- **Cutover**, in order: scope, the pool, not already managed, every blocker
+  (Compatible readiness, an agent that can enforce, no `remote` pause, a
+  grant key in the published release), the audit row, then the row.
+- **The ceiling** is, from 0.73, control with clipboard, file transfer and
+  audio, never a tunnel or a remote restart (0.72's was view-only). It is
+  the same on both sides (`enforce.Ceiling` compiled into the agent, the
+  portal's `MANAGED_CEILING`), never taken from the portal, so widening it
+  is a signed agent release.
+- **What RustDesk enforces is the ceiling, not more (0.78.1, F1).**
+  RustDesk's Flutter builds read `access-mode=full` as every permission on
+  before any `enable-*` key, so agents 0.73.0–0.78.0, which set `full` for
+  control, enforced none of it. Now:
+  - no argument list, desired map or allowed value carries `full`
+    (`args.go` `refused`, in `SetArgs` and `RestoreArgs`); control is
+    `custom`, view is `view`, and a rollback puts a saved `full` back as
+    RustDesk's default;
+  - every RustDesk permission option is governed (`enforce.Permissions`,
+    twelve). The six no grant names (`enforce.Locked` / `LOCKED_KEYS`:
+    terminal, camera, remote printer, block-input, privacy mode,
+    recording) are `N` on every grant, view and control alike, and read
+    back. A disagreeing readback refuses the grant (`readback_mismatch`);
+  - `Apply` refuses, before it writes, a grant whose desired values
+    RustDesk's own rule (`enforce.Effective`) would widen beyond what the
+    grant and the ceiling allow (`Beyond`);
+  - `MANAGED_KEYS` is the preflight's eleven then the six. The preflight
+    itself still reads eleven. 0098 widens the `failedKeys` CHECKs.
+
+  `enable-privacy-mode` is honoured only from RustDesk 1.4.7. The person at
+  the computer can still widen permissions in the accept window, a
+  built-in option no `--option` sets.
+- **The agent.** One enforcement exec site (`enforceRunner.Run`) runs only
+  what `enforce.Valid` accepts, the installed `rustdesk.exe` by absolute
+  path, an argument array, no shell, and only when the RustDesk service runs
+  that file. Grant keys come only from the signed `msa/grant-keys.json`
+  target of the verified update chain. The replay set is written before
+  anything changes. Settings are saved (SYSTEM-only DACL) before the first
+  apply, every value is read back, and a mismatch ends the session with a
+  password nobody is told. No password reaches a log, journal or report.
+- **A device report** is parsed strictly, then the device secret is checked,
+  before any read.
+- **Passwords.** A verified computer's legacy password is never revealed,
+  launched, rotated or set, and a staged rotation waits (`rotationHeld`).
+  After a pending test session ends, the portal re-establishes a password it
+  knows through the existing rotation; rollback stages one too.
+- **The release host** publishes grant keys (`rem0te-signed-grant-key
+  add|list|retire`, then `rem0te-signed-publish`); the portal only shows the
+  two commands, matched exactly in §56's allowlist
+  (`msa/grant-key-commands.ts`).
+- **Step 5 is §83 (0.73).** Turning the switch off with a verified
+  computer still refuses its legacy password: roll back first.
+
+Behavioural proof: `e2e-msa-managed.mjs` (port 3961, in `run-e2e.sh`). Unit:
+`unit-msa-managed.mjs` (in CI) and the Go `internal/msa/enforce` tests (a
+fake RustDesk runner). Lab: `TestLabRustdeskEnforce` in the Windows lab's
+RustDesk jobs (save, apply, read back, password, end session, restore, as the
+administrator and as SYSTEM; from 0.78.1 also `access-mode` reading
+`custom` and the effective permissions by RustDesk's rule, `labEffective`,
+which is derived from what RustDesk reports, never a connection). The F1
+Go tests are `internal/msa/enforce/f1_test.go`. **It has run only on
+Windows Server in the lab**, never on a desktop, with a real remote
+connection, or on the fleet.
+
+§83 (0.73) is Managed Secure Access sessions: build step 5, **behind
+`MSA_GRANTS`, off**. Connect through grants, revocation, session evidence
+and cutover runs. It is a new signed agent build (0.73.0); a Legacy
+computer's Connect is unchanged.
+
+- **Connect** on a verified managed computer is `POST
+  /msa/sessions/connect/:endpointId`, whose body carries only `mode`.
+  `MsaSessionService.connect` checks, in order:
+  1. the computer is verified managed;
+  2. its agent is at least `MIN_SESSION_AGENT` (0.73.0) and polling (a held
+     poll, or `lastPollAt` within 90 s);
+  3. nobody else has a live session there;
+  4. `authorizeConnect({ managed: true })`, the ordinary launch policy.
+
+  Then `managedGrantTerms` turns the policy's own facts into the grant,
+  `MSA_SESSION_REQUESTED` is written with `logOrFail`, and
+  `issueForConnect` signs. Only on this path are view-only and attended
+  consent enforceable (`ctx.managed === true` in the access policy) and the
+  Legacy credential gate skipped. Legacy Connect keeps refusing a verified
+  computer and keeps refusing view-only on a Legacy one.
+- **The password** goes once, to the grant's own technician, for an applied
+  Connect grant: `MSA_PASSWORD_RELEASED` (`logOrFail`, ids only), a
+  conditional claim, then it is opened into the Connect script. A Connect
+  grant not applied within `CONNECT_APPLY_TIMEOUT_MS` (60 s) is revoked
+  (`timeout`) and nothing is handed over. It never falls back to a Legacy
+  password.
+- **The ceiling** is control with clipboard, files and audio; never a
+  tunnel or a restart (§82). Clipboard and files only when the access
+  controls say `request` and, for a preset technician, the preset allows
+  them.
+- **Revocation** is signed under the grant key with its own prefix,
+  `rem0te-msa-revoke-v1\n` (`msa/revocation.ts`, pure, and the Go
+  `grant.VerifyRevocation`, the same reasons in order). Only
+  `MsaGrantService.revoke` stores one. It moves only live grants to
+  `revoked`, creates no key and is audited (`MSA_SESSION_REVOKED`). A
+  `remote` pause revokes every delivered or applied grant. Who may revoke:
+  - the grant's own technician;
+  - a Platform Admin;
+  - the business's own non-technician member with `computers:edit`.
+
+  Revoking never asks for a fresh confirmation. The agent verifies before
+  acting, and a revocation only ever ends a session.
+- **Evidence.** `msa/session-timeline.ts` is pure: Requested → Authorized →
+  Received → Applied → Launched → Connected → Disconnected / Expired /
+  Revoked / Failed. Launched is never Connected, and every timeline says
+  what the agent cannot see.
+- **Cutover runs** (`msa/cutover-runs`) are a Platform Admin's. Start,
+  advance and confirm name `msa.cutover`; halt and rollback never ask.
+  - The canary must be verified before any batch.
+  - Every computer goes through `MsaManagedService.cutover`, with its own
+    blockers and audit row; a refused one is skipped with its code.
+  - Batches are at most 25, the next waits for the last to read back (or an
+    hour), and nothing runs on a timer.
+  - Only the run service writes `MsaCutoverRun` / `MsaCutoverMember`.
+- **0090** CHECKs `revoked`, the sources, the reasons, a revocation's shape
+  and nine-hour window, one open run per business and a run in one
+  business (trigger).
+
+Behavioural proof: `e2e-msa-sessions.mjs` (port 3971, in `run-e2e.sh`).
+Unit: `unit-msa-sessions.mjs` (in CI), which rebuilds and asserts the
+shared fixture `internal/msa/testdata/msa-revocations.json`, and the Go
+`internal/msa/grant` and `internal/msa/enforce` session tests. Lab:
+`TestLabRustdeskEnforce` adds revocation → session end and the control
+ceiling's apply and readback. **It has run only on Windows Server in the
+lab**, never on a desktop, with a real remote connection, or on the fleet.
+
+§84 (0.74) is Admin → Security (`docs/server-security.md`). The page reads
+this host as `reboot` and changes it only through the sudoers lines the
+installer already grants.
+
+- **One exec site**, `admin/host-security/host-runner.ts`: `spawn` with
+  `shell: false`, argv only from `argvFor`'s closed switch, fail2ban
+  arguments through `f2bArgsOk` (the `rem0te-f2b` wrapper's own shapes).
+  Nothing else in the module imports `child_process`.
+- **Every sudo command** is `sudo -n` and a NOPASSWD line of
+  `deploy/scripts/install.sh`, word for word; the runner never names
+  `fail2ban-client`.
+- **Every mutating route** is `assertPlatformAdmin`, then `assertFresh`
+  naming `server.security` before the service call (the lockout:
+  `login.lockout`, only when it weakens).
+- **Every host change** records `HOST_SECURITY_CHANGED` with its outcome;
+  a failed command is `502 HOST_COMMAND_FAILED`, never success. Lockout
+  changes record `LOGIN_POLICY_CHANGED`.
+- **Tests never touch the host.** `SECURITY_HOST_FIXTURE` is read only
+  under `NODE_ENV=test`; a test process without one refuses every change
+  (`503 HOST_CHANGES_OFF_IN_TEST`).
+- **Removed for good**: `npm audit fix`, ESLint / semgrep on the server, the
+  Caddy `/load` "renew". The posture's `OFF_SWITCHES` must name every
+  `*_SWEEP` / `*_SEALER` the API reads, so a new switch adds a line there.
+- Unknown is never OK: a check whose source cannot be read is `unknown`,
+  and the score counts only decided checks. Release root keys are always
+  unknown (§56); the web shows `sudo rem0te-signed-status`.
+
+0.75.1 extended §84 for accepted risks and two false positives:
+
+- **Accepting a finding** (`POST findings/:id/accept`) is Platform Admin,
+  then `assertFresh` naming `server.security` (it hides a warning), then
+  `acceptFinding`. **Re-opening** (`DELETE` on the same path) is Platform
+  Admin and never asks. It is the one mutating route without a step-up.
+- **One closed list.** Only `ACCEPTABLE_FINDINGS` in
+  `admin/host-security/acceptance.ts` can be accepted; 0093's CHECK names the
+  same ids in the same order. `NEVER_ACCEPTABLE` is disjoint from it and
+  holds a Platform Admin without MFA, break-glass without both factors, the
+  audit chain, empty SSH passwords, `NODE_ENV`, every `process.switch.*`
+  and every `web.tls*`. `acceptance.ts` is pure (`node:crypto`, posture's
+  types).
+- **Audited.** An acceptance is written with `logOrFail`
+  (`SECURITY_FINDING_ACCEPTED`), and closed again if the audit write fails.
+  Every end of one is a conditional write audited as
+  `SECURITY_FINDING_UNACCEPTED` with its cause (`unaccepted`, `expired`,
+  `resolved`, `evidence_changed`). Only `SecurityService` writes
+  `SecurityFindingAcceptance`, and no row is deleted.
+- **It holds only on the same fingerprint** (sha256 of id, status and the
+  finding's `basis`) and before its expiry (none by default, at most 365
+  days). The basis never leaves the API. An accepted finding keeps its
+  status, is never shown as OK, and carries no penalty; coverage is
+  unchanged.
+- **Listeners.** `ss -Htlnup` runs as `reboot`, never through sudo. An
+  unconnected UDP socket inside `/proc/sys/net/ipv4/ip_local_port_range`
+  is an ephemeral client socket (hbbs's), shown as information. TCP, and
+  UDP outside the range, are judged as before; an unreadable range excuses
+  nothing.
+- **SSH** is first match wins: a value is Unknown only when an unreadable
+  file comes before its first readable setting (`unreadableBefore`).
+
+Behavioural proof: `e2e-host-security.mjs` (ports 3991–3994, in
+`run-e2e.sh`; 3994 is the host after its evidence changed); unit:
+`unit-host-security.mjs` (in CI); `e2e-ui.mjs` opens every tab against the
+fixture host and drives the accept dialog.
+
+§85 (0.75) is the device page's **Tools** panel: a menu of what can be done to
+a computer that opens the flow that already does it, never a second way in.
+`apps/web/lib/device-tools.ts` is pure (no import, no fetch, no clock) and
+decides each tool's state (coming later, unsupported, inactive, not
+permitted, not configured, checking, needs a newer agent, paused, offline,
+needs approval, available). The panel (`tools-panel.tsx`) only reads what the
+tabs already read — the action catalog, the diagnostics catalog and the
+containment banner — with no mutation and no Managed Secure Access route.
+Every action it names is an approved catalog id and every check a listed
+diagnostics key; its one link is the existing diagnostics report. No API
+route names "tools"; the server stays the authority. Unit:
+`unit-device-tools.mjs` (in CI); browser: `e2e-ui.mjs`.
+
+§86 (0.76) is the read-only diagnostics palette: thirteen more catalog keys
+(Defender, firewall, BitLocker, Secure Boot / TPM, local administrators, a
+DNS lookup, a TCP port test, routes, time sync, activation, unexpected
+shutdowns, scheduled tasks, sessions) on §20's path unchanged. No new action,
+nothing signed, no new route, nothing that changes the computer.
+
+- **The agent block** (`# ---- Read-only palette (0.76)` in
+  `windows-script.ts`) passes `assertPaletteBlockSafe`, which `template()`
+  returns through. It allows only `Get-*` and a short read-only list, and no
+  `Set-`/`Enable-`/`Disable-`/`Remove-`/`Start-`/`Stop-`/`Restart-`. It has
+  no `Invoke-Expression`, no download and no script block, a fixed list of
+  .NET calls, and one `New-Object` (the TCP client).
+- **One process.** The call operator appears exactly once:
+  System32's `w32tm.exe /query /status`.
+- **Never read:** a recovery password, a protector id, a product key or a
+  task's actions. §86 checks all of this again, independently of the guard.
+- **Typed parameters** exist for `dns_lookup { name }` and
+  `tcp_port { host, port, timeoutSeconds }` only.
+  - They are checked by `parseDiagnosticParams` at request (before anything
+    is read) and again at delivery (`bad_params`), by 0092's CHECK
+    (`ELSE "params" IS NULL`), and by the agent (`Test-Rem0tePalKeys`).
+  - The host-name rule is the same text in `catalog.ts`,
+    `windows-script.ts` and both CHECK clauses.
+  - Both keys need `computers:connect`.
+- **Interpretation.** `interpret.ts` is pure. Unknown or Unsupported is never
+  Healthy. OS support comes from a static table and goes Unknown after a
+  year.
+- **Agent version.** A palette key on an agent older than 0.76.0 is
+  `DIAGNOSTIC_NEEDS_NEWER_AGENT`. It is the heartbeat script, not a Go
+  build: signed agents get it at the next `rem0te-signed-publish`.
+
+Unit: `unit-diagnostics-palette.mjs` (in CI; with `PWSH`, stub runs).
+Behavioural: `e2e-diagnostics-palette.mjs` (port 4011, in `run-e2e.sh`).
+Lab: `agent-lab-windows (diagnostics palette)`. **It has run only on GitHub's
+Windows Server runner**, never on a desktop or the fleet.
+
+§87 (0.77) is the background terminal (`docs/remote-terminal.md`). **It
+reverses three rules for this feature only, at the owner's request**
+("background terminal … both directions"), as §41, §62, §67, §75 and §76
+were:
+
+- §14's closed catalog: a terminal is not a catalog action and the approval
+  signer never sees it;
+- "the agent runs no process" (§14, §61): the remote worker starts
+  `cmd.exe` or `powershell.exe`;
+- §39's constant command line: the command line is still constant, but the
+  shell's stdin is what the technician types.
+
+Approved actions, scripts, patching and software are unchanged, and the
+signer gains nothing. What contains it:
+
+- **Who.** `computers:terminal` is in `PLATFORM_CAP`, never `CAP`, so no
+  Business Owner, grant, preset or SSO mapping holds it (an owner holds every
+  business capability, so a business capability would make default deny a
+  setting the business could switch off). The opener is the only one who reads
+  or types; others with `computers:view` see that it exists.
+- **Opening**, in order: scope, the shell (`cmd` / `powershell`), a reason
+  (3–500), `assertFresh` naming `terminal.open` — **the one catalog key whose
+  default is `ask`** (§62; still relaxable through `confirm.relax`) — then
+  `openRefusal`: the pool (§70), Windows + `runsSignedAgent`, a device
+  secret, agent ≥ 0.77.0, a `remote` pause, reporting, one per technician,
+  three per computer; `TERMINAL_OPENED` with `logOrFail`, then the row.
+- **Clocks.** 15 minutes idle, 60 in all (`limits.ts`, Go `limits.go`, 0094's
+  CHECK). Only input and Keep alive move the idle clock; reading or
+  reconnecting never does; the hard limit is never extended. Every read,
+  write and agent call settles first; `TERMINAL_SWEEP` (every 30 s) ends the
+  rest; the worker enforces both from its own start and kills everything 90 s
+  after losing the portal.
+- **Ending.** The technician (`TERMINAL_CLOSED`), a Platform Admin or the
+  business's own member with `computers:edit` (`TERMINAL_REVOKED`); never a
+  fresh confirmation. A `remote` pause refuses new terminals and ends live
+  ones (`paused`).
+- **Transport.** Outbound only, independent of `MSA_GRANTS`: the heartbeat
+  says `remotePoll` only to an authenticated signed agent that may act, the
+  signed heartbeat starts `rem0te-agent.exe remote-worker` (no argument), and
+  the worker long-polls `POST /remote/agent/poll` (20 s) and posts to
+  `/remote/agent/terminal/output`, each with the device secret checked first.
+  Nothing listens on the computer.
+- **One exec site** (`internal/remote/spawn_windows.go`): System32's
+  `cmd.exe /D` or `powershell.exe -NoLogo -NoProfile -NonInteractive -Command -`
+  by absolute path, constant arguments, created suspended, in a Job Object
+  with `KILL_ON_JOB_CLOSE` before it runs; ending terminates the job (the
+  whole tree). The worker is told only the shell's name.
+- **The record.** Audit rows carry ids, the shell, the reason, durations and
+  byte counts, never input or output; nothing in `remote-ops/` or the worker
+  logs content. Frames are deleted once delivered and with the session.
+  Transcripts are opt-in per business (`RemoteOpsSetting`, a Platform Admin's,
+  `REMOTE_OPS_SETTINGS_CHANGED`), 30 days by default.
+- `TERMINAL_SWEEP=off` is exact, exported by `run-e2e.sh`, set by `e2e-ui.mjs`
+  and in §84's `OFF_SWITCHES`. **Never set it in production.**
+
+Publish the 0.77 agent before anyone relies on it; the server refuses older
+agents. Behavioural proof: `e2e-terminal.mjs` (port 3975, `REMOTE_SIM`, the
+worker's own code against `/bin/sh` — simulation, not Windows). Unit:
+`unit-terminal.mjs` (in CI) and the Go `internal/remote` tests. Lab:
+`TestLabTerminalAsAdministrator` / `TestLabTerminalAsSystem` (output,
+`whoami`, the tree killed on end and on expiry). **It has run only on
+Windows Server in the lab**, never on a desktop or the fleet.
+
+§88 (0.78) is background file transfer (`docs/file-transfer.md`). **It
+extends §87's reversal to files, at the owner's request**: the agent writes
+and reads, as SYSTEM, a path a Platform Admin typed. It is the first time the
+agent takes a path from the portal. Nothing else is relaxed, and it travels
+over §87's worker and long-poll (no new exec site, no listener).
+
+- **Who.** Two platform-only capabilities, `computers:files_upload` and
+  `computers:files_download` (`PLATFORM_CAP`, never `CAP`), for the same
+  reason as `computers:terminal`. Only the technician who asked moves bytes
+  (`mine()`: their own transfer, in that direction).
+- **Asking**, in order:
+  1. scope with the direction's capability;
+  2. `checkPath`, a reason (3–500), and for a send the size within the
+     business's `fileMaxMb` (default 100, CHECK 1–2048) and the SHA-256;
+  3. `assertFresh` naming `files.transfer` (default `off`);
+  4. `fileRefusal`: the pool, Windows + `runsSignedAgent`, a device secret,
+     agent ≥ 0.78.0, a `remote` pause, reporting, two live per computer;
+  5. `FILE_TRANSFER_REQUESTED` with `logOrFail`, then the row.
+- **The path rule** is one fixture, `internal/remote/testdata/file-paths.json`,
+  asserted by Go's `CheckPath` and the portal's `checkPath`. It allows only a
+  drive-letter absolute path with backslashes, and refuses UNC, device, `..`,
+  streams, reserved names and trailing dots or spaces. 0095 refuses `..` and
+  `/` too.
+- **On the agent** (`files.go`, `fs_windows.go`):
+  - only a fixed or removable drive;
+  - a reparse point on any folder or the target is `reparse_point`, and no
+    folder is ever created;
+  - the target is an `O_EXCL` temporary file beside it, checked by handle
+    (`GetFinalPathNameByHandle`);
+  - the whole SHA-256 is checked before `MoveFileEx`, which gets
+    `REPLACE_EXISTING` only when the transfer says overwrite;
+  - a fetch is hashed, declared, re-read and refused if it changed.
+
+  The file code runs no process and opens no socket. The worker logs ids,
+  directions and codes only.
+- **Bytes are temporary.**
+  - Chunks are 512 KiB, each with its own SHA-256, at most eight waiting
+    (0095 CHECKs).
+  - Chunks are deleted as they are acknowledged and when a transfer ends, and
+    a finished fetch's after 15 minutes.
+  - Audit rows carry the path, size and SHA-256, never content.
+  - Only `FileTransferService` writes the two tables.
+- **Clocks.** 60 minutes in all (TS, Go, 0095), 10 minutes without progress,
+  ended by every read and by `TERMINAL_SWEEP`. A `remote` pause ends live
+  transfers. Cancelling (the technician; a Platform Admin or the business's
+  own `computers:edit` revokes) never asks.
+
+Publish the 0.78 agent before anyone relies on it; the server refuses older
+agents. Behavioural proof: `e2e-files.mjs` (port 3977, `REMOTE_SIM` with
+`-files-root`: a directory and symbolic links standing in for NTFS and
+reparse points, not Windows). Unit: `unit-files.mjs` (in CI) and the Go
+`internal/remote` file tests. Lab: `TestLabFilesAsAdministrator` and the
+SYSTEM run inside `TestLabTerminalAsSystem` (send, exists then overwrite,
+fetch with hashes, a junction and a UNC path refused). From 0.184 (§174) an
+upload's folder is held by handle without `FILE_SHARE_DELETE`, the temporary
+file is made relative to it with no sharing and a SYSTEM + Administrators
+DACL, hashed back through its handle and renamed by handle
+(`ReplaceIfExists` only for overwrite); `MoveFileEx` is gone. **It has run only on
+Windows Server in the lab**, never on a desktop or the fleet.
+
+§89 (0.79) is rollback and repeatability per catalog action (roadmap 2.1).
+Every one of §14's twelve actions declares how it is undone and whether a
+second run with the same parameters is harmless, as data in the closed
+catalog on both sides:
+
+- **The agent**: `Action.Rollback` (`Rollback{Kind, Via}`) and
+  `Action.Repeatable` in `internal/action/catalog.go`, with `RollbackKinds`.
+- **The portal**: `CatalogAction.rollback` (`{ kind, via?, how }`) and
+  `.repeat` (`{ safe, why }`) in `actions/catalog.ts`, with `ROLLBACK_KINDS`.
+
+The kinds are a closed list, `none`, `inverse` and `read_only`, in that order
+on both sides. An `inverse` names the catalog action that undoes it, and
+nothing else names one. `read_only` is always safe to repeat. The two copies
+agree action by action in §14's order, and with the shared fixture
+`internal/action/testdata/rollback-repeat.json`, which the Go test and the
+unit test both assert. Ten actions are safe to repeat; the scheduled restart
+and the script run are not. **It is data only in 0.79**: nothing on the agent
+reads either field, so no plan, envelope, heartbeat or result changes. It
+ships inert in the next signed agent build, and an older agent is unaffected.
+On the portal both are only served, by `GET /actions/catalog` and the job
+view; nothing decides on them. Roadmap 2.2's bounded retry is the release
+that may read `repeat.safe`, and it changes §89's last two checks in the same
+commit. It did, in 0.116 (§110): `retryRefusal` in `actions/retry.ts` is the
+one reader that decides, the signer's view and approval page serve `repeat`,
+and the agent still reads neither field. Adding a catalog action means declaring both on both sides and in the
+fixture and the `docs/approved-actions.md` table. The same release counts a
+multi-computer plan's targets for the Actions tab (`actions/target-tally.ts`,
+counts only) and marks it *Partial*. Unit: `unit-action-rollback.mjs` (in CI)
+and the Go `internal/action/rollback_test.go`; browser: `e2e-ui.mjs`.
+
+§90 (0.80) is mobile devices through an MDM provider
+(`docs/mobile-devices.md`, roadmap 3.1). **Read-only, and no real provider
+exists.** (§89 is 0.79's.)
+
+- **The module.** `apps/api/src/mdm/` is the only place a provider is read.
+  `model.ts` (no imports), `command-state.ts` (only `./model`) and
+  `schemas.ts` (zod, `./model`, `common/text`) are pure. No MDM provider host
+  (Microsoft Graph or Intune, the Android Management API, Apple's push or
+  enrollment services) appears anywhere in `apps/api/src`, and the module
+  holds no `https://` URL.
+- **The driver** (`MdmDriver`, on the `PsaDriver` pattern) has `ready`,
+  `listDevices` and `listCommands` only: no send, cancel or wipe. A new
+  provider is one file in `mdm/drivers/`, its key in `PROVIDERS` and in
+  0096's CHECK. Its HTTP goes through `common/safe-https.ts` only.
+- **The stand-in is test-only and loopback-only.** `MDM_TEST_BASE_URL` is read
+  once, in `standinBase()`, and only through `testLoopbackAllowed`
+  (`NODE_ENV=test`, `http://127.0.0.1:<port>`). Otherwise `ready()` is false
+  and a listing throws `not_ready` before any request.
+- **The sweep.** `MDM_SWEEP=off` is exact. `run-e2e.sh` exports it (and passes
+  it to the scratch-API suites), `e2e-ui.mjs` sets it, and §84's
+  `OFF_SWITCHES` names it. It is bounded (20 connectors a pass, 20 device
+  pages and 10 command pages of 100), skips an `integration` pause, claims a
+  connector conditionally, and marks a device `not_reported` only after a
+  complete listing.
+- **Closed lists agree.** Providers, platforms, ownership, management scope,
+  enrollment, compliance, command kinds, command states, origins and sync
+  results are the same in `model.ts` and 0096's CHECKs, in order.
+- **Accepted is not completed.** `providerAcceptedAt` and `deviceCompletedAt`
+  are separate. The state machine refuses a completion without an acceptance
+  (`not_accepted`), never back-fills one, and keeps final states final. 0096's
+  CHECKs and the `MdmCommand_final_trg` trigger hold the same shape.
+- **Scoped reads.** Four GETs under `mobile-devices`, each
+  `@RequireCapability(CAP.MOBILE_VIEW)`. The service's `scope()` runs first in
+  every read: a Platform Admin may name a business; a technician needs
+  `mobile:view` on a whole-business grant; everyone else is pinned by
+  `requireScope`. Another business's or tenant's device is a 404. There is no
+  write route.
+- **Who.** `mobile:view` is a business capability, not in
+  `DEFAULT_BUSINESS_USER_CAPABILITIES` or any legacy role, and no preset
+  produces it.
+- **Writers.** Only `MdmSyncService` writes `MdmConnector` (its sync fields),
+  `MobileDevice` and `MdmCommand`. Nothing in `apps/api/src` creates a
+  connector. 0096's three triggers keep connector, device and command in one
+  business and tenant.
+- **What is kept.** No IMEI, phone number, MAC or user is in the schema. A
+  BYOD device's serial is dropped in `parseDevice`, and 0096 refuses one.
+
+Behavioural proof: `e2e-mdm.mjs` (ports 4021–4022, a loopback stand-in, in
+`run-e2e.sh`). Unit: `unit-mdm.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`mobileDevicesUi`). **No real provider or device has been used.**
+
+§91 (0.81) is backups: roadmap 4.1 and 4.2 (`docs/backups.md`), **read-only**.
+Nothing starts a backup, a restore, a drill or a failover.
+
+- **Reaching a provider.** No provider is reached from outside
+  `apps/api/src/backups/drivers/`. There is no fetch or raw request in
+  `backups/`, and safe-https is used only in the drivers. The one driver is
+  the loopback stand-in, which reads `BACKUP_TEST_BASE_URL` only through
+  `testLoopbackAllowed` (`NODE_ENV=test`, `127.0.0.1`). A real driver must
+  take a public DNS name with valid TLS (decision 17). Comet is planned.
+- **The St0r push** (`POST /backups/push`) is `@Public` and rate-limited. The
+  token is `rbk_<connection>_<secret>`, stored only as SHA-256 and compared
+  with `timingSafeEqual`. An unknown connection, a wrong secret and a revoked
+  token all get the same 401. **The business is the token's connection's,
+  never the body's**: the feed is strict and has no business field.
+- **Completion, integrity and a verified restore are never collapsed.**
+  - The feed has no `restoreTest` or `verified` field.
+  - `deriveRestoreTests` decides a job's restore test from the newest
+    non-simulated drill of its own recovery point.
+  - 0097's CHECK and trigger refuse anything else.
+  - A simulated drill never counts.
+  - A successful job is never shown as verified.
+- **Writers.** Only `BackupIngestService` writes asset, job, point and drill
+  rows. Monitoring reads them and writes none.
+- **Reads** go through `BackupsService.assetWhere`:
+  - a Business Owner or Platform Admin sees the business;
+  - anyone else needs `backups:view` (not a default). A Business User sees
+    only assets on computers they can see, never an unlinked one. A
+    technician needs an assignment that carries it.
+- **Connections** are `PlatformAdminGuard`.
+  - Create needs `assertFresh` naming `backup.connection` (§62, default
+    `off`) and `logOrFail` before the row.
+  - Revoke never asks.
+  - RPO/RTO targets need `monitoring:configure` and are audited.
+- **The monitor kinds** `BACKUP_STALE`, `BACKUP_FAILED`, `DRILL_FAILED` and
+  `RPO_EXCEEDED` are opt-in, never in `RECOMMENDED`, and live in their own
+  `BACKUP_KINDS`. 0.55's `INVENTORY_KINDS` is unchanged.
+  - They are swept from stored rows on the inventory cadence, so
+    `MONITOR_SWEEP=off` stops them.
+  - Each alert is one per asset, keyed `<rule>:<computer>:<asset>`. An
+    unlinked asset raises no alert.
+- **The 4.2 templates** are `SERVICE_STOPPED` with `alertIfMissing: false`,
+  each from a cited vendor source, added only on request through
+  `createRule`. There is no event template, because no vendor documents a
+  failure event.
+- **`BACKUP_SYNC_SWEEP=off`** is exact, exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. A pull skips an
+  `integration` pause; a push is accepted under one.
+
+Behavioural proof: `e2e-backups.mjs` (ports 4051–4053, a loopback stand-in,
+`MONITOR_SWEEP` on, in `run-e2e.sh`). Unit: `unit-backups.mjs` (in CI).
+Browser: `e2e-ui.mjs`. **No real St0r push or Comet server has been seen.**
+
+§92 (0.83) is Settings → Mobile devices: M1 of `docs/own-mdm.md`, the Apple
+push certificate and the Google service-account key, **offline**. Nothing
+enrolls and nothing calls Apple, Google or mdmcert.download.
+
+- **Sealed.** Four purposes, each used only in `MdmSetupService`:
+  `rem0te-apns-push-key-v1`, `rem0te-apns-push-cert-v1`,
+  `rem0te-mdm-vendor-key-v1` and `rem0te-amapi-sa-key-v1`. The view names a
+  sealed column only as a presence test. No return, audit meta or log line
+  carries a key, a certificate body, a CSR or a sealed value. The CSR leaves
+  only through `pushCsr()`, and the signed request only through
+  `signPushRequest()`.
+- **Offline.** No Apple or Google host and no HTTP client anywhere in
+  `mdm/setup/`; the only URL is the plist DTD identifier in `pki.ts`. Links
+  to Apple and Google live in the web page only.
+- **Pure.** `setup/pki.ts` imports only `node:crypto`, and `setup-model.ts`
+  imports nothing. Neither reads a clock. Both are tested in CI
+  (`unit-mdm-setup.mjs`) with stand-ins made at run time
+  (`scripts/lib/test-pki.mjs`); no key or certificate file is committed.
+- **Who.** `PlatformAdminGuard` on the controller. The eight writes call
+  `assertFresh` naming `mdm.setup` (§62, default `off`) first; the four
+  deletes never ask. Only `MdmSetupService` writes `MdmPlatformSetup`, never
+  creating or deleting it, and every write is conditional on the revision
+  read (`409 MDM_SETUP_CHANGED`). Every credential change is `logOrFail`
+  before its write.
+- **The topic.** A certificate is matched to the sealed key, then to the
+  topic rule: a renewal keeps the topic, a different one goes only through
+  `replace` naming the current topic, and no new key is made while a
+  certificate is installed.
+- **Reminders** (30, 14, 3 days, and expiry) run only from the MDM sweep
+  (`MDM_SWEEP=off` stops them), are held by a global `notifications` pause,
+  and are claimed by a conditional write before the security alert.
+- **0100** holds one row, never deleted, with the model's lists, sealed
+  shapes, all-or-nothing credentials and the topic's form.
+
+Behavioural proof: `e2e-mdm-setup.mjs` (ports 4071–4072, in `run-e2e.sh`).
+Unit: `unit-mdm-setup.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`mdmSettingsUi`). **No real Apple or Google credential has been used.**
+
+0.84 extended §92 for step 6. There are now five purposes
+(`rem0te-mdm-profile-sign-v1` joins them), ten writes and six deletes. The two
+in-memory openers, `openPushIdentity` and `openProfileSigner`, are the only
+returns that carry a key, and §93 holds their callers.
+
+0.85 extended §92 for Android. There are now eleven writes (the recorded
+quota, `PUT android/quota`) and still six deletes. A third opener,
+`openAndroidCredential`, returns the service-account key in memory for
+Google's token exchange, and §94 holds its one caller. `mdm/setup/` still
+calls nothing: Android's calls are `drivers/android/amapi.ts`'s.
+
+§93 (0.84) is Rem0te as the Apple MDM server: M2 of `docs/own-mdm.md`,
+enrollment, check-in and inventory. **Nothing has run on a real iPhone or
+iPad, and no real APNs call has been made.** (§92 is 0.83's.)
+
+- **Hosts.** §90's provider-host check is now an exact allowed list:
+  `api.push.apple.com` once, as `APNS_ORIGIN` in `mdm/apple/apns.ts`, and
+  nowhere else (no sandbox host).
+- **One push site.** `apns.ts` is the only importer and caller of
+  `common/safe-h2.ts`. safe-h2 is the only module that presents a client
+  certificate, and it keeps every safe-https rule: a public name resolved and
+  judged on connect, the checked address with SNI, TLS 1.2+, verified, h2
+  only, no redirects, bounded. The body is exactly `{"mdm": PushMagic}`. The
+  loopback stub is read only in `apns.ts`, through `testLoopbackH2Allowed`
+  (`NODE_ENV=test`, `https://127.0.0.1:<port>`).
+- **Sealed in memory.** The push identity is opened only by
+  `AppleMdmService.pushPass`, the profile signer only by
+  `AppleEnrollmentService.claim`. The profile key is sealed before the
+  `logOrFail` and the write.
+- **The CA is not the portal's.** Nothing in `apps/api/src` names step-ca,
+  its directories or keys, and nothing in `mdm/` spawns a process. The CA is
+  `deploy/mdm-ca/rem0te-mdm-ca-setup.sh`:
+  - a pinned SHA-256 and its own user;
+  - `127.0.0.1` only;
+  - ACME with `device-attest-01` and Apple attestation only;
+  - SCEP refused without `--prefix`;
+  - keys never overwritten.
+
+  The Caddyfile has exactly one step-ca route, `/acme/rem0te-mdm/*`, verified
+  against the CA root, commented out until deploy. From 0.84.1 it must carry
+  `header_up Host {host}`: Caddy sends an https upstream its own address as
+  Host, and step-ca's directory then named `127.0.0.1:9451`.
+- **Closed commands.** The request types (the five inventory commands, in
+  order) and the command, device and link states are 0101's CHECKs, word for
+  word. No lock, erase or other request type exists in `mdm/apple`.
+  `ACCESS_RIGHTS` is one constant, 1309: erase (8) is granted at enrollment
+  (decision 25) but never sendable, because no such request type exists. It is named only by
+  `protocol.ts` and `profile.ts`. Every command body comes from its type
+  (`commandFor`).
+- **Verified first.** `checkin` and `server` call `verified()` (the detached
+  CMS against the uploaded device CA) before parsing. A refusal is a 401
+  with no body. Every message after `Authenticate` must match the UDID and
+  the certificate SHA-256. `Authenticate` needs the push topic and iOS 16,
+  and consumes a claimed link inside its transaction. The three device routes
+  are `@Public` and rate-limited. The raw body is bounded (64 KB / 2 MB) and
+  applied only to `AppleDeviceController`.
+- **Links.** Creating one is Platform Admin, then `assertFresh` naming
+  `mdm.enroll` (§62, default `off`); revoking never asks. The token is 32
+  random bytes shown once, and only its SHA-256 is stored. The claim and the
+  consume are single conditional updates, and only `AppleEnrollmentService`
+  writes links. 0101 caps a link at 24 hours and makes its final states
+  final.
+- **No PKCS#12** anywhere. A SCEP identity comes only from
+  `scepTestIdentity` (`NODE_ENV=test`, `127.0.0.1`), and production is ACME,
+  hardware-bound and attested.
+- **Writers.** Only `AppleMdmService` writes `AppleDevice` and
+  `AppleCommand`. The Apple code writes no `MobileDevice`, `MdmCommand` or
+  connector; the sync does. The only Apple connector it creates is an
+  enabled `apple` one, in `ensureAppleConnectors` (0.85 adds `android`, §94).
+- **Digest.** SHA-1 is accepted in `Mdm-Signature` for now (decision 28).
+  Every verified message records its digest in `AppleDevice.signatureDigest`,
+  and `SIGNATURE_DIGESTS` is 0101's CHECK. Revisit once real devices have
+  checked in.
+- **Kept.** No IMEI, MEID, phone number, MAC, user or UnlockToken column, and
+  the check-in reads none of them. Links are corporate only. No push token or
+  magic in an audit row, a log line or the admin view.
+- **No new sweep.** `AppleMdmService.pass` runs only from
+  `MdmSyncService.sweep`, so `MDM_SWEEP=off` stops pushes, re-queues and
+  expiry. No Apple code consults a pause: check-ins are always answered and
+  inventory is not held, as in the design's containment table.
+
+Behavioural proof: `e2e-mdm-apple.mjs` (ports 4061–4064, in `run-e2e.sh`).
+It needs `MDMB_BIN` (mdmb built at a pinned commit) and `STEP_CA_BIN`
+(step-ca v0.30.2, SHA-256 pinned), which CI's e2e job provides. It runs a
+scratch step-ca from the real setup script under `--prefix`, ACME on loopback
+without attestation, mdmb through SCEP, and a loopback HTTP/2 APNs stand-in.
+Unit: `unit-mdm-apple.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`mdmSettingsUi`).
+
+§94 (0.85) is Rem0te as the EMM for Android, M3 of `docs/own-mdm.md`. It
+covers enterprise sign-up and a read-only inventory through Google's Android
+Management API. **No real Google API has been called, no enterprise has been
+created and no device has enrolled.** (§93 is 0.84's.)
+
+- **Hosts.** §90's allowed list adds `oauth2.googleapis.com` and
+  `androidmanagement.googleapis.com` (and the scope identifier), each once,
+  as constants in `mdm/drivers/android/amapi.ts`. §90's host pattern also
+  catches any other `googleapis.com` or `enterprise.google.com`. The web
+  builds the enrollment link, in `android-emm-steps.tsx` only.
+- **One client.** `amapi.ts` is the only Google call site, and it uses only
+  `safe-https`: `safeGet`, `safePost` and `safePatch`, which is new. The
+  stand-in is `AMAPI_TEST_BASE_URL`, read once in `amapiTestBase()` through
+  `testLoopbackAllowed`. Under `NODE_ENV=test` without one, every call is
+  `not_ready` before any request. `TEST_QUERY` admits up to 800
+  characters and only nine escapes (`: / ? = & , ( ) +`, for AMAPI's
+  escaped queries); `%3C` and every other escape stay refused. `shape.ts` is pure: it imports
+  `node:crypto` and `../../model`, and reads no clock.
+- **No destructive command.** Nothing deletes a device or calls
+  `safeDelete`. The client's writes are `signupUrls.create`,
+  `enterprises.create`, the default policy's `policies.patch`,
+  `enrollmentTokens.create` and, from 0.86, `devices.issueCommand` for the
+  three lost-device commands only (§95).
+- **The policy** is exactly `softwareInfoEnabled` and
+  `applicationReportsEnabled`, and `networkInfoEnabled` appears nowhere.
+  `devices.list` asks only `DEVICE_FIELDS`. Only `COMPANY_OWNED` is
+  corporate, so a personal device is `byod` and its serial is dropped.
+- **Sign-up.** The state is 32 random bytes, and only its SHA-256 is stored,
+  for at most an hour (0102). The callback is `@Public` and rate-limited,
+  because the session cookie is `SameSite=Strict`. It works in this order:
+  1. it claims the state with **one conditional update**
+     (`open → claimed`, unexpired), before reading anything;
+  2. it re-checks the Platform Admin, the unbound business, the pause and
+     the token, all before `enterprises.create`;
+  3. it writes `logOrFail`;
+  4. it writes `claimed → bound` and the enterprise in one transaction.
+
+  It answers only a 303.
+- **Who.** Every Platform Admin write calls `assertFresh` with a literal
+  key. The test, the quota, a sign-up and the policy name `mdm.setup`. A
+  token names `mdm.enroll`, now *Mobile enrollment links and tokens*.
+- **Containment.** Every outbound call follows its `integration` pause
+  check. The test checks the global pause; the rest check the business's.
+- **Tokens.** Google's access tokens live in one unexported in-memory map,
+  keyed by a SHA-256 of the credential. An enrollment token's value is shown
+  once, after its `logOrFail`, and never stored. Audit rows carry ids.
+- **Writers and openers.** Only `AndroidEmmService` writes `AndroidSignup`
+  and `AndroidEnterprise`. `openAndroidCredential` is the third opener (§92),
+  and only `AndroidEmmService` calls it. The sync creates connectors in
+  exactly two places: `ensureAppleConnectors` and `ensureAndroidConnectors`,
+  which makes one `android` connector per bound enterprise, named by its id.
+- **No new sweep.** `AndroidEmmService.pass` and `ensureAndroidConnectors`
+  run only from `MdmSyncService.sweep`.
+- **Operations** were read for at most 250 devices a pass in 0.85. From
+  0.86 (decision 30) none is listed: only the Operations of open commands
+  Rem0te issued, each by its own name (§95).
+
+Behavioural proof: `e2e-mdm-android.mjs` (ports 4081–4083, in `run-e2e.sh`).
+It runs against an AMAPI-shaped loopback stand-in and simulates Google's
+redirect without a cookie, including five racing callbacks. Unit:
+`unit-mdm-android.mjs` (in CI). Browser: `e2e-ui.mjs` (`mdmSettingsUi`,
+steps 3–6 from seeded rows).
+
+§95 (0.86) is lost-device commands, M4 of `docs/own-mdm.md`: lock, start
+lost mode and stop lost mode, on Rem0te's own Apple MDM and Android EMM.
+It is the first time Rem0te sends anything to a phone or tablet. **No real
+device has received a command, and nothing has called Apple or Google.**
+(§94 is 0.85's.)
+
+- **Three kinds, never more.** `mdm/lost-device.ts` is pure (it imports
+  only `./model`, no clock) and holds `LOST_DEVICE_KINDS` (`lock`,
+  `lost_mode_start`, `lost_mode_stop`), the request's checks (at most 160
+  printable characters, no controls or bidi overrides, `PHONE_RE`; refused,
+  never trimmed) and the device's refusals:
+  - Apple lost mode only when the device reported `supervised === true`
+    (unknown is not supervised), and only under device enrollment;
+  - Android lost mode only on a `corporate` device;
+  - a lock on every enrolled device;
+  - no message where the platform shows none (an Android lock).
+
+  The console's buttons are that function's answer (`actions`). Erase,
+  wipe and retire are in no list, CHECK or command table (M5).
+- **One sender.** `MdmActionService` is the only caller of a driver's
+  `send()`. In order:
+  1. `visibleForAct`: scope with `mobile:view`, then `mobile:act`
+     (`MOBILE_ACT_REQUIRED`), then the scoped read (another business's
+     device is a 404);
+  2. the request;
+  3. `assertFresh` naming `mdm.act`;
+  4. the device's refusals;
+  5. the `actions` pause, and for Android `integration`;
+  6. `MDM_COMMAND_REQUESTED` with `logOrFail`;
+  7. the `MdmCommand` row (`origin: portal`, queued, Rem0te's own id);
+  8. `send()`;
+  9. one conditional move from `queued` through the state machine.
+- **Who.** `mobile:act` is a business capability. It is named only by
+  `capabilities.ts`, the controller and `MdmService`. It is never a Business
+  User default, a legacy role's or a preset's. `POST
+  /mobile-devices/:id/commands` is the one write on the controller.
+  `mdm.act` is a §62 key, default `off`.
+- **Nothing kept.** The message and phone number reach only the driver. Audit
+  meta says `hasMessage` / `hasPhoneNumber`. Nothing in the service logs, and
+  `MdmCommand` has no column for them. Apple's queue holds them only on an
+  open `DeviceLock` or `EnableLostMode`, and 0103's trigger clears them when
+  the command is final.
+- **Apple.** Only `queueLostDevice` queues the three lost types. It
+  re-checks that the device is enrolled in that business and supervised for
+  lost mode, and pushes at once. The device fetching the command is the
+  acceptance; `Acknowledged` is completion. Under an `actions` pause,
+  `next()` hands out only inventory and the push skips a device whose only
+  work is held. This is the one pause the Apple code consults (§93 amended).
+- **Android.** `devices.issueCommand` bodies are built only for `LOCK`,
+  `START_LOST_MODE` and `STOP_LOST_MODE` (`commandBody`; anything else is no
+  body and no request), and only the driver's `send()` calls it. The
+  Operation is the acceptance, and its name is the command's id. Decision
+  30: no Operations listing anywhere; the sync reads only the Operations of
+  open commands Rem0te issued, each by name. `TEST_LOOPBACK` admits `:` in a
+  path, for Google's custom methods on the stand-in.
+- **0103** re-makes the Apple request-type CHECK with the three lost types
+  (still no `EraseDevice`), CHECKs a portal command's kind, requester and
+  id, holds one open portal command of a kind per device (partial unique
+  index), and bounds and clears the lock-screen text.
+
+Behavioural proof: `e2e-mdm-android.mjs` (the sends, the pauses, Operations
+by name) and `e2e-mdm-apple.mjs` (the queue, held under a pause, mdmb's
+`Error`), both in `run-e2e.sh`. Unit: `unit-mdm-lost-device.mjs` (in CI).
+Browser: `e2e-ui.mjs` opens and cancels the lock dialog.
+
+§96 (0.87) is navigation preferences, favourites and recent items
+(`docs/NAVIGATION_ARCHITECTURE.md`). **Navigation is presentation, never
+access control**: hiding a menu entry hides a link, and every page and route
+still checks for itself. (§94 is 0.85's; §95 is 0.86's, #205.)
+
+- **Own rows only.** `UserNavPreference` and `UserNavItem` are read and
+  written only in `navigation/navigation.service.ts`, every call naming
+  `userId: actor.userId`. No route names another person. One exception
+  (0.89): `navigation/my-device-items.ts` reads the caller's own `device`
+  items (one `findMany`, `take: 50`) for the device list's *My favourites* /
+  *Recently opened* filter (`mine`), which the list ANDs with its own
+  `scopedWhere`; unread is nothing, and `mine` is refused in a rule.
+- **A workspace is a menu (0.90).** `workspace` (`all`, `l1`, `l2`, `l3`,
+  0105's CHECK, model.ts `WORKSPACES`, the web's `lib/workspace-modes.ts`,
+  in order) is stored and returned and read for nothing else.
+  `workspace-modes.ts` is pure and names no capability or role, and
+  `sidebarItems` only filters `visibleItems`, so a workspace never shows an
+  entry `show` hides.
+- **A kind and a reference, never a name or URL.** A record id, or a console
+  path (`PAGE_REF` in `navigation/model.ts`, the same expression as 0104's
+  CHECK, at most 120 characters). The web sends `{ kind, ref }` only.
+- **Named through the record's own rule on every read**: the device list's
+  `scopedWhere`, `GET /businesses`' and `GET /sites`' `listWhere`, the
+  library's `libraryWhere` + `viewOf` (`script-library/access.ts`, pure, which
+  only search, navigation and (0.112) the pending-approvals indicator import). Losing access hides an item; saving one
+  not visible is a 404, as is a context customer the caller cannot list.
+- **Bounded**: 50 favourites (`FAVORITES_FULL`) counted, and recent items
+  trimmed to 15, inside the write's transaction, after a per-person
+  `pg_advisory_xact_lock`. Not audited, nothing logged.
+- **Closed lists agree** in order: `model.ts`'s modes, densities, nine group
+  ids, lists and kinds, 0104's CHECKs, and the web menu's group ids.
+- **Search's 0.87 groups.** Scripts through `anyRight`, `libraryWhere` +
+  `listScope` and `viewOf`; policies (patch and automation, not restart
+  windows) through `computers:view`, then each one's own `scoped()`, with a
+  non-admin's candidates limited to `actor.businessId`.
+
+Behavioural proof: `e2e-nav-prefs.mjs` (port 4101, in `run-e2e.sh`). Unit:
+`unit-navigation.mjs` and `apps/web/scripts/unit-nav-model.mjs` (both in CI;
+the second also proves every pre-0.87 URL in `docs/NAVIGATION_MIGRATION.md` is
+reachable and Standard mode hides no page). Browser: `e2e-ui.mjs` (`navShell`).
+
+
+§97 (0.92) is the eight questions every alert answers (directive §16), display
+only. `monitoring/alert-questions.ts` is pure: it imports only
+`common/connectivity` (itself import-free), reads no clock, and its one
+caller is the alert detail. **Stale or missing telemetry is never healthy**:
+an agent-sourced alert is *Current* only inside `HEARTBEAT_STALE_MS`, *Stale*
+past it and *Unknown* with no report. **Only a measurement verifies**: a
+person's resolve is *By a person*, a monitor's `Closed:` note and a clear with
+no agent report inside the window are *Not verified*. The ticket question
+exists only with a ticket or a configured connector, learnt from
+`PsaService.configuredFor` (a read); the alert detail sends nothing. Unit:
+`unit-alert-questions.mjs` (in CI); browser: `e2e-ui.mjs`
+(`alertExplanation`).
+
+§98 (0.93) is the background tools, presented (directive §13): display only,
+and **nothing widens who may run a tool**. `apps/web/lib/tool-ops.ts` is pure
+(no import, no clock, no fetch), and `tool-chrome.tsx` makes no request.
+Deadlines come only from dates the server sent (`deadlineText` returns null
+without one), and every `TOOL_FIXES` code is one the API returns. `GET /audit`
+takes `resourceId` only after `resolveScope`, as an equality next to the scope.
+It refuses a malformed id (`BAD_RESOURCE_ID`) and an unknown action
+(`BAD_ACTION`, formerly a 500). 0106 indexes `(resource, resourceId)`. The
+terminal and files tabs keep their capability checks. Unit:
+`apps/web/scripts/unit-tool-ops.mjs` (in CI). Behavioural:
+`e2e-terminal.mjs` (audit by record, other owner gets nothing). Browser:
+`e2e-ui.mjs` (`terminalPanel`, `filesPanel`).
+
+§99 (0.94) is patching, guided (directive §14), display only.
+`apps/web/lib/patch-lifecycle.ts` is pure (no import, no clock). It holds the
+eleven stages, the per-update labels (`UPDATE_STATE`, exactly the API's
+`UpdateState` union), plain-English ownership (`OWNERSHIP`, exactly
+`posture.ts`'s `MANAGERS`) and two policy templates. **A stage is marked only
+from a fact**: *Downloaded* is Windows Update's scan-time flag, *Installation
+started* is the plan handed out, *Restart completed* is a boot after the
+result, and each says what Rem0te cannot see; *Not reported* never means done.
+**A template never makes a policy install or restart**: it has no devices,
+rings, reboot, restart, RustDesk exception or reason, applying one only fills
+the form (no `setPicked`, `setReboot`, `setRestart`, `mutate`), and the picker
+and the lifecycle card make no request. The device's `managed_elsewhere`
+refusal is unchanged. Unit: `unit-patch-lifecycle.mjs` (in CI); browser:
+`e2e-ui.mjs` (`patchLifecycleUi`, the policy form's template).
+
+§100 (0.95) is software and automation, guided (directive §15), display
+only. `apps/web/lib/automation-guide.ts` is pure (no import, no clock), and
+`components/automation/guide.tsx` makes no request. Search and filters only
+narrow what the catalog, library and schedule reads returned.
+`SOFTWARE_FAILURES` explains exactly the reasons the agent's `software.go`
+reports, and nothing it never reports; an unknown reason shows its own words.
+**A script version's steps never claim the signer's allowlist**: `scriptStep`
+reaches at most *Reviewed*, and the Run panel stays the one place that says
+whether a version is allowlisted. The new schedule's review is text above the
+unchanged button (one `create.mutate`, the same `disabled` rule). No
+alert-triggered remediation builder is drawn (roadmap 2b, deferred). Unit:
+`unit-automation-guide.mjs` (in CI); browser: `e2e-ui.mjs`
+(`automationGuideUi`, the schedule review).
+
+§101 (0.96) is guided setup (directive §18, UX P1-10a). `/setup` reads
+`GET /setup/status` (`PlatformAdminGuard`) and writes only `PUT
+/setup/steps/:step/skip`. `apps/api/src/setup/setup-steps.ts` is pure (no
+import, no clock): the eighteen steps in the directive's order, each judged
+from facts the existing reads already hold (the posture, the services, the
+counts). **A step is done only from a fact**; what could not be read is
+*Unknown*, never done. RustDesk reach from outside and backups of this server
+are never done. `SetupService` writes only `PlatformSettings.setupSkipped`
+(one conditional `updateMany`). Only `OPTIONAL_STEPS` may be skipped
+(`STEP_NOT_OPTIONAL` before the write; 0107's CHECK names the same list in
+order), and a skip is audited (`SETUP_STEP_SKIPPED` / `_RESUMED`). PSA and AI
+are optional, and setup is complete with every optional step skipped (S-5).
+The signer is asked only `configured()`, and no key or sealed value reaches
+the reply. Monitoring is counted from `RECOMMENDED_KEYS`, because §51 lets
+only the engine and the admin service read `RECOMMENDED`. Unit:
+`apps/web/scripts/unit-guided-setup.mjs` (in CI); browser: `e2e-ui.mjs`
+(`guidedSetupUi`). 0.97 (P1-10b): the page also posts to exactly three
+existing routes, its steps' own checks (`/admin/public-address/check`,
+`/email/settings/test`, `/ai/settings/test`), and nothing else. RustDesk reach
+reads hbbs only through `EnrollmentService.peerRegisteredWithHbbs` (§36's
+shared snapshot); setup spawns nothing and opens no socket. `install.sh`
+deletes `SEED_ADMIN_PASSWORD` from `api.env` after the seed and prints `/setup`.
+
+
+§109 (0.113) is Administration → Integrations (`/settings/integrations`), a
+**read-only** page. `GET /admin/integration/overview` (Platform Admin) reads
+the loaded peers file and the mappings: hosts, profiles, pinning and key
+**ids**, never a key; it writes nothing and contacts no peer. `GET
+/admin/integration/peers/:id/capabilities` answers only for a peer the file
+names, checks the global `integration` pause first, then reads through the one
+shared `peerCapabilities` cache (§16, 0.102), and writes nothing. The page has
+no mutation. Peers stay in the root-owned file: nothing in the console adds or
+changes one. With no peer it says so in one line (S-1), which `e2e-ui.mjs`'s
+standalone walk allows only there. Unit: `unit-integrations-overview.mjs` (in
+CI); browser: `e2e-ui.mjs` (`integrationsUi`, against the reference peer).
+
+§110 (0.116) is bounded retry (roadmap 2.2, `docs/approved-actions.md`). A
+request on the Actions tab may ask, never by default, for up to two retries
+after a passing failure. The agent is unchanged: a retry is an ordinary
+signed plan with its own job id.
+
+- **One pure module**, `actions/retry.ts` (node:crypto, the canonical JSON,
+  the script-run id, catalog types), on the signer build's ALLOWED list. It
+  holds the bounds (`RETRY_MAX` 2, `RETRY_WITHIN_HOURS` 24), the closed list
+  of passing failures (`window_closed`; `expired`, `remote_session_open`,
+  `session_state_unknown`; `download_failed`), `retryRefusal` (not
+  `repeat.safe`, or a script run), `retryDue` and `retryPlanProblem`.
+- **Approval.** The allowance is `{ max: 1 | 2, withinHours: 24 }`, admitted
+  by `admitRetryAllowance` after admission and the pause, portal requests
+  only, and part of the proposal's identity. The approval page shows it, and
+  the WebAuthn challenge and `/decide` use `approvalDigest` (the plan digest
+  and the allowance under `rem0te-retry-v1\n`).
+- **The signer decides.** `POST /internal/v1/plans/:id/retries` admits the
+  plan like any other, checks the pause, then `signRetry`: an original job
+  (never a retry) that is SIGNED with an allowance, `retryPlanProblem` (the
+  same action, params, reason, requester, origin, policy and display;
+  approved computers with their approved identity; at most `max` per
+  computer from its own ledger; a window from now, no longer than the
+  approved one, ending within 24 hours of it), and every approver still on
+  the roster for the business (`approver_removed`). The retry carries the
+  original approve decisions. The capability is `retries: 1`.
+- **The portal decides when.** `ActionsService.createPlan` refuses an unsafe
+  action (`RETRY_NOT_SAFE`) and anything but a person's plain portal request
+  (`RETRY_NOT_ALLOWED`), needs the capability (`SIGNER_TOO_OLD`) and cancels
+  a proposal whose echoed allowance differs. `ActionRetryService`
+  (`ACTION_RETRY_SWEEP`, every 60 s) rolls up closed windows, waits 15
+  minutes after an answered failure (shortened only under `NODE_ENV=test`)
+  and for the device to report, waits out an `actions` pause, claims the
+  target by one conditional update from null, then calls `createPlan` as the
+  requester with `retryOf`. It never calls the signer itself and writes no
+  `ActionJob`; only it writes a target's `retryState`. Every outcome is
+  audited on the root job (`ACTION_RETRY_REQUESTED`, `_REFUSED`,
+  `_EXHAUSTED`).
+- **0111** bounds `retryMax` and `retryAttempt` to 1–2, keeps a retry from
+  allowing retries, and closes `retryState` (`claimed`, `requested`,
+  `refused`, `exhausted`).
+- **The console** offers the option unticked, only for an action safe to
+  repeat and only when `GET /actions/catalog` says `retries` (the signer's
+  capability, read at most once a minute).
+- `ACTION_RETRY_SWEEP=off` is exact, exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. **Never set it in
+  production.**
+
+Reinstall the approval signer from 0.116 before relying on it. Behavioural
+proof: `e2e-action-retry.mjs` (ports 4111–4113, `RELEASE_BIN` / `ACTION_SIM`,
+in `run-e2e.sh`). Unit: `unit-action-retry.mjs` (in CI) and
+`unit-approval-signer.mjs`. **No retry has run on real Windows.**
+
+§111 (0.117) is patch blackout windows (`docs/staged-patching.md`). **It is
+the portal's hold, never a security boundary**: the signer and the agent know
+nothing of it (§111 checks that neither names one), and nothing is relaxed.
+
+- **One pure module**, `blackouts/blackout.ts` (no import, no clock).
+  `heldPlan` holds every `windows.update.install`, every deployment and
+  software-deployment ring, and every `underPolicy` plan. A person's own
+  request on the Actions tab is not held.
+- **Decided once.** `createPlan` refuses a held plan (`BLACKOUT_ACTIVE`)
+  before the signer is asked, and stores the decision as
+  `ActionJob.blackoutHeld`. `forHeartbeat` holds only a held PENDING
+  target's first delivery, never a redelivery. Those are the only two
+  `activeFor` calls in `ActionsService`. The patch policy, restart window and
+  automation sweeps skip quietly. The retry sweep counts `BLACKOUT_ACTIVE` as
+  "not yet".
+- **Writers.** Only `BlackoutService` writes `PatchBlackout`, and nothing
+  deletes one. 0112 CHECKs the name and the 31-day span, makes ending
+  all-or-nothing, and its trigger refuses any change but ending an open one.
+- **Who.** Every customer's blackout (`customerId` null) is a Platform
+  Admin's. A customer's follows restart windows' `editRefusal`.
+- **Setting never asks.** Ending one early, or cancelling one not yet
+  started, names `patching.blackout` (§62, default `off`) before the one
+  conditional write. Both are audited (`PATCH_BLACKOUT_SET` / `_ENDED`).
+
+Unit: `unit-blackouts.mjs` (in CI). Behavioural: `e2e-blackouts.mjs` (ports
+4121–4123, `RELEASE_BIN` / `ACTION_SIM`, in `run-e2e.sh`). It refuses a
+database with an open blackout for every customer, because that would hold
+every other suite's plans. **Never used on the fleet.**
+
+§112 (0.118) is KB and CVE references (`docs/staged-patching.md`). A
+reference only: nothing installs, refuses or alerts on one.
+
+- **One pure module**, `patching/references.ts` (no import, no clock), with a
+  byte-identical web copy, `apps/web/lib/patch-references.ts`: `KB_RE`,
+  `CVE_RE`, `MAX_CVES` (20), the four link hosts (`REFERENCE_HOSTS`: Microsoft
+  support, the Update Catalog, MSRC, NVD), `cleanCves` and `parseReference`.
+  Every link is https to one of them, built only from a number that passed
+  the pattern; the console's one anchor opens it with `noopener noreferrer`.
+- **The agent** reads `IUpdate.CveIDs` in `wua.ps1`'s `Describe` and checks
+  each id there and again in Go (`cleanCVEs`, `cveRE` the same source as
+  `CVE_RE`, `MaxCVEs`); `Eligible` never reads it. The heartbeat script's
+  scan does the same. `posture.ts` writes the pattern out, because the
+  approval signer's build loads it and not `references.ts` (§14).
+- **The search**, `GET /patching/references`, asserts `computers:view`,
+  parses the query before any read, reads only under
+  `endpointVisibilityWhere` AND ACTIVE, and writes nothing (no audit row).
+  It counts Windows computers that never reported, so nothing missing is
+  read as patched.
+
+Publish the 0.118 agent for CVE ids; older agents report KB numbers only.
+Unit: `unit-patch-references.mjs` (in CI). Behavioural:
+`e2e-patch-references.mjs` (port 4131, in `run-e2e.sh`) and the Go
+`TestScanKeepsOnlyWellFormedCVEs`. **No real Windows Update scan has
+reported a CVE yet.**
+
+§113 (0.119) is installed software from the Linux and macOS agents
+(`docs/inventory.md`). They stay read-only (§24, §32).
+
+- **Linux.** `software_list` asks only `dpkg-query -W` (leaving out what
+  apt's `extended_states` marks automatic) and `rpm -qa`.
+- **macOS.** It reads only the bundles under `APPS_DIR` and one folder
+  below, skips symbolic links, and converts a binary `Info.plist` only
+  through §32's one `plutil -convert xml1 -o - "$plist"`.
+- **One emitter.** `software_fields` in `posix-agent.ts` reduces every field
+  as `txt` does, caps at the server's 500 (`LIMITS.software`) and counts
+  before the cap (`softwareTotal`). A platform that cannot list sends
+  nothing, never an empty list.
+- **The server** takes the total as `softwareCount` only when it is at least
+  the list's length, and never diffs a cut list for change history.
+- **The Software tab** shows a read-only agent's list with no Managed
+  software and no Uninstall.
+
+Behavioural: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both in
+`run-e2e.sh`). **Never run on a real server under systemd or on a Mac.**
+
+§114 (0.120) is Windows security checks and stored findings
+(`docs/security-findings.md`, roadmap `sec.assessment-windows`). Read-only: a
+finding is the portal's judgement of evidence the computer reported, and
+nothing changes on the computer.
+
+- **The collector.** `security_baseline` is one more catalog key, inside §86's
+  guarded palette block. It reads registry values from one closed list
+  (`REG_VALUES` in `catalog.ts`, rendered into the agent by `psSpecLines`),
+  SMB 1.0, Device Guard, the Guest account by its RID, Defender's preferences
+  and the listening TCP ports. Exclusions are only counted
+  (`Get-Rem0tePalCount`): their paths never leave the computer. No command
+  line, executable path, account name or SID is read. An unreadable value is
+  `unreadable`, never a default.
+- **Pure.** `catalog.ts` stays import-free. `security-center/controls.ts`
+  imports only `node:crypto`, `interpret.ts` and a type from `catalog.ts`, and
+  reads no clock. `security-schedule.ts` imports only `./catalog`.
+- **Unknown and stale are never pass.** A judge that cannot read its value is
+  unknown, and a Windows default is used only where Windows documents it, with
+  the evidence saying so. A finding older than its control's freshness limit
+  (four days) reads as unknown, computed on read (`effectiveStatus`). The five
+  0.76 keys are judged through `interpret.ts`.
+- **One writer, one call site.** Only `SecurityFindingsService` writes
+  `EndpointSecurityFinding` and `SecurityFindingEvent`. `assess` is called
+  once, in `DiagnosticsCatalogService.report`, after the run's conditional
+  COMPLETED write. Its updates are conditional on the `checkedAt` it read, so
+  an older result never overwrites a newer one. It writes no audit row and
+  logs no evidence. An event is a status change only.
+- **The route.** `GET /endpoints/:id/security-findings` is `computers:view`,
+  through `assertEndpointInScope` and `endpointVisibilityWhere`, and has no
+  write twin.
+- **0113** CHECKs the statuses, severities, categories, methods and
+  managed-by values in `controls.ts`'s order. Its triggers keep a finding in
+  its computer's business and tenant, and delete a computer's findings and
+  their history when it changes business.
+
+Behavioural proof: `e2e-security-findings.mjs` (ports 4141–4142, in
+`run-e2e.sh`). Unit: `unit-security-findings.mjs` (in CI; with `PWSH`, the
+collector against stub cmdlets in three worlds).
+**It has never run on real Windows.**
+
+§115 (0.122) is the Security Posture and Endpoint Health scores
+(`docs/security-scores.md`, roadmap `sec.scores`). Two independent 0–100
+numbers, display only: nothing is enforced, alerted or sent on a score.
+
+- **Pure.** `security-center/scores.ts` has one import, a type-only import of
+  `./controls`, and reads no clock, environment or database. Every time is
+  epoch milliseconds passed in.
+- **A missing fact is never a number.** Only `pass` and `fail` are decided,
+  and only `pass` adds passed weight. Unknown, stale (past the control's
+  freshness limit), excepted and unsupported controls count neither way:
+  they only lower coverage. An exception is read before the stored status.
+  An absent or stale health input lowers coverage, never the score.
+- **No score below 50% coverage** (`MIN_COVERAGE`), for both scores: `score:
+  null`, shown as *Not enough evidence*. **A failed critical control caps the
+  posture score at 49** (`CRITICAL_CAP`); a stale or excepted one does not.
+- **The route.** `GET /endpoints/:id/security-score` is `computers:view`,
+  scoped exactly as the findings route (`assertEndpointInScope`, then
+  `endpointVisibilityWhere`), and has no write twin. Backups and alerts are
+  not health inputs, because they need `backups:view` and
+  `monitoring:alerts`, and a score built from them would leak them.
+- **One writer.** Only `SecurityScoresService` writes `EndpointScoreDaily`,
+  in one upsert of today's (UTC) row; nothing audits or logs a score.
+  0114's trigger refuses any other day, keeps a row in its computer's
+  business (the 0113 function) and drops a moved computer's rows. Its
+  CHECKs hold the ranges, the bands against the score, and no number under
+  50% coverage.
+- `SCORE_SWEEP=off` is exact. It is exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`.
+
+Behavioural proof: `e2e-security-scores.mjs` (ports 4161–4162, in
+`run-e2e.sh`). Unit: `unit-security-scores.mjs` (in CI); browser:
+`e2e-ui.mjs` opens the device's Security tab.
+**No score has been computed from a real Windows fleet.**
+
+§116 (0.123) is the Security & Compliance Center (`docs/security-center.md`,
+roadmap `ux.security-center`, `sec.score-rollups`,
+`sec.security-view-capability`): roll-ups per customer and site, findings
+across devices and JSON/CSV reports. Read-only, display only.
+
+- **Pure.** `security-center/rollups.ts` has one import, `./scores` (itself
+  pure, §115), and reads no clock, environment or database. Every time is
+  passed in.
+- **A device with no number never moves a mean.** A level's figure is the
+  mean of the devices with a number. *Not enough evidence*, no recent
+  snapshot (newest row older than yesterday, UTC) and not applicable are
+  counted apart, before the one place a score is summed. Coverage is the
+  mean over devices the score applies to, a missing snapshot counting 0.
+  **No roll-up figure below 50% coverage.** A trend point is one day's
+  stored rows, or a gap; history is never recomputed.
+- **`security:view`** is a business capability in no default, legacy role
+  or preset, named only in `capabilities.ts`, the Center's service and controller and (0.124) the exceptions service and
+  controller. A Business Owner and a Platform Admin hold it. A technician's
+  computers come only from a grant carrying it
+  (`endpointRestrictionWhere(actor, CAP.SECURITY_VIEW)`).
+- **The routes.** Six GETs under `security/compliance`, each
+  `@RequireCapability(CAP.SECURITY_VIEW)`; no write route. Every service read
+  starts in `scope()`: `security:view`, then the business (another
+  business's customer or site is a 404), then `endpointVisibilityWhere` AND
+  the grant. The device routes (`security-findings`, `security-score`) keep
+  `computers:view`: an existing route gets no new restriction in 0.123.
+- **Exports** (findings and device scores, CSV and JSON) are refused above
+  `EXPORT_MAX_ROWS`, never cut, and audited as `REPORT_EXPORTED` with
+  `logOrFail` before they leave. The meta is the report, format, row count
+  and filters (ids and closed-list values), never a name, evidence or score.
+- **"compliant with"** appears nowhere in the Center's UI, API or doc; the
+  statement says *aligned with*. PDF, branding and scheduling are
+  `sec.reports`.
+- **Navigation.** The two menu entries show only with `security:view`; that
+  is presentation (§96).
+
+Behavioural proof: `e2e-security-center.mjs` (port 4171, 4172–4173
+reserved, in `run-e2e.sh`). Unit: `unit-security-rollups.mjs` (in CI);
+browser: `e2e-ui.mjs` opens both pages with axe.
+**No roll-up has been computed from a real fleet.**
+
+§117 (0.124) is security finding exceptions (`docs/security-exceptions.md`,
+roadmap `sec.exceptions`): accepting the risk of one failing security control
+until a date. **An exception is never a pass.**
+
+- **Pure.** `security-center/exceptions.ts` has one import, a type import of
+  `./controls`, and reads no clock. It holds `NEVER_EXCEPTABLE` (every
+  control the catalog marks `critical`), the reason (3–500) and expiry
+  (1–365 whole days, default 90) rules, `exceptionStanding` /
+  `exceptionHolds`, precedence (`pickException`: one computer, then a group,
+  then the customer; then the latest expiry) and `endingFor`.
+- **It holds only on its evidence.** An exception records the fingerprint of
+  the finding it was granted from, and holds on a computer only while that
+  computer's current, fresh, failing finding has exactly that fingerprint,
+  inside its scope (`endpoint`, `group` membership, or the customer; never
+  another business). Only `fail` can be excepted.
+- **The effect.** The finding keeps its real status and shows *Excepted
+  until …*. `scoredStatus` reads stale, then excepted, before the stored
+  status, so an excepted control is neither decided nor passing: no penalty,
+  lower coverage, the pass count unchanged. The score, the daily row
+  (`postureExcepted`), the roll-ups and the Center count it apart; the
+  Center's `fail` count still includes it.
+- **`security:configure`** is a business capability in no default, legacy
+  role, preset or seed. A Business Owner and a Platform Admin hold it; it
+  implies nothing else. A group or customer-wide exception needs reach over
+  every computer of the customer (`SCOPE_TOO_WIDE`).
+- **Create**, in order: the capability, the scope (a finding the person
+  cannot see is a 404), `CONTROL_NOT_EXCEPTABLE`, validation, `assertFresh`
+  naming `security.exception` (§62, default `off`), `logOrFail`
+  (`SECURITY_EXCEPTION_GRANTED`: ids, control, scope, expiry and
+  `hasReason`, never the reason), then the one insert.
+- **Ending.** Revoke is `security:configure` and never asks. Expiry
+  (`expired`) and a changed fingerprint on a one-computer exception
+  (`evidence_changed`) are ended by the score sweep's `reconcile`, and the
+  latter also after a computer's findings are assessed. Every end is a
+  conditional `updateMany` from `endedAt` null with `SECURITY_EXCEPTION_ENDED`
+  in the same transaction. Only `SecurityExceptionsService` writes the table,
+  and nothing deletes a row.
+- **0115** CHECKs the scope's one target, the reason, the 365-day expiry and
+  all-or-nothing ending; a trigger keeps the computer or group in the
+  business, and another refuses any change but ending an open exception.
+
+Behavioural proof: `e2e-security-exceptions.mjs` (port 4181, 4182–4183
+reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
+`unit-security-exceptions.mjs` (in CI); browser: `e2e-ui.mjs`
+(`securityExceptionsUi`). **No exception has been used on a real fleet.**
+
+§118 (0.125) is vulnerability exposure (`docs/vulnerabilities.md`, roadmap
+`sec.vulnerabilities`): the CVE ids Windows Update attaches to the updates it
+still offers a computer, ranked by the CISA KEV catalogue and FIRST EPSS when
+a feed is on. **The feeds are off until a Platform Admin switches one on**
+(owner decision D2), and **Unknown is never "not exposed"**.
+
+- **Pure.** `security-center/vulnerabilities.ts` imports nothing and reads no
+  clock or environment (`vulnFeedSweepEnabled` is handed `env`). Its
+  `CVE_RE` is `patching/references.ts`'s and its 36-hour stale window is
+  `patching/summary.ts`'s. `deviceExposure` decides, in order: not Windows
+  (*Not assessed*), no agent version, an agent before 0.118 (CVE ids were
+  added then), no scan, a stale scan (all *Unknown*, with the reason), then
+  *Exposed* or *None reported*. Only an exposed or a stale scan's CVEs are
+  carried; a stale scan's are *unconfirmed*, never exposed. Ranking is KEV,
+  EPSS, CVSS (reserved, always null), computers exposed, unconfirmed.
+- **One client.** The two hosts (`www.cisa.gov`, `api.first.org`) appear only
+  in `feeds/client.ts`, as fixed constants. It makes one `safeGet`, bounded
+  (30 s, 8 MB for KEV, 256 KB for EPSS), and nothing else in
+  `security-center/` goes outbound. The stand-in is `VULN_FEED_TEST_BASE_URL`,
+  read once through `testLoopbackAllowed`. EPSS is sent only batches of at
+  most 35 ids that passed `CVE_RE`: CVE ids, never a computer, customer or
+  count. KEV is one fixed download. Every row is parsed strictly; a bad row
+  is dropped and counted, never repaired. (0.143 added the NVD and the
+  Security Update Guide, §135; 0.157 adds `api.osv.dev` and one `safePost`,
+  §149, so the client holds five hosts, six URLs, one `safeGet` and one
+  `safePost`.)
+- **Switching.** 0116 makes both `VulnFeedSetting` rows off and refuses
+  deleting one. Only `VulnFeedService.setEnabled` writes `enabled`, Platform
+  Admin only: on calls `assertFresh` naming `security.feeds` (§62, default
+  `off`) before the conditional write; off never asks. Both are audited
+  (`VULN_FEED_CHANGED`, the feed, before and after) in the same transaction.
+  An off feed's stored rows are never read.
+- **The sweep** (`VULN_FEED_SWEEP`; `=off` is exact, exported by
+  `run-e2e.sh`, set by `e2e-ui.mjs`, in §84's `OFF_SWITCHES`) is the only
+  fetcher. It fetches only a feed that is on and due (once a day, an hour
+  after a failure) and checks the global `integration` pause first (it
+  records `PAUSED` and asks nothing). Feed data older than three days is
+  shown as stale with its age.
+- **Reads.** Every route under `security/compliance/vulnerabilities` is a GET
+  under `security:view` whose service method starts in the Center's
+  `scope()` (§116). The device route keeps `computers:view` and the findings
+  route's scope. The settings routes are `PlatformAdminGuard`. Both exports
+  are audited with `logOrFail` (`REPORT_EXPORTED`: the report, the format,
+  the closed filters and the row count, never a name or a CVE) before they
+  leave.
+- **Not in 0.125:** scores are unchanged, there are no vulnerability
+  exceptions, no NVD or CVSS, no MSRC build matching and no third-party
+  application CVEs (each a roadmap item). 0.143 (§135) adds the NVD, the
+  Security Update Guide's build matches and exceptions; the hosts are four,
+  each still only in `feeds/client.ts`.
+
+Behavioural proof: `e2e-vulnerabilities.mjs` (port 4191, a loopback KEV and
+EPSS stand-in on 4192, 4193–4194 reserved, `VULN_FEED_SWEEP` on every 2 s,
+in `run-e2e.sh`). Unit: `unit-vulnerabilities.mjs` (in CI); browser:
+`e2e-ui.mjs` (`vulnerabilitiesUi`).
+**No real feed has been called from this server.** Never point a test at one.
+
+§119 (0.126) is macOS and Linux security checks in the read-only agents
+(`docs/security-findings.md`, roadmap `sec.assessment-posix`). The agents
+report a closed set of security facts with the six-hourly inventory, and still
+change nothing (§24, §32).
+
+- **Exact, read-only commands.** Linux runs `ufw status`, `firewall-cmd
+  --state`, `nft list chains` and `apt-config dump` (each through
+  `sec_bounded`, a 10 s `timeout` when there is one), `findmnt -nvro SOURCE /`
+  and `lsblk -nrso TYPE`, and reads `sshd_config` (and one level of
+  `Include`), the dnf-automatic timer links, `automatic.conf` and the kernel's
+  `lsm`, SELinux and AppArmor files, all under `SEC_ROOT` (empty outside the
+  tests). macOS runs `fdesetup status`, `spctl --status`, `csrutil status`,
+  the application firewall's `--getglobalstate` and `defaults read` of the
+  Software Update settings, a configuration profile's first. No sudo; nothing
+  is enabled, reloaded or written except `$TMPD`. §119 holds the exact list of
+  what each block runs.
+- **Omitted, never false.** A fact that cannot be read (no tool, not root, an
+  unlisted answer, an unreadable sshd file before the value) prints nothing.
+  Every line printed is a listed key and value; a value read into a variable
+  is printed only from a case arm that matched. *Not set* is `default` /
+  `unset` only when every file was read, and the judge names the documented
+  default.
+- **One emitter.** `security_fields` (posix-agent.ts) reduces each value like
+  `txt`, takes letters-only keys once, at most 32 characters and `SEC_MAX`
+  (24) facts, and sends nothing when nothing was read.
+- **A closed parser.** `security-center/posix-facts.ts` imports nothing. It
+  keeps only the reporting platform's listed keys and values and drops
+  everything else. `assessInventory` is called once, from
+  `EndpointInventoryService.completeCommand` after the SUCCEEDED write, and
+  stores through the same conditional `store` as `assess`.
+- **The controls** (`mac.*`, `linux.*`, method `inventory_v1`, 0117) live in
+  `controls.ts`, whose imports §114 holds. `mac.filevault.enabled` and
+  `linux.disk.root_encrypted` are critical (BitLocker's parity) and in
+  `NEVER_EXCEPTABLE`. Scores and the Center count a computer's own
+  platform's controls; the rest are unsupported.
+
+Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (in
+`run-e2e.sh`). Unit: `unit-security-posix.mjs` (in CI; the generated blocks
+run under sh against stubs).
+**It has never run on a real Mac or a real Linux host.**
+
+§120 (0.127) is security policies in audit mode (`docs/security-policies.md`,
+roadmap `sec.policy-engine`): what each device should have, judged against
+its security findings. **A policy reports and changes nothing on any
+device**; enforcement is `sec.enforcement`, future scope (owner decision D3).
+
+- **Audit only.** `POLICY_MODES` is `['audit']`, 0118 CHECKs the mode, the
+  one policy insert writes `mode: 'audit'` literally and any other mode is
+  `400 MODE_NOT_AVAILABLE`. No route, DTO or column can ask for enforce.
+- **Pure.** `security-center/policies.ts` imports only `node:crypto`,
+  `./controls` and `group-policy/precedence` (itself import-free) and reads
+  no clock or environment. `policy-templates.ts` has one type import.
+- **A revision** is `{ schema: 1, settings: [{ control, value }] }`, parsed
+  strictly (`parseRevision`): only catalog controls that declare `desired`
+  (an observation such as signature age never), `required` or
+  `not_required`, nothing repaired. Its digest is a SHA-256 over the
+  canonical JSON under `rem0te-security-policy-v1\n`. Revisions are never
+  edited; the same document again is `409 REVISION_UNCHANGED`. Export, then
+  import as a new revision, gives the same digest.
+- **Precedence** is one device > device group > device type > OS > site >
+  customer > every device (`WIDE_SCOPE_RANK`; the 0.35 `SCOPE_RANK` is
+  unchanged). An exclusion takes a policy off a scope. Two assignments at
+  the same level that disagree are a conflict: no value, judged `conflict`,
+  never resolved in any input order. Every setting carries its reason in
+  words and every candidate.
+- **Compliant only from a current pass.** Unknown, stale, unsupported and a
+  missing finding are `unknown`; an excepted failure (§117) is `excepted`;
+  neither is ever compliant. A device with nothing required is "Nothing
+  required", never compliant.
+- **Writes.** Create, revise and assign run: `security:configure`
+  (whole-customer reach, `SCOPE_TOO_WIDE`; a global policy is a Platform
+  Admin's), validation, `assertFresh` naming `security.policy` (§62, default
+  `off`), `logOrFail` (`SECURITY_POLICY_CREATED` / `_REVISED` /
+  `_ASSIGNED`: ids, digests, scope and `hasReason`, never the reason or a
+  name), then the one write. Removing an assignment never asks; it is a
+  conditional `updateMany` with `SECURITY_POLICY_UNASSIGNED` in the same
+  transaction. Only `SecurityPoliciesService` writes the three tables.
+- **Reads** are six GETs under `security:view`, each starting in the
+  Center's `scope()` (§116).
+- **0118** CHECKs the mode, the name, the reason, the document's shape and
+  each assignment's one target; its triggers keep a policy and its
+  assignments in one business, refuse any edit of a policy or revision,
+  allow an assignment only to be ended, and allow a delete only with the
+  customer.
+
+Behavioural proof: `e2e-security-policies.mjs` (port 4201, 4202–4203
+reserved, in `run-e2e.sh`). Unit: `unit-security-policies.mjs` (in CI);
+browser: `e2e-ui.mjs` (`securityPoliciesUi`).
+**No policy has judged a real fleet.**
+
+§121 (0.128) is management authority and policy drift, audit only
+(`docs/security-policies.md`, `docs/security-findings.md`, roadmap
+`sec.policy-authority`, `sec.policy-drift`). Who manages a setting (Group
+Policy, MDM, Configuration Manager, the Defender portal) is read, shown and
+flagged; **nothing changes a device and nothing fights another authority**.
+
+- **Presence only.** The collector's `AUTHORITY_HINTS` (`catalog.ts`) is a
+  closed list of Group Policy (`HKLM\SOFTWARE\Policies`) and MDM
+  (`PolicyManager\current\device`, the firewall's MDM store) locations.
+  `Get-Rem0tePalPresent` answers `nokey`, `unreadable`, `absent` or `set`
+  and never reads a value; only the authority loop calls it. Defender's
+  `TamperProtectionSource` arrives as a short word through
+  `Get-Rem0tePalMatch`. The sanitiser keeps closed states and
+  `TAMPER_SOURCES`. No SID, user, path or command line.
+- **Unknown is never none, and never Rem0te.** `AUTHORITIES` (0119 CHECKs
+  it) has no `rem0te`: Rem0te sets nothing. `detectAuthority` is pure: a
+  present value names its authority (MDM, then Group Policy, ConfigMgr, the
+  Defender portal); anything unread, an agent before 0.128, a control whose
+  Group Policy is indistinguishable from a local change (`undetectable`) or
+  with no source is `unknown`. A stale reading is `unknown`. Every settable
+  Windows control declares its detection; from 0.145 every settable macOS
+  and Linux control does too, from presence facts only (§137).
+- **The finding** carries `authority` and `authorityCheckedAt`, written only
+  by `SecurityFindingsService` (§114) with the judgement, and refreshed on
+  other keys' findings when a baseline arrives, each by a conditional
+  update over an older reading. It is not part of the basis or fingerprint,
+  so no exception re-opens.
+- **A policy's authority** per control is `rem0te`, `external_audit` (the
+  default, never stored, so every 0.127 digest holds) or
+  `external_ignore`. A different authority at one level is a conflict.
+  `authorityCompliance` wraps the untouched `controlCompliance`:
+  `external_ignore` under another authority is `external_ignored`, counted
+  apart and never compliant, and with authority unknown a pass or a failure
+  is `unknown`; `rem0te` under another authority, or a failure under one
+  with `external_audit`, is a conflict, flagged.
+- **Drift is history only.** Only `SecurityPolicyDriftService` writes
+  `SecurityPolicyDrift`, one insert per change (`driftChange`), called once,
+  from the score sweep for each computer it snapshots, because staleness,
+  exception expiry, assignments and revisions change compliance without a
+  new finding. It audits, alerts, mails and sends nothing
+  (`sec.policy-drift-alerts` is planned). No route reaches `policyStates`.
+- **0119** CHECKs the authority and drift states, a change and the chain
+  (`previousId`, unique); its triggers keep a row in its business and
+  policy, refuse any UPDATE, and drop a moved computer's rows.
+
+Behavioural proof: `e2e-security-authority.mjs` (port 4211, 4212–4213
+reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
+`unit-security-authority.mjs` (in CI; with `PWSH`, the collector against
+stub cmdlets); browser: `e2e-ui.mjs` (`securityPoliciesUi`).
+**No authority has been read on a real Windows device.**
+
+§122 (0.130) is the security read API for PSA tools (`docs/PUBLIC-API.md`,
+roadmap `in.security-api`): ten reads under `pub/v1/security`. Read only:
+nothing changes on a device, and nothing is written.
+
+- **The routes** are ten GETs on `PublicApiController`, so they are counted
+  per key (`@ThrottleByApiKey`, 0.121) and nothing skips the throttler.
+  From 0.149 exactly two POSTs name `security` there, each with its own
+  scope (§141); nothing else writes.
+- **The scope.** Each requires exactly `security:read`
+  (`@RequireScopes`). It is in `API_SCOPES` and grantable only when a key is
+  created; keys are immutable (§34), so no existing key gains it. The only
+  other security scopes are 0.149's `security:reassess` and
+  `security:remediation:request` (§141). A missing scope is the public
+  API's documented 401, as on every other public route. From 0.161 the
+  security scopes are what give a key `security:view` (`SCOPE_CAPABILITIES`,
+  §152); the key is no longer an owner who holds it anyway.
+- **Scope bounding.** Every method of `SecurityReadService` starts in the
+  Center's own `scope()` (§116) with `KEY_SCOPE` (no customer, no site: the
+  key's business, pinned by `scope()` itself), and every device read is
+  AND-ed with its `where`. A device named by id goes through `deviceIn`, so
+  another business's is a 404. `customerId` is not a parameter.
+- **What never leaves.** No select for output reads a basis, an
+  exception's or a revision's reason, or who created or ended anything.
+  The fingerprint is read only to hand `holdingFor` its finding rows. An
+  exception says `hasReason: true`. The OpenAPI document lists none of
+  these.
+- **Unknown, stale and excepted** are fields of their own (`unknown`,
+  `stale`, `staleAt`, `excepted`, `storedStatus`); `passing` is true only
+  for a fresh, unexcepted pass.
+- **Paging.** `public-api/security-query.ts` is pure (`node:crypto` only).
+  The cursor is opaque and bound to the route and a digest of the filters
+  (`BAD_CURSOR` otherwise). The limit is capped, never refused for being
+  large: 200, or 50 for compliance. Every page reads `limit + 1`.
+  `updatedSince` is strict ISO 8601 with a zone, an unknown or repeated
+  parameter is a 400, and there are no page numbers.
+- **No writes, no audit.** The service writes nothing and records no audit
+  row, as for every public read, and there is no export.
+
+Behavioural proof: `e2e-security-public-api.mjs` (port 4231, 4232–4233
+reserved, in `run-e2e.sh`). Unit: `unit-security-public-api.mjs` (in CI).
+**No real PSA has called these routes.**
+
+§123 (0.131) is Security & Compliance reports as PDF, with MSP branding and
+scheduled delivery (`docs/security-reports.md`, roadmap `sec.reports`).
+Read-only, display only: a report changes nothing on any device.
+
+- **No new dependency.** `reports/pdf/pdf.ts` is a small PDF 1.4 writer
+  (Helvetica in WinAnsi, Flate streams, images) that imports only
+  `node:zlib`. `reports/pdf/logo.ts` imports `node:zlib` and a type from
+  `./pdf`. `security-center/security-report.ts`, the layout, imports only
+  the writer. None reads a clock, the environment or the network, loads a
+  font file or starts a browser. The same input gives the same bytes.
+- **The route.** `GET /security/compliance/report/pdf` is the one route on
+  `SecurityReportsController`, under `security:view`, rate-limited, sent as
+  a `nosniff`, `no-store` attachment. It is a separate controller so §116's
+  six GETs are unchanged. `reportData` starts in the Center's `scope()`
+  (§116) and refuses, never cuts, a view over `PDF_MAX_DEVICES` (2,000)
+  with `EXPORT_TOO_LARGE`.
+- **The audit.** Every PDF, downloaded or scheduled, is `REPORT_EXPORTED`
+  (resource `security-summary`, format `pdf`) with `logOrFail` after it is
+  rendered and before it is returned. The meta is the report, the format,
+  the device count, the filters (ids), `branded`, (0.156, §148)
+  `thirdParty` and `thirdPartyRows`, `viaTechnicianAssignment` and, for a
+  schedule, its id and recipient count.
+  It is never a name, a score or evidence.
+- **Unknown and stale are never pass.** The report counts them on rows of
+  their own, a level without a number prints its words (*Not enough
+  evidence*), an excepted failure is counted under fail and never as
+  passing, and the statement says *aligned with*, never "compliant with".
+- **Branding** is one MSP name and logo for every report (`ReportBranding`,
+  0120), printed only in the header and footer. `report-branding` is
+  `PlatformAdminGuard` on the class, so a non-admin's upload is refused
+  before multer reads a byte. It is `memoryStorage`, one file, at most
+  256 KB. A logo is a PNG or JPEG by its magic bytes (never SVG, GIF or
+  WebP, whatever it is called or declared as). It is decoded in full on
+  upload: CRCs checked, the inflate bounded by `maxOutputLength`, at most
+  2,000 pixels a side. Nothing fetches a logo from a URL, and no route
+  serves it: it appears only inside a report. Every change is
+  `REPORT_BRANDING_CHANGED` with `logOrFail` before the write (a logo by
+  its type, size and SHA-256, never its bytes). `ReportBrandingService` is
+  the only writer. There is no §62 key: it is a Platform Admin's,
+  low-risk and audited.
+- **0120** CHECKs one row (`id = 'global'`), the name (1–80 characters, no
+  control characters, trimmed) and the logo (all or nothing, the two types,
+  the size and dimensions). A trigger refuses deleting the row. It re-makes
+  `ReportSchedule_report` with `security-summary`, the same list, in order,
+  as `SCHEDULABLE_REPORTS`.
+- **Schedules** reuse §42 unchanged: fresh authentication, confirmed
+  recipients of the schedule's own scope, the period claimed first, the
+  `notifications` pause, and the owner rebuilt and checked by
+  `ownerRefusal` before `exportPdf`. `REPORT_CAPABILITY['security-summary']`
+  is `security:view`.
+
+Behavioural proof: `e2e-security-reports.mjs` (port 4251, an SMTP sink on
+4252, 4253 reserved, in `run-e2e.sh`). Unit: `unit-security-reports.mjs`
+(in CI), with `scripts/lib/pdf-read.mjs` reading the file back. Browser:
+`e2e-ui.mjs` (the Center's Download PDF and the branding card).
+**No PDF report has been sent to a real customer.**
+
+§124 (0.132) is security event webhooks for PSA tools
+(`docs/security-webhooks.md`, roadmap `sec.webhooks`). Signed events go to
+receivers a business sets up. **Off by default**: 0121 creates no webhook,
+and nothing is sent until one is added.
+
+- **Its own directory.** `apps/api/src/security-webhooks/` is a separate
+  module, so §118's "nothing else in `security-center/` goes outbound"
+  still holds. No file in `security-center/` mentions a webhook. The sweep
+  reads the Center's history (`SecurityFindingEvent`, `SecurityException`,
+  `SecurityPolicyDrift`; from 0.134 also `SecurityScoreBandChange`, from
+  0.136 `SecurityKevExposureChange`, from 0.156 `SecurityRemediationClose`) through
+  Prisma `findMany` only, never raw SQL, and writes only its own tables
+  (three, and from 0.134 the resend record, §126). So no history writer
+  changed, and
+  a receiver can never slow or fail local work.
+- **A closed event list.** `webhooks.ts` is pure: it imports `node:crypto`
+  and the Center's pure lists, and reads no clock or environment. It lists
+  four events: `finding.status_changed` (only into or out of `fail`),
+  `exception.granted`, `exception.ended` and `policy.drift` (only into or
+  out of `not_compliant` or `conflict`); 0.134 adds `exception.expiring`
+  and `score.band_changed` (§126), and 0123 re-makes 0121's CHECKs with the
+  six; 0.136 adds `kev.exposure_changed` (§128), and 0125 re-makes them with
+  the seven; 0.156 adds `remediation.closed` (§148), and 0143 re-makes them
+  with the eight. `webhook.test` exists only for Send test, and 0121 refuses it as a
+  subscription and as a delivery.
+- **What an event carries.** `eventData` builds each event key by key
+  from ids, catalog values, listed states and times. It refuses the whole
+  row on any unlisted value. No fingerprint, evidence, basis, reason,
+  name, hostname or person ever enters one.
+- **Who.** Every route is `security:configure`. The service then checks
+  the business (another business's webhook or customer is a 404) and
+  whole-business reach (`mayWiden`, `SCOPE_TOO_WIDE`).
+  - Create order: validation, the cap of five, `assertFresh` naming
+    `security.webhook` (§62, default `off`), the seal, `logOrFail`
+    (`SECURITY_WEBHOOK_CREATED`), then the insert.
+  - A change asks for the same confirmation before its audit row and its
+    conditional write, and a new URL needs a new secret
+    (`SECRET_REQUIRED`).
+  - Switching off, deleting, Send test and (0.134) Resend never ask. Each
+    is audited.
+  - Audit meta carries ids, the host, the events and flags. It never
+    carries the URL, the secret or the label.
+- **The destination** is `checkPublicHttpsUrl`'s: a public HTTPS name
+  (its loopback test address only under `NODE_ENV=test`). The secret
+  (16–256 printable characters) is sealed under
+  `rem0te-security-webhook-secret-v1` and is never in a view. Only the
+  host is shown. Deleting nulls the URL and the secret and keeps the row
+  and its delivery log. 0121's triggers refuse deleting either table while
+  the business exists.
+- **Sending.** Only Send test and the sweep post, each with one
+  `safePost` (10 s, 4 KB, no redirect followed). The body is signed with
+  `x-rem0te-signature: sha256=HMAC-SHA256(secret, "<timestamp>.<body>")`,
+  the same construction as the PSA webhook, and carries an event id and a
+  per-webhook sequence. A result is stored as a status or a code, never
+  the receiver's text.
+- **The outbox.** Each history row is marked seen
+  (`SecurityWebhookScan`) and fanned out in one transaction to the
+  webhooks of its own business that were on before it happened. Bounds:
+  1,000 waiting per webhook (beyond that the event is counted as
+  dropped), six tries backed off 1 m / 5 m / 15 m / 1 h / 4 h, expiry
+  after 72 hours. Each delivery is claimed by a conditional write.
+  Switching off, deleting, and a computer moving business (0121 trigger)
+  cancel what was waiting.
+- **Containment.** An `integration` or `notifications` pause on the
+  business, or a global one, holds every delivery (no try spent) and
+  refuses Send test (`409 PAUSED`).
+- `SECURITY_WEBHOOK_SWEEP=off` is exact. It is exported by `run-e2e.sh`,
+  set by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`.
+
+Behavioural proof: `e2e-security-webhooks.mjs` (port 4261, a loopback
+receiver on 4262, 4263 reserved, in `run-e2e.sh`). Unit:
+`unit-security-webhooks.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`securityWebhooksUi`). **No security webhook has been sent to a real PSA.**
+
+§125 (0.133) is security policy drift alerts and security exception expiry
+reminders (`docs/security-policies.md`, `docs/security-exceptions.md`,
+`docs/monitoring.md`; roadmap `sec.policy-drift-alerts`,
+`sec.exception-reminders`). Neither changes what it reports on.
+
+- **Pure.** `monitoring/drift-alerts.ts` and
+  `security-center/exception-reminders.ts` import nothing and read no clock
+  or environment.
+- **Drift alerts are opt-in.** `SECURITY_POLICY_DRIFT` is never in
+  `RECOMMENDED`, and no code or migration creates such a monitor. It lives in
+  its own `SECURITY_KINDS`, as §91's `BACKUP_KINDS` does; 0.55's
+  `INVENTORY_KINDS`, the 0.36 `SWEEP_KINDS` and `BACKUP_KINDS` are
+  unchanged. Its params are `hours` (0–168, default 24, the grace period) and
+  `conflicts` (default on). Configuring it is the ordinary monitor rule
+  (`monitoring:configure`, audited). With the default grace period and no
+  monitor by default, a policy change that puts a fleet out of compliance
+  pages nobody.
+- **Unknown and stale only hold.** `driftAlertVerdict` decides freshness
+  first (no score-sweep visit within `DRIFT_VISIT_FRESH_MS`, 36 hours, from
+  the newest `EndpointScoreDaily.computedAt`), then unknown, then a breach,
+  then a clear. A hold never raises and never clears. It only rewrites an
+  alert already open so its title says compliance is unknown or not
+  re-checked. Compliant, excepted (accepted risk, and the note says it is
+  not a pass), no requirement and not covered clear.
+- **The history is only read.** Monitoring reads `SecurityPolicyDrift` with
+  one `findMany`, in `evaluatePolicyDriftRules`, on the inventory cadence, so
+  `MONITOR_SWEEP=off` stops it. There is one alert per computer and policy
+  (`driftKeyOf`: `<rule>:<computer>:<policy>`). A policy whose history is
+  gone closes its alert. The alert names the policy by id only, because names
+  are behind `security:view`. Notifications, maintenance windows,
+  auto-tickets (0122 adds the kind to the ticket rule's CHECK) and quality
+  rules apply through `raise()`. Who sees it is `alertWhere`, and its
+  evidence is `history` (`stored`), never fresh.
+- **Reminders** are 14, 3 and 1 days before an exception expires
+  (`REMINDER_DAYS`), the smallest threshold crossed and none the exception
+  never lived past. `SecurityExceptionRemindersService.pass` is called once,
+  from the score sweep after `reconcile`, with no timer or switch of its own,
+  so `SCORE_SWEEP=off` stops it. In order:
+  1. a `notifications` pause, or outbound mail off, holds it (nothing is
+     claimed);
+  2. the claim (`SecurityExceptionReminder`, unique per exception and
+     threshold) and `SECURITY_EXCEPTION_REMINDED` in one transaction;
+  3. the send through `EmailService.sendToRecipients`, only to confirmed
+     addresses: Platform Admins on the global list, the business's Business
+     Owners on its own list.
+
+  Only that service writes the table. The mail and the audit meta carry ids,
+  the control, the scope and the expiry, never the reason.
+- **0122** CHECKs the thresholds and the recipient count. Its triggers allow
+  a claim only for an open, unexpired exception of the same business and
+  tenant, and refuse every UPDATE. 0115's exception trigger is unchanged.
+- The `exception.expiring` webhook event came in 0.134 (§126). It takes
+  the reminders' thresholds and rule but never their claim, so it is sent
+  with mail off.
+
+Behavioural proof: `e2e-security-alerts.mjs` (port 4271, an SMTP sink on
+4272, 4273 reserved, `MONITOR_SWEEP` and `SCORE_SWEEP` on, in `run-e2e.sh`).
+Unit: `unit-security-alerts.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`monitoringDriftKindUi`).
+**No drift alert or exception reminder has been sent on a real fleet.**
+
+§126 (0.134) is security webhook resend, `exception.expiring` and
+`score.band_changed` (`docs/security-webhooks.md`, `docs/security-scores.md`,
+`docs/security-exceptions.md`; roadmap `sec.webhooks-replay`,
+`sec.webhook-exception-expiring`, `sec.webhooks-score-events`). §124's
+checks widen with it.
+
+- **Resend is a new attempt series on the same row.** The delivery id is the
+  receiver's dedupe key and its body (with the sequence) is the signed bytes,
+  and 0121's unique `(webhookId, sourceKey)` and `(webhookId, sequence)`
+  allow one row per event, so a resend never makes a second delivery.
+  `SecurityWebhooksService.resend` first copies the series before it (state,
+  tries, last result, times) and who asked into `SecurityWebhookResend`
+  (insert-only, kept as history), then moves the row back to `pending` with
+  `series + 1`, `seriesStartedAt` now and tries reset, by one conditional
+  `updateMany`, in one transaction. The 72-hour expiry counts from
+  `seriesStartedAt`. The sweep sends the same body signed afresh, with
+  `x-rem0te-resend: <series>`.
+- **Who and when.** `POST security/webhooks/:id/deliveries/:deliveryId/resend`
+  is `security:configure`, the business and whole-business reach (another
+  business's webhook or delivery is a 404), `@RateLimit(10)`. In order:
+  deleted, off, `openSecret`, the delivery of that webhook and business,
+  `resendRefusal` (cancelled never; only `failed` or `expired`; at most
+  `MAX_RESENDS`, 3; within `RESEND_WITHIN_MS`, 30 days; still subscribed),
+  the computer still the business's, the queue cap, then `logOrFail`
+  (`SECURITY_WEBHOOK_RESENT`, ids and closed values only), then the write.
+  **It never asks for a fresh confirmation and adds no §62 key**: it widens
+  nothing (the same approved receiver, the same bytes), as Send test asks
+  nothing. It posts nothing itself, so both pauses hold it as any delivery.
+- **0123 amends 0121's delivery trigger by one transition.** Every refusal
+  stays. `failed`/`expired` → `pending` is allowed only as the next series,
+  with tries reset, after its resend row exists, with the webhook on and not
+  deleted and the computer still the business's. A new delivery must be
+  series 0. Nothing else touches a delivery's series.
+- **`exception.expiring`** is the exception's own moment, `expiresAt - days`
+  for `REMINDER_DAYS` (14, 3, 1), by the pure `expiringAt`: none the
+  exception never lived past, none once ended. It is never tied to the
+  `SecurityExceptionReminder` claim, so it is sent with outbound mail off; a
+  `notifications` pause holds it at send time. Its data is the exception
+  base plus `threshold_days`, never the reason.
+- **Band changes.** `security-center/band-changes.ts` is pure (one type
+  import). `SecurityScoresService.snapshot` reads the newest earlier row,
+  upserts today's and inserts one `SecurityScoreBandChange` per moved score,
+  in one transaction under a per-computer advisory lock. A first row records
+  nothing. A null band is `not_enough_evidence`, its own band, and any change
+  touching it has direction `unknown`. Nothing audits or logs a band. 0123
+  CHECKs the bands against `BANDS`, refuses the same band twice and every
+  UPDATE, keeps a row in its computer's business and drops a moved
+  computer's rows. KEV exposure events came in 0.136 (§128).
+
+Behavioural proof: `e2e-security-webhook-events.mjs` (port 4281, a loopback
+receiver on 4282, 4283 reserved, the score sweep on, in `run-e2e.sh`). Unit:
+`unit-security-webhook-events.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`securityWebhooksUi`).
+**No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**
+
+§127 (0.135) is scheduled security exports and per-customer report
+branding (`docs/security-reports.md`, roadmap
+`sec.reports-scheduled-exports`, `sec.reports-customer-branding`; §126 is
+0.134's). Read-only, display only: nothing changes on any device.
+
+- **Pure.** `reports/schedule-formats.ts` and
+  `reports/branding/precedence.ts` import nothing and read no clock.
+- **One list, in order.** `SCHEDULABLE_REPORTS` is seven reports, the
+  Center's `security-findings` and `security-devices` last, and 0124
+  re-makes `ReportSchedule_report` as that list. `SCHEDULE_FORMATS` pairs
+  each with exactly its formats (CSV for the 0.32 reports, PDF for
+  `security-summary`, CSV or JSON for the two exports), word for word in
+  0124's `ReportSchedule_format`. A format the report does not offer is
+  `400 FORMAT_NOT_AVAILABLE`, never swapped. Findings filters are the four
+  closed keys, through the Center's own `parseFindingsQuery`, stored in
+  `params` and CHECKed there; any other report takes none.
+- **The Center's own export.** `deliver` calls
+  `SecurityComplianceService.export` once, as the owner, after the
+  `notifications` pause, `ownerRefusal` and the confirmed recipients (§42
+  unchanged, fresh authentication naming `reports.schedule`). The export
+  refuses above `EXPORT_MAX_ROWS` before it audits, never cuts, neutralises
+  every CSV cell with `csvCell`, and writes `REPORT_EXPORTED` with
+  `logOrFail` before it returns. A schedule adds only `via`, `scheduleId`
+  and `recipients` to that meta, through one spread; never a name or
+  evidence. A refused export is the period recorded as `failed`
+  (`EXPORT_TOO_LARGE`), the recipients told with no file,
+  `REPORT_SCHEDULE_FAILED`, and nothing exported.
+- **Customer branding** is `CustomerReportBranding` (0124), never
+  `TenantBranding.logoUrl`. It is a Platform Admin's or that customer's own
+  Business Owner's (`mayBrandCustomer`): a technician is refused before the
+  role is read, whatever capabilities it holds, and a Business User never.
+  `CustomerReportBrandingGuard` is on the class, so multer reads no byte for
+  a refused caller (memoryStorage, one file, 256 KB); the service checks
+  again. The logo is 0.131's rule (`decodeLogo`: PNG or JPEG by its bytes,
+  fully decoded, 2,000 pixels a side). No route serves it. Every change is
+  `CUSTOMER_REPORT_BRANDING_CHANGED` with `logOrFail` before its write, a
+  logo by type, size and SHA-256. Only `CustomerReportBrandingService`
+  writes the table. There is no §62 key, as for the MSP's (§123).
+- **Precedence** (`chooseBranding`) is the customer's own, else the MSP's,
+  else none, taken whole and never mixed. A report about one customer or its
+  site uses that customer's; the all-customers report is the MSP's. A
+  customer-branded report labels the name "Prepared for", draws no MSP logo,
+  and **keeps the MSP's name in every footer as "Prepared by"**. An
+  MSP-branded report is byte-identical to 0.131's, and the same input gives
+  the same bytes.
+- **0124** mirrors 0120's logo and name CHECKs word for word, keys the row
+  by customer with `ON DELETE CASCADE`, and its trigger refuses moving a row
+  to another customer or deleting one while its customer exists.
+- **The card** on the customer's page previews only the chosen file's own
+  bytes (an object URL, released) and loads no logo from the server.
+
+Behavioural proof: `e2e-report-exports.mjs` (port 4291, an SMTP sink on
+4292, 4293 reserved, in `run-e2e.sh`). Unit: `unit-report-exports.mjs` (in
+CI), reading the PDF back with `scripts/lib/pdf-read.mjs`. Browser:
+`e2e-ui.mjs` (`customerBrandingUi`).
+**No scheduled export or customer-branded report has been sent to a real customer.**
+
+§128 (0.136) is KEV exposure events and a device's score band history
+(`docs/vulnerabilities.md`, `docs/security-webhooks.md`,
+`docs/security-scores.md`; roadmap `sec.webhooks-kev-events`,
+`sec.score-band-history-view`). Neither changes anything on a device. §124's
+and §126's checks widen with it.
+
+- **Pure.** `security-center/kev-exposure.ts` has one import,
+  `./vulnerabilities` (itself import-free), and reads no clock or
+  environment. `kevHold` decides first, in order: the KEV feed off
+  (`feed_off`), not fresh (`feed_not_fresh`: never fetched, or older than
+  §118's three days), a computer not assessed, then any exposure state but
+  *Exposed* or *None reported* (`unknown`: no agent version, before 0.118,
+  no scan, a stale scan). **A hold opens and ends nothing**, so unknown is
+  never "no longer exposed". Otherwise `kevExposureChanges` opens each KEV
+  CVE the decided scan names (`offered`) and ends each open one it no longer
+  names (`not_offered`) or the catalogue dropped (`kev_removed`), ends
+  first, at most `MAX_KEV_CHANGES` (200) a visit.
+- **One writer.** Only `SecurityKevExposureService` writes
+  `SecurityKevExposureChange`, by insert only. `record` is called once from
+  the score sweep after the drift record (0.137 adds the service's own two
+  prompt paths, §129, so `SCORE_SWEEP=off` no longer stops every write and a
+  computer is no longer seen only every six hours). It reads the `kev` feed
+  setting and decides the hold before it reads the catalogue. It writes no
+  feed or catalogue row, audits and logs nothing, and makes no outbound call
+  (no new host; the feeds stay off by default, D2). It records under a
+  per-computer advisory lock, each row naming the newest row of its CVE as
+  `previousId`.
+- **0125** CHECKs the CVE id (§118's `CVE_RE`), the causes in
+  `KEV_CAUSES`' order, an open (`offered`) with the catalogue's date added,
+  due date and ransomware flag and an end with none of them, and that a
+  first row opens. `previousId` is unique, and one first row per computer
+  and CVE (a partial unique index). Its triggers make each row follow the
+  newest of its chain with the opposite `exposed` and a later time, refuse
+  every UPDATE, keep a row in its computer's business (the 0113 function)
+  and drop a moved computer's rows. It re-makes 0121's event and source
+  CHECKs with the seven events and sources (`kev_exposure` last); the test
+  event stays refused.
+- **The event.** `kev.exposure_changed` is built key by key: `device_id`, a
+  `cve_id` that passed `CVE_RE`, `exposed` (true only with `offered`), a
+  listed `cause`, the catalogue's dates and flag on an open and `null` on an
+  end, `scanned_at`, `changed_at`. Never an update title, a KB, a hostname,
+  an EPSS score or a CVE the catalogue does not list. The webhook sweep only
+  reads the history (`findMany`).
+- **The band history** is `GET endpoints/:id/security-score/band-changes`,
+  on its own controller so §115's one score GET is unchanged:
+  `computers:view`, then `SecurityScoreBandsService.forDevice`'s
+  `assertEndpointInScope` and `endpointVisibilityWhere` AND the id, as the
+  score route. It reads the last `BAND_HISTORY_DAYS` (90), newest first, at
+  most `BAND_HISTORY_MAX` (100) with `more` when cut, writes nothing and has
+  no write twin. The console's `lib/score-bands.ts` is pure and names every
+  band and direction in words: *Not enough evidence*, *Direction unknown*.
+
+Behavioural proof: `e2e-security-kev-events.mjs` (port 4301, a loopback
+receiver on 4302, 4303 reserved, the score sweep on every 5 s, in
+`run-e2e.sh`). It saves the global KEV setting and catalogue, puts in its
+own made-up CVE ids and restores both. Unit: `unit-security-kev-events.mjs`
+(in CI). Browser: `e2e-ui.mjs` (`scoreBandHistoryUi`, the picker in
+`securityWebhooksUi`).
+**No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**
+
+§129 (0.137) is KEV exposure recorded promptly, and a device's KEV exposure
+history (`docs/vulnerabilities.md`, `docs/security-webhooks.md`; roadmap
+`sec.kev-exposure-on-scan`, `sec.kev-exposure-history-view`). §128 is
+amended where its one call site became three; nothing on a device changes.
+
+- **Three ways into one writer, exactly.** `SecurityKevExposureService.record`
+  is reached only from the score sweep (`this.kev.record(e.id, now)`, §128),
+  from `afterScan` and from `afterKevRefresh`, each of which calls it once.
+  `afterScan` is called exactly twice, both in `EndpointInventoryService`:
+  after `recordUpdateScan`'s store, and after `recordPatchPosture`'s store
+  when the posture carried a scan (`if (!p.data.error)`). `afterKevRefresh`
+  is called once, in `VulnFeedService.fetchKevNow`, after the catalogue is
+  replaced and the success recorded, with the ids either side and whether
+  the feed was fresh before. Nothing else names them.
+- **The decision is unchanged.** `kev-exposure.ts` still decides, and every
+  hold still holds on every path. Its one addition is `kevRefreshIds`: the
+  ids that entered or left the catalogue, or every id on either side when
+  the feed was not fresh before (every computer was held).
+- **Never fails a scan or a refresh.** Neither prompt path throws. A failure
+  is counted (`drainTally`) and left to the sweep, which logs the counts
+  each pass. The feed logs counts only. No log line carries a CVE, a
+  computer or a hostname.
+- **Bounded.** A refresh asks at most `KEV_REFRESH_MAX_COMPUTERS` (500)
+  assigned, active computers whose stored scan, or whose history, names one
+  of those ids, in id order; the rest are left to the sweep. The ids reach
+  SQL only as a bound parameter.
+- **The race.** `record` decides a cheap hold without a lock. Otherwise it
+  takes `pg_advisory_xact_lock(hashtext('kev-exposure:<id>'))` and reads
+  every input again under it: the scan, the feed setting, the catalogue
+  rows and the history. A caller that read an older scan before another
+  path stored a newer one therefore decides from the newer one. A row's
+  time is after the row it follows. **0126** re-makes 0125's chain trigger
+  word for word, except that it first takes the same lock, so any writer is
+  serialised and the check sees what the other just committed. It adds the
+  `(endpointId, at)` index and nothing else. 0125's unique `previousId` and
+  one-first-row indexes still refuse a copy.
+- **The history view.** `GET endpoints/:id/security-vulnerabilities/kev-history`
+  is on its own controller, so §118's device GET is unchanged. It is
+  `computers:view`, then `SecurityKevHistoryService.forDevice`'s
+  `assertEndpointInScope` and `endpointVisibilityWhere` AND the id, as the
+  device vulnerabilities route. It returns:
+  - the last `KEV_HISTORY_DAYS` (90), newest first, at most
+    `KEV_HISTORY_MAX` (100), with `more` when cut;
+  - the exposures open as last recorded;
+  - `recording`, which is `kevHold`'s answer, or `unassigned`.
+
+  It writes nothing, never reads the catalogue and has no write twin. The
+  console's `lib/kev-history.ts` is pure and names every cause and hold in
+  words. A held device "may be exposed now", and an empty list never means
+  "not exposed".
+- **Nothing prunes the history.** Retention waits for an owner decision
+  (`sec.kev-exposure-retention`, planned).
+
+Behavioural proof: `e2e-kev-exposure-prompt.mjs` (port 4311, a loopback KEV
+stand-in on 4312, 4313 reserved, the score sweep off and the feed sweep on
+every 2 s, in `run-e2e.sh`). It races the scan path against the sweep's own
+call and two raw inserts, and saves and restores both feed settings and the
+catalogue. Unit: `unit-kev-exposure-prompt.mjs` (in CI; an in-memory Prisma,
+including the stale-input race). Browser: `e2e-ui.mjs` (`kevHistoryUi`).
+**No KEV exposure has been recorded from a real Windows scan or a real KEV download.**
+
+§130 (0.138) is "Schedule this export" and the schedule form's control
+filter (`docs/security-reports.md`, roadmap
+`sec.reports-export-schedule-link`, `sec.reports-schedule-control-filter`;
+§129 is 0.137's). Display only: **the link only links and the form only
+fills**. No API route, DTO or column changed.
+
+- **Pure.** `apps/web/lib/schedule-export-link.ts` imports nothing and reads
+  no clock, window, storage or network. Its closed lists are the API's, in
+  order: the Center's `FINDING_FILTERS`, `controls.ts`'s `SEVERITIES` and
+  `CATEGORIES`, the schedule's `FINDINGS_FILTER_KEYS` and each security
+  report's `SCHEDULE_FORMATS`.
+- **The link.** `exportScheduleHref` carries only the report, a business and
+  site id, the four findings filters (findings only, listed values, a
+  control id by its shape), a format the report offers (else its first) and
+  `from=export`. `readExportPrefill` reads it back the same way and drops
+  anything unknown, never repairs it.
+- **Drawn on the server's word.** `ScheduleExportLink` (compliance-kit) is
+  drawn only by `mayScheduleExport`: the view's own read succeeded and
+  `GET /reports/schedules` for that business, the schedule page's own read
+  and query key, said `may.create === true`. It makes no write. The findings
+  page, the Center's device list and the PDF's *Schedule this report* use it.
+- **The form only fills.** The schedule page reads the export prefill inside
+  its own `readPrefill`, once, after mount. It saves only through its one
+  Create or Save, which asks `reports.schedule` and is checked by the server
+  as any other (§42, §127 unchanged).
+- **The control picker** offers only `controlOptions(catalog, category)`,
+  the catalog from the findings read's `facets.controls`. A prefilled control
+  the catalog does not list is dropped once the catalog is read; an edit
+  keeps what is stored. The server still refuses any control
+  `parseFindingsQuery` does not list (`BAD_FILTER`), and 0124's params CHECK
+  holds.
+- **The hover shade** (`ux.button-hover-contrast`). The Button default
+  variant and the default Badge hover onto the solid `--primary-hover`, the
+  token draft's (light `#1D4ED8`, white 6.7:1; dark `#3B82F6`, dark ink
+  5.1:1). Nothing in the console hovers onto a translucent primary.
+  `check-design-tokens.mjs` maps both themes and `unit-a11y.mjs` checks the
+  pair.
+
+Unit: `unit-schedule-export-link.mjs` (in CI) and `unit-a11y.mjs`.
+Behavioural: `e2e-report-exports.mjs` (its control-filter section, port 4291,
+in `run-e2e.sh`). Browser: `e2e-ui.mjs` (`scheduleExportLinkUi`: the filled
+form, unknown values dropped, nothing saved, a hovered primary button read
+back and scanned in both themes).
+**No scheduled export made from the link has been sent to a real customer.**
+
+§131 (0.139) is 400-day retention for the security history
+(`docs/data-retention.md`; roadmap `sec.finding-history-retention`,
+`sec.score-history-retention`, `sec.webhooks-delivery-retention`). The owner
+chose 400 days on 2026-12-08. Pruning deletes evidence, so it is exactly this
+and nothing wider. §33's allow-list widens by the four tables, and §114's,
+§115's and §124's single-writer checks admit the retention sweep's raw
+DELETE and nothing else.
+
+- **One constant.** `SECURITY_HISTORY_RETENTION_DAYS = 400` in
+  `retention-policy.ts`. No environment variable or console setting reads or
+  sets it. The four tables carry it as `fixedDays`, and the System status
+  card shows it as *400 d (fixed)*.
+- **One pruner**, the 0.34 retention sweep (`RETENTION_SWEEP`, no new switch),
+  eleven bounded statements in all, one `RETENTION_PRUNED` entry per pass with
+  counts only:
+  - `SecurityFindingEvent` by `at`. The current finding
+    (`EndpointSecurityFinding`) is never named;
+  - `EndpointScoreDaily` by `day`, keeping each computer's newest row at any
+    age, because band-change detection and drift-alert freshness read it;
+  - `SecurityWebhookDelivery` only in a final state (`delivered`, `failed`,
+    `expired`, `cancelled`; never `pending`), with its finish, creation and
+    last try all past the window. Its `SecurityWebhookResend` records are
+    deleted first, in one locked batch (`SKIP LOCKED`), in a transaction
+    that sets `rem0te.security_prune` with `set_config(…, true)`. Nothing
+    else names the flag.
+- **0128 relaxes exactly that.** Two new trigger functions,
+  `security_webhook_delivery_keep()` and `security_webhook_resend_keep()`,
+  re-point the delivery and resend `BEFORE DELETE` triggers. Each still
+  allows a delete once the business is gone, and otherwise only with the
+  flag exactly `on`, the final state and 400 days (`interval '400 days'`,
+  equal to the constant). A delivery must also have no resend record left; a
+  resend record must be 400 days old itself and its delivery one the
+  delivery rule would delete. Everything else gets 0121's message word for
+  word. 0121's `security_webhook_keep()` and the `SecurityWebhook` trigger
+  are untouched, and the scores and finding history never had a delete
+  trigger.
+- **Never re-sent.** The webhook sweep reads history only from
+  `max(now - SCAN_WINDOW_MS, …)` (two hours). A delivery is made from an
+  event inside that window, so the event behind a 400-day-old delivery is
+  400 days outside it. Its seen-mark (`SecurityWebhookScan`, which retention
+  never touches) was pruned by the webhook sweep hours after it was made.
+  `RESEND_WITHIN_MS` (30 days) is far inside the window too.
+- **Not in 0.139:** KEV exposure history (`SecurityKevExposureChange`,
+  0.136) and score band changes are not pruned. 0.144 prunes them and the
+  policy drift history, keeping each chain's newest row (§136).
+
+Behavioural proof: `e2e-security-retention.mjs` (port 4341, a loopback
+receiver on 4342, 4343 reserved, in `run-e2e.sh`): 401 days go and 399 stay
+in every table, the current finding and a computer's only old score row
+stay, a 500-day-old pending delivery stays, the database refuses a direct
+delete without the flag and every other shape with it, and the webhook sweep
+with every seen-mark gone queues a fresh event and nothing older. Unit:
+`unit-retention.mjs` (in CI). Browser: `e2e-ui.mjs` (`retentionCard`).
+**No security history has been pruned on a real server yet.**
+
+§132 (0.140) is Windows machine certificate checks and the security baseline
+in the Windows lab (`docs/security-findings.md`, `docs/lab-testing.md`;
+roadmap `sec.certificates`, `sec.assessment-windows`, `sec.baseline-lab`).
+Read-only: nothing about a certificate is changed, fetched or exported.
+
+- **No new key.** The read is part of `security_baseline`, so §50's nine
+  automatic keys, 0113's CHECKs and the schedule are unchanged, and no
+  migration was needed. The catalog still says `simulated_only`.
+- **Four stores, by fixed path.** `Get-Rem0tePalCerts`, inside §86's guarded
+  palette block and called once by `Get-Rem0tePalBaseline`, reads
+  `Cert:\LocalMachine\My`, `Root`, `AuthRoot` and `CA`, each once, with
+  `-LiteralPath`. `assertPaletteBlockSafe` refuses any other `Cert:` path
+  and any repeat (`PALETTE_CERT_STORES`), and `PALETTE_FORBIDDEN` refuses
+  `.PrivateKey`, a `PrivateKey(` method, `.Export(` and `CurrentUser`.
+- **What leaves the device** is `CERT_FIELDS`, in order: thumbprint, expiry,
+  issuer, a private-key flag, how the chain ends (`CERT_CHAINS`) and
+  whether a later certificate for the same subject and issuer renews it; at
+  most `MAX_CERTS` (50), untrusted first. Of the trust stores, only counts.
+  **No subject**, and no issuer for a self-signed certificate (it is the
+  subject). `sanitizeCertificates` keeps exactly those fields, a 40-hex
+  thumbprint (else the row is dropped) and a chain only when the trust
+  stores were read.
+- **Three observations.** `win.certs.expiring` (30 days), `.expired` and
+  `.untrusted`: category `configuration`, never critical, no `desired`
+  (no policy can require them), no `authority`. They are judged against the
+  evidence time, never a clock. A renewed certificate is not counted.
+- **Unknown is never pass.** These are unknown: nothing reported (an agent
+  before 0.140), an unread store, no count, no evidence time, unread trust
+  stores (for trust), and `issuer_not_found` / `too_deep`. A cut list and an
+  unreadable expiry are unknown unless something already fails. Chains are
+  traced by name only: no signature, revocation or download.
+- **The lab.** `diagnostics-lab.mjs` runs `security_baseline` as the
+  administrator and as SYSTEM on GitHub's Windows Server runner
+  (`lab-windows.yml`). It judges the result with the portal's own
+  `controls.ts` and records one line per control. It fails on:
+  - a status outside the closed list;
+  - a certificate pass without its stores read;
+  - stores unread;
+  - a Personal subject in the post.
+
+  The fingerprint adds the baseline's registry values and the My and CA
+  thumbprints. CI runs its `--dry-run` (plumbing, not Windows).
+
+Behavioural proof: `e2e-security-certificates.mjs` (port 4401, 4402–4409
+reserved, in `run-e2e.sh`). Unit: `unit-security-certificates.mjs` (in CI;
+with `PWSH`, the agent's function against a stub certificate provider).
+Lab: `agent-lab-windows (diagnostics palette)`, written by reading the job;
+no run of it has been recorded.
+**The certificate read has never run on real Windows.**
+
+§133 (0.141) is security score weights, reader-gated health inputs, the KEV
+factor and tenant roll-ups (`docs/security-scores.md`,
+`docs/security-center.md`; roadmap `sec.score-weights`,
+`sec.score-health-permissions`, `sec.vuln-score`, `sec.rollup-tenant-level`,
+`sec.security-device-routes`). Display only, as §115 and §116.
+
+- **A closed, bounded list.** `security-center/score-weights.ts` imports
+  `node:crypto` and `./scores` only and reads no clock. Exactly the nine
+  posture categories, whole numbers 0–50 summing to 100, and a critical cap
+  0–49: the cap is only ever lowered. Anything else is refused, never
+  repaired. The defaults are 0.122's `CATEGORY_WEIGHTS` and 49, so a customer
+  that never set any scores exactly as before. `postureScore` applies a
+  handed-in cap only below 49, after the unchanged 49 line.
+- **One writer.** Only `SecurityScoreWeightsService` writes
+  `SecurityScoreWeights`. `set()` runs, in order: `security:configure`,
+  the business (another's is a 404), whole-customer reach (`mayWiden`,
+  `SCOPE_TOO_WIDE`), `parseWeights` (or `default: true`), the revision read
+  (`WEIGHTS_CHANGED`), the same weights again (`WEIGHTS_UNCHANGED`),
+  `assertFresh` naming `security.weights` (§62, default `off`), `logOrFail`
+  (`SECURITY_SCORE_WEIGHTS_CHANGED`: ids, the revision, both digests and the
+  numbers), then the one insert. The controller is one GET under
+  `security:view` (the Center's `scope()`) and one rate-limited PUT. 0130
+  holds the list, the bounds and insert-only revisions in the customer's
+  tenant (deleted only with the customer).
+- **History is never recomputed.** Each daily row stores `weightsDigest`;
+  null is a row from before 0.141, the defaults. 0114's trigger is unchanged,
+  so nothing is back-filled.
+- **Backups and alerts only for a reader who may see them, never stored.**
+  `SecurityScoresService` asks `BackupsService.assetWhere` and
+  `MonitoringAdminService.alertWhere` as the reader; a refusal leaves the
+  input out (`notIncluded`), not an input at all. The daily row is computed
+  with no reader, so roll-ups, band changes, webhooks, PDFs and the public API
+  never carry a backup or an alert.
+- **The KEV factor.** The feed setting is read first. Off: no input at all.
+  Not fresh, or an undecided exposure: `unknown` (coverage only). The
+  catalogue is read only for a fresh feed and an exposed scan. It weighs as
+  critical severity in Patching but is never a named critical control: no
+  cap, never exceptable.
+- **Tenants.** `tenantId` is parsed only by `parseSummaryQuery`. It is a
+  Platform Admin's level; anyone else naming one is a 404. Exports and
+  reports never read one.
+- **The device routes keep `computers:view`** (owner decision, 2026-12-08).
+
+Behavioural proof: `e2e-security-score-weights.mjs` (port 4411, 4412–4413
+reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
+`unit-security-score-weights.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`scoreWeightsUi`). **No score weights have been used on a real fleet.**
+
+§134 (0.142) is the security policy lifecycle (`docs/security-policies.md`,
+roadmap `sec.policy-schedule`, `sec.policy-drift-grouping`,
+`sec.policy-engine`, `sec.policy-authority`). It is still audit mode: nothing
+changes on a device, and enforcement stays `sec.enforcement` (owner decision
+D3).
+
+- **Pure.**
+  - `security-center/policy-schedule.ts` imports nothing and reads no clock.
+  - `security-center/authority-signals.ts` has one type import of
+    `./controls`.
+  - `monitoring/drift-alerts.ts` still imports nothing.
+- **Bounded dates.** An assignment may carry `startsAt` and `endsAt`
+  (`{ local, timeZone }`, through `common/schedule.ts` `scheduleInstant`).
+  - The start is from now (five minutes' grace) to 365 days ahead. A past
+    start is `400 BAD_SCHEDULE`, never moved.
+  - The end is 1 hour to 365 days after the start.
+  - 0131 CHECKs the same.
+  - `checkSchedule` runs in `assign` before the step-up, the `logOrFail` and
+    the insert. The assign audit meta carries the dates, never a reason or a
+    name.
+- **Decided on every read.** `policyFacts` reads only `assignmentsInForce`,
+  from the dates alone. An assignment whose end has passed judges nothing
+  before anything records it, and cannot be removed (`409 ASSIGNMENT_ENDED`).
+- **One writer for the history.** `transition()` is called only by
+  `applySchedule`, which is called only by `SecurityPolicyScheduleService`.
+  It runs one conditional `updateMany` and its audit row in one transaction:
+  - start: open, not yet started, `startedAt = startsAt`;
+  - expire: open, `endedAt = endsAt`, `endReason: 'expired'`, by nobody;
+  - the audit rows are `SECURITY_POLICY_ASSIGNMENT_STARTED` / `_EXPIRED`,
+    with ids, scope and the time.
+
+  `SECURITY_POLICY_SWEEP=off` is exact, exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. Turning it off only delays
+  the history.
+- **0131.** It replaces 0118's end-only trigger. The trigger allows exactly:
+  - a start, recorded once after it comes;
+  - a removal (`endReason: 'removed'`, a person);
+  - an expiry once the end has come.
+
+  The dates are never edited and nothing is deleted. §120 now counts two
+  conditional `updateMany` calls (`end`, `transition`) and five audit metas.
+- **Grouping is opt-in.** `SECURITY_POLICY_DRIFT` takes optional `group` (0
+  or 2–1000; absent or 0 is off) and `groupMinutes` (0–1440, read as 60). It
+  has no default, so a 0.133 monitor's parameters are unchanged.
+  `driftGroupDecision`:
+  - raises only on devices in breach, at least `group` of them;
+  - an open group holds while breaching plus unknown stay at
+    `driftGroupClearBelow` (half, at least two);
+  - a monitor that stops grouping clears it.
+- **No device's drift is hidden.** Every device's own alert is decided
+  exactly as in 0.133.
+  - The group alert (`SECURITY_POLICY_DRIFT_GROUP`) is not a monitor kind and
+    not in `RECOMMENDED`. It has no endpoint, is keyed
+    `<rule>:policy-group:<customer>:<policy>` and names the policy by id.
+  - It is kept out of the orphan loop.
+  - It adopts only open alerts in breach of its own monitor and customer as
+    children, and never raises or resolves one. `resolve()` releases them.
+  - While grouping is on, `raise()` holds a new drift alert's `notifyFrom`
+    by `groupMinutes`.
+  - The group is never auto-ticketed. A Business User does not see it, but
+    still sees each device's alert.
+- **Signals only say "not known".** `readManagementSignals` (one SELECT of
+  the stored scan's `managers` and `scannedAt` per chunk, nothing written)
+  gives `mdm_enrolled` (`mdm_policy`) and `configmgr_client` (`configmgr`)
+  from a scan at most four days old. `withSignals` turns only `none` into
+  `unknown`, and never names an authority. The findings view, the effective
+  policy and compliance apply it on read. What is stored is unchanged, and
+  no collector changed. Reading enrolment itself is
+  `sec.authority-enrolment-read`.
+
+Behavioural proof: `e2e-security-policy-lifecycle.mjs` (port 4421, an SMTP
+sink on 4422, 4423–4429 reserved, `MONITOR_SWEEP` and `SCORE_SWEEP` on, the
+schedule sweep off then on, in `run-e2e.sh`). Unit:
+`unit-security-policy-lifecycle.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`securityPoliciesUi`, `monitoringDriftKindUi`).
+**No schedule, grouped alert or management signal has been used on a real fleet.**
+
+§135 (0.143) is vulnerability management (`docs/vulnerabilities.md`; roadmap
+`sec.vuln-cvss`, `sec.vuln-msrc-builds`, `sec.vuln-exceptions`,
+`sec.kev-exposure-center-view`, `sec.vulnerabilities`). §118 widens to four
+feeds (its host, route and FEEDS checks with it); nothing changes on a
+device, and nothing touches scores, policies or retention.
+
+- **Two more feeds, off.** 0132 makes `nvd` and `msrc` rows `enabled: false`.
+  Switching either on is §118's `setEnabled` (`security.feeds`). The hosts
+  (`services.nvd.nist.gov`, `api.msrc.microsoft.com`) appear only in
+  `feeds/client.ts`, through one `safeGet`, bounded, with §118's loopback
+  stand-in.
+- **The NVD** is asked one CVE id that passed `CVE_RE` per request, paced at
+  least `NVD_PACE_MS` apart under its public rate, at most
+  `NVD_MAX_REQUESTS` (100) a pass, `PARTIAL` when more are due. An answer
+  about another id is refused whole; only CVSS 3.x/4.0 is read, and a vector
+  or band that disagrees with the score is dropped. It fills §118's reserved
+  CVSS slot in the ranking.
+- **The Security Update Guide** is asked only month ids that pass
+  `MSRC_DOC_RE`, the newest six. Only Windows products' fixed builds are
+  kept. `vuln-cvss.ts` and `vuln-msrc.ts` import only `./vulnerabilities`
+  and read no clock.
+- **A build match is its own dimension.** `buildExposure` decides every
+  Unknown (feed off or not fresh, an agent before `MIN_REVISION_AGENT`
+  0.143.0, no build or revision, an inventory older than 36 hours, a build
+  the stored months do not list) before `no_match`. It is labelled as a
+  build match and tallied only as `buildMatched`, never into Windows
+  Update's exposed count, and never overrides a decided scan. The revision
+  is one registry value (`UBR`) the inventory script reads, sanitised to
+  0–999999 and CHECKed by 0132: publish the 0.143 agent for it.
+- **Exceptions** (`VulnException`) follow §117's rules for a CVE on one
+  computer, a group or the customer. `VulnExceptionsService.create`, in
+  order: `security:configure`; the computer through
+  `endpointVisibilityWhere` AND a grant carrying it (a group or customer
+  needs whole-customer reach); the reason (3–500) and expiry (1–365 days);
+  the current evidence (`NOT_EXPOSED_NOW`); the KEV acknowledgement
+  (`KEV_ACK_REQUIRED` unless the CVE is known not listed); `assertFresh`
+  naming `vulnerability.exception` (§62, default `off`); `logOrFail`
+  (`VULN_EXCEPTION_GRANTED`: ids, CVE, scope, expiry, KEV state and
+  `hasReason`, never the reason); the one insert. Revoking never asks.
+  Every end is a conditional `updateMany` with `VULN_EXCEPTION_ENDED` in
+  one transaction: `revoked`, `expired`, `evidence_changed` (one computer,
+  decided evidence only) and `kev_listed` (an unacknowledged grant whose CVE
+  entered the catalogue). The ending sweep runs on `VULN_FEED_SWEEP`'s
+  cadence; `=off` stops it. Only that service writes the table, and nothing
+  deletes a row.
+- **An accepted risk is never "not exposed".** Every summary is Windows
+  Update's exposure alone; accepted risks are counted beside it and shown as
+  *Accepted risk until …*.
+- **KEV changes across devices.** `GET
+  security/compliance/vulnerabilities/kev-changes` is `security:view`,
+  starts in the Center's `scope()`, reads §129's history over 7, 30 or 90
+  days, at most 100 newest with `more`, says when recording is held and how
+  many devices are Unknown, and writes nothing.
+- **0132** CHECKs the closed lists, the acknowledgement, the reason, the
+  365-day expiry, all-or-nothing ending and one open exception per target;
+  its triggers keep a row in its business and allow only ending.
+
+Behavioural proof: `e2e-vuln-sentry.mjs` (port 4431, a loopback NVD, guide
+and KEV stand-in on 4432, 4433–4439 reserved, in `run-e2e.sh`). Unit:
+`unit-vuln-sentry.mjs` (in CI). Browser: `e2e-ui.mjs` (`vulnerabilitiesUi`).
+**No real NVD or Security Update Guide request has been made from this server.**
+
+§136 (0.144) is 400-day retention for the chained security histories
+(`docs/data-retention.md`; roadmap `sec.kev-exposure-retention`,
+`sec.band-drift-history-retention`). The owner's 400 days of 2026-12-08 now
+also cover `SecurityKevExposureChange` (0.136), `SecurityScoreBandChange`
+(0.134) and `SecurityPolicyDrift` (0.128). Each is a chain, and its newest row
+is read: `record` takes each (computer, CVE) chain's newest row as the open
+set and names it as `previousId`; the drift writer, the drift alerts and
+"changed from …" read each (computer, policy) chain's newest row, and 0119's
+trigger makes a new row follow it. So a chain never loses its newest row, at
+any age. §33's allow-list widens by the three tables, and §128's, §129's and
+the drift writer checks admit the retention sweep's one raw DELETE per table
+and nothing else.
+
+- **One constant, one list.** The tables carry `SECURITY_HISTORY_RETENTION_DAYS`
+  (§131) as `fixedDays`. `SECURITY_CHAINS` in `retention-policy.ts` names
+  each table's chain columns: (`endpointId`, `cveId`), (`endpointId`,
+  `score`) and (`endpointId`, `policyId`). `prunableChainRows` is the rule as
+  a pure function, for the unit test.
+- **One pruner**, the 0.34 retention sweep, fourteen bounded statements in
+  all (fifteen from 0.152, §144). Each chained table is one statement in its own transaction that first
+  sets `rem0te.security_prune` with `set_config(…, true)`. It deletes only
+  rows whose `at` is past 400 days **and** that a strictly newer row of the
+  same chain follows. A tie at the newest time keeps both. No writer's lock
+  is taken: a writer only ever follows the newest row, which is never
+  deleted.
+- **0133 guards it.** One `BEFORE DELETE` trigger per table acts only when
+  the flag is exactly `on`, and then allows exactly that shape (400 days, a
+  newer row of the chain); anything else is refused with its own message.
+  Without the flag a delete is what it was before: a computer's move (the
+  forget triggers) and a computer's or policy's deletion (cascade) take whole
+  chains. The `no_update` triggers, 0125/0126's chain check and 0119's
+  same-policy check are untouched. 0133 also adds the band changes'
+  `(endpointId, score, at)` index.
+- **Chains still continue.** A deleted row may leave a newer row's
+  `previousId` naming a gone id; nothing joins on it, the unique index still
+  refuses a second follower, and the first-row index matters only for a
+  chain with no row, which the prune never makes.
+- **Never re-sent.** As §131: the webhook sweep reads only its two-hour
+  scan window, so no pruned row is fanned out again.
+
+Behavioural proof: `e2e-security-chain-retention.mjs` (port 4351, a
+loopback receiver on 4352, 4353 reserved, in `run-e2e.sh`): old rows a newer
+row follows go, each chain's newest (450, 420 and a lone 900 days old) and
+399-day rows stay, the guards refuse a newest row and a young row under the
+flag and change nothing without it, the device's KEV history still lists
+every open exposure with its own start, new KEV and drift rows still follow
+the kept rows, and the webhook sweep with every seen-mark gone queues only
+the three fresh events. Unit: `unit-retention.mjs` (in CI). Browser:
+`e2e-ui.mjs` (`retentionCard`).
+**No chained security history has been pruned on a real server yet.**
+
+§137 (0.145) is administrators, antivirus age and management authority on
+macOS and Linux (`docs/security-findings.md`; roadmap
+`sec.posix-admin-group`, `sec.posix-antivirus`, `sec.posix-authority`;
+§136 is 0.144's). The read-only agents (§24, §32, §119) report three more
+kinds of fact with the six-hourly inventory, and still change nothing.
+§119's exact command lists widen with it.
+
+- **Counts, never names.** Linux asks `sec_bounded getent group sudo
+  wheel` into `$TMPD`; macOS pipes `dscl . -read /Groups/admin
+  GroupMembership` into awk. Both print only `adminCount=`, the number of
+  members besides root, capped to `more` above ten. `posix-facts.ts` keeps
+  only `0`–`10` or `more` (`ADMIN_COUNTS`, the same on both platforms), so a
+  name cannot pass the parser. No group read is not sent: unknown, never "no
+  administrators". `mac.admins.count` and `linux.admins.count` fail above
+  Windows' own threshold (`THRESHOLDS.adminUsersWarn`, 3).
+- **An age, not a version.** XProtect's age is `find -mtime` on the newer of
+  its two `Info.plist` copies (the system bundle, and macOS 15's
+  `/var/protected/xprotect`), bucketed into 30 days, 60 days or older; up to
+  60 days passes. ClamAV is looked up (`command -v freshclam`, never run) or
+  its folder seen; its `daily.cld` or `daily.cvd` age passes within a week.
+  ClamAV not installed is `clamav=absent`, judged *not applicable*, never a
+  failure. An age that cannot be read is not sent. `find` only ever gets one
+  file and `-mtime`; no `-exec` or `-delete`.
+- **Authority from presence only.** `AuthoritySource` gains `profile` and
+  `trace`, read from the parsed facts by `detectAuthority`:
+  - `profile` (a macOS managed preference for the setting, in
+    `/Library/Managed Preferences`) `yes` names `mdm`;
+  - `trace` (`mdmEnrolled`, `profilesInstalled`, and Linux's `cmPuppet`,
+    `cmChef`, `cmSalt`, `cmAnsible`, `cmLandscape`) `yes` only makes it
+    `unknown`, never names an authority (the 0.142 signal rule);
+  - `no` is read and absent; anything else is unread, so `unknown`. Every
+    source read and absent is `none`.
+
+  `profiles` runs only as `status -type enrollment` and `list`; its output
+  is matched in the shell and never sent. The Linux traces are a closed list
+  of files tested by `sec_any` under `$SEC_ROOT`, never read. No authority is
+  added: `AUTHORITIES` and 0119's CHECK are unchanged, and there is no
+  migration.
+- **Who declares it.** Every settable macOS and Linux control declares its
+  authority from those facts (`macAuthority(...)`, `LINUX_AUTHORITY`). The
+  four new controls are observations: no desired state, no authority, not
+  critical. `assessInventory` hands the parsed facts to the one `store` as
+  the authority evidence; a Windows baseline still refreshes Windows
+  findings only.
+- Linux sends at most 21 of its keys and macOS 16, under `SEC_MAX` and
+  `MAX_FACTS` (24). The presence facts are always readable, so a Linux or
+  macOS report is no longer empty when nothing else could be read: the
+  findings are judged again as unknown, never "off".
+
+Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both
+in `run-e2e.sh`; `profiles` is a stub that marks any other use). Unit:
+`unit-security-posix.mjs` (in CI; the generated blocks run under sh against
+stubs in hardened, weak, unreadable and empty worlds, and every authority
+case) and `unit-security-authority.mjs`.
+**None of it has run on a real Mac or a real Linux host.**
+
+§138 (0.146) is tenant-level Center views and scheduled vulnerability exports
+(`docs/security-center.md`, `docs/security-reports.md`; roadmap
+`sec.rollup-tenant-views`, `sec.reports-vulnerability-exports-schedule`).
+Read-only, display only: nothing changes on any device. §133's tenant rule
+and §127's and §130's lists widen with it.
+
+- **A tenant everywhere a level is read.** `parseLevelQuery` is the one
+  parser of `tenantId`. The summary, customers, devices, findings, both
+  exports and the PDF take it, and `scope()` decides: a Platform Admin's
+  only (anyone else is a 404), a customer or site outside the tenant a 404,
+  the computers AND-ed with the tenant. The export and PDF audit rows carry
+  `tenantId` among their filters, never a name. A tenant's PDF is the MSP's
+  branding and says *Tenant:*.
+- **The console** draws the devices and Download PDF at a tenant's level.
+  From 0.150 its three schedule links are drawn there too, carrying the
+  tenant, because a schedule may name one (§142).
+- **Two more schedulable reports.** `security-vulnerabilities` and
+  `security-vulnerable-devices` are CSV or JSON, last in
+  `SCHEDULABLE_REPORTS`, with one closed filter each (`VULN_FILTER_KEYS`:
+  `kev` "only"; one `state` of `DEVICE_STATES`). A filter of another
+  report is `INVALID_REQUEST`, an unknown value the vulnerability service's
+  own `parseVulnQuery`'s `BAD_FILTER`. 0135 re-makes the report and format
+  CHECKs and adds `ReportSchedule_vulnerability_params`.
+- **Delivered as the owner.** `deliver` calls `SecurityVulnerabilitiesService.export`
+  once, after the `notifications` pause, `ownerRefusal` and the confirmed
+  recipients (§42 unchanged). The export starts in the Center's `scope()`,
+  refuses above `EXPORT_MAX_ROWS` before its `logOrFail`, and names the
+  schedule only through the one `via` spread.
+- **Schedule this export** on the Vulnerabilities page goes through
+  `ScheduleExportLink` and `lib/schedule-export-link.ts` (§130), whose
+  `VULN_DEVICE_STATES` and `VULN_FILTER_KEYS` are the API's.
+
+Behavioural proof: `e2e-security-center.mjs` (port 4171, a second tenant,
+the PDF read back) and `e2e-report-exports.mjs` (port 4291, an SMTP sink on
+4292), both in `run-e2e.sh`. Unit: `unit-report-exports.mjs` and
+`unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`scheduleExportLinkUi`).
+**No tenant-level view or scheduled vulnerability export has been used on a real fleet.**
+
+§139 (0.147) is an optional NVD API key and MDM enrolment read directly
+(`docs/vulnerabilities.md`, `docs/security-findings.md`; roadmap
+`sec.vuln-nvd-api-key`, `sec.authority-enrolment-read`). §118's, §121's,
+§134's and §135's rules hold; nothing changes on a device.
+
+- **The key's form is closed.** `NVD_KEY_RE` (vuln-cvss.ts) is 16–64 letters,
+  digits and hyphens. The client refuses a malformed key (`BAD_KEY`) before any
+  request and sends a good one only in the NVD's `apiKey` header, never a URL.
+  With a key the pass is paced `NVD_KEYED_PACE_MS` (700 ms, under the NVD's 50
+  in 30 seconds) and bounded at `NVD_KEYED_MAX_REQUESTS` (1,000); without one,
+  §135's pace and bound are unchanged.
+- **One writer, sealed.** Only `NvdKeyService` writes `VulnFeedKey` and seals
+  or opens the key, under its own purpose (`rem0te-nvd-api-key-v1`). Saving
+  runs, in order: Platform Admin, the form, `assertFresh` naming
+  `security.nvdkey` (§62, default `off`), the seal, `logOrFail`
+  (`VULN_FEED_KEY_CHANGED`), then the one upsert. Clearing never asks and
+  deletes the row. The audit meta is the feed and what happened (`set`,
+  `replaced`, `cleared`), never the key or its last four. The view is whether a
+  key is saved, its last four and when. Nothing in the service logs.
+- **Opened once a pass.** `forSweep` is called once, by the NVD pass, and the
+  key is handed only to `fetchNvd`. A saved key that does not open stops the
+  pass (`KEY_UNREADABLE`) rather than quietly asking at the public rate.
+- **Two routes**, `PUT` and `DELETE` on `security/vulnerability-feeds/nvd/key`,
+  under `PlatformAdminGuard`. No route returns the key.
+- **0136** keeps one row, the NVD's, a sealed value in secret-box's shape and
+  four characters in the clear.
+- **The enrolment read is presence only.** `Get-Rem0tePalEnrolment`, in §86's
+  guarded block, looks only under `MDM_ENROLLMENT`'s key
+  (`HKLM:\SOFTWARE\Microsoft\Enrollments`), only at GUID-named enrolments, at
+  most 64. It asks `Get-Rem0tePalPresent` whether each has
+  `DiscoveryServiceFullURL`. It never reads a value: no address, UPN, provider
+  or id leaves the device. It reports one word (`set`, `absent`, `nokey`,
+  `unreadable`), which the sanitiser keeps closed. An agent before 0.147 sends
+  none, which is `unreadable`.
+- **An enrolment only turns none into unknown.** `mdmEnrolment` (controls.ts)
+  is `enrolled` only from a read section saying `set`. `detectAuthority` then
+  reads a setting no listed location holds as unknown, never as `mdm`: an
+  enrolment says the device is managed, not that this setting is. The
+  management signals (§134) add `mdm_enrolled` from a fresh read, through the
+  one SELECT. An unknown enrolment changes nothing.
+
+Behavioural proof: `e2e-vuln-sentry.mjs` (its key section, port 4431, the
+loopback NVD stand-in on 4432) and `e2e-security-authority.mjs` (its enrolment
+section, port 4211), both in `run-e2e.sh`. Unit: `unit-vuln-sentry.mjs` and
+`unit-security-authority.mjs` (in CI; with `PWSH`, the enrolment read against
+stub cmdlets). Browser: `e2e-ui.mjs` (the key card).
+**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**
+
+§140 (0.148) is possible CVEs for third-party applications
+(`docs/vulnerabilities.md`, "Third-party applications"; roadmap
+`sec.vuln-third-party`). A fifth vulnerability feed, `apps`, asks the NVD
+which CVEs list a product guessed from the stored software inventory (§113's
+Windows programs, Linux packages and macOS bundles). §118's, §135's and
+§139's rules hold; nothing changes on a device. §139's "`forSweep` is called
+once, by the NVD pass" now reads once per pass of each NVD feed: this pass
+opens the key once too and hands it only to `fetchNvdApps`.
+
+- **The source.** The NVD CVE API 2.0, at §135's `NVD_URL`: no new host and
+  no new URL constant. OSV.dev was not chosen, because it has no ecosystem for
+  Windows or macOS programs. It is asked `virtualMatchString=cpe:2.3:a:<vendor>:<product>`
+  with the version as both bounds (`including`) and a page of 100, and nothing
+  else. The key goes only in the header (§139). There is one more `safeGet` call
+  shape, capped at `APPS_MAX_BYTES` (8 MB). From 0.157 OSV.dev is asked about
+  Linux packages only, as a sixth feed, `osv` (§149), whose pure module
+  `vuln-distro.ts` is the one other reader of `vuln-apps.ts`.
+- **Pure.** `security-center/vuln-apps.ts` imports only `./vulnerabilities`
+  and reads no clock or environment. A product key is `vendor:product:version`,
+  each part a closed charset (`APP_NAME_RE` `[a-z0-9_.-]`, `APP_VERSION_RE`
+  numeric and dotted), so a request carries no free text. A Windows vendor is
+  the publisher's first non-corporate word. Microsoft's programs are skipped
+  (Windows Update's), and so is a program with no numeric version. On Linux
+  the epoch and the distribution revision are left out, which is one reason a
+  match is only possible.
+- **Only products leave.** A request names a guessed product and a version,
+  never a computer, customer, tenant, hostname or a program's own display
+  name. One request per distinct product across the fleet.
+- **Off by default (D2).** 0137 makes the row off. Switching it on is a
+  Platform Admin's, with `assertFresh` naming `security.appfeed` (§62, its own
+  key, default `off`, because it sends what the fleet runs). Off never asks.
+  Both are `VULN_FEED_CHANGED`, as for every feed.
+- **The pass.** It runs only inside `VULN_FEED_SWEEP`, after §118's
+  `integration` pause check, and in this order:
+  1. it opens the NVD key once (`KEY_UNREADABLE` stops it);
+  2. it picks the products due (`appsDue`: never asked first, an answer kept
+     for 7 days, a refused one retried after a day, at most 50 a pass, 500
+     with a key);
+  3. it waits the NVD pace before every request;
+  4. it stops on any failure but a refused answer.
+
+  A refused answer is stored `ok: false` with no match. Every CVE the NVD
+  returns is checked again against the version (`cpeMatchCovers`); a CVE
+  whose range does not cover it is not kept.
+- **One writer.** Only `VulnFeedService` writes `VulnAppQuery` and
+  `VulnAppMatch`, which name products only. 0137 CHECKs every part, ties the
+  key to its parts and refuses a match for a refused answer (a trigger).
+- **Possible, never exposed.** `deviceAppExposure` decides Unknown first: the
+  feed off or not fresh, no inventory, an inventory older than 36 hours. Only
+  then is a device `possible`. It is `unknown` (`not_yet_asked`) while
+  products are unanswered, and `none_found` only last, worded as not a
+  statement that nothing is vulnerable. A stale inventory's matches are
+  shown only as unconfirmed. Nothing in the scores, the KEV exposure history
+  or the webhooks reads a match, and the Windows Update list and its exposed
+  counts are unchanged.
+- **Reads.** Two GETs, no write route:
+  - `security/compliance/third-party-vulnerabilities` is `security:view` and
+    starts in the Center's `scope()` (§116);
+  - `endpoints/:id/security-vulnerabilities/third-party` is `computers:view`,
+    `assertEndpointInScope`, then `endpointVisibilityWhere` AND the id.
+
+  No export in 0.148.
+
+Behavioural proof: `e2e-vuln-apps.mjs` (port 4481, a loopback NVD stand-in on
+4482, 4483 reserved, `VULN_FEED_SWEEP` on every 2 s, in `run-e2e.sh`). Unit:
+`unit-vuln-apps.mjs` (in CI). Browser: `e2e-ui.mjs` (the third-party view and
+the device card).
+**No third-party application has been looked up in the real NVD from this server.**
+
+§141 (0.149) is the security request API for PSA tools
+(`docs/PUBLIC-API.md`; roadmap `sec.api-reassess`,
+`sec.api-remediation-request`). **A peer requests and records; Rem0te
+authorizes, approves and executes**: a PSA may ask for a re-check or a fix,
+and neither creates a plan, asks the signer or runs anything new.
+
+- **Two routes, two scopes.** `POST pub/v1/security/devices/:id/reassess`
+  needs exactly `security:reassess` and answers 202; `POST
+  pub/v1/security/findings/:id/remediation-requests` needs exactly
+  `security:remediation:request` and answers 201. Both are in `API_SCOPES`,
+  grantable only when a key is created (§34). Each has its own per-key
+  budget under `@ThrottleByApiKey` (6 and 30 a minute), tighter than the
+  class's 300. The OpenAPI document lists both.
+- **The order**, in `SecurityRequestsService`: the id's form, the Center's
+  `scope()` with `KEY_SCOPE` (§116), the device or finding read AND-ed with
+  its `where` (another business's is a 404), `assertAssigned` (§70), then
+  the `integration` containment pause of the device's business
+  (`403 CONTAINED`).
+- **A re-check** asks `DiagnosticsCatalogService.reassessPlan` (Windows, a
+  device secret, an agent with the keys; nothing an open run already asks).
+  Nothing due answers `deduplicated` and writes nothing. Otherwise
+  `SECURITY_REASSESS_REQUESTED` with `logOrFail` (ids and keys only), then
+  `queueReassess`, which creates only `SECURITY_SCAN_KEYS` as requester-less
+  runs. That is §50's third requester-less create; 0113's CHECK is
+  unchanged, and the heartbeat hands them out as it does the daily checks.
+- **A fix request is a record.** Only `SecurityRemediationRequestsService`
+  writes `SecurityRemediationRequest`. In order: the reference and note
+  (`remediation-request.ts`, pure, refused and never trimmed), a current
+  failure (`FINDING_NOT_FAILING`; unknown and stale are not failures), one
+  open request per computer and control (a second ask is the first), then
+  `SECURITY_REMEDIATION_REQUESTED` with `logOrFail` (ids and flags, never
+  the note or reference), then the insert. No answer echoes the note.
+- **The console.** `GET security/remediation-requests` and `POST
+  …/:id/dismiss` are `security:configure`, through the device scope.
+  Dismissing never asks for a fresh confirmation; it is one conditional
+  `updateMany` with `SECURITY_REMEDIATION_DISMISSED` in the same
+  transaction. The device card is drawn only with an open request, and its
+  one control is Dismiss. A resolved request is `409 REQUEST_RESOLVED`.
+- **0138** CHECKs the ids, the control, the reference, the note and the
+  states, holds one open request per computer and control, keeps a request
+  in its computer's business, refuses any change but dismissing an open
+  one, and drops a moved computer's requests. 0.153 (§145) adds a third
+  state, `resolved`, and a third route, reading a request back: 0141
+  re-makes the state CHECK and lets the trigger close an open request,
+  dismissed or resolved, and nothing else.
+
+Behavioural proof: `e2e-security-requests.mjs` (port 4411, 4412–4413
+reserved, in `run-e2e.sh`). Unit: `unit-security-requests.mjs` (in CI);
+browser: `e2e-ui.mjs` (`remediationRequestsUi`).
+**No real PSA has asked for a re-check or a fix, and no re-check has run on a real Windows device.**
+
+§142 (0.150) is the dashboard and the device reports counted in the
+database, and report schedules at a tenant's level (`docs/server-sizing.md`,
+`docs/security-reports.md`; roadmap `ux.large-fleet-aggregates`,
+`sec.reports-schedule-tenant-level`). Visibility is unchanged, and nothing on
+a device changes.
+
+- **One reading module.** `reports/fleet-sql.ts` classifies and counts the
+  overview's figures and the patch compliance, endpoint health and agent
+  coverage reports in SQL. Every query is one `$queryRaw` of a `Prisma.sql`
+  template. The ids enter once, as one bound `text[]`, and the alert counts as
+  three bound arrays. There is no unsafe or raw fragment, no join helper, no
+  model call and no write.
+- **The shared rules, once more in SQL.** Connectivity is `connectivityOf`'s,
+  so §49 holds: online only with a heartbeat inside `HEARTBEAT_STALE_MS`. The
+  patch state is `deviceCompliance`'s (`STALE_AFTER_MS`). The others are
+  `warrantyState`, `cleanSerial`'s pattern, `endpointHealth`'s reasons and the
+  agent rules (`SIGNED_STICKY_MS`). Each window is imported, never written as a
+  literal. A listed row is still judged by `endpointHealth` itself.
+- **The caller's own ids.** The overview reads its `visible` where
+  (`endpointVisibilityWhere` AND ACTIVE). The reports read `devicesWhere`
+  (`visibleIds`, `healthInputs`). Only ids leave that read, and a named
+  computer is read inside the same where. Only those two services import
+  `fleet-sql.ts`.
+- **The posture is read by its shape.** Its one writer, `recordPatchPosture`,
+  stores only `Posture.safeParse`'s output, always with `patchScannedAt`.
+  0139's `rem0te_try_timestamptz` reads only its argument.
+- **A tenant's schedule** (`reportTenantId`) is a Platform Admin's. Anyone else
+  naming one gets a 404 before any read. It names no customer or site, only the
+  Center's three tenant-level reports (`TENANT_LEVEL_REPORTS`), and never
+  moves. It is delivered through the same `ownerRefusal`, then the Center's own
+  export or PDF with the tenant, whose audit filters carry `tenantId`. Its
+  recipients are the global list. The audit shape carries `reportTenantId`.
+- **0139** adds the column (cascading with the tenant) and CHECKs its shape and
+  the three reports. It touches no row.
+- **The console** draws a tenant's link only on the server's `may.create`. It
+  carries the tenant and never a business.
+
+Benchmark: at 5,000 devices the overview fell from 1.31 s to 0.59 s, patch
+compliance from 1.29 s to 0.51 s and agent coverage from 2.06 s to 0.76 s.
+Endpoint health went from 1.45 s to 1.37 s, because its alert read is
+unchanged. Every figure was equal (`FLEET_BENCH=5000`).
+
+Behavioural proof: `e2e-fleet-aggregates.mjs` (port 4441, an SMTP sink on
+4442, 4443 reserved, in `run-e2e.sh`). It proves every figure equal to the
+0.149 reference for an admin, an owner and a restricted technician, and covers
+the tenant schedules. Unit: `unit-fleet-aggregates.mjs` and
+`unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`scheduleExportLinkUi`).
+**No figure has been counted in the database from a real fleet, and no tenant-level schedule has been sent to a real customer.**
+
+§143 (0.151) is a Unicode font in PDF reports (`docs/security-reports.md`;
+roadmap `sec.reports-unicode`). §123's rules hold, widened by one import
+and one committed font. A report still changes nothing on any device.
+
+- **Pure.** `reports/pdf/truetype.ts`, the TrueType reader and subsetter,
+  imports nothing and reads no clock, environment, file or URL. `pdf.ts`
+  imports exactly `node:zlib` and `./truetype`. The same input gives the same
+  bytes.
+- **One font reader.** `reports/pdf/fonts-file.ts` is the only module under
+  `apps/api/src` that names a font file. It reads exactly two,
+  `DejaVuSans.ttf` and `DejaVuSans-Bold.ttf`, once at load, from beside itself
+  (`join(__dirname, 'fonts')`). It never reads a system font directory, the
+  environment or a URL. If it cannot read them, `REPORT_FONTS` is null and
+  reports fall back to 0.131's Helvetica. The service logs that once, with
+  the reason only.
+- **Committed with its licence.** `reports/pdf/fonts/` holds exactly the two
+  DejaVu 2.37 files and `LICENSE`. The licence names each file's SHA-256 and
+  carries the Bitstream Vera licence; DejaVu's changes are public domain.
+  `nest-cli.json` copies the folder into `dist`, so a deploy's `dist` rsync
+  carries it.
+- **Embedded only when needed.** A string WinAnsi can show is drawn in
+  Helvetica as before (`fonts && needsUnicode(s)`), so a report whose text is
+  all WinAnsi is byte-identical to 0.131's. Any other string is drawn whole
+  in the embedded font: Type0, CIDFontType2, Identity-H, `/CIDToGIDMap
+  /Identity`, a `FontFile2` subset and a ToUnicode map. Its objects are
+  written only when one of its glyphs was drawn.
+- **The subset** keeps each drawn glyph and every composite component at its
+  original id, empties every other glyph, and carries no `cmap`.
+- **Never dropped.** A character the font has no glyph for (Chinese, Japanese,
+  Korean, most emoji) is drawn as U+FFFD and reads back as U+FFFD. There is
+  no shaping and no bidirectional reordering (`sec.reports-complex-scripts`).
+- **The report service** hands `REPORT_FONTS` to the layout once.
+
+Behavioural proof: `e2e-security-reports.mjs` (its 0.151 section, port 4251,
+in `run-e2e.sh`): a site named in Cyrillic, Greek and CJK, through the real
+API. Unit: `unit-pdf-unicode.mjs` (in CI), with `scripts/lib/pdf-read.mjs`
+reading text back through the ToUnicode map.
+**No PDF with a non-Latin name has been sent to a real customer.**
+
+§144 (0.152) is the endpoint health report's open alerts counted in the
+database, dismissed remediation requests pruned after 400 days, and the
+third-party possible matches exported and scheduled (`docs/server-sizing.md`,
+`docs/data-retention.md`, `docs/vulnerabilities.md`,
+`docs/security-reports.md`; roadmap `ux.health-report-alert-counts`,
+`sec.remediation-request-retention`, `sec.vuln-third-party-exports`). §142,
+§131, §136, §140 and §141 are amended where they counted. Nothing on a device
+changes.
+
+- **One alert rule.** `MonitoringAdminService.alertScope` holds
+  `alertWhere`'s branches, and `alertWhere` is built only from it: a Business
+  Owner's business; a technician's business and only the grants that carry
+  `monitoring:alerts`; a Business User's business and the computers they can
+  see. No `monitoring:alerts` is a 403 in both. Only the health report calls
+  `alertScope` from outside.
+- **The health report** reads its ids from `devicesWhere`, asks
+  `alertsWhere` first for its refusal, then hands `fleet-sql.ts` the
+  business, the granted computers and the report's site. `openAlerts`
+  counts open and acknowledged alerts by severity on those ids only, each
+  limit a bound value; no alert row is read into the API. With alerts hidden
+  it counts none.
+- **Remediation requests** are pruned by one bounded statement of the
+  retention sweep, inside a transaction that sets `rem0te.security_prune`:
+  only `dismissed` rows whose `dismissedAt` is past 400 days. An open request
+  is never named, at any age. **0140** adds a `BEFORE DELETE` guard that,
+  under the exact flag, refuses anything else; without the flag a delete is
+  what it was (cascades and a computer's move). It adds one index and
+  touches no row. `retention-policy.ts` lists the table at the fixed
+  `SECURITY_HISTORY_RETENTION_DAYS`.
+- **The third-party exports** are two GETs on `VulnAppsController`
+  (`export`, `devices/export`), under `security:view` and `@RateLimit(10)`,
+  through `parseAppsQuery` and `parseFormat`. `VulnAppsService.export`
+  starts in the Center's `scope()`, refuses above `EXPORT_MAX_ROWS` (never
+  cuts), puts `possible` (`MATCH_LABEL`) in every row and the statement in
+  the JSON, passes every CSV cell through `csvCell`, and writes
+  `REPORT_EXPORTED` with `logOrFail` before the body. Its meta is ids,
+  closed filters and counts, never a CVE, product or name.
+- **Schedules.** `security-third-party` and `security-third-party-devices`
+  are the last two `SCHEDULABLE_REPORTS`, CSV or JSON, under
+  `security:view`; the devices export keeps at most one `state`
+  (`APP_FILTER_KEYS`). Delivery is `VulnAppsService.export` as the owner,
+  after `ownerRefusal`. 0140 re-makes `ReportSchedule_report` and
+  `_format` as the same lists and adds `ReportSchedule_third_party_params`.
+- **The view** draws `ExportButtons` and `ScheduleExportLink` and makes no
+  write; `schedule-export-link.ts` carries the same lists.
+
+Behavioural proof: `e2e-fleet-aggregates.mjs` (every figure equal to the
+in-memory reference for seven actors, alert drift included),
+`e2e-remediation-retention.mjs` (port 4511, 4512–4513 reserved),
+`e2e-vuln-apps.mjs` and `e2e-report-exports.mjs`, all in `run-e2e.sh`. Unit:
+`unit-fleet-aggregates.mjs`, `unit-retention.mjs`, `unit-report-exports.mjs`
+and `unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`.
+**No alert count, prune or third-party export has run on a real fleet.**
+
+§145 (0.153) is acting on a remediation request (`docs/PUBLIC-API.md`;
+roadmap `sec.remediation-request-act`). **A peer requests and records;
+Rem0te authorizes, approves and executes**: the console links a person to the
+flows that already fix a control, a request closes itself when the evidence
+says it is fixed, and the PSA can read what became of it. Nothing here plans,
+signs or runs anything.
+
+- **Links, never a second way in.** `apps/web/lib/remediation-routes.ts` is
+  pure (no import, no clock, no window or network). It names the existing
+  flows for a Windows control (the device's Patches tab for antivirus
+  signatures, Automation → Scripts, a new schedule for the request's
+  customer) and, with `security:view`, the security policies page. It builds
+  paths only from ids of the right shape and pre-fills only what those pages
+  already read (`?tab=`, `?business=`). The card still has one mutation,
+  Dismiss. Each flow asks for every approval, signature, fresh confirmation
+  and containment check it always asks for. macOS and Linux controls get a
+  note that the agent only reads.
+- **Resolved only by a fresh pass.** `resolvesOn` (`remediation-request.ts`,
+  still pure) needs an open request and a finding whose effective status
+  (`effectiveStatus`, so stale is unknown) is `pass`, read after the request
+  was made. A failure, an unknown, a stale reading and an excepted failure
+  never resolve one, and a dismissed request stays dismissed.
+- **One writer, one call site.** `SecurityRemediationRequestsService.
+  resolvePassed` closes each such request by one conditional `updateMany`
+  from `open`, with `SECURITY_REMEDIATION_RESOLVED` (no actor: ids, the
+  control and the reading's time) in the same transaction. It is called once,
+  from `SecurityFindingsService` after it stored a judgement. A failure there
+  is logged and never fails the assessment; the next judgement asks again.
+- **Read back.** `GET pub/v1/security/remediation-requests/:id` needs exactly
+  `security:remediation:request` (the key that may ask may read what became
+  of it), starts in the Center's `scope()` with `KEY_SCOPE`, and reads the
+  request AND-ed with the key's device `where` (another business's is a 404).
+  It answers `state` (`open`, `dismissed`, `resolved`), `closedAt` and
+  `resolvedEvidenceAt`, never the note or who dismissed it, and writes and
+  audits nothing. From 0.156 a close is also told to the PSA by the
+  `remediation.closed` security webhook event (§148).
+- **0141** adds the action, the two columns and `resolved` to 0138's state
+  CHECK; each state carries exactly its own fields, a resolution's reading is
+  after the request, and the trigger's function allows only closing an open
+  request, once.
+
+Behavioural proof: `e2e-remediation-act.mjs` (port 4515, 4516–4517 reserved,
+in `run-e2e.sh`). Unit: `unit-remediation-act.mjs` (in CI); browser:
+`e2e-ui.mjs` (`remediationRequestsUi` follows a link and sends nothing).
+**No real PSA has read a request back, and no request has been resolved by a real Windows reading.**
+
+§146 (0.154) is a device's security summary for ClientSt0r and "Open in
+the PSA" ticket links (`docs/integration-clientst0r.md`,
+`docs/ai-and-tickets.md`; roadmap `cs.security`, `ux.p1-12`). **The summary
+is Rem0te's side of a proposal ClientSt0r has not agreed** (P17, contract
+revision 7, `INTEGRATION_COORDINATION.md` §5D): nothing is offered or sent
+until the peer's own signed capabilities list `security_findings_v1`, which
+today's ClientSt0r does not. A peer only records; nothing changes on any
+device.
+
+- **Pure.** `integration/security-share.ts` imports only the Center's pure
+  modules (`controls`, `rollups`, `scores`, `posix-facts`), the contract and
+  the redaction, and reads no clock. A finding is its control id, the
+  catalog's title (through `redactForPeer`), category, severity, critical,
+  status as read now (stale is unknown, never pass), stale, excepted (only
+  on a current failure) and passing (only a fresh, unexcepted pass). A score
+  is the stored day's number, band, coverage and confidence, and a number
+  only where the Center shows one. The device is its rem0te id and a
+  platform word. Never evidence, basis, fingerprint, authority, an
+  exception's reason or who granted it, a name, hostname, customer or site.
+  At most 200 findings; the rest are counted and `truncated` says so.
+- **Proposed, never agreed.** `SecuritySnapshotEvent` and its response are
+  strict and in `PROPOSED_SCHEMAS` only, never in a `contract_revision`
+  (`CONTRACT_REVISION` was 2 then, and is 3 from 0.158 for revision 3's
+  agreed items, §150, which do not include it). The
+  event is signed under its own prefix, `rem0te-security-event-v1\n`, and
+  goes only through `signer.signedPost` to the peer's events URL. The
+  response must be signed over rem0te's nonce and echo the event id.
+- **The order.** `share()` runs scope (`assertEndpointInScope` with
+  `security:view`; another business's device is a 404), `security:view`
+  and `computers:edit` (`NO_CAPABILITY`), the gate, the snapshot,
+  `SECURITY_SHARE_REQUESTED` with `logOrFail`, one send, then
+  `SECURITY_SHARE_FINISHED`. Refusals are `SECURITY_SHARE_REFUSED`. The
+  gate is: configured, a business, the `integration` pause (business or
+  global, checked **before** the peer is asked anything), exactly one
+  organization mapping, a `capabilitiesUrl`, and the feature. Audit meta is
+  ids, counts and closed values, never a title or text. Nothing is written
+  but audit rows, and nothing is sent on a timer.
+- **The routes.** `GET` and `POST endpoints/:id/security-share`, on their
+  own controller under `security:view`, the send `@RateLimit(10)`. The
+  device's findings and score routes are unchanged. 0142 adds the three
+  audit actions.
+- **Standalone first.** The Security tab's card draws nothing when the
+  integration is not configured; configured but unusable keeps it with the
+  server's reason and no button. Sending asks with `useConfirm()`.
+- **Ticket links.** A connector may name one `ticketLinkHost` (Business
+  Owner or Platform Admin, under the existing `psa.connector` step-up,
+  audited before and after; 0142 CHECKs it). `psa/ticket-link.ts` is pure,
+  with a byte-identical web copy: a ticket's URL is a link only when https
+  to exactly that host, with no user name, password or port. The server
+  decides `link` per ticket from the connector the ticket was made through,
+  now, and the console draws an anchor only from it; otherwise the URL stays
+  text. From 0.156 (§148) the alerts list and detail do the same.
+- **Not in 0.154**, as future scope with its reason: ClientSt0r accepting
+  the snapshot (`cs.security-peer`, revision 7), diagnostics and fixes
+  started from a ticket (`ux.p1-12-clientst0r`, revision 3 and CX-1/CX-2),
+  the agreed ticket request (`cs.ticket-create-agreed`, revision 6) and the
+  revision 5 events (`cs.revision5-events`).
+
+Behavioural proof: `e2e-cs-security-share.mjs` (port 4521, a loopback
+reference peer on 4522, 4523 reserved, in `run-e2e.sh`). Unit:
+`unit-cs-security.mjs` (in CI). `unit-integration.mjs` also reproduces
+every revision 2 example byte for byte with the TEST-ONLY keys and runs the
+real request guard over them (`cs.ticket-analysis`).
+**No security summary has been sent to a real ClientSt0r, and no ticket link has been opened on a real PSA.**
+
+§147 (0.155) is the security lab proofs on real runners
+(`docs/lab-testing.md`; roadmap `sec.posix-lab`, `sec.vuln-ubr-lab`,
+`sec.authority-enrolment-lab`). Nothing in the product changes: the labs
+run the agents' own code on GitHub's disposable runners and judge it with
+the portal's own modules.
+
+- **The agents' own code.** `tools/lab/windows/security-lab.mjs` cuts
+  `Get-Rem0teInventory` (with its uninstall-kind helpers) and
+  `Get-Rem0tePalEnrolment` out of `buildSignedWindowsScript()`.
+  `tools/lab/posix/security-lab.mjs` cuts `security_list` and
+  `security_fields` out of `buildLinuxAgentScript()` and
+  `buildMacosAgentScript()`. Nothing in them is stubbed. Both load the pure
+  modules (`vuln-msrc.ts`, `catalog.ts`, `controls.ts`, `posix-facts.ts`)
+  from `apps/api/src` through `tools/lab/ts-hooks.mjs`, which only completes
+  a relative, extensionless specifier with `.ts`.
+- **Never production, never a real feed.** The three lab files import only
+  node builtins and the hook. They name no network client, database, API
+  port or secret, and nothing under `tools/lab` names the Security Update
+  Guide's, the NVD's, CISA's or FIRST's host.
+- **A recorded month, never fetched.** The build match runs against
+  `apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz`, a real CVRF month
+  fetched once by hand and reduced to the fields `parseMsrcDoc` reads. Its
+  record (`.source.json`) names the guide's URL, the full document's SHA-256
+  and the digest of the rows. The lab and `unit-vuln-sentry.mjs` refuse the
+  file unless it matches the record.
+- **Only on a disposable runner.** For real, each lab refuses to run unless
+  `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted`, checked
+  before the first `sudo`, service or registry write.
+- **The synthetic enrolment** is one new GUID key and one non-GUID key under
+  `HKLM\SOFTWARE\Microsoft\Enrollments`, on `lab.invalid`. They are removed
+  in a `finally` block and never written over a computer that already reads
+  as enrolled.
+- **The service contexts** are the agent's own: the Linux unit's eight
+  hardening lines from `LINUX_AGENT_SERVICE` on a transient
+  `systemd-run --wait --pipe` service, and the plist's PATH and umask on a
+  LaunchDaemon that is booted out and deleted afterwards.
+- **The jobs.** `lab-posix.yml` (ubuntu-latest, macos-latest) and
+  `lab-windows.yml`'s fourth part, `agent-lab-windows (revision and
+  enrolment)`, which the verdict needs. Both have read-only permissions and
+  no secrets, and neither is a required check. CI runs both `--dry-run`s and
+  the recorded month's checks in `unit-vuln-sentry.mjs`.
+
+Fedora/RHEL, encrypted roots, FileVault on and a custom SIP are
+`sec.posix-lab-variants` (future). Real Intune, Entra-joined and co-managed
+devices are `sec.authority-enrolment-real-mdm` (future). The NVD is never
+called from CI (`sec.vuln-third-party-lab` stays not started).
+**No run of either lab has been recorded yet.**
+
+§148 (0.156) is a security webhook event when a remediation request
+closes, the third-party possible matches in the Security & Compliance PDF,
+and alert ticket links decided by the server (`docs/security-webhooks.md`,
+`docs/security-reports.md`, `docs/ai-and-tickets.md`; roadmap
+`sec.webhooks-remediation-events`, `sec.vuln-third-party-pdf`,
+`ux.alert-ticket-links`). Nothing changes on any device.
+
+- **One close, one history row.** `SecurityRemediationClose` (0143) is
+  written only by `SecurityRemediationRequestsService`, by exactly two
+  creates: in `resolvePassed` and in `dismiss`, each after its conditional
+  `updateMany` from `open` succeeded and before its audit row, inside the
+  same transaction. A lost race writes nothing. The row is ids, the control,
+  the state (`CLOSED_STATES`: `dismissed`, `resolved`) and three times: when
+  it was asked, when it closed, and the passing reading's time on a
+  resolution only. It has no column for the note, the reference, who
+  dismissed it or the key. 0143's triggers keep it in its computer's
+  business (the 0113 function), require it to match its request's stored
+  close word for word, and refuse every UPDATE. It cascades with its
+  request, so retention (§144) and a computer's move take it.
+- **`remediation.closed`** is the eighth event, last in `WEBHOOK_EVENTS`,
+  with its source `remediation_closed` last in `SOURCES`. `eventData` builds
+  it key by key: `request_id` (32 hex), `device_id`, `control_id` (a catalog
+  control, with its category, severity and critical flag), `state`,
+  `requested_at`, `closed_at` and `pass_checked_at`, which is present on a
+  resolution and `null` on a dismissal, or the row is refused. Never the
+  note, the reference, a person or a name. The sweep reads the history with
+  one `findMany` and writes nothing to it. 0143 re-makes 0121's event,
+  delivery and source CHECKs with the eight, in order; the test event stays
+  refused.
+- **The PDF section.** `thirdPartySection` in `security-report.ts` (still
+  importing only the writer) is drawn only when `thirdParty` is given; with
+  it absent the bytes are 0.155's, MSP or customer branded. Every product
+  row's first cell is `THIRD_PARTY_MATCH` (`possible`), each Unknown reason
+  is printed in full as words, and no count is called exposed or "not
+  vulnerable". `VulnAppsService.reportSection` returns null while the
+  third-party feed is off, before it reads the scope; otherwise it starts in
+  the Center's `scope()` and refuses, never cuts, above `PDF_MAX_DEVICES` or
+  `PDF_MAX_THIRD_PARTY_PRODUCTS` (500) with `EXPORT_TOO_LARGE`.
+  `SecurityReportsService.exportPdf` asks it once, after `reportData` and
+  before the render, and the `REPORT_EXPORTED` meta gains only `thirdParty`
+  (a flag) and `thirdPartyRows` (a count). Scheduled PDFs take the same path.
+- **Alert ticket links.** `MonitoringAdminService.ticketLinks` decides
+  `link` for the list, the detail and the device's Monitoring tab (three
+  calls): an automatic ticket's through `PsaService.linksForAlertTickets`
+  (one connector read, the connector that sent it, `ticketLink`), a
+  ClientSt0r ticket's only to its peer's own events host and only when that
+  host passes `parseTicketLinkHost`. `alerts.tsx` draws an anchor only from
+  `link`, opening apart with `noopener noreferrer`, and otherwise the URL as
+  text.
+
+Behavioural proof: `e2e-remediation-webhooks.mjs` (port 4601, a loopback
+receiver on 4602, 4603 reserved, in `run-e2e.sh`), `e2e-alert-tickets.mjs`
+and `e2e-vuln-apps.mjs`. Unit: `unit-remediation-webhooks.mjs`,
+`unit-third-party-pdf.mjs` and `unit-alert-ticket-links.mjs` (in CI);
+browser: `e2e-ui.mjs` (the picker offers `remediation.closed`).
+**No remediation.closed event has been sent to a real PSA, no PDF with a third-party section has reached a real customer, and no alert ticket link has been opened on a real PSA.**
+
+§149 (0.157) is distribution advisories for Linux packages
+(`docs/vulnerabilities.md`, roadmap `sec.vuln-third-party-backports`). A sixth
+vulnerability feed, `osv`, asks OSV.dev what Debian, Ubuntu, AlmaLinux and
+Rocky Linux say about the packages behind a third-party possible match (§140).
+**It is off until a Platform Admin switches it on** (D2), and **no answer is
+never "not vulnerable"**.
+
+- **Pure.** `security-center/vuln-distro.ts` imports only `./vulnerabilities`
+  and `./vuln-apps` and reads no clock, environment or network. The release
+  comes from the inventory's os-release name (`distroEcosystem`): `Debian:N`,
+  `Ubuntu:YY.MM[:LTS]`, `AlmaLinux:N`, `Rocky Linux:N`, nothing else. A
+  package is asked with its full installed version, `:arch` dropped, every
+  part in a closed charset (`DISTRO_NAME_RE`, `DISTRO_VERSION_RE`).
+- **One host, one POST.** `api.osv.dev` appears only in `feeds/client.ts`, as
+  `OSV_QUERY_URL`. `fetchOsv` refuses a key that fails `parseDistroKey` before
+  any request, and its body is exactly `osvQueryBody`: the ecosystem, the
+  package name and (once) the version. It is never a computer, customer,
+  hostname or count. The one `safePost` is bounded (30 s, 8 MB). The stand-in
+  is §118's `VULN_FEED_TEST_BASE_URL`.
+- **Switching.** 0144 makes the row off. Switching on calls `assertFresh`
+  naming `security.osvfeed` (§62, default `off`) and is audited
+  (`VULN_FEED_CHANGED`); off never asks.
+- **The pass** (§118's sweep, so `VULN_FEED_SWEEP=off` and a global
+  `integration` pause stop it) runs only with the third-party feed on, else
+  records `NEEDS_APPS_FEED`. It asks at most 100 due packages, each twice
+  (with the version: the advisories affecting it; without: every advisory and
+  whether it records a fix), once across the fleet. It stops on a failure
+  but a refused answer, and a refused or malformed answer is stored with no
+  verdict. Answers are kept 7 days, a refusal 1 day.
+- **The verdict** (`decideDistro`): named by an affecting advisory is
+  `affected`; otherwise, only when the version answer was whole (no page
+  token), an advisory for this ecosystem and package that names the CVE and
+  records a fix is `fixed`; otherwise none.
+- **The effect** (`applyDistro`, read only while the feed is on and fresh):
+  only Linux, only a recognised release. A `fixed` verdict with a well-formed
+  advisory withdraws the CVE, shown as *Fixed by the distribution* with its
+  advisory; a product left with none is withdrawn whole; `affected` stays
+  possible and is never exposed. A device left with nothing is *none found*
+  only when nothing is pending, else Unknown. Windows and macOS are never
+  touched, and the Windows Update list, scores and webhooks are unchanged.
+- **Writers.** Only `VulnFeedService` writes `VulnDistroQuery` and
+  `VulnDistroVerdict`. 0144 CHECKs the closed forms, the key as its parts,
+  the verdicts, the advisory pattern, and (trigger) a verdict only for a kept
+  answer and `fixed` only from a whole one. Nothing about a computer is
+  stored.
+
+Behavioural proof: `e2e-vuln-distro.mjs` (port 4611, a loopback NVD and OSV
+stand-in on 4612, 4613 reserved, in `run-e2e.sh`). Unit:
+`unit-vuln-distro.mjs` (in CI). Browser: `e2e-ui.mjs` (the sixth feed and the
+third-party view's distribution line).
+**No distribution advisory has been fetched from the real OSV.dev from this server.**
+
+§150 (0.158) is contract ticket-rmm-v1 revision 3, Rem0te's side
+(`INTEGRATION_COORDINATION.md` §5, `docs/contracts/ticket-rmm-v1/README.md`,
+`docs/integration-clientst0r.md`; roadmap `cs.revision3`). These are the items
+ClientSt0r agreed on 2026-11-11: P1–P7, P9 and P10 (P8 is ClientSt0r's).
+`CONTRACT_REVISION` is 3. **A peer requests and records; Rem0te authorizes,
+approves, executes and reports**, through the path the console already uses.
+
+- **Pure.** `integration/revision3.ts` imports only the diagnostics catalog,
+  `common/connectivity`, the contract, the canonical JSON and the redaction,
+  and reads no clock (`launchExpiry` is handed `now`).
+- **P1.** `capabilityList` never lists `remote_view`; the launch path does
+  not enforce view-only. `signed_actions` is listed only while something
+  can be proposed. `diagnostics` is the catalog's read-only, parameterless,
+  Windows keys (`peerDiagnostics`), and P2 accepts nothing else
+  (`UNKNOWN_DIAGNOSTIC`). Both fields are optional in the schema.
+- **One intake, in order.** Schema, the `Idempotency-Key` header
+  (`IDEMPOTENCY_KEY_MISMATCH`), the delegation token bound to the body's
+  hash, organization and technician against the token, idempotency replay,
+  `REQUEST_ID_CONFLICT`, the spent token, the technician's live access, the
+  **`integration` pause (423)**, the computer in scope, the token consumed.
+  Only then the work. P9's header rule also runs on jobs and action
+  proposals.
+- **Nothing a peer asks for runs because it asked.** A diagnostic is
+  `DiagnosticsCatalogService.request` as the technician. A fix naming an
+  integration catalog action is `ActionsService.request` as the technician,
+  `via: 'clientst0r'`: a plan awaiting the approval signer. Anything else is
+  an `INTERNAL` note. A handoff is one `INTERNAL` note. A launch is a link to
+  Rem0te's own page. A catalog refusal is a recorded `rejected` with
+  Rem0te's code; any other fault is an error, never a rejection.
+- **Results** are device output. `boundResult` runs every string through
+  `redactForPeer`, then halves the longest list, then the longest string,
+  until the result is within `max_result_bytes` (1024–65536); `truncated`
+  says so.
+- **Events.** Each is signed by `signEvent` (`rem0te-event-v1`). It is
+  appended only by `IntegrationRevision3Service.appendEvent`, in the
+  transaction that moves the state, with the sequence an atomic increment on
+  the row. `fix.approved` follows the plan's own approval on the signer,
+  never the peer. The sweep (`INTEGRATION_REQUEST_SWEEP`; `=off` is exact,
+  exported by `run-e2e.sh`, set by `e2e-ui.mjs`, in §84's `OFF_SWITCHES`)
+  moves a row only by a conditional `updateMany` from the state it read. The
+  worker's `deliverRequestEvents` checks the `integration` pause before each
+  `signedPost` (10 s, 16 KB) and holds without spending an attempt.
+- **P6.** `mode: view` is refused (`VIEW_ONLY_NOT_ENFORCEABLE`) before the
+  `remote` pause (423). The link names only the request, lasts ten minutes
+  (0145 CHECKs a 15-minute ceiling) and opens only for its own
+  `actorUserId`. `integration-launches/:id/open` is a conditional write,
+  audited. Connect is the ordinary Connect, and `attach` records the session
+  conditionally.
+- **P10.** `computers:read`, through `assertEndpoint`. Every group carries
+  `observed_at`, and `alerts` is null without `monitoring:alerts`.
+- **Audit** rows carry ids and closed values, never a ticket's subject,
+  summary, details or a result.
+- **0145** CHECKs the kinds, the states per kind, each kind's fields, the
+  result bound and the launch ceiling, and adds the six audit actions.
+
+Behavioural proof: `e2e-integration-r3.mjs` (port 4621, a loopback events
+receiver on 4622, an approval-signer stand-in on 4623, 4624–4625 reserved,
+in `run-e2e.sh`). Unit: `unit-integration-r3.mjs` (in CI), which reproduces
+the 13 examples in `examples/revision-3/` byte for byte with the TEST-ONLY
+keys. ClientSt0r's remote-session events (R6, CX-7) are not part of revision
+3 (`cs.remote-session-events`, future).
+**No real ClientSt0r has called a revision 3 route.**
+
+§151 (0.159) is the screen-reader lab (`docs/lab-testing.md`, roadmap
+`ux.screen-reader-run`): NVDA on `windows-latest` and VoiceOver on
+`macos-latest` read the real console through Guidepup, and what they said is
+the evidence. Nothing in the product changes for it, and it is a test stack:
+**it never touches production**.
+
+- **The same refusals as `e2e-ui.mjs`.** `screen-reader/guards.mjs` is pure.
+  `refusal` refuses ports 3000, 3001, 443, 4000 and 4001 and a database whose
+  name lacks `test` or `scratch`, and `sr-lab.mjs` calls it before Prisma
+  connects or anything starts. Its origins are loopback http (3511/3512).
+- **Only on a disposable runner.** The real run calls `realRunRefusal`
+  (`GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted`, §147's rule),
+  and refuses a reader on another operating system. Guidepup's setup changes
+  the OS's settings, and the workflow alone runs it.
+- **Its own API, never another.** A build is served `--in-place` only when
+  its baked-in `/api` destination is the lab's own API. Otherwise a temporary
+  copy is patched as `e2e-ui.mjs` patches its copy, and the build is never
+  written. Either way it refuses to serve a build whose destination is not
+  the lab's API. Its API runs with every `*_SWEEP` / `*_SEALER` the API reads
+  set to `off` (found from the source, §44's pattern), `AGENT_AUTO_UPDATE`
+  and `MSA_GRANTS` off, a fixture GeoIP database and the fixture host.
+- **Dev dependencies only.** `@guidepup/guidepup` and `@guidepup/playwright`
+  are web devDependencies. `@guidepup/setup` is run pinned through `npx`
+  and is in no manifest, because its `ffmpeg-static` has a build script
+  `allowBuilds` does not permit.
+- **Nothing typed is recorded.** The spec types through the page. The lab
+  deletes its fixture file after the run and redacts both passwords from the
+  evidence.
+- **The judge** (`judge.mjs`, pure) fails only on a clear defect: a control
+  announced only by its role and states, a dialog or region with no name, a
+  focused control with no name, focus lost to the document. Hints are never
+  judged, and expected phrases are observations.
+- **The workflow** has `contents: read`, no secret, and is not a required
+  check. CI runs `sr-lab.mjs --dry-run`.
+
+Proof: `sr-lab.mjs --dry-run` (in CI) and `--stack-check` (a scratch
+database, headless Chromium, no reader). JAWS is `ux.screen-reader-jaws`
+(future: licensed, cannot run on a hosted runner).
+**No run of the screen-reader lab has been recorded yet.**
+
+§152 (0.161) is API keys as machine principals (`docs/PUBLIC-API.md`,
+roadmap `in.apikey-machine-identity`, `in.apikey-route-inventory`,
+`in.apikey-invite-email`). Until 0.161 `ApiKeyAuthGuard` made a key its
+creator as a Business Owner with `mfaVerified: true`, and a route with no
+`@RequireScopes` let any key through. Neither is true now.
+
+- **The key is the caller.** The request user is `apikey:<keyId>`
+  (`machineUserId`), with `roleType` null, not MFA-verified, no session
+  time and never a Platform Admin, its business and tenant from the key row
+  and its creator kept apart (`machine.createdById`). Its capabilities are
+  only its scopes' (`SCOPE_CAPABILITIES` in `apikeys/machine-principal.ts`,
+  pure: one entry per `API_SCOPES`, none an owner, manage, audit, connect,
+  action, configure or platform capability). It still sees exactly its
+  business, and the creator must still be its active owner (0.6).
+- **Nothing interactive passes, refused by name.** One AsyncLocalStorage
+  (`common/machine-context.ts`), entered only by `MachineContextInterceptor`
+  on `PublicApiController`, lets checks that are handed no actor know. These
+  refuse a key with `403 MACHINE_CREDENTIAL_REFUSED`, first, whatever the
+  confirm policy says: `assertFresh`, `StepUpService` (whose `read` is
+  always null for a key), `assertIndependentReviewer`, `createPlan` (the
+  approval signer's requester), `PlatformAdminGuard`, `assertBusinessOwner`,
+  `assertPlatformAdmin`, `assertPlatformPermission`, `assertMayManage` and
+  `addUser`. A key never reaches a computer for a connection
+  (`canReachEndpoint`). `JwtAuthGuard` answers an API-key bearer on any
+  session-only route `401 API_KEY_NOT_ACCEPTED`, and `JwtStrategy` refuses
+  a token carrying a machine.
+- **Deny by default.** Every route a key can reach declares
+  `@RequireScopes(…)` with known scopes, or `@IdentityOnly(reason)`, which
+  only the reviewed list allows (`IDENTITY_ONLY_ROUTES`: `whoami` alone;
+  `apikeys/route-policy.ts`, pure). It is checked three times: by the guard
+  on every request, before the key is looked up (`403 ROUTE_NOT_DECLARED`);
+  by `ApiKeyRouteInventory` over Nest's controller table at bootstrap, which
+  stops the API starting; and here, from the source
+  (`scripts/lib/apikey-route-inventory.mjs`). `API_KEY_CONTROLLERS` is
+  exactly `PublicApiController`. `gen-public-openapi.mjs` refuses an
+  undeclared route and marks the identity-only one (`x-identity-only`).
+- **Audited as the key.** `AuditService` writes every row of a key's
+  request with no person as `actorId`, the key's business and tenant, and
+  `principal: { kind: 'apikey', apiKeyId, businessId }` plus
+  `apiKeyCreatedById` in the meta, after anything the caller put there
+  (`audit/machine-attribution.ts`). Sealed rows are not touched; only new
+  rows carry it.
+- **users:write** (the owner's decision of 2026-12-09) is
+  `inviteForApiKey`, never `addUser`: a Business User only
+  (`API_KEY_OWNER_REFUSED`), the Business User defaults or fewer
+  (`API_KEY_CAPABILITIES_REFUSED`, refused, never trimmed), outbound email
+  on before any write (`EMAIL_NOT_CONFIGURED`), a new person only
+  (`ACCOUNT_EXISTS`), `USER_INVITED` with `logOrFail`, then the email. The
+  answer is the membership and the delivery, **never the token**.
+  `@RateLimit(10)`. No accept-invite page exists yet
+  (`in.invite-accept-flow`, planned).
+
+Behavioural proof: `e2e-apikey-identity.mjs` (port 4631, an SMTP sink on
+4632, 4633 reserved, in `run-e2e.sh`). Unit: `unit-apikey-identity.mjs` (in
+CI), with a fixture controller whose undeclared route both inventories
+catch. `e2e-security-requests.mjs` checks the attribution.
+**No real integration has called the public API as a machine principal yet.**
+
+§153 (0.162) is the remote access policy and rotation evidence
+(`docs/connecting.md`, `docs/managed-secure-access.md`,
+`docs/offboarding.md`; roadmap `security.remote-fallback-policy`,
+`security.session-mode-table`, `security.rotation-evidence`). The owner's
+decision of 2026-12-09: verified one-time access (Managed Secure Access,
+managed and verified) is preferred, and the permanent RustDesk password is a
+fallback, handed out only where a policy allows it.
+
+- **One rule, for everyone.** `remote-access/fallback.ts` is pure (it imports
+  only `group-policy/precedence`): site > customer > server, and no policy is
+  off. An unknown value never allows. `authorizeConnect` withholds the
+  password off the managed path unless the policy allows it, before the
+  credential gate, with no Platform Admin, member or technician exception;
+  the launch goes ahead without it (`passwordFallbackOff`). A reveal is
+  refused before `admitWrite` (`PASSWORD_FALLBACK_OFF`, audited as
+  `ENDPOINT_PASSWORD_FALLBACK_REFUSED`). A Platform Admin's way round it is
+  to change the policy, which is audited.
+- **0147** allows the fallback for every customer that existed, so nothing
+  stopped working. A customer added later has none, unless a server-wide
+  policy allows it. Test databases are migrated empty:
+  `scripts/lib/password-fallback.mjs` (scratch or test databases only) allows
+  it server-wide for `run-e2e.sh` and `e2e-ui.mjs`. It CHECKs the lists,
+  holds one server-wide and one per-customer row, and keeps a site's policy
+  in its own customer (trigger).
+- **Changing it.** Only `RemoteAccessPolicyService` writes the table. The
+  server-wide policy is a Platform Admin's; a customer's or a site's, its
+  Business Owner's or a Platform Admin's. Allowing it (or removing a row that
+  does not allow it) needs `assertFresh` naming `remote.fallback` (§62,
+  default `off`); tightening never asks. Every change is
+  `REMOTE_ACCESS_POLICY_CHANGED` with `logOrFail` before the conditional
+  write.
+- **Three defects fixed.**
+  - `GET offboarding/pending-rotations` reads through
+    `endpointVisibilityWhere`. It was scoped to the business, so a Business
+    User saw computers they cannot see.
+  - A member's or Platform Admin's view-only Connect is refused off the
+    managed path (`ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY`). It was recorded as
+    view-only and handed the full-control password.
+  - `msa/access-facts.ts` no longer says Legacy revocation ends a session, or
+    that the password is never shown in full.
+- **What each way enforces** is `remote-access/session-modes.ts`, pure, with
+  a byte-identical web copy. Legacy ends no session and blocks new ones only
+  partly; MSA ends a live one only once the agent polls. The device page and
+  Settings → Security → Remote access draw it.
+- **Rotation evidence.** Four `RustdeskNode` columns: disclosed (after every
+  release's audit row), requested, delivered (the heartbeat's first hand-out,
+  conditional) and acknowledged (only `confirm-rotation`, conditional on the
+  staged password). Delivered is never done. Overdue is pending over 24
+  hours, computed on read; `?overdue=1` is the read 0.165's work queue will
+  use. Bulk rotation (`POST offboarding/rotate-disclosed`) is
+  `computers:edit`, at most 50, only visible disclosed devices, `assertFresh`
+  naming `credential.rotate`, then `CREDENTIALS_BULK_ROTATION_REQUESTED`
+  with `logOrFail`, then each through `rotateCredential`.
+- **MSA audit failure.** `e2e-msa-managed.mjs` and `e2e-msa-sessions.mjs`
+  refuse the `MSA_PASSWORD_REVEALED` / `MSA_PASSWORD_RELEASED` write and
+  prove nothing is released and the grant stays unclaimed. `MSA_GRANTS` stays
+  off in production.
+
+Behavioural proof: `e2e-remote-access.mjs` (port 4641, 4642–4643 reserved,
+in `run-e2e.sh`; a simulated device for the offline rotation). Unit:
+`unit-remote-access.mjs` (in CI).
+**No real Windows endpoint has been tested against any of it.**
+
+§154 (0.163) is release channels (`docs/updates.md`, `docs/releases.md`,
+roadmap `ops.panel-updater-refuses`, `ops.versions-view`,
+`ops.release-evidence`, `ops.upgrade-from-0103`). **The panel never upgrades
+itself**, at the owner's decision of 2026-12-09: the old in-app updater
+refused every published (lightweight) tag, deployed only the web app, and was
+started by a GET with no fresh confirmation or audit row.
+
+- **No GET mutates.** `GET admin/update/progress` only throws
+  `410 PANEL_UPDATE_REFUSED`, naming `docs/updates.md#upgrading-the-panel`.
+  No write route applies a panel update (only the RustDesk routes write), so
+  there is no §62 key for one. The update service has no apply, checkout,
+  build, rsync, web deploy, `version.json` rewrite or self-restart, and reads
+  none of `ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`,
+  `UPDATE_SIGNING_KEY_FINGERPRINT` or `UPDATE_GNUPGHOME`. The installer no
+  longer grants `systemctl restart reboot-remote-api reboot-remote-web`.
+  `tag-signature.ts` stays, tested and unused.
+- **The check tells the truth.** `admin/release-channel.ts` is pure (no
+  import, no clock, no environment). It compares `version.json` with the
+  newest of GitHub's latest release and the release label the signing
+  process recorded on the published agent. Unknown is never "up to date",
+  and a GitHub behind the panel is `github_behind`, not "no update".
+- **Versions apart.** `GET admin/update/versions` (Platform Admin, read
+  only) shows the panel (`version.json`), the server installer
+  (`install-record.json`, which `install.sh` writes, read strictly), the
+  signed Windows installer target and the published agent. The signed
+  repository is read only through `UpdateTrustService`, which writes nothing
+  (§56).
+- **Evidence without keys.** `scripts/release-evidence.mjs` names no key
+  directory or key file, signs nothing, imports only `node:child_process`,
+  `crypto`, `fs`, `os`, `path` and `url`, and makes no network call. It reads
+  the target with git (`git show`, `git archive`), never the working tree,
+  and reads no clock, so the same inputs give the same bundle. It verifies a
+  published repository from a pinned root, read only. The SBOM is CycloneDX
+  1.5 from `pnpm-lock.yaml` and `go.sum`, offline. `release-evidence/` is
+  gitignored.
+- **The upgrade suite.** `e2e-panel-upgrade.mjs` refuses a database not
+  named scratch or test and the production ports, creates and drops only
+  `*_test` databases, and names no deploy target, systemd unit or sudo. CI
+  fetches the `v0.103.0` tag before `run-e2e.sh`.
+
+Behavioural proof: `e2e-panel-upgrade.mjs` (ports 4651–4652, in
+`run-e2e.sh`): v0.103.0's 100 migrations, data, `migrate deploy` to HEAD,
+HEAD's API and reads, then `pg_dump`/`pg_restore` into a second database and
+the API again. Unit: `unit-release-channel.mjs` (in CI), and
+`e2e-signed-release.mjs` verifies go-tuf's published repository with the
+evidence script's own verifier. Browser: `e2e-ui.mjs` (`updatesPageUi`).
+**No full install and upgrade from v0.103.0 has run on a disposable VM.**
+
+§155 (0.164) is the security review history as evidence
+(`docs/SECURITY-AUDIT.md`, roadmap `sec.audit-evidence`,
+`sec.credential-release-audit`). Every finding of every review (the first
+pass, 0.13.0, 0.18.22, and the 0.30.1 credential release) is one row of an
+evidence table. **The history is never deleted**: the passes stay as written,
+with dated notes where a statement stopped being true.
+
+- **Every row names evidence or says none.** Evidence is a `§n` that exists
+  here, a test file that exists and runs in CI (`ci.yml`, or a `run-e2e.sh`
+  loop), or `ci:audit`. `none` needs a roadmap id that exists. `n/a` is only
+  for the review's own "not a security issue". The CI column and the stated
+  counts must agree with the table. A new finding is a new row in the same
+  commit as its fix.
+- **The static half of the old findings**, each named by its row:
+  - the installer's ProgramData lockdown, before any write;
+  - both `returnTo` checks (no other origin, no protocol-relative result, no
+    control character);
+  - `/download` matched exactly;
+  - `ENCRYPTION_KEY` and placeholder secrets refused;
+  - every API cookie HttpOnly and Secure in production;
+  - trust proxy from `TRUSTED_PROXIES`, loopback by default;
+  - recovery codes locked after five failures (not one);
+  - installer values through `safeHost` and its siblings, https only;
+  - a 12-byte GCM nonce, hashed launcher tokens, no `DELETED` sign-in, claims
+    re-read;
+  - the logo guard before the interceptor, DTO or `unknown` bodies on public
+    routes, Next on loopback, the LAN redirect and ufw.
+- **Credential release under audit failure.** Every Legacy path that hands
+  out a credential writes its record with `logOrFail` before returning it:
+  - the grant, the launcher token and the RustDesk password's three paths;
+  - the invitation and Reset access token, and recovery codes (the record
+    before MFA is switched on);
+  - the enrolment token and the deployment key.
+
+  A failed record withholds the credential and removes what it would have
+  redeemed. API keys are 0.161's area (`sec.audit-release-apikey`), and the
+  Managed Secure Access tests are 0.162's.
+- **Three verification cases stay apart**: endpoint consent, session
+  termination and previously disclosed credentials. Each has its own section
+  and its own roadmap item, not started, because only a real endpoint or the
+  owner's production record can prove it.
+
+Proof: `e2e-credential-release.mjs` (port 4711, 4712–4713 reserved, in
+`run-e2e.sh`; a scratch-only trigger refuses each action's audit insert for
+the suite's own people), `unit-audit-findings.mjs` (in CI) and
+`e2e-security-audit.mjs`'s headers section.
+**No real endpoint has verified consent, session termination or the rotation of disclosed passwords.**
+
+§156 (0.165) is the work queue's causes (`docs/technician-guide.md`, roadmap
+`ux.queue-*`): Work on next on the dashboard gains seven causes and every row
+says who, where, how stale and what to do. Read-only and display only:
+nothing here changes a device, a record or a setting.
+
+- **Pure.** `dashboard/queue.ts` imports nothing and reads no clock,
+  environment or database. It holds the closed kind list, the ladder
+  (`RANK`), priority in words, evidence (`evidenceOf`: never fresh without a
+  time, Stale past the window, in words), grouping (`groupQueue`: two or more
+  items of one cause at one site are one row with the devices it covers, the
+  worst severity, the oldest start and the least current evidence; an owner
+  only when shared, else Unassigned) and `scopedHref`.
+- **Read-only.** `queue-causes.service.ts` has no create, update, upsert,
+  delete, raw SQL, audit or log. `PatchingService.blockedRings` reads the ring
+  plans itself, never through `ringJobs`/`ActionsService.load` (which may
+  refresh a plan) and never the lazy pause or completion of `detail`.
+- **Each cause through its own page's rule, and only for someone who can act.**
+  - KEV exposure: the Center's `scope()` (§116), the feed on and fresh, and
+    `kevHold` null (a hold is not a row, never "not exposed"); then
+    `requestable` (actions:request through a grant, or the business's own
+    owner or `actions:request`, or a Platform Admin).
+  - Policy drift: `security:configure`, §125's `driftAlertVerdict` (breach
+    only, the default grace, a fresh visit), then `configurable`.
+  - Exceptions expiring within 14 days: `security:configure`, `configurable`
+    for a computer's, `mayWiden` for a group's or the customer's. Never the
+    reason.
+  - Overdue rotation: Offboarding's `unresolvedRotations({ overdue })`, then
+    `computers:edit` on the computer (the group link to Offboarding only for
+    an owner or a Platform Admin).
+  - Overdue reboot: a restart pending from a current scan and a last boot
+    over seven days ago; an unknown boot is never overdue.
+  - Stale critical coverage: the Center's `scope()`; a critical control of
+    the device's own platform unknown or past its freshness limit.
+  - Blocked rings: a deployment whose every computer is visible, managed by
+    the caller (`mayManage`'s rule), whose ring gate blocks or which is paused.
+  - Approvals from every queue: `PendingApprovalsService.forQueue`, each
+    queue through its own read, a signer-decided one only for the requester,
+    the business's owner or a Platform Admin. `pending()` still never hands
+    out who asked.
+
+  A row someone may see but not act on (a restart without actions:request)
+  carries no next step; for the causes above it is not a row at all.
+- **Links.** The overview returns its KPI and View all targets as URLs that
+  keep the scope (`links`). The target pages (alerts, tasks, sessions, audit,
+  exceptions, policies, offboarding) read `businessId` / `customerId` and pass
+  it to their own API, which applies its own scope; a link never widens
+  anything. No route, DTO or column changed, and there is no migration.
+
+Proof: `e2e-work-queue.mjs` (port 4661, 4662–4663 reserved, in `run-e2e.sh`):
+a technician restricted to one computer, a Business Owner and a Platform Admin
+each see exactly what they may, nothing of another customer, one row for two
+overdue reboots, a KEV hold that is no row, and no write. Unit:
+`unit-dashboard-queue.mjs` (in CI); `e2e-dashboard.mjs` and `e2e-ui.mjs`
+check the row fields and the links.
+**No real fleet has worked from these causes yet.**
+
+§157 (0.166) is accepting an invitation (`docs/access-control.md`
+"Accepting an invitation", roadmap `in.invite-accept-flow`). The console's
+setup link and 0.161's emailed API-key invitation open `/accept-invite`,
+which until 0.166 nothing consumed. The token is a credential: whoever holds
+it sets the invited person's first password.
+
+- **At rest, a SHA-256.** Migration 0149 computes each pending invitation's
+  hash from its own token, drops the clear column and CHECKs the hash. A link
+  sent earlier still works once, until its expiry; nothing reads a clear
+  token afterwards. Every create and delete in `businesses.service.ts` names
+  `tokenHash: inviteTokenHash(…)`.
+- **Pure.** `auth/invite-accept.ts` imports only `node:crypto` and reads no
+  clock: the token shape, the hash, the password floor (12–256) and the
+  tenant's own minimum, and `inviteDecision`.
+- **One conditional consume, nothing read first.** `POST /auth/invite/accept`
+  checks the token's shape and the password, and hashes the password, before
+  any database call. Its first call is one `UPDATE "Invitation" … WHERE
+  "tokenHash" = … AND "acceptedAt" IS NULL AND "expiresAt" > now()
+  RETURNING`. No row is one answer, 410 `INVITE_NOT_VALID`. Nothing in the
+  auth module reads an Invitation.
+- **After it**, in order:
+  1. the tenant's minimum (a refusal puts the invitation back, conditional on
+     the time it set);
+  2. the account and its membership in the invitation's tenant: no account,
+     a suspended one, a removed or disabled membership or an archived
+     business is a 403 and the invitation stays used;
+  3. `USER_INVITE_ACCEPTED` with `logOrFail` (ids and closed values, never
+     the email, token or password), whose failure puts the invitation back;
+  4. a new or re-added person's password, by one conditional write from
+     `INVITED` or `DELETED` to `ACTIVE`.
+
+  An account that already signs in (`ACTIVE`) is never written: the link is
+  in the inviter's hands for a console invite.
+- **MFA.** Where the tenant requires it and the person has no authenticator,
+  the answer sets `invite_enrol`: a 15-minute ticket under its own derived
+  secret (`rem0te:invite-enrol:v1`), HttpOnly, SameSite=Strict, path
+  `/api/v1/auth/invite`, refused for another purpose or when older than the
+  account's revocation point. It opens `mfa/setup` and `mfa/confirm`, which
+  enrols through `MfaService` and then signs in (`method: 'invite'`).
+- **Public and rate-limited.** Three `@Public` POSTs, each `@RateLimit(10)`,
+  with DTO bodies. `/accept-invite` is in the web proxy's
+  `PUBLIC_EXACT`. Opening the page posts nothing, and it takes the token out
+  of the address bar.
+
+The same release's display fix (`ux.security-center-refusal-flash`):
+every page that draws the 403 Refused box decides through
+`lib/permission-gate.ts`, so it says *Checking your permissions…* until the
+permission read settles.
+
+Proof: `e2e-invite-accept.mjs` (port 4671, an SMTP sink on 4672, 4673
+reserved, in `run-e2e.sh`), `unit-invite-accept.mjs` and
+`apps/web/scripts/unit-invite-page.mjs` (in CI), and `e2e-ui.mjs`
+(`acceptInviteUi`, `centerNoRefusalFlash`).
+**No real invited person has accepted an invitation on a real server.**
+
+§158 (0.167) is the technician home (`docs/technician-guide.md`, roadmap
+`ux.home-*`): views, a site filter, a compact preview and five rows at
+1366 × 768, on 0.165's queue. Display only, and **a view or a site only
+narrows**: nothing here widens what anyone may see, and nothing is written.
+
+- **Pure.** `narrowQueue`, `narrowParams` and `DASHBOARD_VIEWS` (`all`,
+  `mine`) live in `dashboard/queue.ts`, still import-free (§156). A device row
+  stays when its device is in the narrowed set; an approval stays in every
+  view (it waits whatever is chosen); a device-less row stays only when it
+  names the filtered site.
+- **The overview.** `siteId` (an id) and `view` are checked before any read
+  (`400 INVALID_REQUEST`). My devices is the caller's own favourites, read
+  only through `myDeviceIds` (§96), and both are AND-ed with `baseVisible`
+  (visibility AND ACTIVE); alerts are narrowed inside the alert scope. Live
+  sessions and activity are never narrowed, and the site list is named only
+  through `baseVisible`. The links carry `siteId` / `mine=favorite` where the
+  target page reads them (the device list; tasks), and fall back to a device
+  list filter where it cannot (critical alerts under My devices).
+- **Targets.** `GET /tasks` takes `siteId` and `mine`, AND-ed with
+  `endpointVisibilityWhere`. The alert list's `siteId` now also matches an
+  alert on a device at that site, inside `alertWhere`, as the dashboard
+  counts it. The pages say they are narrowed and offer the way back.
+- **The page.** The view and site are in the URL. With what sits above the
+  grid measured, `planLayout` gives the bottom tabs only the height that
+  leaves Work on next five whole rows (links under 144 px). A row shows
+  where, how many, priority (a `StatusBadge` with a word), the reason,
+  owner, evidence in words, age and the next step only when the server sent
+  one. The preview is built by `previewOf` from what the overview sent and
+  makes no request; the selection is a key kept by `keepSelection` only
+  while its row is in the queue. Phone rows stack the same facts.
+
+Proof: `e2e-work-queue.mjs` (its 0.167 section: narrowing, refusals, links,
+`/tasks`). Unit: `unit-dashboard-queue.mjs` and `unit-dashboard-layout.mjs`
+(in CI). Browser: `e2e-ui.mjs` (`dashboardHome`: at 1366 × 768 the scope and
+five rows for an administrator, a Business Owner and a restricted
+technician, a refresh keeping focus and selection, My devices and the site
+filter; phone rows).
+**No real technician has worked from these views yet.**
+
+§159 (0.169) is KB holds, the effective patch policy and per-device patch
+states (`docs/staged-patching.md`, roadmap `patch.kb-hold`,
+`patch.effective-policy`, `patch.device-states`,
+`patch.external-exclusion-proof`). **A KB hold is the portal's hold, like a
+blackout (§111), never a security boundary**, and nothing is relaxed: the
+signer, the signed policy document and the agent know nothing of it.
+
+- **Pure.** `kb-holds/kb-hold.ts` imports only `patching/references`
+  (`KB_RE`); `patching/device-state.ts` and `patching/effective-policy.ts`
+  import nothing. None reads a clock.
+- **Never another business.** A hold names one device, a device group, a site
+  or the whole customer. `holdCovers` never crosses a customer and an
+  unknown scope covers nothing; 0150's trigger keeps the device, group and
+  site in the customer. Another business's target is a 404.
+- **One writer.** Only `KbHoldService` writes `PatchKbHold`. Create, in
+  order: the parse (KB, reason 3–500, expiry 1–90 days), the customer, the
+  target, `refusal` (the MSP; a Business Owner; a technician whose grant
+  carries `computers:edit` and `actions:request` over the whole customer, or
+  over the one device; a member with both on the one device), the open cap,
+  `assertFresh` naming `patching.kbhold` (§62, default `off`),
+  `PATCH_KB_HOLD_SET` with `logOrFail` (ids, KB, scope, expiry, `hasReason`;
+  never the reason), then the one insert. Ending early never asks. Every end
+  (`revoked`, or `expired` from the patch policy sweep) is a conditional
+  `updateMany` with `PATCH_KB_HOLD_ENDED` in the same transaction. An expired
+  hold already holds nothing, decided from its date.
+- **Where it holds.** `createPlan` refuses an update install, after the
+  blackout and before the signer is asked: `MANAGED_ELSEWHERE` for a device
+  whose last scan names another update manager (posture's `MANAGERS`), then
+  `KB_HELD` for a held KB on a held device (the KB from the device's scan,
+  then the deployment's record). *Install updates* refuses before it builds a
+  deployment. The policy sweep (`PATCH_POLICY_SWEEP`) leaves held KBs out of
+  a new deployment (`withoutHeldKbs`: it only ever removes) and held devices
+  out of a ring; a held canary stops the ring (`kb_held`). A delivered plan
+  runs as signed.
+- **Read-only views.** `GET endpoints/:id/effective-patch-policy` is one GET
+  on its own controller, `computers:view`, `assertEndpointInScope` before any
+  read, and writes nothing: the 0.50 precedence written out (which source won
+  and why each lost), the next eligible window from `nextOccurrences` with
+  blackouts taken out, the holds and the exclusion. Device states read jobs
+  directly, never through `ActionsService.load`; **Verified** only when every
+  update is effective (a later scan no longer offers it) or not offered.
+- **0150** CHECKs the KB, the reason, the 1–90 day expiry, one target per
+  scope and all-or-nothing ending, with one open hold per KB and target. Its
+  triggers keep a hold in its business, allow only ending an open hold and
+  refuse a delete while the customer exists.
+
+Behavioural proof: `e2e-kb-holds.mjs` (port 4681, 4682–4689 reserved,
+`RELEASE_BIN`, no signer, the policy sweep every 2 s, in `run-e2e.sh`). Unit:
+`unit-kb-holds.mjs` (in CI). The pilot is `patch.pilot-real-windows` (not
+started).
+**No KB hold, effective policy or device state has been used against real Windows.**
+
+§160 (0.170) is security policy rollouts in audit mode, the scores named
+apart and findings in words (`docs/security-policies.md`,
+`docs/security-center.md`; roadmap `sec.policy-rollout`,
+`sec.score-names-distinct`, `sec.finding-kinds-words`,
+`sec.posix-admin-group-partial`, `sec.posix-av-providers`). **A rollout
+changes only what devices are judged against**: nothing reaches a device,
+and enforcement stays `sec.enforcement` (owner decision D3). The console and
+every rollout answer say enforcement is not available and goes through the
+signed approval path when it is built.
+
+- **Pure.** `security-center/policy-rollout.ts` imports only `./policies`
+  and reads no clock: the closed lists (0151 CHECKs them in order), the
+  diff, the stored prediction, `approvalNeeded`, `approveProblem` and the
+  verification verdicts.
+- **Nothing outbound.** The service and controller import no action,
+  signer, diagnostic, command, remote, mail, webhook or HTTP module, and
+  create no command, run or job. There is no mode but audit.
+- **Order.** Preview writes nothing. Propose, approve and widen ask
+  `security.policy` (§62) after their checks and before the transaction;
+  decline and rollback never ask.
+- **A second person.** Anything wider than one device (an assignment, any
+  pilot, a revision of a widely assigned policy) waits, decided from scopes,
+  never a device count. The proposer never approves (`same_person`; 0151's
+  decision CHECK), a proposal expires after seven days, and one against an
+  older revision is refused.
+- **One transaction per move.** Each move's audit row (`SECURITY_POLICY_ROLLOUT_*`,
+  plus the ordinary revised, assigned and unassigned rows) is written in the
+  same transaction as the write: ids, counts and scopes, never the reason
+  or a name. §120's writer check now admits this service, through the same
+  inserts and the same conditional end of an assignment.
+- **One writer.** Only `SecurityPolicyRolloutsService` writes
+  `SecurityPolicyRollout`. 0151's triggers allow only the listed moves, keep
+  what was proposed, and refuse a delete while the policy exists.
+- **Verification** lists only the devices the reader can see; the rest are
+  counted. Nothing is verified while a device waits to be assessed again.
+- **Names.** `apps/web/lib/score-names.ts` and the PDF's `SCORE_NAMES` say
+  Security Posture and Endpoint Health, never "Device health", which is the
+  alert-based report, and that report says it is not the score.
+- **Findings in words.** `apps/web/lib/finding-kinds.ts` (pure) draws never
+  checked, stale, unknown, excepted, externally managed and partial results
+  with their times on the device tab and the Center's findings. The POSIX
+  admin counts carry `PARTIAL_ADMIN_COUNT`; `ANTIVIRUS_PROVIDERS` names
+  XProtect, ClamAV and Microsoft Defender Antivirus. Neither moves a
+  fingerprint.
+
+Behavioural proof: `e2e-security-policy-rollout.mjs` (port 4691, 4692–4699
+reserved, in `run-e2e.sh`). Unit: `unit-security-policy-rollout.mjs` and
+`apps/web/scripts/unit-finding-kinds.mjs` (in CI).
+**No policy rollout has been approved or verified on a real fleet.**
+
+§161 (0.171) is remote support and agent health (`docs/connecting.md`,
+`docs/troubleshooting.md`; roadmap `ra.remote-health-facts`,
+`ra.connect-stages`, `ra.agent-local-repair`, `ra.session-status-truth`).
+Reads and words, nothing that acts: no route sends anything to a computer.
+
+- **Three facts, never one.** `remote-health/facts.ts` imports only
+  `common/connectivity` and reads no clock. Agent check-in is
+  `HEARTBEAT_STALE_MS` (§49). The relay is a TCP connect from this server to
+  hbbs and hbbr. Transport is hbbs's presence answer. Each has its state, time
+  and age, and there is no "online" state or field. hbbs not answering, an
+  answer over three minutes old, a probe over five, no RustDesk ID and no
+  relay host are all **Unknown**, never fine and never "not registered".
+- **Evidence it already had.** The stale sweep's own `queryHbbsOnline` answer
+  goes to `RemoteHealthService.recordPresence`, called once, from
+  `markStaleEndpointsOffline`. It is kept in memory: a restart reads Unknown
+  until the next sweep. `Endpoint.hbbsSeenAt` (0152) is history only,
+  written only there, by one conditional `updateMany` at most every five
+  minutes. The device page also asks hbbs about its one device (reused 15 s).
+  The relay probe is reused a minute and runs one at a time. Its test ports
+  (`REMOTE_HEALTH_TEST_PORTS`) are read only under `NODE_ENV=test` for a
+  relay host of `127.0.0.1`. The module spawns nothing and makes no HTTP
+  call.
+- **Routes.** `GET endpoints/:id/remote-health` and `GET remote-health/relay`,
+  both `computers:view`, no write twin. The device route runs
+  `assertEndpointInScope`, then reads through `endpointVisibilityWhere` AND
+  the id. The device list adds the two per-device facts to each row, and
+  never "Online ·".
+- **Repair is text.** `repair.ts` imports nothing. Steps come from facts: the
+  agent kind (`runsSignedAgent`), check-in, transport, update trust, a fetched
+  migration, a waiting secret and the tray. Every command is from the closed
+  `REPAIR_COMMANDS` table, in `docs/troubleshooting.md` word for word, with no
+  removal, download, code execution or protection switch. The one
+  substitution is the portal host, only through `HOST_RE`. The card copies
+  and does nothing else.
+- **Connect stages on evidence.** `sessions/connect-timeline.ts` is pure:
+  - "Connected" only with `connectionConfirmedAt`, labelled with who saw it;
+  - consent is never enforced on Legacy and says so;
+  - every timeline lists what Rem0te cannot see.
+
+  The failure and transport reasons are closed lists, parsed exactly
+  (`parseReason`), the same in 0152's CHECK and the web's technician list.
+  The telemetry DTO refuses any other reason. `transport_reported` is stored
+  once per reason, `applied: false`, and moves no state. A technician's reason
+  is `BAD_REASON` unless listed and on "failed". What hbbs said at launch is
+  a non-state event, from the sweep's answer, never a live query on the
+  Connect path.
+- **The Connect script's probe** of 21116 and 21117 only warns and reports;
+  it never exits or throws.
+- **Refusals are attempts.** `GET sessions/attempts` (`support:sessions_view`,
+  the device through `assertEndpointInScope`) reads the refusal audit rows
+  and writes nothing. They are the caller's own unless they may read
+  colleagues' sessions.
+- **Truthful counts.** Stats' `active` is agent-confirmed with a signal in
+  the last ten minutes. The Sessions tab counts open sessions only. The
+  terminal says *Shell started on the device*, never *Connected*.
+
+Proof: `e2e-remote-health.mjs` (port 4701, a loopback hbbs presence
+stand-in on 4702 and relay listeners on 4703–4704, 4705–4709 reserved, one
+stale sweep, in `run-e2e.sh`). Unit: `unit-remote-health.mjs` (in CI). Browser:
+`e2e-ui.mjs` (`remoteHealthUi`, with axe).
+**No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**
+
+§162 (0.172) is template preview, per-device outcomes, effective permissions
+and install detection (`docs/approved-actions.md`, `docs/access-control.md`,
+`docs/install-detection.md`; roadmap `auto.template-preview`,
+`auto.per-device-outcomes`, `rbac.effective-permissions`,
+`ai.install-detection`). Everything new is a read, except one switch.
+
+- **A preview is createPlan's own checks, writing nothing.**
+  `POST /templates/preview` names an action and devices or a device group (a
+  group is expanded by `groupForPolicy` and the membership snapshot, as a
+  schedule's run is). `ActionsService.previewPlan` admits each device through
+  `admitTarget` and judges it through `assertTargetReady` with `audit` false.
+  `createPlan` calls the same function with `audit` true, so the two never
+  disagree. A device the reader cannot see is counted, never named. It
+  creates no job, asks the signer to sign nothing and writes no audit row.
+  The blackout is reported by `heldPlan` (no third `activeFor`).
+- **Who may approve is counts.** `GET /internal/v1/approvers/:businessId` on
+  the signer returns `approverCounts`: the policy's mode, whether customer
+  sign-off is required, and how many enabled approvers (and customer
+  approvers) the roster holds, never a person. The capability is
+  `approverCounts: 1`; an older signer gives the mode without the counts.
+- **A schedule's preview** (`GET automation/schedules/:id/preview`) runs the
+  sweep's `notReady` as the schedule's author (`actors.contextFor`) and shows
+  only devices the reader can see. Its last run is each target's status,
+  counted by §89's `targetTally`. The expected result is `expectedOf`, the
+  one catalog reader of rollback and repeat in automation (§89 unchanged).
+- **Per-device outcomes.** The job view carries `tally`; the Actions tab
+  shows every device of a plan that named several, only through `GET
+  actions/:id`, which still needs every target in scope.
+- **Effective permissions** (`GET admin/effective-permissions`, `/people`,
+  `/matrix`; GETs only). A Platform Admin may look at anyone; a Business
+  Owner (not a technician) at their own customer's people; anyone else is
+  `403 NOT_ALLOWED`, a machine actor refused. Another customer's person, or
+  a Platform Admin asked about by a non-admin, is a 404. The answer rebuilds
+  the person with `actors.contextFor` and asks the real rules as them:
+  `acl.can`, `assertEndpointInScope` (with the capability for a technician,
+  so one grant must carry both), `canReachEndpoint` and the device list's
+  `endpointVisibilityWhere` AND `endpointRestrictionWhere`. It reports both
+  `allowed` (one grant) and `addressable` (any grant), because a plain
+  device read answers the second. `explain.ts` is pure (one import). It
+  writes nothing.
+- **Install detection is off by default and not AI.** 0153 makes one
+  `InstallDetectSetting` row, `false`, refuses deleting it and CHECKs its id.
+  Only `InstallDetectService.setEnabled` writes it: Platform Admin, then (to
+  switch on) `assertFresh` naming `ai.installdetect` (§62, default `off`),
+  then one conditional `updateMany` on the value read and
+  `INSTALL_DETECT_CHANGED` in the same transaction. Off never asks.
+  `signatures.ts` is pure, closed and versioned (`SIGNATURES_VERSION`): exact
+  process names and program names over the newest process snapshot, the
+  stored software list and 30 days of software changes. It collects nothing
+  new, calls no provider, and runs, removes or blocks nothing; every match is
+  a suggestion. Off, the device route reads nothing and the console draws no
+  card.
+
+Behavioural proof: `e2e-automation-permissions.mjs` (port 4711, 4712–4719
+reserved, in `run-e2e.sh`): previews against a real request, no rows written,
+the view against `GET /endpoints/:id` and the device list for every actor,
+install detection's switch, step-up, audit and delete trigger. Unit:
+`unit-template-preview.mjs`, `unit-effective-permissions.mjs` (the view
+against `CapabilitiesGuard` and `assertEndpointInScope` over a matrix of
+actors) and `unit-install-detect.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`effectivePermissionsUi`, `installDetectUi`). The schedule preview needs a
+signer to make a schedule and is covered by the invariant only.
+**No preview, permissions view or install observation has been used on a real fleet.**
+
+§163 (0.173) is ClientSt0r integration and shared UX
+(`docs/integration-clientst0r.md`, `docs/ux/CLIENTST0R_HANDOFF.md`,
+`INTEGRATION_COORDINATION.md` §12; roadmap `cs.ticket-subject-links`,
+`cs.shared-ux-alignment`, `cs.contract-verification`). Nothing in it sends
+anything to a PSA or a peer, and the protocol is unchanged: what would
+change it is a proposal (P18) first.
+
+- **Ticket links carry ids and a time.** `psa/subject-links.ts` imports
+  nothing and reads no clock. A link joins a ticket this computer already has
+  (a `PsaTicket`, or an `IntegrationRequest` that reached it over revision 3)
+  to a finding, named by the computer id and the catalog control id (§122's
+  and §124's stable pair), or to the computer's connectivity. It keeps the
+  observed status and the time it was checked. `FINDING_STATES` is
+  `CONTROL_STATUSES` and `DEVICE_STATES` is connectivity's three, in order,
+  and 0154 CHECKs the same. No column holds evidence, a basis, a
+  fingerprint, a title, a reference or an address.
+- **Freshness is decided on every read**: current, changed, stale (past the
+  control's freshness limit is *unknown now*, never still failing and never
+  fixed) or gone.
+- **One writer.** Only `TicketSubjectLinksService` writes `TicketSubjectLink`.
+  Linking, in order: scope (`computers:view`), the strict body, `tickets:create`,
+  the ticket on this computer (`TICKET_NOT_FOUND`), the finding
+  (`FINDING_NOT_FOUND`), an open identical link (returned as it is), then
+  `TICKET_SUBJECT_LINKED` with `logOrFail` (ids and closed values), then the one
+  create. A racer that loses the unique index gets the winner. Ending is one
+  conditional `updateMany` from `unlinkedAt` null with
+  `TICKET_SUBJECT_UNLINKED` in the same transaction. There is no step-up and no
+  containment check, because a link sends nothing and changes no device.
+- **0154's triggers** keep the ticket on the row's own computer and the row
+  in its business, let a link only end (once), and drop a computer's links
+  when it changes business.
+- **Standalone.** The Security tab's card is drawn only when the device has a
+  ticket or a link. The Integrations page draws one health badge per
+  connection, from the capabilities answer's own read time (`checkedAt`, from
+  `CapabilityCache`'s `at`). An answer over ten minutes old, or with no time,
+  is *Status unknown*, never Connected. Unreachable is *Offline*, never
+  *Disconnected* (CX-5).
+- **The contract, verified against the reference peer.** `e2e-integration.mjs`
+  has five sections:
+  - identity mapping: a revoked organization or technician mapping refuses;
+  - duplicate delivery and retries: every re-push of an `event_id` is
+    byte-identical;
+  - resync after a receiver outage: what is pulled equals what is pushed;
+  - revocation of a peer key: removing it and restarting refuses, restoring
+    it works.
+
+  A real ClientSt0r is `cs.contract-live-peer`, not started.
+
+Behavioural proof: `e2e-ticket-subject-links.mjs` (port 4723, 4724 reserved,
+in `run-e2e.sh`) and `e2e-integration.mjs`. Unit:
+`unit-ticket-subject-links.mjs`, `unit-integration-status.mjs`,
+`apps/web/scripts/unit-integrations-overview.mjs` and
+`apps/web/scripts/unit-nav-model.mjs` (the deep links other applications use),
+all in CI.
+**No real ClientSt0r has been run against this release, and no real ticket has been linked.**
+
+§164 (0.174) is report workflows and the first customer (`docs/reports.md`,
+`docs/setup.md`; roadmap `rep.saved-filters`, `rep.drilldowns`,
+`rep.delivery-diagnostics`, `onb.first-customer`). Display and records only:
+**a saved filter only fills a form, a drill only narrows the device list to
+what a figure counts, and diagnostics only read.** Nothing changes on a
+device and nothing is sent.
+
+- **Pure.** `reports/saved-filters.ts`, `reports/delivery-diagnostics.ts` and
+  `reports/drilldowns.ts` import nothing and read no clock.
+  `apps/web/lib/report-drilldowns.ts` is a byte-identical copy.
+- **A drill is the report's own rule.** `drill` (and `drillDays`, only with
+  `agent.silent`, one of the report's windows) is parsed by `parseListQuery`
+  and never by `parseListFilters`, so no saved view, rule group or stored
+  filter holds one; an unknown value is a 400. `EndpointListService.ids`
+  resolves it only through `fleet-sql.ts` `drillIds`: the list's own
+  candidates (the caller's visibility, the link's customer and site, any
+  other filter) AND ACTIVE, classified by the reports' own `classified` CTE,
+  the drill a bound parameter. The figure and its list agree for whoever
+  opens both. Endpoint health, alert frequency, offline time and software
+  have no drill (`rep.drilldowns-health`, planned): health counts alerts
+  under the reader's alert grants, which the list cannot apply.
+- **Saved filters.** `SavedReportFilter` (0155) is written only by
+  `SavedFiltersService`. In order: the report's own capability
+  (`SAVED_FILTER_CAPABILITY`), the fields, the customer (`resolveScope`), who
+  may share (a Platform Admin, or that customer's own Business Owner, never
+  through a technician assignment), then every value through the report's own
+  parser (`parseReportQuery`, `parseFindingsQuery`), a site only of the
+  filter's customer, the caps (50 a person, 100 shared a customer) and one
+  name per report. A personal filter is its owner's; another person's or
+  another customer's is a 404. It grants nothing, so no fresh sign-in is
+  asked. Creating and deleting are audited as `SAVED_REPORT_FILTER_CHANGED`
+  with ids, the report, the scope and the keys, never the name. 0155 CHECKs
+  each report's keys word for word, the scope, a shared filter's customer and
+  the name, and a trigger keeps a filter in its customer's tenant.
+- **Delivery diagnostics.** `GET /reports/schedules/:id/deliveries` writes
+  and sends nothing. Each run is one closed code (`DELIVERY_CODES`), with the
+  export's own code kept (`EXPORT_TOO_LARGE`); `told` is a notice, never a
+  delivery; the current and next periods say whether they are claimed. A
+  Platform Admin, or someone who may own the schedule (`mayOwn`), sees the
+  masked addresses; anyone else in that customer with the report's own
+  capability, never through a technician assignment, sees outcomes by
+  position and counts. Anything else is a 404.
+- **The first customer.** The checklist adds `signed_agent`
+  (`runsSignedAgent`'s rule as a where), `first_alert` (an enabled monitor
+  applying to the customer, counted only for a reader who may see alerts or
+  configure monitoring; done when monitoring applies, whether or not an
+  alert has fired) and `pilot_patch` (optional; a policy in force or a
+  company-wide policy is done, one awaiting approval is `waiting`, counted
+  only for a Platform Admin or the Business Owner, who see every device). An
+  enrolment token is a way in. Unknown is never done. 0155 re-makes 0109's
+  CHECK with the three optional steps.
+
+Proof: `e2e-report-workflows.mjs` (port 4731, 4732–4739 reserved, in
+`run-e2e.sh`: every drill against its figure for an administrator, an
+owner and a Business User at three scopes) and `e2e-onboarding.mjs`. Unit:
+`unit-report-workflows.mjs` and `unit-onboarding.mjs` (in CI). Browser:
+`e2e-ui.mjs` (a figure's drill, Save filter, a schedule's Deliveries, nine
+onboarding steps). Scale: `bench-console.mjs` at 10,000 and 25,000 devices,
+in `docs/server-sizing.md`.
+**No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**
+
+§165 (0.175) is the device read rule (`docs/access-control.md`; roadmap
+`rbac.split-grant-device-read`). **A device opens by id exactly where the
+device list shows it.** Before 0.175, `GET /endpoints/:id` asked
+`assertEndpointInScope` with no capability, so a technician whose only grant
+on a computer carried `computers:connect` (with `computers:view` on another
+grant) got the device page while the list hid it. Writes are unchanged.
+
+- **Display reads ask for View devices through the grant on the device**:
+  `findOne`, `endpointPatches`, `endpointSoftware`, the Actions tab's `list`
+  and `approvalModeFor`, `install-detect.forDevice`, the access review,
+  `diagnostics.run`, notes by device, the Services and Processes overview,
+  the restart window read (`forComputer`) and the patch policy read
+  (`series.effective`). The last two default to `computers:view`; the writes
+  that answer with them pass `computers:edit`, which they already asked for.
+  Every other per-device read already asked for `computers:view`.
+- **Connect is unchanged.** `authorizeConnect` has always reached a
+  technician's computer through a View devices grant (`canReachEndpoint`
+  with `computers:view`, then the launch policy), so a connect-only grant
+  never connected, and still does not.
+- **Effective permissions** answers the device page by the same rule and
+  Remote connect by Connect's: a capability allowed on a computer the page
+  does not open for is `assignment_no_view`, and a technician's counts agree
+  with the per-device answers.
+
+Proof: `e2e-device-read.mjs` (port 4751, 4752–4753 reserved, in
+`run-e2e.sh`: 29 display reads 404 on the connect-only device and open on the
+view one; for six roles and four devices the page opens exactly when both
+lists show the computer; the edit write still succeeds). Unit:
+`unit-effective-permissions.mjs` (in CI) and `e2e-automation-permissions.mjs`.
+**No technician with split grants has used this on a real fleet.**
+
+§166 (0.176) is route access, deny by default (`docs/access-control.md`,
+`docs/route-inventory.json`; roadmap `sec.permissions-guard-deny-default`,
+`sec.route-inventory`, `sec.audit-release-apikey`). Until 0.176
+PermissionsGuard allowed any route with no `@RequirePermissions`. **Every
+route now declares how it is authorized, or it is refused.**
+
+- **Five forms, one rule.** `common/route-access.ts` is pure (no import):
+  `@RequirePermissions` naming one, `@Public`, `@RequireCapability` naming
+  one, PlatformAdminGuard on the handler or class, or
+  `@AuthorizedInHandler(kind)` (`service`, `platform-admin`, `own-account`,
+  `signed-in`). `route-access-facts.ts` reads the metadata, handler over
+  class, and recognises guards by identity, never by name.
+- **The two trust-me decorators are reviewed.** `@AuthorizedInHandler`
+  counts only on `IN_HANDLER_ROUTES`, under the same kind. `@Public` counts
+  only under the real ApiKeyAuthGuard (`api-key`, §152) or
+  IntegrationAuthGuard (`peer-signature`), or on `PUBLIC_ROUTES` with how
+  it authenticates itself (`device`, `token`, `signature`, `sign-in`,
+  `anonymous`); the list never names a guarded kind. Both lists are frozen
+  and keyed by controller and handler, with a reason per controller; a new
+  entry in the same commit as the route is the review. Only the two
+  decorators set their metadata.
+- **Refused three ways.** PermissionsGuard throws `403
+  ROUTE_ACCESS_UNDECLARED` before anything else, even for a Platform Admin;
+  `RouteAccessInventory` walks Nest's controller table at bootstrap and the
+  API refuses to start with an undeclared route or a stale list entry; and
+  `scripts/gen-route-inventory.mjs --check` (CI) fails on either.
+- **The inventory** (`docs/route-inventory.json`, generated from `dist`)
+  lists every route: method and paths, guards, principal, access form with
+  its permissions, capabilities, kind or public kind, API-key scopes,
+  tenant boundary and where object-level authorization happens. Step-up
+  keys and signed approval are found statically, two calls deep, and say
+  so: an empty list is not evidence of none (§62's `SITE_KEYS` is exact).
+  A route reviewed as `platform-admin` must show `assertPlatformAdmin` or
+  `isPlatformAdmin` within those two calls, or the generator refuses.
+- **Nothing lost access.** Every route that passed in 0.175 passes, by the
+  route's own check; the marker changes no behaviour.
+- **API keys** are withheld when `API_KEY_CREATED` cannot be written
+  (`logOrFail`, the row removed; §155 CR-12).
+
+Proof: `e2e-route-access.mjs` (port 4771, 4772 for patched copies of
+`dist`, 4773–4779 reserved, in `run-e2e.sh`: the real API starts with every
+route declared; every GET route answers a Platform Admin, a Business Owner
+and a Business User with something other than `ROUTE_ACCESS_UNDECLARED`,
+and nobody with 401 unless it is public; builds with a marker removed, a
+wrong kind or an unreviewed `@Public` exit before listening). Unit:
+`unit-route-access.mjs` (in CI) and `e2e-credential-release.mjs` for the
+API key. **No route has been refused for want of a declaration on a real server.**
+
+§167 (0.177) is release operations (`docs/updates.md`, `docs/releases.md`,
+`docs/architecture.md`; roadmap `ops.installer-prod-manifest`,
+`ops.unused-ioredis`, `ops.next-middleware-proxy`, `ops.agent-govulncheck`).
+Nothing on a device changes.
+
+- **The installer installs what npm resolved.** `install.sh` generates the
+  API's production manifest with `scripts/make-prod-manifest.mjs` (what
+  `pnpm deploy:manifest` runs) into a `mktemp -d`, and runs `npm install
+  --omit=dev --package-lock-only` there, with `|| error`, **before anything
+  under `${INSTALL_DIR}` is written**. It then copies that manifest and its
+  lockfile to the target and runs `npm install --omit=dev`, whose exit code
+  is checked. `apps/api/package.json` is never copied, no npm exit code is
+  hidden behind a pipe, and nothing installs prisma separately (the manifest
+  pins the CLI to `@prisma/client`'s range).
+- **ioredis is gone.** No API source imports `ioredis` or `redis`; the
+  dependency is out of `apps/api/package.json` and the lockfile. That is a
+  production dependency change: regenerate the target's manifest and run
+  `npm install --omit=dev` there. The Redis server itself is
+  `ops.unused-redis-server`.
+- **The console's one gate is `apps/web/proxy.ts`**, Next 16's `proxy`
+  convention, exporting `proxy()` with no `runtime`. No `middleware.ts`
+  remains. The public lists and the decision are unchanged, and §155's and
+  §157's checks read `proxy.ts`. The matcher is the same string: it still
+  leaves `api/` and `assist/` to the rewrites, because a matched body is cut
+  at 10 MB (§44, §55). Next 16's rewrite also forwards a body through the
+  same 10 MB clone, matched or not; that is `ops.next-rewrite-body-limit`,
+  not the proxy's, and 0.190 fixed it in Caddy (§180).
+- **govulncheck runs on the agent.** CI's required `audit` job runs a pinned
+  govulncheck over `tools/windows-installer` for `GOOS` windows, linux and
+  darwin, fails on a reachable vulnerability and uploads the three reports.
+  `release-evidence.mjs --govulncheck` copies them into the bundle, believes
+  only govulncheck's own summary lines (anything else is `unrecognised`,
+  never a pass) and exits 1 on anything but `none`.
+
+Unit: `unit-release-ops.mjs` (in CI; it runs `install.sh`'s manifest block as
+written, so it needs npm and the registry). Browser: `e2e-ui.mjs` signs in
+through the proxy. **install.sh has not been run on a real host with this change.**
+
+§168 (0.178) is the tenant's password rule and enrolling an authenticator
+at sign-in (`docs/access-control.md`, "Password rules" and "Requiring
+multi-factor"; roadmap `sec.tenant-password-policy`,
+`sec.mfa-enrol-at-sign-in`). Before 0.178 the tenant's mixed-case and
+special-character settings were saved and enforced nowhere, and a person in
+an MFA-required tenant with no authenticator was sent to `/mfa` for a code
+they could not have.
+
+- **One rule.** `auth/password-policy.ts` is pure (no import, no clock) with
+  a byte-identical web copy, `apps/web/lib/password-policy.ts`. The floor is
+  12–256 characters whatever a tenant says, and a tenant minimum is clamped
+  to it. Only `true` asks for mixed case or a special character. A password
+  is refused (`400 PASSWORD_POLICY` and the rule in words), never trimmed.
+- **Every path that sets a password asks it first, in the same function:**
+  `changePassword` and `register` (`auth.service.ts`), an admin's
+  `resetPassword` (`users.service.ts`) and accepting an invitation that sets a
+  password (the invitation's tenant, after the consume and before the record,
+  putting the invitation back on a refusal; an existing account sets none). Those are the only hashes of a chosen password. The recovery CLI
+  sets none. No DTO keeps its own minimum. Whose rule comes from
+  `password-policy-read.ts`: a member's tenants (the strictest), anyone else
+  the first active tenant. Existing passwords keep working.
+- **The seed** checks a supplied first administrator's password against the
+  floor, and generates one with every class from `randomInt`.
+- **Enrolment, never a session.** `enrolmentAtSignIn` (`mfa-enrolment.ts`,
+  pure) enrols only when the tenant requires MFA, the account has no
+  authenticator and the sign-in passed no second factor. A break-glass
+  account is refused (`MFA_ENROLMENT_REFUSED`). The token is signed under its
+  own derived key (`rem0te:mfa-enrol:v1`), carries `partial: true` (which
+  `JwtStrategy` refuses) and no role or capability, lives ten minutes, and
+  travels only in the HttpOnly `partial_token` cookie; the login answer
+  carries none. `/auth/mfa/verify` verifies only under the pre-MFA key.
+- **Three public routes**, each `@RateLimit(10)`: `GET /auth/mfa/enrol`,
+  `POST /auth/mfa/enrol/setup` and `/confirm` (a six-character code). Every
+  call re-reads the account: active, not revoked since the token, not
+  break-glass, not locked out. Setup is for the token's own account.
+- **Only a verified first code signs in.** Confirm re-checks the sign-in
+  rule (single sign-on required), counts a wrong code towards the account's
+  lockout, and issues the session only after `confirmTotpEnrollment`.
+  That claims the code's step by one conditional write (still off, the
+  secret the code was checked against, an unused step), then writes
+  `MFA_ENROLLED` (`via: sign-in`) with `logOrFail`, then turns it on only for
+  that step. A lost race makes no record, recovery codes or session.
+- **Trust on first use.** Whoever has the password of an account with no
+  authenticator can enrol one, as with the invitation's enrolment; the
+  documentation says so.
+
+Proof: `e2e-mfa-enrol.mjs` (port 4531, 4532–4539 reserved, in
+`run-e2e.sh`). Unit: `unit-password-mfa-policy.mjs` (in CI). Browser:
+`e2e-ui.mjs` (`mfaEnrolUi`).
+**No real person has enrolled an authenticator at sign-in on a real server.**
+
+§169 (0.179) is the console's large-fleet reads (`docs/server-sizing.md`;
+roadmap `perf.fleet-list-large`, `perf.dashboard-large`,
+`perf.reports-large`, `perf.refusal-cost`). **Speed only: who sees what, and
+every figure, is unchanged.**
+
+- **Refused before the read.** An export with one row per visible device
+  (`ONE_ROW_PER_DEVICE`: patch compliance, agent coverage, warranty, endpoint
+  health) is refused on an `endpoint.count` under `devicesWhere`, first.
+  Alert frequency and offline time count under their read's own where
+  (`alertsWhere` AND the period, or AND `OFFLINE`) before reading; the alert
+  frequency export counts once, over the report's cap as the report, over
+  the export's as the export. The codes and messages are the old ones,
+  defined once, and every check after the read stays. Nothing is audited for
+  a refusal.
+- **The device list** chooses its page first (`pageOf`: the ids and the
+  total, by the same `derivedConds`, `derivedJoins` and `orderSql` over the
+  same phase-one ids), then reads those rows whole (`rowsOf`, in that
+  order). Its export refuses on the page's ids before a row is read whole.
+- **One statement each** for the overview (`overviewCounts`), agent coverage
+  (`agentCoverageFigures`) and device health (`healthCounts`), each
+  classifying the computers once (`MATERIALIZED`). §142's call-site counts
+  are exact.
+- **The map** counts every visible computer and reads only those with an
+  address, through the same visibility where; it reads customer names only
+  for the computers it locates.
+- **0162 indexes `MonitorAlert.parentId`** (`perf.alert-delete-cost`): an
+  index only. Without it every deleted alert scanned the table for its
+  children (`ON DELETE SET NULL`), which is what deleting a customer and the
+  retention sweep do.
+
+Proof: `e2e-fleet-large.mjs` (port 4541, 4542–4549 reserved, in
+`run-e2e.sh`: for an admin, an owner and a restricted technician, every sort
+both ways, the derived filters and several pages equal 0.178's single
+statement built from the service's own pieces; a business of 10,001
+computers and 50,001 alerts refused with the old codes and nothing
+exported) and `e2e-fleet-aggregates.mjs` (the figures against 0.149's
+reference). Unit: `unit-fleet-large.mjs` (in CI). Benchmark:
+`bench-console.mjs` at 25,000 devices, every answer snapshotted and compared
+(`BENCH_SNAPSHOT`). **None of it has been measured on a real fleet.**
+
+§170 (0.180) is every macOS and Linux administrator, counted
+(`docs/security-findings.md`; roadmap `sec.posix-admin-group-complete`).
+§137's counts take in every source, still as a count and never a name, and
+the read-only agents still change nothing (§24, §32, §119). §119's exact
+command lists widen with it.
+
+- **Linux.** The count is the sudo and wheel groups' members, accounts whose
+  primary group is one of them, and everyone a sudoers line lets run `ALL`:
+  a user, a `%group`, `#uid`, `%#gid` and a `User_Alias`, each once; `ALL`
+  as the user is more than ten. The sudoers files are `/etc/sudoers`,
+  `/etc/sudoers.d` (sudo's own name rule) and what they `@include`, one
+  level. All are under `$SEC_ROOT`, at most 64 files and 16 includes, read
+  only by `sudoers_lines` (one awk). getent runs in exactly two forms, both
+  through `sec_bounded`: the groups (sudo, wheel and those a grant names,
+  by a closed charset), and `passwd`. Every name stays in `$TMPD`.
+- **macOS.** The count is the admin group's direct members, local accounts
+  whose primary group is admin's, and the members of every nested group.
+  Nested groups are followed by GUID through the search path, at most four
+  levels and 32 groups, with filename expansion off while the list is
+  split. dscl runs in exactly four read forms.
+- **Whether every source was read.** Each agent prints exactly
+  `adminCount` and `adminSources` (`all`, `partial`, `unreadable`: a closed
+  list in `posix-facts.ts`, the same on both platforms). `unreadable` is a
+  sudoers file the agent could not read. `partial` is something named that
+  could not be followed: a netgroup, a non-Unix or quoted group, a nested
+  include, a directory group not found or listed only by GUID, the account
+  list.
+- **A floor is never a pass.** A count whose `adminSources` is not `all`,
+  or is absent (an agent before 0.180), fails above the threshold and is
+  otherwise unknown. The basis carries `adminSources` only when it was
+  sent, so an older agent's fingerprint is unchanged.
+- **The label is per reading.** `partialNote` reads the stored basis: none
+  for `all`, else the reason. The basis is in no view or export, and a
+  report line's title no longer says "partial count".
+
+Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both
+in `run-e2e.sh`). Unit: `unit-security-posix.mjs` (in CI; the generated
+blocks run under sh against stub `getent`, `dscl` and sudoers trees) and
+`unit-security-policy-rollout.mjs`.
+**None of it has run on a real Mac or a real Linux host.**
+
+§172 (0.182) is drill-downs for the other four device reports and a blocked
+pilot ring proved end to end (`docs/reports.md`, `docs/technician-guide.md`;
+roadmap `rep.drilldowns-health`, `rep.drilldowns`, `ux.queue-ring-gate-e2e`).
+Display only: a drill is a link's parameter, and nothing is written.
+
+- **The report decides, as the caller.** A `health.*`, `alerts.*`,
+  `offline.*` or `software.*` drill is resolved by `ReportsService.drillSet`
+  with the link's customer, site and window, and the list keeps only its own
+  candidates (visible AND ACTIVE) that are in that set. 0.174's drills stay
+  fleet-sql's `drillIds`. Neither side widens the other.
+- **Health** reads `healthInputs` (devicesWhere, and the reader's own alert
+  scope) and `healthDrillIds` over the report's own `health` CTE, the drill a
+  bound parameter. Without *View alerts* no device is healthy, on the report
+  and the list alike.
+- **Alerts and offline** assert *View alerts* first, as their report routes
+  do, and keep their sets inside `devicesWhere` (`inReport`). The reports'
+  `drills` counts come from the same sets.
+- **The list never imports the reports service at run time.** It asks for it
+  by `DRILL_SET_TOKEN`; a static import closes a cycle through monitoring.
+- **`drillEntry`** is an id, with a software drill only, and parsed only by
+  `parseListQuery`, so no view or rule holds one.
+
+Proof: `e2e-report-drilldowns-health.mjs` (port 4571, 4572–4574 reserved, in
+`run-e2e.sh`): every figure against its link for a Platform Admin, an owner,
+a Business User, a technician and a reader without alerts, and the sets
+against the fixtures. `e2e-queue-ring-gate.mjs` (port 4575, in `run-e2e.sh`):
+four blocked pilots are rows in the gate's own words, five others are not,
+and reading the queue pauses nothing. Unit: `unit-report-drilldowns-health.mjs`
+(in CI); browser: `e2e-ui.mjs` opens a health drill.
+**No drill-down or blocked pilot ring has been used on a real fleet.**
+
+§173 (0.183) is the security review of 2026-12-10 (`docs/SECURITY-AUDIT.md`;
+roadmap `sec.audit-0183-*`). **A Business Owner can no longer take over an
+account**, and the authorization and outbound findings are fixed. (The
+integrator renumbers this section with 0.176–0.182's.)
+
+- **Attaching.** `createMember` attaches an existing account only when a
+  Platform Admin asks (`mayAttachExisting`). An owner adding an email that
+  already has an account gets `409 ACCOUNT_EXISTS`; a new email is invited as
+  before.
+- **Managing.** `assertMayManage` is async. It keeps the role rules
+  (`assertMayManageLevel`), then refuses, unless the caller is a Platform
+  Admin or the person themselves, any account holding authority outside the
+  caller's customer: `outsideAuthority` counts Platform Admin, platform
+  permissions, a technician assignment in **any** state, a technician group
+  and another membership (`403 PERSON_HAS_OUTSIDE_AUTHORITY`). Always on; no
+  setting relaxes it. Every call in `users.service.ts` and
+  `businesses.service.ts` awaits it. There is no database trigger: the rule
+  depends on who asks.
+- **Confirming.** Resetting another person's password, two-factor or access,
+  or changing their email, names `permissions.change` (§62, default `off`).
+- **Offboarding** reaches a non-member only through an active, approved,
+  unexpired direct assignment (`assertMayManageLevel` for a member: it only
+  takes access away). It suspends the account only when it is the
+  customer's own member holding nothing elsewhere.
+- **Reads.** The customer page's and the site page's computers go through
+  `endpointVisibilityWhere` (the customer page with an explicit select).
+  Notes go through `readableWhere`: the computer, the session's computer and
+  `noteVisibilityWhere` (customer-visible, one's own, or by the customer's
+  own members); a note is written with `computers:edit` on its computer.
+  Session history, the support-request queue, the diagnostics catalog, AI
+  alert explanations and PSA subject links ask their capability through the
+  grant on the device. Automation schedules need `computers:view`; the
+  detail names only visible computers and counts the rest (`hidden`,
+  `targetsHidden`). A maintenance exception names only visible devices,
+  answered as an unknown id.
+- **Lockouts.** The TOTP and recovery-code counts live in `MfaLockout`
+  (0156), one atomic upsert per failure, so a restart resets nothing.
+- **Tokens.** `FOREIGN_SESSION_CLAIMS` includes `type` and `purpose`, and
+  configuration refuses `LAUNCHER_TOKEN_SECRET` equal to `JWT_SECRET`: **the
+  API will not start** with them equal. Check `api.env` before deploying.
+- **Outbound.** Alert webhooks (monitoring, security alerts) go only through
+  `common/alert-webhook.ts`: https by `safePost`, plain http only to loopback
+  and only for Platform Admin destinations (the global policy, security
+  alerts). `classifyAddress` judges 6to4 by its IPv4 (never public) and
+  refuses Teredo, `fec0::/10`, `100::/64`, SIIT `::ffff:0:a.b.c.d` (judged as
+  IPv4) and `192.88.99.0/24`. The JWKS read and the public-address check use
+  `common/read-capped.ts`.
+
+Behavioural proof: `e2e-security-audit-0183.mjs` (port 4581, 4582–4589
+reserved, in `run-e2e.sh`; it restarts its API to prove the lockout). Unit:
+`unit-security-audit-0183.mjs` (in CI; loopback servers only).
+**None of it has been used on a real fleet.**
+
+§174 (0.184) is four security fixes in the Windows agent
+(`docs/SECURITY-AUDIT.md`, `docs/file-transfer.md`,
+`docs/software-deployment.md`, `docs/approved-actions.md`; roadmap
+`agent.state-dir-ownership`, `agent.tuf-local-root`,
+`agent.files-handle-placement`, `agent.software-verified-bytes`,
+`agent.remove-uninstaller-guard`). The portal is unchanged. Publish the agent
+(`sudo rem0te-signed-publish`) before relying on any of it.
+
+- **H1, state directories.** `internal/fsguard` is pure (`strings` only) and
+  compares SIDs. `SecureDir` refuses a link, creates a missing directory with
+  the protected SYSTEM + Administrators descriptor, and leaves one that is
+  already `Locked` alone. Otherwise it reclaims it: every entry is opened as
+  itself (`FILE_FLAG_OPEN_REPARSE_POINT`), set by handle with
+  `SetKernelObjectSecurity` (no propagation through a planted junction), and
+  a reparse point is never entered. Anything a non-administrator owns, or
+  everything in a directory a non-administrator owned, is removed, and the
+  directory is read back `Locked`. A state directory owned by an
+  unrecognised SID is emptied, `heartbeat.dat` included, so such a computer
+  enrols again.
+- **H1, the local root.** `chooseRoot` trusts `tuf\metadata\root.json` only
+  when it verifies forward from the embedded root by go-tuf's root-update
+  rule (`nextRoot`: version N+1, signed by N's keys and its own), each step
+  from the kept history, the file itself or the mirror. Anything else starts
+  from the embedded root.
+- **H2, uploads.** The folder is held by handle, the temporary file made in it
+  by `NtCreateFile` (`FILE_CREATE`, share mode 0, the SYSTEM +
+  Administrators DACL), the deciding SHA-256 read through that handle, and the
+  file renamed by handle into the held folder, replacing only on overwrite
+  (§88).
+- **M2, software.** The install reads only the manifest the agent verified,
+  hashed again just before (`manifest_changed`), and winget refuses an
+  installer that is not its pinned hash (`hash_mismatch`, nothing run).
+  If `LocalManifestFiles` cannot be turned on the install fails; it never falls back to `--id`
+  (§40).
+- **L2, removal.** `removalFor` is `removalForm`, then `guardUninstaller`:
+  msiexec is not asked about; any other uninstaller is checked through
+  `ProgramRegistry.Exposure` (`fsguard.Exposed` over the file and every
+  folder to the drive root; unreadable is exposed) and refused as
+  `uninstaller_not_protected` (§59).
+
+Unit: the Go tests in CI (`internal/fsguard`, `internal/trust`,
+`internal/remote/files_held_test.go`, `internal/action`). Behavioural:
+`e2e-software-deploy.mjs` (an installer swapped upstream refused). Lab:
+`TestLabSecureDir`, `TestLabUninstallerGuard` and `TestLabFilesHeldFolder`,
+written for `lab-windows.yml`; no run of them has been recorded.
+**None of it has run on real Windows.**
+
+§175 (0.185) is the portal and host-deployment review of 2026-12-10
+(`docs/server-security.md`, `docs/SECURITY-AUDIT.md`; roadmap
+`sec.host-helper-sandbox`, `ra.tray-user-keys`, `dm.pool-limits`,
+`ra.support-intake-business-match`, `ra.quick-connect-platform-list`,
+`in.mtls-site-marker`, `dm.apple-attested-identity`,
+`sec.input-hardening-0185`). It reverses §4b and §84's "sudoers lines":
+
+- **No sudo; the API keeps its sandbox.** `NoNewPrivileges` stops sudo
+  gaining root, so the shipped unit made every host feature fail and a
+  working install ran unsandboxed. Root work is now one request to
+  `deploy/sbin/rem0te-hostd` over `/run/rem0te-hostd.sock`
+  (`rem0te-hostd.socket`, `root:reboot` 0660, `Accept=yes`, one root
+  instance per connection). The helper takes one JSON line, exactly
+  `{op, args}`, looks the operation up in a closed `Map` of eight (`f2b`,
+  `fail2ban.install|enable|start`, `apt.update|upgrade`,
+  `rustdesk-server.upgrade|restart`), checks every argument whole, spawns
+  argv with no shell and a fixed environment, journals every request and
+  refuses to run as anyone but root. Each operation is the old sudoers line
+  word for word; `HOSTD_OPS` in `host-runner.ts` is the same list in order.
+  `host-runner.ts` is still the one exec and IPC site; nothing in
+  `apps/api/src` names sudo. `install.sh` installs the helper root-owned,
+  enables the socket and deletes `/etc/sudoers.d/reboot-remote`.
+- **The sandbox is checked.** `API_UNIT_SANDBOX` is the shipped unit's seven
+  sandbox properties. `host.api_sandbox` (high, never acceptable) fails on any
+  difference from `systemctl show` and is unknown with no answer, never a pass.
+- **Per-user tray keys.** `TrayUserKey` (0163: account 1–64 characters, key
+  id and SHA-256 only, unique per computer and account, cascading) is minted
+  only by `/tray/pair` with a `localUser`, at most 200 a computer. A per-user
+  key's account is the key's; the body's `localUser` is read only for the
+  signed tray host. The per-computer key opens no chat
+  (`TRAY_USER_KEY_REQUIRED`), a chat with no known account binds none, and a
+  status shows a chat only to its own account. The standard script pairs per
+  `explorer.exe` owner SID and writes `tray\users\<SID>.json` for that
+  account alone (SYSTEM and Administrators besides), removing `tray.json`;
+  its heartbeat reports `agentTray = 2` and is never asked to pair the
+  per-computer key. The Go tray reads its own SID's file first.
+- **The pool.** Token-less arrivals are counted and created under one
+  advisory lock: at most `POOL_MAX_PENDING` (1,000) and
+  `POOL_MAX_PENDING_PER_SOURCE` (50), else `429 POOL_FULL`. The
+  `found: false` reply carries no hbbs answer. Refused device and tray
+  authentications go through `auditRejected`: one row a minute per computer
+  and reason (per reason alone for an unknown ID), with a `suppressed` count.
+- **Intake** matches a typed RustDesk ID only within the request's business.
+  **Quick Connect** names a platform only from `QUICK_CONNECT_PLATFORMS`,
+  switched on with `=== true`.
+- **mTLS.** `forwardedClientCert` trusts the fingerprint only from loopback
+  with `INTEGRATION_MTLS_MARKER` (at least 32 characters, constant-time); the
+  shipped Caddyfile strips both headers on the ordinary site.
+- **Apple.** A PermanentIdentifier in the signer certificate must name the
+  UDID or serial; another business's live enrollment refuses; supersede stays
+  in the link's business; every refusal inside the transaction throws
+  (`EnrollRefused`).
+- **Input.** `installerBase` matches whole; `deviceText` strips bidi and
+  zero-width characters; `CSV_FORMULA_RE` catches a formula after leading
+  whitespace and a leading line feed.
+
+Behavioural proof: `e2e-security-audit-0185.mjs` (port 4781, 4782–4789
+reserved, in `run-e2e.sh`). Unit: `unit-security-audit-0185.mjs` and
+`unit-host-security.mjs` (in CI), the Go `TestUserTrayFile`.
+**None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**
+
+§176 (0.186) is the 2026-12-10 audit's R01, R07 and R08
+(`docs/SECURITY-AUDIT.md`, "Fourth pass"; roadmap
+`security.audit-1210-r01-cross-grant`, `security.audit-1210-r07-outbound`,
+`security.audit-1210-r08-step-up`). It closes three gaps that each behaved
+correctly for an owner and failed only for a technician, a delayed send or a
+second session.
+
+- **One grant, every capability, this computer (R01).** A technician's
+  capabilities are the union of their grants, so a check of the form
+  "the grant on the computer gives view, and `acl.can` gives edit" let a
+  grant on one computer lend its capability to another. Any action that
+  needs several capabilities on one computer now goes through
+  `AccessControlService.assertEndpointCapabilities` (a 404 from
+  `assertEndpointInScope` for a computer the caller cannot see, then
+  `403 NO_CAPABILITY`) or the yes/no `canOnEndpoint`. Both use
+  `technicianGrantAllowsAll`: one active grant must carry every
+  capability and reach the computer. A Platform Admin passes, and anyone
+  else needs every capability on their membership. Security sharing needs
+  `security:view` and `computers:edit` this way in its preview, status and
+  send (`SHARE_REQUIRES`). The sweep fixed every other instance of the
+  pattern:
+  - access mode and the access review;
+  - the Tactical RMM link and the re-enrolment token;
+  - software reads and the deployment view;
+  - the chat's support-request link, the support attachments and the
+    tray's request list;
+  - the PSA ticket and its flag, and `canLink`;
+  - the patch policy's `mayEdit` and the restart window refusal;
+  - the AI timeline and the R3 diagnostic result and alert counts;
+  - the automation reads.
+
+  §176 lists each one.
+- **Revalidated before every send and retry (R07).** The pure
+  `integration/outbound-guard.ts` decides in order: peer, mapping, the
+  mapping's customer, the device's customer, the requester, then the
+  pause.
+  - The worker calls `revalidate` before every inference call. A failure
+    finishes the job FAILED with its code and is never requeued.
+  - Each of its three delivery loops reads the facts again before each push
+    and retry.
+  - A pause holds an event without spending a try.
+  - A withheld event is parked for good and audited as
+    `INTEGRATION_EVENT_WITHHELD` (ids and a closed reason).
+  - A `401` or `403` from the peer is permanent and never retried.
+  - A moved device's event goes to neither business.
+  - The security summary rechecks after its snapshot and before
+    `REQUESTED`, and is built only from the device's current customer's
+    rows.
+  - The ClientSt0r ticket connector re-reads the device's business right
+    before it sends.
+  - Snapshot and ticket request event ids are derived from their content
+    (`stableEventIdOf`), so a resend is one event at the peer.
+- **Step-up secrets and session binding (R08).**
+  - No secret has an empty-string fallback.
+  - `config/secret-rules.ts` fails boot on a missing secret, a
+    `LAUNCHER_TOKEN_SECRET` under 32 characters, fewer than 8 distinct
+    characters, `ENCRYPTION_KEY` reused as another secret, and an optional
+    `HEALTH_TOKEN` / `AUDIT_EXPORT_TOKEN` that is short or reuses one. It
+    extends, and does not duplicate, 0.183's
+    `LAUNCHER_TOKEN_SECRET != JWT_SECRET`.
+  - `common/purpose-keys.ts` derives one key per purpose:
+    HMAC-SHA256(secret, `rem0te-purpose-key-v1\n<purpose>`) for
+    `session-jwt`, `step-up` and `launcher-token`.
+  - A session token carries a random `sid`.
+  - A step-up proof (version 2) names the user, the session's `iat` and
+    `sid`, its issue time and its expiry. It is refused for another session
+    or user, after the user's revocation point (sign-out, password change,
+    suspension: both suspension paths now set `sessionsValidAfter`), for an
+    API key and for an integration peer.
+  - Sign-out clears the cookie.
+  - The SSO step-up stores the session id on its login state (0158 CHECKs
+    it).
+
+  **Deploying 0.186 signs everyone out once**, because the session key
+  changed, and kills launcher tokens in flight.
+
+Proof: `e2e-security-audit-0186.mjs` (port 4791, peer 4792, boot probes
+4793, 4794–4799 reserved, in `run-e2e.sh`). Unit:
+`unit-security-audit-0186.mjs` (in CI).
+**No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**
+
+§177 (0.187) is repository scanning and GitHub Actions hardening
+(`docs/security-scans.md`, `.github/SECURITY.md`; roadmap `sec.full-scans`,
+`sec.actions-pinning`, `sec.codeql`, `sec.dast`, `sec.sbom-release`). Nothing
+in the product changes except the AES-GCM tag length below.
+
+- **Pinned and least-privilege.** `scripts/lib/workflow-audit.mjs` is pure and
+  checks every workflow: each non-local `uses:` is `owner/repo@<40 hex>` with
+  its version in a comment (a container by `@sha256:` digest), the file has a
+  top-level `permissions:` (always `contents: read`; a job widens only what it
+  needs), no `${{ github.event.* }}` or `github.head_ref` inside `run:` (pass
+  it through `env:`), and no `pull_request_target` or `workflow_run`.
+  Dependabot's `github-actions` entry bumps the pins, with a seven-day
+  cooldown on every ecosystem.
+- **security-scans.yml** runs on a push to `main`, every pull request, weekly
+  and on demand: CodeQL `security-extended` (JavaScript/TypeScript, and Go
+  built for Linux and Windows), Gitleaks (the event's own commit range; the
+  full history on the schedule), OSV-Scanner, Trivy fs, Semgrep (a digest-
+  pinned image, `--metrics=off`) and govulncheck (both GOOS). Every
+  downloaded binary is a pinned version with its SHA-256 checked
+  (`sha256sum -c`). Each uploads SARIF; each job holds only its own
+  `security-events: write`.
+- **The gate** is `scripts/scan-gate.mjs`, one place: a high-confidence
+  Gitleaks secret (any rule but `generic-api-key`), a Trivy HIGH/CRITICAL
+  secret, and an OSV, Trivy or govulncheck finding of high or critical
+  severity *with a fixed version* fail the job. Everything else reports. An
+  unreadable report fails, never passes. It prints rule, file and line, never
+  a secret.
+- **Suppressions are narrow and dated.** `.gitleaks.toml` extends the default
+  rules with path or exact-value allowlists, each naming its rule;
+  `.trivyignore.yaml` names an id and a path with an expiry; `.semgrepignore`
+  lists only tests, capture tooling and the contract's TEST-ONLY examples, and
+  a false positive in shipped code is an inline `nosemgrep: <rule> -- <reason>`.
+  None turns off a whole rule. Every one is in `docs/security-scans.md`.
+- **AES-GCM tags are 16 bytes.** Every `createDecipheriv('aes-256-gcm', …)` in
+  `apps/api/src` passes `authTagLength: 16`, so a stored value with a
+  truncated tag is refused instead of verified against fewer bits
+  (`unit-security-scans.mjs` holds the sites).
+- **Releases** (`release-assets.yml`, on a published release) generate the
+  CycloneDX SBOM of production dependencies at the tag (`scripts/sbom.mjs`:
+  the pnpm importers' production closure and the Go agent's compiled modules
+  for Windows, offline, reusing 0.163's generator), attest build provenance
+  and the SBOM, and attach the SBOM and `SHA256SUMS`. Only that job has
+  `contents: write`, with `id-token` and `attestations`.
+- **DAST** is `scripts/dast-zap.sh` and `dast.yml` (weekly, on demand): a
+  ZAP baseline of the console and an authenticated scan of the public API,
+  against a stack it starts itself on ports 4621–4622, with a database whose
+  name contains `test`, every sweep off and synthetic fixtures
+  (`apps/api/scripts/dast-fixtures.mjs`; the API key goes to a 0600 file and
+  never to output). It refuses ports 3000, 3001, 443, 4000 and 4001, a web
+  build whose rewrite does not point at its own API, and an image not pinned
+  by digest.
+
+Unit: `scripts/unit-security-scans.mjs` (in CI): the audit against every
+workflow and broken ones, the gate, the SBOM against the real lockfile, the
+tag length. **No workflow added here has run on GitHub yet.**
+
+§178 (0.188) is signed policy expiry (`docs/approved-actions.md`,
+`docs/staged-patching.md`; roadmap `sec.policy-expiry-default`,
+`sec.policy-never-expire-review`, `sec.r05-approval-races`). **It reverses
+part of §76 at the owner's request** (R05, 2026-12-10). A policy that never
+expires is an exception someone chose, confirmed, and reviews.
+
+- **Pure.** `policy-expiry/policy-expiry.ts` imports nothing and reads no
+  clock. It holds 90 days by default, a review every 90 days, 30 days for a
+  policy kept at the upgrade, the 14, 3 and 1 day thresholds and
+  `expiryChoice`: absent is 90 days, `neverExpires: true` alone is the
+  exception, and both together are `EXPIRY_CONFLICT`.
+- **The exception.** `PolicyExpiryService.grant` asks `policy.neverexpire`
+  (§62, default `ask`, like `terminal.open`, and relaxable only through
+  `confirm.relax`), then writes `POLICY_NEVER_EXPIRE_GRANTED` with
+  `logOrFail`, before the document is built. A hand-made patch policy, an
+  automation schedule and a restart window grant it in `admit` / `submit`. A
+  company-wide policy asks before its series row and records after it, and
+  its revisions sign "never" through `seriesExpiry` without asking again.
+  The row keeps who and when (0160's CHECKs: all or nothing, only with no
+  `expiresAt`), and every view shows it.
+- **Reviews.** `GET /policy-reviews` lists never-expiring live policies a
+  Platform Admin or the customer's Business Owner may review. `POST
+  /policy-reviews/:kind/:id/reviewed` runs, in order: scope (404), who, the
+  same step-up, then one conditional write on the review date read, with
+  `POLICY_REVIEWED` in the same transaction (`409 REVIEW_CHANGED`).
+  Replacing a policy is a new policy or revision, approved as before.
+- **Reminders** follow §125. `PolicyExpiryService.pass` is called once, from
+  the patch policy sweep (`PATCH_POLICY_SWEEP=off` stops it; no switch of
+  its own). For an expiry of a hand-made policy or schedule, or a review, in
+  order: the `notifications` pause, then outbound mail off, then the claim
+  (`PolicyExpiryReminder`, unique per threshold, never updated) and
+  `POLICY_EXPIRY_REMINDED` in one transaction, then the mail. It goes only to
+  confirmed recipients of the policy's scope, and never throws. A series
+  revision has no expiry reminder: its series renews it.
+- **The upgrade (0160)** expires and deletes nothing. A live policy or series
+  that never expired is kept, flagged `neverExpireLegacy` and due for review
+  in 30 days. An active series' settings gain `neverExpires: true`, so its
+  revisions keep signing "never".
+- **The signer and the agent are unchanged**; neither names the exception,
+  the review or the reminders.
+
+Proof: `e2e-policy-expiry.mjs` (ports 4801–4804, 4805–4809 reserved,
+`RELEASE_BIN` / `ACTION_SIM`, in `run-e2e.sh`). It covers the 90-day
+default, the exception refused without a fresh sign-in and recorded with
+one, reviews (two never write over one date), 0160's own statement on one row, and
+reminders under a pause and once per threshold. It also runs the R05 races:
+one prompt posted twice, one approver twice, approve against cancel, two
+dispatching heartbeats with the journal, and a pause against dispatch.
+Unit: `unit-policy-expiry.mjs` (in CI). Browser: `e2e-ui.mjs` (the
+schedule editor's choice, the review card).
+**No signed policy has expired, been reminded about or been reviewed on a real fleet.**
+
+§179 (0.189) is RustDesk and remote access, the agent review's server-side
+fixes, and ClientSt0r's proposed features (`docs/rustdesk-security.md`,
+`docs/SECURITY-AUDIT.md`; roadmap `sec.audit-0189-connect-clipboard`,
+`sec.audit-0189-client-verify`, `sec.audit-0189-launcher-id`,
+`sec.audit-0189-posix-download`, `sec.audit-0189-access-log`,
+`cs.proposed-feature-gate`). Rem0te authorizes; RustDesk transports. Nothing
+here widens who may connect.
+
+- **No clipboard.** No RustDesk script puts a password on the clipboard. The
+  Connect script still hands it to `rustdesk.exe` in the URI argument, a
+  documented limitation.
+- **A client is checked before it runs.** The Connect and setup scripts check
+  a downloaded or cached client against GitHub's published SHA-256
+  (`windowsClientSha256`), or a valid Authenticode signature when there is
+  none, through one `$rdVerify`. The elevated repair copies the installer to
+  its own folder under `%SystemRoot%\Temp`, checks the copy and runs only that.
+  `cachedWindowsClient` refuses and does not cache a file that disagrees with
+  the digest. A digest reaches a script only after `SHA256_RE`.
+- **The launcher takes only an ID.** `LAUNCH_PEER_ID_RE` (a letter or digit
+  first, 6–32 of `[A-Za-z0-9_-]`) is checked on an ad-hoc ID and a computer's
+  ID at issue, and on the stored target at redemption, before
+  `recheckAuthorization`. No ID can become an option of `rustdesk --connect`.
+  The Connect script uses the same pattern.
+- **Linux and macOS installers** download into a private `mktemp -d` folder
+  (`public/posix-download.ts`, pure) and run `rem0te_verify` against GitHub's
+  SHA-256 for that asset before `dpkg -i` or `hdiutil attach`. With no digest
+  the script stops before installing.
+- **The access log.** The Caddyfile and `install.sh` replace one-time
+  credentials in a logged URL with `REDACTED`: `token`, `updateNonce`, `c`
+  and `code` in a query, and the token in `/public/install/<os>/`,
+  `/public/support/status/` and `/mdm/apple/enroll/`. An existing install
+  keeps its own Caddyfile until an operator copies the block.
+- **The signed agent's `RestoreArgs`** never puts back a saved value that
+  starts with `-`. That is a signed agent release: run
+  `rem0te-signed-publish` before relying on it.
+- **Proposed ClientSt0r features are off until switched on.**
+  `integration/proposed-features.ts` is pure and names exactly
+  `device_timeline_v1`, `ticket_create_request_v1` and
+  `security_findings_v1`. Each is active only when
+  `CLIENTST0R_PROPOSED_FEATURES` names it exactly **and** the peer's signed
+  capabilities list it (`proposedFeatureActive`). Every gate checks the switch
+  before it asks the peer, and every sender refuses while it is off
+  (`FEATURE_OFF`). Rem0te never advertises a proposal in `PEER_CAPABILITIES`.
+  No deploy file and not `run-e2e.sh` sets the switch; the three suites that
+  drive a proposal set it themselves. It is not a console setting, as
+  `MSA_GRANTS` is not. The proposal to ClientSt0r is P19
+  (`INTEGRATION_COORDINATION.md` §12A).
+
+Proof: `e2e-security-audit-0189.mjs` (port 4644, a loopback reference peer on
+4645, 4646–4649 reserved, in `run-e2e.sh`): with the switch absent or naming
+only an unknown word, every proposal is switched off and the peer is never
+asked; switched on, the same peer is; the launcher refuses bad IDs at issue
+and redemption; the served installers verify before installing. Unit:
+`unit-security-audit-0189.mjs` (in CI; the installer prelude runs under bash
+against a matching, a changed and an unpinned package) and the Go
+`internal/msa/enforce/restore0189_test.go`. The Caddy filter was run against a
+scratch Caddy on loopback.
+**None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**
+
+§180 (0.190) is the cleanup release: Redis removed and the chat page sent
+straight to the API (`docs/setup.md`, "Upgrading to 0.190"; roadmap
+`ops.unused-redis-server`, `ops.next-rewrite-body-limit`).
+
+- **Redis is neither used nor installed.** Nothing has read it since 0.177
+  dropped ioredis. `configuration.ts` parses no `REDIS_URL` (the schema is
+  not strict, so a leftover line in `api.env` is ignored), the services
+  view lists no Redis, no file under `apps/api/src` names it, and the API
+  unit neither waits for nor wants `redis.service`. `install.sh` installs,
+  enables and configures nothing for it. On a host that already has
+  `redis-server` it prints one line saying how to remove it, and never
+  stops or removes it itself. Nothing else under `deploy/` names it.
+- **`/assist/*` goes straight to the API.** Next 16 forwards a rewritten
+  body through a 10 MB clone, so a chat file near its 10 MiB cap sent
+  through the web app's rewrite arrived cut (0.177). The shipped
+  Caddyfile and both of `install.sh`'s send `/assist/*` to the API as
+  `/api/v1{uri}`, before the web app's catch-all, as `/api/*` always was.
+  The web app keeps its rewrite and `proxy.ts` its matcher, for a server
+  without Caddy. The same release escapes `install.sh`'s access-log
+  filter (`\${1}REDACTED`): its unquoted heredoc wrote the domain in place
+  of the capture group in 0.189.
+- **Existing hosts change by hand.** The installer rewrites no Caddyfile on
+  an upgrade; the steps are in `docs/setup.md`.
+
+Unit: `unit-release-0190.mjs` (in CI; install.sh's Caddyfiles rendered by
+bash, the note run with a stub `dpkg-query`). Behavioural:
+`e2e-assist-caddy.mjs` (ports 4781–4784, a real Caddy 2.11.9 that CI fetches
+at a pinned SHA-512, in `run-e2e.sh`): a 10 MiB − 1 KiB file from the page
+arrives whole through both Caddyfiles, the page loads, and nothing under
+`/assist` or `/api` reaches the web app.
+**No production Caddyfile has been changed and no host has had Redis removed by this release.**
+
+§181 (0.193) is legacy agent script trust and the Windows stub (the daily
+audit of 2026-12-12, items 1 and 3; `docs/update-signing.md`,
+`docs/SECURITY-AUDIT.md`; roadmap `sec.legacy-trust-default`,
+`sec.legacy-installer-stub-go`). A standard (legacy) Windows agent cannot
+verify a signature, so whatever the portal hands it to run is portal code as
+SYSTEM. There is no second signing scheme: the signed agent is the trust
+model, and the legacy path is a choice.
+
+- **The mode is a choice.** `PlatformSettings.updateTrustMode` has no default
+  (0164), and NULL means nobody chose. `UpdateTrustService.mode()` keeps a
+  chosen mode. Nobody choosing reads as:
+  - `signed_only` with a signed repository, recorded once by one conditional
+    write from NULL (`recordSignedDefault`, or the first create) and audited
+    as `PLATFORM_SETTINGS_UPDATED` with reason `signing_configured_default`
+    and no actor;
+  - `legacy_allowed` with no repository, `modeSource: 'unsigned'`, writing
+    nothing.
+
+  Once recorded it stays, even if the repository goes missing. Moving to
+  `legacy_allowed` is the unchanged reviewed widening.
+- **0164** drops the default, keeps a `legacy_allowed` the audit log shows
+  someone chose, clears every other `legacy_allowed`, and CHECKs the two
+  modes.
+- **Only two writers.** `update-trust.service.ts` and the reviewed
+  `trust-change.service.ts` write the column. The migration services never
+  do (§43, §57).
+- **No unsigned stub.** `windows.exe` is the signed agent target, or `503
+  WINDOWS_EXE_NEEDS_SIGNED_AGENT`. Nothing is committed under `dist/`.
+  `install.sh` copies no bootstrap binary and removes an old copy.
+- **The shipped binary is scanned.** `security-scans.yml` builds the Windows
+  agent as `rem0te-signed-publish` does, refuses one whose embedded Go version
+  is not the go.mod toolchain, and gates govulncheck in binary mode.
+- **Labelled.** Security → Update signing says *Unsigned: no signing
+  configured*, and warns while legacy is allowed.
+- **Test databases choose legacy.** `run-e2e.sh`, `compat-agents.sh` and
+  `e2e-ui.mjs` choose `legacy_allowed` through
+  `apps/api/scripts/lib/update-trust-legacy.mjs` (scratch or test databases
+  only), because many suites start with a repository and drive legacy agents.
+
+Proof: `e2e-signed-updates.mjs` (its 0.193 section: unsigned and signed
+defaults, two racing reads recording once, the `.exe` 503 and the
+refusal). Unit: `unit-update-trust-default.mjs` (in CI).
+**No real Windows computer has run a legacy or signed install against this release.**
+
+§182 (0.194) is rotate after use and the truthful Legacy session table
+(`docs/connecting.md` "Rotate after use", `docs/SECURITY-AUDIT.md`
+2026-12-12; roadmap `security.rotate-after-use`,
+`security.session-mode-table`). A handed-out permanent RustDesk password
+stops working within hours instead of never. Nothing is relaxed.
+
+- **One more setting on the remote access policy** (§153):
+  `rotateAfterUseHours`, 0 (off) or 1–72, null inheriting from the next level
+  up, at the same levels and precedence (site > customer > server). With no
+  policy anywhere it is **24 hours**. A row may now leave the fallback null
+  too; at least one setting is set (0165's CHECKs).
+- **The upgrade changes nothing.** 0165 sets every existing server-wide and
+  customer policy to 0 (off); a site's inherits. The owner turns it on.
+- **Pure.** `remote-access/rotate-after-use.ts` imports only the shared
+  precedence and reads no clock: `effectiveRotation` (an out-of-range stored
+  value reads as the default, never off), `rotationLoosens` (off, or a longer
+  hold, loosens) and `rotationDue` (the hold since the **last** release, none
+  staged, no acknowledgement since).
+- **Changing it.** Loosening where the row governs (off, a longer hold,
+  removing a stricter row) asks `assertFresh` naming `remote.fallback`, in the
+  same order as §153; tightening never asks. The write is conditional on both
+  values read, and `REMOTE_ACCESS_POLICY_CHANGED` carries both before and
+  after.
+- **The sweep** (`RotateAfterUseService`, every 5 minutes) writes nothing
+  itself. It reads release facts and `RemoteAccessPolicyService.rotationFor`.
+  It skips any Managed Secure Access computer (any state), Linux and macOS,
+  no device secret, unassigned and archived. A `remote` containment pause
+  holds it. It calls `EndpointsService.stageRotationAfterUse`: one
+  conditional write from the facts read (no rotation staged, the same last
+  release, no acknowledgement since), then
+  `ENDPOINT_CREDENTIAL_ROTATION_STAGED` (`source: after_use`, the hold and the
+  governing level) with `logOrFail`, taken back if that fails. No record or
+  log carries a password.
+- `ROTATE_AFTER_USE_SWEEP=off` is exact. It is exported by `run-e2e.sh`, set
+  by `e2e-ui.mjs` and `dast-zap.sh`, and named in §84's `OFF_SWITCHES`.
+  **Never set it in production.**
+- **The table tells the truth.** Both Legacy rows' `endCurrent` is
+  `partial`: *Unlock remote desktop* (0.192) ends every session on the device
+  once the agent runs it, cannot end one, and does nothing offline. §153's
+  check now requires those words. The Sessions page's cancel and complete,
+  Quick Connect's *Mark finished* and revoking an assignment say that nothing
+  on the device is ended.
+
+Proof: `e2e-rotate-after-use.mjs` (port 4861, 4862–4863 reserved, the sweep
+every second, in `run-e2e.sh`): release → hold → staged once and audited,
+acknowledged then not again, released again then again; MSA and macOS never;
+a pause holds it; site beats customer; loosening asks. Unit:
+`unit-rotate-after-use.mjs` and `unit-remote-access.mjs` (in CI).
+**No rotation after use has run against a real Windows computer or RustDesk client.**
+
+CI runs it on every push and pull request, alongside `check-versions.mjs`.

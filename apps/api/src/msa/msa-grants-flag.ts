@@ -5,7 +5,7 @@ import { Injectable, NotFoundException, type NestMiddleware } from '@nestjs/comm
  * default: on only when MSA_GRANTS is exactly 'on'. Deliberately not a
  * console setting — nobody can switch it on from the UI before the agent
  * enforces a grant (build steps 4 and 5). Never set it in production until
- * step 4 ships (CLAUDE.md, §81).
+ * step 4 ships (docs/security-invariants.md, §81).
  */
 export const MSA_NOT_ENABLED = 'MSA_NOT_ENABLED';
 

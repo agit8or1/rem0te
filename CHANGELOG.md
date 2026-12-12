@@ -5,6 +5,67 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.194.1] — 2026-12-12 · *Lattice*
+
+The security invariants moved out of `CLAUDE.md` into
+`docs/security-invariants.md`. Nothing in the product changes, and every
+invariant holds exactly as before.
+
+### Why
+
+`CLAUDE.md` is loaded into every agent session, whole. By 0.194.0 it was
+406,439 characters (about 100,000 tokens), and 379,445 of those were the
+*Security invariants* section: one paragraph per release from 0.18.22's
+checks to §182. That is about ten times the size at which Claude Code warns
+about a large memory file. Every session paid for all of it, including
+sessions that never went near what a paragraph covers. `CLAUDE.md` is now
+27,768 characters.
+
+### What moved, and what stayed
+
+- **Moved:** everything from "The 0.18.22 review added four more" to the
+  last line of the section, word for word, into
+  `docs/security-invariants.md` under a short header. That includes every
+  `§n (0.x)` paragraph, the owner's reversals (§41, §62, §67, §75, §76, the
+  0.120, 0.188 and 0.192 notes) and the closing "CI runs it on every push"
+  line, which the §114 check uses as its end marker.
+- **Stayed in `CLAUDE.md`:** the command, the 0.13.0 review's paragraph, a
+  pointer to the page, and the rules from those sections that apply to every
+  session. These are the sweeps never to switch off in production
+  (`STALE_SWEEP`, `SNAPSHOT_SWEEP`, `SSO_SESSION_SWEEP`, `TERMINAL_SWEEP`,
+  `ACTION_RETRY_SWEEP`) and `MSA_GRANTS` off; never pointing a test at a
+  real outside service; scratch stacks for suites that write fixtures; the
+  API's boot refusal on a bad secret; and changing an invariant's list in the
+  same commit. "Things that will bite you" is unchanged.
+
+### The validator (a rule change, agreed by the owner)
+
+`scripts/check-security-invariants.mjs` read 68 `§n (0.x)` paragraphs out
+of `CLAUDE.md` (§114–§182). Every one of those reads, check labels and
+comments now names `docs/security-invariants.md`. 210 mentions change, and
+none still names `CLAUDE.md`. No check was added, removed or loosened.
+Before and after, the script passes the same 2,162 checks. With the §118
+paragraph's "never called a real feed" sentence removed from the new page,
+it fails on exactly that check, so it reads the new page and does not pass
+by default. This changes where the rules live, so the owner agreed it
+(`CLAUDE.md`: "Changing the rules themselves is a change of its own").
+
+**For branches in flight:** a release that adds or changes a `§n`
+paragraph now writes it in `docs/security-invariants.md`. A branch cut
+before this one that adds its paragraph to `CLAUDE.md` fails its new check
+until the paragraph is moved across.
+
+### Also
+
+- `AGENTS.md` points at the new page.
+- `docs/own-mdm.md` and the `MSA_GRANTS` comment in
+  `apps/api/src/msa/msa-grants-flag.ts` name the page instead of `CLAUDE.md`.
+- The page is maintainer and agent material, so it is in `NOT_IN_APP` in
+  `apps/web/scripts/gen-docs-bundle.mjs`. It is not in the in-app `/docs`,
+  and the bundle build does not fail on it.
+
+Roadmap: no item moved
+
 ## [0.194.0] — 2026-12-12 · *Lattice*
 
 Rotate after use: a Legacy computer's permanent RustDesk password, once it is
