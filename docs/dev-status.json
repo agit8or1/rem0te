@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.191.6",
+  "version": "0.192.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 350,
+    "items": 351,
     "development": 89,
     "testing": 50,
     "readiness": 14
   },
-  "tracked": 388,
+  "tracked": 389,
   "futureItems": 38,
-  "grades": 364,
+  "grades": 365,
   "levels": {
     "implementation": {
-      "complete": 324,
+      "complete": 325,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 60,
-      "automated": 249,
+      "automated": 250,
       "none": 55
     },
     "readiness": {
       "production": 49,
       "lab": 11,
-      "none": 304
+      "none": 305
     }
   },
   "builtUntested": [
@@ -296,6 +296,7 @@
     "ops.deps-xsys-0.51",
     "ops.e2e-job-timeout-130",
     "ra.rustdesk-permissions-explicit",
+    "ra.unlock-privacy-session",
     "sec.codescan-second-run",
     "ux.device-tab-strip-overflow"
   ],
@@ -581,10 +582,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 28,
+      "items": 29,
       "development": 82,
       "testing": 50,
-      "readiness": 15
+      "readiness": 14
     },
     {
       "id": "monitoring",
@@ -3604,6 +3605,14 @@
     },
     {
       "id": "ra.rustdesk-permissions-explicit",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.unlock-privacy-session",
       "area": "remote-access",
       "scope": "current",
       "development": 100,

@@ -5567,6 +5567,22 @@
       "note": "0.191.3, the owner's request of 2026-12-11 (\"I dont see the Privacy mode in the rust desk toolbar when connected. Make sure all options are enabled\"). The Windows (signed and legacy), Linux and macOS installers now write access-mode = 'custom' and the twelve enable-* permissions = 'Y' into RustDesk2.toml, the same keys as the signed agent's Managed Secure Access order. Read from RustDesk 1.5.5's source: privacy mode is drawn in the Display menu only with keyboard control, the enable-privacy-mode permission (default on) and a supported implementation (Windows 10 build 19041+; all four production computers qualify), and no Rem0te code had ever written a RustDesk permission (no Managed Secure Access grant exists in production). Testing automated: the unit test checks the list against the Go agent and both Windows here-strings and the POSIX sources. Readiness none: an existing computer takes the permissions at its next install, RustDesk upgrade or reinstall, and none has yet."
     },
     {
+      "id": "ra.unlock-privacy-session",
+      "area": "remote-access",
+      "title": "Unlock remote desktop: end a RustDesk session that holds privacy mode",
+      "docs": "docs/approved-actions.md",
+      "release": "0.192",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-unlock-remote-desktop.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs",
+        "apps/web/scripts/unit-device-tools.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.192.0, the owner's request of 2026-12-12 (\"We need a way to kill a 'locked' privacy session\"). RustDesk 1.5.5 refuses every new connection while any session has privacy mode on (check_privacy_mode_on in connection.rs), and the RustDesk restart waited for no open session, so a technician who left privacy mode on from a laptop could not connect from a desktop. windows.service.restart@1 gains one closed form, exactly { service: 'RustDesk', ignoreRemoteSession: true }, the same on the agent (RestartService / RestartUnlocks), the portal catalog and the approval signer; only it skips the session check, and the agent records sessionOverride and the sessions it ended. High risk, one computer, signed and approved, under the actions pause; the portal refuses it for an agent before 0.192.0 (UNLOCK_NEEDS_NEWER_AGENT). The console offers it beside the remote health card and in Tools, asking with useConfirm() first. Testing automated: the Go unit tests (TestRustdeskUnlockIgnoresTheSession, TestRustdeskUnlockClosedForm), unit-unlock-remote-desktop.mjs (catalog, the signer's admission rule, the agent check), e2e-maintenance-actions.mjs (two open sessions ended through the portal, signer and simulated agent; without the flag still refused), unit-device-tools.mjs and e2e-ui.mjs (the dialog; cancel sends nothing). Readiness none: it needs the 0.192 signed agent published, and it has not run on real Windows."
+    },
+    {
       "id": "sec.codescan-second-run",
       "area": "security",
       "title": "GitHub code scanning dispositions applied, and 0.191's own seven alerts triaged",

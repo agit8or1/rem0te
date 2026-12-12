@@ -378,6 +378,21 @@ client in the `rustdesk://` link. It desyncs if someone ran
 `rustdesk --password` on the device by hand. Stage a credential rotation from
 the device's page, or re-run the installer.
 
+### 7. "Someone turns on privacy mode, exit"
+
+RustDesk refuses every new connection while any open session on the device
+has privacy mode on. Privacy mode blanks the device's screen for the person
+sitting at it; it also locks out every other connection, including yours from
+a second computer. Close the session that holds it if you can reach it. If you
+cannot (it was left open on a laptop elsewhere, or the client is stuck), use
+**Unlock remote desktop** on the device page, beside the remote health card or
+in **Tools**. It asks first, then requests the approved RustDesk restart with
+the signed exception that ends every RustDesk session on the device: whoever
+is connected is disconnected, privacy mode ends with them, and the next
+connection is accepted. It runs at the device's next check-in, after approval
+(or at once in direct mode), and needs the 0.192 signed agent. The rules are
+in [Approved actions → Unlock remote desktop](approved-actions.md#unlock-remote-desktop-0192).
+
 ---
 
 ## Asking hbbs directly

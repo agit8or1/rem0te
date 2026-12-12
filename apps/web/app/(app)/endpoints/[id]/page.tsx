@@ -39,8 +39,9 @@ import {
   actionUnavailableReason, agentActionKeys, useActionCatalog, useInventory, useMonitoringView, usePatchStatus,
 } from '@/components/endpoints/workspace/use-device-data';
 import { usePermissions, CAP } from '@/lib/auth';
-import { ToolsPanel } from '@/components/endpoints/workspace/tools-panel';
-import type { ToolTarget } from '@/lib/device-tools';
+import { ToolsPanel, useToolFacts } from '@/components/endpoints/workspace/tools-panel';
+import { UnlockRemoteDesktopButton, useUnlockRemoteDesktop } from '@/components/endpoints/workspace/unlock-remote-desktop';
+import { deviceTools, opens, type ToolTarget } from '@/lib/device-tools';
 import { useToast } from '@/hooks/use-toast';
 import { FreshnessLine } from '@/components/common/freshness';
 import { tabFreshness } from '@/lib/device-freshness';
@@ -222,15 +223,28 @@ export default function EndpointDetailPage() {
   const msaOn = msaReadiness?.managedControls === true;
   const { data: msaManaged } = useMsaManagedView(id, msaOn);
   const managedConnect = useManagedConnect(id);
+  // 0.192: Unlock remote desktop. Whether it is offered is the Tools panel's own
+  // rule (signed Windows agent 0.192+, may request a higher-risk action here,
+  // an approval signer, no actions pause); the server decides again.
+  const toolPerms = {
+    view: canView, eventLogs: canEventLogs, terminal: can(CAP.COMPUTERS_TERMINAL),
+    filesUpload: can(CAP.COMPUTERS_FILES_UPLOAD), filesDownload: can(CAP.COMPUTERS_FILES_DOWNLOAD),
+  };
+  const { facts: unlockFacts } = useToolFacts(id, (endpoint ?? {}) as Record<string, unknown>, patches.data, toolPerms, canView && !!endpoint);
+  const unlockTool = deviceTools(id, unlockFacts).find((t) => t.id === 'unlock-remote-desktop');
+  const unlockOffered = !!unlockTool && opens(unlockTool.state);
+  const unlock = useUnlockRemoteDesktop(id, String((endpoint as { name?: string } | undefined)?.name ?? 'this device'), unlockFacts.signer.approval === 'direct');
   // 0.75: a tool opens its tab (with what to open in it) or its page; nothing runs from here.
+  // 0.192: except Unlock remote desktop, which asks first and then requests the signed plan.
   const openTool = useCallback((target: ToolTarget) => {
+    if (target.kind === 'unlock') { void unlock.ask(); return; }
     if (target.kind === 'href') { router.push(target.href); return; }
     if (target.kind !== 'tab') return;
     setTab(target.tab, { action: target.action, check: target.check, log: target.log });
     if (target.check === 'test-connection') {
       setTimeout(() => document.getElementById('diag-test-connection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     }
-  }, [router, setTab]);
+  }, [router, setTab, unlock]);
   const viaGrant = msaOn && msaManaged?.state === 'verified';
   const startConnect = (mode?: 'view_only') => (viaGrant ? managedConnect.connect(mode) : launchMutation.mutate(mode));
 
@@ -405,7 +419,12 @@ export default function EndpointDetailPage() {
             showAlertsAndPatches={canView}
             agentCard={canView ? <AgentCard endpointId={id} canEdit={canEdit} alerts={mon.data?.alerts} /> : undefined}
             msaCard={canView ? <MsaReadinessCard endpointId={id} /> : undefined}
-            remoteHealthCard={canView ? <RemoteHealthCard endpointId={id} canSeeSessions={can(CAP.SESSIONS_VIEW)} /> : undefined}
+            remoteHealthCard={canView ? (
+              <div className="space-y-2">
+                <RemoteHealthCard endpointId={id} canSeeSessions={can(CAP.SESSIONS_VIEW)} />
+                {unlockOffered && unlockTool && <UnlockRemoteDesktopButton onAsk={() => { void unlock.ask(); }} pending={unlock.pending} reason={unlockTool.reason} />}
+              </div>
+            ) : undefined}
             // Staged-update history (Platform Admin only, like rollouts).
             adminExtras={isPlatformAdmin ? <EndpointUpdateHistory endpointId={id} /> : undefined}
           />
