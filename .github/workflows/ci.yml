@@ -856,6 +856,12 @@ jobs:
       - name: Agent version display tests
         run: node apps/api/scripts/unit-agent-version-view.mjs
 
+      # The update-trust mode is a choice (0.193, daily audit 2026-12-12):
+      # with a signed repository nobody's choice reads signed_only, recorded
+      # once and audited; without one, legacy_allowed labelled unsigned.
+      - name: Update-trust default tests
+        run: node apps/api/scripts/unit-update-trust-default.mjs
+
       # Automatic migration to the signed agent (0.37): settings and what
       # widens, the gate, the canary/soak state machine (confirmed only on the
       # published build; halted on a failure, a cancel, a missing computer or

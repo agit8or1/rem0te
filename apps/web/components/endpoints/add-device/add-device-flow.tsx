@@ -152,7 +152,7 @@ function StepCard({ n, title, done, active, description, children, testId }: {
 
 /** Why the server would not build the .msi, in words, by its error code. */
 const MSI_REFUSED: Record<string, string> = {
-  MSI_NEEDS_SIGNED_AGENT: 'This server does not publish the signed agent yet, and the .msi installs only the signed agent. Use the .exe, or the command.',
+  MSI_NEEDS_SIGNED_AGENT: 'This server does not publish the signed agent yet, and the .msi and the .exe install only the signed agent. Use the command.',
   MSI_BUILDER_UNAVAILABLE: 'This server cannot build an .msi: the msitools package (wixl, msibuild) is not installed on it. Use the .exe, or the command.',
   MSI_BUSY: 'Other .msi downloads are being built. Try again in a moment.',
   ENROLLMENT_TOKEN_UNUSABLE: 'This link has been used, has expired or was revoked. Make a new one.',

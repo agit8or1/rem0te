@@ -123,7 +123,7 @@ async function main() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!tenant) throw new Error('seed the scratch database first');
   savedSettings = await prisma.platformSettings.findUnique({ where: { id: 'singleton' } });
-  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', legacyPortalMigration: false, rustdeskPinnedVersion: '1.4.5' }, create: { id: 'singleton', rustdeskPinnedVersion: '1.4.5' } });
+  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', legacyPortalMigration: false, rustdeskPinnedVersion: '1.4.5' }, create: { id: 'singleton', updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.5' } });
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const mkUser = async (tag, extra = {}) => { const u = await prisma.user.create({ data: { email: `su-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'SU', lastName: tag, status: 'ACTIVE', ...extra } }); created.users.push(u.id); return u; };
   const admin1 = await mkUser('admin1', { isPlatformAdmin: true });
@@ -186,6 +186,46 @@ async function main() {
     check(!('claimToken' in d) && !('script' in d), 'no token and no code in the parameters');
     const bogus = await req('GET', '/public/install/windows-params.json?updateNonce=nonce_DOESNOTEXIST000');
     check(bogus.status === 200 && !bogus.body?.data?.updateNonce, 'an unknown nonce changes nothing');
+  }
+
+  // 0.193 (daily audit 2026-12-12, items 1 and 3): the mode is a choice.
+  // Nobody chose + a signed repository = signed only, recorded once and
+  // audited; nobody chose + no repository = the legacy path, labelled
+  // unsigned. And the .exe is the signed agent or a 503, never a stub.
+  section('0.193: an unchosen mode is signed only once signing is configured');
+  {
+    const t0 = new Date(Date.now() - 1000);
+    const latchRows = async () => (await prisma.activityLog.findMany({ where: { resource: 'update_trust', createdAt: { gte: t0 } }, select: { metadata: true, actorId: true } }))
+      .filter((r) => r.metadata?.reason === 'signing_configured_default');
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: null } });
+    renameSync(path.join(repo, 'metadata', 'timestamp.json'), path.join(repo, 'metadata', 'timestamp.json.off'));
+    try {
+      const r = await req('GET', '/admin/update-trust', { s: A1 });
+      check(r.status === 200 && r.body?.data?.mode === 'legacy_allowed' && r.body?.data?.modeSource === 'unsigned',
+        'no repository, nobody chose: the legacy path, labelled unsigned', JSON.stringify({ m: r.body?.data?.mode, s: r.body?.data?.modeSource }));
+      const row = await prisma.platformSettings.findUnique({ where: { id: 'singleton' } });
+      check(row.updateTrustMode === null && (await latchRows()).length === 0, 'reading it writes nothing while there is no repository', String(row.updateTrustMode));
+      const exe = await req('GET', '/public/install/windows.exe');
+      check(exe.status === 503 && code(exe) === 'WINDOWS_EXE_NEEDS_SIGNED_AGENT' && !exe.buf.includes(Buffer.from('REM0TE_INST_URL:')),
+        'no signed agent: the .exe is a 503, never an unsigned bootstrap stub', `${exe.status} ${code(exe)}`);
+      const ps = await req('GET', '/public/install/windows.ps1');
+      check(ps.status === 200 && /\$UPDATE_CHANNEL = 'legacy'/.test(String(ps.buf)), 'windows.ps1 still serves the legacy installer to an unsigned portal');
+    } finally {
+      renameSync(path.join(repo, 'metadata', 'timestamp.json.off'), path.join(repo, 'metadata', 'timestamp.json'));
+    }
+    const [a, b] = await Promise.all([req('GET', '/admin/update-trust', { s: A1 }), req('GET', '/admin/update-trust', { s: A2 })]);
+    check([a, b].every((x) => x.status === 200 && x.body?.data?.mode === 'signed_only' && x.body?.data?.modeSource === 'chosen'),
+      'repository configured, nobody chose: signed only', JSON.stringify([a.body?.data?.mode, b.body?.data?.mode]));
+    const row = await prisma.platformSettings.findUnique({ where: { id: 'singleton' } });
+    const latched = await latchRows();
+    check(row.updateTrustMode === 'signed_only' && latched.length === 1 && latched[0].actorId === null,
+      'recorded once (two racing reads), by one conditional write from NULL, audited with no actor', JSON.stringify({ m: row.updateTrustMode, n: latched.length }));
+    await req('GET', '/admin/update-trust', { s: A1 });
+    check((await latchRows()).length === 1, 'read again: nothing more is recorded');
+    const ps = await req('GET', '/public/install/windows.ps1');
+    check(/Refused: signed-only update policy/.test(String(ps.buf)) && !/irm|iex/i.test(String(ps.buf)), 'windows.ps1 now serves the refusal: no portal code reaches a legacy agent');
+    // The rest of this suite starts from a chosen legacy_allowed, as before.
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'legacy_allowed' } });
   }
 
   section('Admin status and inventory');

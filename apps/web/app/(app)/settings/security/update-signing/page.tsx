@@ -37,6 +37,8 @@ type Status = {
   };
   mode: 'legacy_allowed' | 'signed_only';
   legacyPortalMigration: boolean;
+  /** 0.193: `unsigned` = nobody chose and there is no signed repository, so the legacy path is the only one. */
+  modeSource?: 'chosen' | 'unsigned';
   inventory: { counts: { signed: number; legacy: number; signedBehindRoot: number }; currentRootVersion: number | null; legacy: Agent[]; behindRoot: Agent[] };
 };
 
@@ -147,15 +149,28 @@ export default function UpdateSigningPage() {
             <CardHeader><CardTitle className="text-sm">Legacy update path</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">
               <p className="text-muted-foreground">
-                Agents installed before 0.24 update by running whatever installer this portal serves, as SYSTEM. In{' '}
-                <strong>signed only</strong> the portal hands them nothing to run. Moving away from signed only, or allowing
+                Standard (legacy) agents update by running whatever installer this portal serves, unsigned, as SYSTEM. In{' '}
+                <strong>signed only</strong> the portal hands them nothing to run, and new devices install the signed agent.
+                Once a signed repository is configured, signed only is the default. Moving away from it, or allowing
                 portal-mediated migration, is reviewed by a second person.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <span>Mode:</span>
-                <Badge variant={data.mode === 'signed_only' ? 'default' : 'secondary'}>{data.mode === 'signed_only' ? 'Signed only' : 'Legacy allowed'}</Badge>
+                <Badge variant={data.mode === 'signed_only' ? 'default' : 'secondary'} data-testid="update-trust-mode">
+                  {data.mode === 'signed_only' ? 'Signed only' : data.modeSource === 'unsigned' ? 'Unsigned: no signing configured' : 'Legacy allowed'}
+                </Badge>
                 {data.mode === 'signed_only' && <Badge variant="outline">Portal migration {data.legacyPortalMigration ? 'on' : 'off'}</Badge>}
               </div>
+              {data.mode === 'legacy_allowed' && (
+                <p className="flex items-start gap-1.5 text-sm text-status-warning" role="note" data-testid="legacy-trust-warning">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {data.modeSource === 'unsigned'
+                      ? 'This server has no signed update repository, so every Windows agent installs and updates by running PowerShell this portal serves, unsigned. Anyone who controls the portal controls those devices. Set up signed releases (docs/update-signing.md); signed only then becomes the default.'
+                      : 'Legacy allowed was chosen: standard agents run PowerShell this portal serves, unsigned, as SYSTEM. Anyone who controls the portal controls those devices. Migrate them to the signed agent and switch to signed only.'}
+                  </span>
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 {data.mode === 'legacy_allowed' ? (
                   <Button size="sm" disabled={!m?.configured || setMode.isPending} onClick={() => setMode.mutate({ mode: 'signed_only', legacyPortalMigration: false })}>

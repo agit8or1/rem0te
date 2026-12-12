@@ -6331,6 +6331,50 @@ arrives whole through both Caddyfiles, the page loads, and nothing under
 `/assist` or `/api` reaches the web app.
 **No production Caddyfile has been changed and no host has had Redis removed by this release.**
 
+§181 (0.193) is legacy agent script trust and the Windows stub (the daily
+audit of 2026-12-12, items 1 and 3; `docs/update-signing.md`,
+`docs/SECURITY-AUDIT.md`; roadmap `sec.legacy-trust-default`,
+`sec.legacy-installer-stub-go`). A standard (legacy) Windows agent cannot
+verify a signature, so whatever the portal hands it to run is portal code as
+SYSTEM. There is no second signing scheme: the signed agent is the trust
+model, and the legacy path is a choice.
+
+- **The mode is a choice.** `PlatformSettings.updateTrustMode` has no default
+  (0164), and NULL means nobody chose. `UpdateTrustService.mode()` keeps a
+  chosen mode. Nobody choosing reads as:
+  - `signed_only` with a signed repository, recorded once by one conditional
+    write from NULL (`recordSignedDefault`, or the first create) and audited
+    as `PLATFORM_SETTINGS_UPDATED` with reason `signing_configured_default`
+    and no actor;
+  - `legacy_allowed` with no repository, `modeSource: 'unsigned'`, writing
+    nothing.
+
+  Once recorded it stays, even if the repository goes missing. Moving to
+  `legacy_allowed` is the unchanged reviewed widening.
+- **0164** drops the default, keeps a `legacy_allowed` the audit log shows
+  someone chose, clears every other `legacy_allowed`, and CHECKs the two
+  modes.
+- **Only two writers.** `update-trust.service.ts` and the reviewed
+  `trust-change.service.ts` write the column. The migration services never
+  do (§43, §57).
+- **No unsigned stub.** `windows.exe` is the signed agent target, or `503
+  WINDOWS_EXE_NEEDS_SIGNED_AGENT`. Nothing is committed under `dist/`.
+  `install.sh` copies no bootstrap binary and removes an old copy.
+- **The shipped binary is scanned.** `security-scans.yml` builds the Windows
+  agent as `rem0te-signed-publish` does, refuses one whose embedded Go version
+  is not the go.mod toolchain, and gates govulncheck in binary mode.
+- **Labelled.** Security → Update signing says *Unsigned: no signing
+  configured*, and warns while legacy is allowed.
+- **Test databases choose legacy.** `run-e2e.sh`, `compat-agents.sh` and
+  `e2e-ui.mjs` choose `legacy_allowed` through
+  `apps/api/scripts/lib/update-trust-legacy.mjs` (scratch or test databases
+  only), because many suites start with a repository and drive legacy agents.
+
+Proof: `e2e-signed-updates.mjs` (its 0.193 section: unsigned and signed
+defaults, two racing reads recording once, the `.exe` 503 and the
+refusal). Unit: `unit-update-trust-default.mjs` (in CI).
+**No real Windows computer has run a legacy or signed install against this release.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

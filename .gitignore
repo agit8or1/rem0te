@@ -1,9 +1,10 @@
 node_modules/
 
-# Root dist/ holds the prebuilt Windows installer stub, which IS tracked.
-# Per-app build output (apps/api/dist) is not.
-dist/*
-!dist/windows-installer.exe
+# Root dist/ is never tracked. Until 0.193 it held a prebuilt Windows
+# bootstrap stub (go1.26.10); no binary is committed now (the .exe is the
+# signed agent, built from source by rem0te-signed-publish).
+# Per-app build output (apps/api/dist) is not tracked either.
+/dist/
 apps/*/dist/
 
 # Quick Connect caches the RustDesk binary here at first download.

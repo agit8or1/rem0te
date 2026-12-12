@@ -154,8 +154,10 @@ fleet. Where that is what is missing, the row says so.
 | A189-L2 | 0.189 | Low | An agent's device secret is never rotated; `heartbeat.dat` holds the RustDesk password in clear under a SYSTEM/Administrators ACL | open | none: `sec.agent-device-secret-rotation` | no |
 | A189-L3 | 0.189 | Medium | Linux and macOS installs run `curl … \| sudo bash`, trusting the portal's TLS alone | open | none: `sec.posix-install-trust` | no |
 | A189-L4 | 0.189 | High | The standard (legacy) Windows agent runs whatever heartbeat script the portal serves, so a compromised portal is SYSTEM on every standard agent | open | none: `sec.standard-agent-portal-trust` | no |
+| A193-1 | 0.193 | High | With signed releases configured, the update-trust setting still defaulted to *Legacy allowed*, so legacy agents kept running portal-served PowerShell until someone switched it off | 0.193 | `§181`, `unit-update-trust-default.mjs`, `e2e-signed-updates.mjs` | yes |
+| A193-2 | 0.193 | High | A committed, unsigned Windows bootstrap stub built with go1.26.10 (GO-2026-6859) was served as the `.exe` whenever no signed agent was published | 0.193 | `§181`, `e2e-signed-updates.mjs` | yes |
 
-Counts (§155 recomputes them): 104 rows. 99 name automated evidence that CI
+Counts (§155 recomputes them): 106 rows. 101 name automated evidence that CI
 runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
 security finding (P1-H5). 4 have none: the four residual risks 0.189
 recorded (A189-L1 to A189-L4). P1-L1 (open since the first pass) and CR-12
@@ -165,6 +167,61 @@ were closed in 0.176, and CR-13's tests, which 0.162 added
 CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
 Neither was exploitable: CR-14 made the lockout stricter than designed, and
 CR-15's redirect is always prefixed with the console's own origin.
+
+## 2026-12-12 — 0.193: legacy agent script trust and the Windows stub
+
+Items 1 and 3 of the daily audit of 2026-12-12. The question for item 1 was:
+what does the standard (legacy) Windows agent run because the portal told it
+to? It cannot verify a signature, so every such path is portal code running
+as SYSTEM, trusted on TLS alone. Rem0te does not get a second signing scheme
+for it. The signed agent is the trust model:
+- TUF metadata with root rotation;
+- plans approved on the approval signer, bound to their business and
+  computers, with a window, a replay journal and revocation statements.
+
+0.193 makes the legacy path something a person chooses, and never the
+default once signing is configured.
+
+| Path on a standard agent | What it runs | Before 0.193 | From 0.193 |
+|---|---|---|---|
+| First install (`irm …/windows.ps1 \| iex`) | The portal's legacy installer | Served while *Legacy allowed*, which was the default even with signing configured | Served only while *Legacy allowed* is chosen, or while no signed repository exists. In *Signed only* (the default once one exists) it is a refusal that runs nothing. New devices install the signed agent. |
+| First install (`windows.exe`) | The committed go1.26.10 stub, which only ran `irm \| iex` of the same script | Served whenever no signed agent was published | Gone. The `.exe` is the signed agent, or a 503 (`WINDOWS_EXE_NEEDS_SIGNED_AGENT`). |
+| Heartbeat `reinstallAgent` / `updateRustdesk` (the `updateHook`, `irm \| iex`) | The portal's legacy installer, again | Handed out while *Legacy allowed* (the default) | Handed out only while *Legacy allowed* is chosen. *Signed only* withholds it. |
+| Portal migration (a nonce-bound script) | Downloads the signed agent, checks it against the digest pinned in the signed targets, runs `migrate` | Only when someone allowed portal migration (reviewed) | Unchanged |
+| `commands` (inventory refresh, update scan, event-log query) | Fixed code already in `heartbeat.ps1`, chosen by a closed key | Safe | Unchanged |
+| `diagnostics`, `monitor` | Fixed code chosen by catalog keys; names checked against fixed rules | Safe | Unchanged |
+| `rotate` | Data: a password passed to `rustdesk.exe --password` after a SHA-256 check | Safe | Unchanged |
+| `chat`, `trayHook` | A signal file for the tray; nothing downloaded | Safe | Unchanged |
+| `retireStandard` | The installed **signed** agent's own `update` | Safe | Unchanged |
+
+The setting is a choice now (A193-1). Nobody choosing reads as:
+- *Signed only* once a signed repository is configured, recorded once by a
+  conditional write from NULL and audited as `PLATFORM_SETTINGS_UPDATED`
+  with reason `signing_configured_default`;
+- *Legacy allowed*, shown as *Unsigned: no signing configured*, while no
+  repository exists.
+
+Choosing *Legacy allowed* afterwards is the same reviewed, freshly confirmed
+widening as before, and the console labels it. Migration 0164 keeps a
+*Legacy allowed* that the audit log shows someone chose, and clears the rest.
+
+**Residual risk (A189-L4 stays open).** While *Legacy allowed* is chosen, or
+on a server with no signing, a compromised portal still runs code on every
+standard agent. The way out is the staged migration in
+[update-signing.md](update-signing.md) ("The default is signed only once
+signing is configured"). Production has been in *Signed only* since
+2026-12-11, with every computer on the signed agent. No real Windows machine
+ran these changes.
+
+**The stub (A193-2).** `dist/windows-installer.exe` was a go1.26.10 build of
+the installer with no trust root. It carries GO-2026-6859, the net/http
+MaxBytesReader header race. It was never rebuilt from source in CI, and
+`install.sh` copied it to every server. Rebuilding it would have kept an
+unsigned binary that only pipes portal PowerShell into `iex`, which the
+PowerShell command already does in the open. It was removed instead.
+`install.sh` deletes an earlier copy. CI now builds the Windows agent as
+`rem0te-signed-publish` does, checks its embedded Go version against the
+go.mod toolchain, and runs govulncheck over the binary.
 
 ## 2026-12-10 — 0.189: RustDesk, remote access and the agents
 

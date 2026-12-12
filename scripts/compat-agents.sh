@@ -45,6 +45,8 @@ node scripts/lib/confirm-asks.mjs > "$OUT/confirm-asks.log" 2>&1 || exit 1
 # 0.162 (§153): as run-e2e.sh, the suites that connect the Legacy way need
 # the permanent password allowed server-wide on this empty database.
 node scripts/lib/password-fallback.mjs > "$OUT/password-fallback.log" 2>&1 || { cat "$OUT/password-fallback.log"; exit 1; }
+# 0.193: as run-e2e.sh, the update-trust mode chosen as before (legacy_allowed).
+node scripts/lib/update-trust-legacy.mjs > "$OUT/update-trust-legacy.log" 2>&1 || { cat "$OUT/update-trust-legacy.log"; exit 1; }
 
 mapfile -t SUITES < <(node -e 'for (const s of require(process.argv[1]).suites) console.log(s)' "$ROOT/scripts/compat/supported-agents.json")
 mapfile -t KNOWN < <(node -e 'for (const k of require(process.argv[1]).knownIncompatible.filter((k) => k.tag === process.argv[2])) console.log(k.suite)' "$ROOT/scripts/compat/supported-agents.json" "$TAG")

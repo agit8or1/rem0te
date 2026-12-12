@@ -551,16 +551,21 @@ export class PublicController {
   }
 
   private async serveWindowsExe(psUrl: string, res: Response): Promise<void> {
-    // With a signed repository, the download is the signed agent binary
-    // itself (the same bytes as target windows/rem0te-agent.exe, slot aside),
-    // which verifies everything it installs. Without one, the legacy
-    // bootstrap from dist/ — and in signed_only there is no legacy bootstrap.
+    // The download is the signed agent binary itself (the same bytes as
+    // target windows/rem0te-agent.exe, slot aside), which verifies
+    // everything it installs. 0.193 (daily audit 2026-12-12, item 3): there
+    // is no other .exe. The unsigned bootstrap stub that used to be served
+    // from dist/ when no signed agent was published was a committed binary
+    // built with go1.26.10 (GO-2026-6859) that only ran `irm | iex` of this
+    // portal's script; without a signed agent the PowerShell command does
+    // the same, in the open, and says so.
     const agentT = this.updateTrust.agentTarget();
-    if (!agentT && (await this.updateTrust.mode()).mode === 'signed_only') {
-      res.status(503).json({ success: false, code: 'SIGNED_AGENT_UNAVAILABLE', message: 'This portal installs only the signed agent, and the update repository has no windows/rem0te-agent.exe target.' });
+    if (!agentT) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ success: false, code: 'WINDOWS_EXE_NEEDS_SIGNED_AGENT', message: 'The Windows .exe is the signed agent, and this server does not publish one. Set up signed releases (docs/update-signing.md), or use the PowerShell command.' });
       return;
     }
-    const exePath = agentT?.path ?? path.join(this.projectRoot, 'dist', 'windows-installer.exe');
+    const exePath = agentT.path;
     let binary: Buffer;
     try {
       binary = await fs.promises.readFile(exePath);

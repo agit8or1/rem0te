@@ -233,6 +233,11 @@ node scripts/lib/confirm-asks.mjs > "$OUT/confirm-asks.log" 2>&1 || { cat "$OUT/
 # the Legacy way need it allowed server-wide (one global row).
 # e2e-remote-access proves the default by removing the row, and puts it back.
 node scripts/lib/password-fallback.mjs > "$OUT/password-fallback.log" 2>&1 || { cat "$OUT/password-fallback.log"; exit 1; }
+# 0.193: the update-trust mode is a choice, and with a signed repository an
+# unchosen mode reads as signed_only. Many suites start their API with a
+# repository and drive legacy agents, so this database chooses legacy_allowed,
+# as every database read before. e2e-signed-updates proves the default.
+node scripts/lib/update-trust-legacy.mjs > "$OUT/update-trust-legacy.log" 2>&1 || { cat "$OUT/update-trust-legacy.log"; exit 1; }
 
 failed=(); skipped=()
 summary() { grep -aE '[0-9]+ passed|ALL PASSED|PROOF PASSED|All security regression checks passed|[0-9]+ FAILED' "$1" | tail -1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-120; }

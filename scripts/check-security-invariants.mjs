@@ -17114,6 +17114,59 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§180 Cleanup (0.190): Redis neither used nor installed, and /assist/* sent by Caddy straight to the API');
 }
 
+
+// ── §181 (0.193): legacy agent script trust and the Windows stub (daily audit
+//    2026-12-12, items 1 and 3). The update-trust mode is a choice: with a
+//    signed repository nobody's choice is signed_only, recorded once by one
+//    conditional write from NULL and audited; without one, legacy_allowed
+//    labelled `unsigned`. The .exe is the signed agent or a 503, and no
+//    unsigned bootstrap binary is committed, copied or served.
+{
+  const schema = read('apps/api/prisma/schema.prisma');
+  const svc = read('apps/api/src/update-trust/update-trust.service.ts');
+  const pub = read('apps/api/src/public/public.controller.ts');
+  const inst = read('deploy/scripts/install.sh');
+  const mig = read('apps/api/prisma/migrations/0164_update_trust_explicit/migration.sql');
+  check('§181: PlatformSettings.updateTrustMode has no default (NULL is "nobody chose")',
+    /^\s*updateTrustMode\s+String\?\s*(\/\/.*)?$/m.test(schema) && !/updateTrustMode\s+String\??\s+@default/.test(schema), 'schema.prisma');
+  check('§181: 0164 drops the default, keeps only an audited legacy_allowed choice, and CHECKs the two modes',
+    /ALTER COLUMN "updateTrustMode" DROP DEFAULT/.test(mig) && /ALTER COLUMN "updateTrustMode" DROP NOT NULL/.test(mig)
+      && /a\."resource" = 'update_trust'/.test(mig) && /CHECK \("updateTrustMode" IS NULL OR "updateTrustMode" IN \('legacy_allowed', 'signed_only'\)\)/.test(mig), '0164');
+  const modeFn = svc.slice(svc.indexOf('async mode()'), svc.indexOf('private async recordSignedDefault'));
+  const modeSteps = ["modeSource: 'chosen' }", "if (!this.isConfigured()) return { mode: 'legacy_allowed', legacyPortalMigration, modeSource: 'unsigned' };", 'await this.recordSignedDefault(', "return { mode: 'signed_only', legacyPortalMigration, modeSource: 'chosen' };"];
+  const modeAt = modeSteps.map((t) => modeFn.indexOf(t));
+  check('§181: mode() keeps a chosen mode, reads no choice as legacy only without a signed repository (labelled unsigned), else records signed_only',
+    modeAt.every((i, k) => i >= 0 && (k === 0 || i > modeAt[k - 1])), 'update-trust.service.ts');
+  const recAt = svc.indexOf('private async recordSignedDefault');
+  const rec = svc.slice(recAt, recAt + 1200);
+  check('§181: the signed default is one conditional write from NULL (or the first create), audited only when it wrote',
+    recAt > 0 && /updateMany\(\{ where: \{ id: 'singleton', updateTrustMode: null \}, data: \{ updateTrustMode: 'signed_only' \} \}\)/.test(rec)
+      && /if \(wrote\) \{\s*\n\s*await this\.audit\.log\(\{ action: 'PLATFORM_SETTINGS_UPDATED', resource: 'update_trust', resourceId: 'singleton', meta: \{ before: null, after: \{ mode: 'signed_only' \}, reason: 'signing_configured_default' \} \}\);/.test(rec), 'update-trust.service.ts');
+  const exe = pub.slice(pub.indexOf('private async serveWindowsExe'), pub.indexOf('private buildLinuxScript'));
+  check('§181: windows.exe is the signed agent target or a 503 WINDOWS_EXE_NEEDS_SIGNED_AGENT; no dist/ installer fallback',
+    /if \(!agentT\) \{[\s\S]{0,200}res\.status\(503\)\.json\(\{ success: false, code: 'WINDOWS_EXE_NEEDS_SIGNED_AGENT'/.test(exe)
+      && /const exePath = agentT\.path;/.test(exe) && !/windows-installer\.exe/.test(pub), 'public.controller.ts');
+  check('§181: no bootstrap binary is committed under dist/, and install.sh copies none (it removes an old copy)',
+    !existsSync(join(ROOT, 'dist', 'windows-installer.exe')) && /^\/dist\/$/m.test(read('.gitignore')) && !/!dist\//.test(read('.gitignore'))
+      && !/cp [^\n]*windows-installer\.exe/.test(inst) && /rm -f "\$\{INSTALL_DIR\}\/dist\/windows-installer\.exe"/.test(inst), 'dist/ / .gitignore / install.sh');
+  const scans = read('.github/workflows/security-scans.yml');
+  check('§181: security-scans builds the Windows agent, checks its Go version is the go.mod toolchain, and gates govulncheck on the binary',
+    /GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -o "\$RUNNER_TEMP\/rem0te-agent\.exe" \./.test(scans)
+      && /\[ "\$got" = "\$want" \] \|\| \{/.test(scans) && /govulncheck" -mode binary -format json "\$RUNNER_TEMP\/rem0te-agent\.exe"/.test(scans)
+      && /--govulncheck "\$RUNNER_TEMP\/govulncheck-binary\.json"/.test(scans), 'security-scans.yml');
+  const page = read('apps/web/app/(app)/settings/security/update-signing/page.tsx');
+  check('§181: the console labels an unsigned portal and a chosen legacy path in words',
+    /'Unsigned: no signing configured'/.test(page) && /data-testid="legacy-trust-warning"/.test(page), 'update-signing/page.tsx');
+  const ci181 = read('.github/workflows/ci.yml');
+  const runE2e181 = read('scripts/run-e2e.sh');
+  check('§181: CI runs the unit test, and run-e2e.sh chooses legacy_allowed on its scratch database before the suites (e2e-signed-updates proves the default)',
+    /node apps\/api\/scripts\/unit-update-trust-default\.mjs/.test(ci181) && /node scripts\/lib\/update-trust-legacy\.mjs/.test(runE2e181)
+      && /0\.193: an unchosen mode is signed only once signing is configured/.test(read('apps/api/scripts/e2e-signed-updates.mjs')), 'ci.yml / run-e2e.sh');
+  const md181 = read('CLAUDE.md');
+  const p181 = md181.indexOf('§181 (0.193)');
+  check('§181: CLAUDE.md has the paragraph', p181 > 0 && md181.slice(p181, p181 + 4000).includes('**No real Windows computer has run a legacy or signed install against this release.**'), 'CLAUDE.md');
+  console.log('\n§181 Legacy trust (0.193): signed only by default once signing is configured, and no unsigned Windows stub');
+}
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
