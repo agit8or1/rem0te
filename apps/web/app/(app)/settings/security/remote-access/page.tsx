@@ -18,6 +18,12 @@
  *
  * The table below is what each way of connecting actually enforces
  * (lib/session-modes.ts, the API's own copy).
+ *
+ * 0.194 (§182): each policy also says how long after the permanent password
+ * was last handed out a rotation is staged (rotate after use): off, 1–72
+ * hours, or the next policy up; no policy anywhere is 24 hours. Turning it off
+ * or a longer hold may ask to confirm it is you (remote.fallback); a shorter
+ * hold never does. The server decides both.
  */
 import { useState } from 'react';
 import Link from 'next/link';
@@ -36,18 +42,26 @@ import { SessionModeTable } from '@/components/security-controls/session-mode-ta
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
 
 type Value = 'allowed' | 'off';
-interface PolicyRow { id: string; scope: 'global' | 'business' | 'site'; passwordFallback: Value; updatedAt: string }
+interface PolicyRow { id: string; scope: 'global' | 'business' | 'site'; passwordFallback: Value | null; rotateAfterUseHours: number | null; updatedAt: string }
 interface Decision { value: Value; source: 'global' | 'business' | 'site' | 'default'; text: string }
+interface Rotation { hours: number; source: 'global' | 'business' | 'site' | 'default'; text: string }
 interface Overview {
   msaGrants: boolean;
   defaultValue: Value;
+  defaultRotateAfterUseHours: number;
+  maxRotateAfterUseHours: number;
   global: PolicyRow | null;
+  globalRotation: Rotation;
   mayEditGlobal: boolean;
   business: null | {
-    id: string; name: string; policy: PolicyRow | null; effective: Decision; mayEdit: boolean;
-    sites: { id: string; name: string; policy: PolicyRow | null; effective: Decision }[];
+    id: string; name: string; policy: PolicyRow | null; effective: Decision; rotation: Rotation; mayEdit: boolean;
+    sites: { id: string; name: string; policy: PolicyRow | null; effective: Decision; rotation: Rotation }[];
   };
 }
+
+const HOUR_CHOICES = [1, 2, 4, 8, 12, 24, 48, 72];
+const INHERIT = '__inherit';
+const hoursWords = (h: number) => (h === 0 ? 'off' : `${h} hour${h === 1 ? '' : 's'}`);
 
 const SOURCE: Record<Decision['source'], string> = { global: 'server-wide policy', business: "customer's policy", site: "site's policy", default: 'default: no policy' };
 
@@ -87,11 +101,62 @@ function PolicyControls({ row, target, mayEdit, onDone, testId }: {
         <Button size="sm" disabled={busy} onClick={() => set.mutate('off')}>Do not hand it out</Button>
       )}
       {row && target.scope !== 'business' && (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate()}>{`Remove this policy${row.passwordFallback === 'allowed' ? '' : reauthSuffix(ask)}`}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate()}>{`Remove this policy${removeMayAsk(row) ? reauthSuffix(ask) : ''}`}</Button>
       )}
       {row && target.scope === 'business' && (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate()}>{`Use the server-wide policy${row.passwordFallback === 'allowed' ? '' : reauthSuffix(ask)}`}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate()}>{`Use the server-wide policy${removeMayAsk(row) ? reauthSuffix(ask) : ''}`}</Button>
       )}
+    </div>
+  );
+}
+
+/** Removing a row may loosen either setting; the server decides whether it asks. */
+const removeMayAsk = (row: PolicyRow) => (row.passwordFallback !== null && row.passwordFallback !== 'allowed') || row.rotateAfterUseHours !== null;
+
+/**
+ * Rotate after use for one policy: the next policy up, off, or a number of
+ * hours. Choosing "the next policy up" on a row that sets nothing else
+ * removes the row.
+ */
+function RotationControl({ row, target, mayEdit, onDone, effective, id }: {
+  row: PolicyRow | null;
+  target: { scope: 'global' | 'business' | 'site'; businessId?: string; siteId?: string };
+  mayEdit: boolean;
+  onDone: (ok: boolean, text: string) => void;
+  effective: Rotation;
+  id: string;
+}) {
+  const qc = useQueryClient();
+  const ask = useAsks('remote.fallback');
+  const save = useMutation({
+    mutationFn: (v: number | null) => (v === null && row && row.passwordFallback === null
+      ? remoteAccessApi.remove(row.id)
+      : remoteAccessApi.set({ ...target, rotateAfterUseHours: v })),
+    onSuccess: (_r, v) => {
+      onDone(true, v === null ? 'Rotate after use now comes from the next policy up.'
+        : v === 0 ? 'A handed-out permanent password is no longer rotated automatically where this policy governs.'
+          : `A rotation is now staged ${hoursWords(v)} after the permanent password was last handed out, where this policy governs. It takes effect when the device acknowledges it and never ends an open session.`);
+      qc.invalidateQueries({ queryKey: ['remote-access'] });
+    },
+    onError: (e) => onDone(false, apiError(e).message),
+  });
+  const current = row?.rotateAfterUseHours ?? null;
+  const value = current === null ? INHERIT : String(current);
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>Rotate after use</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={value} disabled={!mayEdit || save.isPending} onValueChange={(v) => save.mutate(v === INHERIT ? null : Number(v))}>
+          <SelectTrigger id={id} className="w-64"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={INHERIT}>{target.scope === 'global' ? 'Not set (the default)' : 'The next policy up'}</SelectItem>
+            <SelectItem value="0">Off: never rotate automatically</SelectItem>
+            {HOUR_CHOICES.map((h) => <SelectItem key={h} value={String(h)}>{`${hoursWords(h)} after it was handed out`}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <span className="text-xs text-muted-foreground" data-testid={`${id}-effective`}>Now: {hoursWords(effective.hours)} ({SOURCE[effective.source]}).</span>
+      </div>
+      {mayEdit && ask && <p className="text-xs text-muted-foreground">Turning it off, or a longer hold, asks you to confirm it is you. A shorter hold never does.</p>}
     </div>
   );
 }
@@ -144,12 +209,15 @@ export default function RemoteAccessPage() {
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
                 Server-wide
-                {data.global ? <ValueBadge v={data.global.passwordFallback} testId="remote-access-global-state" /> : <StatusBadge tone="neutral" label="No policy" data-testid="remote-access-global-state" />}
+                {data.global?.passwordFallback ? <ValueBadge v={data.global.passwordFallback} testId="remote-access-global-state" /> : <StatusBadge tone="neutral" label={data.global ? 'Fallback not set' : 'No policy'} data-testid="remote-access-global-state" />}
               </CardTitle>
               <CardDescription>Applies to every customer without a policy of its own, including customers added later. Only a Platform Admin changes it.</CardDescription>
             </CardHeader>
             <CardContent>
-              <PolicyControls row={data.global} target={{ scope: 'global' }} mayEdit={data.mayEditGlobal} onDone={onDone} testId="remote-access-global-controls" />
+              <div className="space-y-4">
+                <PolicyControls row={data.global} target={{ scope: 'global' }} mayEdit={data.mayEditGlobal} onDone={onDone} testId="remote-access-global-controls" />
+                <RotationControl row={data.global} target={{ scope: 'global' }} mayEdit={data.mayEditGlobal} onDone={onDone} effective={data.globalRotation} id="remote-access-global-rotation" />
+              </div>
             </CardContent>
           </Card>
 
@@ -173,10 +241,11 @@ export default function RemoteAccessPage() {
                   {data.business.name}
                   <ValueBadge v={data.business.effective.value} testId="remote-access-business-state" />
                 </CardTitle>
-                <CardDescription>From the {SOURCE[data.business.effective.source]}. {data.business.effective.text}</CardDescription>
+                <CardDescription>From the {SOURCE[data.business.effective.source]}. {data.business.effective.text} {data.business.rotation.text}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 text-sm">
                 <PolicyControls row={data.business.policy} target={{ scope: 'business', businessId: data.business.id }} mayEdit={data.business.mayEdit} onDone={onDone} testId="remote-access-business-controls" />
+                <RotationControl row={data.business.policy} target={{ scope: 'business', businessId: data.business.id }} mayEdit={data.business.mayEdit} onDone={onDone} effective={data.business.rotation} id="remote-access-business-rotation" />
                 {data.business.sites.length > 0 && (
                   <div className="space-y-2">
                     <p className="font-medium">Sites</p>
@@ -185,9 +254,12 @@ export default function RemoteAccessPage() {
                         <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-site={s.id}>
                           <div className="min-w-0">
                             <p className="font-medium">{s.name}</p>
-                            <p className="text-xs text-muted-foreground">{s.policy ? 'Its own policy' : `From the ${SOURCE[s.effective.source]}`}: {s.effective.value === 'allowed' ? 'permanent password allowed' : 'not handed out'}.</p>
+                            <p className="text-xs text-muted-foreground">Fallback from the {SOURCE[s.effective.source]}: {s.effective.value === 'allowed' ? 'permanent password allowed' : 'not handed out'}. Rotate after use: {hoursWords(s.rotation.hours)}, from the {SOURCE[s.rotation.source]}.</p>
                           </div>
-                          <PolicyControls row={s.policy} target={{ scope: 'site', businessId: data.business!.id, siteId: s.id }} mayEdit={data.business!.mayEdit} onDone={onDone} testId={`remote-access-site-${s.id}`} />
+                          <div className="flex flex-wrap items-end gap-3">
+                            <PolicyControls row={s.policy} target={{ scope: 'site', businessId: data.business!.id, siteId: s.id }} mayEdit={data.business!.mayEdit} onDone={onDone} testId={`remote-access-site-${s.id}`} />
+                            <RotationControl row={s.policy} target={{ scope: 'site', businessId: data.business!.id, siteId: s.id }} mayEdit={data.business!.mayEdit} onDone={onDone} effective={s.rotation} id={`remote-access-site-${s.id}-rotation`} />
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -201,7 +273,7 @@ export default function RemoteAccessPage() {
             <CardHeader>
               <CardTitle className="text-sm">What each way of connecting enforces</CardTitle>
               <CardDescription>
-                Legacy blocks new sessions only. Managed Secure Access ends a live session once the agent polls. A device&apos;s own page says which way its Connect goes.
+                Legacy blocks new sessions only partly, and ends open sessions only all at once, through Unlock remote desktop. Managed Secure Access ends a live session once the agent polls. A device&apos;s own page says which way its Connect goes.
               </CardDescription>
             </CardHeader>
             <CardContent><SessionModeTable /></CardContent>

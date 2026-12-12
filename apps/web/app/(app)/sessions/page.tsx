@@ -116,7 +116,8 @@ export default function SessionsPage() {
   const cancelMutation = useMutation({
     mutationFn: (id: string) => sessionsApi.cancel(id),
     onSuccess: (_r, id) => {
-      toast({ title: 'Session canceled' });
+      // 0.194: recording a cancel or completion ends nothing on the device (Legacy).
+      toast({ title: 'Session canceled', description: 'Recorded in Rem0te. This does not end the RustDesk connection on the device; close it in RustDesk, or use Unlock remote desktop.' });
       qc.invalidateQueries({ queryKey: ['sessions'] });
       qc.invalidateQueries({ queryKey: ['session', id] });
     },
@@ -532,7 +533,7 @@ function SessionDetailDialog({
       });
     },
     onSuccess: () => {
-      toast({ title: 'Session completed' });
+      toast({ title: 'Session completed', description: 'Recorded in Rem0te. This does not end the RustDesk connection on the device; close it in RustDesk, or use Unlock remote desktop.' });
       setCompleting(false);
       setNotes(''); setDisposition(''); setMinutes('');
       refresh();

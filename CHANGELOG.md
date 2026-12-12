@@ -5,6 +5,126 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.194.0] — 2026-12-12 · *Lattice*
+
+Rotate after use: a Legacy computer's permanent RustDesk password, once it is
+handed out, is rotated automatically after a hold the remote access policy
+sets (`ra.rotate-after-use`). The session table and the console also stop
+overstating or understating what Legacy can end (`ra.session-mode-table`).
+This is item 2 of the owner's daily audit of 2026-12-12.
+
+**Before.** The permanent password is handed out three ways, each audited
+(`ENDPOINT_PASSWORD_REVEALED` with `logOrFail`) and each recording the release
+(`passwordDisclosedAt`):
+- the reveal;
+- the Connect script;
+- a launcher grant's redemption.
+
+Nothing then changed it unless a person rotated it, one device at a time or
+through Offboarding. So a password a technician once saw kept working in
+RustDesk, without Rem0te, indefinitely. The session table said Legacy "ends
+no session". That stopped being true in 0.192, when *Unlock remote desktop*
+began ending every session on the device. The console also had three toasts
+that read as success on the device: *Session canceled*, *Session completed*
+and Quick Connect's *Session closed*. Each only recorded something in Rem0te.
+
+**Now.**
+- **A second setting on the remote access policy.** `rotateAfterUseHours` is
+  0 (off) or 1–72 hours, or null to inherit. It uses the same levels and
+  precedence as the fallback: site, then customer, then server. With no
+  policy anywhere it is **24 hours**, the secure default: a password nobody
+  asked to keep should not live for ever. A row may now set either setting
+  alone, so the fallback may be null (inherited) too.
+- **The upgrade changes nothing.** Migration 0165 makes the fallback
+  nullable, adds the hours (CHECK 0–72, and at least one setting set) and
+  sets **every existing server-wide and customer policy to 0 (off)**. A
+  site's policy inherits its customer's. In production that is the one
+  customer policy, so nothing rotates until the owner turns it on in
+  *Settings → Security → Remote access*.
+- **The sweep.** `RotateAfterUseService` runs every 5 minutes
+  (`ROTATE_AFTER_USE_SWEEP`, exact `off`, a test switch flagged by Admin →
+  Security).
+  - It finds releases with no rotation staged and no acknowledgement since,
+    reads the governing policy and checks that the hold since the **last**
+    release has passed.
+  - It then calls `EndpointsService.stageRotationAfterUse`: one conditional
+    write from the facts it read, then `ENDPOINT_CREDENTIAL_ROTATION_STAGED`
+    (`source: after_use`, the hold, the level that governed) with
+    `logOrFail`. If that write fails, the staging is taken back.
+  - It never touches a Managed Secure Access computer (any state), Linux or
+    macOS, a computer without a device secret, or an unassigned or archived
+    one. A `remote` containment pause holds it.
+  - No record or log carries a password.
+  - The rotation reaches the device exactly as *Rotate credential*'s does,
+    and is done only when the device acknowledges it.
+- **Changing it.** Loosening where the row governs asks to confirm it is you
+  (`remote.fallback`, its catalog description widened): turning it off, a
+  longer hold, or removing a row so a looser one applies. A shorter hold
+  never asks. `REMOTE_ACCESS_POLICY_CHANGED` carries both settings before
+  and after.
+- **The table.** Both Legacy rows' *Ends a session already open* is
+  `partial`: Unlock remote desktop ends every session on the device after
+  approval, once the agent runs it, cannot end one session, and does nothing
+  while the device is offline. The two copies stay byte-identical. **§153's
+  check is deliberately stricter**: it required `answer: 'no'` and now
+  requires `partial` with those words, as do `unit-remote-access.mjs` and
+  `e2e-ui.mjs`.
+- **No false success.** The cancel and complete toasts on Sessions, Quick
+  Connect's *Marked finished*, and revoking a technician assignment or group
+  member now say the RustDesk connection on the device is not ended. The
+  assignment toast also says a password they had keeps working until a
+  rotation is acknowledged.
+- **The settings page** shows and sets rotate after use per server, customer
+  and site, with what is in force and where it comes from.
+
+**The way off the permanent password**, documented in `connecting.md`,
+`managed-secure-access.md` §3.13, `rustdesk-security.md`, `/help` and a dated
+section of `SECURITY-AUDIT.md` (finding A194-1):
+1. Legacy with the fallback allowed;
+2. Legacy with rotate after use on;
+3. Managed Secure Access, which stays off in production (`MSA_GRANTS`) until
+   the owner decides.
+
+**ClientSt0r.** `INTEGRATION_COORDINATION.md` §8 records ClientSt0r's
+`cross-peer (latest)` runs 48953613652 and 48918909211, both 125 passed and 1
+failed. They were read from the job logs. The failure is
+`sqlite3.OperationalError: database is locked` inside ClientSt0r's own
+`integrations/rem0te/actions.py`, called from `psa/support_workflows/engine.py`
+`refresh`. Every Rem0te assertion passed. "Latest" resolved to Rem0te
+`d30e3b91` (v0.154.0). The note suggests not holding a transaction across
+the HTTP call, and a busy timeout or WAL on the test database. It is a report
+only: no API change, and ClientSt0r's repository is not touched.
+
+**Not verified.** Nothing here has run against a real Windows computer or
+RustDesk client. The device was simulated: heartbeat and confirm-rotation
+over HTTP, with hold periods passed by moving `passwordDisclosedAt` back in a
+scratch database.
+
+**Deploy.** The schema changed:
+1. Run `prisma migrate deploy`.
+2. Rsync `prisma/` and regenerate the client at the target.
+
+No agent publish is needed. To use the feature, set a number of hours on the
+server-wide or a customer's remote access policy.
+
+Tests: `unit-rotate-after-use.mjs` (41, CI), `unit-remote-access.mjs` (63),
+`e2e-rotate-after-use.mjs` (44, port 4861, `run-e2e.sh`),
+`e2e-remote-access.mjs` (61), §182 and the stricter §153.
+
+Roadmap: `ra.rotate-after-use` (new, complete), `ra.session-mode-table` (note: Legacy ends sessions only all at once)
+
+---
+
+Integration notes (merged after 0.193.0):
+
+- This release's invariant is **§182**. It was written as §181 on its branch,
+  but 0.193.0 took §181 first, so it was renumbered in `CLAUDE.md`, the
+  invariants script and every comment that names it.
+- `run-e2e.sh` keeps both releases' suites.
+- Code scanning alert #273 (`js/insufficient-password-hash` in
+  `e2e-rotate-after-use.mjs`) is triaged *used in tests* in
+  `docs/security-scans.md`, as #88 was.
+
 ## [0.193.0] — 2026-12-12 · *Portcullis*
 
 The daily audit of 2026-12-12, items 1 and 3. **With signing configured, the

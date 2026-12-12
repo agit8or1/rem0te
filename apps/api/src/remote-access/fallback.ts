@@ -28,6 +28,9 @@
  * only if someone types a password they already know: in practice, off means
  * Legacy Connect does not work there. GET :id/password is refused.
  *
+ * A row may leave the fallback null (0.194): it then sets only rotate-after-use
+ * (rotate-after-use.ts), and the fallback comes from the next level up.
+ *
  * Pure: it imports only the precedence code (itself import-free) and reads no
  * clock, environment or database.
  */
@@ -46,7 +49,8 @@ export interface FallbackRow {
   scope: string;
   customerId: string | null;
   siteId: string | null;
-  passwordFallback: string;
+  /** Null (0.194): this row sets only rotate-after-use; the fallback comes from the next level up. */
+  passwordFallback: string | null;
 }
 
 export interface FallbackDecision {
@@ -73,7 +77,7 @@ const SOURCE_WORDS: Record<FallbackScope | 'default', string> = {
  * unknown scope applies nowhere, and an unknown value counts as off.
  */
 export function effectiveFallback(rows: readonly FallbackRow[], ep: { id: string; customerId: string | null; siteId: string | null }): FallbackDecision {
-  const applicable = rows.filter((r) => isFallbackScope(r.scope)
+  const applicable = rows.filter((r) => r.passwordFallback !== null && isFallbackScope(r.scope)
     && applies({ scope: r.scope as PolicyScope, customerId: r.customerId, siteId: r.siteId }, { ...ep, groupIds: [] }));
   const { winner } = resolve(applicable.map((r) => ({ ...r, scope: r.scope as PolicyScope })));
   if (!winner) return { value: DEFAULT_FALLBACK, source: 'default', policyId: null, text: fallbackText(DEFAULT_FALLBACK, 'default') };
@@ -90,8 +94,12 @@ export function fallbackText(value: FallbackValue, source: FallbackScope | 'defa
 
 /** Setting a policy to `allowed` hands the password out more widely: it asks to confirm it is you. */
 export const setAsks = (after: FallbackValue): boolean => after === 'allowed';
-/** Removing a policy that is not `allowed` may let a wider one allow it: it asks. Removing an `allowed` one never does. */
-export const removeAsks = (removed: string): boolean => removed !== 'allowed';
+/**
+ * Removing a policy that is not `allowed` may let a wider one allow it: it
+ * asks. Removing an `allowed` one never does, and neither does removing one
+ * that left the fallback to the next level up (null, 0.194).
+ */
+export const removeAsks = (removed: string | null): boolean => removed !== null && removed !== 'allowed';
 
 /** Refusal text for GET :id/password when the fallback is off. */
 export const FALLBACK_OFF_MESSAGE = 'The remote access policy does not allow the permanent RustDesk password on this device. Use verified one-time access where it is set up, or ask an administrator to allow the fallback for this device.';

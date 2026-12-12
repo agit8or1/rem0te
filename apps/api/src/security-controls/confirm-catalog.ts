@@ -131,7 +131,7 @@ export const CONFIRM_CATALOG = [
   // 0.162 (§153): the remote access policy and bulk rotation.
   { key: 'remote.fallback', group: 'Devices & enrolment', label: 'Permanent password fallback', default: 'off',
     prompt: 'allow the permanent password',
-    description: 'Allowing the permanent RustDesk password to be handed out on the server, a customer or a site, or removing a policy that did not allow it (0.162). Not allowing it, or removing a policy that allowed it, never asks.' },
+    description: 'Allowing the permanent RustDesk password to be handed out on the server, a customer or a site, or removing a policy that did not allow it (0.162); and letting a handed-out password live longer: turning rotate-after-use off, or a longer hold (0.194). Not allowing it, removing a policy that allowed it, or rotating sooner never asks.' },
   { key: 'credential.rotate', group: 'Devices & enrolment', label: 'Rotating disclosed passwords', default: 'off',
     prompt: 'rotate previously disclosed passwords',
     description: 'Staging a new RustDesk password, in one request, on every device whose permanent password was handed out since its last acknowledged rotation (0.162). Rotating one device from its own page never asks.' },

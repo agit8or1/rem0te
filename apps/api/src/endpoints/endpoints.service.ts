@@ -825,6 +825,45 @@ export class EndpointsService {
     return true;
   }
 
+  /**
+   * 0.194 (§182): rotate after use. The rotate-after-use sweep found this
+   * computer's permanent password handed out `holdHours` ago with no rotation
+   * since; stage one through the same staging as a console rotation, so the
+   * password that left stops working once the device acknowledges the new one.
+   *
+   * One conditional write, from the facts the sweep read: no rotation staged,
+   * the same last release, no acknowledgement since it, a device secret. A
+   * release or a staging in between makes it a no-op. Then
+   * ENDPOINT_CREDENTIAL_ROTATION_STAGED (source after_use) with logOrFail; if
+   * that cannot be written, the staging is taken back (conditional on the
+   * password it staged). The password is never logged or audited.
+   */
+  async stageRotationAfterUse(endpointId: string, f: { nodeId: string; disclosedAt: Date; requestedBefore: Date | null; holdHours: number; source: string }): Promise<boolean> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { tenantId: true, customerId: true } });
+    if (!ep) return false;
+    const sealed = this.encryptPassword(crypto.randomBytes(24).toString('base64').replace(/[+/=]/g, '').slice(0, 20));
+    const now = new Date();
+    const staged = await this.prisma.rustdeskNode.updateMany({
+      where: {
+        id: f.nodeId, endpointId, pendingPassword: null, passwordDisclosedAt: f.disclosedAt, agentSecretHash: { not: null },
+        OR: [{ rotationAckAt: null }, { rotationAckAt: { lt: f.disclosedAt } }],
+      },
+      data: { pendingPassword: sealed, pendingPasswordAt: now, rotationRequestedAt: now, rotationDeliveredAt: null },
+    });
+    if (staged.count !== 1) return false;
+    try {
+      await this.audit.logOrFail({
+        tenantId: ep.tenantId ?? undefined, customerId: ep.customerId ?? undefined,
+        action: 'ENDPOINT_CREDENTIAL_ROTATION_STAGED', resource: 'endpoint', resourceId: endpointId,
+        meta: { source: 'after_use', holdHours: f.holdHours, policy: f.source, disclosedAt: f.disclosedAt.toISOString() },
+      });
+    } catch (e) {
+      await this.prisma.rustdeskNode.updateMany({ where: { id: f.nodeId, pendingPassword: sealed, rotationDeliveredAt: null }, data: { pendingPassword: null, pendingPasswordAt: null, rotationRequestedAt: f.requestedBefore } });
+      throw e;
+    }
+    return true;
+  }
+
   // ── Connecting ────────────────────────────────────────────────────────────
 
   /**

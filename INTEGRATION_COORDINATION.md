@@ -396,6 +396,23 @@ records that as reported and has not run a release of ClientSt0r against itself 
 | 2026-12-09 | 0.154.0 | — (reference peer) | `e2e-cs-security-share.mjs` | 47/47 for P17 against a loopback reference peer modelled on the proposal. This is **not** ClientSt0r |
 | 2026-12-10 | 0.173.0 | — (reference peer) | `e2e-integration.mjs`, five *Contract verification* sections | 95/95 in all. Identity mapping: a revoked technician mapping and a revoked organization mapping each refuse (403), restored they accept, and an organization's technician naming another business's device id is refused. Duplicate delivery and retries: lost acknowledgements caused re-pushes, every re-push of an `event_id` was byte-identical (event and signature), the receiver kept each event once, and the refused pushes were retried until acknowledged with the attempts kept in the database. Resync: with the receiver down, the peer pulls all three events by polling, and once it is back the pushes resume and pulled equals pushed, same ids and signed bytes, sequences 1..3. Revocation: a request key removed from the peers file refuses (401) after a restart, and works again when restored. This is **not** ClientSt0r (`cs.contract-live-peer`) |
 | 2026-12-09 | 0.158.0 | — (loopback peer) | `e2e-integration-r3.mjs` | 65/65 for revision 3 against a loopback events receiver and an approval-signer stand-in that answers only the policy read; diagnostic runs and the approved plan were moved by the test in place of the agent and the signer. Plus `unit-integration-r3.mjs` (CI): every revision 3 example reproduced byte for byte and accepted by rem0te's guard. This is **not** ClientSt0r |
+| 2026-12-12 (ClientSt0r's CI, read by rem0te from the job logs) | `d30e3b91` (v0.154.0) as "latest"; 0.68.0 `5a43f023` pinned | `bf2eac65` (run 48953613652) and `2ab9920c` (run 48918909211), job `cross-peer (latest)` | ClientSt0r's `scripts/e2e/cross_peer/` | **125 passed, 1 failed** in both runs. The failure is scenario s12 crashing on `sqlite3.OperationalError: database is locked` inside ClientSt0r's own code (`psa/support_workflows/engine.py` `refresh` → `integrations/rem0te/actions.py` `refresh` / `_apply_proposal` / `_update`). Every rem0te assertion passed. See the note below |
+
+**2026-12-12: the `cross-peer (latest)` failure is ClientSt0r's SQLite locking (rem0te's note; no API change).**
+Both runs fail the same way: while ClientSt0r refreshes a proposal from rem0te, its workflow engine and the
+rem0te integration write the same SQLite test database, and the second writer gets `database is locked`. Every
+rem0te response in the run was as the contract says; nothing on rem0te's side is changed for it. Two suggestions,
+for ClientSt0r to decide in its own repository (rem0te does not edit it):
+
+1. Do not hold a database transaction open across the HTTP call to rem0te in `actions.py` (`refresh` →
+   `_apply_proposal` → `_update`): read, call rem0te, then open a short transaction for the write.
+2. Give the cross-peer test database a busy timeout (Django's SQLite `OPTIONS: {"timeout": 20}`) or WAL mode,
+   so a second writer waits rather than failing at once.
+
+Separately, "latest" resolved to rem0te `d30e3b91` (v0.154.0, 2026-12-10), which is well behind rem0te's `main`
+(0.192 and later on 2026-12-12). It looks like the job picks the newest GitHub **release**, and rem0te has not
+published releases for every version since. ClientSt0r may prefer the newest `v*` tag on `main`.
+Nothing in this note is a contract change.
 
 **Level of proof.** The 2026-11-11 cross-peer row is ClientSt0r's report of its own harness; rem0te records it as
 reported. Path A ran ClientSt0r's real provider code inside ClientSt0r's Django against the real rem0te

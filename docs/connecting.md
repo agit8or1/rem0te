@@ -157,13 +157,68 @@ not (*Settings → Security → Remote access*).
 - **Managed Secure Access is off in production** (`MSA_GRANTS`), so today
   every device connects the Legacy way and this policy alone decides.
 
+### Rotate after use (0.194)
+
+The permanent password is reusable: whoever was handed it (a reveal, a
+Connect, a launcher grant) can keep using it in RustDesk until it changes.
+**Rotate after use** changes it for them. It is a second setting of the same
+remote access policy, at the same levels and with the same precedence (a
+site, then the customer, then the server; a level left unset takes the next
+one up):
+
+- **What it does.** Some hours after the permanent password was **last**
+  handed out on a device (every release starts the hold again), the
+  rotate-after-use sweep stages a rotation, exactly as *Rotate credential* on
+  the device page does. The device picks up the new password at its next
+  check-in and acknowledges it; only then does the old one stop working.
+  Rem0te's own Connect keeps working throughout, because it hands out
+  whatever the current password is.
+- **The values.** Off, or 1 to 72 hours. **With no policy anywhere it is 24
+  hours.** That is the secure default: a password nobody asked to keep
+  should not live for ever.
+- **What existed was not changed.** The 0.194 migration (0165) set every
+  server-wide and customer policy that existed to **off**, so an upgrade
+  rotates nothing until someone turns it on; a site's existing policy follows
+  its customer's. Only a customer with no policy of its own, under no
+  server-wide policy, takes the 24-hour default, and such a customer does not
+  hand the password out at all unless a policy allows the fallback. To turn it
+  on, set a number of hours on the server-wide policy or a customer's.
+- **Never.** A device under Managed Secure Access (its password is the
+  agent's), a Linux or macOS device (the agent only reports), a device without
+  a device secret, an unassigned or archived device. A `remote` containment
+  pause holds it until the pause is lifted.
+- **Changing it.** Turning it off, or a longer hold, or removing a policy so
+  that a looser one governs, may ask you to confirm it is you (the same
+  *Permanent password fallback* key); a shorter hold never asks. Every change
+  is audited (`REMOTE_ACCESS_POLICY_CHANGED`, both settings before and after),
+  and every rotation it stages is `ENDPOINT_CREDENTIAL_ROTATION_STAGED` with
+  `source: after_use`, the hold and the policy that governed. No record or
+  log carries a password.
+- **What it does not do.** It never ends a session that is already open. An
+  offline device keeps the old password until it checks in and acknowledges.
+  The Offboarding page's *Pending rotations* shows each one as staged, handed
+  to the device, or acknowledged, and only acknowledged is done.
+- `ROTATE_AFTER_USE_SWEEP=off` stops it. It is a test switch: never set it in
+  production. Admin → Security flags it.
+
+**The way off the permanent password** is, in order: Legacy with the fallback
+allowed (today); the same with rotate after use on, so a handed-out password
+dies within hours; then [Managed Secure Access](managed-secure-access.md),
+where each session gets its own one-time password and the permanent one is
+never handed out. Managed Secure Access is off in production until the owner
+switches it on.
+
 ### What each way of connecting enforces
 
 | Way of connecting | Consent at the device | View-only | Ends a session already open | Blocks new sessions |
 |---|---|---|---|---|
-| Legacy, permanent password | No | No (refused, not recorded) | **No**: only RustDesk on the device ends it | Partly: rotating or revoking stops new Connects from Rem0te, not someone who already has the password |
-| Legacy, no password | No | No (refused) | **No** | Partly, as above |
+| Legacy, permanent password | No | No (refused, not recorded) | **Only all at once**: *Unlock remote desktop* (an approved action, agent 0.192 or later) restarts RustDesk and ends every session on the device once the agent runs it. It cannot end one session, and does nothing while the device is offline. Revoking or rotating ends nothing | Partly: rotating or revoking stops new Connects from Rem0te, not someone who already has the password, until the device acknowledges a rotation (rotate after use stages one automatically) |
+| Legacy, no password | No | No (refused) | **Only all at once**, as above | Partly, as above |
 | Managed Secure Access, one-time | Yes | Yes | **Once the agent polls**: a signed revocation ends it then, not before | Yes: each session needs its own signed grant |
+
+Marking a Legacy session cancelled or completed on the Sessions page, or a
+Quick Connect session finished, is a record in Rem0te. It does not end the
+RustDesk connection, and from 0.194 the console says so when you do it.
 
 The device page shows which row its Connect takes, and Settings → Security →
 Remote access shows the whole table. A member's or Platform Admin's

@@ -67,6 +67,7 @@ const J = JSON.stringify;
   check('an unknown scope applies nowhere', eff([{ ...g('allowed'), scope: 'group' }]).source === 'default');
   check('only allowing asks to confirm it is you', F.setAsks('allowed') === true && F.setAsks('off') === false);
   check('removing an allowed row never asks; removing anything else may loosen, so it asks', F.removeAsks('allowed') === false && F.removeAsks('off') === true);
+  check('a row that leaves the fallback to the next level up (0.194) is skipped, and removing it never asks on the fallback', eff([b('allowed'), { ...s('off'), passwordFallback: null }]).value === 'allowed' && F.removeAsks(null) === false);
   check('every decision says so in words', [eff([]), eff([g('allowed')]), eff([b('off')]), eff([s('allowed')])].every((d) => typeof d.text === 'string' && d.text.length > 20));
 }
 
@@ -77,7 +78,10 @@ const J = JSON.stringify;
     && J(M.ENFORCEMENT_COLUMNS) === J(['consent', 'viewOnly', 'endCurrent', 'blockNew']) && J(M.ENFORCEMENT_ANSWERS) === J(['yes', 'when_online', 'partial', 'no']));
   check('every cell has a listed answer and words', M.SESSION_MODES.every((m) => M.ENFORCEMENT_COLUMNS.every((c) => M.ENFORCEMENT_ANSWERS.includes(T[m].cells[c].answer) && T[m].cells[c].text.length > 10)));
   for (const m of ['legacy_password', 'legacy_no_password']) {
-    check(`${m}: never ends a current session`, T[m].cells.endCurrent.answer === 'no');
+    // 0.194: Unlock remote desktop (0.192) ends every session on the device, never one.
+    check(`${m}: ends a current session only all at once, through Unlock remote desktop, never one`, T[m].cells.endCurrent.answer === 'partial'
+      && /Unlock remote desktop/.test(T[m].cells.endCurrent.text) && /every session/.test(T[m].cells.endCurrent.text) && /cannot end one session/.test(T[m].cells.endCurrent.text) && /offline/.test(T[m].cells.endCurrent.text));
+    check(`${m}: says revoking or rotating ends no open session`, /does not end a session that is already open/.test(T[m].cells.endCurrent.text));
     check(`${m}: blocks new sessions only partly`, T[m].cells.blockNew.answer === 'partial');
     check(`${m}: enforces neither consent nor view-only`, T[m].cells.consent.answer === 'no' && T[m].cells.viewOnly.answer === 'no');
   }

@@ -496,6 +496,7 @@ them. The run on 0.191 itself raised seven new alerts:
 | 268 | Semgrep | `pnpm-minimum-release-age` | `pnpm-workspace.yaml:12` | won't fix now | The rule asks for 10080 minutes. Tried on 2026-12-11: pnpm 11.27 then refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix) and fails every frozen install. It stays 1440; Dependabot's seven-day cooldown already holds its own updates back a week (`sec.pnpm-release-age-7d`). |
 | 269 | CodeQL | `js/incomplete-multi-character-sanitization` | `apps/web/scripts/gen-docs-bundle.mjs:169` | **fixed** | Fixed in 0.191.3: a heading's table-of-contents text has tags stripped until none is left, then any stray `<` or `>`. Build time, over this repository's own pages. |
 | 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
+| 273 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-rotate-after-use.mjs:113` | used in tests | As #88 (0.194): the suite seeds its scratch database with a fixture device secret hashed the way the server stores it (SHA-256 of a random secret) and checks the staged password's SHA-256 the heartbeat hands out. No user password is hashed. |
 
 ## Suppressions
 

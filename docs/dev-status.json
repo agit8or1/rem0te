@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.193.0",
+  "version": "0.194.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 356,
+    "items": 357,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 394,
+  "tracked": 395,
   "futureItems": 38,
-  "grades": 370,
+  "grades": 371,
   "levels": {
     "implementation": {
-      "complete": 332,
+      "complete": 333,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 65,
-      "automated": 253,
+      "automated": 254,
       "none": 52
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 305
+      "none": 306
     }
   },
   "builtUntested": [
@@ -51,6 +51,7 @@
     "ra.msa-sessions (windows)",
     "ra.password-fallback-policy",
     "ra.session-mode-table",
+    "ra.rotate-after-use",
     "ra.rotation-evidence",
     "ra.connect-scope-fixes",
     "ra.msa-release-audit-failure",
@@ -582,8 +583,8 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 29,
-      "development": 82,
+      "items": 30,
+      "development": 83,
       "testing": 50,
       "readiness": 14
     },
@@ -841,6 +842,14 @@
     },
     {
       "id": "ra.session-mode-table",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.rotate-after-use",
       "area": "remote-access",
       "scope": "current",
       "development": 100,

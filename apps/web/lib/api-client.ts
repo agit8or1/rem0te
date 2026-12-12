@@ -748,7 +748,8 @@ export const offboardingApi = {
 /** 0.162 (§153): Settings → Security → Remote access. */
 export const remoteAccessApi = {
   overview: (businessId?: string) => api.get('/remote-access/policy', { params: businessId ? { businessId } : {} }),
-  set: (data: { scope: 'global' | 'business' | 'site'; businessId?: string; siteId?: string; passwordFallback: 'allowed' | 'off' }) =>
+  // 0.194 (§182): either setting, or both; null leaves it to the next policy up.
+  set: (data: { scope: 'global' | 'business' | 'site'; businessId?: string; siteId?: string; passwordFallback?: 'allowed' | 'off' | null; rotateAfterUseHours?: number | null }) =>
     api.put('/remote-access/policy', data),
   remove: (id: string) => api.delete(`/remote-access/policy/${id}`),
 };
