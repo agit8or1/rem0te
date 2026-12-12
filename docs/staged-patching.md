@@ -803,6 +803,12 @@ the portal at once, cancels what hasn't been delivered, and asks the signer to r
 the signer confirms. The signer's operator can also revoke with `patch-policy revoke`. Either way the signer writes
 `revocations/<id>.json` once and never rewrites it, and refuses every later plan.
 
+From 0.192.2 a plan signed under a policy is handed to a computer only while the policy is still in force in the
+portal. A sweep that was already proposing when you revoked can get one more ring plan signed before the signer
+hears of the revocation. That plan is never delivered: its computers' targets are cancelled `policy_revoked` at
+delivery (audited `ACTION_DISPATCH_BLOCKED`), and the next sweep closes its deployment. The same holds for automation
+schedules and restart windows. A plan a computer already has still runs to its own result.
+
 Policy refusal codes, from the signer: `policy_revoked`, `policy_expired`, `expiry_unknown` (0.63), `policy_not_active`, `policy_not_approved`,
 `policy_digest_mismatch`, `policy_signature_invalid`, `computer_not_in_policy`, `class_not_allowed`,
 `severity_not_allowed`, `kb_excluded`, `filter_mismatch`, `outside_window`, `ring_out_of_order`,

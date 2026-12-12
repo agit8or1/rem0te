@@ -971,9 +971,30 @@ export class ActionsService {
     return false;
   }
 
+  /**
+   * 0.192.2 (R05, sec.r05-race-retry-revoke): a plan signed under a patch
+   * policy or an automation schedule (a restart window is one) is handed over
+   * only while that policy is still in force here. Revoking marks the policy
+   * REVOKED, cancels the plans it can see, then tells the signer; a sweep
+   * already inside createPlan could get a plan signed in between, after the
+   * cancel looked. Without this it was delivered and run. Null when the plan
+   * names no policy.
+   */
+  private async policyNotInForce(j: ActionJob): Promise<string | null> {
+    const id = (j.plan as unknown as Plan | null)?.display?.policy?.id;
+    if (typeof id !== 'string') return null;
+    const pp = await this.prisma.patchPolicy.findUnique({ where: { id }, select: { status: true } });
+    if (pp) return pp.status === 'ACTIVE' ? null : pp.status === 'REVOKED' ? 'policy_revoked' : 'policy_not_in_force';
+    const ap = await this.prisma.automationPolicy.findUnique({ where: { id }, select: { status: true, pausedAt: true } });
+    if (ap) return ap.status === 'REVOKED' ? 'policy_revoked' : ap.status !== 'ACTIVE' || ap.pausedAt ? 'policy_not_in_force' : null;
+    return 'policy_not_in_force';
+  }
+
   /** Everything that could have changed for this computer between approval and its first delivery. */
   private async dispatchBlock(j: ActionJob, endpointId: string): Promise<string | null> {
     if (await this.revokedSinceSigning(j)) return 'revoked';
+    const policy = await this.policyNotInForce(j);
+    if (policy) return policy;
     const ep = await this.endpointFor(endpointId);
     if (!ep || !ep.customerId || ep.customerId !== j.customerId || ep.status === 'ARCHIVED' || !ep.customer?.isActive || ep.customer.isArchived) return 'computer_no_longer_in_business';
     const plan = j.plan as unknown as Plan;

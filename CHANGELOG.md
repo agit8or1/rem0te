@@ -5,6 +5,93 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.192.2] — 2026-12-12 · *Sluice*
+
+The last two R05 races now run concurrently, in CI
+(`sec.r05-race-retry-revoke`). One of them found a real gap, fixed here: a
+patch policy revoked while its sweep was proposing could still have a ring
+plan handed to a computer (`sec.r05-revoked-policy-dispatch`).
+
+**The gap.** Revoking a patch policy goes in three steps:
+
+1. it marks the policy REVOKED;
+2. it cancels the plans and deployments it can see;
+3. it tells the approval signer.
+
+A sweep pass already inside `createPlan` could get a ring plan signed between
+steps 2 and 3. The signer still held the policy as active, and the cancel had
+already looked. The plan stayed APPROVED and its deployment ACTIVE, and the
+next heartbeat handed it to the computer, which installed the updates.
+
+On 0.192.1 the new suite's deterministic section shows this:
+
+- both ring plans of a revoked policy were dispatched;
+- the deployment was left ACTIVE.
+
+In the race itself, 1 of 10 iterations hit this ordering on its own. The
+agent cannot catch it: the signer signed the plan before it knew of the
+revocation, and the signed revocation statement covers only software and
+scripts.
+
+**Fixed, only narrowing:**
+
+- `ActionsService.dispatchBlock` refuses the first delivery of any plan
+  whose `display.policy` is a patch policy or automation schedule (restart
+  windows included) that is no longer in force. The target is cancelled
+  `policy_revoked` (or `policy_not_in_force`) and the block is audited as
+  `ACTION_DISPATCH_BLOCKED`. A paused or expired schedule, or a policy that
+  no longer exists, blocks too.
+- The patch policy sweep closes a deployment still open under a revoked
+  policy (`stopOrphans`, through the same `stopDeployments`), so nothing is
+  left looking active.
+- A plan already delivered still runs to its own result, as before.
+
+**`e2e-r05-races.mjs`** (ports 4811–4813, `RELEASE_BIN` / `ACTION_SIM`, in
+`run-e2e.sh` after `patch-policies`) has three parts.
+
+- **Retry against a revocation on the signer, ten times.** Software and
+  script plans are the only ones the signed revocation statement covers, and
+  they can never carry retries (proved). A retry carries the original
+  approvals, so the revocation it can meet is the approver roster (`signRetry`
+  → `approver_removed`). The race is the retry sweep against the operator's
+  `roster disable`, landing 0–3.5 s after the failure was reported. Every
+  iteration ended one of two ways:
+  - **signed before the removal:** one retry job, `ACTION_RETRY_REQUESTED`
+    once, and the retry runs;
+  - **refused `approver_removed`:** no retry job, `ACTION_RETRY_REFUSED`
+    once, and never asked again.
+
+  Locally the split was 3 and 7.
+- **The deterministic interleaving.** The suite writes what revoke's first
+  step writes after the sweep has signed both rings. Then:
+  - neither plan is handed over, and each block is audited;
+  - the next sweep closes the deployment;
+  - the sweep tells the signer, which then refuses `policy_revoked`.
+- **A patch policy revoked while the sweep proposes, ten times**, at offsets
+  of 0–3 s after the second approval. Every iteration ended REVOKED on both
+  sides, with nothing handed to a computer, every plan cancelled, every
+  deployment closed and nothing proposed afterwards. Locally:
+  - 5 revoked before any plan;
+  - 4 with the plans cancelled by revoke;
+  - 1 with a plan signed after revoke had looked.
+
+**Locally:** 14 passed, 0 failed. Simulator only: none of it has run on real
+Windows.
+
+**`sec.csp-nonce` regraded** to validated, in production. 0.192.1 was
+deployed on 2026-12-12 at 15:01Z, and production sends `script-src 'self'
+'nonce-…' 'strict-dynamic'`. Through Caddy at the public origin there is one
+CSP header, with a new nonce on every request. Headless Chromium loaded
+`/login`, `/quick`, `/download` and `/accept-invite` from the public origin:
+
+- every script carried the nonce (16–18 per page);
+- there were no `securitypolicyviolation` events and no console errors;
+- every page hydrated.
+
+Roadmap: `sec.r05-race-retry-revoke` (complete, automated), `sec.r05-revoked-policy-dispatch` (new, complete, automated), `sec.csp-nonce` (validated, production)
+
+---
+
 ## [0.192.1] — 2026-12-12 · *Sluice*
 
 The console's Content-Security-Policy no longer allows inline scripts

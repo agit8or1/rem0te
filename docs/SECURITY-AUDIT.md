@@ -259,7 +259,7 @@ change. A *gap* names the roadmap item that holds it.
 | Race: approve against revoke or cancel | `e2e-policy-expiry.mjs` (approve and the portal's cancel at once: a canceled plan is never handed out). The run recorded the signer signing the plan in the same moment the portal canceled it (both 200); the portal's canceled target is what keeps it from the device, and the signed envelope is never handed out | none |
 | Race: two dispatchers at once | `e2e-policy-expiry.mjs` (two heartbeats: the same signed bytes; the agent's journal) | none |
 | Race: containment against dispatch | `e2e-policy-expiry.mjs` (an `actions` pause set while a heartbeat dispatches; once in, nothing is handed out; lifted, it is) | none |
-| Race: retry against revoke; policy revoked while its sweep dispatches | Each tested on its own: `e2e-action-retry.mjs`, `e2e-revocation.mjs`, `e2e-patch-policies.mjs` | not run concurrently: `sec.r05-race-retry-revoke` |
+| Race: retry against revoke; policy revoked while its sweep dispatches | `e2e-r05-races.mjs` (0.192.2, 2026-12-12): the retry sweep against `roster disable` of an approver, and a portal revoke against the patch policy sweep, each ten times. Software and script plans, the only ones the signed revocation statement covers, never carry retries. Before 0.192.1 these ran only one after the other (`e2e-action-retry.mjs`, `e2e-revocation.mjs`, `e2e-patch-policies.mjs`). The revoke race found a ring plan signed after revoke had cancelled what it could see, and that plan was then handed out; fixed in 0.192.2 (`dispatchBlock` refuses a plan whose policy is not in force) | none |
 
 None of this has run on a real fleet; the agent side is `rem0te-action-sim`,
 the agent's own verifier and executor against a simulated Windows.
