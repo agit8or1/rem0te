@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "version": "0.191.5",
+  "version": "0.191.6",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 350,
-    "development": 88,
-    "testing": 49,
+    "development": 89,
+    "testing": 50,
     "readiness": 14
   },
   "tracked": 388,
@@ -15,16 +15,16 @@
   "grades": 364,
   "levels": {
     "implementation": {
-      "complete": 322,
+      "complete": 324,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 39
+      "not_started": 37
     },
     "testing": {
       "validated": 60,
-      "automated": 247,
-      "none": 57
+      "automated": 249,
+      "none": 55
     },
     "readiness": {
       "production": 49,
@@ -256,6 +256,8 @@
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
+    "sec.r05-challenge-expiry",
+    "sec.r05-cross-business-plan",
     "ux.report-drill-label-mismatch",
     "ux.report-schedules-phone-overflow",
     "ux.offboarding-phone-overflow",
@@ -326,8 +328,6 @@
     "sec.posix-install-trust",
     "sec.standard-agent-portal-trust",
     "sec.r05-race-retry-revoke",
-    "sec.r05-challenge-expiry",
-    "sec.r05-cross-business-plan",
     "sec.legacy-installer-stub-go",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
@@ -622,8 +622,8 @@
       "id": "security",
       "title": "Security",
       "items": 143,
-      "development": 81,
-      "testing": 42,
+      "development": 82,
+      "testing": 43,
       "readiness": 7
     },
     {
@@ -3158,16 +3158,16 @@
       "id": "sec.r05-challenge-expiry",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.r05-cross-business-plan",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
