@@ -7216,6 +7216,18 @@ async function keyboardPass(browser, f) {
     await page.keyboard.press('Enter');
     check(await page.evaluate(() => document.activeElement?.id === 'main-content'), 'keyboard: the skip link moves focus to the page content');
 
+    // 0.192.3 (ux.notifications-region-tab): a screen reader's landmark
+    // navigation (or F8) puts focus on the empty notifications region, the
+    // last element of the page. Tab from it stays in the page, on its first
+    // control, instead of leaving for the browser's address bar.
+    await go(page, '/endpoints');
+    const toastRegion = page.locator('[role="region"][aria-label^="Notifications"]').first();
+    const regionFocused = await toastRegion.evaluate((el) => { el.focus(); return document.activeElement === el; }).catch(() => false);
+    await page.keyboard.press('Tab');
+    const afterRegion = await focusInfo(page);
+    check(regionFocused && afterRegion?.testid === 'skip-link' && await page.evaluate(() => document.activeElement !== document.body),
+      'keyboard: Tab from the empty notifications region goes to "Skip to content", not out of the page', JSON.stringify({ regionFocused, afterRegion }));
+
     // 0.188 (§178): the patch policy seeded above never expired before the upgrade, so Patching lists it for review.
     await go(page, '/patching');
     const reviewRow = page.locator(`[data-testid="policy-review-${f.records.signed.policy}"]`);

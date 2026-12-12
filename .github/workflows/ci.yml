@@ -530,6 +530,12 @@ jobs:
       - name: Windows lab harness (dry run)
         run: node --experimental-strip-types --no-warnings tools/lab/windows/diagnostics-lab.mjs --dry-run
 
+      # 0.192.3 (lab.diagnostics-readonly-attribution): the lab's read-only
+      # rule. A changed fact fails unless Task Scheduler's own audit record
+      # shows a process outside the collector's reach changed that task.
+      - name: Windows lab read-only attribution
+        run: node scripts/unit-lab-attribution.mjs
+
       # The 0.155 labs off their hosts (§147, sec.vuln-ubr-lab,
       # sec.authority-enrolment-lab, sec.posix-lab). The Windows security lab:
       # its PowerShell parses and runs under pwsh, the recorded Security

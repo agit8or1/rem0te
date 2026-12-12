@@ -50,6 +50,7 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { attributeTaskChanges, OTHER_OBJECT_ACCESS } from './readonly-attribution.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..', '..');
@@ -112,7 +113,14 @@ function Save([string]$name, $obj) { [IO.File]::WriteAllText((Join-Path $Dir $na
 $regSpecs = @(
 __REGSPECS__
 )
+# 0.192.3: every process seen at any fingerprint (id, name, parent), so a
+# Task Scheduler audit event's client process can be named after it exits.
+$procs = @{}
+function Note-Procs {
+    try { foreach ($q in @(Get-CimInstance Win32_Process -ErrorAction Stop)) { $procs[[string]$q.ProcessId] = @{ name = [string]$q.Name; parent = [string]$q.ParentProcessId } } } catch {}
+}
 function Fingerprint {
+    Note-Procs
     $cfg = New-Object System.Collections.Generic.List[string]
     $states = New-Object System.Collections.Generic.List[string]
     foreach ($s in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Sort-Object Name)) { $cfg.Add('svc|' + $s.Name + '|' + $s.StartMode) | Out-Null; $states.Add('svc|' + $s.Name + '|' + $s.State) | Out-Null }
@@ -148,12 +156,17 @@ try {
     $who.identity = $me.Name; $who.isSystem = $me.IsSystem
     $who.elevated = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 } catch { $who.identity = 'unknown (' + $_.Exception.Message + ')' }
+# 0.192.3: the runner's own process (and its parent), to tell a change the
+# collector made from one another process made (task-audit.json).
+$who.pid = [string]$PID
+try { $who.parentPid = [string](Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID) -ErrorAction Stop).ParentProcessId } catch { $who.parentPid = $null }
 $parse = @()
 foreach ($f in @($regionFile, $MyInvocation.MyCommand.Path)) {
     $tk = $null; $er = $null
     [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$tk, [ref]$er) | Out-Null
     foreach ($x in @($er)) { if ($x) { $parse += ((Split-Path -Leaf $f) + ': ' + $x.Message + ' @ line ' + $x.Extent.StartLineNumber) } }
 }
+$windowStart = [DateTime]::UtcNow
 $before = Fingerprint
 Save 'fingerprint-before.json' $before
 # The only stub: where the agent would post to its portal, write a line.
@@ -166,9 +179,27 @@ foreach ($bf in @(Get-ChildItem -LiteralPath $here -Filter 'batch-*.json' | Sort
     $sw = [Diagnostics.Stopwatch]::StartNew()
     . $regionFile
     $timing += @{ batch = $bf.Name; ms = [int]$sw.ElapsedMilliseconds }
+    # 0.192.3: a fingerprint after every batch, so a change is placed in the batch window it happened in.
+    Save ('fingerprint-' + $bf.BaseName + '.json') (Fingerprint)
 }
 $after = Fingerprint
 Save 'fingerprint-after.json' $after
+# 0.192.3: who changed a scheduled task while the collector ran. Task
+# Scheduler's own audit events (4698 created, 4699 deleted, 4700 enabled,
+# 4701 disabled, 4702 updated; the lab turns on "Other Object Access Events"
+# first) name the client process that asked. Read only; nothing is excused
+# here, the harness decides (diagnostics-lab.mjs, attributeTaskChanges).
+$audit = @{ start = $windowStart.ToString('o'); end = ([DateTime]::UtcNow).ToString('o'); events = @(); error = $null }
+try {
+    foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4698, 4699, 4700, 4701, 4702; StartTime = $windowStart.ToLocalTime() } -ErrorAction Stop)) {
+        $x = [xml]$e.ToXml(); $d = @{}
+        foreach ($n in @($x.Event.EventData.Data)) { $d[[string]$n.Name] = [string]$n.'#text' }
+        $audit.events += @{ id = [int]$e.Id; at = $e.TimeCreated.ToUniversalTime().ToString('o'); task = $d['TaskName']; user = $d['SubjectUserName']; userSid = $d['SubjectUserSid']; clientPid = $d['ClientProcessId']; parentPid = $d['ParentProcessId'] }
+    }
+} catch { if ($_.Exception.Message -notmatch 'No events were found') { $audit.error = $_.Exception.Message } }
+Note-Procs
+Save 'task-audit.json' $audit
+Save 'processes.json' $procs
 Save 'runner.json' @{ who = $who; parseErrors = $parse; timing = $timing }
 [IO.File]::WriteAllText((Join-Path $Dir 'done.txt'), 'done', $enc)
 `;
@@ -285,6 +316,13 @@ function baselineChecks(caller, dir, raw, stored) {
   return bad;
 }
 
+// Which window a changed fact moved in: before, after each batch, after.
+function windowOf(key, snaps) {
+  const val = (snap) => [].concat(snap.f?.config ?? []).find((l) => l === key || l.startsWith(key + '|')) ?? '(absent)';
+  for (let i = 1; i < snaps.length; i++) if (val(snaps[i]) !== val(snaps[i - 1])) return `between ${snaps[i - 1].name} and ${snaps[i].name}`;
+  return 'window unknown';
+}
+
 // One caller's run: the harness, parse, read-only and one line per run.
 function evaluate(caller, dir, r, secs) {
   if (!existsSync(join(dir, 'done.txt'))) {
@@ -310,8 +348,16 @@ function evaluate(caller, dir, r, secs) {
   const managed = (f) => [].concat(f.config ?? []).filter((l) => WINDOWS_MANAGED.test(l));
   const cfgDiff = diff(cfg(fb), cfg(fa));
   const stDiff = [...diff(managed(fb), managed(fa)).map((l) => `${l} (Windows-managed start type)`), ...diff([].concat(fb.states ?? []), [].concat(fa.states ?? []))];
-  add(`diagnostics/${caller}/read-only`, cfgDiff.length ? 'fail' : 'pass',
-    `${(fb.config ?? []).length} configuration facts before and after (service start types, firewall profiles, task enabled state, BitLocker, W32Time parameters): ${cfgDiff.length ? `changed ${cfgDiff.slice(0, 12).join(', ')}` : 'unchanged'}; run states that moved meanwhile, not attributed: ${stDiff.length ? stDiff.slice(0, 10).join(', ') : 'none'}`);
+  const audit = existsSync(join(dir, 'task-audit.json')) ? readJson(join(dir, 'task-audit.json')) : null;
+  const procs = existsSync(join(dir, 'processes.json')) ? readJson(join(dir, 'processes.json')) : {};
+  const { excused, unexcused } = attributeTaskChanges(cfgDiff, audit, procs, meta.who);
+  const snaps = [{ name: 'the first fingerprint', f: fb },
+    ...[...(meta.timing ?? [])].map((t) => { const n = `fingerprint-${String(t.batch).replace(/\.json$/, '')}.json`; return existsSync(join(dir, n)) ? { name: `${String(t.batch).replace(/\.json$/, '')}`, f: readJson(join(dir, n)) } : null; }).filter(Boolean),
+    { name: 'the last fingerprint', f: fa }];
+  const where = (f) => windowOf(f.key, snaps);
+  add(`diagnostics/${caller}/read-only`, unexcused.length ? 'fail' : 'pass',
+    `${(fb.config ?? []).length} configuration facts before and after (service start types, firewall profiles, task enabled state, BitLocker, W32Time parameters): ${cfgDiff.length ? `changed ${cfgDiff.slice(0, 12).join(', ')}` : 'unchanged'}${unexcused.length ? `; not shown to be another process's change: ${unexcused.map((u) => `${u.fact.key} (${where(u.fact)}; ${u.why})`).join('; ')}` : ''}${excused.length ? `; changed by another process, per Windows' own audit record: ${excused.map((x) => `${x.fact.key} (${where(x.fact)}) by ${x.by}`).join('; ')}` : ''}; task audit events in the window: ${audit ? [].concat(audit.events ?? []).length : 'not read'}${audit?.error ? ` (${audit.error})` : ''}; run states that moved meanwhile, not attributed: ${stDiff.length ? stDiff.slice(0, 10).join(', ') : 'none'}`,
+    { attribution: { excused: excused.map((x) => ({ fact: x.fact.lines, by: x.by })), unexcused: unexcused.map((u) => ({ fact: u.fact.lines, why: u.why })) } });
 
   const posts = existsSync(join(dir, 'posts.txt')) ? readFileSync(join(dir, 'posts.txt'), 'utf8').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean) : [];
   const byRun = {};
@@ -421,6 +467,14 @@ console.log('Windows:', JSON.stringify(os));
 
 const wu = ps('wu-block.ps1', [], 120_000);
 console.log(`Windows Update policy: ${wu.status === 0 ? `WUServer ${wu.stdout.trim()}` : `FAILED ${wu.stderr}`}`);
+
+// 0.192.3: Task Scheduler's audit events (4698–4702, with the client process)
+// are written only under "Other Object Access Events". Turning it on is the
+// lab's setup, not the collector's, and is done before either caller's first
+// fingerprint, so its own change is not inside a read-only window.
+const auditpol = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'auditpol.exe');
+const ap = spawnSync(auditpol, ['/set', `/subcategory:${OTHER_OBJECT_ACCESS}`, '/success:enable'], { encoding: 'utf8' });
+add('diagnostics/task-audit-policy', 'pass', ap.status === 0 ? 'Other Object Access Events audited (success), so a scheduled task change is attributed to its client process' : `could not turn on task auditing (exit ${ap.status}: ${(ap.stdout + ap.stderr).trim().slice(0, 200)}); a task change will not be excused`);
 
 for (const caller of ['admin', 'system']) {
   const dir = join(work, caller);
