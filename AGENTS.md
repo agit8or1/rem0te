@@ -1,8 +1,9 @@
 # Agent instructions
 
 Instructions for any coding agent working in this repository. `CLAUDE.md`
-holds the full working notes (deploying, security invariants, the design
-rules); everything in it applies to you too. This file repeats the rules no
+holds the full working notes (deploying, the design rules) and
+`docs/security-invariants.md` the security invariants, section by section;
+everything in both applies to you too. This file repeats the rules no
 change may skip.
 
 ## Every change bumps the version

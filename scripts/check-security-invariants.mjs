@@ -9844,7 +9844,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - migration 0113's closed lists agree with controls.ts, in order, and
 //         its triggers keep a finding in its computer's business and drop the
 //         findings of a computer that moves;
-//       - the catalog says simulated_only, and CLAUDE.md says it has never run
+//       - the catalog says simulated_only, and docs/security-invariants.md says it has never run
 //         on real Windows.
 //     The widening of §50 (which keys run with no requester) is checked there.
 {
@@ -9934,11 +9934,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /CREATE TRIGGER security_finding_same_business BEFORE INSERT OR UPDATE ON "EndpointSecurityFinding"/.test(sql) && /CREATE TRIGGER security_finding_event_same_business BEFORE INSERT OR UPDATE ON "SecurityFindingEvent"/.test(sql)
       && /AFTER UPDATE OF "customerId", "tenantId" ON "Endpoint"/.test(sql) && /DELETE FROM "EndpointSecurityFinding" WHERE "endpointId" = NEW\.id;/.test(sql),
     'migration 0113 triggers');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const at = md.indexOf('§114 (0.120)');
   const para = at < 0 ? '' : md.slice(at, md.indexOf('\nCI runs it on every push', at));
-  check('CLAUDE.md\'s §114 paragraph says it has never run on real Windows',
-    at > 0 && para.includes('**It has never run on real Windows.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md\'s §114 paragraph says it has never run on real Windows',
+    at > 0 && para.includes('**It has never run on real Windows.**'), 'docs/security-invariants.md');
   console.log('\n§114 Windows security checks and stored findings (0.120): read-only collector, one writer, judged on arrival, unknown and stale never pass');
 }
 
@@ -10022,10 +10022,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('CI runs unit-security-scores.mjs, and run-e2e.sh runs e2e-security-scores',
     /run: node apps\/api\/scripts\/unit-security-scores\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-scores\b/.test(read('scripts/run-e2e.sh')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const at = md.indexOf('§115 (0.122)');
-  check('CLAUDE.md has the §115 paragraph, and it says no score has been computed from a real fleet',
-    at > 0 && md.slice(at, at + 4000).includes('**No score has been computed from a real Windows fleet.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md has the §115 paragraph, and it says no score has been computed from a real fleet',
+    at > 0 && md.slice(at, at + 4000).includes('**No score has been computed from a real Windows fleet.**'), 'docs/security-invariants.md');
   console.log('\n§115 Security Posture and Endpoint Health scores (0.122): pure, unknown never passes, no number under 50%, critical cap 49, one writer of today\'s row');
 }
 
@@ -10134,10 +10134,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /run: node apps\/api\/scripts\/unit-security-rollups\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-center\b/.test(read('scripts/run-e2e.sh'))
       && /await go\(page, '\/security\/compliance'\);/.test(read('apps/web/scripts/e2e-ui.mjs')) && /await go\(page, '\/security\/compliance\/findings'\);/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'nav-model.ts / ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const at = md.indexOf('§116 (0.123)');
-  check('CLAUDE.md has the §116 paragraph, and it says no roll-up has been computed from a real fleet',
-    at > 0 && md.slice(at, at + 4000).includes('**No roll-up has been computed from a real fleet.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md has the §116 paragraph, and it says no roll-up has been computed from a real fleet',
+    at > 0 && md.slice(at, at + 4000).includes('**No roll-up has been computed from a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§116 Security & Compliance Center (0.123): pure roll-ups, no number never moves a mean, security:view on every route, audited exports, never "compliant with"');
 }
 
@@ -10261,10 +10261,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-security-exceptions\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-exceptions\b/.test(read('scripts/run-e2e.sh'))
       && /await go\(page, '\/security\/compliance\/exceptions'\);/.test(read('apps/web/scripts/e2e-ui.mjs')) && /accept-risk-dialog/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p117 = md.indexOf('§117 (0.124)');
-  check('CLAUDE.md has the §117 paragraph, and it says no exception has been used on a real fleet',
-    p117 > 0 && md.slice(p117, p117 + 4000).includes('**No exception has been used on a real fleet.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md has the §117 paragraph, and it says no exception has been used on a real fleet',
+    p117 > 0 && md.slice(p117, p117 + 4000).includes('**No exception has been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§117 Security finding exceptions (0.124): pure rules, critical controls never excepted, never passing, ordered create, revoke never asks, one writer, no reason in audit');
 }
 
@@ -10442,10 +10442,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-vulnerabilities\.mjs/.test(read('.github/workflows/ci.yml')) && /security-exceptions vulnerabilities\b/.test(run)
       && ui.includes("await go(page, '/security/compliance/vulnerabilities');") && ui.includes("await go(page, '/settings/security/vulnerability-feeds');"),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p118 = md.indexOf('§118 (0.125)');
-  check('vulnerabilities: CLAUDE.md has the §118 paragraph, and it says no real feed has been called',
-    p118 > 0 && md.slice(p118, p118 + 6000).includes('**No real feed has been called from this server.**'), 'CLAUDE.md');
+  check('vulnerabilities: docs/security-invariants.md has the §118 paragraph, and it says no real feed has been called',
+    p118 > 0 && md.slice(p118, p118 + 6000).includes('**No real feed has been called from this server.**'), 'docs/security-invariants.md');
   console.log('\n§118 Vulnerabilities (0.125): pure exposure, Unknown never zero, feeds off until switched on with a step-up, one safe-https client, the pause before any fetch, audited exports');
 }
 
@@ -10472,7 +10472,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - the new judges live in controls.ts (whose imports §114 holds) and
 //         read only their facts; every critical control of the catalog is
 //         in NEVER_EXCEPTABLE (also §117), and the two new ones are there;
-//       - CLAUDE.md says it has never run on a real Mac or Linux host.
+//       - docs/security-invariants.md says it has never run on a real Mac or Linux host.
 //     0.145 (§137) widens the exact lists: getent (through sec_bounded),
 //     freshclam (looked up only), find (an age only) and sec_any on Linux;
 //     dscl, find and profiles (two read forms) on macOS.
@@ -10670,10 +10670,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('CI runs unit-security-posix.mjs, and run-e2e.sh runs the Linux and macOS agent suites',
     /run: node apps\/api\/scripts\/unit-security-posix\.mjs/.test(read('.github/workflows/ci.yml')) && /\blinux-agent\b/.test(read('scripts/run-e2e.sh')) && /\bmacos-agent\b/.test(read('scripts/run-e2e.sh')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p119 = md.indexOf('§119 (0.126)');
-  check('CLAUDE.md has the §119 paragraph, and it says it has never run on a real Mac or Linux host',
-    p119 > 0 && md.slice(p119, p119 + 6000).includes('**It has never run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md has the §119 paragraph, and it says it has never run on a real Mac or Linux host',
+    p119 > 0 && md.slice(p119, p119 + 6000).includes('**It has never run on a real Mac or a real Linux host.**'), 'docs/security-invariants.md');
   console.log('\n§119 macOS and Linux security checks (0.126): exact read-only commands, omitted never false, one capped emitter, a closed parser, critical never exceptable');
 }
 
@@ -10798,10 +10798,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-security-policies\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-policies\b/.test(read('scripts/run-e2e.sh'))
       && /await go\(page, '\/security\/compliance\/policies'\);/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p120 = md.indexOf('§120 (0.127)');
-  check('CLAUDE.md has the §120 paragraph, and it says no policy has judged a real fleet',
-    p120 > 0 && md.slice(p120, p120 + 5000).includes('**No policy has judged a real fleet.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md has the §120 paragraph, and it says no policy has judged a real fleet',
+    p120 > 0 && md.slice(p120, p120 + 5000).includes('**No policy has judged a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§120 Security policies (0.127): audit mode only, pure rules, settable controls only, conflicts never resolved, compliant only from a current pass, ordered writes, one writer, no reason in audit');
 }
 
@@ -10829,7 +10829,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         reaches policyStates;
 //       - 0119 refuses an edited drift row, keeps rows in the business and
 //         drops a moved computer's;
-//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the UI; CLAUDE.md
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the UI; docs/security-invariants.md
 //         says no authority has been read on a real Windows device.
 {
   const SRC = 'apps/api/src';
@@ -10920,10 +10920,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-security-authority\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-authority\b/.test(read('scripts/run-e2e.sh'))
       && /select\[data-authority-control/.test(read('apps/web/scripts/e2e-ui.mjs')) && /security-policy-device-drift/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p121 = md.indexOf('§121 (0.128)');
-  check('CLAUDE.md has the §121 paragraph, and it says no authority has been read on a real Windows device',
-    p121 > 0 && md.slice(p121, p121 + 5000).includes('**No authority has been read on a real Windows device.**'), 'CLAUDE.md');
+  check('docs/security-invariants.md has the §121 paragraph, and it says no authority has been read on a real Windows device',
+    p121 > 0 && md.slice(p121, p121 + 5000).includes('**No authority has been read on a real Windows device.**'), 'docs/security-invariants.md');
   console.log('\n§121 Management authority and policy drift (0.128): presence only, unknown never none, ignored never compliant, one drift writer from the sweep, history only');
 }
 
@@ -11031,10 +11031,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§122: CI runs unit-security-public-api.mjs, run-e2e.sh runs e2e-security-public-api',
     /node apps\/api\/scripts\/unit-security-public-api\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-public-api\b/.test(read('scripts/run-e2e.sh')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p123 = md.indexOf('§122 (0.130)');
-  check('§122: CLAUDE.md has the paragraph, and it says no real PSA has called the routes',
-    p123 > 0 && md.slice(p123, p123 + 4000).includes('**No real PSA has called these routes.**'), 'CLAUDE.md');
+  check('§122: docs/security-invariants.md has the paragraph, and it says no real PSA has called the routes',
+    p123 > 0 && md.slice(p123, p123 + 4000).includes('**No real PSA has called these routes.**'), 'docs/security-invariants.md');
   console.log('\n§122 Security read API (0.130): ten GETs under security:read, throttled per key, scoped by the Center, no reason or fingerprint out, capped cursor pages, no writes');
 }
 
@@ -11135,10 +11135,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-security-reports\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-reports\b/.test(read('scripts/run-e2e.sh'))
       && /security-report-pdf/.test(ui) && /data-testid="report-branding"/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§123 (0.131)');
-  check('§123: CLAUDE.md has the paragraph, and it says no PDF report has been sent to a real customer',
-    p > 0 && md.slice(p, p + 4000).includes('**No PDF report has been sent to a real customer.**'), 'CLAUDE.md');
+  check('§123: docs/security-invariants.md has the paragraph, and it says no PDF report has been sent to a real customer',
+    p > 0 && md.slice(p, p + 4000).includes('**No PDF report has been sent to a real customer.**'), 'docs/security-invariants.md');
   console.log('\n§123 Security reports (0.131): pure PDF writer, PNG/JPEG logo by its bytes, one GET under security:view through the Center\'s scope, audited before it leaves, branding a Platform Admin\'s, scheduled as the owner');
 }
 
@@ -11282,10 +11282,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /async function securityWebhooksUi\(/.test(ui) && /await securityWebhooksUi\(page, f, vp, label\);/.test(ui)
       && /href: '\/security\/compliance\/webhooks', [^\n]*show: \(c\) => c\.can\(CAP\.SECURITY_CONFIGURE\)/.test(read('apps/web/components/layout/nav-model.ts')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs / nav-model.ts');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§124 (0.132)');
-  check('§124: CLAUDE.md has the paragraph, and it says no security webhook has been sent to a real PSA',
-    p > 0 && md.slice(p, p + 5000).includes('**No security webhook has been sent to a real PSA.**'), 'CLAUDE.md');
+  check('§124: docs/security-invariants.md has the paragraph, and it says no security webhook has been sent to a real PSA',
+    p > 0 && md.slice(p, p + 5000).includes('**No security webhook has been sent to a real PSA.**'), 'docs/security-invariants.md');
   console.log('\n§124 Security webhooks (0.132): off by default, a closed event list of ids and listed values, security:configure with security.webhook before the audit and the write, HMAC-signed through safePost, held by pauses, bounded retries, history only read');
 }
 
@@ -11409,10 +11409,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /async function monitoringDriftKindUi\(/.test(ui) && /await monitoringDriftKindUi\(page, f, vp, label\);/.test(ui)
       && /SECURITY_POLICY_DRIFT: \{\s*label: 'Security policy drift'/.test(read('apps/web/app/(app)/settings/monitoring/page.tsx')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs / settings/monitoring');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§125 (0.133)');
-  check('§125: CLAUDE.md has the paragraph, and it says no drift alert or reminder has been sent on a real fleet',
-    p > 0 && md.slice(p, p + 5000).includes('**No drift alert or exception reminder has been sent on a real fleet.**'), 'CLAUDE.md');
+  check('§125: docs/security-invariants.md has the paragraph, and it says no drift alert or reminder has been sent on a real fleet',
+    p > 0 && md.slice(p, p + 5000).includes('**No drift alert or exception reminder has been sent on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§125 Security alerts (0.133): drift alerts opt-in and in their own kind set, stale and unknown only hold, the history only read; exception reminders claimed once per threshold after the pause, to confirmed recipients, never the reason');
 }
 
@@ -11558,10 +11558,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /exception\.expiring/.test(docs) && /score\.band_changed/.test(docs) && /\bResend\b/.test(docs) && /x-rem0te-resend/i.test(docs)
       && /band change/i.test(read('docs/security-scores.md')) && /exception\.expiring/.test(read('docs/security-exceptions.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§126 (0.134)');
-  check('§126: CLAUDE.md has the paragraph, and it says no resent delivery or new event has been sent to a real PSA',
-    p > 0 && md.slice(p, p + 6000).includes('**No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**'), 'CLAUDE.md');
+  check('§126: docs/security-invariants.md has the paragraph, and it says no resent delivery or new event has been sent to a real PSA',
+    p > 0 && md.slice(p, p + 6000).includes('**No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**'), 'docs/security-invariants.md');
   console.log('\n§126 Security webhook events (0.134): resend as a new series on the same row (security:configure, never a fresh sign-in, three at most, audited, one amended transition), exception.expiring from the exception\'s own moment, band changes recorded by the score sweep with "not enough evidence" its own band');
 }
 
@@ -11708,10 +11708,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-report-exports\.mjs/.test(read('.github/workflows/ci.yml')) && /\breport-exports\b/.test(read('scripts/run-e2e.sh'))
       && /async function customerBrandingUi\(/.test(ui) && /await customerBrandingUi\(page, f, vp, label\);/.test(ui) && /schedule-format/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§127 (0.135)');
-  check('§127: CLAUDE.md has the paragraph, and it says no scheduled export or customer-branded report has reached a real customer',
-    p > 0 && md.slice(p, p + 5000).includes('**No scheduled export or customer-branded report has been sent to a real customer.**'), 'CLAUDE.md');
+  check('§127: docs/security-invariants.md has the paragraph, and it says no scheduled export or customer-branded report has reached a real customer',
+    p > 0 && md.slice(p, p + 5000).includes('**No scheduled export or customer-branded report has been sent to a real customer.**'), 'docs/security-invariants.md');
   console.log('\n§127 Report exports and customer branding (0.135): the Center\'s own export on a schedule (refused over the cap, audited, as the owner), formats agreeing with 0124, a customer\'s branding its owner\'s or a Platform Admin\'s, decoded and audited before the write, never served, the customer\'s own then the MSP\'s');
 }
 
@@ -11849,10 +11849,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§128: the docs say what triggers kev.exposure_changed and that the band history is on the Security tab',
     /kev\.exposure_changed/.test(read('docs/security-webhooks.md')) && /kev\.exposure_changed/.test(read('docs/vulnerabilities.md')) && /Score band changes/.test(read('docs/security-scores.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§128 (0.136)');
-  check('§128: CLAUDE.md has the paragraph, and it says no KEV event has been sent to a real PSA',
-    p > 0 && md.slice(p, p + 5000).includes('**No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**'), 'CLAUDE.md');
+  check('§128: docs/security-invariants.md has the paragraph, and it says no KEV event has been sent to a real PSA',
+    p > 0 && md.slice(p, p + 5000).includes('**No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§128 KEV exposure events and band history (0.136): exposure opens and ends only with a fresh KEV feed and a decided scan (unknown never ends one), one insert-only writer from the score sweep, a closed event of ids and a CVE id, and a scoped, bounded, read-only band history in words');
 }
 
@@ -11987,10 +11987,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /after a Windows Update scan/i.test(read('docs/vulnerabilities.md')) && /Known-exploited exposure history/.test(read('docs/vulnerabilities.md'))
       && /after a Windows Update scan/i.test(read('docs/security-webhooks.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§129 (0.137)');
-  check('§129: CLAUDE.md has the paragraph, and it says no exposure has been recorded from a real scan',
-    p > 0 && md.slice(p, p + 6000).includes('**No KEV exposure has been recorded from a real Windows scan or a real KEV download.**'), 'CLAUDE.md');
+  check('§129: docs/security-invariants.md has the paragraph, and it says no exposure has been recorded from a real scan',
+    p > 0 && md.slice(p, p + 6000).includes('**No KEV exposure has been recorded from a real Windows scan or a real KEV download.**'), 'docs/security-invariants.md');
   console.log('\n§129 KEV exposure on scan and its history (0.137): three exactly enumerated ways into the one writer, the prompt paths never throw and are bounded, inputs re-read under one per-computer lock that 0126 also takes in the chain check, and a scoped, bounded, read-only history that never says "not exposed"');
 }
 
@@ -12013,7 +12013,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - a filled primary control hovers onto the solid --primary-hover token
 //         (never a translucent primary), mapped to the draft in both themes;
 //       - CI runs the unit test, run-e2e.sh the e2e section, e2e-ui the browser
-//         walk; the docs and CLAUDE.md say what it is.
+//         walk; the docs and docs/security-invariants.md say what it is.
 {
   const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((q) => q.slice(1, -1)) ?? [];
@@ -12106,12 +12106,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /async function scheduleExportLinkUi\(/.test(ui) && /await scheduleExportLinkUi\(page, f, vp, label\);/.test(ui)
       && /a hovered primary button is the --primary-hover shade, at least 4\.5:1 with its ink/.test(ui) && /\[data-testid="security-findings-schedule"\]/.test(ui),
     'ci.yml / run-e2e.sh / e2e-report-exports.mjs / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const at = md.indexOf('§130 (0.138)');
-  check('§130: the docs say it only fills the form, and CLAUDE.md has the paragraph',
+  check('§130: the docs say it only fills the form, and docs/security-invariants.md has the paragraph',
     /Nothing is saved\*\* until you choose who receives it/.test(read('docs/security-reports.md')) && /--primary-hover/.test(read('docs/UI_DESIGN_SYSTEM.md'))
       && at > 0 && md.slice(at, at + 4000).includes('**No scheduled export made from the link has been sent to a real customer.**'),
-    'docs / CLAUDE.md');
+    'docs / docs/security-invariants.md');
   console.log('\n§130 Schedule this export and the control filter (0.138): a pure link of closed values drawn only on the server\'s may.create, a form that only fills, a control picker of the server\'s catalog, no API change, and a solid hover token');
 }
 
@@ -12245,13 +12245,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /400 days/.test(read('docs/security-findings.md')) && /400 days/.test(read('docs/security-scores.md')) && /400 days/.test(read('docs/security-webhooks.md'))
       && /### The security webhook delivery log \(0\.139\)/.test(read('docs/data-retention.md')) && /Fixed: not configurable/.test(read('docs/data-retention.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§131 (0.139)');
   // 0.144 (§136): sixteen from then on.
   // 0.152 (§144): seventeen.
-  check('§131: CLAUDE.md has the paragraph, and §33 says seventeen tables',
+  check('§131: docs/security-invariants.md has the paragraph, and §33 says seventeen tables',
     p > 0 && md.slice(p, p + 5000).includes('**No security history has been pruned on a real server yet.**')
-      && /It deletes or trims only in seventeen allow-listed tables/.test(md), 'CLAUDE.md');
+      && /It deletes or trims only in seventeen allow-listed tables/.test(md), 'docs/security-invariants.md');
   console.log('\n§131 Security history retention (0.139): a fixed 400 days, pruned only by the retention sweep (finding history, daily scores but each computer\'s newest, final deliveries and their resends under a transaction-local flag 0128 alone accepts), never re-sent');
 }
 
@@ -12355,10 +12355,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§132: the docs describe the certificate checks and say what is not checked',
     /certificate/i.test(read('docs/security-findings.md')) && /never (sent|leaves)/i.test(read('docs/security-findings.md')) && /revocation/i.test(read('docs/security-findings.md')),
     'docs/security-findings.md');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§132 (0.140)');
-  check('§132: CLAUDE.md has the paragraph, and it says the certificate read has never run on real Windows',
-    p > 0 && md.slice(p, p + 6000).includes('**The certificate read has never run on real Windows.**'), 'CLAUDE.md');
+  check('§132: docs/security-invariants.md has the paragraph, and it says the certificate read has never run on real Windows',
+    p > 0 && md.slice(p, p + 6000).includes('**The certificate read has never run on real Windows.**'), 'docs/security-invariants.md');
   console.log('\n§132 Windows machine certificates (0.140): four LocalMachine stores by fixed path inside the guarded palette, six fields and no subject or key leaving the device, three observation controls where unknown is never pass, and the baseline judged in the Windows lab');
 }
 
@@ -12506,10 +12506,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /## Score weights/.test(read('docs/security-scores.md')) && /Known exploited vulnerabilities/.test(read('docs/security-scores.md'))
       && /never stored/i.test(read('docs/security-scores.md')) && /tenant/i.test(read('docs/security-center.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§133 (0.141)');
-  check('§133: CLAUDE.md has the paragraph, and it says no weights have been used on a real fleet',
-    p > 0 && md.slice(p, p + 7000).includes('**No score weights have been used on a real fleet.**'), 'CLAUDE.md');
+  check('§133: docs/security-invariants.md has the paragraph, and it says no weights have been used on a real fleet',
+    p > 0 && md.slice(p, p + 7000).includes('**No score weights have been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§133 Score weights and roll-ups (0.141): a closed, bounded weights list changed only with security:configure, a fresh confirmation and an audit row; history keeps each day\'s digest; backups and alerts only for a reader who may see them and never stored; the KEV factor only when the feed is on and fresh; tenant roll-ups a Platform Admin\'s');
 }
 
@@ -12628,10 +12628,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /\[data-testid="security-policy-starts"\]/.test(read('apps/web/scripts/e2e-ui.mjs')) && /Group into one alert from this many devices/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
 
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§134 (0.142)');
-  check('§134: CLAUDE.md has the paragraph, and it says none of it has been used on a real fleet',
-    p > 0 && md.slice(p, p + 6000).includes('**No schedule, grouped alert or management signal has been used on a real fleet.**'), 'CLAUDE.md');
+  check('§134: docs/security-invariants.md has the paragraph, and it says none of it has been used on a real fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No schedule, grouped alert or management signal has been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§134 security policy lifecycle (0.142): assignments decided from their dates on every read with one conditional, audited writer for history, opt-in drift grouping that hides no device\'s own alert, and management signals that only turn "none" into "unknown"');
 }
 
@@ -12795,10 +12795,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-vuln-sentry\.mjs/.test(read('.github/workflows/ci.yml')) && /\svuln-sentry\b[^\n]*; do run\b/.test(run)
       && /\[data-testid="vuln-accept-dialog"\]/.test(ui) && /\[data-testid="kev-changes-held"\]/.test(ui) && /\[data-testid="vuln-exceptions"\]/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§135 (0.143)');
-  check('§135: CLAUDE.md has the paragraph, and it says no NVD or Security Update Guide request has been made',
-    p > 0 && md.slice(p, p + 7000).includes('**No real NVD or Security Update Guide request has been made from this server.**'), 'CLAUDE.md');
+  check('§135: docs/security-invariants.md has the paragraph, and it says no NVD or Security Update Guide request has been made',
+    p > 0 && md.slice(p, p + 7000).includes('**No real NVD or Security Update Guide request has been made from this server.**'), 'docs/security-invariants.md');
   console.log('\n§135 Vulnerability management (0.143): two more feeds off by default, one id per NVD request under its rate, strict parsing, build matches counted apart with every Unknown before "no match", and exceptions granted in order and never removing an exposure');
 }
 
@@ -12824,7 +12824,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         authority, not critical); every settable macOS and Linux control
 //         declares its authority from those facts only, and assessInventory
 //         hands the parsed facts to the one store;
-//       - CLAUDE.md says none of it has run on a real Mac or Linux host.
+//       - docs/security-invariants.md says none of it has run on a real Mac or Linux host.
 {
   const SRC = 'apps/api/src';
   const PF = read(`${SRC}/security-center/posix-facts.ts`);
@@ -12888,10 +12888,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /\blinux-agent\b/.test(read('scripts/run-e2e.sh')) && /\bmacos-agent\b/.test(read('scripts/run-e2e.sh'))
       && /linux\.antivirus\.clamav/.test(read('apps/api/scripts/e2e-linux-agent.mjs')) && /mac\.xprotect\.current/.test(read('apps/api/scripts/e2e-macos-agent.mjs')),
     'ci.yml / run-e2e.sh / e2e suites');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§137 (0.145)');
-  check('§137: CLAUDE.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
-    p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
+  check('§137: docs/security-invariants.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
+    p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'docs/security-invariants.md');
   console.log('\n§137 macOS and Linux administrators, antivirus age and authority (0.145): counts never names, an age bucket, presence facts that name mdm only from a profile and otherwise only make unknown');
 }
 
@@ -12984,12 +12984,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /### Chained security history \(0\.144\)/.test(read('docs/data-retention.md')) && /400 days/.test(read('docs/vulnerabilities.md'))
       && /400 days/.test(read('docs/security-policies.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§136 (0.144)');
   // 0.152 (§144): seventeen.
-  check('§136: CLAUDE.md has the paragraph, and §33 says seventeen tables',
+  check('§136: docs/security-invariants.md has the paragraph, and §33 says seventeen tables',
     p > 0 && md.slice(p, p + 5000).includes('**No chained security history has been pruned on a real server yet.**')
-      && /It deletes or trims only in seventeen allow-listed tables/.test(md), 'CLAUDE.md');
+      && /It deletes or trims only in seventeen allow-listed tables/.test(md), 'docs/security-invariants.md');
   console.log('\n§136 Chained security history retention (0.144): KEV exposure, band changes and policy drift kept 400 days, each chain\'s newest row at any age, pruned only by the retention sweep under the flag 0133\'s guards require');
 }
 
@@ -13015,7 +13015,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         ScheduleExportLink and the pure link module, whose lists are the
 //         API's;
 //       - CI runs the unit tests, run-e2e.sh the e2e, e2e-ui the browser walk;
-//         the docs and CLAUDE.md say what it is.
+//         the docs and docs/security-invariants.md say what it is.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((q) => q.slice(1, -1)) ?? [];
@@ -13105,10 +13105,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /tenant/i.test(read('docs/security-center.md')) && /0\.146/.test(read('docs/security-center.md'))
       && /security-vulnerabilities/.test(read('docs/security-reports.md')) && /security-vulnerable-devices/.test(read('docs/security-reports.md')),
     'docs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§138 (0.146)');
-  check('§138: CLAUDE.md has the paragraph, and it says no tenant view or scheduled vulnerability export has been used for real',
-    p > 0 && md.slice(p, p + 6000).includes('**No tenant-level view or scheduled vulnerability export has been used on a real fleet.**'), 'CLAUDE.md');
+  check('§138: docs/security-invariants.md has the paragraph, and it says no tenant view or scheduled vulnerability export has been used for real',
+    p > 0 && md.slice(p, p + 6000).includes('**No tenant-level view or scheduled vulnerability export has been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§138 Tenant views and vulnerability export schedules (0.146): every level read takes a Platform Admin\'s tenant through scope(), audited by id; the two vulnerability exports scheduled with one closed filter each, run as the owner through their own service');
 }
 // ── §139 (0.147): the NVD API key, and MDM enrolment as an authority signal
@@ -13136,7 +13136,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - an enrolment only turns none into unknown (detectAuthority) and
 //         adds the mdm_enrolled signal; it never names an authority, and an
 //         unknown enrolment changes nothing;
-//       - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says neither
+//       - CI, run-e2e.sh and e2e-ui run the proofs; docs/security-invariants.md says neither
 //         has been used for real.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -13233,10 +13233,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /0\.147 \(sec\.vuln-nvd-api-key, §139\)/.test(read('apps/api/scripts/e2e-vuln-sentry.mjs')) && /0\.147 \(sec\.authority-enrolment-read, §139\)/.test(read('apps/api/scripts/e2e-security-authority.mjs'))
       && ui.includes('[data-testid="nvd-key-state"]'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§139 (0.147)');
-  check('§139: CLAUDE.md has the paragraph, and it says no key has been sent to the NVD and no enrolment read on a real device',
-    p > 0 && md.slice(p, p + 6000).includes('**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**'), 'CLAUDE.md');
+  check('§139: docs/security-invariants.md has the paragraph, and it says no key has been sent to the NVD and no enrolment read on a real device',
+    p > 0 && md.slice(p, p + 6000).includes('**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**'), 'docs/security-invariants.md');
   console.log('\n§139 The NVD API key and MDM enrolment (0.147): a sealed, write-only key sent only as a header under a bounded keyed pace, and a presence-only enrolment read that turns none into unknown and never names an authority');
 }
 
@@ -13263,7 +13263,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - the report service hands REPORT_FONTS to the layout once and logs
 //         only the load error;
 //       - CI runs unit-pdf-unicode, run-e2e.sh e2e-security-reports with its
-//         0.151 section; CLAUDE.md says no such PDF has reached a customer.
+//         0.151 section; docs/security-invariants.md says no such PDF has reached a customer.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
   const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
@@ -13313,10 +13313,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-pdf-unicode\.mjs/.test(ci) && /\bsecurity-reports\b/.test(run)
       && /0\.151: a non-Latin name prints as itself in the embedded font \(sec\.reports-unicode\)/.test(read('apps/api/scripts/e2e-security-reports.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§143 (0.151)');
-  check('§143: CLAUDE.md has the paragraph, and it says no such PDF has been sent to a real customer',
-    p > 0 && md.slice(p, p + 6000).includes('**No PDF with a non-Latin name has been sent to a real customer.**'), 'CLAUDE.md');
+  check('§143: docs/security-invariants.md has the paragraph, and it says no such PDF has been sent to a real customer',
+    p > 0 && md.slice(p, p + 6000).includes('**No PDF with a non-Latin name has been sent to a real customer.**'), 'docs/security-invariants.md');
   console.log('\n§143 A Unicode font in PDF reports (0.151): a pure TrueType subsetter, one committed DejaVu font read once beside the code, Type0 / Identity-H with a ToUnicode map only when WinAnsi cannot show a string, U+FFFD for a missing glyph');
 }
 
@@ -13344,7 +13344,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         from a fresh inventory and fresh feed, and none_found only last;
 //       - two GETs: the Center's under security:view starting in scope(),
 //         the device's under computers:view with its scope; no write route;
-//       - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says no real
+//       - CI, run-e2e.sh and e2e-ui run the proofs; docs/security-invariants.md says no real
 //         NVD third-party request has been made.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -13418,10 +13418,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-vuln-apps\.mjs/.test(ci) && /\bvuln-apps\b/.test(run)
       && ui.includes('[data-testid="third-party-feed"]') && ui.includes('[data-testid="device-third-party-state"]'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§140 (0.148)');
-  check('§140: CLAUDE.md has the paragraph, and it says no third-party application has been looked up in the real NVD',
-    p > 0 && md.slice(p, p + 6000).includes('**No third-party application has been looked up in the real NVD from this server.**'), 'CLAUDE.md');
+  check('§140: docs/security-invariants.md has the paragraph, and it says no third-party application has been looked up in the real NVD',
+    p > 0 && md.slice(p, p + 6000).includes('**No third-party application has been looked up in the real NVD from this server.**'), 'docs/security-invariants.md');
   console.log('\n§140 Third-party application CVEs (0.148): a fifth feed, off by default, asking the NVD only guessed product names and versions; matches labelled possible, kept apart and never counted as exposed');
 }
 
@@ -13539,10 +13539,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-security-requests\.mjs/.test(ci) && /\bsecurity-requests\b/.test(run)
       && ui.includes('[data-testid="remediation-requests"]'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§141 (0.149)');
-  check('§141: CLAUDE.md has the paragraph, and it says no real PSA has called the two routes',
-    p > 0 && md.slice(p, p + 6000).includes('**No real PSA has asked for a re-check or a fix, and no re-check has run on a real Windows device.**'), 'CLAUDE.md');
+  check('§141: docs/security-invariants.md has the paragraph, and it says no real PSA has called the two routes',
+    p > 0 && md.slice(p, p + 6000).includes('**No real PSA has asked for a re-check or a fix, and no re-check has run on a real Windows device.**'), 'docs/security-invariants.md');
   console.log('\n§141 Security request API (0.149): a re-check queues the read-only security keys and a fix request is a record; scoped by the Center, the pool and the integration pause refused, audited first, nothing planned, signed or run');
 }
 
@@ -13567,7 +13567,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       Center's three tenant-level reports, never moved; delivered through
 //       the same ownerRefusal and the Center's own export with the tenant;
 //       0139 CHECKs the shape and the three reports, as TENANT_LEVEL_REPORTS;
-//     - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says neither has
+//     - CI, run-e2e.sh and e2e-ui run the proofs; docs/security-invariants.md says neither has
 //       run on a real fleet.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -13661,12 +13661,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-fleet-aggregates\.mjs/.test(ci) && /\sfleet-aggregates( [a-z0-9-]+)*; do run\b/.test(run)
       && /FLEET_AGGREGATES_API_PORT \?\? 4441\)/.test(read('apps/api/scripts/e2e-fleet-aggregates.mjs')) && /a tenant's level links its schedule with the tenant/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§142 (0.150)');
-  check('§142: CLAUDE.md has the paragraph, and it says neither has run on a real fleet',
+  check('§142: docs/security-invariants.md has the paragraph, and it says neither has run on a real fleet',
     p > 0 && md.slice(p, p + 6000).includes('**No figure has been counted in the database from a real fleet, and no tenant-level schedule has been sent to a real customer.**')
       && /5,000/.test(read('docs/server-sizing.md')) && /tenant/i.test(read('docs/security-reports.md')) && /0\.150/.test(read('docs/security-reports.md')),
-    'CLAUDE.md / docs');
+    'docs/security-invariants.md / docs');
   console.log('\n§142 Fleet aggregates and tenant-level schedules (0.150): the overview and the device reports counted in SQL over the caller\'s own visible ids, and a Platform Admin\'s schedule for one tenant');
 }
 
@@ -13768,10 +13768,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§147: the docs say what each lab proves and what it cannot, and that no run has been recorded',
     /0\.155/.test(doc) && /sec\.posix-lab-variants/.test(doc) && /sec\.authority-enrolment-real-mdm/.test(doc) && /\*\*Nothing is fetched\*\*/.test(doc) && /recorded real month/.test(read('docs/vulnerabilities.md')),
     'docs/lab-testing.md / docs/vulnerabilities.md');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§147 (0.155)');
-  check('§147: CLAUDE.md has the paragraph, and it says no lab run has been recorded',
-    p > 0 && md.slice(p, p + 6000).includes('**No run of either lab has been recorded yet.**'), 'CLAUDE.md');
+  check('§147: docs/security-invariants.md has the paragraph, and it says no lab run has been recorded',
+    p > 0 && md.slice(p, p + 6000).includes('**No run of either lab has been recorded yet.**'), 'docs/security-invariants.md');
   void J;
   console.log('\n§147 Security lab proofs (0.155): the agents\' own reads on real Windows, macOS and Linux runners, judged by the portal\'s own modules, never production, never a real feed');
 }
@@ -13792,7 +13792,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       view's own scope(), every row "possible", refused above the cap and
 //       never cut, csvCell, REPORT_EXPORTED with logOrFail before the body;
 //       schedulable as the last two SCHEDULABLE_REPORTS, 0140 CHECKs them;
-//     - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says none of it
+//     - CI, run-e2e.sh and e2e-ui run the proofs; docs/security-invariants.md says none of it
 //       has run on a real fleet.
 {
   const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -13901,11 +13901,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /\sremediation-retention\b/.test(run) && /REMEDIATION_RETENTION_API_PORT \?\? 4511\)/.test(read('apps/api/scripts/e2e-remediation-retention.mjs'))
       && /\bvuln-apps\b/.test(run) && /\breport-exports\b/.test(run) && ui.includes('[data-testid="third-party-devices-schedule"]'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§144 (0.152)');
-  check('§144: CLAUDE.md has the paragraph, and it says none of it has run on a real fleet',
+  check('§144: docs/security-invariants.md has the paragraph, and it says none of it has run on a real fleet',
     p > 0 && md.slice(p, p + 6000).includes('**No alert count, prune or third-party export has run on a real fleet.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§144 Health report alert counts in SQL, remediation request retention and third-party exports (0.152)');
 }
 
@@ -13984,10 +13984,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-remediation-act\.mjs/.test(ci) && /\bremediation-act\b/.test(run)
       && ui.includes('[data-testid="remediation-fix-schedule"]') && /function signedRecordGroups\(f\)/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§145 (0.153)');
-  check('§145: CLAUDE.md has the paragraph, and it says no real PSA has read a request back',
-    p > 0 && md.slice(p, p + 6000).includes('**No real PSA has read a request back, and no request has been resolved by a real Windows reading.**'), 'CLAUDE.md');
+  check('§145: docs/security-invariants.md has the paragraph, and it says no real PSA has read a request back',
+    p > 0 && md.slice(p, p + 6000).includes('**No real PSA has read a request back, and no request has been resolved by a real Windows reading.**'), 'docs/security-invariants.md');
   console.log('\n§145 Acting on a remediation request (0.153): links to the existing flows only, a request resolved by a fresh pass through one conditional write and its audit row, read back under the request scope');
 }
 
@@ -14018,7 +14018,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - the console card draws nothing when the integration is not
 //         configured (standalone first);
 //       - CI runs unit-cs-security, run-e2e.sh e2e-cs-security-share (port
-//         4521); CLAUDE.md says nothing has been sent to a real ClientSt0r.
+//         4521); docs/security-invariants.md says nothing has been sent to a real ClientSt0r.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
   const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
@@ -14083,12 +14083,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-cs-security\.mjs/.test(ci) && /\scs-security-share\b/.test(run.slice(run.indexOf('for t in credentials')))
       && /CSS_API_PORT \?\? 4521\)/.test(read('apps/api/scripts/e2e-cs-security-share.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§146 (0.154)');
-  check('§146: CLAUDE.md has the paragraph, and it says nothing has been sent to a real ClientSt0r or PSA',
+  check('§146: docs/security-invariants.md has the paragraph, and it says nothing has been sent to a real ClientSt0r or PSA',
     p > 0 && md.slice(p, p + 6000).includes('**No security summary has been sent to a real ClientSt0r, and no ticket link has been opened on a real PSA.**')
       && /P17/.test(read('INTEGRATION_COORDINATION.md')) && /security_findings_v1/.test(read('docs/integration-clientst0r.md')),
-    'CLAUDE.md / docs');
+    'docs/security-invariants.md / docs');
   console.log('\n§146 Security summaries for ClientSt0r and ticket links (0.154): proposed, gated on the peer\'s signed feature, after containment, audited first, ids and closed values only; a ticket link only to the connector\'s own host');
 }
 
@@ -14114,7 +14114,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         and only SecurityRemediationRequestsService writes the table; 0143
 //         refuses an UPDATE and a row that is not its request's stored close;
 //         the sweep reads it with findMany only; the event is built key by key;
-//       - CI runs the unit tests, run-e2e.sh the e2e suites; CLAUDE.md has
+//       - CI runs the unit tests, run-e2e.sh the e2e suites; docs/security-invariants.md has
 //         the paragraph.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -14206,11 +14206,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /\sremediation-webhooks\b/.test(loop) && /\salert-tickets\b/.test(loop) && /\svuln-apps\b/.test(loop)
       && /REMWH_API_PORT \?\? 4601\)/.test(read('apps/api/scripts/e2e-remediation-webhooks.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§148 (0.156)');
-  check('§148: CLAUDE.md has the paragraph, and it says no event, PDF or link has reached a real PSA or customer',
+  check('§148: docs/security-invariants.md has the paragraph, and it says no event, PDF or link has reached a real PSA or customer',
     p > 0 && md.slice(p, p + 7000).includes('**No remediation.closed event has been sent to a real PSA, no PDF with a third-party section has reached a real customer, and no alert ticket link has been opened on a real PSA.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§148 Alert ticket links, third-party matches in the PDF, remediation.closed (0.156): links only from the server\'s decision, a section only while its feed is on and labelled possible, a close history written with each close and read by the sweep');
 }
 
@@ -14235,7 +14235,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - 0144: the verdicts, the key, the patterns, "fixed" only from a
 //         whole answer; nothing about a computer;
 //       - CI runs unit-vuln-distro, run-e2e.sh e2e-vuln-distro (port 4611);
-//         CLAUDE.md says no real OSV.dev request has been made.
+//         docs/security-invariants.md says no real OSV.dev request has been made.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
   const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
@@ -14301,11 +14301,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /VULN_DISTRO_API_PORT \?\? 4611\)/.test(read('apps/api/scripts/e2e-vuln-distro.mjs'))
       && ui.includes("'kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'") && ui.includes('data-testid="third-party-distro"'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§149 (0.157)');
-  check('§149: CLAUDE.md has the paragraph, and it says no distribution advisory has been fetched from the real OSV.dev',
+  check('§149: docs/security-invariants.md has the paragraph, and it says no distribution advisory has been fetched from the real OSV.dev',
     p > 0 && md.slice(p, p + 6000).includes('**No distribution advisory has been fetched from the real OSV.dev from this server.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§149 Distribution advisories (0.157): off by default, one POST to one fixed host with the package only, fixed withdraws with its advisory, affected stays possible, no answer unchanged');
 }
 
@@ -14335,7 +14335,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - INTEGRATION_REQUEST_SWEEP=off is exact, in run-e2e.sh, e2e-ui.mjs
 //         and OFF_SWITCHES;
 //       - CI runs unit-integration-r3; run-e2e.sh runs e2e-integration-r3
-//         (port 4621); CLAUDE.md says no real ClientSt0r has called it.
+//         (port 4621); docs/security-invariants.md says no real ClientSt0r has called it.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
   const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
@@ -14404,12 +14404,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /node apps\/api\/scripts\/unit-integration-r3\.mjs/.test(ci) && /\sintegration-r3\b/.test(run.slice(run.indexOf('for t in credentials')))
       && /R3_API_PORT \?\? 4621\)/.test(read('apps/api/scripts/e2e-integration-r3.mjs')),
     'run-e2e.sh / e2e-ui.mjs / posture.ts / ci.yml');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§150 (0.158)');
-  check('§150: CLAUDE.md has the paragraph, and it says no real ClientSt0r has called a revision 3 route',
+  check('§150: docs/security-invariants.md has the paragraph, and it says no real ClientSt0r has called a revision 3 route',
     p > 0 && md.slice(p, p + 6000).includes('**No real ClientSt0r has called a revision 3 route.**')
       && /BUILT on rem0te's side in 0\.158/.test(read('INTEGRATION_COORDINATION.md')) && /\| 3 \| 0\.158 \|/.test(read('docs/contracts/ticket-rmm-v1/README.md')),
-    'CLAUDE.md / docs');
+    'docs/security-invariants.md / docs');
   console.log('\n§150 Contract revision 3 (0.158): requests only, through the console\'s own paths as the technician, after the integration pause; results redacted and bounded; signed events, held under a pause; no view-only link');
 }
 
@@ -14426,7 +14426,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - nothing typed is recorded; the fixture file goes and passwords are
 //         redacted;
 //       - the workflow is read-only, secret-free, on scratch and its own ports;
-//         CI runs the dry run; CLAUDE.md says no run is recorded.
+//         CI runs the dry run; docs/security-invariants.md says no run is recorded.
 {
   const D = 'apps/web/scripts/screen-reader';
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -14474,11 +14474,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /sr-lab\.mjs --reader nvda --in-place/.test(wf) && /sr-lab\.mjs --reader voiceover --in-place/.test(wf)
       && /node apps\/web\/scripts\/screen-reader\/sr-lab\.mjs --dry-run/.test(ci),
     '.github/workflows/lab-screen-reader.yml / ci.yml');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§151 (0.159)');
-  check('§151: CLAUDE.md has the paragraph, and it says no run of the lab is recorded',
+  check('§151: docs/security-invariants.md has the paragraph, and it says no run of the lab is recorded',
     p > 0 && md.slice(p, p + 5000).includes('**No run of the screen-reader lab has been recorded yet.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§151 Screen-reader lab (0.159): the e2e-ui.mjs refusals, a disposable runner only, its own API only, every sweep off, dev dependencies only, nothing typed recorded');
 }
 
@@ -14611,11 +14611,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-apikey-identity\.mjs/.test(ci) && /\sapikey-identity\b/.test(run.slice(run.indexOf('for t in credentials'), run.indexOf('for t in credentials') + 4000))
       && /APIKEY_IDENTITY_API_PORT \?\? 4631\)/.test(read('apps/api/scripts/e2e-apikey-identity.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§152 (0.161)');
-  check('§152: CLAUDE.md has the paragraph, and it says no real integration has been run against it',
+  check('§152: docs/security-invariants.md has the paragraph, and it says no real integration has been run against it',
     p > 0 && md.slice(p, p + 6000).includes('**No real integration has called the public API as a machine principal yet.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§152 API keys as machine principals (0.161): no owner-shaped actor, nothing interactive passes, every route declared, audited as the key, invites by email');
 }
 
@@ -14712,11 +14712,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /IF NEW\.action = 'MSA_PASSWORD_REVEALED' THEN RAISE EXCEPTION/.test(mm) && /AUDIT_UNAVAILABLE/.test(mm)
       && /IF NEW\.action = 'MSA_PASSWORD_RELEASED' THEN RAISE EXCEPTION/.test(ms) && /AUDIT_UNAVAILABLE/.test(ms),
     'e2e-msa-managed.mjs / e2e-msa-sessions.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§153 (0.162)');
-  check('§153: CLAUDE.md has the paragraph, and it says no real Windows endpoint has been tested against it',
+  check('§153: docs/security-invariants.md has the paragraph, and it says no real Windows endpoint has been tested against it',
     p > 0 && md.slice(p, p + 6000).includes('**No real Windows endpoint has been tested against any of it.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§153 Remote access policy (0.162): the permanent password only where a policy allows it, for everyone; allowing asks; no member view-only; rotations scoped, evidenced and never done until acknowledged');
 }
 
@@ -14787,11 +14787,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /^for t in [^\n]*\bpanel-upgrade\b[^\n]*; do run "\$t" node "scripts\/e2e-\$t\.mjs"; done/m.test(read('scripts/run-e2e.sh'))
       && /git fetch --no-tags --depth=1 origin \+refs\/tags\/v0\.103\.0:refs\/tags\/v0\.103\.0/.test(read('.github/workflows/ci.yml')),
     'scripts/run-e2e.sh / .github/workflows/ci.yml');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§154 (0.163)');
-  check('§154: CLAUDE.md has the paragraph, and it says no full VM upgrade has been done',
+  check('§154: docs/security-invariants.md has the paragraph, and it says no full VM upgrade has been done',
     p > 0 && md.slice(p, p + 5000).includes('**No full install and upgrade from v0.103.0 has run on a disposable VM.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§154 Release channels (0.163): no GET mutates, no partial deploy, versions apart, evidence without keys, an offline SBOM');
 }
 
@@ -14998,11 +14998,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /run: node apps\/api\/scripts\/unit-audit-findings\.mjs/.test(ci) && runsInCi('e2e-credential-release.mjs') && runsInCi('e2e-security-audit.mjs')
       && /const PORT = Number\(process\.env\.CREDENTIAL_RELEASE_API_PORT \?\? 4711\);/.test(read('apps/api/scripts/e2e-credential-release.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§155 (0.164)');
-  check('§155: CLAUDE.md has the paragraph, and it says no real endpoint has verified consent, termination or the rotation of disclosed passwords',
+  check('§155: docs/security-invariants.md has the paragraph, and it says no real endpoint has verified consent, termination or the rotation of disclosed passwords',
     p > 0 && md.slice(p, p + 5000).includes('**No real endpoint has verified consent, session termination or the rotation of disclosed passwords.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log(`\n§155 Historical findings (0.164): ${rows.length} rows, ${counts.automated} with automated evidence, ${counts.none} none, ${counts.na} n/a; every Legacy credential release withheld on audit failure`);
 }
 
@@ -15057,10 +15057,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§156: CI runs unit-dashboard-queue.mjs; run-e2e.sh runs e2e-work-queue (port 4661)',
     /run: node apps\/api\/scripts\/unit-dashboard-queue\.mjs/.test(ci) && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('work-queue'))
       && /const PORT = Number\(process\.env\.QUEUE_API_PORT \?\? 4661\);/.test(read('apps/api/scripts/e2e-work-queue.mjs')), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§156 (0.165)');
-  check('§156: CLAUDE.md has the paragraph, and it says no real fleet has used the queue',
-    p > 0 && md.slice(p, p + 5000).includes('**No real fleet has worked from these causes yet.**'), 'CLAUDE.md');
+  check('§156: docs/security-invariants.md has the paragraph, and it says no real fleet has used the queue',
+    p > 0 && md.slice(p, p + 5000).includes('**No real fleet has worked from these causes yet.**'), 'docs/security-invariants.md');
   console.log('\n§156 Work queue causes (0.165): pure ranking and grouping, read-only causes, each scoped and gated on acting');
 }
 
@@ -15156,11 +15156,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('invite-accept'))
       && /const PORT = Number\(process\.env\.INVITE_ACCEPT_API_PORT \?\? 4671\);/.test(read('apps/api/scripts/e2e-invite-accept.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§157 (0.166)');
-  check('§157: CLAUDE.md has the paragraph, and it says no real invited person has accepted on a real server',
+  check('§157: docs/security-invariants.md has the paragraph, and it says no real invited person has accepted on a real server',
     p > 0 && md.slice(p, p + 5000).includes('**No real invited person has accepted an invitation on a real server.**'),
-    'CLAUDE.md');
+    'docs/security-invariants.md');
   console.log('\n§157 Accepting an invitation (0.166): the token as a SHA-256, one conditional consume with nothing read first, refused for a removed membership, an existing account untouched, audited, rate-limited');
 }
 
@@ -15213,10 +15213,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§158: CI runs the unit tests; the browser suite proves five rows at 1366 × 768 for the administrator, an owner and a restricted technician',
     /unit-dashboard-layout\.mjs/.test(ci) && /unit-dashboard-queue\.mjs/.test(ci) && /async function dashboardHome\(/.test(ui) && /await dashboardHome\(browser, f, theme, label\);/.test(ui)
       && /m\.rowsVisible >= 5 && m\.per >= 5/.test(ui) && /restricted technician/.test(ui) && /a live refresh keeps the selected row, its preview and the keyboard focus/.test(ui), 'ci.yml / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§158 (0.167)');
-  check('§158: CLAUDE.md has the paragraph, and it says no real fleet has worked from the views',
-    p > 0 && md.slice(p, p + 5000).includes('**No real technician has worked from these views yet.**'), 'CLAUDE.md');
+  check('§158: docs/security-invariants.md has the paragraph, and it says no real fleet has worked from the views',
+    p > 0 && md.slice(p, p + 5000).includes('**No real technician has worked from these views yet.**'), 'docs/security-invariants.md');
   console.log('\n§158 Technician home (0.167): My devices and a site only narrow; the preview asks nothing; five rows at 1366 × 768');
 }
 
@@ -15297,10 +15297,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const e2e = read('scripts/run-e2e.sh');
   check('§159: CI runs unit-kb-holds.mjs; run-e2e.sh runs e2e-kb-holds (port 4681)',
     /unit-kb-holds\.mjs/.test(ci) && /for t in blackouts kb-holds /.test(e2e) && /KB_HOLD_API_PORT \?\? 4681/.test(read('apps/api/scripts/e2e-kb-holds.mjs')), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§159 (0.169)');
-  check('§159: CLAUDE.md has the paragraph, and it says nothing has run on real Windows',
-    p > 0 && md.slice(p, p + 6000).includes('**No KB hold, effective policy or device state has been used against real Windows.**'), 'CLAUDE.md');
+  check('§159: docs/security-invariants.md has the paragraph, and it says nothing has run on real Windows',
+    p > 0 && md.slice(p, p + 6000).includes('**No KB hold, effective policy or device state has been used against real Windows.**'), 'docs/security-invariants.md');
   console.log('\n§159 KB holds (0.169): a portal hold that never crosses a business or reaches the signer; effective policy and device states only read');
 }
 
@@ -15419,10 +15419,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('security-policy-rollout'))
       && /const PORT = Number\(process\.env\.SECURITY_POLICY_ROLLOUT_API_PORT \?\? 4691\);/.test(read('apps/api/scripts/e2e-security-policy-rollout.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§160 (0.170)');
-  check('§160: CLAUDE.md has the paragraph, and it says no rollout has judged a real fleet',
-    p > 0 && md.slice(p, p + 6000).includes('**No policy rollout has been approved or verified on a real fleet.**'), 'CLAUDE.md');
+  check('§160: docs/security-invariants.md has the paragraph, and it says no rollout has judged a real fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No policy rollout has been approved or verified on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§160 Policy rollouts (0.170): audit only, previewed, a second person for anything wider than one device, verified and rolled back; the scores named apart; findings in words');
 }
 
@@ -15519,10 +15519,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ci = read('.github/workflows/ci.yml'), runE2e = read('scripts/run-e2e.sh');
   check('§161: CI runs the unit test and run-e2e.sh the behavioural proof',
     /node apps\/api\/scripts\/unit-remote-health\.mjs/.test(ci) && /\bremote-access remote-health\b/.test(runE2e), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§161 (0.171)');
-  check('§161: CLAUDE.md has the paragraph, and it says no real RustDesk endpoint has been used',
-    p > 0 && md.slice(p, p + 6000).includes('**No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**'), 'CLAUDE.md');
+  check('§161: docs/security-invariants.md has the paragraph, and it says no real RustDesk endpoint has been used',
+    p > 0 && md.slice(p, p + 6000).includes('**No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**'), 'docs/security-invariants.md');
   console.log('\n§161 Remote support and agent health (0.171): three facts apart, Unknown is never fine, repair is text, Connect stages on evidence');
 }
 
@@ -15598,10 +15598,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const e2e = read('scripts/run-e2e.sh');
   check('§162: CI runs the three unit tests, run-e2e.sh the behavioural proof',
     /unit-template-preview\.mjs/.test(ci) && /unit-effective-permissions\.mjs/.test(ci) && /unit-install-detect\.mjs/.test(ci) && / automation-permissions /.test(e2e), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§162 (0.172)');
-  check('§162: CLAUDE.md has the paragraph, and it says no real technician or Windows data has been used',
-    p > 0 && md.slice(p, p + 6000).includes('**No preview, permissions view or install observation has been used on a real fleet.**'), 'CLAUDE.md');
+  check('§162: docs/security-invariants.md has the paragraph, and it says no real technician or Windows data has been used',
+    p > 0 && md.slice(p, p + 6000).includes('**No preview, permissions view or install observation has been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§162 Previews, effective permissions, install detection (0.172): read only, counts from the signer, off by default');
 }
 
@@ -15686,10 +15686,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§163: CI runs the unit test, run-e2e.sh the e2e, and e2e-integration holds the five contract-verification sections',
     /unit-ticket-subject-links\.mjs/.test(ci) && / ticket-subject-links /.test(e2e)
       && ['identity mapping', 'duplicate delivery and retries', 'resync after a receiver outage', 'revocation of a peer key'].every((s) => it.includes(`section('Contract verification: ${s}')`)), 'ci.yml / run-e2e.sh / e2e-integration.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§163 (0.173)');
-  check('§163: CLAUDE.md has the paragraph, and it says no real ClientSt0r has run against it',
-    p > 0 && md.slice(p, p + 5000).includes('**No real ClientSt0r has been run against this release, and no real ticket has been linked.**'), 'CLAUDE.md');
+  check('§163: docs/security-invariants.md has the paragraph, and it says no real ClientSt0r has run against it',
+    p > 0 && md.slice(p, p + 5000).includes('**No real ClientSt0r has been run against this release, and no real ticket has been linked.**'), 'docs/security-invariants.md');
   console.log('\n§163 ClientSt0r integration (0.173): ticket links carry ids and the time observed; one writer; health words never call an old answer Connected');
 }
 
@@ -15713,7 +15713,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - onboarding: the signed agent by runsSignedAgent's rule, monitors
 //         only for a reader who may see monitoring, patch facts only for one
 //         who sees every device; the optional list agrees with 0155;
-//       - the suites run (CI, run-e2e.sh, the browser suite), and CLAUDE.md
+//       - the suites run (CI, run-e2e.sh, the browser suite), and docs/security-invariants.md
 //         has the paragraph.
 {
   const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -15780,10 +15780,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§164: CI runs the unit tests, run-e2e.sh the suite, and the browser suite opens a drill and the delivery history',
     /unit-report-workflows\.mjs/.test(ci) && /\breport-workflows\b/.test(loop) && /\bonboarding\b/.test(loop)
       && /data-testid="figure-drill"/.test(ui) && /data-testid="delivery-diagnostics-open"/.test(ui) && /nine steps, the customer done/.test(ui), 'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§164 (0.174)');
-  check('§164: CLAUDE.md has the paragraph, and it says no real customer has used these yet',
-    p > 0 && md.slice(p, p + 6000).includes('**No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**'), 'CLAUDE.md');
+  check('§164: docs/security-invariants.md has the paragraph, and it says no real customer has used these yet',
+    p > 0 && md.slice(p, p + 6000).includes('**No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**'), 'docs/security-invariants.md');
   console.log('\n§164 Report workflows (0.174): a filter only fills, a drill is the report\'s own rule, diagnostics read only; the first customer judged from facts');
 }
 
@@ -15834,9 +15834,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ci = read('.github/workflows/ci.yml');
   const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
   check('§165: CI runs the unit test and run-e2e.sh the suite', /unit-effective-permissions\.mjs/.test(ci) && /\bdevice-read\b/.test(loop), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§165 (0.175)');
-  check('§165: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No technician with split grants has used this on a real fleet.**'), 'CLAUDE.md');
+  check('§165: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No technician with split grants has used this on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§165 Device reads (0.175): every display read of one device asks for View devices through the grant on it, as the list does');
 }
 
@@ -15925,9 +15925,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
   check('§166: CI runs the unit test and the inventory check, and run-e2e.sh the suite',
     /unit-route-access\.mjs/.test(ci) && /gen-route-inventory\.mjs --check/.test(ci) && /\broute-access\b/.test(loop), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§166 (0.176)');
-  check('§166: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No route has been refused for want of a declaration on a real server.**'), 'CLAUDE.md');
+  check('§166: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No route has been refused for want of a declaration on a real server.**'), 'docs/security-invariants.md');
   console.log('\n§166 Route access (0.176): every route declares how it is authorized; @Public and in-handler only as reviewed; the API refuses to start otherwise');
 }
 
@@ -15983,9 +15983,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§167: release-evidence.mjs believes only govulncheck\'s own summary lines and exits 1 on anything but none',
     /return \{ result: 'unrecognised', affected: null \};/.test(evs) && /govuln\.some\(\(g\) => g\.result !== 'none'\) \? 1 : 0;/.test(evs), 'scripts/release-evidence.mjs');
   check('§167: CI runs unit-release-ops.mjs', /node apps\/api\/scripts\/unit-release-ops\.mjs/.test(ci), 'ci.yml');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§167 (0.177)');
-  check('§167: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**install.sh has not been run on a real host with this change.**'), 'CLAUDE.md');
+  check('§167: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**install.sh has not been run on a real host with this change.**'), 'docs/security-invariants.md');
   console.log('\n§167 Release operations (0.177): the installer installs the resolved production manifest, ioredis is gone, the gate is proxy.ts, govulncheck runs on the agent');
 }
 
@@ -16125,10 +16125,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('mfa-enrol'))
       && /const PORT = Number\(process\.env\.MFA_ENROL_API_PORT \?\? 4531\);/.test(read('apps/api/scripts/e2e-mfa-enrol.mjs')),
     'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§168 (0.178)');
-  check('§168: CLAUDE.md has the paragraph, and it says no real person has enrolled at sign-in on a real server',
-    p > 0 && md.slice(p, p + 5000).includes('**No real person has enrolled an authenticator at sign-in on a real server.**'), 'CLAUDE.md');
+  check('§168: docs/security-invariants.md has the paragraph, and it says no real person has enrolled at sign-in on a real server',
+    p > 0 && md.slice(p, p + 5000).includes('**No real person has enrolled an authenticator at sign-in on a real server.**'), 'docs/security-invariants.md');
   console.log('\n§168 Password rule and enrolment at sign-in (0.178): one rule on every password path; an enrolment token is never a session, and only a verified first code issues one');
 }
 
@@ -16147,7 +16147,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //   - the map counts every visible computer and reads only those with an
 //     address, through the same visibility where; names only of its own
 //     located computers' customers;
-//   - CI runs the unit test and run-e2e.sh the suite; CLAUDE.md says it has
+//   - CI runs the unit test and run-e2e.sh the suite; docs/security-invariants.md says it has
 //     not run on a real fleet.
 {
   const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
@@ -16207,9 +16207,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ci = read('.github/workflows/ci.yml');
   const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
   check('§169: CI runs the unit test and run-e2e.sh the suite', /node apps\/api\/scripts\/unit-fleet-large\.mjs/.test(ci) && /\bfleet-large\b/.test(loop), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§169 (0.179)');
-  check('§169: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**None of it has been measured on a real fleet.**'), 'CLAUDE.md');
+  check('§169: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**None of it has been measured on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§169 Large fleets (0.179): oversized reports refused on a count before the read; the list page chosen first; the map reads only addresses');
 }
 
@@ -16234,7 +16234,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         sent, so an older agent's fingerprint is unchanged;
 //       - the partial label is per reading (partialNote), read from the basis,
 //         which no view or export carries;
-//       - CLAUDE.md says none of it has run on a real Mac or Linux host.
+//       - docs/security-invariants.md says none of it has run on a real Mac or Linux host.
 {
   const SRC = 'apps/api/src';
   const lin = shellCode(`${SRC}/public/linux-agent.ts`);
@@ -16302,10 +16302,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§170: CI runs unit-security-posix.mjs and unit-security-policy-rollout.mjs; run-e2e.sh runs the Linux and macOS agent suites',
     /run: node apps\/api\/scripts\/unit-security-posix\.mjs/.test(ci) && /unit-security-policy-rollout\.mjs/.test(ci)
       && loop.split(/\s+/).includes('linux-agent') && loop.split(/\s+/).includes('macos-agent'), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§170 (0.180)');
-  check('§170: CLAUDE.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
-    p > 0 && md.slice(p, p + 5000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
+  check('§170: docs/security-invariants.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
+    p > 0 && md.slice(p, p + 5000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'docs/security-invariants.md');
   console.log('\n§170 Every macOS and Linux administrator (0.180): primary groups, sudoers grants and nested groups, counted never named, a floor never a pass');
 }
 
@@ -16320,7 +16320,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         first, as their report routes do, and are kept inside devicesWhere;
 //       - the list never imports the reports service at run time (a token);
 //       - drillEntry is a link's parameter only, an id, with software drills;
-//       - the suites run, and CLAUDE.md has the paragraph.
+//       - the suites run, and docs/security-invariants.md has the paragraph.
 {
   const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const rs = strip(read('apps/api/src/reports/reports.service.ts'));
@@ -16350,9 +16350,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§172: CI runs the unit test, run-e2e.sh both suites, and the browser suite opens a health drill',
     /unit-report-drilldowns-health\.mjs/.test(ci) && /\breport-drilldowns-health\b/.test(loop) && /\bqueue-ring-gate\b/.test(loop)
       && read('apps/web/scripts/e2e-ui.mjs').includes('drill=health\\.[a-z_]+&drillDays='), 'ci.yml / run-e2e.sh / e2e-ui.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§172 (0.182)');
-  check('§172: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No drill-down or blocked pilot ring has been used on a real fleet.**'), 'CLAUDE.md');
+  check('§172: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No drill-down or blocked pilot ring has been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§172 Drill-downs (0.182): every device figure links to what it counts, through the report\'s own rule as the caller; a blocked pilot ring proved end to end');
 }
 
@@ -16451,9 +16451,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ci = read('.github/workflows/ci.yml');
   const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
   check('§173: CI runs the unit test and run-e2e.sh the suite', /unit-security-audit-0183\.mjs/.test(ci) && /\bsecurity-audit-0183\b/.test(loop), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§173 (0.183)');
-  check('§173: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has been used on a real fleet.**'), 'CLAUDE.md');
+  check('§173: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has been used on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§173 Security review of 2026-12-10 (0.183): no account takeover by a Business Owner, reads through visibility and grants, outbound hardening');
 }
 
@@ -16524,9 +16524,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     missing.length === 0 && /-run '\^TestLab' \. \.\/internal\/action\/ \.\/internal\/remote\//.test(read('.github/workflows/lab-windows.yml'))
       && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/lab_securedir_windows_test.go`)) && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/internal/remote/lab_dest_windows_test.go`)),
     missing.join(', ') || 'lab-windows.yml');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§174 (0.184)');
-  check('§174: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows.**'), 'CLAUDE.md');
+  check('§174: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows.**'), 'docs/security-invariants.md');
   console.log('\n§174 Windows agent fixes (0.184): locked state directories, a verified local root, held upload folders, installs from the verified manifest, protected uninstallers');
 }
 
@@ -16679,9 +16679,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ci = read('.github/workflows/ci.yml');
   const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
   check('§175: CI runs the unit test and run-e2e.sh the suite', /unit-security-audit-0185\.mjs/.test(ci) && /\bsecurity-audit-0185\b/.test(loop), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§175 (0.185)');
-  check('§175: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**'), 'CLAUDE.md');
+  check('§175: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**'), 'docs/security-invariants.md');
   console.log('\n§175 Portal and host-deployment security fixes (0.185): no sudo, a sandboxed API, per-user tray keys, a bounded pool, scoped matches');
 }
 
@@ -16823,10 +16823,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§176: CI runs the unit test and run-e2e.sh the suite (port 4791)',
     /run: node apps\/api\/scripts\/unit-security-audit-0186\.mjs/.test(ci) && /\bsecurity-audit-0186\b/.test(e2eLoop)
       && /SA186_API_PORT \?\? 4791\)/.test(read('apps/api/scripts/e2e-security-audit-0186.mjs')), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§176 (0.186)');
-  check('§176: CLAUDE.md has the paragraph, and it says none of it has met a real peer or fleet',
-    p > 0 && md.slice(p, p + 6000).includes('**No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**'), 'CLAUDE.md');
+  check('§176: docs/security-invariants.md has the paragraph, and it says none of it has met a real peer or fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**'), 'docs/security-invariants.md');
   console.log('\n§176 Security audit 0.186: one grant per device action, outbound revalidation, step-up bound to the session');
 }
 
@@ -16889,9 +16889,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const doc = read('docs/security-scans.md');
   check('§177: docs/security-scans.md records the scans in a dated table with verdicts',
     /\| Date \| Tool \| Version \| Finding \| Severity \| File \| Verdict \| Evidence \|/.test(doc), 'docs/security-scans.md');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§177 (0.187)');
-  check('§177: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No workflow added here has run on GitHub yet.**'), 'CLAUDE.md');
+  check('§177: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No workflow added here has run on GitHub yet.**'), 'docs/security-invariants.md');
   console.log('\n§177 Security scans (0.187): actions pinned and least-privilege, full scans in CI with a documented gate, SBOM on releases, DAST wired');
 }
 
@@ -16961,9 +16961,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const runE2e = read('scripts/run-e2e.sh');
   check('§178: CI runs the unit test and run-e2e.sh the suite (with the signer: RELEASE_BIN / ACTION_SIM)', /unit-policy-expiry\.mjs/.test(ci)
     && /if \[\[ -n "\$\{RELEASE_BIN:-\}" && -n "\$\{ACTION_SIM:-\}" \]\]; then run policy-expiry node scripts\/e2e-policy-expiry\.mjs/.test(runE2e), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§178 (0.188)');
-  check('§178: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**No signed policy has expired, been reminded about or been reviewed on a real fleet.**'), 'CLAUDE.md');
+  check('§178: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**No signed policy has expired, been reminded about or been reviewed on a real fleet.**'), 'docs/security-invariants.md');
   console.log('\n§178 Policy expiry (0.188): 90 days by default; never expires is an audited, step-up exception reviewed every 90 days');
 }
 
@@ -17074,9 +17074,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     ['apps/api/scripts/e2e-cs-security-share.mjs', 'apps/api/scripts/e2e-ai-timeline.mjs', 'apps/web/scripts/e2e-ui.mjs']
       .every((f) => read(f).includes("CLIENTST0R_PROPOSED_FEATURES: 'device_timeline_v1,ticket_create_request_v1,security_findings_v1'")), 'e2e suites');
   check('§179: docs/rustdesk-security.md is in the in-app docs', existsSync(join(ROOT, 'docs/rustdesk-security.md')) && read('apps/web/scripts/gen-docs-bundle.mjs').includes("['rustdesk-security.md'"), 'gen-docs-bundle.mjs');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§179 (0.189)');
-  check('§179: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**'), 'CLAUDE.md');
+  check('§179: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**'), 'docs/security-invariants.md');
   console.log('\n§179 RustDesk and remote access (0.189): no clipboard, checked clients, launcher IDs, verified Linux/macOS downloads, a redacted access log, and proposed ClientSt0r features off until switched on');
 }
 
@@ -17112,9 +17112,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node apps\/api\/scripts\/unit-release-0190\.mjs/.test(ci)
       && /caddy_2\.11\.9_linux_amd64\.tar\.gz/.test(ci) && /0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75 {2}\$RUNNER_TEMP\/caddy\.tar\.gz" \| sha512sum -c -/.test(ci)
       && /if \[\[ -n "\$\{CADDY_BIN:-\}" && -x "\$\{CADDY_BIN:-\}" \]\]; then run assist-caddy node scripts\/e2e-assist-caddy\.mjs/.test(runE2e), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§180 (0.190)');
-  check('§180: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No production Caddyfile has been changed and no host has had Redis removed by this release.**'), 'CLAUDE.md');
+  check('§180: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No production Caddyfile has been changed and no host has had Redis removed by this release.**'), 'docs/security-invariants.md');
   console.log('\n§180 Cleanup (0.190): Redis neither used nor installed, and /assist/* sent by Caddy straight to the API');
 }
 
@@ -17166,9 +17166,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§181: CI runs the unit test, and run-e2e.sh chooses legacy_allowed on its scratch database before the suites (e2e-signed-updates proves the default)',
     /node apps\/api\/scripts\/unit-update-trust-default\.mjs/.test(ci181) && /node scripts\/lib\/update-trust-legacy\.mjs/.test(runE2e181)
       && /0\.193: an unchosen mode is signed only once signing is configured/.test(read('apps/api/scripts/e2e-signed-updates.mjs')), 'ci.yml / run-e2e.sh');
-  const md181 = read('CLAUDE.md');
+  const md181 = read('docs/security-invariants.md');
   const p181 = md181.indexOf('§181 (0.193)');
-  check('§181: CLAUDE.md has the paragraph', p181 > 0 && md181.slice(p181, p181 + 4000).includes('**No real Windows computer has run a legacy or signed install against this release.**'), 'CLAUDE.md');
+  check('§181: docs/security-invariants.md has the paragraph', p181 > 0 && md181.slice(p181, p181 + 4000).includes('**No real Windows computer has run a legacy or signed install against this release.**'), 'docs/security-invariants.md');
   console.log('\n§181 Legacy trust (0.193): signed only by default once signing is configured, and no unsigned Windows stub');
 }
 
@@ -17225,9 +17225,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /name: 'ROTATE_AFTER_USE_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts')), 'scripts');
   check('§182: CI runs the unit test and run-e2e.sh the suite',
     /node apps\/api\/scripts\/unit-rotate-after-use\.mjs/.test(read('.github/workflows/ci.yml')) && /\brotate-after-use\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
-  const md = read('CLAUDE.md');
+  const md = read('docs/security-invariants.md');
   const p = md.indexOf('§182 (0.194)');
-  check('§182: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No rotation after use has run against a real Windows computer or RustDesk client.**'), 'CLAUDE.md');
+  check('§182: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No rotation after use has run against a real Windows computer or RustDesk client.**'), 'docs/security-invariants.md');
   console.log('\n§182 Rotate after use (0.194): a handed-out permanent password rotated once its hold passes, by policy, conditionally and audited; never MSA; loosening asks');
 }
 

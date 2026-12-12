@@ -131,6 +131,7 @@ const NOT_IN_APP = new Set([
   'rmm-gap-analysis.md', // Planning record for maintainers: what works, what doesn't, what is next
   'security-center-design.md', // 0.119.3: Security & Compliance Center audit and design, for maintainers
   'security-scans.md', // 0.187: the repository's scan record (CI, triage, suppressions), for maintainers
+  'security-invariants.md', // 0.194.1: the invariants script's sections (§13 on), moved out of CLAUDE.md, for maintainers and agents
   // The GitHub gallery. Its images live in docs/images/github/, which this
   // script does not copy (it only mirrors docs/screenshots/), so bundling the
   // page would put 30 broken images inside /docs. It is a repository landing
