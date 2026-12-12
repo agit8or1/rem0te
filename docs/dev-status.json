@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.194.1",
+  "version": "0.194.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 357,
+    "items": 358,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 395,
+  "tracked": 396,
   "futureItems": 38,
-  "grades": 371,
+  "grades": 372,
   "levels": {
     "implementation": {
-      "complete": 333,
+      "complete": 334,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 65,
-      "automated": 254,
+      "automated": 255,
       "none": 52
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 306
+      "none": 307
     }
   },
   "builtUntested": [
@@ -280,6 +280,7 @@
     "dm.apple-attested-identity",
     "sec.input-hardening-0185",
     "agent.software-verified-bytes",
+    "patch.series-create-race",
     "sec.audit-0151-account-takeover",
     "sec.audit-0183-account-takeover",
     "sec.audit-0183-offboarding",
@@ -599,10 +600,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 14,
-      "development": 92,
-      "testing": 58,
-      "readiness": 16
+      "items": 15,
+      "development": 93,
+      "testing": 57,
+      "readiness": 15
     },
     {
       "id": "scripting",
@@ -3483,6 +3484,14 @@
       "development": 100,
       "testing": 100,
       "readiness": 50
+    },
+    {
+      "id": "patch.series-create-race",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "agent.windows-fixes-lab",

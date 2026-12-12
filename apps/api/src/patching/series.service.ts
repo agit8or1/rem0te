@@ -184,6 +184,24 @@ export class PatchSeriesService implements OnModuleInit {
     return rows.length === 1;
   }
 
+  /**
+   * 0.194.2: a person's company-wide series claims the business's revision bound
+   * unconditionally (as before), but before its row exists. Returns the claim it
+   * replaced (null when there was none) so a failed creation can give it back.
+   */
+  private async takeCreateClaim(businessId: string, now: Date): Promise<Date | null> {
+    const prior = await this.prisma.patchPolicyRevisionClaim.findUnique({ where: { customerId: businessId } });
+    await this.prisma.patchPolicyRevisionClaim.upsert({ where: { customerId: businessId }, create: { customerId: businessId, at: now }, update: { at: now } });
+    return prior?.at ?? null;
+  }
+
+  /** Gives back a creation's claim, only if nothing has claimed since (conditional on its own time). */
+  private async releaseCreateClaim(businessId: string, prior: Date | null | undefined, now: Date) {
+    if (prior === undefined) return;
+    if (prior === null) await this.prisma.patchPolicyRevisionClaim.deleteMany({ where: { customerId: businessId, at: now } }).catch(() => undefined);
+    else await this.prisma.patchPolicyRevisionClaim.updateMany({ where: { customerId: businessId, at: now }, data: { at: prior } }).catch(() => undefined);
+  }
+
   private async tickBusiness(businessId: string, list: PatchPolicySeries[], now: Date) {
     const claimRow = await this.prisma.patchPolicyRevisionClaim.findUnique({ where: { customerId: businessId } });
     let claimed: boolean | null = null;
@@ -349,10 +367,18 @@ export class PatchSeriesService implements OnModuleInit {
     const settings = SeriesSettings.parse(rest);
     // 0.188 (§178): revisions that never expire are the exception: confirm it is you first.
     if (settings.neverExpires) this.expiry.assertNeverExpire(freshMethod, 'patch_series');
+    // 0.194.2: a company-wide series takes the business's revision claim
+    // BEFORE its row exists. The sweep sees an active series the moment the row
+    // commits, while revision 1 is still being admitted; its conditional claim()
+    // must already be refused then, or it proposes a second revision ("proposed
+    // again") that supersedes the first. A person's revision counts against the
+    // business's bound like any other. A creation that fails gives it back.
+    const priorClaim = scope === 'business' ? await this.takeCreateClaim(businessId, now) : undefined;
     let s: PatchPolicySeries;
     try {
       s = await this.prisma.patchPolicySeries.create({ data: { tenantId: biz.tenantId, customerId: businessId, scope, name, settings: settings as unknown as Prisma.InputJsonValue, createdById: actor.userId } });
     } catch (e) {
+      await this.releaseCreateClaim(businessId, priorClaim, now);
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'SERIES_EXISTS', message: 'This customer already has a company-wide patch policy. Retire it first, or create an assignable policy for some of its devices.' });
       throw e;
     }
@@ -363,6 +389,7 @@ export class PatchSeriesService implements OnModuleInit {
         s = await this.prisma.patchPolicySeries.update({ where: { id: s.id }, data: f });
       } catch (e) {
         await this.prisma.patchPolicySeries.delete({ where: { id: s.id } }).catch(() => undefined);
+        await this.releaseCreateClaim(businessId, priorClaim, now);
         throw e;
       }
     }
@@ -371,6 +398,7 @@ export class PatchSeriesService implements OnModuleInit {
       const d = await this.desired(s, actor, null, now);
       if (!d.ok) {
         await this.prisma.patchPolicySeries.delete({ where: { id: s.id } });
+        await this.releaseCreateClaim(businessId, priorClaim, now);
         throw new ConflictException({ code: d.code.toUpperCase(), message: d.message, leftOut: d.leftOut });
       }
       try {
@@ -385,10 +413,9 @@ export class PatchSeriesService implements OnModuleInit {
         first = { code: 'proposed', message: `Revision 1 proposed: ${out.status === 'ACTIVE' ? 'active at admission (direct mode)' : 'awaiting approval on the approval signer'}.` };
       } catch (e) {
         await this.prisma.patchPolicySeries.delete({ where: { id: s.id } }).catch(() => undefined);
+        await this.releaseCreateClaim(businessId, priorClaim, now);
         throw e;
       }
-      // A person's revision counts against the business's bound like any other.
-      await this.prisma.patchPolicyRevisionClaim.upsert({ where: { customerId: businessId }, create: { customerId: businessId, at: now }, update: { at: now } });
       s = (await this.prisma.patchPolicySeries.findUnique({ where: { id: s.id } }))!;
       await this.record(s, first, d, now);
       await this.promote(s.id, now);

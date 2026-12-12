@@ -5,6 +5,49 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.194.2] — 2026-12-12 · *Lattice*
+
+A new company-wide patch policy could be replaced by a second revision less
+than a second after it was created (`patch.series-create-race`).
+
+### What broke
+
+Creating a company-wide policy (`PatchSeriesService.create`) did these steps
+in order:
+1. committed the series row;
+2. wrote the never-expires audit record (0.188);
+3. worked out the devices;
+4. admitted revision 1 on the approval signer;
+5. wrote the business's revision claim.
+
+The patch policy sweep sees an active series as soon as its row commits. A
+sweep inside that window found the series with no running revision. Its
+conditional `claim()` succeeded, because no claim existed yet, and it
+proposed revision 2 ("proposed again"). Revision 2 superseded revision 1
+within a second.
+
+The symptom was `e2e-patch-assignment` failing ten checks on `main` at
+34b6a939 (CI run 49013917999). Revision 1 read `REVOKED` at the signer, and
+revision 2 came 187 ms after the claim against a 12-second bound. The same
+tree had passed on its pull request. The test sweeps every 2 seconds and
+production every 60, so production hit it less often, but it could.
+
+### The fix
+
+`create` now takes the claim before the series row exists
+(`takeCreateClaim`). It is unconditional as before, because a person's
+revision counts against the business's bound like any other. The sweep's
+`claim()` is therefore refused for the whole creation. A creation that fails
+at any step gives the claim back, conditional on its own time, so a claim
+taken since is never undone (`releaseCreateClaim`). The sweep, the decision
+function and the signer are unchanged.
+
+Not reproduced deterministically: the evidence is the ordering and
+`e2e-patch-assignment.mjs` in `run-e2e.sh`. `unit-patch-assignment.mjs`
+passes (86 checks).
+
+Roadmap: `patch.series-create-race` (new, complete, automated)
+
 ## [0.194.1] — 2026-12-12 · *Lattice*
 
 The security invariants moved out of `CLAUDE.md` into
