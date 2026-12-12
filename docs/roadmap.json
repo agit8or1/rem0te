@@ -4793,20 +4793,28 @@
       "area": "security",
       "title": "Test that an approval prompt expires (the signer's five-minute challenge window)",
       "docs": "docs/SECURITY-AUDIT.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.188's R05 verification. The signer refuses a used prompt (challenge_used, unit-approval-signer.mjs and now a concurrent e2e) and a prompt older than CHALLENGE_TTL_MS (challenge_expired in server.ts), but no test reaches the expiry: it needs an injected clock in the signer or a five-minute wait."
+      "note": "Found in 0.188's R05 verification. The signer refuses a used prompt (challenge_used, unit-approval-signer.mjs and now a concurrent e2e) and a prompt older than CHALLENGE_TTL_MS (challenge_expired in server.ts), but no test reaches the expiry: it needs an injected clock in the signer or a five-minute wait. 0.191.6: unit-approval-signer.mjs (CI's Approval signer tests step) starts the signer with an injected clock (cfg.now). A prompt used five minutes and a second after it was issued is refused as challenge_expired, adds no decision and leaves the plan AWAITING_APPROVAL. The same approver with a new prompt a second before the limit is accepted, and the prompt's own timeout says 300000.",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs"
+      ],
+      "release": "0.191"
     },
     {
       "id": "sec.r05-cross-business-plan",
       "area": "security",
       "title": "Test that a plan naming computers of two customers is refused",
       "docs": "docs/SECURITY-AUDIT.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.188's R05 verification. A plan binds its business and each target's identity (wrong_target on the agent, the portal's per-computer scope), but no test submits one plan whose targets span two businesses to the signer and checks the refusal."
+      "note": "Found in 0.188's R05 verification. A plan binds its business and each target's identity (wrong_target on the agent, the portal's per-computer scope), but no test submits one plan whose targets span two businesses to the signer and checks the refusal. 0.191.6: unit-approval-signer.mjs submits a software install naming an Acme and a Birch computer, in both orders, each target with its own identity, so nothing earlier refuses it. The signer refuses it as one_business_per_plan, stores nothing and gives no approval prompt (404). The portal refuses the same before it asks the signer (createPlan, BAD_TARGETS 'A plan names devices of one customer only.'); that refusal has no test of its own.",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs"
+      ],
+      "release": "0.191"
     },
     {
       "id": "ux.report-drill-label-mismatch",

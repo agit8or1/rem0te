@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.6] — 2026-12-12 · *Winnow*
+
+Two of the R05 test gaps closed. Only tests changed.
+
+- **An approval prompt expires.** The signer gave a prompt five minutes
+  (`CHALLENGE_TTL_MS`) and refused an older one as `challenge_expired`, but
+  no test reached the limit. `unit-approval-signer.mjs` now starts the
+  signer with an injected clock (`cfg.now`, which already existed). A prompt
+  used five minutes and one second after it was issued is refused, adds no
+  decision and leaves the plan awaiting approval. A new prompt used one
+  second before the limit is accepted.
+- **One plan never spans customers.** A software install naming an Acme and
+  a Birch computer is refused at admission as `one_business_per_plan`, in
+  either order. Nothing is stored and no approval prompt can be had for it.
+  The test uses an action that may name several computers, so nothing
+  earlier refuses the plan. The portal's own refusal of such a plan
+  (`BAD_TARGETS`) still has no test.
+
+Roadmap: `sec.r05-challenge-expiry` (complete, automated), `sec.r05-cross-business-plan` (complete, automated)
+
 ## [0.191.5] — 2026-12-12 · *Winnow*
 
 Roadmap grades brought up to the evidence that now exists. No code changes.

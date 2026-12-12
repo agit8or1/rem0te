@@ -58,7 +58,11 @@ writeFileSync(join(dir, 'policy.json'), JSON.stringify({ default: { customerSign
 const rosterBefore = readFileSync(join(dir, 'roster.json'), 'utf8');
 
 const ORIGIN = 'http://127.0.0.1:39201';
-const s = startSigner({ dir, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
+// 0.191.6 (sec.r05-challenge-expiry): the signer's clock is injected, so a
+// prompt's five-minute life can be crossed without waiting. Zero except
+// inside the expiry checks below, which put it back.
+let clockSkewMs = 0;
+const s = startSigner({ dir, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0, now: () => new Date(Date.now() + clockSkewMs) });
 await Promise.all([s.internal, s.pub].map((x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)))));
 const INTERNAL = `http://127.0.0.1:${s.internal.address().port}`;
 const PUBLIC = `http://127.0.0.1:${s.pub.address().port}`;
@@ -111,6 +115,26 @@ const swTarget = { endpointId: 'ep_frontdesk_a', businessId: BIZ_A, businessName
 const swPlan = (over = {}) => plan({ action: { id: 'windows.software.install', version: 1 }, params: SW, risk: 'high', display: swDisplay, ...over });
 
 // ── admission: the portal's claims about policy are re-derived ─────────────
+// 0.191.6 (sec.r05-cross-business-plan): one plan never spans customers.
+// Each target is a well-formed computer of its own business, and an approver
+// for both (Olivia, '*') could otherwise approve it: the signer refuses it at
+// admission, before any prompt, whichever business comes first.
+{
+  const tB = { endpointId: 'ep_frontdesk_b', businessId: BIZ_B, businessName: 'Birch', hostname: 'BIRCHDESK', deviceClass: 'WORKSTATION', rustdeskId: '987654321', deviceSecretSha256: 'd'.repeat(64) };
+  // A software install, because it may name up to 25 computers: a
+  // one-computer action would be refused as too_many_targets first.
+  const pa = swPlan();
+  const mixed = { ...pa, targets: [pa.targets[0], tB] };
+  let rx = await submit(mixed);
+  check('cross-business: a plan naming an Acme and a Birch computer is refused (one_business_per_plan)', rx.status >= 400 && rx.body?.error === 'one_business_per_plan', `${rx.status} ${JSON.stringify(rx.body)}`);
+  const pb = swPlan({ biz: BIZ_B, customerSignoff: true });
+  rx = await submit({ ...pb, targets: [pb.targets[0], { ...pa.targets[0], endpointId: 'ep_frontdesk_a2', rustdeskId: '555666777', deviceSecretSha256: 'e'.repeat(64) }] });
+  check('cross-business: the same with the other business first is refused too', rx.status >= 400 && rx.body?.error === 'one_business_per_plan', `${rx.status} ${JSON.stringify(rx.body)}`);
+  rx = await j(`${INTERNAL}/internal/v1/plans/${mixed.jobId}`);
+  check('cross-business: nothing was stored for the refused plan', rx.status === 404, `${rx.status}`);
+  rx = await pubPost(mixed.jobId, '/challenge', { decision: 'approve', role: 'approver' });
+  check('cross-business: and no approval prompt can be had for it', rx.status === 404, `${rx.status}`);
+}
 check('keys document lists one 16-hex kid', keysDoc.schema === 'rem0te-approval-keys/1' && /^[0-9a-f]{16}$/.test(keysDoc.keys[0]?.kid));
 for (const [name, p, code] of [
   ['understated risk (server as low)', plan({ deviceClass: 'SERVER', risk: 'low', approvalsRequired: 1 }), 'risk_mismatch'],
@@ -251,6 +275,27 @@ let c = await pubPost(p1.jobId, '/challenge', { decision: 'approve', role: 'appr
 await pubPost(p1.jobId, '/decide', { challengeId: c.body.challengeId, assertion: people.stranger.assert(c.body.options, { origin: ORIGIN }) });
 r = await pubPost(p1.jobId, '/decide', { challengeId: c.body.challengeId, assertion: people.olivia.assert(c.body.options, { origin: ORIGIN }) });
 check('a challenge is single-use, even after a failed attempt', r.status === 409 && r.body.error === 'challenge_used');
+// 0.191.6 (sec.r05-challenge-expiry): a prompt expires CHALLENGE_TTL_MS
+// (five minutes) after it was issued, and an expired one is refused even with a
+// valid passkey assertion from an approver on the roster, and is not consumed
+// into an approval. One second short of the limit it still works.
+{
+  const pe = plan();
+  { const se = await submit(pe); check('expiry: a fresh plan for the prompt-expiry checks is admitted', se.status >= 200 && se.status < 300, `${se.status} ${JSON.stringify(se.body)}`); }
+  let ce = await pubPost(pe.jobId, '/challenge', { decision: 'approve', role: 'approver' });
+  check('expiry: the prompt says it lasts five minutes', ce.body?.options?.timeout === 300_000, JSON.stringify(ce.body?.options?.timeout));
+  clockSkewMs = 300_000 + 1_000;
+  r = await pubPost(pe.jobId, '/decide', { challengeId: ce.body.challengeId, assertion: people.olivia.assert(ce.body.options, { origin: ORIGIN }) });
+  clockSkewMs = 0;
+  check('expiry: a prompt used five minutes and a second after it was issued is refused (challenge_expired)', r.status >= 400 && r.body?.error === 'challenge_expired', `${r.status} ${JSON.stringify(r.body)}`);
+  let st = await j(`${INTERNAL}/internal/v1/plans/${pe.jobId}`);
+  check('expiry: the refused prompt added no approval and signed nothing', st.status === 200 && Array.isArray(st.body?.decisions) && st.body.decisions.length === 0 && st.body?.status === 'AWAITING_APPROVAL', JSON.stringify(st.body?.status));
+  ce = await pubPost(pe.jobId, '/challenge', { decision: 'approve', role: 'approver' });
+  clockSkewMs = 300_000 - 1_000;
+  r = await pubPost(pe.jobId, '/decide', { challengeId: ce.body.challengeId, assertion: people.olivia.assert(ce.body.options, { origin: ORIGIN }) });
+  clockSkewMs = 0;
+  check('expiry: the same approver with a new prompt used a second before the limit is accepted', r.status === 200, `${r.status} ${JSON.stringify(r.body)}`);
+}
 // A challenge issued for "reject" cannot carry an approval: its hash names the decision.
 c = await pubPost(p1.jobId, '/challenge', { decision: 'reject', role: 'approver' });
 const approveChallenge = core.webauthnChallenge({ id: c.body.challengeId, digest: sub1.body.digest, decision: 'approve', role: 'approver' });
