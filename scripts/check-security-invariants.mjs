@@ -464,9 +464,28 @@ check(
   check('every maintenance action is high impact on any computer, and the RustDesk restart and the restart wait for no open session',
     maintEntries.length === 4 && maintEntries.every((e) => /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(e))
       // 0.54: the restart's precheck is rebootPrecheck, which skips the session check only on the signed exception (§ 67).
-      && /Precheck:\s+rebootPrecheck,/.test(goCat) && /if SignedTrue\(p\.Params, "ignoreRemoteSession"\) \{\s*return nil\s*\}\s*return sessionCheck\("the restart"\)\(p, o\)\s*\}/.test(maint) && /if RestartService\(p\.Params\) == "RustDesk" \{\s*return sessionCheck\(/.test(maint)
+      && /Precheck:\s+rebootPrecheck,/.test(goCat) && /if SignedTrue\(p\.Params, "ignoreRemoteSession"\) \{\s*return nil\s*\}\s*return sessionCheck\("the restart"\)\(p, o\)\s*\}/.test(maint)
+      // 0.192 (§ 32 amended at the owner's request): the RustDesk restart skips the
+      // session check only on the signed unlock form; anything else still waits.
+      && /if RestartService\(p\.Params\) == UnlockService \{\s*if RestartUnlocks\(p\.Params\) \{\s*return nil[^\n]*\n\s*\}\s*return sessionCheck\("the RustDesk restart"\)\(p, o\)\s*\}/.test(maint)
       && /if err != nil \{\s*return &Result\{Outcome: "not_executed", Reason: "session_state_unknown"/.test(maint),
     'maintenance risk must be "high" and "cannot tell" must count as a session');
+  // 0.192 "Unlock remote desktop" (the owner's request of 2026-12-12: "We need a
+  // way to kill a 'locked' privacy session"). The service restart's one other
+  // closed form is exactly { service: "RustDesk", ignoreRemoteSession: true }:
+  // the flag only when exactly true, only beside RustDesk, nothing else, the
+  // same on the agent and in the portal; agents before 0.192 refuse it, so the
+  // portal does not propose it to them; the agent records the sessions it ends.
+  check('0.192: the RustDesk restart\'s unlock form is closed, the same on both sides, and only it skips the session check',
+    /const UnlockService = "RustDesk"/.test(maint)
+      && /func RestartService\(p map\[string\]any\) string \{\s*switch len\(p\) \{\s*case 1:\s*case 2:\s*if !SignedTrue\(p, "ignoreRemoteSession"\) \{\s*return ""\s*\}\s*if s, _ := p\["service"\]\.\(string\); s != UnlockService \{\s*return ""\s*\}\s*default:\s*return ""\s*\}/.test(maint)
+      && /func RestartUnlocks\(p map\[string\]any\) bool \{\s*return len\(p\) == 2 && RestartService\(p\) == UnlockService && SignedTrue\(p, "ignoreRemoteSession"\)\s*\}/.test(maint)
+      && /if RestartUnlocks\(p\.Params\) \{\s*sessionOverride\(o, &r\)\s*\}/.test(maint)
+      && /export const UNLOCK_SERVICE = 'RustDesk' as const;/.test(tsCat)
+      && /params: z\.union\(\[\s*z\.object\(\{ service: z\.enum\(SERVICE_NAMES\) \}\)\.strict\(\),\s*z\.object\(\{ service: z\.literal\(UNLOCK_SERVICE\), ignoreRemoteSession: z\.literal\(true\) \}\)\.strict\(\),\s*\]\),/.test(tsCat)
+      && /export const UNLOCK_MIN_AGENT_VERSION = '0\.192\.0';/.test(tsCat)
+      && /if \(action\.id === SERVICE_RESTART\.id && restartUnlocks\(params\) && \(!ep\.agentVersion \|\| compareVersions\(ep\.agentVersion, UNLOCK_MIN_AGENT_VERSION\) < 0\)\) \{\s*throw new ConflictException\(\{ code: 'UNLOCK_NEEDS_NEWER_AGENT'/.test(read('apps/api/src/actions/actions.service.ts')),
+    'the unlock form must stay exactly { service: "RustDesk", ignoreRemoteSession: true } on both sides, with the portal\'s 0.192 agent check');
   check('the agent\'s action package runs no process; the Windows side runs only shutdown.exe and wevtutil.exe from System32',
     !/"os\/exec"|exec\.Command/.test(maint + read('tools/windows-installer/internal/action/action.go') + goCat + read('tools/windows-installer/internal/action/software.go') + read('tools/windows-installer/internal/action/remove.go')
       + read('tools/windows-installer/internal/action/svcctl.go') + read('tools/windows-installer/internal/action/procstop.go'))

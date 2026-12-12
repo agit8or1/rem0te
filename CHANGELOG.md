@@ -5,6 +5,87 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.192.0] — 2026-12-12 · *Sluice*
+
+**Unlock remote desktop**: a way to end a RustDesk session that holds privacy
+mode, at the owner's request ("We need a way to kill a 'locked' privacy
+session").
+
+**What broke.** The owner connected to DESKTOP-4SADDCN from a laptop with
+privacy mode on, then tried to connect from a desktop. The client said
+*Someone turns on privacy mode, exit*. RustDesk 1.5.5 refuses every new
+connection while any open session has privacy mode on
+(`check_privacy_mode_on` in `connection.rs`), so the only way back in is to
+end that session. Rem0te had no way to do that remotely. The approved RustDesk
+restart (`windows.service.restart@1`) is refused while a session is open
+(`restartPrecheck` → `sessionCheck`, `remote_session_open`), which is exactly
+the case here. And nobody was at the computer to reinstall.
+
+**The fix: one more closed form of the RustDesk restart.**
+- `windows.service.restart@1` accepts exactly
+  `{ "service": "RustDesk", "ignoreRemoteSession": true }` besides the plain
+  `{ "service": … }`. The flag counts only when exactly `true` and only beside
+  `RustDesk`. Any other service, value or extra key is `params_not_allowed` on
+  the agent (`RestartService`, `RestartUnlocks`), in the portal catalog (a zod
+  union) and in the approval signer, which loads the same catalog.
+- **Only that form skips the open-session check.** Every other RustDesk
+  restart still waits, with "cannot tell" counting as open. The agent restarts
+  the service, which ends every RustDesk session on the device and privacy
+  mode with them. The result records `sessionOverride` and how many sessions
+  were open, or `unknown`.
+- **Nothing else is relaxed.** It stays high risk, one computer, signed and
+  approved (two approvers, or direct mode), refused under an `actions` pause,
+  and never offered to ClientSt0r. The approval page says in bold that every
+  session ends.
+- **Old agents.** An agent before 0.192.0 would refuse the plan, so the
+  portal refuses the request first with `409 UNLOCK_NEEDS_NEWER_AGENT`.
+  **Publish the agent (`rem0te-signed-publish`) before relying on it.** The
+  portal and signer changes deploy with the usual rsync; reinstall the
+  approval signer from this release so its page carries the warning (its
+  admission rule already accepts the form through the shared catalog).
+- **The console.** *Unlock remote desktop* is on the device page, beside the
+  remote health card on the Overview, and in Tools (remote group). It is drawn
+  only where the Tools rule opens it: a signed Windows agent 0.192 or later, a
+  person who may request higher-risk actions there, an approval signer, and no
+  `actions` pause. Tools says which of those is missing. It asks with
+  `useConfirm()`, in plain words (everyone connected is disconnected, privacy
+  mode turns off, at the next check-in, after two approvers), then posts the
+  ordinary `POST /endpoints/:id/actions` with the reason prefilled.
+
+**Invariants.** §14's maintenance block gains one check that holds the unlock
+form exactly on both sides, the precheck's single skip and the portal's 0.192
+agent check. The existing "the RustDesk restart waits for an open session"
+check now reads the unlock branch as the only exception. Nothing else was
+loosened. CLAUDE.md's 0.32, §61 and §67 prose says 0.192 reverses the
+RustDesk restart's session rule for this signed form only, as §67 did for the
+scheduled restart.
+
+**Tests.**
+- Go: `TestRustdeskUnlockIgnoresTheSession` (2 sessions, "cannot tell", none)
+  and `TestRustdeskUnlockClosedForm` (11 refused shapes; three through the
+  signed path, where nothing is touched).
+- `unit-unlock-remote-desktop.mjs` (in CI): the catalog, the signer's
+  `validatePlanAction`, the portal's agent check and the same values in the
+  web request, the device tool and the agent.
+- `e2e-maintenance-actions.mjs`: through the portal, the signer and the
+  simulated agent, two open sessions are ended, "cannot tell" does not stop
+  it, an agent 0.191.3 is refused, and the plain RustDesk restart is still
+  refused with a session open.
+- `unit-device-tools.mjs`: the tool's states.
+- `e2e-ui.mjs` (`unlockRemoteDesktopUi`): no button without a signer; with a
+  faked signer read, the button and the Tools entry ask the same question,
+  axe-clean, and Cancel sends nothing.
+
+**Docs.** `docs/approved-actions.md` (*Unlock remote desktop (0.192)*),
+`docs/connecting.md` (*"Someone turns on privacy mode, exit"*),
+`docs/troubleshooting.md` and the in-app Help.
+
+**It has never run on real Windows.**
+
+Roadmap: `ra.unlock-privacy-session` (new, complete)
+
+---
+
 ## [0.191.6] — 2026-12-12 · *Winnow*
 
 Two of the R05 test gaps closed. Only tests changed.
@@ -24,6 +105,8 @@ Two of the R05 test gaps closed. Only tests changed.
   (`BAD_TARGETS`) still has no test.
 
 Roadmap: `sec.r05-challenge-expiry` (complete, automated), `sec.r05-cross-business-plan` (complete, automated)
+
+---
 
 ## [0.191.5] — 2026-12-12 · *Winnow*
 

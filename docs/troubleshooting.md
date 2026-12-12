@@ -125,6 +125,24 @@ Stage a credential rotation from the device's page, or re-run the installer.
 
 ---
 
+## "Someone turns on privacy mode, exit"
+
+The device is fine: RustDesk refuses new connections while an open session
+holds privacy mode, often your own, left open on another computer. Rem0te
+cannot turn privacy mode off inside a session, and the ordinary RustDesk
+restart waits until nobody is connected. **Unlock remote desktop** (device
+page, beside the remote health card or in **Tools**, 0.192 signed agent) ends
+every RustDesk session on the device by restarting the RustDesk service, which
+turns privacy mode off. It is an approved action like any other: it runs at
+the next check-in once approved, and the result says how many sessions it
+ended. See [Connecting → privacy mode](connecting.md#7-someone-turns-on-privacy-mode-exit).
+
+If it is not offered, Tools says why: no approval signer, an older agent (let
+it update), no permission to request higher-risk actions, or an `actions`
+pause.
+
+---
+
 ## The Connect script closes before you can read it
 
 Every run writes a full log to:
