@@ -5363,6 +5363,42 @@
       "note": "0.194.2: PatchSeriesService.create committed the series row, then wrote the never-expires audit record (0.188), worked out the devices and admitted revision 1 on the signer, and only then wrote the business's revision claim. A patch policy sweep in that window saw an active series with no running revision, and its conditional claim() succeeded because no claim existed yet. It proposed revision 2 ('proposed again'), which superseded revision 1 within a second. Found by e2e-patch-assignment failing 10 checks on main at 34b6a939 (CI run 49013917999); the same tree had passed on the pull request. create now takes the claim before the series row exists (takeCreateClaim, unconditional as before: a person's revision counts against the bound), so the sweep's claim() is refused for the whole creation, and a failed creation gives it back conditionally on its own time (releaseCreateClaim). Production sweeps every 60 s, so the window was rarer there, but real. The race was not reproduced deterministically; the evidence is the ordering and e2e-patch-assignment in run-e2e.sh."
     },
     {
+      "id": "patch.restart-retry-lapsed",
+      "area": "patch-management",
+      "title": "A policy restart the computer never picked up was not asked for again in the same window",
+      "docs": "docs/staged-patching.md",
+      "release": "0.194",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-restart-windows.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.194.3: restartOne retries a plan that is REJECTED, CANCELED or EXPIRED. But a plan nobody picked up was only marked EXPIRED when something rolled it up, which was the device's next heartbeat. In production, the 2026-12-06 restart plans for both computers in the 'Main Patch Policu' policy read APPROVED until 2026-12-10 and 2026-12-11, so they were never asked for again that night. The sweep now calls ActionsService.rollup on the last attempt's job first. e2e-restart-windows has a new section with RW-ASLEEP: it passes with the fix (65/0) and fails without it (63/2: no attempt 2, plan not EXPIRED). Not yet on a real machine."
+    },
+    {
+      "id": "patch.severity-filter-unrated",
+      "area": "patch-management",
+      "title": "A policy severity filter silently excludes classes Windows never rates, such as Critical Updates",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found 2026-12-12 while checking why production's policy installs nothing. Windows Update gives an MSRC severity only to security updates. A policy that ticks Critical Updates and also ticks severities without Unrated therefore never installs a Critical Update, and the form does not say so. The fix is a warning in the policy form (and the template); signed documents are unchanged."
+    },
+    {
+      "id": "patch.missed-window-catchup",
+      "area": "patch-management",
+      "title": "A computer off for its whole install or restart window is caught up when it comes back",
+      "docs": "docs/staged-patching.md",
+      "scope": "future",
+      "scopeReason": "Needs the owner's decision: installing outside the signed window changes what approvers approve.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found 2026-12-12: production's two policy computers were offline from 20:00Z on 2026-12-05 to 12:00Z on 2026-12-06, the whole Saturday install window and the Sunday restart window. Nothing ran that week, and nothing will until the next window finds them on. A signed policy runs only inside its window, by design."
+    },
+    {
       "id": "agent.windows-fixes-lab",
       "area": "security",
       "title": "Run the 0.184 agent fixes on real Windows (lab and a desktop)",

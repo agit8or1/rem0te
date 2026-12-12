@@ -189,7 +189,7 @@ async function all() {
   const leftovers = await prisma.patchPolicy.count({ where: { status: { in: ['ACTIVE', 'AWAITING_APPROVAL'] } } });
   if (leftovers) throw new Error(`refusing: this database already has ${leftovers} live patch polic(y/ies), and this suite runs the sweep, which acts on all of them`);
 
-  section('Fixtures (synthetic): Acme, in direct mode, with seven computers');
+  section('Fixtures (synthetic): Acme, in direct mode, with eight computers');
   const acme = await prisma.customer.create({ data: { tenantId: tenant.id, name: `RW Acme ${sfx}` } });
   created.businesses.push(acme.id);
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
@@ -214,8 +214,9 @@ async function all() {
   const shut = await mkPc('RW-CLOSED', PENDING);    // pending, its policy's restart window is closed
   const sched = await mkPc('RW-SCHEDULED');
   const old = await mkPc('RW-OLD-AGENT', PENDING, '0.53.1');
-  const all7 = [pend, clean, sess, ovr, shut, sched, old];
-  check(true, 'RW-PENDING, RW-CLEAN, RW-SESSION, RW-OVERRIDE, RW-CLOSED, RW-SCHEDULED and RW-OLD-AGENT (reports 0.53.1)');
+  const asleep = await mkPc('RW-ASLEEP', PENDING);  // 0.194.3: pending, never picks its plan up (asleep at the window)
+  const all8 = [pend, clean, sess, ovr, shut, sched, old, asleep];
+  check(true, 'RW-PENDING, RW-CLEAN, RW-SESSION, RW-OVERRIDE, RW-CLOSED, RW-SCHEDULED, RW-OLD-AGENT (reports 0.53.1) and RW-ASLEEP');
 
   const set = signerCli(['policy', 'set', '--business', acme.id, '--approval', 'direct']);
   if (set.status !== 0) throw new Error(`direct mode: ${set.stderr}`);
@@ -225,7 +226,7 @@ async function all() {
   await waitUp(`${API}/health`, 'api');
   let S = await stepUp(await login(owen.email));
   const as = () => ({ s: S, business: acme.id });
-  for (const pc of all7) await heartbeat(pc, { patchPosture: scan(pc) });
+  for (const pc of all8) await heartbeat(pc, { patchPosture: scan(pc) });
   const tasksOf = async (pc) => (await req('GET', `/endpoints/${pc.id}/tasks`, as())).body?.data?.tasks ?? [];
 
   section('Restart now, at a time, or only if required — from the Actions tab');
@@ -329,7 +330,7 @@ async function all() {
     check(r.status === 400, 'an unknown restart rule is refused', msg(r));
     r = await mkPolicy('Exception, no restart', pend, null, { ignoreRemoteSession: true });
     check(r.status === 400 && /override_without_restart|never restarts/.test(JSON.stringify(r.body)), 'the exception on a policy that never restarts is refused', msg(r));
-    r = await mkPolicy('If required, now', pend, { rule: 'if_required', window: win(-60, 180) }, { rings: [[pend.id], [clean.id, sess.id]] });
+    r = await mkPolicy('If required, now', pend, { rule: 'if_required', window: win(-60, 180) }, { rings: [[pend.id], [clean.id, sess.id, asleep.id]] });
     polA = r.body?.data;
     check(r.status === 201 && polA?.status === 'ACTIVE' && polA.document?.restart?.rule === 'if_required' && !('ignoreRemoteSession' in (polA.document ?? {})), 'policy A: restart if required, in a window open now; no exception', msg(r));
     r = await mkPolicy('Maintenance restart, with the exception', ovr, { rule: 'always', window: win(-60, 180) }, { ignoreRemoteSession: true });
@@ -411,6 +412,31 @@ async function all() {
     // The ledger keeps the window's attempts: the signer itself refuses a fourth.
     const fresh = await prisma.patchPolicyRestart.count({ where: { endpointId: pend.id } });
     check(fresh === 1, 'RW-PENDING, restarted, is not asked again in this window', String(fresh));
+  }
+
+  section('0.194.3: a plan the computer never picked up is asked for again in the same window');
+  {
+    // RW-ASLEEP was asleep at the window: its plan was signed but never
+    // delivered (no heartbeat). Nothing marked it EXPIRED until the computer
+    // came back days later, so the sweep never asked again.
+    const first = await until(() => prisma.patchPolicyRestart.findFirst({ where: { endpointId: asleep.id, attempt: 1, code: 'signed' } }));
+    check(!!first, 'RW-ASLEEP has a restart plan signed under policy A', JSON.stringify(await prisma.patchPolicyRestart.findMany({ where: { endpointId: asleep.id } })));
+    if (first) {
+      const t0 = await prisma.actionTarget.findFirst({ where: { jobId: first.jobId } });
+      check(t0?.status === 'PENDING', 'never delivered: its target is still PENDING', t0?.status);
+      // The plan's 15 minutes pass with the computer still asleep: the job's
+      // window, the attempt row and the signer's ledger entry are all moved back.
+      await prisma.$executeRawUnsafe('UPDATE "ActionJob" SET "notBefore" = now() - interval \'20 minutes\', "notAfter" = now() - interval \'1 minute\' WHERE id = $1', first.jobId);
+      await prisma.$executeRawUnsafe('UPDATE "PatchPolicyRestart" SET "updatedAt" = now() - interval \'16 minutes\' WHERE id = $1', first.id);
+      const recFile = path.join(signerDir, 'policies', `${polA.id}.json`);
+      const rec = JSON.parse(readFileSync(recFile, 'utf8'));
+      for (const e of rec.ledger) if (e.jobId === first.jobId) e.notAfter = new Date(Date.now() - 60_000).toISOString();
+      writeFileSync(recFile, JSON.stringify(rec));
+      const second = await until(() => prisma.patchPolicyRestart.findFirst({ where: { endpointId: asleep.id, attempt: 2, code: 'signed' } }));
+      check(!!second, 'attempt 2: a new plan is signed in the same window, without waiting for the computer to come back', JSON.stringify(await prisma.patchPolicyRestart.findMany({ where: { endpointId: asleep.id } })));
+      const j1 = await prisma.actionJob.findUnique({ where: { id: first.jobId } });
+      check(j1?.status === 'EXPIRED', 'the lapsed plan reads EXPIRED (window_closed), not open', `${j1?.status} ${j1?.statusReason}`);
+    }
   }
 
   section('The RustDesk exception: a policy that has it restarts anyway, and says so');

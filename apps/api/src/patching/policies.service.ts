@@ -514,6 +514,11 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       if (last.jobId) {
         // Tried again only after a RustDesk session (or "cannot tell") held it
         // back, or a plan that never reached the computer.
+        // 0.194.3: a plan the computer never picked up (asleep, off) is marked
+        // EXPIRED only when something rolls it up, which was its next
+        // heartbeat, days later. Roll it up here first, so a lapsed plan reads
+        // EXPIRED and no longer counts as an open restart request.
+        await this.actions.rollup(last.jobId, now);
         const j = await this.prisma.actionJob.findUnique({ where: { id: last.jobId }, select: { status: true, targets: { where: { endpointId: c.endpointId }, select: { status: true, result: true } } } });
         const t = j?.targets[0];
         const reason = (t?.result as { reason?: string } | null)?.reason ?? '';
