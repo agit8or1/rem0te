@@ -5348,6 +5348,21 @@
       ]
     },
     {
+      "id": "patch.series-create-race",
+      "area": "patch-management",
+      "title": "A new company-wide patch policy could get a second revision at once, which superseded its first",
+      "docs": "docs/staged-patching.md",
+      "release": "0.194",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-patch-assignment.mjs",
+        "apps/api/scripts/unit-patch-assignment.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.194.2: PatchSeriesService.create committed the series row, then wrote the never-expires audit record (0.188), worked out the devices and admitted revision 1 on the signer, and only then wrote the business's revision claim. A patch policy sweep in that window saw an active series with no running revision, and its conditional claim() succeeded because no claim existed yet. It proposed revision 2 ('proposed again'), which superseded revision 1 within a second. Found by e2e-patch-assignment failing 10 checks on main at 34b6a939 (CI run 49013917999); the same tree had passed on the pull request. create now takes the claim before the series row exists (takeCreateClaim, unconditional as before: a person's revision counts against the bound), so the sweep's claim() is refused for the whole creation, and a failed creation gives it back conditionally on its own time (releaseCreateClaim). Production sweeps every 60 s, so the window was rarer there, but real. The race was not reproduced deterministically; the evidence is the ordering and e2e-patch-assignment in run-e2e.sh."
+    },
+    {
       "id": "agent.windows-fixes-lab",
       "area": "security",
       "title": "Run the 0.184 agent fixes on real Windows (lab and a desktop)",
