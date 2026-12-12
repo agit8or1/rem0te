@@ -6375,6 +6375,56 @@ defaults, two racing reads recording once, the `.exe` 503 and the
 refusal). Unit: `unit-update-trust-default.mjs` (in CI).
 **No real Windows computer has run a legacy or signed install against this release.**
 
+§182 (0.194) is rotate after use and the truthful Legacy session table
+(`docs/connecting.md` "Rotate after use", `docs/SECURITY-AUDIT.md`
+2026-12-12; roadmap `security.rotate-after-use`,
+`security.session-mode-table`). A handed-out permanent RustDesk password
+stops working within hours instead of never. Nothing is relaxed.
+
+- **One more setting on the remote access policy** (§153):
+  `rotateAfterUseHours`, 0 (off) or 1–72, null inheriting from the next level
+  up, at the same levels and precedence (site > customer > server). With no
+  policy anywhere it is **24 hours**. A row may now leave the fallback null
+  too; at least one setting is set (0165's CHECKs).
+- **The upgrade changes nothing.** 0165 sets every existing server-wide and
+  customer policy to 0 (off); a site's inherits. The owner turns it on.
+- **Pure.** `remote-access/rotate-after-use.ts` imports only the shared
+  precedence and reads no clock: `effectiveRotation` (an out-of-range stored
+  value reads as the default, never off), `rotationLoosens` (off, or a longer
+  hold, loosens) and `rotationDue` (the hold since the **last** release, none
+  staged, no acknowledgement since).
+- **Changing it.** Loosening where the row governs (off, a longer hold,
+  removing a stricter row) asks `assertFresh` naming `remote.fallback`, in the
+  same order as §153; tightening never asks. The write is conditional on both
+  values read, and `REMOTE_ACCESS_POLICY_CHANGED` carries both before and
+  after.
+- **The sweep** (`RotateAfterUseService`, every 5 minutes) writes nothing
+  itself. It reads release facts and `RemoteAccessPolicyService.rotationFor`.
+  It skips any Managed Secure Access computer (any state), Linux and macOS,
+  no device secret, unassigned and archived. A `remote` containment pause
+  holds it. It calls `EndpointsService.stageRotationAfterUse`: one
+  conditional write from the facts read (no rotation staged, the same last
+  release, no acknowledgement since), then
+  `ENDPOINT_CREDENTIAL_ROTATION_STAGED` (`source: after_use`, the hold and the
+  governing level) with `logOrFail`, taken back if that fails. No record or
+  log carries a password.
+- `ROTATE_AFTER_USE_SWEEP=off` is exact. It is exported by `run-e2e.sh`, set
+  by `e2e-ui.mjs` and `dast-zap.sh`, and named in §84's `OFF_SWITCHES`.
+  **Never set it in production.**
+- **The table tells the truth.** Both Legacy rows' `endCurrent` is
+  `partial`: *Unlock remote desktop* (0.192) ends every session on the device
+  once the agent runs it, cannot end one, and does nothing offline. §153's
+  check now requires those words. The Sessions page's cancel and complete,
+  Quick Connect's *Mark finished* and revoking an assignment say that nothing
+  on the device is ended.
+
+Proof: `e2e-rotate-after-use.mjs` (port 4861, 4862–4863 reserved, the sweep
+every second, in `run-e2e.sh`): release → hold → staged once and audited,
+acknowledged then not again, released again then again; MSA and macOS never;
+a pause holds it; site beats customer; loosening asks. Unit:
+`unit-rotate-after-use.mjs` and `unit-remote-access.mjs` (in CI).
+**No rotation after use has run against a real Windows computer or RustDesk client.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

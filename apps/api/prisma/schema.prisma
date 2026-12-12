@@ -7003,7 +7003,12 @@ model RemoteAccessPolicy {
   customer         Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
   siteId           String?   @unique
   site             Site?     @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  passwordFallback String
+  /// allowed | off, or null (0.194, 0165): this row leaves the fallback to the next level up.
+  passwordFallback String?
+  /// 0.194 (§182, 0165): hours after the last release of the permanent
+  /// password before a rotation is staged; 0 is off, 1–72; null inherits.
+  /// remote-access/rotate-after-use.ts. At least one of the two is set.
+  rotateAfterUseHours Int?
   updatedById      String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

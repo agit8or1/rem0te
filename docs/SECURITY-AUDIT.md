@@ -156,8 +156,9 @@ fleet. Where that is what is missing, the row says so.
 | A189-L4 | 0.189 | High | The standard (legacy) Windows agent runs whatever heartbeat script the portal serves, so a compromised portal is SYSTEM on every standard agent | open | none: `sec.standard-agent-portal-trust` | no |
 | A193-1 | 0.193 | High | With signed releases configured, the update-trust setting still defaulted to *Legacy allowed*, so legacy agents kept running portal-served PowerShell until someone switched it off | 0.193 | `§181`, `unit-update-trust-default.mjs`, `e2e-signed-updates.mjs` | yes |
 | A193-2 | 0.193 | High | A committed, unsigned Windows bootstrap stub built with go1.26.10 (GO-2026-6859) was served as the `.exe` whenever no signed agent was published | 0.193 | `§181`, `e2e-signed-updates.mjs` | yes |
+| A194-1 | 0.194 | Medium | A Legacy computer's permanent RustDesk password, once handed out, was never rotated unless someone did it by hand, so it kept working in RustDesk indefinitely | 0.194 | `§181`, `unit-rotate-after-use.mjs`, `e2e-rotate-after-use.mjs` | yes |
 
-Counts (§155 recomputes them): 106 rows. 101 name automated evidence that CI
+Counts (§155 recomputes them): 107 rows. 102 name automated evidence that CI
 runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
 security finding (P1-H5). 4 have none: the four residual risks 0.189
 recorded (A189-L1 to A189-L4). P1-L1 (open since the first pass) and CR-12
@@ -222,6 +223,56 @@ PowerShell command already does in the open. It was removed instead.
 `install.sh` deletes an earlier copy. CI now builds the Windows agent as
 `rem0te-signed-publish` does, checks its embedded Go version against the
 go.mod toolchain, and runs govulncheck over the binary.
+
+## 2026-12-12 — 0.194: Legacy credentials and session termination
+
+Item 2 of the owner's daily audit of 2026-12-12: short-lived, per-session
+credentials; automatic expiry and invalidation; verified termination; no
+reusable credential shown or logged; and, where the integration cannot
+guarantee termination or revocation, the limit stated and no false success
+in the console. Invariant §182; unit `unit-rotate-after-use.mjs` (CI); e2e
+`e2e-rotate-after-use.mjs` (`run-e2e.sh`). **Nothing here has run against a
+real Windows computer or RustDesk client.**
+
+What was found, re-read in the code at 0.192.1:
+
+- **A194-1 (Medium): no automatic invalidation.** The permanent password is
+  handed out by three paths, each audited (`ENDPOINT_PASSWORD_REVEALED` with
+  `logOrFail`) and each recording the release (`recordDisclosure`): the
+  reveal (`GET /endpoints/:id/password`), the Connect script, and a launcher
+  grant's redemption. Nothing then changed the password unless a person did,
+  one device at a time or through Offboarding. **Fixed:** rotate after use, a
+  remote access policy setting (site > customer > server; off or 1–72 hours;
+  24 with no policy). Some hours after the last release, the sweep stages a
+  rotation through the same staging as *Rotate credential*, by one
+  conditional write, audited (`ENDPOINT_CREDENTIAL_ROTATION_STAGED`, source
+  `after_use`) without the password. The upgrade sets every existing policy
+  to off, so the owner turns it on (`docs/connecting.md`, "Rotate after use").
+- **The session table understated Legacy.** It said Legacy ends no session.
+  From 0.192, *Unlock remote desktop* (an approved action) restarts RustDesk
+  and ends every session on the device once the agent runs it. The table now
+  says so, as `partial`, with what it cannot do: end one session, or anything
+  while the device is offline. Both copies are byte-identical (§153).
+- **False success in the console (Low).** Marking a Legacy session cancelled
+  or completed said *Session canceled* / *Session completed*, and Quick
+  Connect's *Mark finished* said *Session closed*, though none of them ends
+  the RustDesk connection. Revoking a technician assignment said only that new
+  connections are refused. Each now says that the session on the device is
+  not ended (and, for the assignment, that a password they had keeps working
+  until a rotation is acknowledged).
+
+What it still cannot do, stated in the console and the docs:
+
+- A Legacy credential is not per session: it is the device's permanent
+  password, and a rotation takes effect only when the device acknowledges
+  it. An offline device keeps the old one.
+- Rem0te cannot end one Legacy session, or any while the device is offline.
+- Per-session credentials, enforced consent and view-only, and a session
+  ended by a signed revocation exist only under Managed Secure Access, which
+  is off in production (`MSA_GRANTS`) until the owner switches it on.
+
+The migration path is Legacy → Legacy with rotate after use on → Managed
+Secure Access (`docs/connecting.md`, `docs/managed-secure-access.md` §3.13).
 
 ## 2026-12-10 — 0.189: RustDesk, remote access and the agents
 
@@ -519,6 +570,10 @@ refusal. This host cannot run virtual machines. Roadmap
 - **Legacy** computers have no way to end a session. Offboarding's password
   rotation only stops new sessions with the old password; a session already
   open continues until RustDesk ends it.
+  *Note, 2026-12-12 (0.194):* since 0.192, *Unlock remote desktop* ends every
+  session on a Legacy device at once, after approval, once the agent runs it.
+  It cannot end one session and does nothing while the device is offline, and
+  it has not been run against a real connected session.
 
 **Still needed:** the same disposable desktop and technician machine. On
 these, a connected session is revoked and the time to disconnect is recorded,

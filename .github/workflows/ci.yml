@@ -453,11 +453,17 @@ jobs:
 
       # Remote access policy (0.162, §153): the permanent-password fallback's
       # precedence (site > customer > server, none is off), the per-mode
-      # table (Legacy never ends a session; MSA only once the agent polls)
-      # and its web copy, rotation evidence (delivered is never done) and
-      # 0147's CHECKs.
+      # table (Legacy ends a session only all at once, through Unlock remote
+      # desktop; MSA only once the agent polls) and its web copy, rotation
+      # evidence (delivered is never done) and 0147's CHECKs.
       - name: Remote access policy tests
         run: node apps/api/scripts/unit-remote-access.mjs
+
+      # Rotate after use (0.194, §182): the setting's range, precedence and
+      # inheritance, loosening asks, when a rotation is due, 0165's CHECKs and
+      # the sweep switch.
+      - name: Rotate after use tests
+        run: node apps/api/scripts/unit-rotate-after-use.mjs
 
       # Remote support and agent health (0.171, §161): check-in, relay and
       # RustDesk transport as three facts with their ages (Unknown is never

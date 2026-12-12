@@ -531,7 +531,23 @@
         "apps/api/scripts/unit-remote-access.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ],
-      "note": "Built in 0.162 (§153): remote-access/session-modes.ts, pure, with a byte-identical web copy, drawn on Settings → Security → Remote access and in a device's Remote access readiness card with the row its Connect takes (connectModeFor). Legacy blocks new sessions only partly and ends none; MSA ends a live session once the agent polls. Unit-tested in CI; e2e-ui.mjs (remoteAccessUi) opens the page with axe and reads the table's answers, passing in desktop/light, desktop/dark and phone/light on a local run."
+      "note": "Built in 0.162 (§153): remote-access/session-modes.ts, pure, with a byte-identical web copy, drawn on Settings → Security → Remote access and in a device's Remote access readiness card with the row its Connect takes (connectModeFor). Legacy blocks new sessions only partly and ends none; MSA ends a live session once the agent polls. Unit-tested in CI; e2e-ui.mjs (remoteAccessUi) opens the page with axe and reads the table's answers, passing in desktop/light, desktop/dark and phone/light on a local run. 0.194 (§182, the owner's daily audit of 2026-12-12, item 2): both Legacy rows' endCurrent is partial, not no — Unlock remote desktop (0.192) ends every session on the device once the agent runs it, cannot end one, and does nothing offline; §153 now requires those words. The Sessions page's cancel and complete, Quick Connect's Mark finished and revoking a technician assignment now say nothing on the device is ended. e2e-ui.mjs reads partial for both Legacy rows."
+    },
+    {
+      "id": "ra.rotate-after-use",
+      "area": "remote-access",
+      "title": "Rotate after use: a handed-out permanent RustDesk password rotated automatically after a hold, by remote access policy",
+      "docs": "docs/connecting.md",
+      "release": "0.194",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-rotate-after-use.mjs",
+        "apps/api/scripts/e2e-rotate-after-use.mjs"
+      ],
+      "blockedBy": "Proved against a scratch API and a simulated device only; not deployed, every existing policy was set to off at the upgrade, and no real Windows computer has applied an after-use rotation (ra.remote-access-real-endpoint).",
+      "note": "Built in 0.194 (§182, the owner's daily audit of 2026-12-12, item 2): RemoteAccessPolicy.rotateAfterUseHours (0165: 0 off, 1–72, null inherits; at least one setting set), site > customer > server, 24 hours with no policy; 0165 set every existing server-wide and customer policy to off. RotateAfterUseService (ROTATE_AFTER_USE_SWEEP, every 5 minutes) stages one rotation through EndpointsService.stageRotationAfterUse, a conditional write from the facts read, audited (ENDPOINT_CREDENTIAL_ROTATION_STAGED, source after_use) without the password; never MSA, Linux, macOS, unassigned or archived; a remote pause holds it. Loosening asks remote.fallback; tightening never does. Unit (41 checks) in CI; e2e-rotate-after-use (44 checks) in run-e2e.sh."
     },
     {
       "id": "ra.rotation-evidence",

@@ -295,6 +295,8 @@ function startApi({ standalone = false } = {}) {
     SECURITY_WEBHOOK_SWEEP: 'off',
     // 0.142: the security policy schedule sweep (records scheduled starts and expiries).
     SECURITY_POLICY_SWEEP: 'off',
+    // 0.194: rotate after use (stages a rotation hours after a password release).
+    ROTATE_AFTER_USE_SWEEP: 'off',
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -6816,9 +6818,13 @@ async function remoteAccessUi(page, f, vp, theme, label) {
   check(/Managed Secure Access is off on this server/.test(msa), `${label}: and says Managed Secure Access is off, so the policy decides`, msa.slice(0, 160));
   const cell = (m, c) => page.locator(`[data-testid="session-mode-table"] tr[data-mode="${m}"] td[data-column="${c}"]`).getAttribute('data-answer').catch(() => null);
   check(await page.locator('[data-testid="session-mode-table"] tbody tr').count() === 3
-      && await cell('legacy_password', 'endCurrent') === 'no' && await cell('legacy_password', 'blockNew') === 'partial'
-      && await cell('msa_one_time', 'endCurrent') === 'when_online',
-    `${label}: the table says Legacy ends no session and blocks new ones partly; MSA ends one once the agent polls`);
+      && await cell('legacy_password', 'endCurrent') === 'partial' && await cell('legacy_no_password', 'endCurrent') === 'partial'
+      && await cell('legacy_password', 'blockNew') === 'partial' && await cell('msa_one_time', 'endCurrent') === 'when_online',
+    `${label}: the table says Legacy ends sessions only all at once (Unlock remote desktop) and blocks new ones partly; MSA ends one once the agent polls`);
+  // 0.194 (§182): rotate after use, with its label and where the value comes from.
+  const rot = await page.getByTestId('remote-access-global-rotation-effective').innerText().catch(() => '');
+  check(await page.getByLabel('Rotate after use').first().isVisible().catch(() => false) && /Now: (off|\d+ hours?)/.test(rot),
+    `${label}: Remote access offers rotate after use, labelled, and says what is in force`, rot);
   await noSideScroll(page, `${label} Remote access`);
   await cleanCheck(page, `${label} Remote access`);
 }

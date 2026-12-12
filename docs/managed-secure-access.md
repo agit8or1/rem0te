@@ -675,7 +675,21 @@ What each way ends or blocks, stated as it is:
 
 - **Legacy** blocks new sessions only, and only partly: rotating or revoking
   stops new Connects from Rem0te, not someone who already has the password.
-  It ends **no** session already open; only RustDesk on the device does.
+  Revoking or rotating ends **no** session already open. From 0.192, *Unlock
+  remote desktop* (an approved action) restarts RustDesk and ends **every**
+  session on the device once the agent runs it; it cannot end one session,
+  and nothing happens while the device is offline.
+- **Rotate after use** (0.194) is the step between Legacy and MSA: some hours
+  after the permanent password was last handed out, a rotation is staged
+  automatically, so a password that left stops working once the device
+  acknowledges the new one. It is a setting of the same remote access policy
+  (24 hours with no policy; every policy that existed at the upgrade was set
+  to off). It never touches an MSA computer, whose password is the agent's.
+  See [connecting.md](connecting.md#rotate-after-use-0194).
+
+The migration path for an existing installation is: Legacy with the fallback
+allowed → turn rotate after use on → move computers to MSA (cutover, §3.11
+and §3.12) once the owner switches `MSA_GRANTS` on.
 - **MSA** ends a live session with a signed revocation **once the agent
   polls**, not before, and each new session needs its own grant.
 

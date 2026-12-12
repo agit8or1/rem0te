@@ -9,9 +9,15 @@
  *
  * The short version, which every row below must agree with:
  *   - Legacy (the permanent password, or no password) blocks NEW sessions
- *     only. Revoking access stops new Connects through Rem0te at once; a
- *     password someone already has keeps working in RustDesk until a
- *     rotation is acknowledged by the device; nothing ends an open session.
+ *     only partly. Revoking access stops new Connects through Rem0te at once;
+ *     a password someone already has keeps working in RustDesk until a
+ *     rotation is acknowledged by the device (0.194: rotate after use stages
+ *     one automatically, where the remote access policy turns it on).
+ *     Revoking or rotating ends no open session. The one thing that does is
+ *     Unlock remote desktop (0.192): an approved action that restarts
+ *     RustDesk on the device and so ends EVERY session there, once the agent
+ *     runs it; it cannot end one session, and nothing happens while the
+ *     device is offline.
  *   - Managed Secure Access ends a live session once the agent polls (it is
  *     online); offline, the session ends at the grant's time limit.
  */
@@ -45,8 +51,8 @@ export interface ModeRow {
   cells: Record<EnforcementColumn, { answer: EnforcementAnswer; text: string }>;
 }
 
-const BLOCK_NEW_LEGACY = 'Revoking access stops new Connects through Rem0te at once. A password someone already has keeps working in RustDesk until the device acknowledges a rotation.';
-const END_LEGACY = 'No. Revoking access or rotating the password does not end a session that is already open; only RustDesk on the device can.';
+const BLOCK_NEW_LEGACY = 'Revoking access stops new Connects through Rem0te at once. A password someone already has keeps working in RustDesk until the device acknowledges a rotation; rotate after use stages one automatically some hours after each release, where the remote access policy turns it on.';
+const END_LEGACY = 'Only all at once. Revoking access or rotating the password does not end a session that is already open. Unlock remote desktop, an approved action (agent 0.192 or later), restarts RustDesk on the device and ends every session there once the agent runs it. It cannot end one session, and nothing happens while the device is offline.';
 
 export const SESSION_MODE_TABLE: Record<SessionMode, ModeRow> = {
   legacy_password: {
@@ -55,7 +61,7 @@ export const SESSION_MODE_TABLE: Record<SessionMode, ModeRow> = {
     cells: {
       consent: { answer: 'no', text: 'No. The permanent password connects without anyone at the device accepting.' },
       viewOnly: { answer: 'no', text: 'No. RustDesk gives full control; Rem0te refuses a view-only Connect it cannot enforce rather than open one with control.' },
-      endCurrent: { answer: 'no', text: END_LEGACY },
+      endCurrent: { answer: 'partial', text: END_LEGACY },
       blockNew: { answer: 'partial', text: BLOCK_NEW_LEGACY },
     },
   },
@@ -65,7 +71,7 @@ export const SESSION_MODE_TABLE: Record<SessionMode, ModeRow> = {
     cells: {
       consent: { answer: 'no', text: 'No. A device installed by Rem0te accepts only its permanent password and does not ask the person at it; anyone who already knows the password can connect without them.' },
       viewOnly: { answer: 'no', text: 'No. RustDesk gives full control once signed in; Rem0te refuses a view-only Connect it cannot enforce.' },
-      endCurrent: { answer: 'no', text: END_LEGACY },
+      endCurrent: { answer: 'partial', text: END_LEGACY },
       blockNew: { answer: 'partial', text: BLOCK_NEW_LEGACY },
     },
   },

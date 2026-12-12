@@ -34,12 +34,19 @@ working password, RustDesk alone decides whether a connection is accepted.
   Rem0te until it is rotated, whatever Rem0te's policy says, as long as they
   can reach the relay. Rem0te records every disclosure
   (`passwordDisclosedAt`), and offboarding a person rotates every password
-  they were shown. Rotating after each technician session is an operator
-  choice (*Rotate* on the computer). Managed Secure Access replaces the
-  permanent password with a one-time one per session.
-- **No session end on Legacy.** Rem0te cannot end a Legacy session it has
-  started. Revoking a person or a grant stops new connections only.
-  `maxSessionMinutes` is advisory on Legacy and enforced only under MSA.
+  they were shown. From 0.194 the remote access policy's **rotate after
+  use** stages a rotation automatically some hours after each release (24
+  hours with no policy; existing policies were set to off at the upgrade, so
+  turn it on), and the old password stops working once the device
+  acknowledges the new one. Managed Secure Access replaces the permanent
+  password with a one-time one per session.
+- **No per-session end on Legacy.** Rem0te cannot end one Legacy session.
+  Revoking a person or a grant, or rotating, stops new connections only.
+  *Unlock remote desktop* (0.192, an approved action) restarts RustDesk and
+  ends every session on the device at once, once the agent runs it, and does
+  nothing while the device is offline. `maxSessionMinutes` is advisory on
+  Legacy and enforced only under MSA. Marking a session finished in Rem0te
+  is a record, and the console says it ends nothing on the device.
 - **The accept window can widen permissions.** The person at the computer
   can tick keyboard, clipboard, file transfer and so on in RustDesk's accept
   window, past what Rem0te asked for. No `--option` sets that window (§82).

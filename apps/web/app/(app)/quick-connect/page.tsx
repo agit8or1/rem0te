@@ -91,7 +91,8 @@ export default function QuickConnectPage() {
     onSuccess: () => {
       setActive(null);
       qc.invalidateQueries({ queryKey: ['quick-connect', 'sessions'] });
-      toast({ title: 'Session closed' });
+      // 0.194: a Quick Connect device has no agent, so marking it finished ends nothing there.
+      toast({ title: 'Marked finished', description: 'Recorded in Rem0te only. A Quick Connect device has no Rem0te agent, so this does not end the RustDesk connection; close it in RustDesk.' });
     },
   });
 

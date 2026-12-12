@@ -14693,8 +14693,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && (enr.match(/rotationAckAt: new Date\(\)/g) ?? []).length === 1 && /if \(swapped\.count !== 1\) return \{ confirmed: false, reason: 'superseded' \};/.test(enr)
       && /const pending = staged !== null;/.test(rot),
     'enrollment/enrollment.service.ts / rotation-evidence.ts');
-  check('§153: the table and the facts say Legacy ends no session and blocks new ones only partly; MSA ends one only once the agent polls; no fact says the password is "never shown in full"',
-    /legacy_password: \{[\s\S]*?endCurrent: \{ answer: 'no'[\s\S]*?blockNew: \{ answer: 'partial'/.test(modes) && /legacy_no_password: \{[\s\S]*?endCurrent: \{ answer: 'no'[\s\S]*?blockNew: \{ answer: 'partial'/.test(modes)
+  // 0.194 (§182): Legacy ends a session only all at once, through Unlock
+  // remote desktop (0.192), never one, and nothing while offline: 'partial'
+  // with those words, never 'yes'.
+  check('§153: the table and the facts say Legacy ends a session only all at once (Unlock remote desktop, never one, nothing offline) and blocks new ones only partly; MSA ends one only once the agent polls; no fact says the password is "never shown in full"',
+    /legacy_password: \{[\s\S]*?endCurrent: \{ answer: 'partial', text: END_LEGACY \}[\s\S]*?blockNew: \{ answer: 'partial'/.test(modes) && /legacy_no_password: \{[\s\S]*?endCurrent: \{ answer: 'partial', text: END_LEGACY \}[\s\S]*?blockNew: \{ answer: 'partial'/.test(modes)
+      && /const END_LEGACY = '[^']*does not end a session that is already open[^']*Unlock remote desktop[^']*every session[^']*cannot end one session[^']*offline[^']*';/.test(modes)
       && /msa_one_time: \{[\s\S]*?endCurrent: \{ answer: 'when_online'/.test(modes) && !/never shown in full/.test(facts),
     `${RA}/session-modes.ts / msa/access-facts.ts`);
   const helper = read('apps/api/scripts/lib/password-fallback.mjs'), runE2e = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs'), ci = read('.github/workflows/ci.yml');
@@ -17167,6 +17171,66 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§181: CLAUDE.md has the paragraph', p181 > 0 && md181.slice(p181, p181 + 4000).includes('**No real Windows computer has run a legacy or signed install against this release.**'), 'CLAUDE.md');
   console.log('\n§181 Legacy trust (0.193): signed only by default once signing is configured, and no unsigned Windows stub');
 }
+
+// §182 (0.194): rotate after use. After the permanent RustDesk password is
+// handed out, a remote access policy setting (site > customer > server, null
+// inherits, none is 24 hours, 0165 set every existing policy off) has the
+// rotate-after-use sweep stage one rotation through the existing staging,
+// conditionally, audited without the password; never a Managed Secure Access,
+// Linux, macOS, unassigned or archived computer, and a `remote` pause holds it.
+// Letting a password live longer asks remote.fallback; rotating sooner never.
+{
+  const RA = 'apps/api/src/remote-access';
+  const pure = read(`${RA}/rotate-after-use.ts`);
+  const imp = [...pure.matchAll(/^import\s[\s\S]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
+  check('§182: rotate-after-use.ts imports only the shared precedence and reads no clock or environment',
+    JSON.stringify(imp) === JSON.stringify(['../group-policy/precedence']) && !/Date\.now\(|new Date\(|process\.env/.test(pure), `${RA}/rotate-after-use.ts`);
+  check('§182: the closed range is 0 (off) to 72 hours, the default 24, and an out-of-range value reads as the default, never off',
+    /export const ROTATE_AFTER_USE_MAX_HOURS = 72;/.test(pure) && /export const DEFAULT_ROTATE_AFTER_USE_HOURS = 24;/.test(pure)
+      && /isRotateHours\(winner\.rotateAfterUseHours\) \? winner\.rotateAfterUseHours : DEFAULT_ROTATE_AFTER_USE_HOURS/.test(pure), `${RA}/rotate-after-use.ts`);
+  check('§182: rotationDue is never true when off, with a rotation staged, or after an acknowledgement since the release',
+    /if \(!isRotateHours\(hours\) \|\| hours === 0\) return false;/.test(pure) && /if \(f\.disclosedAt === null \|\| f\.pendingAt !== null\) return false;/.test(pure)
+      && /if \(f\.ackAt !== null && f\.ackAt >= f\.disclosedAt\) return false;/.test(pure), `${RA}/rotate-after-use.ts`);
+  const sql = read('apps/api/prisma/migrations/0165_rotate_after_use/migration.sql');
+  check('§182: 0165 CHECKs the range and at least one setting, and sets every existing server-wide and customer policy off',
+    /CHECK \("rotateAfterUseHours" IS NULL OR \("rotateAfterUseHours" BETWEEN 0 AND 72\)\)/.test(sql)
+      && /CHECK \("passwordFallback" IS NOT NULL OR "rotateAfterUseHours" IS NOT NULL\)/.test(sql)
+      && /UPDATE "RemoteAccessPolicy" SET "rotateAfterUseHours" = 0 WHERE "scope" IN \('global', 'business'\);/.test(sql), '0165');
+  const svc = read(`${RA}/remote-access-policy.service.ts`);
+  const setFn = svc.slice(svc.indexOf('  async set('), svc.indexOf('  /** Remove one policy'));
+  check('§182: set asks remote.fallback when rotation loosens (rotationLoosens), before the audit row and the conditional write; the write is conditional on both values read',
+    /rotationWidens = rotationAfter !== rotationBefore && await this\.rotationLoosensAt\(/.test(setFn)
+      && setFn.indexOf('if (fallbackWidens || rotationWidens)') < setFn.indexOf("action: 'remote.fallback'")
+      && setFn.indexOf("action: 'remote.fallback'") < setFn.indexOf('this.audit.logOrFail(')
+      && /where: \{ id: before\.id, passwordFallback: fallbackBefore, rotateAfterUseHours: rotationBefore \}/.test(setFn)
+      && /return rotationLoosens\(before, effectiveRotation\(next, at\)\.hours\);/.test(svc), `${RA}/remote-access-policy.service.ts`);
+  const ep = read('apps/api/src/endpoints/endpoints.service.ts');
+  const st = ep.slice(ep.indexOf('  async stageRotationAfterUse('), ep.indexOf('  // ── Connecting'));
+  check('§182: stageRotationAfterUse is one conditional write from the facts read, then ENDPOINT_CREDENTIAL_ROTATION_STAGED (after_use) with logOrFail, taken back if that fails; the meta carries no password',
+    /pendingPassword: null, passwordDisclosedAt: f\.disclosedAt, agentSecretHash: \{ not: null \}/.test(st)
+      && /OR: \[\{ rotationAckAt: null \}, \{ rotationAckAt: \{ lt: f\.disclosedAt \} \}\]/.test(st)
+      && /if \(staged\.count !== 1\) return false;/.test(st) && st.indexOf('.updateMany(') < st.indexOf('this.audit.logOrFail(')
+      && /source: 'after_use'/.test(st) && !/meta: \{[^}]*(sealed|password|Password)/.test(st) && /pendingPassword: sealed, rotationDeliveredAt: null/.test(st),
+    'endpoints.service.ts');
+  check('§182: only endpoints.service.ts stages a password (pendingPassword: sealed)',
+    walk('apps/api/src').filter((f) => /\.ts$/.test(f) && /pendingPassword: sealed/.test(read(f))).map((f) => f.replace(/^.*apps\/api\/src\//, '')).join(',') === 'endpoints/endpoints.service.ts', 'apps/api/src');
+  const sw = read('apps/api/src/endpoints/rotate-after-use.service.ts');
+  check('§182: the sweep writes nothing itself, skips MSA, unassigned, archived and read-only agents, needs a device secret, and a remote pause holds it',
+    !/\.(update|updateMany|create|upsert|delete|deleteMany)\(/.test(sw) && /msaManaged: null/.test(sw) && /tenantId: \{ not: null \}, customerId: \{ not: null \}/.test(sw)
+      && /status: \{ not: 'ARCHIVED' \}/.test(sw) && /agentSecretHash: \{ not: null \}/.test(sw) && /readOnlyAgentOs\(/.test(sw)
+      && /this\.containment\.blocking\('remote', ep\.customerId\)/.test(sw) && /rotationDue\(facts, d\.hours, now\)/.test(sw), 'rotate-after-use.service.ts');
+  check('§182: ROTATE_AFTER_USE_SWEEP=off is exact, exported by run-e2e.sh, set by e2e-ui.mjs and dast-zap.sh, and named in OFF_SWITCHES',
+    /env\.ROTATE_AFTER_USE_SWEEP !== 'off'/.test(sw) && /export ROTATE_AFTER_USE_SWEEP=off/.test(read('scripts/run-e2e.sh'))
+      && /ROTATE_AFTER_USE_SWEEP: 'off'/.test(read('apps/web/scripts/e2e-ui.mjs')) && /ROTATE_AFTER_USE_SWEEP=off/.test(read('scripts/dast-zap.sh'))
+      && /name: 'ROTATE_AFTER_USE_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts')), 'scripts');
+  check('§182: CI runs the unit test and run-e2e.sh the suite',
+    /node apps\/api\/scripts\/unit-rotate-after-use\.mjs/.test(read('.github/workflows/ci.yml')) && /\brotate-after-use\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§182 (0.194)');
+  check('§182: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No rotation after use has run against a real Windows computer or RustDesk client.**'), 'CLAUDE.md');
+  console.log('\n§182 Rotate after use (0.194): a handed-out permanent password rotated once its hold passes, by policy, conditionally and audited; never MSA; loosening asks');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

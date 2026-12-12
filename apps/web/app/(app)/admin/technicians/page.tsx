@@ -902,7 +902,7 @@ function RevokeDialog({ assignment, onClose }: { assignment: Assignment | null; 
   const revoke = useMutation({
     mutationFn: () => techniciansApi.revokeAssignment(assignment!.id, reason.trim() || undefined),
     onSuccess: () => {
-      toast({ title: 'Assignment revoked', description: 'New connections through Rem0te are refused from now on.' });
+      toast({ title: 'Assignment revoked', description: 'New connections through Rem0te are refused from now on. A session already open is not ended, and a permanent password they were given keeps working until the device acknowledges a rotation.' });
       qc.invalidateQueries({ queryKey: ['technicians'] });
       setReason('');
       onClose();
@@ -1221,7 +1221,7 @@ function GroupsTab({ vocab, capLabels }: { vocab?: Vocabulary; capLabels: Map<st
   });
   const removeMember = useMutation({
     mutationFn: ({ id, userId }: { id: string; userId: string }) => techniciansApi.removeMember(id, userId),
-    onSuccess: () => { toast({ title: 'Member removed', description: 'New connections through this group are refused from now on.' }); invalidate(); },
+    onSuccess: () => { toast({ title: 'Member removed', description: 'New connections through this group are refused from now on. A session already open is not ended.' }); invalidate(); },
     onError: (e) => toast({ title: 'Could not remove member', description: errMsg(e), variant: 'destructive' }),
   });
 

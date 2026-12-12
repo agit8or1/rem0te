@@ -149,9 +149,22 @@ const SECTIONS: Section[] = [
         </p>
         <p>
           <strong className="text-foreground">What each way of connecting enforces.</strong> Legacy blocks new sessions only,
-          and only partly (rotating stops new Connects from Rem0te, not someone who already has the password), and ends no
-          session already open. Managed Secure Access ends a live session once the device&apos;s agent polls. Neither enforces
-          consent or view-only on a Legacy device, so a view-only Connect is refused there, for everyone.
+          and only partly (rotating stops new Connects from Rem0te, not someone who already has the password, until the
+          device acknowledges the new one). Revoking or rotating ends no session already open; Unlock remote desktop, an
+          approved action, ends every session on the device at once when the agent runs it, cannot end one session, and does
+          nothing while the device is offline. Marking a session finished in Rem0te is only a record. Managed Secure Access
+          ends a live session once the device&apos;s agent polls. Neither enforces consent or view-only on a Legacy device, so
+          a view-only Connect is refused there, for everyone.
+        </p>
+        <p>
+          <strong className="text-foreground">Rotate after use (0.194).</strong> The same policy says how long after the
+          permanent password was last handed out (a reveal, a Connect, a launcher grant) a rotation is staged automatically:
+          off, or 1 to 72 hours; with no policy anywhere, 24 hours. Every policy that existed before 0.194 was set to off, so
+          nothing changes until you turn it on. It never ends an open session, takes effect when the device acknowledges the
+          new password, and never touches a Managed Secure Access, Linux or macOS device; a remote containment pause holds it.
+          Turning it off or a longer hold may ask you to confirm it is you; a shorter hold never does. The way off the
+          permanent password is: Legacy, then Legacy with rotate after use on, then Managed Secure Access. Tested against a
+          simulated device only.
         </p>
         <p>
           <strong className="text-foreground">Rotating disclosed passwords.</strong> Offboarding lists every device you can see
