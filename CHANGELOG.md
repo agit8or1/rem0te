@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.5] — 2026-12-12 · *Winnow*
+
+Roadmap grades brought up to the evidence that now exists. No code changes.
+
+**Production host, checked 2026-12-12.**
+- `systemctl show reboot-remote-api` gives exactly the shipped sandbox's
+  seven values.
+- `rem0te-hostd`'s socket is active and answers the API's account. As
+  `reboot`, `f2b status` and `apt.update` both exited 0 and were journaled.
+- The hbbs peer snapshot keeps every online computer's `hbbsSeenAt`
+  current.
+- GeoIP loads at every start.
+- Every start since 0.186 passed the secret rules.
+
+The helper's operations that change production were not run here:
+a fail2ban ban or unban, `apt.upgrade`, the RustDesk server upgrade and
+restart, and npm audit. They are a new item.
+
+**Windows lab, recorded.** `lab-windows.yml` run 48885032349 (v0.191.4)
+passed `TestLabSecureDir`, `TestLabUninstallerGuard` and
+`TestLabFilesHeldFolder` on GitHub's Windows Server runner. The desktop
+proof (a standard user, a link attack, winget `--manifest` under a GPO) is a
+new item.
+
+**Fleet.** The three online computers took signed agents 0.191.1 and 0.191.3
+through the update chain that the 0.184 local-root check guards.
+
+The session-bound step-up stays at readiness none. No step-up proof has
+been issued on this server since 0.186.
+
+Roadmap: `sec.host-helper-production-verify` (complete, validated, production), `sec.host-helper-sandbox` (validated, production), `security.audit-1210-r08-deploy-check` (complete, validated, production), `sec.audit-0183-session-tokens` (validated, production), `security.audit-1210-r08-step-up` (note only), `agent.windows-fixes-lab` (complete, validated, lab), `agent.state-dir-ownership` (validated, lab), `agent.files-handle-placement` (validated, lab), `agent.remove-uninstaller-guard` (validated, lab), `agent.tuf-local-root` (validated, production), `sec.host-helper-upgrade-ops-verify` (new, not started), `agent.windows-fixes-desktop` (new, not started)
+
 ## [0.191.4] — 2026-12-11 · *Winnow*
 
 The device page's tab strip fits its own height (`ux.device-tab-strip-overflow`).

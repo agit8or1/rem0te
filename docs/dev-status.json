@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.191.4",
+  "version": "0.191.5",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 348,
+    "items": 350,
     "development": 88,
-    "testing": 48,
-    "readiness": 12
+    "testing": 49,
+    "readiness": 14
   },
-  "tracked": 386,
+  "tracked": 388,
   "futureItems": 38,
-  "grades": 362,
+  "grades": 364,
   "levels": {
     "implementation": {
-      "complete": 319,
+      "complete": 322,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 40
+      "not_started": 39
     },
     "testing": {
-      "validated": 51,
-      "automated": 253,
-      "none": 58
+      "validated": 60,
+      "automated": 247,
+      "none": 57
     },
     "readiness": {
-      "production": 44,
-      "lab": 7,
-      "none": 311
+      "production": 49,
+      "lab": 11,
+      "none": 304
     }
   },
   "builtUntested": [
@@ -267,7 +267,6 @@
     "sec.codeql-first-triage",
     "sec.pnpm-install-policy",
     "sec.dast",
-    "sec.host-helper-sandbox",
     "ra.tray-user-keys",
     "dm.pool-limits",
     "ra.support-intake-business-match",
@@ -275,11 +274,7 @@
     "in.mtls-site-marker",
     "dm.apple-attested-identity",
     "sec.input-hardening-0185",
-    "agent.state-dir-ownership",
-    "agent.tuf-local-root",
-    "agent.files-handle-placement",
     "agent.software-verified-bytes",
-    "agent.remove-uninstaller-guard",
     "sec.audit-0151-account-takeover",
     "sec.audit-0183-account-takeover",
     "sec.audit-0183-offboarding",
@@ -288,7 +283,6 @@
     "sec.audit-0183-automation-reads",
     "sec.audit-0183-capability-at-device",
     "sec.audit-0183-mfa-lockout",
-    "sec.audit-0183-session-tokens",
     "sec.audit-0183-outbound",
     "perf.alert-delete-cost",
     "ops.go-toolchain-pin",
@@ -322,7 +316,6 @@
     "sec.programdata-acl-windows",
     "sec.route-inventory-declared-controls",
     "sec.disclosure-timelines",
-    "security.audit-1210-r08-deploy-check",
     "rbac.connect-without-view-grant",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
@@ -340,13 +333,13 @@
     "sec.launcher-cargo-lock",
     "sec.pnpm-trust-policy",
     "sec.csp-nonce",
-    "sec.host-helper-production-verify",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
     "dm.adoption-password-refusal-code",
-    "agent.windows-fixes-lab",
-    "sec.pnpm-release-age-7d"
+    "sec.pnpm-release-age-7d",
+    "sec.host-helper-upgrade-ops-verify",
+    "agent.windows-fixes-desktop"
   ],
   "future": [
     {
@@ -590,8 +583,8 @@
       "title": "Remote access",
       "items": 28,
       "development": 82,
-      "testing": 48,
-      "readiness": 13
+      "testing": 50,
+      "readiness": 15
     },
     {
       "id": "monitoring",
@@ -606,8 +599,8 @@
       "title": "Patch management",
       "items": 14,
       "development": 92,
-      "testing": 54,
-      "readiness": 13
+      "testing": 58,
+      "readiness": 16
     },
     {
       "id": "scripting",
@@ -628,10 +621,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 141,
-      "development": 80,
-      "testing": 39,
-      "readiness": 3
+      "items": 143,
+      "development": 81,
+      "testing": 42,
+      "readiness": 7
     },
     {
       "id": "integrations",
@@ -2912,9 +2905,9 @@
       "id": "security.audit-1210-r08-deploy-check",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
-      "readiness": 0
+      "development": 100,
+      "testing": 100,
+      "readiness": 100
     },
     {
       "id": "rbac.connect-without-view-grant",
@@ -3310,16 +3303,16 @@
       "area": "security",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 100
     },
     {
       "id": "sec.host-helper-production-verify",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
-      "readiness": 0
+      "development": 100,
+      "testing": 100,
+      "readiness": 100
     },
     {
       "id": "ra.tray-user-keys",
@@ -3414,24 +3407,24 @@
       "area": "security",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "agent.tuf-local-root",
       "area": "security",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 100
     },
     {
       "id": "agent.files-handle-placement",
       "area": "remote-access",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "agent.software-verified-bytes",
@@ -3446,16 +3439,16 @@
       "area": "patch-management",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "agent.windows-fixes-lab",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
-      "readiness": 0
+      "development": 100,
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "sec.audit-0151-account-takeover",
@@ -3526,8 +3519,8 @@
       "area": "security",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 100
     },
     {
       "id": "sec.audit-0183-outbound",
@@ -3639,6 +3632,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.host-helper-upgrade-ops-verify",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "agent.windows-fixes-desktop",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     }
   ]
