@@ -544,7 +544,7 @@ true. Each is also marked where it appears.
 | First pass | Ephemeral RustDesk grants | Built as Managed Secure Access (0.71–0.73), off by default (`ra.msa-sessions`). |
 | First pass | Full test bootstrap | Superseded by the scripted suites in CI. |
 | First pass | Signed releases, SBOM, Authenticode, notarization | Signed releases 0.37 (§56); release evidence and SBOM are 0.163's; certificates still needed. |
-| 0.18.22 | `script-src 'unsafe-inline'` | Unchanged, for the reason given in the third pass. |
+| 0.18.22 | `script-src 'unsafe-inline'` | Unchanged, for the reason given in the third pass. *2026-12-12 (0.192.1):* removed. The console sends a per-request nonce with `'strict-dynamic'` (`sec.csp-nonce`). |
 
 ## Later controls (0.26 onward)
 
@@ -815,6 +815,12 @@ the App Router inlines its hydration payload and a nonce-based CSP would need
 dynamic rendering of every page. The policy still blocks foreign script
 origins, plugins, `<base>` hijacking, framing and off-origin form posts and
 fetches.
+
+*Note, 2026-12-12 (0.192.1):* no longer true. `proxy.ts` sends the console's
+CSP with a fresh nonce on every page, every page renders per request, and
+`script-src` is `'self' 'nonce-…' 'strict-dynamic'`. `style-src
+'unsafe-inline'` and `img-src https:` remain, for the reasons in
+`apps/web/lib/csp.ts`.
 
 ## Second pass — 2026-08-31 (v0.13.0)
 

@@ -464,9 +464,28 @@ check(
   check('every maintenance action is high impact on any computer, and the RustDesk restart and the restart wait for no open session',
     maintEntries.length === 4 && maintEntries.every((e) => /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(e))
       // 0.54: the restart's precheck is rebootPrecheck, which skips the session check only on the signed exception (§ 67).
-      && /Precheck:\s+rebootPrecheck,/.test(goCat) && /if SignedTrue\(p\.Params, "ignoreRemoteSession"\) \{\s*return nil\s*\}\s*return sessionCheck\("the restart"\)\(p, o\)\s*\}/.test(maint) && /if RestartService\(p\.Params\) == "RustDesk" \{\s*return sessionCheck\(/.test(maint)
+      && /Precheck:\s+rebootPrecheck,/.test(goCat) && /if SignedTrue\(p\.Params, "ignoreRemoteSession"\) \{\s*return nil\s*\}\s*return sessionCheck\("the restart"\)\(p, o\)\s*\}/.test(maint)
+      // 0.192 (§ 32 amended at the owner's request): the RustDesk restart skips the
+      // session check only on the signed unlock form; anything else still waits.
+      && /if RestartService\(p\.Params\) == UnlockService \{\s*if RestartUnlocks\(p\.Params\) \{\s*return nil[^\n]*\n\s*\}\s*return sessionCheck\("the RustDesk restart"\)\(p, o\)\s*\}/.test(maint)
       && /if err != nil \{\s*return &Result\{Outcome: "not_executed", Reason: "session_state_unknown"/.test(maint),
     'maintenance risk must be "high" and "cannot tell" must count as a session');
+  // 0.192 "Unlock remote desktop" (the owner's request of 2026-12-12: "We need a
+  // way to kill a 'locked' privacy session"). The service restart's one other
+  // closed form is exactly { service: "RustDesk", ignoreRemoteSession: true }:
+  // the flag only when exactly true, only beside RustDesk, nothing else, the
+  // same on the agent and in the portal; agents before 0.192 refuse it, so the
+  // portal does not propose it to them; the agent records the sessions it ends.
+  check('0.192: the RustDesk restart\'s unlock form is closed, the same on both sides, and only it skips the session check',
+    /const UnlockService = "RustDesk"/.test(maint)
+      && /func RestartService\(p map\[string\]any\) string \{\s*switch len\(p\) \{\s*case 1:\s*case 2:\s*if !SignedTrue\(p, "ignoreRemoteSession"\) \{\s*return ""\s*\}\s*if s, _ := p\["service"\]\.\(string\); s != UnlockService \{\s*return ""\s*\}\s*default:\s*return ""\s*\}/.test(maint)
+      && /func RestartUnlocks\(p map\[string\]any\) bool \{\s*return len\(p\) == 2 && RestartService\(p\) == UnlockService && SignedTrue\(p, "ignoreRemoteSession"\)\s*\}/.test(maint)
+      && /if RestartUnlocks\(p\.Params\) \{\s*sessionOverride\(o, &r\)\s*\}/.test(maint)
+      && /export const UNLOCK_SERVICE = 'RustDesk' as const;/.test(tsCat)
+      && /params: z\.union\(\[\s*z\.object\(\{ service: z\.enum\(SERVICE_NAMES\) \}\)\.strict\(\),\s*z\.object\(\{ service: z\.literal\(UNLOCK_SERVICE\), ignoreRemoteSession: z\.literal\(true\) \}\)\.strict\(\),\s*\]\),/.test(tsCat)
+      && /export const UNLOCK_MIN_AGENT_VERSION = '0\.192\.0';/.test(tsCat)
+      && /if \(action\.id === SERVICE_RESTART\.id && restartUnlocks\(params\) && \(!ep\.agentVersion \|\| compareVersions\(ep\.agentVersion, UNLOCK_MIN_AGENT_VERSION\) < 0\)\) \{\s*throw new ConflictException\(\{ code: 'UNLOCK_NEEDS_NEWER_AGENT'/.test(read('apps/api/src/actions/actions.service.ts')),
+    'the unlock form must stay exactly { service: "RustDesk", ignoreRemoteSession: true } on both sides, with the portal\'s 0.192 agent check');
   check('the agent\'s action package runs no process; the Windows side runs only shutdown.exe and wevtutil.exe from System32',
     !/"os\/exec"|exec\.Command/.test(maint + read('tools/windows-installer/internal/action/action.go') + goCat + read('tools/windows-installer/internal/action/software.go') + read('tools/windows-installer/internal/action/remove.go')
       + read('tools/windows-installer/internal/action/svcctl.go') + read('tools/windows-installer/internal/action/procstop.go'))
@@ -3694,12 +3713,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the page has its own strict CSP, the console\'s CSP is not applied to /assist, and page writes need x-assist',
     /"default-src 'none'",\s*\n\s*"script-src 'self'",/.test(pol) && /"frame-ancestors 'none'",/.test(pol) && !/unsafe-(inline|eval)/.test(pol.slice(pol.indexOf('export const ASSIST_CSP'), pol.indexOf("].join('; ');", pol.indexOf('export const ASSIST_CSP'))))
       && /res\.setHeader\('Content-Security-Policy', ASSIST_CSP\);/.test(tctl)
-      && /source: '\/:path\(\(\?!assist\(\?:\/\|\$\)\)\.\*\)',/.test(next)
+      // 0.192.1 (sec.csp-nonce): the console's CSP is sent by proxy.ts, whose
+      // matcher leaves out assist/, and next.config.js sets none at all.
+      && !/Content-Security-Policy/.test(next.replace(/^\s*\*.*$/gm, '')) && /api\/\|assist\/\)\.\*\)'/.test(read('apps/web/proxy.ts'))
       && /if \(req\.headers\['x-assist'\] !== '1'\) throw new ForbiddenException/.test(tctl)
       && (tctl.match(/assertPageWrite\(req\);/g) ?? []).length === 6
       // 0.44: attachments are shown from api/attachments, same origin — no blob:, data: or other source is allowed for images.
       && /"img-src 'self'",/.test(pol) && !/blob:|data:|https:/.test(pol.slice(pol.indexOf('export const ASSIST_CSP'), pol.indexOf("].join('; ');", pol.indexOf('export const ASSIST_CSP')))),
-    "ASSIST_CSP default-src 'none', script-src 'self', img-src 'self' only, no unsafe-*; pageHeaders sets it; next.config.js applies the console CSP to /:path((?!assist(?:/|$)).*); assertPageWrite in start, messages, attachments (handler and guard), receipts, end");
+    "ASSIST_CSP default-src 'none', script-src 'self', img-src 'self' only, no unsafe-*; pageHeaders sets it; the console CSP comes from proxy.ts (matcher excludes assist/) and next.config.js sets none; assertPageWrite in start, messages, attachments (handler and guard), receipts, end");
   check('no device secret, tray key or code reaches the page, and the tray is handed a code, never a URL',
     !/agentSecret|trayKey|heartbeat\.dat|rem0te_assist/.test(page)
       && /return \{ code, expiresAt: new Date\(now \+ CODE_TTL_MS\), conversationId \};/.test(tsv)
@@ -15915,6 +15936,19 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     !existsWeb('apps/web/middleware.ts') && !existsWeb('apps/web/src/middleware.ts') && !existsWeb('apps/web/src/proxy.ts')
       && /^export function proxy\(request: NextRequest\) \{$/m.test(proxy) && !/export (?:async )?(?:function|const) middleware\b/.test(proxy)
       && !/export const runtime\b/.test(proxy), 'apps/web/proxy.ts');
+  {
+    const cspSrc = read('apps/web/lib/csp.ts');
+    const scriptSrc = (cspSrc.match(/`script-src ([^`]*)`/) ?? [])[1] ?? '';
+    const layout = read('apps/web/app/layout.tsx');
+    check('sec.csp-nonce (0.192.1): script-src is self, this request\'s nonce and strict-dynamic, never unsafe-inline or unsafe-eval; the proxy sends it on the request and the response; the layout\'s one inline script carries the nonce',
+      scriptSrc === "'self' 'nonce-${nonce}' 'strict-dynamic'" && !/unsafe-eval/.test(cspSrc.replace(/^\s*\*.*$/gm, ''))
+        && /if \(!NONCE_RE\.test\(nonce\)\) throw/.test(cspSrc) && /crypto\.getRandomValues\(b\)/.test(cspSrc)
+        && /headers\.set\('content-security-policy', csp\);/.test(proxy) && /headers\.set\('x-nonce', nonce\);/.test(proxy)
+        && (proxy.match(/res\.headers\.set\('Content-Security-Policy', (?:csp|page\.csp)\);/g) ?? []).length === 2
+        && !/NextResponse\.next\(\)/.test(proxy)
+        && (layout.match(/<script\b/g) ?? []).length === 1 && /<script\s+nonce=\{nonce\}/.test(layout),
+      'apps/web/lib/csp.ts, apps/web/proxy.ts, apps/web/app/layout.tsx');
+  }
   check('§167 (§44, §55): the proxy\'s matcher is unchanged and still leaves api/ and assist/ to the rewrites (a matched body is cut at 10 MB)',
     proxy.includes(String.raw`matcher: ['/((?!_next/static|_next/image|docs-img|favicon.ico|world\\-basemap\\.json|world\\-basemap\\-detail\\.json|api/|assist/).*)'],`)
       && (proxy.match(/matcher:/g) ?? []).length === 1, 'apps/web/proxy.ts config.matcher');

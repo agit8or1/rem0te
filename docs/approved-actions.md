@@ -232,7 +232,7 @@ action, and on every job in the history.
 |---|---|---|---|---|
 | `windows.service.start` | inverse, `windows.service.control` | Stop the spooler again from the Services tab. Anything that printed when it started can't be recalled | Yes | Starting a running spooler changes nothing: the device reports *already running* |
 | `windows.update.install` | none | No catalog action uninstalls an update. Remove it on the device (Settings › Windows Update › Update history › Uninstall updates) where Microsoft allows it; servicing stack updates and some cumulative updates can't be removed | Yes | Windows Update skips an installed update, so a second run installs nothing and so restarts nothing for that plan |
-| `windows.service.restart` | none | Usually nothing to undo: the service ends running, as it was. If it had been stopped, stop it again from the Services tab (not RustDesk, which is kept running) | Yes | It always ends with the service running. Each run interrupts the service once more, and a RustDesk restart still waits for no open session |
+| `windows.service.restart` | none | Usually nothing to undo: the service ends running, as it was. If it had been stopped, stop it again from the Services tab (not RustDesk, which is kept running) | Yes | It always ends with the service running. Each run interrupts the service once more, and a RustDesk restart still waits for no open session (except *Unlock remote desktop*, 0.192, which ends them) |
 | `windows.reboot.schedule` | inverse, `windows.reboot.cancel` | Cancel it before the warning runs out. Once the device has restarted there is nothing to undo, and unsaved work doesn't come back | **No** | After the first restart, a second run restarts the device again. While the first is pending, Windows refuses the second (`restart_already_scheduled`) |
 | `windows.reboot.cancel` | inverse, `windows.reboot.schedule` | Schedule a new restart. It can't bring back the canceled one at its original time or with its original message | Yes | With no restart pending the device reports *no change* |
 | `windows.logs.collect` | read-only | Nothing to undo: it only reads | Yes | It only reads; a second run collects a newer copy |
@@ -294,7 +294,7 @@ the agent's own checks, the journal, the dispatch rechecks, containment and the 
 
 | Action | Parameters | What the agent does |
 |---|---|---|
-| `windows.service.restart@1` | `{"service": <one of the list below>}` | Re-checks the name against a charset (`^[A-Za-z0-9_]{1,64}$`) and its own allowlist. Journals *executing*, then *stopping*, asks the service manager to stop it and waits up to 60 s, journals *starting*, starts it, and checks it 10 and 30 seconds later. A stopped service is only started. A service with running dependents is refused by Windows, and nothing else is stopped. The startup type is never changed |
+| `windows.service.restart@1` | `{"service": <one of the list below>}`, or from 0.192 exactly `{"service": "RustDesk", "ignoreRemoteSession": true}` ([Unlock remote desktop](#unlock-remote-desktop-0192)) | Re-checks the name against a charset (`^[A-Za-z0-9_]{1,64}$`) and its own allowlist. Journals *executing*, then *stopping*, asks the service manager to stop it and waits up to 60 s, journals *starting*, starts it, and checks it 10 and 30 seconds later. A stopped service is only started. A service with running dependents is refused by Windows, and nothing else is stopped. The startup type is never changed |
 | `windows.reboot.schedule@1` | `{"delayMinutes": 5…1440}` (the page offers 5, 15, 30 min; 1, 2, 4 h), and from 0.54 optionally `"onlyIfRequired": true` and `"ignoreRemoteSession": true` ([below](#scheduling-a-restart-054)) | Runs `%SystemRoot%\System32\shutdown.exe /r /t <seconds> /d p:4:1 /c <fixed warning>`. Never immediate. If Windows already has a restart or shutdown pending, it changes nothing (`restart_already_scheduled`) |
 | `windows.reboot.cancel@1` | none | Runs `shutdown.exe /a`. Reports `no_change` when nothing was pending |
 | `windows.logs.collect@1` | none | Collects the fixed sources below, redacts them, and returns them in its result. Also needs `computers:event_logs` |
@@ -348,6 +348,31 @@ restart. **A signed-in user does not stop the restart. They see the 15-minute wa
 Console and Remote Desktop sessions are not checked, deliberately: people leave themselves signed in, so a rule
 that waited for them would mean a device that never restarts. The warning is the safeguard.
 
+### Unlock remote desktop (0.192)
+
+RustDesk refuses every new connection while any open session has privacy mode on (the client says *Someone turns on
+privacy mode, exit*). A technician who left privacy mode on from one computer cannot connect from another, and the
+ordinary RustDesk restart will not help, because it waits until nobody is connected. **Unlock remote desktop**, at the
+owner's request ("We need a way to kill a 'locked' privacy session"), is the one exception:
+
+- It is `windows.service.restart@1` with exactly `{"service": "RustDesk", "ignoreRemoteSession": true}`. The flag is
+  accepted only when exactly `true` and only beside `RustDesk`, the same on the agent, the portal and the approval
+  signer. Any other service, value or extra field is refused (`params_not_allowed`).
+- The agent skips the open-session check for that form only, restarts the RustDesk service, and so **ends every
+  RustDesk session on the device**. Privacy mode ends with them, and the next connection is accepted. The result
+  records `sessionOverride` and how many sessions were open (or `unknown`).
+- Everything else is unchanged: high risk, one device, signed and approved like any restart (two approvers, or
+  direct mode), refused under an `actions` pause, never offered to ClientSt0r. The approval page says it ends every
+  session.
+- It needs the 0.192 agent. The portal refuses it for a device reporting an older agent
+  (`409 UNLOCK_NEEDS_NEWER_AGENT`); an older agent would refuse the plan anyway.
+- The console offers it on the device page, beside the remote health card on the Overview, and in **Tools**, only
+  where the Tools panel would open it (a signed Windows agent 0.192 or later, a person who may request higher-risk
+  actions there, an approval signer, no `actions` pause). It asks first, in plain words, and runs at the device's
+  next check-in.
+
+It has not run on real Windows.
+
 ### Scheduling a restart (0.54)
 
 **At a date and time.** The restart form (Actions tab, the Patches tab's restart banner, and **Schedule restart…** in
@@ -373,8 +398,8 @@ open RustDesk session stops a restart.
 - The result records `sessionOverride` and how many sessions were open. The audit has it on the request and the
   result, and Tasks says *restarted although a technician was connected through RustDesk*.
 - It applies to `windows.reboot.schedule` and to a patch policy's restarts
-  ([Staged patching → Restart windows](staged-patching.md#restart-windows-054)). It does not apply to restarting the
-  RustDesk service.
+  ([Staged patching → Restart windows](staged-patching.md#restart-windows-054)). Restarting the RustDesk service
+  has its own form of it, *Unlock remote desktop* (0.192, below).
 
 **Both flags need the 0.54 agent.** An older agent refuses a plan carrying either (`params_not_allowed`: its parameter
 check allows only `delayMinutes`). The portal refuses the request first, for a device reporting an older agent
@@ -482,7 +507,8 @@ with the reason, and no buttons.
   name begins `Rem0te` is rem0te's own and is never touched.
 - **RustDesk** can be started, restarted or set to Automatic, never stopped or set to Manual or Disabled. A RustDesk
   restart waits for no open RustDesk session: with one open, or when the agent can't tell, it is `not_executed`
-  (`remote_session_open`, `session_state_unknown`) and nothing is restarted.
+  (`remote_session_open`, `session_state_unknown`) and nothing is restarted. To end the sessions on purpose, use
+  [Unlock remote desktop](#unlock-remote-desktop-0192).
 - **Windows Update, the Update Orchestrator, Windows Update Medic and BITS** can be stopped and restarted, never
   disabled.
 - **Processes, never ended:** System and Idle (process ids 0 and 4), Registry, Memory Compression, Secure System,

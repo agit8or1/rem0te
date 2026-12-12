@@ -76,9 +76,20 @@ var ServiceNameRE = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
 // RestartService returns the allowlisted service a plan's params name, or "".
 // Exactly {"service": <name>}; the name must pass the charset and then match
-// an allowlist entry exactly (case and all).
+// an allowlist entry exactly (case and all). From 0.192 the one other form is
+// {"service": "RustDesk", "ignoreRemoteSession": true}: the flag is present
+// only when exactly true, and only beside UnlockService.
 func RestartService(p map[string]any) string {
-	if len(p) != 1 {
+	switch len(p) {
+	case 1:
+	case 2:
+		if !SignedTrue(p, "ignoreRemoteSession") {
+			return ""
+		}
+		if s, _ := p["service"].(string); s != UnlockService {
+			return ""
+		}
+	default:
 		return ""
 	}
 	s, ok := p["service"].(string)
@@ -91,6 +102,20 @@ func RestartService(p map[string]any) string {
 		}
 	}
 	return ""
+}
+
+// UnlockService is the one service whose restart may carry the signed
+// ignoreRemoteSession exception (0.192, the owner's request of 2026-12-12:
+// "We need a way to kill a 'locked' privacy session"). RustDesk refuses every
+// new connection while a session holds privacy mode, and the session check
+// refused the restart that would end it. With the flag the restart goes
+// ahead and drops whoever is connected; privacy mode ends with them.
+// Keep in step with UNLOCK_SERVICE in apps/api/src/actions/catalog.ts.
+const UnlockService = "RustDesk"
+
+// RestartUnlocks: the plan is the RustDesk restart with the signed exception.
+func RestartUnlocks(p map[string]any) bool {
+	return len(p) == 2 && RestartService(p) == UnlockService && SignedTrue(p, "ignoreRemoteSession")
 }
 
 // Restart delay bounds, minutes: never sooner than five minutes after the
@@ -237,7 +262,10 @@ func restartPrecheck(p *Plan, o Options) *Result {
 	if o.Maint == nil {
 		return &Result{Outcome: "failed", Reason: "no_maintenance", Detail: "this agent cannot perform maintenance actions"}
 	}
-	if RestartService(p.Params) == "RustDesk" {
+	if RestartService(p.Params) == UnlockService {
+		if RestartUnlocks(p.Params) {
+			return nil // 0.192: the signed exception; restartService records the sessions it ends
+		}
 		return sessionCheck("the RustDesk restart")(p, o)
 	}
 	return nil
@@ -251,6 +279,9 @@ func restartService(p *Plan, o Options) Result {
 		return r
 	}
 	r.Observed["service"] = name
+	if RestartUnlocks(p.Params) {
+		sessionOverride(o, &r)
+	}
 	before, err := o.Platform.ServiceState(name)
 	if err != nil {
 		r.Outcome, r.Reason, r.Detail = "failed", "service_query_failed", trim(err.Error())

@@ -1,45 +1,17 @@
 /**
- * Content-Security-Policy for the console.
- *
- * Only API responses carried one (helmet's), so the pages that actually render
- * user-controlled data had none. `'unsafe-inline'` stays on script-src because
- * the App Router inlines its hydration payload; what this buys is everything
- * else — no foreign script origins, no plugins, no <base> hijack, no framing,
- * no form posts or fetches to anywhere but this origin. GitHub is allowed for
- * the one client-side release lookup on /download.
+ * The console's Content-Security-Policy is no longer a static header here
+ * (0.192.1, sec.csp-nonce). proxy.ts sends it on every page it matches, with
+ * a fresh nonce per request, so script-src has no 'unsafe-inline'
+ * (lib/csp.ts holds the policy and the reasons for what it keeps). /assist is
+ * neither matched by the proxy nor given a policy here: the API serves the
+ * tray's chat page with its own, stricter one (§55).
  */
-const csp = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' https://api.github.com",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
   // `X-Powered-By: Next.js` tells a scanner which advisories to try first.
   poweredByHeader: false,
-  async headers() {
-    return [
-      {
-        // Everything but /assist (0.36): the tray's chat page is served by the
-        // API with its own, stricter policy (no inline script at all), and a
-        // second, looser header here would only muddy what applies.
-        source: '/:path((?!assist(?:/|$)).*)',
-        headers: [
-          // HSTS, nosniff, framing and referrer headers come from Caddy.
-          { key: 'Content-Security-Policy', value: csp },
-        ],
-      },
-    ];
-  },
   async rewrites() {
     return [
       {

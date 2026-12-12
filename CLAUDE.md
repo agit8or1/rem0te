@@ -479,6 +479,36 @@ System32; and the maintenance actions are not offered to ClientSt0r
 `-rustdesk-logs`). Adding an action, or a service to the allowlist, is a new
 agent release and a review: change the invariant's list in the same commit.
 
+**0.192 reverses the RustDesk restart's session rule for one signed form, at
+the owner's request** ("We need a way to kill a 'locked' privacy session"), as
+§67 did for the scheduled restart. RustDesk refuses every new connection while
+any session holds privacy mode, so a technician locked out by their own
+session elsewhere had no way back in. *Unlock remote desktop* is
+`windows.service.restart@1` with exactly `{ service: "RustDesk",
+ignoreRemoteSession: true }`:
+
+- **Closed, the same on both sides.** The flag is present only when exactly
+  `true` and only beside `RustDesk` (`UnlockService` / `RestartUnlocks` on the
+  agent, `UNLOCK_SERVICE` and the zod union in `catalog.ts`, which the signer
+  loads). Any other service, value or extra key is `params_not_allowed`.
+- **Only it skips the session check.** `restartPrecheck` returns nil for the
+  unlock form and asks `sessionCheck` for every other RustDesk restart, "cannot
+  tell" still counting as open. The agent records `sessionOverride` and how
+  many sessions it ended.
+- **Nothing else is relaxed.** It stays high risk, one computer, never
+  ClientSt0r, signed and approved like any restart, under the `actions` pause.
+- **Old agents.** An agent before 0.192.0 would refuse the plan, so the portal
+  refuses it first (`409 UNLOCK_NEEDS_NEWER_AGENT`). Publish the agent before
+  relying on it.
+- **The console** offers it beside the remote health card and in Tools, only
+  where the Tools rule opens it, and asks with `useConfirm()` first.
+
+Proof: `e2e-maintenance-actions.mjs` (its unlock section), unit
+`unit-unlock-remote-desktop.mjs` (in CI) and the Go
+`TestRustdeskUnlockIgnoresTheSession` / `TestRustdeskUnlockClosedForm`;
+browser: `e2e-ui.mjs` (`unlockRemoteDesktopUi`). **It has never run on real
+Windows.**
+
 0.28.0 added §16 for containment and evidence: the signer has no HTTP route
 that lifts a pause, lifting a portal pause needs `assertFresh`, the
 customer-suspension and SAME_PERSON rules hold, every write path consults
@@ -1135,7 +1165,8 @@ or process itself in `Precheck`, after the signed pause and before *executing*:
 a driver or a boot/system start type is `not_a_service`, another display name
 `service_changed`, and a process whose name or start time (to the millisecond,
 `SameCreation`) is not the plan's is `process_changed` — PID reuse. Every change
-is journaled as a step first. A RustDesk restart waits for no open session.
+is journaled as a step first. A RustDesk restart waits for no open session
+(from 0.192, except the signed *Unlock remote desktop* form above).
 The Windows side (`svcproc_windows.go`) runs no process — no `sc.exe`,
 `taskkill` or PowerShell; its one configuration write is `ChangeServiceConfig`
 with `SERVICE_NO_CHANGE` and nil for everything but the start type (never
@@ -1296,7 +1327,10 @@ only for policy computers reporting a required restart (unless the rule is
 function. Older documents keep their bytes. Behavioural proof:
 `e2e-restart-windows.mjs` (ports 3801–3803, `RELEASE_BIN` / `ACTION_SIM`,
 `PRE054_ACTION_SIM`); unit: `unit-restart-windows.mjs` and the Go
-`restart054_test.go`.
+`restart054_test.go`. From 0.192 the same signed field, beside `RustDesk` on
+`windows.service.restart@1` and nothing else, is *Unlock remote desktop*
+(see 0.32's paragraph above): no warning is shown there, because RustDesk is
+restarted, not Windows.
 
 §68 (0.55) is alert conditions and automatic PSA tickets. Four monitor kinds,
 `DRIVE_FREE`, `UPTIME_LONG`, `UPDATES_MISSING` and `UPDATE_FAILED`, read only
