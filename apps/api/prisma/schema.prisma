@@ -2241,7 +2241,10 @@ model PlatformSettings {
   // keep receiving portal-served installer re-runs. `signed_only`: the portal
   // stops handing legacy agents anything to execute, and the legacy installer
   // route refuses. Loosening it goes through independent trust review.
-  updateTrustMode       String  @default("legacy_allowed")
+  // 0.193: NULL means nobody chose. UpdateTrustService.mode() reads it as
+  // signed_only once a signed repository is configured (recorded once,
+  // audited), and as legacy_allowed only while there is none (0164).
+  updateTrustMode       String?
   // In signed_only, let legacy agents fetch a one-time migration script from
   // the portal. That one run trusts the portal (as every legacy run does);
   // afterwards the machine verifies everything. Off = GPO/Intune/local only.

@@ -157,6 +157,11 @@ await confirmEverythingAsks(prisma);
 // Connect flows here use it, so it is allowed server-wide on this test database.
 const { allowPasswordFallback } = await import(path.join(API_DIR, 'scripts/lib/password-fallback.mjs'));
 await allowPasswordFallback(prisma);
+// 0.193: the update-trust mode is a choice. This suite turns its signed
+// repository on for the upgrade checks and drives legacy computers, so it
+// chooses legacy_allowed, as every database read before.
+const { chooseLegacyAllowed } = await import(path.join(API_DIR, 'scripts/lib/update-trust-legacy.mjs'));
+await chooseLegacyAllowed(prisma);
 
 // 0.36: a GeoIP database of three documentation networks, one per connectivity
 // state, written here and handed to the API as GEOIP_DB_PATH. Without it the

@@ -327,13 +327,48 @@ Security → Update signing has two settings:
 
 | Setting | Legacy agents | `windows.ps1` | Changing it |
 |---|---|---|---|
-| **Legacy allowed** (default) | Behave as before | The legacy installer | Moving here from *signed only* needs review |
-| **Signed only** | Get no reinstall or update trigger from the heartbeat | A refusal that runs nothing | Takes effect at once |
+| **Legacy allowed** | Behave as before | The legacy installer | Moving here from *signed only* needs review |
+| **Signed only** (the default once a repository is configured, 0.193) | Get no reinstall or update trigger from the heartbeat | A refusal that runs nothing | Takes effect at once |
 | **Signed only + portal migration** | Get the reinstall trigger only | A short script that downloads the signed agent, checks it against the digest the portal pins, and runs `migrate` | Turning portal migration on needs review |
 
 From 0.34 one device can also be moved from the console (*Moving existing agents → One device from the console*).
 That is allowed in **Legacy allowed** and **Signed only + portal migration**, and refused in **Signed only**; it never
 changes the mode.
+
+### The default is signed only once signing is configured (0.193)
+
+Until 0.193 a portal started in *Legacy allowed* whatever was set up. A server with signed releases configured still
+let every legacy agent run whatever PowerShell the portal served, as SYSTEM, until someone switched it off.
+
+From 0.193 the setting is a choice, never a default:
+
+| Nobody chose, and… | The setting reads as | Shown as |
+|---|---|---|
+| a signed repository is configured | **Signed only**, recorded once and audited (`PLATFORM_SETTINGS_UPDATED`, reason `signing_configured_default`, no person) | *Signed only* |
+| no signed repository | **Legacy allowed**, because the legacy path is then the only way anything installs | *Unsigned: no signing configured*, with a warning |
+
+Once recorded, the choice stays: a repository that later goes missing does not reopen the legacy path. Choosing
+*Legacy allowed* afterwards is the same reviewed widening as before.
+
+**Upgrading.** Migration 0164 keeps a *Legacy allowed* that someone chose, because the choice was audited when it
+was set. Every other *Legacy allowed* was the old default, and is cleared. On a server with a signed repository, the
+first read after the upgrade then records *Signed only*, and from then on legacy agents get nothing to run. If you
+still have legacy agents, the staged path is:
+
+1. Before upgrading, look at **Windows agents** on this page. With no legacy agents, there is nothing to do.
+2. With legacy agents, either choose *Legacy allowed* before upgrading (audited, kept by the migration), or allow
+   **portal migration** after upgrading (reviewed). Portal migration hands each legacy agent one script that
+   installs the signed agent, pinned to its digest.
+3. Move them: one device from the console, automatic migration (canary first), or GPO/Intune with
+   `rem0te-agent.exe migrate` (*Moving existing agents*, below).
+4. When the table shows no legacy agents, switch portal migration off, or switch back to *Signed only*.
+
+Nothing in this path signs anything new. The signed agent is the trust model:
+- signed metadata (TUF) with root rotation;
+- plans approved on the approval signer, bound to their business and computers, with a window, a replay journal
+  and revocation statements.
+
+The legacy agent cannot verify a signature, so the only safe thing to do with it is to stop handing it code.
 
 Notes on these settings:
 - Review means the same independent review as Technician Access: someone other than the requester approves, and both

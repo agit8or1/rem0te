@@ -5,6 +5,91 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.193.0] — 2026-12-12 · *Portcullis*
+
+The daily audit of 2026-12-12, items 1 and 3. **With signing configured, the
+update-trust setting is signed only unless someone chose otherwise**, and the
+unsigned Windows bootstrap stub is gone.
+
+**Item 1, legacy agent script trust (`sec.legacy-trust-default`).** A
+standard (legacy) Windows agent runs portal PowerShell as SYSTEM, trusted on
+TLS alone, through three paths:
+- the install script;
+- the `.exe` stub;
+- the heartbeat's reinstall and RustDesk update flags (`updateHook`, `irm | iex`).
+
+Every other heartbeat field maps a closed key to code already on the computer,
+or is data. The table is in `docs/SECURITY-AUDIT.md`, *0.193*.
+
+Before 0.193 the setting defaulted to *Legacy allowed*, **even on a server
+with a signed repository**. Those paths stayed open until someone switched
+them off.
+
+Now `PlatformSettings.updateTrustMode` has no default, and NULL means nobody
+chose:
+- **with a signed repository** it reads as *Signed only*. That is recorded
+  once, by one conditional write from NULL, and audited
+  (`PLATFORM_SETTINGS_UPDATED`, reason `signing_configured_default`, no
+  person). New devices already install the signed agent, and legacy agents get
+  nothing to run;
+- **with no repository** it reads as *Legacy allowed*. The legacy path is then
+  the only way anything installs, and Security → Update signing says so in
+  words: *Unsigned: no signing configured*, and a warning.
+
+Choosing *Legacy allowed* is unchanged: an independent reviewer, a fresh
+sign-in and an audit row. The page labels it with a warning. No second
+signing scheme was added: the legacy agent cannot verify one, and the fix is
+migration to the signed agent (`docs/update-signing.md` gives the staged
+path).
+
+**Upgrading.** Migration 0164 drops the column default. It keeps a *Legacy
+allowed* that the audit log shows someone chose, clears every other one, and
+CHECKs the two values. On a server with signed releases where nobody chose,
+the first read after the upgrade records *Signed only*, and legacy agents
+then get nothing to run. Before upgrading, look at **Windows agents** on
+Security → Update signing. If it lists legacy agents, choose *Legacy allowed*
+first, or allow portal migration afterwards. Production has been *Signed
+only* since 2026-12-11 with every computer on the signed agent, so nothing
+changes there.
+
+**Item 3, the stub (`sec.legacy-installer-stub-go`).** `dist/windows-installer.exe`
+was a committed go1.26.10 build with no trust root, carrying GO-2026-6859.
+It was served as the `.exe` whenever no signed agent was published, and copied
+to every server by `install.sh`. It only piped this portal's PowerShell into
+`iex`. Rebuilding it would have kept an unsigned binary doing what the
+PowerShell command does in the open, so it was removed:
+- the `.exe` is the signed agent, or `503 WINDOWS_EXE_NEEDS_SIGNED_AGENT`;
+- `install.sh` deletes an old copy;
+- nothing under `dist/` is tracked.
+
+`security-scans.yml` now builds the Windows agent as `rem0te-signed-publish`
+does and refuses one whose embedded Go version is not the go.mod toolchain.
+It runs govulncheck on the binary and keeps the build record as an artifact.
+The add-device page's `.msi` refusal no longer suggests the `.exe`.
+
+**Tests.**
+- `unit-update-trust-default.mjs` (new, in CI), against the built service:
+  chosen modes kept, the unsigned default, the recorded signed default, a
+  create race, two racing reads, the reviewed widening.
+- `e2e-signed-updates.mjs` (its 0.193 section), against a real TUF
+  repository: the unsigned default writes nothing and the `.exe` is a 503;
+  the signed default records once and `windows.ps1` serves the refusal.
+- `run-e2e.sh`, `compat-agents.sh` and `e2e-ui.mjs` choose *Legacy allowed*
+  on their scratch databases (`scripts/lib/update-trust-legacy.mjs`), because
+  many suites start with a repository and drive legacy agents.
+- Invariants: §181.
+
+**Owner steps after deploying:** `sudo rm -f
+/opt/reboot-remote/dist/windows-installer.exe`; `prisma migrate deploy`, and
+regenerate the client at the target (a schema change). No agent publish is
+needed: no agent code changed.
+
+**Not verified.** No real Windows computer ran a legacy or signed install
+against this release. The CI binary scan has not run on GitHub yet. No host
+has upgraded through 0164.
+
+Roadmap: `sec.legacy-trust-default` (new, complete, automated), `sec.legacy-installer-stub-go` (complete, automated), `sec.standard-agent-portal-trust` (note: still open for a chosen legacy path).
+
 ## [0.192.3] — 2026-12-12 · *Sluice*
 
 Two fixes from the daily security audit of 2026-12-12. The Windows lab can now

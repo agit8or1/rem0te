@@ -22,6 +22,7 @@ import { MSA_GRANT_KEYS_SCHEMA, MSA_GRANT_KEYS_TARGET } from '../msa/grant-key-c
 
 export type UpdateTrustMode = 'legacy_allowed' | 'signed_only';
 export const UPDATE_TRUST_MODES: UpdateTrustMode[] = ['legacy_allowed', 'signed_only'];
+export type UpdateTrustModeSource = 'chosen' | 'unsigned';
 
 const META_RE = /^(?:[1-9][0-9]{0,6}\.(?:root|targets|snapshot)|timestamp|root)\.json$/;
 const SEGMENT_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
@@ -211,10 +212,45 @@ export class UpdateTrustService {
 
   // ── Mode ──────────────────────────────────────────────────────────────────
 
-  async mode(): Promise<{ mode: UpdateTrustMode; legacyPortalMigration: boolean }> {
+  /**
+   * The effective mode, and where it came from (0.193, daily audit
+   * 2026-12-12 item 1):
+   *
+   *   chosen    someone set it (audited; loosening was reviewed);
+   *   unsigned  nobody chose and there is no signed repository, so the
+   *             legacy path is the only way anything installs. The console
+   *             says so.
+   *
+   * Nobody chose and a signed repository is configured: signed_only. That is
+   * recorded once, by one conditional write from NULL, and audited with no
+   * actor, so it does not silently revert if the repository later goes
+   * missing. Before 0.193 the default was legacy_allowed whatever was set up.
+   */
+  async mode(): Promise<{ mode: UpdateTrustMode; legacyPortalMigration: boolean; modeSource: UpdateTrustModeSource }> {
     const s = await this.prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { updateTrustMode: true, legacyPortalMigration: true } });
-    const mode = (UPDATE_TRUST_MODES as string[]).includes(s?.updateTrustMode ?? '') ? (s!.updateTrustMode as UpdateTrustMode) : 'legacy_allowed';
-    return { mode, legacyPortalMigration: !!s?.legacyPortalMigration };
+    const raw = s?.updateTrustMode ?? null;
+    const legacyPortalMigration = !!s?.legacyPortalMigration;
+    if (raw !== null && (UPDATE_TRUST_MODES as string[]).includes(raw)) return { mode: raw as UpdateTrustMode, legacyPortalMigration, modeSource: 'chosen' };
+    if (!this.isConfigured()) return { mode: 'legacy_allowed', legacyPortalMigration, modeSource: 'unsigned' };
+    await this.recordSignedDefault(s !== null);
+    return { mode: 'signed_only', legacyPortalMigration, modeSource: 'chosen' };
+  }
+
+  /** The one write of the signed default: from NULL only, audited once. */
+  private async recordSignedDefault(rowExists: boolean): Promise<void> {
+    let wrote = false;
+    if (rowExists) {
+      const r = await this.prisma.platformSettings.updateMany({ where: { id: 'singleton', updateTrustMode: null }, data: { updateTrustMode: 'signed_only' } });
+      wrote = r.count === 1;
+    } else {
+      try {
+        await this.prisma.platformSettings.create({ data: { id: 'singleton', updateTrustMode: 'signed_only' } });
+        wrote = true;
+      } catch { /* another request created it first; it decides */ }
+    }
+    if (wrote) {
+      await this.audit.log({ action: 'PLATFORM_SETTINGS_UPDATED', resource: 'update_trust', resourceId: 'singleton', meta: { before: null, after: { mode: 'signed_only' }, reason: 'signing_configured_default' } });
+    }
   }
 
   /**

@@ -581,6 +581,24 @@ Windows agents that run `rem0te-agent.exe` update only through the offline-signe
 - What they install is decided by signed metadata, not by the portal.
 - Older agents keep updating the legacy way until they migrate, or until the platform is set to *signed only*.
 
+**From 0.193, signed only is the default once a signed repository is
+configured.** Standard (legacy) agents run unsigned PowerShell that the portal
+serves, so in *signed only* they get nothing to run. A server that never chose
+records *signed only* the first time it reads the setting with a repository
+present. Keeping legacy agents updating needs *Legacy allowed* chosen, which
+is reviewed and labelled.
+
+Move legacy agents in stages:
+1. allow portal migration (reviewed);
+2. move devices one at a time from the console, or automatically, canary
+   first (below);
+3. when Security → Update signing lists no legacy agents, switch portal
+   migration off.
+
+The `.exe` download is the signed agent, or a 503 when none is published.
+See *The default is signed only once signing is configured* in
+[update-signing.md](update-signing.md).
+
 All of this is described in [update-signing.md](update-signing.md).
 
 ## Staged rollouts (v0.20)

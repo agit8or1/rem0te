@@ -270,6 +270,24 @@ After a schema change, regenerate the deployed Prisma client too:
 sudo -u reboot bash -c 'cd /opt/reboot-remote/api && ./node_modules/.bin/prisma generate'
 ```
 
+### Upgrading to 0.193: signed only by default, and no unsigned Windows stub
+
+**The update-trust setting is a choice** (`sec.legacy-trust-default`). With a
+signed repository configured and nobody having chosen, the server reads it as
+*Signed only* and records that once. Legacy (standard) Windows agents then get
+nothing to run from the portal. A *Legacy allowed* someone chose is kept. If
+you still have legacy agents, read *The default is signed only once signing
+is configured* in [update-signing.md](update-signing.md) before upgrading.
+
+**The unsigned Windows bootstrap stub is gone** (`sec.legacy-installer-stub-go`).
+The `.exe` the portal serves is the signed agent, or a 503 when none is
+published. The old stub was built with go1.26.10 (GO-2026-6859), and nothing
+serves it any more. Delete the copy an earlier install left:
+
+```bash
+sudo rm -f /opt/reboot-remote/dist/windows-installer.exe
+```
+
 ### Upgrading to 0.190: Redis removed, the chat page straight to the API
 
 0.190 changes two things the installer owns. Neither happens to a server
@@ -595,7 +613,7 @@ sudo -u postgres psql reboot_remote -c \
 /opt/reboot-remote/
   api/         API build (dist/ + node_modules)
   web/         Web app (Next.js standalone)
-  dist/        Shared assets (windows-installer.exe)
+  dist/        Empty from 0.193 (held the unsigned Windows bootstrap stub; delete any copy)
   version.json Current version info
 
 /etc/reboot-remote/

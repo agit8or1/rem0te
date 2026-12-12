@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.192.3",
-  "asOf": "2026-12-11",
+  "version": "0.193.0",
+  "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 355,
+    "items": 356,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 393,
+  "tracked": 394,
   "futureItems": 38,
-  "grades": 369,
+  "grades": 370,
   "levels": {
     "implementation": {
-      "complete": 330,
+      "complete": 332,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 36
+      "not_started": 35
     },
     "testing": {
       "validated": 65,
-      "automated": 251,
-      "none": 53
+      "automated": 253,
+      "none": 52
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 304
+      "none": 305
     }
   },
   "builtUntested": [
@@ -266,6 +266,8 @@
     "sec.codeql",
     "sec.sbom-release",
     "sec.gcm-tag-length",
+    "sec.legacy-installer-stub-go",
+    "sec.legacy-trust-default",
     "sec.codeql-first-triage",
     "sec.pnpm-install-policy",
     "sec.dast",
@@ -328,7 +330,6 @@
     "sec.agent-device-secret-rotation",
     "sec.posix-install-trust",
     "sec.standard-agent-portal-trust",
-    "sec.legacy-installer-stub-go",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
     "sec.pnpm-trust-policy",
@@ -621,8 +622,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 145,
-      "development": 83,
+      "items": 146,
+      "development": 84,
       "testing": 44,
       "readiness": 8
     },
@@ -3262,8 +3263,16 @@
       "id": "sec.legacy-installer-stub-go",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.legacy-trust-default",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

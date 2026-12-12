@@ -489,8 +489,11 @@ INSTALLER_COMMIT=$(git -C "${REPO_DIR}" rev-parse HEAD 2>/dev/null || true)
 printf '{"installerVersion":"%s","commit":%s,"installedAt":"%s"}\n' "${INSTALLER_VERSION}" \
   "$([[ -n ${INSTALLER_COMMIT} ]] && printf '"%s"' "${INSTALLER_COMMIT}" || printf null)" \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${INSTALL_DIR}/install-record.json"
-mkdir -p "${INSTALL_DIR}/dist"
-cp "${REPO_DIR}/dist/windows-installer.exe" "${INSTALL_DIR}/dist/windows-installer.exe"
+# 0.193: no Windows bootstrap stub is installed. The Windows .exe the portal
+# serves is the signed agent from the update repository (rem0te-signed-setup,
+# docs/update-signing.md); the committed go1.26.10 stub it used to copy here is
+# gone. A copy left by an earlier install is removed: nothing serves it.
+rm -f "${INSTALL_DIR}/dist/windows-installer.exe"
 
 # Install production-only node_modules for API, from the resolved lockfile.
 # The prisma CLI the migrations below need is in the generated manifest's

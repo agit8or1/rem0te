@@ -245,6 +245,33 @@ jobs:
             GOOS=$os "$(go env GOPATH)/bin/govulncheck" -format json ./... > "$RUNNER_TEMP/govulncheck-$os.json"
           done
           GOOS=windows "$(go env GOPATH)/bin/govulncheck" -format sarif ./... > "$RUNNER_TEMP/govulncheck.sarif"
+      # 0.193 (daily audit 2026-12-12, item 3): the shipped binary itself.
+      # The Windows agent is built as the release host builds it (the
+      # go.mod toolchain, -trimpath, no cgo). Its embedded Go version must be
+      # that toolchain, and govulncheck scans the built binary. The committed
+      # go1.26.10 bootstrap stub (GO-2026-6859) is gone; this is what keeps
+      # a stale toolchain out of what ships.
+      - name: Build the Windows agent and scan the binary
+        working-directory: tools/windows-installer
+        run: |
+          GOFLAGS=-mod=readonly CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/rem0te-agent.exe" .
+          want="$(go env GOVERSION)"
+          got="$(go version "$RUNNER_TEMP/rem0te-agent.exe" | awk '{print $2}')"
+          echo "go.mod toolchain $want; binary built with $got"
+          [ "$got" = "$want" ] || { echo "the agent binary was built with $got, not the go.mod toolchain $want" >&2; exit 1; }
+          go version -m "$RUNNER_TEMP/rem0te-agent.exe" | tee "$RUNNER_TEMP/rem0te-agent.buildinfo.txt"
+          sha256sum "$RUNNER_TEMP/rem0te-agent.exe" | tee "$RUNNER_TEMP/rem0te-agent.exe.sha256"
+          "$(go env GOPATH)/bin/govulncheck" -mode binary -format json "$RUNNER_TEMP/rem0te-agent.exe" > "$RUNNER_TEMP/govulncheck-binary.json"
+      - name: Keep the build record
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-binary-record
+          path: |
+            ${{ runner.temp }}/rem0te-agent.buildinfo.txt
+            ${{ runner.temp }}/rem0te-agent.exe.sha256
+            ${{ runner.temp }}/govulncheck-binary.json
+          if-no-files-found: warn
       - name: Upload SARIF
         if: ${{ !cancelled() && hashFiles(format('{0}/govulncheck.sarif', runner.temp)) != '' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
@@ -252,7 +279,7 @@ jobs:
           sarif_file: ${{ runner.temp }}/govulncheck.sarif
           category: govulncheck
       - name: Gate
-        run: node scripts/scan-gate.mjs --govulncheck "$RUNNER_TEMP/govulncheck-linux.json" --govulncheck "$RUNNER_TEMP/govulncheck-windows.json"
+        run: node scripts/scan-gate.mjs --govulncheck "$RUNNER_TEMP/govulncheck-linux.json" --govulncheck "$RUNNER_TEMP/govulncheck-windows.json" --govulncheck "$RUNNER_TEMP/govulncheck-binary.json"
 
   sbom:
     name: SBOM (CycloneDX, production dependencies)
