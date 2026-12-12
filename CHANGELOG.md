@@ -74,7 +74,22 @@ to the page's first control, *Skip to content*. Nothing else changes:
 
 `e2e-ui.mjs` checks it in its keyboard pass. The judge is unchanged.
 
-Roadmap: `lab.diagnostics-readonly-attribution` (new, complete, automated), `ux.notifications-region-tab` (new, complete, automated)
+**Lab evidence.** Both labs ran on this release's pull request:
+
+- **Windows lab, run 48994072447.** Auditing was on. Both callers' read-only
+  lines passed on 506 facts, with Task Scheduler's audit read, and the run
+  ended with 0 failures. PrintJobCleanupTask did not move this time. The
+  print-related PrintDeviceConfigurationService and other trigger-start
+  services moved on their own. A task change attributed to another process has
+  run only in the unit test so far.
+- **Screen-reader lab, run 48994072476.** On VoiceOver, device-list 06 Tab 1
+  now lands on *Skip to content*. NVDA and VoiceOver each ran 123 steps with 0
+  defects: the first clean run of the lab.
+
+The same Windows run is the first recorded run of `security_baseline` under
+both callers that is graded as evidence.
+
+Roadmap: `lab.diagnostics-readonly-attribution` (new, complete, validated, lab), `ux.notifications-region-tab` (new, complete, validated, lab), `ux.screen-reader-run` (validated, lab), `sec.baseline-lab` (validated, lab)
 
 ## [0.192.2] — 2026-12-12 · *Sluice*
 

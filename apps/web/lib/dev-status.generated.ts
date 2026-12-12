@@ -9,7 +9,7 @@ export const DEV_STATUS = {
   "overall": {
     "items": 355,
     "development": 89,
-    "testing": 50,
+    "testing": 51,
     "readiness": 14
   },
   "futureItems": 38,
@@ -23,14 +23,14 @@ export const DEV_STATUS = {
       "not_started": 36
     },
     "testing": {
-      "validated": 61,
-      "automated": 254,
-      "none": 54
+      "validated": 65,
+      "automated": 251,
+      "none": 53
     },
     "readiness": {
       "production": 50,
-      "lab": 11,
-      "none": 308
+      "lab": 15,
+      "none": 304
     }
   },
   "platforms": [
@@ -65,8 +65,8 @@ export const DEV_STATUS = {
       "title": "Device management",
       "items": 17,
       "development": 88,
-      "testing": 59,
-      "readiness": 28
+      "testing": 62,
+      "readiness": 31
     },
     {
       "id": "remote-access",
@@ -137,8 +137,8 @@ export const DEV_STATUS = {
       "title": "Console and UX",
       "items": 78,
       "development": 99,
-      "testing": 60,
-      "readiness": 29
+      "testing": 62,
+      "readiness": 30
     },
     {
       "id": "releases",

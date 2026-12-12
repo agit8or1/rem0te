@@ -7,7 +7,7 @@
   "overall": {
     "items": 355,
     "development": 89,
-    "testing": 50,
+    "testing": 51,
     "readiness": 14
   },
   "tracked": 393,
@@ -22,14 +22,14 @@
       "not_started": 36
     },
     "testing": {
-      "validated": 61,
-      "automated": 254,
-      "none": 54
+      "validated": 65,
+      "automated": 251,
+      "none": 53
     },
     "readiness": {
       "production": 50,
-      "lab": 11,
-      "none": 308
+      "lab": 15,
+      "none": 304
     }
   },
   "builtUntested": [
@@ -97,7 +97,6 @@
     "ux.health-report-alert-counts",
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
-    "ux.screen-reader-run",
     "ux.p1-18",
     "ux.dashboard-work-queue",
     "ux.queue-kev",
@@ -124,9 +123,6 @@
     "docs.github-presentation",
     "sec.center-design",
     "sec.assessment-windows",
-    "sec.baseline-lab",
-    "lab.diagnostics-readonly-attribution",
-    "ux.notifications-region-tab",
     "sec.certificates",
     "sec.finding-history-retention",
     "sec.assessment-posix",
@@ -579,8 +575,8 @@
       "title": "Device management",
       "items": 17,
       "development": 88,
-      "testing": 59,
-      "readiness": 28
+      "testing": 62,
+      "readiness": 31
     },
     {
       "id": "remote-access",
@@ -651,8 +647,8 @@
       "title": "Console and UX",
       "items": 78,
       "development": 99,
-      "testing": 60,
-      "readiness": 29
+      "testing": 62,
+      "readiness": 30
     },
     {
       "id": "releases",
@@ -1554,8 +1550,8 @@
       "area": "console",
       "scope": "current",
       "development": 100,
-      "testing": 0,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "ux.screen-reader-jaws",
@@ -1788,24 +1784,24 @@
       "area": "security",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "lab.diagnostics-readonly-attribution",
       "area": "device-management",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "ux.notifications-region-tab",
       "area": "console",
       "scope": "current",
       "development": 100,
-      "testing": 50,
-      "readiness": 0
+      "testing": 100,
+      "readiness": 50
     },
     {
       "id": "sec.certificates",
