@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.192.0",
+  "version": "0.192.1",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 351,
+    "items": 352,
     "development": 89,
     "testing": 50,
     "readiness": 14
   },
-  "tracked": 389,
+  "tracked": 390,
   "futureItems": 38,
-  "grades": 365,
+  "grades": 366,
   "levels": {
     "implementation": {
-      "complete": 325,
+      "complete": 326,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 60,
-      "automated": 250,
+      "automated": 251,
       "none": 55
     },
     "readiness": {
       "production": 49,
       "lab": 11,
-      "none": 305
+      "none": 306
     }
   },
   "builtUntested": [
@@ -269,6 +269,7 @@
     "sec.codeql-first-triage",
     "sec.pnpm-install-policy",
     "sec.dast",
+    "sec.csp-nonce",
     "ra.tray-user-keys",
     "dm.pool-limits",
     "ra.support-intake-business-match",
@@ -333,14 +334,14 @@
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
     "sec.pnpm-trust-policy",
-    "sec.csp-nonce",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
     "dm.adoption-password-refusal-code",
     "sec.pnpm-release-age-7d",
     "sec.host-helper-upgrade-ops-verify",
-    "agent.windows-fixes-desktop"
+    "agent.windows-fixes-desktop",
+    "sec.csp-image-origins"
   ],
   "future": [
     {
@@ -622,7 +623,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 143,
+      "items": 144,
       "development": 82,
       "testing": 43,
       "readiness": 7
@@ -3295,8 +3296,8 @@
       "id": "sec.csp-nonce",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3653,6 +3654,14 @@
     },
     {
       "id": "agent.windows-fixes-desktop",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.csp-image-origins",
       "area": "security",
       "scope": "current",
       "development": 0,
