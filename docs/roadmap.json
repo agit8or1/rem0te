@@ -5008,10 +5008,15 @@
       "area": "security",
       "title": "A nonce-based Content-Security-Policy for the console, without unsafe-inline",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found by ZAP in 0.187 (10055): the console's CSP keeps 'unsafe-inline' on script-src and style-src because the App Router inlines its hydration payload, and img-src allows any https: origin. A per-request nonce through the middleware, and a closed image origin list, would remove both. Accepted until then; next.config.js records why."
+      "note": "Found by ZAP in 0.187 (10055): the console's CSP keeps 'unsafe-inline' on script-src and style-src because the App Router inlines its hydration payload, and img-src allows any https: origin. A per-request nonce through the middleware, and a closed image origin list, would remove both. Accepted until then; next.config.js records why. 0.192.1: done for scripts. proxy.ts makes a 16-byte nonce per request and sends lib/csp.ts's policy on the request (Next puts the nonce on every script it renders) and on the response (redirects included). script-src is 'self' 'nonce-…' 'strict-dynamic'. The root layout reads x-nonce for its one inline (theme) script, so every page renders per request. next.config.js sets no CSP, and /assist keeps the API's own policy. Checked on a local build in Chromium: /login, /quick, /download and /accept-invite hydrate with every script nonced and no violation; the theme script still runs; an injected inline event handler and a javascript: link are blocked (both ran under the old policy). CI: the invariant pins script-src, and e2e-ui.mjs fails on any console error, which includes a CSP violation, on every page it opens. style-src 'unsafe-inline' is kept (inline style attributes run no code). img-src https: is sec.csp-image-origins. Readiness none: not deployed.",
+      "release": "0.192",
+      "tests": [
+        "scripts/check-security-invariants.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.host-helper-sandbox",
@@ -5639,6 +5644,17 @@
       "testing": "none",
       "readiness": "none",
       "note": "Split from agent.windows-fixes-lab on 2026-12-12, whose GitHub-runner part passed: a real standard user's planted state directory, an object-manager link attack on a held upload folder, and winget install --manifest with LocalManifestFiles on Windows 10/11 (and under a GPO that forbids it, W-M2). Needs a desktop the owner provides."
+    },
+    {
+      "id": "sec.csp-image-origins",
+      "area": "security",
+      "title": "Close the console's img-src to this server: tenant logos uploaded, never linked from another host",
+      "docs": "docs/security-scans.md",
+      "release": "0.192",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from sec.csp-nonce on 2026-12-12. The console's img-src allows any https: origin only because Settings → Branding accepts a logo URL on any host (TenantBranding.logoUrl, @IsUrl). Production's logo is an upload (/uploads/logos/…). Closing img-src to 'self' data: blob: means the branding form accepting uploads only, and existing external URLs migrated or shown as missing: a visible change for the owner to agree."
     }
   ]
 }

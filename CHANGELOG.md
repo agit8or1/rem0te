@@ -5,6 +5,45 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.192.1] — 2026-12-12 · *Sluice*
+
+The console's Content-Security-Policy no longer allows inline scripts
+(`sec.csp-nonce`).
+
+**Before.** The CSP was one static header in `next.config.js`, and
+`script-src` kept `'unsafe-inline'` because the App Router inlines its
+hydration payload. An HTML injection could therefore run script through an
+inline event handler or a `javascript:` link. ZAP reported it (10055) and it
+was accepted.
+
+**Now.**
+- `proxy.ts` makes a 16-byte nonce for every page it matches and sends
+  `lib/csp.ts`'s policy twice: on the request, where Next puts the nonce on
+  every script it renders, and on the response, redirects included.
+  `script-src` is `'self' 'nonce-…' 'strict-dynamic'`.
+- The root layout reads `x-nonce` for its one inline script, the theme
+  script. Every page now renders per request, which a nonce requires.
+- `next.config.js` sets no CSP. `/assist` is not matched and keeps the API's
+  own stricter policy.
+
+Checked on a local build in Chromium:
+- `/login`, `/quick`, `/download` and `/accept-invite` hydrate, every script
+  carries the nonce, and nothing is reported.
+- The stored dark theme is still applied before paint.
+- An injected inline event handler and a `javascript:` link are refused.
+  Both ran under the old policy.
+
+The §55 invariant now asserts this mechanism, and a new check pins
+`script-src`. `e2e-ui.mjs` fails on any console error, so a CSP violation on
+any page it opens fails CI.
+
+**Kept.** `style-src 'unsafe-inline'`, because React's style attributes and
+the toaster's styles are inline and a style runs no code. `img-src https:`,
+because Settings → Branding accepts a logo URL on any host; that is the new
+`sec.csp-image-origins`.
+
+Roadmap: `sec.csp-nonce` (complete, automated), `sec.csp-image-origins` (new, not started)
+
 ## [0.192.0] — 2026-12-12 · *Sluice*
 
 **Unlock remote desktop**: a way to end a RustDesk session that holds privacy

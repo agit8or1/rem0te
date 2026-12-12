@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { Toaster } from '@/components/ui/toaster';
@@ -14,12 +15,17 @@ export const metadata: Metadata = {
   description: 'Remote support and RMM for MSPs',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+// 0.192.1 (sec.csp-nonce): the theme script carries this request's nonce
+// from proxy.ts, as every script Next renders does. Reading the request's
+// headers renders every page per request, which a nonce requires.
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* Apply stored theme before paint to avoid flash */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem('theme');var d=document.documentElement;if(t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches)){d.classList.add('dark')}}catch(e){}})()`,
           }}

@@ -3713,12 +3713,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the page has its own strict CSP, the console\'s CSP is not applied to /assist, and page writes need x-assist',
     /"default-src 'none'",\s*\n\s*"script-src 'self'",/.test(pol) && /"frame-ancestors 'none'",/.test(pol) && !/unsafe-(inline|eval)/.test(pol.slice(pol.indexOf('export const ASSIST_CSP'), pol.indexOf("].join('; ');", pol.indexOf('export const ASSIST_CSP'))))
       && /res\.setHeader\('Content-Security-Policy', ASSIST_CSP\);/.test(tctl)
-      && /source: '\/:path\(\(\?!assist\(\?:\/\|\$\)\)\.\*\)',/.test(next)
+      // 0.192.1 (sec.csp-nonce): the console's CSP is sent by proxy.ts, whose
+      // matcher leaves out assist/, and next.config.js sets none at all.
+      && !/Content-Security-Policy/.test(next.replace(/^\s*\*.*$/gm, '')) && /api\/\|assist\/\)\.\*\)'/.test(read('apps/web/proxy.ts'))
       && /if \(req\.headers\['x-assist'\] !== '1'\) throw new ForbiddenException/.test(tctl)
       && (tctl.match(/assertPageWrite\(req\);/g) ?? []).length === 6
       // 0.44: attachments are shown from api/attachments, same origin — no blob:, data: or other source is allowed for images.
       && /"img-src 'self'",/.test(pol) && !/blob:|data:|https:/.test(pol.slice(pol.indexOf('export const ASSIST_CSP'), pol.indexOf("].join('; ');", pol.indexOf('export const ASSIST_CSP')))),
-    "ASSIST_CSP default-src 'none', script-src 'self', img-src 'self' only, no unsafe-*; pageHeaders sets it; next.config.js applies the console CSP to /:path((?!assist(?:/|$)).*); assertPageWrite in start, messages, attachments (handler and guard), receipts, end");
+    "ASSIST_CSP default-src 'none', script-src 'self', img-src 'self' only, no unsafe-*; pageHeaders sets it; the console CSP comes from proxy.ts (matcher excludes assist/) and next.config.js sets none; assertPageWrite in start, messages, attachments (handler and guard), receipts, end");
   check('no device secret, tray key or code reaches the page, and the tray is handed a code, never a URL',
     !/agentSecret|trayKey|heartbeat\.dat|rem0te_assist/.test(page)
       && /return \{ code, expiresAt: new Date\(now \+ CODE_TTL_MS\), conversationId \};/.test(tsv)
@@ -15934,6 +15936,19 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     !existsWeb('apps/web/middleware.ts') && !existsWeb('apps/web/src/middleware.ts') && !existsWeb('apps/web/src/proxy.ts')
       && /^export function proxy\(request: NextRequest\) \{$/m.test(proxy) && !/export (?:async )?(?:function|const) middleware\b/.test(proxy)
       && !/export const runtime\b/.test(proxy), 'apps/web/proxy.ts');
+  {
+    const cspSrc = read('apps/web/lib/csp.ts');
+    const scriptSrc = (cspSrc.match(/`script-src ([^`]*)`/) ?? [])[1] ?? '';
+    const layout = read('apps/web/app/layout.tsx');
+    check('sec.csp-nonce (0.192.1): script-src is self, this request\'s nonce and strict-dynamic, never unsafe-inline or unsafe-eval; the proxy sends it on the request and the response; the layout\'s one inline script carries the nonce',
+      scriptSrc === "'self' 'nonce-${nonce}' 'strict-dynamic'" && !/unsafe-eval/.test(cspSrc.replace(/^\s*\*.*$/gm, ''))
+        && /if \(!NONCE_RE\.test\(nonce\)\) throw/.test(cspSrc) && /crypto\.getRandomValues\(b\)/.test(cspSrc)
+        && /headers\.set\('content-security-policy', csp\);/.test(proxy) && /headers\.set\('x-nonce', nonce\);/.test(proxy)
+        && (proxy.match(/res\.headers\.set\('Content-Security-Policy', (?:csp|page\.csp)\);/g) ?? []).length === 2
+        && !/NextResponse\.next\(\)/.test(proxy)
+        && (layout.match(/<script\b/g) ?? []).length === 1 && /<script\s+nonce=\{nonce\}/.test(layout),
+      'apps/web/lib/csp.ts, apps/web/proxy.ts, apps/web/app/layout.tsx');
+  }
   check('§167 (§44, §55): the proxy\'s matcher is unchanged and still leaves api/ and assist/ to the rewrites (a matched body is cut at 10 MB)',
     proxy.includes(String.raw`matcher: ['/((?!_next/static|_next/image|docs-img|favicon.ico|world\\-basemap\\.json|world\\-basemap\\-detail\\.json|api/|assist/).*)'],`)
       && (proxy.match(/matcher:/g) ?? []).length === 1, 'apps/web/proxy.ts config.matcher');

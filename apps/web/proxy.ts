@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { consoleCsp, newNonce } from './lib/csp';
 
 // The console's one authentication gate. Next 16 renamed the `middleware`
 // file convention to `proxy` (0.177: this was apps/web/middleware.ts, and
@@ -34,12 +35,34 @@ const PUBLIC_PREFIXES = ['/login', '/mfa', '/api/', '/_next/', '/favicon.ico', '
 // the token the link carries.
 const PUBLIC_EXACT = ['/quick', '/download', '/verify-email', '/accept-invite'];
 
+// 0.192.1 (sec.csp-nonce): every page this proxy matches gets the console's
+// CSP with a fresh nonce. It goes on the request, where Next reads it and puts
+// the nonce on every script it renders (the root layout reads x-nonce for its
+// theme script), and on the response, where the browser enforces it. /assist
+// is not matched: the API serves it with its own stricter policy (§55).
+function withCsp(request: NextRequest): { next: () => NextResponse; csp: string } {
+  const nonce = newNonce();
+  const csp = consoleCsp(nonce);
+  const headers = new Headers(request.headers);
+  headers.set('x-nonce', nonce);
+  headers.set('content-security-policy', csp);
+  return {
+    csp,
+    next: () => {
+      const res = NextResponse.next({ request: { headers } });
+      res.headers.set('Content-Security-Policy', csp);
+      return res;
+    },
+  };
+}
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const page = withCsp(request);
 
   // Allow public paths
   if (PUBLIC_EXACT.includes(pathname) || PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))) {
-    return NextResponse.next();
+    return page.next();
   }
 
   // Check for access token cookie
@@ -52,10 +75,12 @@ export function proxy(request: NextRequest) {
     // technician without a session signed in and arrived at /trmm with no
     // hostname to look up — the exact first-launch case the integration is for.
     loginUrl.searchParams.set('returnTo', pathname + request.nextUrl.search);
-    return NextResponse.redirect(loginUrl);
+    const res = NextResponse.redirect(loginUrl);
+    res.headers.set('Content-Security-Policy', page.csp);
+    return res;
   }
 
-  return NextResponse.next();
+  return page.next();
 }
 
 export const config = {
