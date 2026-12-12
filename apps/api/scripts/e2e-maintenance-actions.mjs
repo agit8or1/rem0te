@@ -46,6 +46,9 @@ if (!/scratch|test/.test(dbName)) {
   process.exit(2);
 }
 const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
+// Set by scripts/compat-agents.sh to the released agent under test (vX.Y.Z).
+const COMPAT_TAG = process.env.COMPAT_AGENT_TAG ?? '';
+const OLD_AGENT = (() => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(COMPAT_TAG); return !!m && (Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3])) < 192000; })();
 if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
 const PORT = Number(process.env.MAINT_API_PORT ?? 3251);
 const SIGNER_PUBLIC = Number(process.env.MAINT_SIGNER_PUBLIC_PORT ?? 3252);
@@ -395,15 +398,28 @@ async function all() {
     const env = await deliver(fd, x.job.id);
     simService(fd, 'running');
     const res = runAgent(fd, x.job.id, env, { sessions: 2 });
-    check(res.outcome === 'succeeded' && res.observed?.sessionOverride === 'true' && String(res.observed?.remoteSessions) === '2' && simServiceNow(fd) === 'running',
-      'two open RustDesk sessions: RustDesk is restarted anyway, and the agent records the sessions it ended', JSON.stringify(res));
-    await report(fd);
-    const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
-    check(row.status === 'SUCCEEDED', 'recorded SUCCEEDED', row.status);
-    const u = await approved(S.sam, fd, unlock());
-    const res2 = runAgent(fd, u.job.id, await deliver(fd, u.job.id), { sessions: -1 });
-    check(res2.outcome === 'succeeded' && res2.observed?.sessionOverride === 'true', '"cannot tell" does not stop the unlock either', JSON.stringify(res2));
-    await report(fd);
+    if (OLD_AGENT) {
+      // scripts/compat-agents.sh runs this suite with a released agent's own
+      // decision code. One before 0.192 does not know the flag: it must refuse
+      // the plan and leave RustDesk alone (the server refuses it first in
+      // production, UNLOCK_NEEDS_NEWER_AGENT above; this proves the agent
+      // fails closed if a plan reached it anyway).
+      check(res.outcome === 'refused' && res.reason === 'params_not_allowed' && simServiceNow(fd) === 'running',
+        `agent ${COMPAT_TAG} (before 0.192) refuses the unlock's flag and leaves RustDesk running`, JSON.stringify(res));
+      await report(fd);
+      const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
+      check(row.status === 'REFUSED_BY_ENDPOINT', 'recorded REFUSED_BY_ENDPOINT', row.status);
+    } else {
+      check(res.outcome === 'succeeded' && res.observed?.sessionOverride === 'true' && String(res.observed?.remoteSessions) === '2' && simServiceNow(fd) === 'running',
+        'two open RustDesk sessions: RustDesk is restarted anyway, and the agent records the sessions it ended', JSON.stringify(res));
+      await report(fd);
+      const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
+      check(row.status === 'SUCCEEDED', 'recorded SUCCEEDED', row.status);
+      const u = await approved(S.sam, fd, unlock());
+      const res2 = runAgent(fd, u.job.id, await deliver(fd, u.job.id), { sessions: -1 });
+      check(res2.outcome === 'succeeded' && res2.observed?.sessionOverride === 'true', '"cannot tell" does not stop the unlock either', JSON.stringify(res2));
+      await report(fd);
+    }
     const y = await approved(S.sam, fd, restart('RustDesk'));
     const res3 = runAgent(fd, y.job.id, await deliver(fd, y.job.id), { sessions: 1 });
     check(res3.outcome === 'not_executed' && res3.reason === 'remote_session_open', 'without the flag the RustDesk restart still waits for an open session', JSON.stringify(res3));

@@ -42,6 +42,16 @@ the toaster's styles are inline and a style runs no code. `img-src https:`,
 because Settings → Branding accepts a logo URL on any host; that is the new
 `sec.csp-image-origins`.
 
+**Older agents and 0.192.0's unlock.** The compat matrix
+(`scripts/compat-agents.sh`) runs `e2e-maintenance-actions.mjs` with agents
+v0.64.0, v0.67.0 and v0.68.3 built from their own tags. On those agents the
+unlock section failed: it expected the unlock to succeed, but they do not know
+`ignoreRemoteSession` on a service restart. They refuse the plan
+(`params_not_allowed`) and leave RustDesk running, which is the safe answer.
+The script now passes `COMPAT_AGENT_TAG`. For an agent before 0.192 the suite
+checks that refusal and `REFUSED_BY_ENDPOINT` in place of the unlock. The
+server still refuses such an agent first (`UNLOCK_NEEDS_NEWER_AGENT`).
+
 Roadmap: `sec.csp-nonce` (complete, automated), `sec.csp-image-origins` (new, not started)
 
 ## [0.192.0] — 2026-12-12 · *Sluice*
