@@ -4359,17 +4359,17 @@
         "apps/api/scripts/unit-security-audit-0186.mjs",
         "apps/api/scripts/e2e-security-audit-0186.mjs"
       ],
-      "note": "2026-12-10 review R08 (P1). No empty-secret fallback remains; config/secret-rules.ts refuses a missing secret, LAUNCHER_TOKEN_SECRET under 32, fewer than 8 distinct characters, reused secrets and short optional tokens (extends 0.183's equality check). purpose-keys.ts derives session-jwt, step-up and launcher-token keys. Sessions carry a sid; proof v2 binds user, iat, sid and issue time and is refused after the revocation point (sign-out, password change, suspension), for an API key and an integration peer; sign-out clears it. Evidence: unit and e2e (invalid, tampered, replayed, cross-session, cross-user, expired, after password change, after sign-out, API key, boot refusals). Production api.env checked by length and hash only: it would boot. Not deployed."
+      "note": "2026-12-10 review R08 (P1). No empty-secret fallback remains; config/secret-rules.ts refuses a missing secret, LAUNCHER_TOKEN_SECRET under 32, fewer than 8 distinct characters, reused secrets and short optional tokens (extends 0.183's equality check). purpose-keys.ts derives session-jwt, step-up and launcher-token keys. Sessions carry a sid; proof v2 binds user, iat, sid and issue time and is refused after the revocation point (sign-out, password change, suspension), for an API key and an integration peer; sign-out clears it. Evidence: unit and e2e (invalid, tampered, replayed, cross-session, cross-user, expired, after password change, after sign-out, API key, boot refusals). Production api.env checked by length and hash only: it would boot. Not deployed. 2026-12-12: deployed and the boot rules hold in production (security.audit-1210-r08-deploy-check). Readiness stays none: no step-up proof has been issued on this server since 0.186 (every confirm key but terminal.open is off), so the session binding has not been used in production."
     },
     {
       "id": "security.audit-1210-r08-deploy-check",
       "area": "security",
       "title": "0.186's secret rules confirmed at boot on the production host",
       "docs": "docs/SECURITY-AUDIT.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Outstanding from 0.186 (R08): the production api.env was checked offline by length, distinct-character count and hash prefix (all three secrets 64 hex, distinct, so it would pass), but 0.186 was not deployed here, so no real boot under the new validator, and no sign-out-everyone-once, has been observed on the production host."
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Outstanding from 0.186 (R08): the production api.env was checked offline by length, distinct-character count and hash prefix (all three secrets 64 hex, distinct, so it would pass), but 0.186 was not deployed here, so no real boot under the new validator, and no sign-out-everyone-once, has been observed on the production host. Done 2026-12-12: 0.186 and later are deployed and the API has started under config/secret-rules.ts every time since (v0.190.0 to v0.191.4, seven starts on 2026-12-11 in the journal, each listening). Sign-ins after the deploy are recorded (MFA_VERIFIED), so sessions are issued under the derived session key. The sign-out-everyone-once moment itself was not observed."
     },
     {
       "id": "rbac.connect-without-view-grant",
@@ -5012,15 +5012,15 @@
       "docs": "docs/server-security.md",
       "release": "0.185",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
+      "testing": "validated",
+      "readiness": "production",
       "tests": [
         "apps/api/scripts/unit-security-audit-0185.mjs",
         "apps/api/scripts/e2e-security-audit-0185.mjs",
         "apps/api/scripts/unit-host-security.mjs",
         "apps/api/scripts/e2e-host-security.mjs"
       ],
-      "note": "Finding M of the 2026-12-10 review: the shipped API unit sets NoNewPrivileges, ProtectSystem=strict, PrivateTmp and empty capabilities, under which sudo cannot gain root, so every sudo -n host feature (fail2ban, apt, the RustDesk server upgrade) failed and this host's unit was hand-edited with the sandbox off. 0.185 (§175): the API has no sudo; a socket-activated root helper (deploy/sbin/rem0te-hostd, /run/rem0te-hostd.sock root:reboot 0660, one instance per connection) accepts eight closed operations that run exactly the old sudoers lines, checks every argument whole, and logs each request to the journal; host-runner.ts stays the one exec/IPC site; install.sh installs it and removes /etc/sudoers.d/reboot-remote; the posture's host.api_sandbox fails when the running unit differs from the shipped sandbox. Evidence: unit-security-audit-0185.mjs (the runner talking to the helper's serve() over a real unix socket, stub spawn), unit-host-security.mjs (every op equal to the old sudoers line), e2e-security-audit-0185.mjs (the posture against the fixture host). Readiness none: not installed on any host; the production unit is still the hand-edited one."
+      "note": "Finding M of the 2026-12-10 review: the shipped API unit sets NoNewPrivileges, ProtectSystem=strict, PrivateTmp and empty capabilities, under which sudo cannot gain root, so every sudo -n host feature (fail2ban, apt, the RustDesk server upgrade) failed and this host's unit was hand-edited with the sandbox off. 0.185 (§175): the API has no sudo; a socket-activated root helper (deploy/sbin/rem0te-hostd, /run/rem0te-hostd.sock root:reboot 0660, one instance per connection) accepts eight closed operations that run exactly the old sudoers lines, checks every argument whole, and logs each request to the journal; host-runner.ts stays the one exec/IPC site; install.sh installs it and removes /etc/sudoers.d/reboot-remote; the posture's host.api_sandbox fails when the running unit differs from the shipped sandbox. Evidence: unit-security-audit-0185.mjs (the runner talking to the helper's serve() over a real unix socket, stub spawn), unit-host-security.mjs (every op equal to the old sudoers line), e2e-security-audit-0185.mjs (the posture against the fixture host). Readiness none: not installed on any host; the production unit is still the hand-edited one. In production from 0.185's deploy; 2026-12-12: the running unit matches the shipped sandbox and the helper answers the API's account (sec.host-helper-production-verify)."
     },
     {
       "id": "sec.host-helper-production-verify",
@@ -5028,10 +5028,10 @@
       "title": "Install the host helper and sandboxed API unit on the production host and verify every host feature",
       "docs": "docs/server-security.md",
       "release": "0.185",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Follow-up of sec.host-helper-sandbox. Needs the real host (owner-approved deploy): install rem0te-hostd and its two units, install the repo's API unit, remove the sudoers file, restart, then confirm host.api_sandbox passes and that fail2ban reads and changes, apt update/upgrade, the RustDesk server upgrade, the hbbs peer snapshot (sqlite3 read of /var/lib/rustdesk-server), GeoIP, npm audit and the panel updater all still work with ProtectSystem=strict and NoNewPrivileges. None of that can be shown on a scratch stack."
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Follow-up of sec.host-helper-sandbox. Needs the real host (owner-approved deploy): install rem0te-hostd and its two units, install the repo's API unit, remove the sudoers file, restart, then confirm host.api_sandbox passes and that fail2ban reads and changes, apt update/upgrade, the RustDesk server upgrade, the hbbs peer snapshot (sqlite3 read of /var/lib/rustdesk-server), GeoIP, npm audit and the panel updater all still work with ProtectSystem=strict and NoNewPrivileges. None of that can be shown on a scratch stack. Verified on the production host on 2026-12-12 (v0.191.4): rem0te-hostd.socket active, /run/rem0te-hostd.sock root:reboot 0660, no /etc/sudoers.d/reboot-remote; systemctl show reboot-remote-api gives exactly API_UNIT_SANDBOX's seven values (NoNewPrivileges yes, PrivateTmp yes, ProtectSystem strict, ProtectHome yes, ReadWritePaths /opt/reboot-remote, empty CapabilityBoundingSet and AmbientCapabilities), so host.api_sandbox passes; as the reboot user, f2b status (2 jails) and apt.update returned exit 0 and were journaled by rem0te-hostd; the hbbs peer snapshot keeps Endpoint.hbbsSeenAt current for the three online computers; GeoIP loads at every start. Not exercised here because each changes production: a fail2ban ban or unban, apt.upgrade, rustdesk-server.upgrade and restart, npm audit; they are sec.host-helper-upgrade-ops-verify. The panel updater was removed in 0.163 (§154)."
     },
     {
       "id": "ra.tray-user-keys",
@@ -5187,10 +5187,10 @@
       "title": "Agent state directories taken back from a non-administrator before anything in them is trusted",
       "docs": "docs/SECURITY-AUDIT.md",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
+      "testing": "validated",
+      "readiness": "lab",
       "release": "0.184",
-      "note": "H1 of the 0.184 review: SecureDir kept a user as owner of a C:\\ProgramData\\Rem0te they created before the first install, so they could rewrite heartbeat.dat, agent-pin.json, the staged exe, the journal or patch\\run\\wua-*.ps1 that SYSTEM later reads or runs. Built in 0.184 (§174): internal/fsguard (pure, SIDs only) decides; SecureDir creates a missing directory locked, leaves a Locked one alone, otherwise opens every entry as itself (FILE_FLAG_OPEN_REPARSE_POINT), sets SYSTEM + Administrators by handle (SetKernelObjectSecurity, no propagation through a planted junction), removes whatever a non-administrator owned (everything, when the directory itself was theirs) and reads it back Locked. Tested by fsguard_test.go (CI, the decision) and GOOS=windows go vet; the Windows code itself runs only in TestLabSecureDir (lab-windows.yml), never run. Known cost: a directory owned by an unrecognised SID is emptied, heartbeat.dat included, so that computer enrols again.",
+      "note": "H1 of the 0.184 review: SecureDir kept a user as owner of a C:\\ProgramData\\Rem0te they created before the first install, so they could rewrite heartbeat.dat, agent-pin.json, the staged exe, the journal or patch\\run\\wua-*.ps1 that SYSTEM later reads or runs. Built in 0.184 (§174): internal/fsguard (pure, SIDs only) decides; SecureDir creates a missing directory locked, leaves a Locked one alone, otherwise opens every entry as itself (FILE_FLAG_OPEN_REPARSE_POINT), sets SYSTEM + Administrators by handle (SetKernelObjectSecurity, no propagation through a planted junction), removes whatever a non-administrator owned (everything, when the directory itself was theirs) and reads it back Locked. Tested by fsguard_test.go (CI, the decision) and GOOS=windows go vet; the Windows code itself runs only in TestLabSecureDir (lab-windows.yml), never run. Known cost: a directory owned by an unrecognised SID is emptied, heartbeat.dat included, so that computer enrols again. Lab-proven 2026-12-12: TestLabSecureDir passed in lab-windows.yml run 48885032349 on GitHub's Windows Server runner. Never attacked on a desktop (agent.windows-fixes-desktop).",
       "tests": [
         "tools/windows-installer/internal/fsguard/fsguard_test.go"
       ]
@@ -5201,10 +5201,10 @@
       "title": "The agent trusts a local TUF root only when it verifies forward from the embedded root",
       "docs": "docs/SECURITY-AUDIT.md",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
+      "testing": "validated",
+      "readiness": "production",
       "release": "0.184",
-      "note": "H1 of the 0.184 review: chooseRoot used tuf\\metadata\\root.json whenever its version was at least the embedded root's, and go-tuf checks a starting root only against its own keys, so a self-signed root planted by a user who could write the folder became the trust anchor. Built in 0.184 (§174): the local root is reached from the embedded one by go-tuf's root-update rule (nextRoot: version N+1 signed by N's keys and its own), each step from the kept root-history, the file or a bounded mirror fetch; anything else starts from the embedded root. Tested by chain_test.go (CI): a planted root v1 and v9 with an attacker root key are ignored and the genuine root is persisted, and the history verifies forward when the mirror hides versions; both fail against the 0.183 client. Not run on Windows.",
+      "note": "H1 of the 0.184 review: chooseRoot used tuf\\metadata\\root.json whenever its version was at least the embedded root's, and go-tuf checks a starting root only against its own keys, so a self-signed root planted by a user who could write the folder became the trust anchor. Built in 0.184 (§174): the local root is reached from the embedded one by go-tuf's root-update rule (nextRoot: version N+1 signed by N's keys and its own), each step from the kept root-history, the file or a bounded mirror fetch; anything else starts from the embedded root. Tested by chain_test.go (CI): a planted root v1 and v9 with an attacker root key are ignored and the genuine root is persisted, and the history verifies forward when the mirror hides versions; both fail against the 0.183 client. Not run on Windows. 2026-12-12: in production use; the three online Windows computers took signed agents 0.191.1 and 0.191.3 through the update chain this check guards, on 2026-12-11, and report 0.191.3.",
       "tests": [
         "tools/windows-installer/internal/trust/chain_test.go"
       ]
@@ -5215,10 +5215,10 @@
       "title": "Uploads placed through a held folder handle, never by path",
       "docs": "docs/file-transfer.md",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
+      "testing": "validated",
+      "readiness": "lab",
       "release": "0.184",
-      "note": "H2 of the 0.184 review: the upload's temporary file was created by path with the folder's inherited, shareable permissions and moved with MoveFileEx by path up to an hour later, so a user who could rename the folder could redirect SYSTEM's move through a mount point to \\RPC Control, or rewrite the file after it was hashed. Built in 0.184 (§174): the folder is opened once as itself without FILE_SHARE_DELETE, the temporary file is NtCreateFile relative to it (FILE_CREATE, share mode 0, SYSTEM + Administrators only), the deciding SHA-256 is read back through that handle, and it is renamed by handle (FileRenameInformation, RootDirectory = the folder) replacing only on overwrite, then given the folder's inherited permissions. Tested by files_held_test.go (CI; the folder swapped for a link mid-transfer writes nothing elsewhere, a planted temporary name is never reused; an os.Root simulation, not NTFS). The Windows primitives are in TestLabFilesHeldFolder, never run.",
+      "note": "H2 of the 0.184 review: the upload's temporary file was created by path with the folder's inherited, shareable permissions and moved with MoveFileEx by path up to an hour later, so a user who could rename the folder could redirect SYSTEM's move through a mount point to \\RPC Control, or rewrite the file after it was hashed. Built in 0.184 (§174): the folder is opened once as itself without FILE_SHARE_DELETE, the temporary file is NtCreateFile relative to it (FILE_CREATE, share mode 0, SYSTEM + Administrators only), the deciding SHA-256 is read back through that handle, and it is renamed by handle (FileRenameInformation, RootDirectory = the folder) replacing only on overwrite, then given the folder's inherited permissions. Tested by files_held_test.go (CI; the folder swapped for a link mid-transfer writes nothing elsewhere, a planted temporary name is never reused; an os.Root simulation, not NTFS). The Windows primitives are in TestLabFilesHeldFolder, never run. Lab-proven 2026-12-12: TestLabFilesHeldFolder passed in lab-windows.yml run 48885032349 on GitHub's Windows Server runner. Never attacked on a desktop (agent.windows-fixes-desktop).",
       "tests": [
         "tools/windows-installer/internal/remote/files_held_test.go"
       ]
@@ -5244,10 +5244,10 @@
       "title": "Program removal refuses an uninstaller a non-administrator could replace",
       "docs": "docs/approved-actions.md",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
+      "testing": "validated",
+      "readiness": "lab",
       "release": "0.184",
-      "note": "L2 of the 0.184 review: removal ran a registered uninstaller as SYSTEM wherever it lived, including C:\\Apps or a user profile where a standard user could replace it. Built in 0.184 (§174): removalFor refuses uninstaller_not_protected when the file or any folder to the drive root is owned by, or writable by, anyone but SYSTEM, Administrators or TrustedInstaller (fsguard.Exposed; unreadable is exposed), in the precheck and again just before it runs; msiexec is not asked about. Tested by remove_test.go and fsguard_test.go (CI). TestLabUninstallerGuard (lab-windows.yml) was written, never run.",
+      "note": "L2 of the 0.184 review: removal ran a registered uninstaller as SYSTEM wherever it lived, including C:\\Apps or a user profile where a standard user could replace it. Built in 0.184 (§174): removalFor refuses uninstaller_not_protected when the file or any folder to the drive root is owned by, or writable by, anyone but SYSTEM, Administrators or TrustedInstaller (fsguard.Exposed; unreadable is exposed), in the precheck and again just before it runs; msiexec is not asked about. Tested by remove_test.go and fsguard_test.go (CI). TestLabUninstallerGuard (lab-windows.yml) was written, never run. Lab-proven 2026-12-12: TestLabUninstallerGuard passed in lab-windows.yml run 48885032349 on GitHub's Windows Server runner. Never attacked on a desktop (agent.windows-fixes-desktop).",
       "tests": [
         "tools/windows-installer/internal/action/remove_test.go",
         "tools/windows-installer/internal/fsguard/fsguard_test.go"
@@ -5258,10 +5258,10 @@
       "area": "security",
       "title": "Run the 0.184 agent fixes on real Windows (lab and a desktop)",
       "docs": "docs/lab-testing.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Found in 0.184: TestLabSecureDir, TestLabUninstallerGuard and TestLabFilesHeldFolder are written for lab-windows.yml but no run is recorded, and nothing proves the reclaim against a real standard user's directory, an object-manager link attack on a held folder, or winget install --manifest with LocalManifestFiles on Windows 10/11 and Server (including a GPO that forbids it). Proving it needs the lab workflow run and recorded, plus one Windows 11 desktop with a standard user account."
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "lab",
+      "note": "Found in 0.184: TestLabSecureDir, TestLabUninstallerGuard and TestLabFilesHeldFolder are written for lab-windows.yml but no run is recorded, and nothing proves the reclaim against a real standard user's directory, an object-manager link attack on a held folder, or winget install --manifest with LocalManifestFiles on Windows 10/11 and Server (including a GPO that forbids it). Proving it needs the lab workflow run and recorded, plus one Windows 11 desktop with a standard user account. Lab run recorded 2026-12-12: lab-windows.yml run 48885032349 (v0.191.4, all eleven jobs green) passed TestLabSecureDir (user-created directory taken and emptied, admin directory keeps its files and loses planted ones, new directory created locked, reparse point refused), TestLabUninstallerGuard and TestLabFilesHeldFolder on GitHub's Windows Server runner. The desktop part (a Windows 11 standard user, an object-manager link attack, winget install --manifest with LocalManifestFiles under a GPO) is agent.windows-fixes-desktop."
     },
     {
       "id": "sec.audit-0151-account-takeover",
@@ -5389,10 +5389,10 @@
       "title": "A session token never carries type or purpose, and the launcher secret must differ from the session secret",
       "docs": "docs/SECURITY-AUDIT.md",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
+      "testing": "validated",
+      "readiness": "production",
       "release": "0.183",
-      "note": "Informational findings: JwtStrategy accepted any HS256 token signed with JWT_SECRET, so a launcher token signed with an equal secret, or an enrolment ticket, could be presented as a session. Fixed in 0.183 (§173): FOREIGN_SESSION_CLAIMS adds type and purpose, and configuration refuses LAUNCHER_TOKEN_SECRET equal to JWT_SECRET (the API does not start). This host's api.env was checked by hash: the two differ. Evidence: unit-security-audit-0183.mjs (CI). Readiness none: not deployed, never on a real fleet.",
+      "note": "Informational findings: JwtStrategy accepted any HS256 token signed with JWT_SECRET, so a launcher token signed with an equal secret, or an enrolment ticket, could be presented as a session. Fixed in 0.183 (§173): FOREIGN_SESSION_CLAIMS adds type and purpose, and configuration refuses LAUNCHER_TOKEN_SECRET equal to JWT_SECRET (the API does not start). This host's api.env was checked by hash: the two differ. Evidence: unit-security-audit-0183.mjs (CI). Readiness none: not deployed, never on a real fleet. 2026-12-12: in production; the API refuses to start with LAUNCHER_TOKEN_SECRET equal to JWT_SECRET and has started under that check at every deploy since 0.183, and JwtStrategy's claim refusal runs on every console request.",
       "tests": [
         "apps/api/scripts/unit-security-audit-0183.mjs",
         "scripts/check-security-invariants.mjs"
@@ -5593,6 +5593,28 @@
       ],
       "readiness": "none",
       "note": "0.191.4, reported by the owner on 2026-12-11: the bar under a device's sections drew vertical and horizontal scroll bars. The open section's TabsList was given h-9 (36 px) while its triggers need 40 px (32 px plus p-1); as an overflow-x box it then scrolled vertically, and the vertical bar's width brought the horizontal one. Reproduced in Chromium with production's CSS (scrollHeight 38 in clientHeight 36); the default h-10 fits (40/40). The dashboard's h-8 strip fits its h-7 triggers and is unchanged. e2e-ui.mjs now fails if either strip scrolls vertically, or sideways at desktop width."
+    },
+    {
+      "id": "sec.host-helper-upgrade-ops-verify",
+      "area": "security",
+      "title": "Verify the host helper's changing operations in production: fail2ban bans, apt and RustDesk server upgrades",
+      "docs": "docs/server-security.md",
+      "release": "0.191",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from sec.host-helper-production-verify on 2026-12-12: the read-only and harmless operations were verified on the production host; these each change production (a ban, upgraded packages, a restarted hbbs/hbbr), so they wait for the owner to run them from Admin → Security and confirm the result."
+    },
+    {
+      "id": "agent.windows-fixes-desktop",
+      "area": "security",
+      "title": "Prove the 0.184 agent fixes on a Windows 11 desktop with a standard user",
+      "docs": "docs/lab-testing.md",
+      "release": "0.191",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from agent.windows-fixes-lab on 2026-12-12, whose GitHub-runner part passed: a real standard user's planted state directory, an object-manager link attack on a held upload folder, and winget install --manifest with LocalManifestFiles on Windows 10/11 (and under a GPO that forbids it, W-M2). Needs a desktop the owner provides."
     }
   ]
 }
