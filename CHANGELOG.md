@@ -5,6 +5,51 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.194.3] — 2026-12-12 · *Lattice*
+
+A policy restart plan that the computer never picked up was not asked for
+again in the same restart window (`patch.restart-retry-lapsed`).
+
+### What broke
+
+The restart sweep tries a computer again up to three times in a window when
+its last plan was rejected, canceled or expired. A plan nobody picked up,
+because the computer was asleep or off, was marked expired only when
+something rolled it up. That happened at the computer's next heartbeat, which
+could be days later. Until then the plan read `APPROVED`, so it counted as an
+open restart request and the sweep never retried it.
+
+This happened in production. Both computers under "Main Patch Policu" had
+restart plans signed at 07:00Z on 2026-12-06. Neither was delivered, and
+neither read `EXPIRED` until 2026-12-10 and 2026-12-11.
+
+### The fix
+
+Before deciding on another attempt, `restartOne` rolls up the last attempt's
+job (`ActionsService.rollup`). That is the same recompute a heartbeat does: a
+lapsed, undelivered target becomes `window_closed` and the job becomes
+`EXPIRED`. Nothing else changes: not the 15-minute plan, not the three
+attempts, not the signer.
+
+### Tests
+
+`e2e-restart-windows.mjs` gains RW-ASLEEP, a computer that never picks its
+plan up. The suite passes with the fix (65/0). Without it, the two new checks
+fail (63/2: no second attempt, and the plan not `EXPIRED`).
+
+### Also found, not fixed here
+
+- `patch.severity-filter-unrated` (planned): Windows rates only security
+  updates. A policy that ticks Critical Updates plus severities without
+  Unrated never installs a Critical Update, and the form does not say so.
+  Production's policy is in exactly this state: everything its two computers
+  offer now is excluded (the Malicious Software Removal Tool, Defender
+  definitions and drivers).
+- `patch.missed-window-catchup` (future, needs the owner's decision): a
+  computer off for its whole window is not caught up when it comes back.
+
+Roadmap: `patch.restart-retry-lapsed` (new, complete, automated), `patch.severity-filter-unrated` (new, planned), `patch.missed-window-catchup` (new, future)
+
 ## [0.194.2] — 2026-12-12 · *Lattice*
 
 A new company-wide patch policy could be replaced by a second revision less

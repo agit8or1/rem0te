@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.194.2",
+  "version": "0.194.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 358,
+    "items": 360,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 396,
-  "futureItems": 38,
-  "grades": 372,
+  "tracked": 399,
+  "futureItems": 39,
+  "grades": 374,
   "levels": {
     "implementation": {
-      "complete": 334,
+      "complete": 335,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 35
+      "not_started": 36
     },
     "testing": {
       "validated": 65,
-      "automated": 255,
-      "none": 52
+      "automated": 256,
+      "none": 53
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 307
+      "none": 309
     }
   },
   "builtUntested": [
@@ -281,6 +281,7 @@
     "sec.input-hardening-0185",
     "agent.software-verified-bytes",
     "patch.series-create-race",
+    "patch.restart-retry-lapsed",
     "sec.audit-0151-account-takeover",
     "sec.audit-0183-account-takeover",
     "sec.audit-0183-offboarding",
@@ -339,6 +340,7 @@
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
     "dm.adoption-password-refusal-code",
+    "patch.severity-filter-unrated",
     "sec.pnpm-release-age-7d",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
@@ -544,6 +546,10 @@
     {
       "id": "sec.rustdesk-password-argv",
       "reason": "RustDesk 1.4 accepts a connection password only in its URI or command line; there is no stdin or IPC option. Managed Secure Access (one-time passwords per session) is the path that removes the exposure."
+    },
+    {
+      "id": "patch.missed-window-catchup",
+      "reason": "Needs the owner's decision: installing outside the signed window changes what approvers approve."
     }
   ],
   "platforms": [
@@ -600,10 +606,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 15,
-      "development": 93,
-      "testing": 57,
-      "readiness": 15
+      "items": 17,
+      "development": 88,
+      "testing": 53,
+      "readiness": 13
     },
     {
       "id": "scripting",
@@ -3492,6 +3498,27 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "patch.restart-retry-lapsed",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "patch.severity-filter-unrated",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "patch.missed-window-catchup",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "agent.windows-fixes-lab",

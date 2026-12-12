@@ -898,7 +898,9 @@ with the code otherwise:
 **A deferred restart is asked for again.** If a technician was connected through RustDesk (or the device could not
 tell), the sweep asks again 15 minutes later in the same window, up to three attempts, and again in the next restart
 window. Each policy restart plan is valid for 15 minutes, so the previous one has closed on the signer before the
-next is asked for. A device that is off for the whole window is tried in the next one. The policy page lists every
+next is asked for. A plan the device never picked up (asleep or off) is asked for again the same way: from 0.194.3 the
+sweep closes the lapsed plan itself, where before it waited for the device's next heartbeat, often days later, and so
+never asked again in that window. A device that is off for the whole window is tried in the next one. The policy page lists every
 attempt (**Restarts under it**). The 0.34 install-window rule is unchanged: it does not retry by itself.
 
 **The RustDesk exception.** At the owner's request ("there should be an override exception checkbox") a restart can
