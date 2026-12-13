@@ -6130,4 +6130,34 @@ path-to-regexp 9 did in 0.195.1 (§185). The checks hold:
 A setup_20 installer, a node-version 20 workflow and helmet ^8 were each
 tried and caught.
 
+§187 (0.197) is automatic script approval (`scripts.auto-approval`), the
+owner's decision of 2026-12-13. It **reverses** two earlier rules on purpose:
+the library's second-person review (0035, §23's SAME_PERSON in `review()`),
+and 0.111's rule that only L3 and above enable a script. A saved version is
+now approved at once and proposed to the approval signer by a sweep. What
+stays: the approval signer's own rule decides every entry (its passkey
+approvers, or direct mode, which production uses), every run is a signed
+plan the agent verifies (§39), and nothing is recorded as a review that did
+not happen. The checks hold:
+- an automatic approval is written only through `autoApprove`, with the
+  approver `rem0te-auto-approval` and `autoApproved`. 0166 refuses the flag
+  with any other approver and the approver without the flag, and lets the
+  flag be set only by the approval itself;
+- every save that approves (`create`, `newVersion`, `submit`) asks for a
+  fresh sign-in (`scripts.review`) before it writes, so the person saving
+  stands where the reviewer stood;
+- editing, deleting and resolving a flag are a Platform Admin's. Anyone who
+  can see a script may flag it, with a reason;
+- deletion and flags are one-way in the database, and a deleted script is
+  in no list, search or favourite, and no run or proposal finds it;
+- the sweep proposes only through `sendProposal`, as `rem0te-auto-propose`.
+  It proposes only the newest approved version with no entry yet, never a
+  revoked one again, and it revokes a deleted script's live entries on the
+  signer and tells the agents.
+
+`SCRIPT_AUTO_PROPOSE=off` stops the sweep, for test stacks that propose by
+hand. Mutations were tried: an approval by a person with the flag, the
+system id without it, flipping the flag later, renaming a script without
+deleting it, undeleting, and editing or deleting a flag. Each was refused.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -9,7 +9,7 @@ import { assertFresh } from '../security-controls/review';
 import { ApprovalModeProbe } from '../actions/approval-mode';
 import { VersionFields, contentProblem, contributorsOf, hashVersion, lineDiff, type ParameterDecl } from './definition';
 import { staticCheck } from './static-checks';
-import { anyRight, catalogEnabler, hasBusinessCap, libraryWhere, listScope, mayEnable, platformReviewer, viewOf, type ScriptView } from './access';
+import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, anyRight, catalogEnabler, hasBusinessCap, libraryWhere, listScope, mayEnable, platformReviewer, viewOf, type ScriptView } from './access';
 import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './starter-catalog';
 
 /**
@@ -22,6 +22,15 @@ import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './start
  *   DRAFT ─author submits─▶ IN_REVIEW ─reviewer─▶ APPROVED | REJECTED (final)
  *     ▲                        │
  *     └───author withdraws─────┘
+ *
+ * 0.197 (owner's decision, 2026-12-13): a version is approved automatically
+ * when it is saved, recorded as exactly that (`autoApproved`, approver
+ * `AUTO_APPROVER_ID`, migration 0166), never as a review. Saving asks for a
+ * fresh sign-in (scripts.review), because an approved version is proposed to
+ * the approval signer by the script-run module's sweep, whose own rule
+ * (passkey approvers, or direct mode) still decides whether it may run. Only
+ * Platform Admins edit or delete a script; anyone who can see one may flag
+ * it with a reason.
  *
  * An edit is a new version, starting as a DRAFT. Approval names the content
  * hash the reviewer's page showed, and is refused to anyone who contributed
@@ -37,6 +46,15 @@ export const CreateScriptDto = VersionFields.extend({
   name: Name,
 }).strict();
 export const NewVersionDto = VersionFields.extend({ basedOnVersion: z.number().int().min(1) }).strict();
+export const FlagDto = z.object({
+  reason: z.string().trim().min(3).max(1000),
+  version: z.number().int().min(1).optional(),
+}).strict();
+export const ResolveFlagDto = z.object({ resolution: z.string().trim().min(3).max(1000) }).strict();
+export const DeleteDto = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
+
+const AUTO_NOTE = 'Approved automatically when saved (owner\'s decision, 2026-12-13). Nobody reviewed it.';
+
 export const ReviewDto = z.object({
   decision: z.enum(['approve', 'reject']),
   // The content hash the reviewer's page showed. An approval binds to it.
@@ -64,7 +82,9 @@ export class ScriptLibraryService implements OnModuleInit {
 
   onModuleInit() {
     // Never blocks start-up, and a failure only means no starter scripts yet.
-    void this.seedStarterCatalog().catch((e) => this.log.warn(`starter catalog not seeded: ${(e as Error).message}`));
+    void this.seedStarterCatalog()
+      .then(() => this.approveWaiting())
+      .catch((e) => this.log.warn(`starter catalog not seeded or backlog not approved: ${(e as Error).message}`));
   }
 
   /**
@@ -90,11 +110,10 @@ export class ScriptLibraryService implements OnModuleInit {
               parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: STARTER_AUTHOR_ID, contributorIds: [STARTER_AUTHOR_ID],
             },
           });
-          const r = await tx.scriptVersion.updateMany({ where: { id: v.id, status: 'DRAFT' }, data: { status: 'IN_REVIEW', submittedAt: new Date() } });
-          if (r.count !== 1) throw new Error('starter version did not move to review');
           const meta = { ...this.versionMeta(s, v), starter: true };
           await tx.activityLog.create({ data: this.audit.entry({ action: 'SCRIPT_CREATED', resource: 'script', resourceId: s.id, meta }) });
-          await tx.activityLog.create({ data: this.audit.entry({ action: 'SCRIPT_VERSION_SUBMITTED', resource: 'script_version', resourceId: v.id, meta }) });
+          // 0.197: approved automatically, like every saved version.
+          await this.autoApprove(tx, s, v, null);
         });
         added++;
       } catch (e) {
@@ -103,8 +122,53 @@ export class ScriptLibraryService implements OnModuleInit {
         throw e;
       }
     }
-    if (added) this.log.log(`added ${added} starter script(s) to the master catalog, each in review`);
+    if (added) this.log.log(`added ${added} starter script(s) to the master catalog, each approved automatically`);
     return added;
+  }
+
+  /**
+   * 0.197: DRAFT (as 0035 requires every version to be written) → IN_REVIEW →
+   * APPROVED by AUTO_APPROVER_ID with `autoApproved`, inside the caller's
+   * transaction. 0166 refuses the flag with any other approver, and the
+   * approver id without the flag.
+   */
+  private async autoApprove(tx: Prisma.TransactionClient, s: Script, v: ScriptVersion, actor: ActorContext | null, from: 'DRAFT' | 'IN_REVIEW' = 'DRAFT') {
+    const now = new Date();
+    const hash = v.contentSha256; // the approval binds the hash this version was written with
+    if (from === 'DRAFT') {
+      const r = await tx.scriptVersion.updateMany({ where: { id: v.id, status: 'DRAFT' }, data: { status: 'IN_REVIEW', submittedAt: now } });
+      if (r.count !== 1) throw new ConflictException({ code: 'WRONG_STATE', message: 'This version changed state meanwhile. Reload it.' });
+    }
+    const r = await tx.scriptVersion.updateMany({
+      where: { id: v.id, status: 'IN_REVIEW', contentSha256: hash },
+      data: { status: 'APPROVED', decidedById: AUTO_APPROVER_ID, decidedAt: now, decisionNote: AUTO_NOTE, approvedSha256: hash, autoApproved: true },
+    });
+    if (r.count !== 1) throw new ConflictException({ code: 'WRONG_STATE', message: 'This version changed state meanwhile. Reload it.' });
+    await tx.activityLog.create({ data: this.audit.entry({
+      ...(actor ? this.auditBase(actor, s) : {}), action: 'SCRIPT_VERSION_AUTO_APPROVED', resource: 'script_version', resourceId: v.id,
+      meta: { ...this.versionMeta(s, v), approvedSha256: v.contentSha256, automatic: true, ...(actor ? {} : { by: from === 'IN_REVIEW' ? 'backlog' : 'starter-catalog' }) },
+    }) });
+  }
+
+  /**
+   * 0.197: versions left In review when approval became automatic are
+   * approved the same way, once, at start-up (production had five). Drafts
+   * are left as they are: nobody asked for them to be used.
+   */
+  async approveWaiting(): Promise<number> {
+    const waiting = await this.prisma.scriptVersion.findMany({ where: { status: 'IN_REVIEW', script: { deletedAt: null } }, include: { script: true } });
+    let n = 0;
+    for (const v of waiting) {
+      try {
+        await this.prisma.$transaction((tx) => this.autoApprove(tx, v.script, v, null, 'IN_REVIEW'));
+        n++;
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // decided meanwhile
+        throw e;
+      }
+    }
+    if (n) this.log.log(`approved ${n} script version(s) that were waiting in review`);
+    return n;
   }
 
   // ── Who may do what ────────────────────────────────────────────────────────
@@ -115,9 +179,9 @@ export class ScriptLibraryService implements OnModuleInit {
   private anyRight(actor: ActorContext) { return anyRight(actor); }
   private viewOf(actor: ActorContext, s: Script): View | null { return viewOf(actor, s); }
 
-  private canAuthor(actor: ActorContext, s: Script) {
-    if (s.scope === 'GLOBAL') return actor.isPlatformAdmin;
-    return actor.isPlatformAdmin || (s.customerId === actor.businessId && this.hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR));
+  /** 0.197: editing (a new version) is a Platform Admin's, the owner's rule. Adding a business script still needs Write scripts. */
+  private canAuthor(actor: ActorContext, _s: Script) {
+    return actor.isPlatformAdmin;
   }
 
   private canReview(actor: ActorContext, s: Script) {
@@ -132,7 +196,7 @@ export class ScriptLibraryService implements OnModuleInit {
     const view = s ? this.viewOf(actor, s) : null;
     // Another business's script and a missing one look the same. So does a
     // global script with nothing approved yet, to a business.
-    if (!s || !view) throw new NotFoundException('Script not found');
+    if (!s || !view || s.deletedAt) throw new NotFoundException('Script not found');
     if (view === 'approved_only' && !(await this.prisma.scriptVersion.count({ where: { scriptId: s.id, status: 'APPROVED' } }))) throw new NotFoundException('Script not found');
     return { s, view };
   }
@@ -163,6 +227,8 @@ export class ScriptLibraryService implements OnModuleInit {
     const out = new Map(rows.map((u) => [u.id, { id: u.id, name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email }]));
     // 0.111: the starter catalog is not a person, and never a user id.
     if (want.includes(STARTER_AUTHOR_ID)) out.set(STARTER_AUTHOR_ID, { id: STARTER_AUTHOR_ID, name: STARTER_AUTHOR_NAME });
+    // 0.197: nor is the automatic approver.
+    if (want.includes(AUTO_APPROVER_ID)) out.set(AUTO_APPROVER_ID, { id: AUTO_APPROVER_ID, name: AUTO_APPROVER_NAME });
     return out;
   }
 
@@ -175,7 +241,11 @@ export class ScriptLibraryService implements OnModuleInit {
     const where: Prisma.ScriptWhereInput = libraryWhere(actor, scope);
     const rows = await this.prisma.script.findMany({
       where, orderBy: [{ scope: 'asc' }, { name: 'asc' }], take: 500,
-      include: { customer: { select: { name: true } }, versions: { orderBy: { version: 'desc' }, select: { version: true, status: true, risk: true, createdAt: true, contentSha256: true, authorId: true } } },
+      include: {
+        customer: { select: { name: true } },
+        versions: { orderBy: { version: 'desc' }, select: { version: true, status: true, risk: true, createdAt: true, contentSha256: true, authorId: true, autoApproved: true } },
+        _count: { select: { flags: { where: { resolvedAt: null } } } },
+      },
     });
     const out = [];
     for (const s of rows) {
@@ -187,7 +257,8 @@ export class ScriptLibraryService implements OnModuleInit {
       out.push({
         id: s.id, name: s.name, scope: s.scope.toLowerCase(), businessId: s.customerId, businessName: s.customer?.name ?? null,
         latest: { version: versions[0].version, status: versions[0].status, risk: versions[0].risk, createdAt: versions[0].createdAt },
-        approved: approved ? { version: approved.version, contentSha256: approved.contentSha256 } : null,
+        approved: approved ? { version: approved.version, contentSha256: approved.contentSha256, automatic: approved.autoApproved } : null,
+        openFlags: s._count.flags,
         inReview: versions.filter((v) => v.status === 'IN_REVIEW').length,
         versions: versions.length,
         view,
@@ -199,6 +270,8 @@ export class ScriptLibraryService implements OnModuleInit {
       you: {
         canCreateBusiness: !!scope && (actor.isPlatformAdmin || this.hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR)),
         canCreateGlobal: actor.isPlatformAdmin,
+        canEdit: actor.isPlatformAdmin,
+        canDelete: actor.isPlatformAdmin,
         // 0.111: who may enable (propose to the approval signer): L3 and above.
         canEnableCatalog: catalogEnabler(actor),
         canEnableBusiness: !!scope && (actor.isPlatformAdmin || this.hasBusinessCap(actor, CAP.SCRIPTS_ENABLE)),
@@ -232,7 +305,26 @@ export class ScriptLibraryService implements OnModuleInit {
         decidedBy: v.decidedById ? (ppl.get(v.decidedById) ?? null) : null, decidedAt: v.decidedAt,
       })),
       starter: s.createdById === STARTER_AUTHOR_ID,
-      you: { canAuthor: view === 'full' && this.canAuthor(actor, s), canReview: view === 'full' && this.canReview(actor, s), canEnable: mayEnable(actor, s) },
+      flags: await this.flagsOf(actor, s.id),
+      you: {
+        canAuthor: view === 'full' && this.canAuthor(actor, s), canReview: view === 'full' && this.canReview(actor, s), canEnable: mayEnable(actor, s),
+        // 0.197: edit and delete are a Platform Admin's; anyone who sees it may flag it.
+        canEdit: actor.isPlatformAdmin, canDelete: actor.isPlatformAdmin, canFlag: true, canResolveFlags: actor.isPlatformAdmin,
+      },
+    };
+  }
+
+  /**
+   * 0.197: open flags, newest first. A Platform Admin reads every reason and
+   * who gave it; anyone else sees how many are open and their own.
+   */
+  private async flagsOf(actor: ActorContext, scriptId: string) {
+    const rows = await this.prisma.scriptFlag.findMany({ where: { scriptId, resolvedAt: null }, orderBy: { createdAt: 'desc' }, take: 100 });
+    const shown = actor.isPlatformAdmin ? rows : rows.filter((f) => f.flaggedById === actor.userId);
+    const ppl = await this.people(shown.map((f) => f.flaggedById));
+    return {
+      open: rows.length,
+      items: shown.map((f) => ({ id: f.id, version: f.version, reason: f.reason, by: ppl.get(f.flaggedById) ?? null, mine: f.flaggedById === actor.userId, createdAt: f.createdAt })),
     };
   }
 
@@ -255,7 +347,7 @@ export class ScriptLibraryService implements OnModuleInit {
       content: v.content, contentBytes: v.contentBytes, contentSha256: v.contentSha256, definitionSha256: v.definitionSha256,
       author: ppl.get(v.authorId) ?? null, createdAt: v.createdAt, submittedAt: v.submittedAt,
       contributors: view === 'full' ? v.contributorIds.map((id) => ppl.get(id) ?? { id, name: 'a removed user' }) : undefined,
-      decision: v.decidedById ? { by: ppl.get(v.decidedById) ?? null, at: v.decidedAt, note: v.decisionNote, approvedSha256: v.approvedSha256, selfReviewed: v.selfReviewed } : null,
+      decision: v.decidedById ? { by: ppl.get(v.decidedById) ?? null, at: v.decidedAt, note: v.decisionNote, approvedSha256: v.approvedSha256, selfReviewed: v.selfReviewed, autoApproved: v.autoApproved } : null,
       staticChecks: { ...checks, disclaimer: 'Pattern matches only. A script with no findings is not thereby safe; read it.' },
       you: {
         canSubmit: author && v.status === 'DRAFT',
@@ -295,7 +387,7 @@ export class ScriptLibraryService implements OnModuleInit {
     if (why) throw new BadRequestException({ code: 'INVALID_CONTENT', message: why });
   }
 
-  async create(actor: ActorContext, raw: unknown) {
+  async create(actor: ActorContext, raw: unknown, freshMethod: string | null = null) {
     const p = CreateScriptDto.safeParse(raw);
     if (!p.success) throw bad(p.error);
     const d = p.data;
@@ -312,6 +404,8 @@ export class ScriptLibraryService implements OnModuleInit {
       customer = await this.prisma.customer.findUnique({ where: { id: businessId }, select: { id: true, tenantId: true } });
       if (!customer) throw new NotFoundException('Business not found');
     }
+    // 0.197: saving approves it, so saving asks what approving asked.
+    assertFresh(freshMethod, { action: 'scripts.review', message: 'Saving a script approves it. Confirm it is you.' });
     const h = hashVersion(d);
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -325,7 +419,8 @@ export class ScriptLibraryService implements OnModuleInit {
           },
         });
         await tx.activityLog.create({ data: this.audit.entry({ ...this.auditBase(actor, s), action: 'SCRIPT_CREATED', resource: 'script', resourceId: s.id, meta: this.versionMeta(s, v) }) });
-        return { id: s.id, version: v.version, status: v.status, contentSha256: v.contentSha256 };
+        await this.autoApprove(tx, s, v, actor);
+        return { id: s.id, version: v.version, status: 'APPROVED' as const, contentSha256: v.contentSha256 };
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'NAME_TAKEN', message: 'A script with that name already exists here.' });
@@ -333,9 +428,9 @@ export class ScriptLibraryService implements OnModuleInit {
     }
   }
 
-  async newVersion(actor: ActorContext, scriptId: string, raw: unknown) {
+  async newVersion(actor: ActorContext, scriptId: string, raw: unknown, freshMethod: string | null = null) {
     const { s, view } = await this.load(actor, scriptId);
-    if (view !== 'full' || !this.canAuthor(actor, s)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Editing this script needs the Write scripts permission for it.' });
+    if (view !== 'full' || !this.canAuthor(actor, s)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Only a Platform Admin can edit a script.' });
     const p = NewVersionDto.safeParse(raw);
     if (!p.success) throw bad(p.error);
     const d = p.data;
@@ -347,6 +442,7 @@ export class ScriptLibraryService implements OnModuleInit {
       throw new ConflictException({ code: 'NO_CHANGE', message: 'Nothing changed from the version this was edited from.' });
     }
     const contributorIds = contributorsOf(actor.userId, base);
+    assertFresh(freshMethod, { action: 'scripts.review', message: 'Saving a script approves it. Confirm it is you.' });
     for (let attempt = 0; ; attempt++) {
       const last = await this.prisma.scriptVersion.findFirst({ where: { scriptId: s.id }, orderBy: { version: 'desc' }, select: { version: true } });
       try {
@@ -361,7 +457,8 @@ export class ScriptLibraryService implements OnModuleInit {
             ...this.auditBase(actor, s), action: 'SCRIPT_VERSION_CREATED', resource: 'script_version', resourceId: v.id,
             meta: { ...this.versionMeta(s, v), basedOn: base.version, basedOnSha256: base.contentSha256, contributors: contributorIds.length },
           }) });
-          return { id: s.id, version: v.version, status: v.status, contentSha256: v.contentSha256 };
+          await this.autoApprove(tx, s, v, actor);
+          return { id: s.id, version: v.version, status: 'APPROVED' as const, contentSha256: v.contentSha256 };
         });
       } catch (e) {
         // Two editors at once: the second takes the next number.
@@ -388,7 +485,79 @@ export class ScriptLibraryService implements OnModuleInit {
     return { version: v.version, status: to };
   }
 
-  submit(actor: ActorContext, scriptId: string, n: number) { return this.move(actor, scriptId, n, 'DRAFT', 'IN_REVIEW', 'SCRIPT_VERSION_SUBMITTED'); }
+  /** 0.197: submitting a draft approves it automatically, so it asks for a fresh sign-in like saving. */
+  async submit(actor: ActorContext, scriptId: string, n: number, freshMethod: string | null = null) {
+    assertFresh(freshMethod, { action: 'scripts.review', message: 'Saving a script approves it. Confirm it is you.' });
+    await this.move(actor, scriptId, n, 'DRAFT', 'IN_REVIEW', 'SCRIPT_VERSION_SUBMITTED');
+    const { s, v } = await this.loadVersion(actor, scriptId, n);
+    await this.prisma.$transaction((tx) => this.autoApprove(tx, s, v, actor, 'IN_REVIEW'));
+    return { version: v.version, status: 'APPROVED' as const };
+  }
+
+  // ── 0.197: delete and flag ───────────────────────────────────────────────
+
+  /**
+   * Platform Admins only, with a reason and a fresh sign-in. A one-way mark
+   * (0166), so run history keeps its rows; the name is freed for a new
+   * script. The script-run module's sweep revokes its live entries on the
+   * approval signer, and no run of it is accepted from now on.
+   */
+  async remove(actor: ActorContext, scriptId: string, raw: unknown, freshMethod: string | null) {
+    const { s } = await this.load(actor, scriptId);
+    if (!actor.isPlatformAdmin) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Only a Platform Admin can delete a script.' });
+    const p = DeleteDto.safeParse(raw);
+    if (!p.success) throw bad(p.error);
+    assertFresh(freshMethod, { action: 'scripts.review', message: 'Deleting a script stops it running anywhere. Confirm it is you.' });
+    const at = new Date();
+    const freed = `${s.name.slice(0, 80)} (deleted ${at.toISOString().slice(0, 10)} ${s.id.slice(-6)})`;
+    const done = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.script.updateMany({ where: { id: s.id, deletedAt: null }, data: { deletedAt: at, deletedById: actor.userId, deleteReason: p.data.reason, name: freed } });
+      if (r.count !== 1) return false;
+      await tx.activityLog.create({ data: this.audit.entry({
+        ...this.auditBase(actor, s), action: 'SCRIPT_DELETED', resource: 'script', resourceId: s.id,
+        meta: { scriptId: s.id, scriptName: s.name, scope: s.scope.toLowerCase(), reason: p.data.reason },
+      }) });
+      return true;
+    });
+    if (!done) throw new NotFoundException('Script not found');
+    return { id: s.id, deleted: true };
+  }
+
+  /** Anyone who can see the script may flag it, with their reason. */
+  async flag(actor: ActorContext, scriptId: string, raw: unknown) {
+    const { s } = await this.load(actor, scriptId);
+    const p = FlagDto.safeParse(raw);
+    if (!p.success) throw bad(p.error);
+    if (p.data.version !== undefined && !(await this.prisma.scriptVersion.count({ where: { scriptId: s.id, version: p.data.version } }))) throw new NotFoundException('Version not found');
+    const f = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.scriptFlag.create({ data: { scriptId: s.id, version: p.data.version ?? null, flaggedById: actor.userId, reason: p.data.reason } });
+      await tx.activityLog.create({ data: this.audit.entry({
+        ...this.auditBase(actor, s), action: 'SCRIPT_FLAGGED', resource: 'script', resourceId: s.id,
+        meta: { scriptId: s.id, scriptName: s.name, flagId: row.id, version: row.version, reason: row.reason },
+      }) });
+      return row;
+    });
+    return { id: f.id, createdAt: f.createdAt };
+  }
+
+  /** A Platform Admin closes a flag with what was done about it. */
+  async resolveFlag(actor: ActorContext, scriptId: string, flagId: string, raw: unknown) {
+    const { s } = await this.load(actor, scriptId);
+    if (!actor.isPlatformAdmin) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Only a Platform Admin can resolve a flag.' });
+    const p = ResolveFlagDto.safeParse(raw);
+    if (!p.success) throw bad(p.error);
+    const done = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.scriptFlag.updateMany({ where: { id: flagId, scriptId: s.id, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedById: actor.userId, resolution: p.data.resolution } });
+      if (r.count !== 1) return false;
+      await tx.activityLog.create({ data: this.audit.entry({
+        ...this.auditBase(actor, s), action: 'SCRIPT_FLAG_RESOLVED', resource: 'script', resourceId: s.id,
+        meta: { scriptId: s.id, flagId, resolution: p.data.resolution },
+      }) });
+      return true;
+    });
+    if (!done) throw new NotFoundException('Open flag not found');
+    return { id: flagId, resolved: true };
+  }
   withdraw(actor: ActorContext, scriptId: string, n: number) { return this.move(actor, scriptId, n, 'IN_REVIEW', 'DRAFT', 'SCRIPT_VERSION_WITHDRAWN'); }
 
   /**

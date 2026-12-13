@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { FileCode2, Plus } from 'lucide-react';
+import { FileCode2, Flag, Plus } from 'lucide-react';
 import { businessesApi, scriptsApi } from '@/lib/api-client';
 import { usePermissions } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
@@ -29,7 +29,9 @@ import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, sel
 interface Row {
   id: string; name: string; scope: 'global' | 'business'; businessId: string | null; businessName: string | null;
   latest: { version: number; status: string; risk: string; createdAt: string };
-  approved: { version: number; contentSha256: string } | null;
+  approved: { version: number; contentSha256: string; automatic?: boolean } | null;
+  /** 0.197: flags nobody has resolved yet. */
+  openFlags?: number;
   inReview: number; versions: number; view: 'full' | 'approved_only';
   /** 0.111: shipped by Rem0te in the master catalog's starter set. */
   starter?: boolean;
@@ -55,18 +57,16 @@ export default function ScriptLibraryPage() {
 
   return (
     <div className="p-4 md:p-6">
-      <PageHeader title="Script library" description="PowerShell scripts, versioned and reviewed by someone other than their author.">
+      <PageHeader title="Script library" description="PowerShell scripts, versioned and approved automatically when saved. Only Platform Admins edit or delete them; anyone can flag one.">
         {canCreate && !creating && <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" />New script</Button>}
       </PageHeader>
       <ScriptRunNotice />
       {data && (
         <p className="mb-4 text-xs text-muted-foreground max-w-3xl" data-testid="script-catalog-note">
           The <strong className="text-foreground">master catalog</strong> holds scripts for every customer, including a starter set
-          Rem0te ships for review. Nothing in it runs until it is approved in review and then <strong className="text-foreground">enabled</strong>,
-          which only L3 technicians and above can do; the approval signer&apos;s approvers still decide it.{' '}
-          {data.you.canEnableCatalog || data.you.canEnableBusiness
-            ? 'You can enable scripts.'
-            : 'You cannot enable scripts; an L3 technician or above does.'}
+          Rem0te ships. A script is <strong className="text-foreground">approved automatically</strong> when it is saved and sent to the
+          approval signer within a minute; the signer&apos;s own rule decides when it can run (at once in direct mode). See something
+          wrong? Open the script and <strong className="text-foreground">flag</strong> it with your reason.
         </p>
       )}
 
@@ -100,10 +100,11 @@ export default function ScriptLibraryPage() {
                   {s.starter && <Badge variant="secondary" data-testid="script-starter">Starter</Badge>}
                   <StatusBadge status={s.latest.status} />
                   <RiskBadge risk={s.latest.risk} />
+                  {!!s.openFlags && <Badge variant="outline" className="text-status-warning" data-testid="script-flagged"><Flag className="h-3 w-3 mr-1" />{s.openFlags} flag{s.openFlags === 1 ? '' : 's'}</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
                   Version {s.latest.version} · {formatDate(s.latest.createdAt)}
-                  {s.approved ? ` · approved: version ${s.approved.version}` : ' · nothing approved yet'}
+                  {s.approved ? ` · approved: version ${s.approved.version}${s.approved.automatic ? ' (automatically)' : ''}` : ' · nothing approved yet'}
                   {s.inReview ? ` · ${s.inReview} in review` : ''}
                   {s.view === 'approved_only' ? ' · read-only (approved master catalog versions)' : ''}
                 </p>
@@ -125,14 +126,14 @@ function CreateScript({ you, businesses, onDone }: { you: ListData['you']; busin
   const [businessId, setBusinessId] = useState(you.businessId ?? '');
   const create = useMutation({
     mutationFn: (v: Parameters<typeof scriptsApi.create>[0]) => scriptsApi.create(v),
-    onSuccess: (r) => { toast({ title: 'Script added', description: 'Version 1 is a draft. Submit it for review when it is ready.' }); onDone(); router.push(`/automation/scripts/${r.data.data.id}`); },
+    onSuccess: (r) => { toast({ title: 'Script added and approved', description: 'Approved automatically. It goes to the approval signer within a minute.' }); onDone(); router.push(`/automation/scripts/${r.data.data.id}`); },
     onError: (e) => toast({ title: 'Not added', description: apiMessage(e, 'The script was refused.'), variant: 'destructive' }),
   });
   return (
     <Card className="mb-4">
       <CardHeader className="pb-3"><CardTitle className="text-sm">New script</CardTitle></CardHeader>
       <CardContent>
-        <VersionEditor submitLabel="Add as a draft" busy={create.isPending} onCancel={onDone}
+        <VersionEditor submitLabel="Add (approved automatically)" busy={create.isPending} onCancel={onDone}
           onSubmit={(v) => create.mutate({ ...v, name: name.trim(), scope, ...(scope === 'business' && isPlatformAdmin ? { businessId } : {}) })}>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
             <div className="space-y-1 sm:col-span-1">

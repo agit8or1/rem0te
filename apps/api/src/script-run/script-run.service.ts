@@ -1,3 +1,4 @@
+import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, AUTO_PROPOSER_ID, AUTO_PROPOSER_NAME } from '../script-library/access';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Script, ScriptAllowlistEntry, ScriptVersion } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
@@ -61,6 +62,10 @@ export const RevokeDto = z.object({ reason: z.string().trim().min(3).max(300) })
 type VersionRow = ScriptVersion & { script: Script & { customer: { name: string } | null } };
 const LIVE: string[] = ['AWAITING_APPROVAL', 'ACTIVE'];
 const SWEEP_EVERY_MS = 6 * 3600_000;
+/** 0.197: how often approved versions are proposed and deleted scripts' entries revoked. */
+const AUTO_PROPOSE_EVERY_MS = 60_000;
+/** After the signer refuses a proposal, wait this long before asking again. */
+const AUTO_PROPOSE_BACKOFF_MS = 30 * 60_000;
 
 function bad(e: z.ZodError) {
   return new BadRequestException({ code: 'INVALID_REQUEST', message: e.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -71,6 +76,9 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('ScriptRun');
   private timer: ReturnType<typeof setInterval> | null = null;
   private first: ReturnType<typeof setTimeout> | null = null;
+  private autoTimer: ReturnType<typeof setInterval> | null = null;
+  private autoBusy = false;
+  private readonly refusedUntil = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -84,11 +92,77 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
   // ── Retention ───────────────────────────────────────────────────────────
 
   onModuleInit() {
+    // 0.197: SCRIPT_AUTO_PROPOSE=off is for test stacks that propose by hand.
+    if (process.env.SCRIPT_AUTO_PROPOSE !== 'off') this.autoTimer = setInterval(() => { void this.autoPropose(); }, AUTO_PROPOSE_EVERY_MS);
     if (process.env.SCRIPT_OUTPUT_SWEEP === 'off') return;
     this.first = setTimeout(() => { void this.prune(); }, 60_000);
     this.timer = setInterval(() => { void this.prune(); }, SWEEP_EVERY_MS);
   }
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); if (this.first) clearTimeout(this.first); }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); if (this.first) clearTimeout(this.first); if (this.autoTimer) clearInterval(this.autoTimer); }
+
+  // ── 0.197: proposing approved scripts, and revoking deleted ones ─────────
+
+  /**
+   * The owner's decision of 2026-12-13: every approved script is proposed to
+   * the approval signer without anyone pressing Enable. The signer's own rule
+   * decides what that means: with its default policy in direct mode the entry
+   * is active at once; otherwise it waits for its passkey approvers. Only the
+   * newest approved version of a script that is not deleted, and only one
+   * with no entry yet (a revoked one is never proposed again). A deleted
+   * script's live entries are revoked on the signer, and agents told.
+   * Returns what it did.
+   */
+  async autoPropose(now = Date.now()): Promise<{ proposed: number; revoked: number }> {
+    if (this.autoBusy || !this.signer.configured()) return { proposed: 0, revoked: 0 };
+    this.autoBusy = true;
+    let proposed = 0, revoked = 0;
+    try {
+      const candidates = await this.prisma.scriptVersion.findMany({
+        where: { status: 'APPROVED', allowlistEntries: { none: {} }, script: { deletedAt: null } },
+        include: { script: { include: { customer: { select: { name: true } } } } },
+        orderBy: [{ scriptId: 'asc' }, { version: 'desc' }], take: 200,
+      });
+      const newest = new Map<string, number>();
+      for (const v of await this.prisma.scriptVersion.groupBy({ by: ['scriptId'], where: { status: 'APPROVED', scriptId: { in: [...new Set(candidates.map((c) => c.scriptId))] } }, _max: { version: true } })) {
+        newest.set(v.scriptId, v._max.version ?? 0);
+      }
+      for (const v of candidates) {
+        if (newest.get(v.scriptId) !== v.version) continue;
+        if ((this.refusedUntil.get(v.id) ?? 0) > now) continue;
+        try {
+          await this.sendProposal(v, { userId: AUTO_PROPOSER_ID });
+          this.refusedUntil.delete(v.id);
+          proposed++;
+        } catch (e) {
+          this.refusedUntil.set(v.id, now + AUTO_PROPOSE_BACKOFF_MS);
+          this.log.warn(`automatic proposal of ${v.script.name} v${v.version} refused: ${(e as Error).message}`);
+        }
+      }
+      const doomed = await this.prisma.scriptAllowlistEntry.findMany({
+        where: { status: { in: LIVE }, scriptVersion: { script: { deletedAt: { not: null } } } },
+        include: { scriptVersion: { include: { script: true } } }, take: 200,
+      });
+      for (const e of doomed) {
+        const reason = `Script deleted: ${e.scriptVersion.script.deleteReason ?? 'no reason given'}`.slice(0, 300);
+        const r = await this.signer.revokeScript(e.id, reason).catch((err: Error) => ({ status: 0, body: { error: err.message } as { status?: string; revokedAt?: string; error?: string } }));
+        if (r.status !== 200 || r.body.status !== 'REVOKED') { this.log.warn(`revoking deleted script entry ${e.id} failed: ${r.body.error ?? r.status}`); continue; }
+        this.relay.invalidate();
+        await this.prisma.scriptAllowlistEntry.update({ where: { id: e.id }, data: { status: 'REVOKED', revokedAt: r.body.revokedAt ? new Date(r.body.revokedAt) : new Date(), revokeReason: reason } });
+        await this.audit.log({
+          tenantId: e.scriptVersion.script.tenantId ?? undefined, customerId: e.scriptVersion.script.customerId ?? undefined,
+          action: 'SCRIPT_ALLOWLIST_REVOKED', resource: 'script_version', resourceId: e.scriptVersionId,
+          meta: { allowlistId: e.id, contentSha256: e.contentSha256, reason, automatic: true, deleted: true },
+        });
+        revoked++;
+      }
+      if (proposed || revoked) this.log.log(`automatic: proposed ${proposed} script version(s), revoked ${revoked} entr${revoked === 1 ? 'y' : 'ies'} of deleted scripts`);
+    } catch (e) {
+      this.log.warn(`automatic script proposal sweep failed: ${(e as Error).message}`);
+    } finally {
+      this.autoBusy = false;
+    }
+    return { proposed, revoked };
+  }
 
   /** Delete run output older than the retention period. The run's summary on its ActionTarget stays. */
   async prune(now = new Date()): Promise<number> {
@@ -120,7 +194,8 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const visible = !!s && (s.scope === 'GLOBAL'
       ? this.platformReviewer(actor) || this.catalogEnabler(actor) || (this.libraryUser(actor) && v!.status === 'APPROVED')
       : actor.isPlatformAdmin || (s.customerId === actor.businessId && this.libraryUser(actor)));
-    if (!v || !visible) throw new NotFoundException('Script version not found');
+    // 0.197: a deleted script is found nowhere, so nothing runs it.
+    if (!v || !visible || v.script.deletedAt) throw new NotFoundException('Script version not found');
     return v;
   }
 
@@ -211,8 +286,23 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     // entry at once, so proposing it is the decision.
     const direct = await this.allowlistDirect();
     if (direct) assertFresh(freshMethod ?? null, { action: 'scripts.direct', message: 'Direct mode: the approval signer adds this script to its allowlist as soon as you propose it. Confirm it is you.' });
-    const ppl = new Map((await this.prisma.user.findMany({ where: { id: { in: [...v.contributorIds, v.decidedById, actor.userId] } }, select: { id: true, email: true, firstName: true, lastName: true } }))
+    return this.sendProposal(v, { userId: actor.userId, ip: actor.ip, tenantId: actor.tenantId ?? null });
+  }
+
+  /**
+   * Send one approved version to the approval signer and record the entry.
+   * The caller has decided it may be proposed: a person through propose()
+   * (permission, fresh sign-in in direct mode), or the 0.197 sweep
+   * (autoPropose) as AUTO_PROPOSER_ID.
+   */
+  private async sendProposal(v: VersionRow, by: { userId: string; ip?: string; tenantId?: string | null }) {
+    const s = v.script;
+    if (v.status !== 'APPROVED' || !v.decidedById || !v.decidedAt || v.approvedSha256 !== v.contentSha256) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be proposed to the approval signer.' });
+    const ppl = new Map((await this.prisma.user.findMany({ where: { id: { in: [...v.contributorIds, v.decidedById, by.userId] } }, select: { id: true, email: true, firstName: true, lastName: true } }))
       .map((u) => [u.id, ([u.firstName, u.lastName].filter(Boolean).join(' ') || u.email).slice(0, 120)]));
+    // 0.197: the automatic approver and proposer are named as what they are.
+    ppl.set(AUTO_APPROVER_ID, AUTO_APPROVER_NAME);
+    ppl.set(AUTO_PROPOSER_ID, AUTO_PROPOSER_NAME);
     const name = (id: string) => ppl.get(id) ?? 'a removed user';
     const proposal: ScriptProposal = {
       allowlistId: randomBytes(16).toString('hex'), scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, description: v.description.slice(0, 2000),
@@ -220,19 +310,20 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       parameters: v.parameters as unknown as ParameterDecl[], contentSha256: v.contentSha256, content: v.content,
       contributors: v.contributorIds.map((id) => ({ userId: id, name: name(id) })),
       reviewedBy: { userId: v.decidedById, name: name(v.decidedById), at: v.decidedAt.toISOString() },
-      proposedBy: { userId: actor.userId, name: name(actor.userId) },
+      proposedBy: { userId: by.userId, name: name(by.userId) },
     };
     const r = await this.signer.proposeScript(proposal);
     if (r.status !== 201 || !r.body.id || r.body.contentSha256 !== v.contentSha256 || !r.body.approvalUrl) {
       throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', signerCode: r.body.error ?? null, message: r.body.message ?? r.body.error ?? 'The approval signer refused the proposal.' });
     }
     const e = await this.prisma.scriptAllowlistEntry.create({
-      data: { id: r.body.id, scriptVersionId: v.id, customerId: s.customerId, contentSha256: v.contentSha256, status: r.body.status ?? 'AWAITING_APPROVAL', approvalUrl: r.body.approvalUrl, proposedById: actor.userId },
+      data: { id: r.body.id, scriptVersionId: v.id, customerId: s.customerId, contentSha256: v.contentSha256, status: r.body.status ?? 'AWAITING_APPROVAL', approvalUrl: r.body.approvalUrl, proposedById: by.userId },
     });
+    const automatic = by.userId === AUTO_PROPOSER_ID;
     await this.audit.log({
-      tenantId: s.tenantId ?? actor.tenantId ?? undefined, customerId: s.customerId ?? undefined, actorId: actor.userId, actorIp: actor.ip,
+      tenantId: s.tenantId ?? by.tenantId ?? undefined, customerId: s.customerId ?? undefined, actorId: automatic ? undefined : by.userId, actorIp: by.ip,
       action: 'SCRIPT_ALLOWLIST_PROPOSED', resource: 'script_version', resourceId: v.id,
-      meta: { scriptId: s.id, version: v.version, allowlistId: e.id, contentSha256: v.contentSha256, definitionSha256: v.definitionSha256, direct: r.body.direct === true },
+      meta: { scriptId: s.id, version: v.version, allowlistId: e.id, contentSha256: v.contentSha256, definitionSha256: v.definitionSha256, direct: r.body.direct === true, ...(automatic ? { automatic: true, proposedBy: AUTO_PROPOSER_ID } : {}) },
     });
     return this.entryView(e);
   }

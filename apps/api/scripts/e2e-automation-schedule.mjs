@@ -121,7 +121,7 @@ const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORI
 delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
-  MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off',
+  MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', SCRIPT_AUTO_PROPOSE: 'off',
   RETENTION_SWEEP: 'off', REPORT_SCHEDULE_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
   AUTO_MIGRATION_SWEEP: 'off', WINGET_INDEX_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off',
   AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2',
@@ -286,13 +286,12 @@ async function all() {
   section('The script: written by Abe, approved by Rae, on the signer\'s allowlist by two approvers');
   let versionId, scriptEntry;
   {
-    let r = await req('POST', '/scripts', { s: fresh(S.abe), body: { scope: 'business', name: `Scheduled greeter ${sfx}`, description: 'Greets someone on a schedule.', risk: 'medium', parameters: DECLS, content: SCRIPT } });
+    // 0.197: saving approves it automatically, after a fresh sign-in.
+    let r = await req('POST', '/scripts', { s: await stepUp(fresh(S.abe)), body: { scope: 'business', name: `Scheduled greeter ${sfx}`, description: 'Greets someone on a schedule.', risk: 'medium', parameters: DECLS, content: SCRIPT } });
     const scriptId = r.data?.id;
     const v1 = await req('GET', `/scripts/${scriptId}/versions/1`, { s: S.abe });
     versionId = v1.data?.id ?? v1.data?.version?.id;
-    await req('POST', `/scripts/${scriptId}/versions/1/submit`, { s: fresh(S.abe) });
-    r = await req('POST', `/scripts/${scriptId}/versions/1/review`, { s: await stepUp(fresh(S.rae)), body: { decision: 'approve', expectedSha256: sha(SCRIPT), note: 'read it' } });
-    check(r.data?.status === 'APPROVED', 'version 1 approved in the library', msg(r));
+    check(v1.data?.status === 'APPROVED', 'version 1 approved in the library (automatically, on save)', msg(v1));
     r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: fresh(S.rae) });
     scriptEntry = r.data;
     await approveAt(`script/${scriptEntry.id}`, pk.olivia);

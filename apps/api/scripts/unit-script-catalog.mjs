@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(
 
 // ── 1. The starter set ───────────────────────────────────────────────────────
 const S = cat.STARTER_SCRIPTS;
-check('the starter set is not empty, and at most twenty', Array.isArray(S) && S.length >= 1 && S.length <= 20, String(S?.length));
+check('the starter set is not empty, and at most twenty-six', Array.isArray(S) && S.length >= 1 && S.length <= 26, String(S?.length));
 check('names are unique, case-insensitively', new Set(S.map((s) => s.name.toLowerCase())).size === S.length);
 check('the starter author is not shaped like a user id (cuid)', !/^c[a-z0-9]{24}$/.test(cat.STARTER_AUTHOR_ID) && cat.STARTER_AUTHOR_ID === 'rem0te-starter-catalog');
 for (const s of S) {

@@ -128,6 +128,14 @@ async function all() {
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: tess.id, capabilities: ['computers:view', 'scripts:author', 'scripts:review'] } });
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: tom.id, capabilities: ['computers:view', 'scripts:author', 'scripts:review'], endpointIds: [ep.id] } });
   const actionJobsBefore = await prisma.actionJob.count();
+  // 0.197: one version waiting in review and one draft, from before automatic approval.
+  const waitS = await prisma.script.create({ data: { scope: 'BUSINESS', tenantId: tenant.id, customerId: acme.id, name: `Waiting ${sfx}`, createdById: abe.id } });
+  created.scripts.push(waitS.id);
+  const mkV = (version, content) => prisma.scriptVersion.create({ data: { scriptId: waitS.id, version, description: 'Old review queue', language: 'powershell', targetOs: 'windows', risk: 'low', content, contentBytes: Buffer.byteLength(content), contentSha256: sha(content), definitionSha256: sha(`def${version}`), authorId: abe.id, contributorIds: [abe.id] } });
+  const waitV = await mkV(1, 'Get-Date\n');
+  await prisma.scriptVersion.update({ where: { id: waitV.id }, data: { status: 'IN_REVIEW', submittedAt: new Date() } });
+  const draftV = await mkV(2, 'Get-Date -Format o\n');
+  const waitingId = waitV.id, draftId = draftV.id;
 
   startApi();
   await waitUp();
@@ -169,16 +177,25 @@ async function all() {
   check(r.status === 403, 'a Business Owner cannot write a global script', msg(r));
   check((await prisma.scriptVersion.count()) === before, 'none of those stored anything');
 
+  // 0.197 (§187): saving approves it, so saving asks for a fresh sign-in.
+  const F = {};
+  for (const k of ['admin1', 'admin2', 'abe', 'owen', 'bea', 'tess']) F[k] = await stepUp(S[k]);
+  const admin1F = F.admin1;
   r = await req('POST', '/scripts', { s: S.abe, body: body() });
+  check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED' && (await prisma.scriptVersion.count()) === before, 'saving without a fresh sign-in: STEP_UP_REQUIRED, nothing stored', msg(r));
+  r = await req('POST', '/scripts', { s: F.abe, body: body() });
   const sA = r.data?.id;
   if (sA) created.scripts.push(sA);
-  check(r.status === 201 && r.data.version === 1 && r.data.status === 'DRAFT' && r.data.contentSha256 === sha(SPOOLER), 'Acme\'s author adds a script: version 1, DRAFT, hashed over the exact bytes', msg(r));
+  check(r.status === 201 && r.data.version === 1 && r.data.status === 'APPROVED' && r.data.contentSha256 === sha(SPOOLER), 'Acme\'s author adds a script: version 1, approved on save, hashed over the exact bytes', msg(r));
   const row = await prisma.script.findUnique({ where: { id: sA }, include: { versions: true } });
   check(row.customerId === acme.id && row.scope === 'BUSINESS' && row.versions[0].authorId === abe.id && JSON.stringify(row.versions[0].contributorIds) === JSON.stringify([abe.id]),
     'stored in Acme, authored by abe, abe its only contributor');
-  r = await req('POST', '/scripts', { s: S.owen, body: body() });
+  const a1 = row.versions[0];
+  check(a1.status === 'APPROVED' && a1.autoApproved === true && a1.decidedById === 'rem0te-auto-approval' && a1.approvedSha256 === a1.contentSha256 && !a1.selfReviewed && /Nobody reviewed it/.test(a1.decisionNote ?? ''),
+    'recorded as an automatic approval (the system approver, the flag, the hash, "Nobody reviewed it"), never as a review', JSON.stringify({ s: a1.status, auto: a1.autoApproved, by: a1.decidedById }));
+  r = await req('POST', '/scripts', { s: F.owen, body: body() });
   check(r.status === 409 && code(r) === 'NAME_TAKEN', 'a second script with the same name in Acme: NAME_TAKEN', msg(r));
-  r = await req('POST', '/scripts', { s: S.bea, body: body() });
+  r = await req('POST', '/scripts', { s: F.bea, body: body() });
   check(r.status === 201, 'the same name in Birch is another business\'s script', msg(r));
   const sB = r.data?.id; if (sB) created.scripts.push(sB);
 
@@ -206,7 +223,7 @@ async function all() {
   r = await req('GET', `/scripts/${sA}`, { s: S.tom });
   check(r.status === 404, 'nor can the named-computer technician', msg(r));
   r = await req('GET', `/scripts/${sA}`, { s: S.tess });
-  check(r.status === 200 && r.data.you.canAuthor && r.data.you.canReview, 'the whole-business technician can, and may author and review', msg(r));
+  check(r.status === 200 && r.data.you.canAuthor === false && r.data.you.canEdit === false && r.data.you.canDelete === false && r.data.you.canFlag === true, 'the whole-business technician can read it and flag it, but not edit or delete it (0.197: Platform Admins only)', msg(r));
   r = await req('GET', `/scripts/${sA}`, { s: S.rita });
   check(r.status === 404, 'an independent reviewer has no business scripts (only global ones)', msg(r));
   r = await req('GET', '/scripts/not-an-id!', { s: S.owen });
@@ -217,163 +234,101 @@ async function all() {
   const v1 = r.data;
   check(r.status === 200 && v1.content === SPOOLER && v1.contentSha256 === sha(SPOOLER) && /^[0-9a-f]{64}$/.test(v1.definitionSha256) && v1.contentBytes === Buffer.byteLength(SPOOLER), 'content, both hashes and the byte count', msg(r));
   check(v1.staticChecks?.findings?.some((f) => f.rule === 'invoke_expression' && f.line === 4 && f.severity === 'danger') && /not thereby safe/.test(v1.staticChecks.disclaimer), 'Invoke-Expression is flagged on line 4, with the disclaimer that no findings is not safe', JSON.stringify(v1.staticChecks));
-  check(v1.execution?.available === false && v1.you.canSubmit === false && v1.you.canReview === false, 'not runnable; the reviewer cannot submit, and nothing is in review yet');
+  check(v1.status === 'APPROVED' && v1.decision?.autoApproved === true && v1.decision?.by?.name === 'Rem0te: approved automatically, not reviewed' && v1.you.canSubmit === false && v1.you.canReview === false,
+    'approved automatically, and says so by name; nothing to submit or review', JSON.stringify(v1.decision));
   const keysOf = (o) => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
   check(!keysOf(r.body).some((k) => /^(run|runs|execute|exec|dispatch|endpoints?|endpointIds|targets|schedule)$/i.test(k)) && Object.keys(v1.you).every((k) => /^(canSubmit|canWithdraw|canReview|selfReview|cannotReviewBecause|canEdit|canEnable)$/.test(k)), 'the response offers nothing to run: no run, target or endpoint field, and only review permissions (and, 0.111, whether you may enable, which is the Run panel\'s)', keysOf(r.body).join(','));
 
-  section('Submit and withdraw: the author only');
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: await stepUp(S.rae), body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'early' } });
-  check(r.status === 409 && code(r) === 'NOT_IN_REVIEW', 'a draft cannot be approved', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/submit`, { s: S.owen });
-  check(r.status === 403 && code(r) === 'NOT_AUTHOR', 'the owner cannot submit someone else\'s version', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/submit`, { s: S.abe });
-  check(r.status === 200 && r.data.status === 'IN_REVIEW', 'the author submits it: IN_REVIEW', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/submit`, { s: S.abe });
-  check(r.status === 409, 'submitting twice: 409', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/withdraw`, { s: S.rae });
-  check(r.status === 403, 'a reviewer cannot withdraw it', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/withdraw`, { s: S.abe });
-  check(r.status === 200 && r.data.status === 'DRAFT', 'the author withdraws it: back to DRAFT', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/submit`, { s: S.abe });
-  check(r.status === 200, 'and submits it again', msg(r));
-
-  section('Review: the right capability, the hash seen, fresh authentication');
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: S.abe, body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'mine' } });
-  check(r.status === 403 && code(r) === 'NOT_A_REVIEWER', 'the author, who lacks Review scripts: NOT_A_REVIEWER', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: await stepUp(S.vic), body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'sure' } });
-  check(r.status === 404, 'a user without library rights: 404', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: await stepUp(S.tom), body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'sure' } });
-  check(r.status === 404, 'the named-computer technician: 404', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: S.rae, body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'read it, fine' } });
-  check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED', 'the reviewer without fresh authentication: STEP_UP_REQUIRED', msg(r));
-  const raeF = await stepUp(S.rae);
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: raeF, body: { decision: 'approve', expectedSha256: sha('something else'), note: 'read it, fine' } });
-  check(r.status === 409 && code(r) === 'HASH_MISMATCH', 'approving a hash other than the version\'s: HASH_MISMATCH', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: raeF, body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'x' } });
-  check(r.status === 400, 'a note is required', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: raeF, body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'read it, fine', decidedById: owen.id } });
-  check(r.status === 400, 'a decider named in the body is refused', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: raeF, body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'read it, fine' } });
-  check(r.status === 200 && r.data.status === 'APPROVED' && r.data.approvedSha256 === sha(SPOOLER), 'the reviewer approves it, fresh, over the hash she saw', msg(r));
-  let dbv = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sA, version: 1 } } });
-  check(dbv.status === 'APPROVED' && dbv.decidedById === rae.id && dbv.approvedSha256 === dbv.contentSha256 && dbv.decisionNote === 'read it, fine', 'stored: approver, the approved hash equal to the content hash, the note');
-  r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: await stepUp(S.owen), body: { decision: 'reject', expectedSha256: sha(SPOOLER), note: 'changed my mind' } });
-  check(r.status === 409, 'an approved version is final: rejecting it later is refused', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/1/withdraw`, { s: S.abe });
-  check(r.status === 409, 'and it cannot be withdrawn', msg(r));
-
-  section('An edit after approval is a new, unapproved version');
-  const edited = SPOOLER.replace('Invoke-Expression "Get-Service $Service"', 'Get-Service $Service');
-  r = await req('POST', `/scripts/${sA}/versions`, { s: S.abe, body: { basedOnVersion: 1, description: v1.description, risk: 'medium', parameters: v1.parameters, content: SPOOLER } });
-  check(r.status === 409 && code(r) === 'NO_CHANGE', 'an identical "edit" is refused (NO_CHANGE)', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions`, { s: S.abe, body: { basedOnVersion: 9, description: 'x y z', risk: 'low', content: edited } });
-  check(r.status === 404, 'editing from a version that does not exist: 404', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions`, { s: S.rae, body: { basedOnVersion: 1, description: 'no iex', risk: 'low', content: edited } });
-  check(r.status === 403, 'a reviewer without Write scripts cannot edit', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions`, { s: S.abe, body: { basedOnVersion: 1, description: 'Without Invoke-Expression.', risk: 'low', parameters: v1.parameters, content: edited } });
-  check(r.status === 201 && r.data.version === 2 && r.data.status === 'DRAFT' && r.data.contentSha256 === sha(edited), 'the author edits it: version 2, DRAFT, its own hash', msg(r));
-  dbv = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sA, version: 1 } } });
-  const v2row = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sA, version: 2 } } });
-  check(dbv.status === 'APPROVED' && dbv.content === SPOOLER && v2row.basedOnId === dbv.id && JSON.stringify(v2row.contributorIds) === JSON.stringify([abe.id]), 'version 1 is untouched and still approved; version 2 records its base, and (the base being approved) only abe contributed');
-  r = await req('GET', `/scripts/${sA}/diff?from=1&to=2`, { s: S.rae });
-  check(r.status === 200 && r.data.removed === 1 && r.data.added === 1 && r.data.lines.some((l) => l.op === '-' && /Invoke-Expression/.test(l.text)) && r.data.changed.includes('risk') && r.data.changed.includes('description'), 'the diff shows the removed Invoke-Expression line and the changed risk and description', msg(r));
-  r = await req('GET', `/scripts/${sA}/diff?from=1&to=7`, { s: S.rae });
-  check(r.status === 404, 'a diff against a missing version: 404', msg(r));
-  r = await req('GET', `/scripts/${sA}`, { s: S.owen });
-  check(r.status === 200 && r.data.versions.length === 2 && r.data.versions[0].version === 2 && r.data.versions[0].basedOn === 1 && r.data.versions[1].status === 'APPROVED', 'the script lists both versions, newest first, with the base', msg(r));
-
-  section('SAME_PERSON: an author never approves their own content');
-  // A Business Owner holds every capability, Review scripts included.
-  r = await req('POST', '/scripts', { s: S.owen, body: body({ name: `Owner script ${sfx}`, content: 'Get-Date\n' }) });
-  const sO = r.data?.id; if (sO) created.scripts.push(sO);
-  await req('POST', `/scripts/${sO}/versions/1/submit`, { s: S.owen });
-  const owenF = await stepUp(S.owen);
-  r = await req('POST', `/scripts/${sO}/versions/1/review`, { s: owenF, body: { decision: 'approve', expectedSha256: sha('Get-Date\n'), note: 'self' } });
-  check(r.status === 403 && code(r) === 'SAME_PERSON', 'a Business Owner who wrote it: SAME_PERSON, with fresh authentication', msg(r));
-  r = await req('POST', `/scripts/${sO}/versions/1/review`, { s: owenF, body: { decision: 'reject', expectedSha256: sha('Get-Date\n'), note: 'self' } });
-  check(r.status === 403 && code(r) === 'SAME_PERSON', 'nor reject it (withdraw is the author\'s way back)', msg(r));
-  r = await req('GET', `/scripts/${sO}/versions/1`, { s: S.owen });
-  check(r.data?.you?.canReview === false && /someone else/i.test(r.data?.you?.cannotReviewBecause ?? ''), 'the page tells the author someone else must review it', msg(r));
-
-  // A Platform Admin who wrote an Acme script, acting as admin or in Acme's context.
-  r = await req('POST', '/scripts', { s: S.admin1, body: body({ name: `Admin in Acme ${sfx}`, businessId: acme.id, content: 'Get-Process\n' }) });
-  const sAd = r.data?.id; if (sAd) created.scripts.push(sAd);
-  check(r.status === 201, 'a Platform Admin writes a script for Acme (naming it)', msg(r));
-  await req('POST', `/scripts/${sAd}/versions/1/submit`, { s: S.admin1 });
-  const admin1F = await stepUp(S.admin1);
-  for (const extra of [{}, { business: acme.id }]) {
-    r = await req('POST', `/scripts/${sAd}/versions/1/review`, { s: admin1F, ...extra, body: { decision: 'approve', expectedSha256: sha('Get-Process\n'), note: 'admin self' } });
-    check(r.status === 403 && code(r) === 'SAME_PERSON', `the same Platform Admin cannot approve it${extra.business ? ' with Acme as the active business' : ''}`, msg(r));
+  section('Editing: Platform Admins only, each edit a new version approved automatically');
+  for (const k of ['abe', 'owen', 'tess']) {
+    r = await req('POST', `/scripts/${sA}/versions`, { s: F[k], body: { basedOnVersion: 1, description: 'An edit.', risk: 'low', content: 'Get-Date\n' } });
+    check(r.status === 403 && code(r) === 'NOT_ALLOWED', `${k} cannot edit it, even with a fresh sign-in`, msg(r));
   }
+  r = await req('POST', `/scripts/${sA}/versions`, { s: S.admin1, body: { basedOnVersion: 1, description: 'Starts the spooler, without Invoke-Expression.', risk: 'low', content: 'Get-Service -Name Spooler\n' } });
+  check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED', 'a Platform Admin without a fresh sign-in: STEP_UP_REQUIRED', msg(r));
+  r = await req('POST', `/scripts/${sA}/versions`, { s: F.admin1, body: { basedOnVersion: 1, description: 'Starts the spooler, without Invoke-Expression.', risk: 'low', content: 'Get-Service -Name Spooler\n' } });
+  check(r.status === 201 && r.data.version === 2 && r.data.status === 'APPROVED', 'a Platform Admin edits it: version 2, approved on save', msg(r));
+  const a2 = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sA, version: 2 } } });
+  check(a2?.autoApproved === true && a2.authorId === admin1.id && JSON.stringify([...a2.contributorIds].sort()) === JSON.stringify([admin1.id].sort()), 'version 2 is the admin\'s, approved automatically; version 1 stays approved', JSON.stringify(a2?.contributorIds));
+  r = await req('POST', `/scripts/${sA}/versions/1/submit`, { s: F.abe });
+  check(r.status === 403, 'there is nothing to submit: the author of an approved version cannot move it', msg(r));
 
-  // A technician's own version, in their technician context.
-  r = await req('POST', '/scripts', { s: S.tess, body: body({ name: `Tech script ${sfx}`, content: 'Get-Volume\n' }) });
-  const sT = r.data?.id; if (sT) created.scripts.push(sT);
-  check(r.status === 201 && (await prisma.script.findUnique({ where: { id: sT } }))?.customerId === acme.id, 'the whole-business technician writes a script, in Acme', msg(r));
-  r = await req('POST', '/scripts', { s: S.tom, body: body({ name: `Named tech ${sfx}` }) });
-  check(r.status === 403, 'the named-computer technician cannot', msg(r));
+  section('Flagging: anyone who can see it, with a reason');
+  r = await req('POST', `/scripts/${sA}/flags`, { s: S.vic, body: { reason: 'I cannot even see it' } });
+  check(r.status === 404, 'a user without library rights cannot flag it (404, as for a missing one)', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags`, { s: S.bea, body: { reason: 'Another business' } });
+  check(r.status === 404, 'nor can Birch\'s owner', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags`, { s: S.tess, body: { reason: 'x' } });
+  check(r.status === 400, 'a reason under 3 characters is refused', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags`, { s: S.tess, body: { reason: 'It stopped the spooler on FRONTDESK and left it stopped.', version: 2 } });
+  check(r.status === 201 && !!r.data?.id, 'the technician flags version 2 with a reason, without a fresh sign-in', msg(r));
+  const flagTess = r.data?.id;
+  r = await req('POST', `/scripts/${sA}/flags`, { s: S.tess, body: { reason: 'Version 9 does not exist', version: 9 } });
+  check(r.status === 404, 'flagging a version that does not exist: 404', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags`, { s: S.abe, body: { reason: 'The description no longer matches what it does.' } });
+  check(r.status === 201, 'the author flags it too', msg(r));
+  r = await req('GET', `/scripts/${sA}`, { s: S.tess });
+  check(r.status === 200 && r.data.flags?.open === 2 && r.data.flags.items.length === 1 && r.data.flags.items[0].mine === true && /spooler on FRONTDESK/.test(r.data.flags.items[0].reason),
+    'a technician sees how many are open, and only their own reason', JSON.stringify(r.data?.flags));
+  r = await req('GET', `/scripts/${sA}`, { s: S.admin1 });
+  check(r.status === 200 && r.data.flags?.open === 2 && r.data.flags.items.length === 2 && r.data.flags.items.every((f) => f.reason && f.by?.name) && r.data.you.canResolveFlags === true,
+    'a Platform Admin reads every reason and who gave it', JSON.stringify(r.data?.flags));
+  r = await req('GET', '/scripts', { s: S.admin1, business: acme.id });
+  check(r.status === 200 && r.data.scripts.find((x) => x.id === sA)?.openFlags === 2, 'the list counts the open flags', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags/${flagTess}/resolve`, { s: S.tess, body: { resolution: 'I fixed it myself' } });
+  check(r.status === 403, 'a technician cannot resolve a flag', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags/${flagTess}/resolve`, { s: S.admin1, body: { resolution: 'no' } });
+  check(r.status === 400, 'a resolution under 3 characters is refused', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags/${flagTess}/resolve`, { s: S.admin1, body: { resolution: 'Version 3 starts the spooler again afterwards.' } });
+  check(r.status === 200, 'a Platform Admin resolves it with what was done', msg(r));
+  r = await req('POST', `/scripts/${sA}/flags/${flagTess}/resolve`, { s: S.admin1, body: { resolution: 'Again.' } });
+  check(r.status === 404, 'a resolved flag cannot be resolved again', msg(r));
+  r = await req('GET', `/scripts/${sA}`, { s: S.admin1 });
+  check(r.data?.flags?.open === 1, 'one flag stays open', JSON.stringify(r.data?.flags));
 
-  // The laundering trick: tess writes v1, owen makes a trivial edit (v2),
-  // tess approves v2 — her own code, approved by her.
-  r = await req('POST', `/scripts/${sT}/versions`, { s: S.owen, body: { basedOnVersion: 1, description: 'Starts the print spooler if it is stopped. (typo fixed)', risk: 'medium', parameters: body().parameters, content: 'Get-Volume \n' } });
-  check(r.status === 201 && r.data.version === 2, 'the owner makes a one-character edit of the technician\'s draft: version 2', msg(r));
-  const t2 = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sT, version: 2 } } });
-  check(t2.authorId === owen.id && t2.contributorIds.includes(tess.id) && t2.contributorIds.includes(owen.id), 'version 2\'s contributors are the owner AND the technician (the base was never approved)');
-  await req('POST', `/scripts/${sT}/versions/2/submit`, { s: S.owen });
-  const tessF = await stepUp(S.tess);
-  r = await req('POST', `/scripts/${sT}/versions/2/review`, { s: tessF, body: { decision: 'approve', expectedSha256: t2.contentSha256, note: 'looks good' } });
-  check(r.status === 403 && code(r) === 'SAME_PERSON', 'the technician cannot approve the edit of her own code: SAME_PERSON', msg(r));
-  r = await req('POST', `/scripts/${sT}/versions/2/review`, { s: await stepUp(S.owen), body: { decision: 'approve', expectedSha256: t2.contentSha256, note: 'looks good' } });
-  check(r.status === 403 && code(r) === 'SAME_PERSON', 'nor can the owner who made the edit', msg(r));
-  r = await req('POST', `/scripts/${sT}/versions/2/review`, { s: await stepUp(S.olga), body: { decision: 'approve', expectedSha256: t2.contentSha256, note: 'read both versions' } });
-  check(r.status === 200 && r.data.status === 'APPROVED', 'a second owner, who wrote none of it, can', msg(r));
-  // And the reverse is fine: tess reviewing abe's v2 (she contributed nothing).
-  await req('POST', `/scripts/${sA}/versions/2/submit`, { s: S.abe });
-  r = await req('POST', `/scripts/${sA}/versions/2/review`, { s: tessF, body: { decision: 'reject', expectedSha256: sha(edited), note: 'needs a log line' } });
-  check(r.status === 200 && r.data.status === 'REJECTED', 'the technician rejects abe\'s version 2 (rejecting needs no fresh authentication, but she has it)', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions/2/submit`, { s: S.abe });
-  check(r.status === 409, 'a rejected version is final: it cannot be resubmitted', msg(r));
-  r = await req('POST', `/scripts/${sA}/versions`, { s: S.abe, body: { basedOnVersion: 2, description: 'With a log line.', risk: 'low', content: `${edited}Write-Output "done"\r\n` } });
-  const a3 = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sA, version: 3 } } });
-  check(r.status === 201 && a3.status === 'DRAFT' && JSON.stringify(a3.contributorIds) === JSON.stringify([abe.id]), 'editing the rejected version makes version 3, a draft; abe is still the only contributor', msg(r));
-  await req('POST', `/scripts/${sA}/versions/3/submit`, { s: S.abe });
-  r = await req('POST', `/scripts/${sA}/versions/3/review`, { s: S.rae, body: { decision: 'reject', expectedSha256: a3.contentSha256, note: 'not now' } });
-  check(r.status === 200 && r.data.status === 'REJECTED', 'rejecting needs no fresh authentication', msg(r));
+  section('Deleting: Platform Admins only, with a reason; one-way, and found nowhere afterwards');
+  r = await req('POST', '/scripts', { s: F.abe, body: body({ name: `Delete me ${sfx}` }) });
+  const sD = r.data?.id; if (sD) created.scripts.push(sD);
+  check(r.status === 201, 'a second Acme script to delete', msg(r));
+  for (const k of ['abe', 'owen', 'tess']) {
+    r = await req('POST', `/scripts/${sD}/delete`, { s: F[k], body: { reason: 'Not needed any more' } });
+    check(r.status === 403 && code(r) === 'NOT_ALLOWED', `${k} cannot delete it`, msg(r));
+  }
+  r = await req('POST', `/scripts/${sD}/delete`, { s: S.admin1, body: { reason: 'Not needed any more' } });
+  check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED', 'a Platform Admin without a fresh sign-in: STEP_UP_REQUIRED', msg(r));
+  r = await req('POST', `/scripts/${sD}/delete`, { s: F.admin1, body: { reason: 'x' } });
+  check(r.status === 400, 'a reason under 3 characters is refused', msg(r));
+  r = await req('POST', `/scripts/${sD}/delete`, { s: F.admin1, body: { reason: 'Replaced by the master catalog version' } });
+  check(r.status === 200 && r.data?.deleted === true, 'a Platform Admin deletes it, with a reason', msg(r));
+  const dRow = await prisma.script.findUnique({ where: { id: sD }, include: { versions: true } });
+  check(!!dRow.deletedAt && dRow.deletedById === admin1.id && dRow.deleteReason === 'Replaced by the master catalog version' && /\(deleted /.test(dRow.name) && dRow.versions.length === 1,
+    'the row stays, marked deleted with who and why; its versions stay; its name is freed', dRow.name);
+  for (const [who, s2] of [['admin1', S.admin1], ['abe', S.abe]]) {
+    r = await req('GET', `/scripts/${sD}`, { s: s2 });
+    check(r.status === 404, `${who}: a deleted script is a 404`, msg(r));
+    r = await req('GET', '/scripts', { s: s2, business: acme.id });
+    check(r.status === 200 && !r.data.scripts.some((x) => x.id === sD), `${who}: and not in the list`, msg(r));
+  }
+  r = await req('POST', `/scripts/${sD}/flags`, { s: S.abe, body: { reason: 'Flagging a deleted script' } });
+  check(r.status === 404, 'a deleted script cannot be flagged', msg(r));
+  r = await req('POST', `/scripts/${sD}/delete`, { s: F.admin1, body: { reason: 'Twice' } });
+  check(r.status === 404, 'nor deleted twice', msg(r));
+  r = await req('POST', '/scripts', { s: F.abe, body: body({ name: `Delete me ${sfx}` }) });
+  if (r.data?.id) created.scripts.push(r.data.id);
+  check(r.status === 201, 'its old name can be used again', msg(r));
 
-  section('Global scripts: Platform Admins write them, independent reviewers approve them');
-  const GLOBAL = 'Get-WinEvent -LogName System -MaxEvents 5\n';
-  r = await req('POST', '/scripts', { s: S.admin1, body: body({ scope: 'global', name: `Global events ${sfx}`, content: GLOBAL, risk: 'low' }) });
+  section('Global scripts: Platform Admins write them, approved automatically; customers see and flag them');
+  r = await req('POST', '/scripts', { s: F.admin1, body: { scope: 'global', name: `Global events ${sfx}`, description: 'Lists recent System event log errors.', risk: 'low', parameters: [], content: 'Get-WinEvent -LogName System -MaxEvents 20\n' } });
   const sG = r.data?.id; if (sG) created.scripts.push(sG);
-  check(r.status === 201 && (await prisma.script.findUnique({ where: { id: sG } }))?.customerId === null, 'a Platform Admin writes a global script', msg(r));
-  r = await req('POST', '/scripts', { s: S.admin1, body: body({ scope: 'global', businessId: acme.id, name: `Global x ${sfx}` }) });
-  check(r.status === 400, 'a global script naming a business is refused', msg(r));
-  r = await req('GET', `/scripts/${sG}`, { s: S.owen });
-  check(r.status === 404, 'a business cannot see a global script before a version is approved', msg(r));
-  r = await req('GET', '/scripts', { s: S.owen });
-  check(!r.data.scripts.some((x) => x.id === sG), 'nor list it');
-  r = await req('GET', `/scripts/${sG}`, { s: S.rita });
-  check(r.status === 200 && r.data.view === 'full' && r.data.you.canReview && !r.data.you.canAuthor, 'the independent reviewer sees it in full, may review, may not author', msg(r));
-  await req('POST', `/scripts/${sG}/versions/1/submit`, { s: S.admin1 });
-  r = await req('POST', `/scripts/${sG}/versions/1/review`, { s: await stepUp(S.owen), body: { decision: 'approve', expectedSha256: sha(GLOBAL), note: 'owner' } });
-  check(r.status === 404, 'a Business Owner cannot approve a global script', msg(r));
-  r = await req('POST', `/scripts/${sG}/versions/1/review`, { s: admin1F, body: { decision: 'approve', expectedSha256: sha(GLOBAL), note: 'self' } });
-  check(r.status === 403 && code(r) === 'SAME_PERSON', 'its author, a Platform Admin, cannot approve it', msg(r));
-  r = await req('POST', `/scripts/${sG}/versions/1/review`, { s: await stepUp(S.rita), body: { decision: 'approve', expectedSha256: sha(GLOBAL), note: 'read it' } });
-  check(r.status === 200 && r.data.status === 'APPROVED', 'the independent reviewer approves it', msg(r));
-  r = await req('POST', `/scripts/${sG}/versions`, { s: S.admin1, body: { basedOnVersion: 1, description: 'More events.', risk: 'low', content: 'Get-WinEvent -LogName System -MaxEvents 50\n' } });
-  check(r.status === 201 && r.data.version === 2, 'the admin edits it: version 2, a draft', msg(r));
-  r = await req('POST', `/scripts/${sG}/versions`, { s: S.owen, body: { basedOnVersion: 1, description: 'Mine.', risk: 'low', content: 'Get-Date\n' } });
+  check(r.status === 201 && r.data.status === 'APPROVED', 'a Platform Admin adds a global script: approved on save', msg(r));
+  r = await req('GET', '/scripts', { s: S.abe });
+  check(r.status === 200 && r.data.scripts.find((x) => x.id === sG)?.view === 'approved_only', 'Acme\'s author sees it at once, read-only', msg(r));
+  r = await req('POST', `/scripts/${sG}/flags`, { s: S.abe, body: { reason: 'It reads more than it needs to.' } });
+  check(r.status === 201, 'and may flag it', msg(r));
+  r = await req('POST', `/scripts/${sG}/versions`, { s: F.owen, body: { basedOnVersion: 1, description: 'Mine.', risk: 'low', content: 'Get-Date\n' } });
   check(r.status === 403, 'a Business Owner cannot edit a global script', msg(r));
-  r = await req('GET', `/scripts/${sG}`, { s: S.owen });
-  check(r.status === 200 && r.data.view === 'approved_only' && r.data.versions.length === 1 && r.data.versions[0].version === 1 && !r.data.you.canAuthor && !r.data.you.canReview, 'Acme\'s owner now sees the approved version only, read-only', msg(r));
-  r = await req('GET', `/scripts/${sG}/versions/2`, { s: S.owen });
-  check(r.status === 404, 'and not the draft', msg(r));
-  r = await req('GET', `/scripts/${sG}/versions/1`, { s: S.abe });
-  check(r.status === 200 && r.data.contributors === undefined, 'an Acme author can read the approved global version, without the contributor list', msg(r));
-  r = await req('GET', `/scripts/${sG}/versions/1`, { s: S.vic });
-  check(r.status === 404, 'but not someone without library rights');
 
-  section('The master catalog\'s starter set (0.111): seeded in review, never approved or enabled by Rem0te');
+  section('The master catalog\'s starter set: seeded and approved automatically; versions waiting in review approved once at start');
   {
     const { createRequire } = await import('node:module');
     const cat = createRequire(import.meta.url)(path.join(dist, 'script-library', 'starter-catalog.js'));
@@ -381,33 +336,23 @@ async function all() {
     let rows = [];
     for (let i = 0; i < 40; i++) {
       rows = await prisma.script.findMany({ where: { scope: 'GLOBAL', name: { in: names } }, include: { versions: true } });
-      if (rows.length === names.length) break;
+      if (rows.length === names.length && rows.every((x) => x.versions.some((v) => v.status === 'APPROVED'))) break;
       await new Promise((res) => setTimeout(res, 250));
     }
-    check(rows.length === names.length, `every starter script is in the master catalog once (${rows.length}/${names.length})`);
+    check(names.length >= 26 && rows.length === names.length, `every starter script is in the master catalog once (${rows.length}/${names.length})`);
     const ours = rows.filter((x) => x.createdById === cat.STARTER_AUTHOR_ID);
-    // On a database that already reviewed them (a second run), a starter's version 1 may be decided;
-    // it is never approved by the starter author, and never created twice.
-    check(ours.every((x) => x.versions.length >= 1 && x.versions.find((v) => v.version === 1)?.authorId === cat.STARTER_AUTHOR_ID && x.versions.every((v) => v.decidedById !== cat.STARTER_AUTHOR_ID)),
-      'each starter version 1 is written by the starter catalog, which decides nothing');
-    const fresh1 = ours.filter((x) => x.versions.length === 1 && x.versions[0].status === 'IN_REVIEW');
-    check(fresh1.every((x) => x.versions[0].contributorIds.length === 1 && x.versions[0].contributorIds[0] === cat.STARTER_AUTHOR_ID && x.versions[0].submittedAt), 'an undecided starter is In review, with the starter catalog its only contributor');
-    check((await prisma.scriptAllowlistEntry.count({ where: { scriptVersionId: { in: ours.flatMap((x) => x.versions.map((v) => v.id)) }, proposedById: cat.STARTER_AUTHOR_ID } })) === 0, 'Rem0te enables nothing: no allowlist entry is proposed by the starter catalog');
-    let r = await req('GET', '/scripts', { s: S.admin1 });
-    const starterRows = (r.data?.scripts ?? []).filter((x) => x.starter);
-    check(r.status === 200 && starterRows.length === ours.length && starterRows.every((x) => x.scope === 'global'), 'a Platform Admin sees them in the library, marked Starter', msg(r));
-    if (fresh1.length) {
-      r = await req('GET', '/scripts', { s: S.abe });
-      const seen = new Set((r.data?.scripts ?? []).map((x) => x.id));
-      check(r.status === 200 && fresh1.every((x) => !seen.has(x.id)), 'a customer\'s author does not see a starter script before it is approved', msg(r));
-      r = await req('GET', `/scripts/${fresh1[0].id}/versions/1`, { s: S.rita });
-      check(r.status === 200 && r.data.author?.name === cat.STARTER_AUTHOR_NAME && r.data.you.canReview === true, 'an independent reviewer may review it; the author is named "Rem0te starter catalog"', msg(r));
-      check(r.data?.you?.canEnable === false, 'and reviewing is not enabling: the reviewer may not enable it (0.111)', msg(r));
-      r = await req('GET', `/scripts/${fresh1[0].id}/versions/1`, { s: S.admin1 });
-      check(r.status === 200 && r.data.you.canEnable === true, 'a Platform Admin may enable a master-catalog script', msg(r));
-    }
+    check(ours.every((x) => x.versions.find((v) => v.version === 1)?.authorId === cat.STARTER_AUTHOR_ID && x.versions.every((v) => v.decidedById !== cat.STARTER_AUTHOR_ID)),
+      'each starter version 1 is written by the starter catalog, which approves nothing itself');
+    check(ours.every((x) => x.versions.some((v) => v.status === 'APPROVED' && v.autoApproved && v.decidedById === 'rem0te-auto-approval')), 'each is approved automatically, recorded as such');
+    check((await prisma.scriptAllowlistEntry.count({ where: { scriptVersionId: { in: ours.flatMap((x) => x.versions.map((v) => v.id)) } } })) === 0, 'no approval signer is configured here, so nothing was proposed');
     const audits = await prisma.activityLog.count({ where: { action: 'SCRIPT_CREATED', resourceId: { in: ours.map((x) => x.id) }, actorId: null } });
     check(audits === ours.length, 'each starter script was audited when it was added, with no actor', `${audits}/${ours.length}`);
+    const w = await prisma.scriptVersion.findUnique({ where: { id: waitingId } });
+    check(w.status === 'APPROVED' && w.autoApproved && w.decidedById === 'rem0te-auto-approval', 'a version left In review before 0.197 was approved automatically at start', JSON.stringify({ s: w.status, auto: w.autoApproved }));
+    const wa = await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_VERSION_AUTO_APPROVED', resourceId: waitingId } });
+    check(wa?.actorId === null && wa?.metadata?.by === 'backlog', 'audited as the backlog, with no actor', JSON.stringify(wa?.metadata));
+    const draft = await prisma.scriptVersion.findUnique({ where: { id: draftId } });
+    check(draft.status === 'DRAFT', 'a draft was left a draft: nobody asked for it to be used');
   }
 
   section('No way to run anything');
@@ -427,47 +372,46 @@ async function all() {
   await refused('changing its parameters', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { parameters: [] } }), /immutable/);
   await refused('changing its risk', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { risk: 'high' } }), /immutable/);
   await refused('changing its author', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { authorId: owen.id } }), /immutable/);
-  await refused('moving it back to draft', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { status: 'DRAFT', decidedById: null, decidedAt: null, approvedSha256: null } }), /cannot go from APPROVED to DRAFT/);
-  await refused('changing who approved it', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { decidedById: abe.id } }), /review fields change only with its status/);
-  const rej = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sA, version: 2 } } });
-  await refused('flipping a rejected version to approved', () => prisma.scriptVersion.update({ where: { id: rej.id }, data: { status: 'APPROVED', approvedSha256: rej.contentSha256 } }), /cannot go from REJECTED to APPROVED/);
-  await refused('inserting a version as already approved', () => prisma.scriptVersion.create({ data: { scriptId: sA, version: 50, description: 'planted', language: 'powershell', targetOs: 'windows', risk: 'low', content: 'Get-Date', contentBytes: 8, contentSha256: sha('Get-Date'), definitionSha256: 'b'.repeat(64), authorId: abe.id, contributorIds: [abe.id], status: 'APPROVED', decidedById: rae.id, decidedAt: new Date(), approvedSha256: sha('Get-Date') } }), /written as a draft/);
-  await refused('inserting a version whose hash is not its content\'s', () => prisma.scriptVersion.create({ data: { scriptId: sA, version: 51, description: 'planted', language: 'powershell', targetOs: 'windows', risk: 'low', content: 'Remove-Item x', contentBytes: 13, contentSha256: sha('Get-Date'), definitionSha256: 'b'.repeat(64), authorId: abe.id, contributorIds: [abe.id] } }), /does not match its SHA-256/);
-  await refused('inserting a version whose author is not a contributor', () => prisma.scriptVersion.create({ data: { scriptId: sA, version: 52, description: 'planted', language: 'powershell', targetOs: 'windows', risk: 'low', content: 'Get-Date', contentBytes: 8, contentSha256: sha('Get-Date'), definitionSha256: 'b'.repeat(64), authorId: abe.id, contributorIds: [] } }), /ScriptVersion_author_contributes/);
-  // An in-review version, approved straight in the database by its author.
-  await req('POST', `/scripts/${sO}/versions`, { s: S.owen, body: { basedOnVersion: 1, description: 'Starts the print spooler if it is stopped (v2).', risk: 'low', content: 'Get-Date -Format o\n' } });
-  await req('POST', `/scripts/${sO}/versions/2/submit`, { s: S.owen });
-  const o2 = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sO, version: 2 } } });
-  await refused('approving a version by its own author, directly in the database', () => prisma.scriptVersion.update({ where: { id: o2.id }, data: { status: 'APPROVED', decidedById: owen.id, decidedAt: new Date(), approvedSha256: o2.contentSha256 } }), /ScriptVersion_approver_independent/);
-  // The owner edits the technician's still-unapproved v1 again (v3): its
-  // contributors are the owner and the technician; the technician approves it in the database.
-  r = await req('POST', `/scripts/${sT}/versions`, { s: S.owen, body: { basedOnVersion: 1, description: 'Another edit of the technician\'s draft.', risk: 'low', content: 'Get-Volume -DriveLetter C\n' } });
-  await req('POST', `/scripts/${sT}/versions/3/submit`, { s: S.owen });
-  const t3 = await prisma.scriptVersion.findUnique({ where: { scriptId_version: { scriptId: sT, version: 3 } } });
-  check(r.status === 201 && t3.status === 'IN_REVIEW' && t3.contributorIds.includes(tess.id), 'v3, edited by the owner from the technician\'s draft, is in review with both as contributors', msg(r));
-  await refused('approving it, in the database, by the technician who contributed to it', () => prisma.scriptVersion.update({ where: { id: t3.id }, data: { status: 'APPROVED', decidedById: tess.id, decidedAt: new Date(), approvedSha256: t3.contentSha256 } }), /ScriptVersion_approver_independent/);
-  await refused('changing a decision note without a decision', () => prisma.scriptVersion.update({ where: { id: t2.id }, data: { decisionNote: 'x' } }), /review fields change only with its status/);
-  await refused('approving it over a different hash', () => prisma.scriptVersion.update({ where: { id: o2.id }, data: { status: 'APPROVED', decidedById: olga.id, decidedAt: new Date(), approvedSha256: sha('other') } }), /approved over a different hash/);
-  await refused('approving it with no approver recorded', () => prisma.scriptVersion.update({ where: { id: o2.id }, data: { status: 'APPROVED', approvedSha256: o2.contentSha256 } }), /ScriptVersion_decided/);
+  await refused('moving it back to draft', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { status: 'DRAFT', decidedById: null, decidedAt: null, approvedSha256: null, autoApproved: false } }), /cannot go from APPROVED to DRAFT|automatic approval/);
+  await refused('changing who approved it', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { decidedById: abe.id } }), /review fields change only with its status|ScriptVersion_auto_approved_by_system/);
+  await refused('taking away its automatic-approval mark (0.197)', () => prisma.scriptVersion.update({ where: { id: ap.id }, data: { autoApproved: false } }), /automatic approval is recorded only by the approval itself|ScriptVersion_auto_approved_by_system/);
+  await refused('inserting a version as already approved', () => prisma.scriptVersion.create({ data: { scriptId: sA, version: 50, description: 'planted', language: 'powershell', targetOs: 'windows', risk: 'low', content: 'Get-Date', contentBytes: 8, contentSha256: sha('Get-Date'), definitionSha256: sha('x'), authorId: abe.id, contributorIds: [abe.id], status: 'APPROVED', decidedById: 'rem0te-auto-approval', decidedAt: new Date(), approvedSha256: sha('Get-Date'), autoApproved: true } }), /written as a draft|not written as approved/);
+  // A version in review, approved straight in the database: by a person marked
+  // automatic, by the system id unmarked, and by its own author.
+  const q = await prisma.scriptVersion.create({ data: { scriptId: sA, version: 60, description: 'queued', language: 'powershell', targetOs: 'windows', risk: 'low', content: 'Get-Volume\n', contentBytes: 11, contentSha256: sha('Get-Volume\n'), definitionSha256: sha('q60'), authorId: abe.id, contributorIds: [abe.id] } });
+  await prisma.scriptVersion.update({ where: { id: q.id }, data: { status: 'IN_REVIEW', submittedAt: new Date() } });
+  const approveAs = (extra) => () => prisma.scriptVersion.update({ where: { id: q.id }, data: { status: 'APPROVED', decidedAt: new Date(), decisionNote: 'x', approvedSha256: q.contentSha256, ...extra } });
+  await refused('an approval by a person marked automatic', approveAs({ decidedById: owen.id, autoApproved: true }), /ScriptVersion_auto_approved_by_system/);
+  await refused('the automatic approver without the mark', approveAs({ decidedById: 'rem0te-auto-approval' }), /ScriptVersion_auto_approved_by_system/);
+  await refused('an approval by its own author, unmarked', approveAs({ decidedById: abe.id }), /ScriptVersion_approver_independent/);
+  check((await prisma.scriptVersion.findUnique({ where: { id: q.id } })).status === 'IN_REVIEW', 'after all that, it is still in review');
   await refused('moving a script to another business', () => prisma.script.update({ where: { id: sA }, data: { customerId: birch.id } }), /cannot be changed/);
-  await refused('renaming a script', () => prisma.script.update({ where: { id: sA }, data: { name: 'Something else' } }), /cannot be changed/);
+  await refused('renaming a script without deleting it', () => prisma.script.update({ where: { id: sA }, data: { name: 'Something else' } }), /cannot be changed/);
+  await refused('deleting a script with no reason', () => prisma.script.update({ where: { id: sA }, data: { deletedAt: new Date(), deletedById: admin1.id } }), /Script_deletion_complete/);
+  const rv = await prisma.scriptFlag.create({ data: { scriptId: sA, flaggedById: tess.id, reason: 'one more' } });
+  await refused('resolving a flag with no resolution', () => prisma.scriptFlag.update({ where: { id: rv.id }, data: { resolvedAt: new Date(), resolvedById: admin1.id } }), /ScriptFlag_resolution_complete/);
+  await refused('undeleting a deleted script', () => prisma.script.update({ where: { id: sD }, data: { deletedAt: null, deletedById: null, deleteReason: null } }), /cannot be changed/);
+  const openFlag = await prisma.scriptFlag.findFirst({ where: { scriptId: sA, resolvedAt: null } });
+  await refused('rewriting a flag\'s reason', () => prisma.scriptFlag.update({ where: { id: openFlag.id }, data: { reason: 'nothing to see' } }), /only resolved, once/);
+  await refused('deleting a flag on its own', () => prisma.scriptFlag.delete({ where: { id: openFlag.id } }), /is kept/);
   await refused('a business script with no business', () => prisma.script.create({ data: { scope: 'BUSINESS', name: `Orphan ${sfx}`, createdById: abe.id } }), /Script_scope_business/);
   await refused('a second global script with the same name', () => prisma.script.create({ data: { scope: 'GLOBAL', name: `Global events ${sfx}`, createdById: admin2.id } }), /Unique constraint|Script_global_name_key/);
-  const o2now = await prisma.scriptVersion.findUnique({ where: { id: o2.id } });
-  check(o2now.status === 'IN_REVIEW' && o2now.decidedById === null, 'after all that, the version is still in review with no decision');
 
   section('Audit');
-  const audit = await prisma.activityLog.findMany({ where: { resourceId: { in: [sA, ...(await prisma.scriptVersion.findMany({ where: { scriptId: { in: created.scripts } }, select: { id: true } })).map((v) => v.id)] } }, orderBy: { createdAt: 'asc' } });
-  const by = (a) => audit.filter((x) => x.action === a);
-  check(by('SCRIPT_CREATED').length === 1 && by('SCRIPT_CREATED')[0].customerId === acme.id && by('SCRIPT_CREATED')[0].metadata.contentSha256 === sha(SPOOLER) && by('SCRIPT_CREATED')[0].metadata.findings.includes('invoke_expression'),
-    'creation is audited against Acme, with the hash and the static-check findings', JSON.stringify(by('SCRIPT_CREATED')[0]?.metadata));
-  const appr = by('SCRIPT_VERSION_APPROVED');
-  check(appr.length === 3 && appr.every((a) => a.metadata.approvedSha256 === a.metadata.contentSha256 && a.metadata.authorId && a.actorId !== a.metadata.authorId && a.metadata.freshAuth), 'every approval: approver, author, the approved hash equal to the content hash, and the fresh authentication', JSON.stringify(appr.map((a) => a.metadata)));
-  check(by('SCRIPT_VERSION_REJECTED').length === 2 && by('SCRIPT_VERSION_SUBMITTED').length >= 7 && by('SCRIPT_VERSION_WITHDRAWN').length === 1 && by('SCRIPT_VERSION_CREATED').length === 6, 'rejections, submissions, the withdrawal and every new version are audited',
-    JSON.stringify(Object.fromEntries(['SCRIPT_VERSION_REJECTED', 'SCRIPT_VERSION_SUBMITTED', 'SCRIPT_VERSION_WITHDRAWN', 'SCRIPT_VERSION_CREATED'].map((k) => [k, by(k).length]))));
-  const refusedA = by('SCRIPT_REVIEW_REFUSED');
-  check(refusedA.filter((a) => a.metadata.reason === 'same_person').length === 7 && refusedA.filter((a) => a.metadata.reason === 'hash_mismatch').length === 1, 'every refused review is audited, with the reason (7 SAME_PERSON, 1 hash mismatch)',
-    JSON.stringify(refusedA.map((a) => a.metadata.reason)));
+  const ids = [...created.scripts, ...(await prisma.scriptVersion.findMany({ where: { scriptId: { in: created.scripts } }, select: { id: true } })).map((v) => v.id)];
+  const audit = await prisma.activityLog.findMany({ where: { resourceId: { in: ids } }, orderBy: { createdAt: 'asc' } });
+  const by = (a, res) => audit.filter((x) => x.action === a && (!res || x.resourceId === res || x.metadata?.scriptId === res));
+  check(by('SCRIPT_CREATED', sA).length === 1 && by('SCRIPT_CREATED', sA)[0].customerId === acme.id && by('SCRIPT_CREATED', sA)[0].metadata.contentSha256 === sha(SPOOLER) && by('SCRIPT_CREATED', sA)[0].metadata.findings.includes('invoke_expression'),
+    'creation is audited against Acme, with the hash and the static-check findings', JSON.stringify(by('SCRIPT_CREATED', sA)[0]?.metadata));
+  const autoA = by('SCRIPT_VERSION_AUTO_APPROVED', sA);
+  check(autoA.length === 2 && autoA.every((x) => x.metadata.automatic === true && x.metadata.approvedSha256 === x.metadata.contentSha256) && autoA[0].actorId === abe.id && autoA[1].actorId === admin1.id,
+    'each automatic approval is audited, with the person who saved it and the approved hash', JSON.stringify(autoA.map((x) => [x.actorId, x.metadata.version])));
+  check(by('SCRIPT_VERSION_APPROVED').length === 0 && by('SCRIPT_REVIEW_REFUSED').length === 0, 'no review was recorded, because none happened');
+  const flagged = by('SCRIPT_FLAGGED');
+  check(flagged.length === 3 && flagged.some((x) => x.actorId === tess.id && /spooler on FRONTDESK/.test(x.metadata.reason)), 'every flag is audited with who and why', JSON.stringify(flagged.map((x) => x.metadata.reason)));
+  check(by('SCRIPT_FLAG_RESOLVED').length === 1 && by('SCRIPT_FLAG_RESOLVED')[0].actorId === admin1.id, 'the resolution is audited');
+  const del = by('SCRIPT_DELETED', sD);
+  check(del.length === 1 && del[0].actorId === admin1.id && del[0].metadata.reason === 'Replaced by the master catalog version' && del[0].metadata.scriptName === `Delete me ${sfx}`, 'the deletion is audited with who, why and the old name', JSON.stringify(del[0]?.metadata));
   check(!audit.some((a) => JSON.stringify(a.metadata).includes('Start-Service')), 'no script content in the audit trail, only hashes');
 }
 

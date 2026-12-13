@@ -1,9 +1,10 @@
 # Script library
 
-rem0te has a **script library**: PowerShell scripts that are written, versioned and reviewed in the portal. From
-0.34, an **approved version can be run** on Windows devices, but only as a signed approved action
-(`windows.script.run@1`) after three separate approvals: the library review, two approvers adding the version's
-exact hash to the approval signer's own allowlist, and two approvers approving each run.
+rem0te has a **script library**: PowerShell scripts that are written and versioned in the portal. From 0.197 a
+saved version is **approved automatically** and proposed to the approval signer by itself; see
+[Approved automatically, flags and deleting](#approved-automatically-flags-and-deleting-0197). An approved version
+runs on Windows devices only as a signed approved action (`windows.script.run@1`), under the approval signer's own
+rule: its passkey approvers, or direct mode.
 
 > **Not yet run on a real Windows computer.** The run path is tested end to end with the agent's real decision code
 > and real PowerShell, but that is **PowerShell 7 on Linux**, not Windows PowerShell 5.1, through the simulator. The
@@ -16,7 +17,8 @@ exact hash to the approval signer's own allowlist, and two approvers approving e
 |---|---|
 | **Scripts** | Name, scope (**global**, set by a Platform Admin, or **one customer**), and a list of versions |
 | **Versions** | Immutable. Each holds the content, its SHA-256, description, language (PowerShell), target OS (Windows), risk level and declared parameters. Editing makes a new version; nothing changes a version once it is written, and the database refuses to change it too |
-| **Review** | Draft → In review → Approved or Rejected. Approved and Rejected are final. The approver must be someone other than everyone who wrote the content, and must hold the review permission. Approving needs a fresh sign-in. The approval records the hash the reviewer saw |
+| **Approval (0.197)** | **Automatic.** Saving a version approves it, after a fresh sign-in, recorded as *Rem0te: approved automatically, not reviewed*, never as a review. Before 0.197 a second person reviewed each version (Draft → In review → Approved or Rejected); that path is kept only for versions from before it |
+| **Flag, edit, delete (0.197)** | Anyone who can see a script may **flag** it with a reason. Only **Platform Admins** edit it (each edit is a new version, approved automatically) or **delete** it (with a reason; it stops running and disappears, its history stays) |
 | **Static checks** | Shown to the reviewer as warnings: `Invoke-Expression`, download-and-run, `-EncodedCommand`, credential material, disabling Defender, `Set-ExecutionPolicy`, restarts, hidden Unicode and more. They **flag**; they never block and never mean a script is safe |
 | **Diff** | Any two versions of a script, line by line |
 | **Running (0.34)** | An approved version's page has a **Run this version** panel: propose it to the approval signer's allowlist, then request runs on up to 25 Windows devices with typed arguments and a timeout. Results, with the exit code and redacted output, appear on each device's **Actions** tab |
@@ -44,6 +46,43 @@ stream.
 4. **The content** — exactly the bytes the hash is of.
 5. **Approve** — offered only to someone who did not write the content, and it asks for a fresh sign-in.
 
+## Approved automatically, flags and deleting (0.197)
+
+The owner's decision of 2026-12-13: *"auto approve all, have a way to edit, flag, delete scripts. Only admins can
+edit or delete. If a tech flags a script, have a text box for reasons why."*
+
+**Saving approves.** Adding a script, saving an edit, or using an old draft approves that version at once. Saving
+asks for a fresh sign-in (*Confirm it is you*, the same check approving needed), because the version can run soon
+afterwards. The approval is recorded as exactly what it is: the approver is *Rem0te: approved automatically, not
+reviewed* (`rem0te-auto-approval`, never a person), the version is marked `autoApproved`, and the audit trail has
+`SCRIPT_VERSION_AUTO_APPROVED` with whoever saved it. The database refuses an automatic mark with any other
+approver, the system approver without the mark, and any later change to it (migration 0166).
+
+Versions that were waiting **In review** when 0.197 was installed are approved the same way, once, at start-up
+(audited as the backlog). **Drafts are left as they are**: open one and choose *Approve and use this draft*.
+
+**Proposed by itself.** About once a minute the API sends every newest approved version that has no allowlist entry
+yet to the approval signer, as *Rem0te: proposed automatically*. What happens next is the **signer's rule**,
+unchanged:
+
+- **Direct mode** (the signer's default policy; production uses it): the entry is active at once, so a saved script
+  can be run within about a minute.
+- **Passkeys**: the entry waits on the signer's page for its approvers, who see that nobody reviewed it.
+
+Every run is still a signed plan the agent verifies. A version that was revoked is never proposed again.
+`SCRIPT_AUTO_PROPOSE=off` stops the proposals, for test stacks only.
+
+**Flag.** Anyone who can see a script can press **Flag** on its page and say why. A reason of at least 3
+characters is required. The script's page shows how many flags are open. Platform Admins read every reason and
+who gave it, and **Resolve** each with what was done. Anyone else sees only their own. A flag is never deleted,
+and its reason never changes.
+
+**Edit and delete: Platform Admins only.** Editing makes a new version, approved automatically. **Delete** asks
+for a reason and a fresh sign-in. The script disappears from the library, search and favourites, no run or
+proposal of it is accepted, and within a minute its live allowlist entries are revoked on the signer, so agents
+refuse it. Its versions, run history, flags and audit trail stay, and its name is freed for a new script.
+Deleting can't be undone.
+
 ## The master catalog and enabling (0.111)
 
 Global scripts are now called the **master catalog**: scripts written once for every customer. Rem0te ships a
@@ -57,18 +96,36 @@ Global scripts are now called the **master catalog**: scripts written once for e
 | Refresh Group Policy for the computer | low | `gpupdate /target:computer /force /wait:120`; never logs anyone off or restarts |
 | Resynchronise the clock | low | `w32tm /resync`, then `w32tm /query /status` |
 | Report disk health | low | Read-only: each physical disk's health and each lettered volume's free space |
+| Report system information and uptime | low | Read-only: OS, build, model, serial, BIOS, CPU, memory, last boot and uptime (0.197) |
+| Check for a pending restart | low | Read-only; exit 1 if Component Based Servicing, Windows Update or a pending file rename wants a restart |
+| List automatic services that are stopped | low | Read-only; starts nothing; exit 1 if one without a start trigger is stopped |
+| Report network configuration | low | Read-only: adapters, addresses, gateways, DNS servers |
+| Report battery health | low | Read-only; says plainly when there is no battery; exit 1 under half the design capacity |
+| Summarise recent event log errors | low | Read-only: System and Application errors in the last *Hours* (1–168), counted by source |
+| List local Administrators group members | low | Read-only; finds the group by its SID |
+| Report BitLocker status of fixed drives | low | Read-only status fields, never keys or protectors; exit 1 if a drive is unprotected |
+| Check free disk space | low | Read-only; exit 1 when a volume is under *MinFreePercent* (1–50) free |
+| List top processes by memory and CPU | low | Read-only; the top *Top* (1–50) |
+| Report Windows activation status | low | Read-only; never reads a product key; exit 1 if not activated |
+| List listening TCP ports | low | Read-only, with the owning process |
+| List startup programs | low | Read-only: Run and RunOnce keys and the Startup folders |
+| Report Windows Update status | low | Read-only: service states, last install success or failure, updates in the last *Days* (1–365) |
+| Reset the Windows Update download cache | medium | Clears `SoftwareDistribution\Download` only and restarts the services; refuses while an update is installing |
+| Renew DHCP leases | medium | `ipconfig /renew` only, never `/release`; a remote session may drop briefly |
+| Re-register the computer in DNS | low | `ipconfig /registerdns` |
+| Verify the WMI repository | low | `winmgmt /verifyrepository` only; never salvages or resets it |
+| Verify system files with SFC (scan only) | low | `sfc /verifyonly`; choose a long timeout |
+| Scan the component store with DISM (scan only) | low | `DISM /Online /Cleanup-Image /ScanHealth`, never repairs; choose a long timeout |
 
 None of them downloads anything, restarts the computer or touches security software. **Not one has run on a real
 Windows computer**: each passes the library's own rules and parses under PowerShell 7 in CI
 (`unit-script-catalog.mjs`), which is not Windows PowerShell 5.1.
 
-**Nothing in the master catalog runs because Rem0te shipped it.** The API adds each starter script once, when no
-master-catalog script has its name, as version 1 **In review**, written by *Rem0te starter catalog* (not a person).
-It never changes, re-adds, approves or enables one. From there it is an ordinary script:
-
-1. A Platform Admin or an independent reviewer reads it and approves or rejects it (*Review*).
-2. Someone at **L3 or above** enables it: **Enable: propose to the approval signer** on the version's Run panel.
-3. The approval signer's own approvers decide its allowlist entry, as for any script (two passkeys, or direct mode).
+The API adds each starter script once, when no master-catalog script has its name, written by *Rem0te starter
+catalog* (not a person). It never changes or re-adds one. **From 0.197 each is approved automatically and proposed
+to the signer** like any saved script, so with the signer in direct mode the starter set can be run within a
+minute of the upgrade. Before 0.197 each arrived In review and waited for a reviewer and an L3 enabler. Delete
+one you don't want, or flag it.
 
 ### Only L3 and above enable a script
 
@@ -308,8 +365,10 @@ for 90 days. Write scripts that print what the technician needs, not everything 
 | | Customer script | Global script |
 |---|---|---|
 | **See** | `scripts:author`, `scripts:review` or `scripts:enable` in that customer, a Business Owner, a Platform Admin | Platform Admins, independent reviewers (`approvals:review`) and catalog enablers (platform `scripts:enable`) see every version; a customer's authors, reviewers and enablers see approved versions only |
-| **Write, edit, submit, withdraw** | `scripts:author` (a Business Owner holds it) | A Platform Admin |
-| **Approve, reject** | `scripts:review`, and not a contributor (0.40: may be, when the signer's default policy is direct) | A Platform Admin or an independent reviewer, not a contributor (likewise) |
+| **Add a script** (approved on save, 0.197) | `scripts:author` (a Business Owner holds it), with a fresh sign-in | A Platform Admin, with a fresh sign-in |
+| **Edit, delete, resolve a flag** (0.197) | A Platform Admin | A Platform Admin |
+| **Flag** (0.197) | Anyone who can see it | Anyone who can see it |
+| **Approve, reject** | Automatic from 0.197. Before: `scripts:review`, not a contributor | Automatic from 0.197. Before: a Platform Admin or an independent reviewer |
 | **Enable (propose to the signer), revoke** | `scripts:enable` (0.111: L3 and above; a Business Owner holds it) | A Platform Admin, or the platform permission `scripts:enable` (0.111) |
 | **Request a run** | Library visibility **and** `actions:request` (higher risk) on every device named, of that customer | Library visibility and `actions:request` on every device named, of one customer |
 | **Add to the allowlist, approve a run** | Two people on the approval signer's roster for that customer, not the proposer or requester, not a contributor. 0.40 direct mode: nobody — the proposal (signer's `default` direct) or the request (the customer direct) is the decision, after a fresh sign-in | Two roster approvers for every customer (`*`); likewise |

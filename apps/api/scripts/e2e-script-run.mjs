@@ -128,6 +128,8 @@ delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
   MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off',
+  // 0.197: this suite proposes by hand to prove who may; the last section restarts the API with the sweep on.
+  SCRIPT_AUTO_PROPOSE: 'off',
   APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
@@ -213,6 +215,8 @@ async function all() {
   const member = (u, biz, role, capabilities = []) => prisma.membership.create({ data: { userId: u.id, tenantId: tenant.id, customerId: biz.id, roleId: role.id, capabilities } });
   const abe = await mkUser('abe-author'), rae = await mkUser('rae-reviewer'), rex = await mkUser('rex-reviewer-only'), sam = await mkUser('sam-l3'), bea = await mkUser('bea-birch-reviewer'), owen = await mkUser('owen-owner');
   const olivia = await mkUser('olivia-approver', { platformPermissions: ['technicians:manage'] }), quinn = await mkUser('quinn-approver', { platformPermissions: ['technicians:manage'] });
+  // 0.197: only a Platform Admin edits or deletes a script.
+  const ada = await mkUser('ada-admin', { isPlatformAdmin: true });
   await member(abe, acme, roleUser, ['computers:view', 'scripts:author']);
   // 0.111: Rae is L3 and above: she reviews and enables. Rex only reviews.
   await member(rae, acme, roleUser, ['computers:view', 'scripts:review', 'scripts:enable']);
@@ -244,7 +248,7 @@ async function all() {
   await waitUp(`http://127.0.0.1:${SIGNER_INTERNAL}/internal/v1/keys`, 'signer');
   await waitUp(`${API}/health`, 'api');
   const S = {};
-  for (const [k, u] of Object.entries({ abe, rae, rex, sam, bea, owen, olivia, quinn })) S[k] = await login(u.email);
+  for (const [k, u] of Object.entries({ abe, rae, rex, sam, bea, owen, olivia, quinn, ada })) S[k] = await login(u.email);
 
   section('Roster and keys');
   for (const [who, scope] of [['olivia', '*'], ['quinn', '*'], ['abe', acme.id]]) {
@@ -275,22 +279,19 @@ async function all() {
     check(r.status === 400 && code(r) === 'ACTION_NOT_DIRECT', 'POST /endpoints/:id/actions with windows.script.run → 400 ACTION_NOT_DIRECT', msg(r));
   }
 
-  section('The library: written by Abe, approved by Rae with fresh authentication');
+  section('The library: written by Abe, approved automatically when saved (0.197)');
   let scriptId, versionId;
   {
-    let r = await req('POST', '/scripts', { s: fresh(S.abe), body: { scope: 'business', name: `Greeter ${sfx}`, description: 'Greets someone, optionally sleeps, exits with a chosen code.', risk: 'medium', parameters: DECLS, content: SCRIPT } });
-    check(r.status === 201, 'Abe creates the script', msg(r));
+    let r = await req('POST', '/scripts', { s: await stepUp(fresh(S.abe)), body: { scope: 'business', name: `Greeter ${sfx}`, description: 'Greets someone, optionally sleeps, exits with a chosen code.', risk: 'medium', parameters: DECLS, content: SCRIPT } });
+    check(r.status === 201 && r.data.status === 'APPROVED', 'Abe creates the script, approved on save', msg(r));
     scriptId = r.data?.id;
     const v1 = await req('GET', `/scripts/${scriptId}/versions/1`, { s: S.abe });
     versionId = v1.data?.id ?? v1.data?.version?.id;
     check(!!versionId && (v1.data?.contentSha256 ?? v1.data?.version?.contentSha256) === sha(SCRIPT), 'version 1 holds the exact bytes', msg(v1));
     r = await req('GET', `/script-runs/versions/${versionId}`, { s: S.abe });
-    check(r.status === 200 && r.data.you.canRun === false && r.data.allowlist === null && /Not yet run on a real Windows computer/.test(r.data.proven), 'before review: not runnable, nothing on the allowlist, and the page says what is not proven', msg(r));
-    r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: fresh(S.rae) });
-    check(r.status === 409 && code(r) === 'NOT_APPROVED', 'a draft cannot be proposed to the signer → 409 NOT_APPROVED', msg(r));
-    await req('POST', `/scripts/${scriptId}/versions/1/submit`, { s: fresh(S.abe) });
-    r = await req('POST', `/scripts/${scriptId}/versions/1/review`, { s: await stepUp(fresh(S.rae)), body: { decision: 'approve', expectedSha256: sha(SCRIPT), note: 'read it' } });
-    check(r.status === 200 && r.data.status === 'APPROVED', 'Rae approves version 1 over the hash she saw', msg(r));
+    check(r.status === 200 && r.data.you.canRun === false && r.data.allowlist === null && /Not yet run on a real Windows computer/.test(r.data.proven), 'approved but not yet on the signer: not runnable, nothing on the allowlist, and the page says what is not proven', msg(r));
+    const row = await prisma.scriptVersion.findUnique({ where: { id: versionId } });
+    check(row?.autoApproved === true && row.decidedById === 'rem0te-auto-approval', 'recorded as an automatic approval, not a review', JSON.stringify({ auto: row?.autoApproved, by: row?.decidedById }));
   }
 
   section('The allowlist: proposed by the portal, added only on the signer\'s page');
@@ -329,13 +330,10 @@ async function all() {
   // Forge the portal's mirror: the signer still decides.
   section('The portal\'s mirror cannot make a script runnable');
   {
-    const other = await req('POST', `/scripts/${scriptId}/versions`, { s: fresh(S.abe), body: { basedOnVersion: 1, description: 'Greets someone; version two adds a comment.', risk: 'medium', parameters: DECLS, content: SCRIPT + '# v2\n' } });
-    check(other.status === 201, '(Abe writes version 2, and Rae approves it in the library)', msg(other));
+    const other = await req('POST', `/scripts/${scriptId}/versions`, { s: await stepUp(fresh(S.ada)), body: { basedOnVersion: 1, description: 'Greets someone; version two adds a comment.', risk: 'medium', parameters: DECLS, content: SCRIPT + '# v2\n' } });
+    check(other.status === 201 && other.data.status === 'APPROVED', '(a Platform Admin writes version 2, approved on save)', msg(other));
     const v2 = (await req('GET', `/scripts/${scriptId}/versions/2`, { s: S.abe })).data;
     const v2id = v2?.id ?? v2?.version?.id;
-    const sub2 = await req('POST', `/scripts/${scriptId}/versions/2/submit`, { s: fresh(S.abe) });
-    const rev2 = await req('POST', `/scripts/${scriptId}/versions/2/review`, { s: await stepUp(fresh(S.rae)), body: { decision: 'approve', expectedSha256: sha(SCRIPT + '# v2\n'), note: 'read version two' } });
-    check(sub2.status < 300 && rev2.data?.status === 'APPROVED', '(version 2 is approved in the library)', `${msg(sub2)} ${msg(rev2)}`);
     // A compromised portal writes an ACTIVE row for an id the signer never saw.
     const forged = randomBytes(16).toString('hex');
     await prisma.scriptAllowlistEntry.create({ data: { id: forged, scriptVersionId: v2id, customerId: acme.id, contentSha256: sha(SCRIPT + '# v2\n'), status: 'ACTIVE', approvalUrl: `${ORIGIN}/approve/script/${forged}`, proposedById: rae.id } });
@@ -503,6 +501,38 @@ async function all() {
     check(ls.status === 0 && /REVOKED/.test(ls.stdout) && ls.stdout.includes(sha(SCRIPT)), '`script list` on the signer host shows it revoked', ls.stderr || ls.stdout.slice(0, 200));
     const audit = await prisma.activityLog.findMany({ where: { resourceId: versionId, action: { in: ['SCRIPT_ALLOWLIST_PROPOSED', 'SCRIPT_ALLOWLIST_REVOKED'] } } });
     check(audit.some((a) => a.action === 'SCRIPT_ALLOWLIST_PROPOSED') && audit.some((a) => a.action === 'SCRIPT_ALLOWLIST_REVOKED' && a.metadata?.reason === 'found a bug'), 'proposing and revoking are audited');
+  }
+
+  section('Automatic proposal (0.197): the sweep proposes approved versions, and revokes a deleted script\'s entries');
+  {
+    await stop('api');
+    const envOn = { ...apiEnv }; delete envOn.SCRIPT_AUTO_PROPOSE;
+    start('api', path.join(dist, 'main.js'), envOn);
+    await waitUp(`${API}/health`, 'api');
+    const AUTO = `Write-Output "auto ${sfx}"\n`;
+    let r = await req('POST', '/scripts', { s: await stepUp(fresh(S.abe)), body: { scope: 'business', name: `Auto ${sfx}`, description: 'Proposed by the sweep.', risk: 'low', parameters: [], content: AUTO } });
+    check(r.status === 201 && r.data.status === 'APPROVED', 'a new script, approved on save', msg(r));
+    const autoId = r.data?.id;
+    const autoV = (await req('GET', `/scripts/${autoId}/versions/1`, { s: S.abe })).data?.id;
+    let e = null;
+    for (let i = 0; i < 90 && !e; i++) { e = await prisma.scriptAllowlistEntry.findFirst({ where: { scriptVersionId: autoV } }); if (!e) await sleep(1000); }
+    check(!!e && e.proposedById === 'rem0te-auto-propose' && e.status === 'AWAITING_APPROVAL' && e.contentSha256 === sha(AUTO),
+      'within a minute the sweep proposes it, as the system; this signer is not in direct mode, so its passkey approvers still decide', JSON.stringify(e));
+    const page = e ? await (await fetch(e.approvalUrl)).text() : '';
+    check(page.includes('approved automatically, not reviewed'), 'the signer\'s page says nobody reviewed it');
+    const pa = await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_ALLOWLIST_PROPOSED', resourceId: autoV } });
+    check(pa?.actorId === null && pa?.metadata?.automatic === true, 'audited as automatic, with no person as actor', JSON.stringify(pa?.metadata));
+    const v2e = await prisma.scriptAllowlistEntry.findMany({ where: { scriptVersion: { scriptId, version: 1 } } });
+    check(v2e.every((x) => x.proposedById !== 'rem0te-auto-propose'), 'the revoked Greeter version 1 is never proposed again');
+    r = await req('POST', `/scripts/${autoId}/delete`, { s: await stepUp(fresh(S.ada)), body: { reason: 'Proving the sweep revokes it' } });
+    check(r.status === 200, 'a Platform Admin deletes the script', msg(r));
+    let gone = null;
+    for (let i = 0; i < 90 && !gone; i++) { gone = await prisma.scriptAllowlistEntry.findFirst({ where: { id: e?.id, status: 'REVOKED' } }); if (!gone) await sleep(1000); }
+    check(!!gone && /^Script deleted: Proving the sweep revokes it/.test(gone.revokeReason ?? ''), 'within a minute its entry is revoked on the signer, with the reason', JSON.stringify(gone));
+    const ls = signerCli(['script', 'list']);
+    check(ls.status === 0 && ls.stdout.includes(sha(AUTO)) && /REVOKED/.test(ls.stdout), 'the signer itself lists it revoked', ls.stdout.slice(0, 300));
+    r = await req('POST', '/script-runs', { s: fresh(S.sam), business: acme.id, body: { scriptVersionId: autoV, endpointIds: [fd.id], parameters: {}, timeoutMinutes: 5, reason: 'run a deleted script' } });
+    check(r.status === 404, 'a run of a deleted script: 404', msg(r));
   }
 
   section('Retention: output is pruned after 90 days; the summary stays');

@@ -966,7 +966,8 @@ check(
   // other modules may import, and only global search and favourites do, so a
   // script is found and named only where it could be opened. 0.112 (UX P0-4):
   // the header's pending-approvals indicator, for the same reason.
-  const ACCESS_READERS = ['apps/api/src/search/search.service.ts', 'apps/api/src/navigation/navigation.service.ts', 'apps/api/src/pending-approvals/pending-approvals.service.ts'];
+  // 0.197: script-run, for the automatic approver's and proposer's ids and names.
+  const ACCESS_READERS = ['apps/api/src/search/search.service.ts', 'apps/api/src/navigation/navigation.service.ts', 'apps/api/src/pending-approvals/pending-approvals.service.ts', 'apps/api/src/script-run/script-run.service.ts'];
   const reachIn = walk('apps/api/src').filter((f) => !f.startsWith(dir) && f !== 'apps/api/src/app.module.ts' && /from ['"][./]*script-library\//.test(read(f)))
     .filter((f) => !(ACCESS_READERS.includes(f) && [...read(f).matchAll(/from ['"]([./]*script-library\/[^'"]+)['"]/g)].every((m) => m[1] === '../script-library/access')));
   const accessSrc = code(src[`${dir}/access.ts`] ?? '');
@@ -982,7 +983,8 @@ check(
 
   const ctl = src[`${dir}/script-library.controller.ts`] ?? '';
   const routes = [...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(\s*(?:'([^']*)')?\s*\)/g)].map((m) => `${m[1].toUpperCase()} ${m[2] ?? ''}`);
-  const EXPECT = ['GET ', 'POST ', 'GET :id', 'GET :id/diff', 'POST :id/versions', 'GET :id/versions/:version', 'POST :id/versions/:version/submit', 'POST :id/versions/:version/withdraw', 'POST :id/versions/:version/review'];
+  // 0.197: delete, flag and resolve a flag (§187). None of them runs anything.
+  const EXPECT = ['GET ', 'POST ', 'GET :id', 'GET :id/diff', 'POST :id/versions', 'GET :id/versions/:version', 'POST :id/versions/:version/submit', 'POST :id/versions/:version/withdraw', 'POST :id/delete', 'POST :id/flags', 'POST :id/flags/:flagId/resolve', 'POST :id/versions/:version/review'];
   // 0.34: the one other controller with script routes is the script-run
   // module's, and its routes are exactly these (§ 39 checks what they do).
   const RUN_CTL = 'apps/api/src/script-run/script-run.controller.ts';
@@ -4268,7 +4270,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /if \(via === 'clientst0r'\) throw new ForbiddenException\(\{ code: 'DIRECT_MODE_PORTAL_ONLY'/.test(adr) && /assertFresh\(freshMethod \?\? null, \{ action: 'actions\.direct'/.test(adr)
       && /customerSignoff: direct \? false : !!signerPolicy\.body\.customerSignoff, \.\.\.\(direct \? \{ approval: DIRECT \} : \{\}\)/.test(cp)
       && callers.every(([, ok]) => ok) && ctls.every(([, ok]) => ok)
-      && /const direct = await this\.allowlistDirect\(\);\s*if \(direct\) assertFresh\(freshMethod \?\? null/.test(prop) && prop.indexOf('assertFresh(') < prop.indexOf('this.signer.proposeScript(')
+      && /const direct = await this\.allowlistDirect\(\);\s*if \(direct\) assertFresh\(freshMethod \?\? null/.test(prop) && prop.indexOf('assertFresh(') < prop.indexOf('this.sendProposal(')
       && /await this\.actions\.assertDirectFresh\(ep\.customerId!, freshMethod\);\s*const host/.test(read('apps/api/src/patching/patching.service.ts'))
       && /await this\.actions\.assertDirectFresh\(ep\.customerId, freshMethod\);\s*const d = await this\.build/.test(read('apps/api/src/software/software.service.ts')),
     `createPlan ${iDir}; createPlan callers ${callers.map(([n, ok]) => `${n}=${ok}`).join(', ')}; controllers ${ctls.map(([n, ok]) => `${n}=${ok}`).join(', ')}`);
@@ -9603,8 +9605,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     !/Invoke-WebRequest|Invoke-RestMethod|DownloadString|Net\.WebClient|Restart-Computer|Stop-Computer|shutdown\.exe|MpPreference|WinDefend|Set-ExecutionPolicy|Get-Credential|Invoke-Expression/i.test(cat), 'starter-catalog.ts');
   const lib = code(read('apps/api/src/script-library/script-library.service.ts'));
   const seed = (lib.match(/async seedStarterCatalog\(\)[\s\S]*?\n  \}\n/) ?? [''])[0];
-  check('seeding only adds: a missing global name, written as a draft and moved to In review, audited, never approved or changed',
-    /findFirst\(\{ where: \{ scope: 'GLOBAL', name: st\.name \}/.test(seed) && /data: \{ status: 'IN_REVIEW', submittedAt: new Date\(\) \}/.test(seed)
+  // 0.197 (owner's decision, 2026-12-13, §187): a seeded script is approved
+  // automatically, through the one autoApprove path every save takes.
+  check('seeding only adds: a missing global name, written as a draft, audited and approved automatically through autoApprove, never changed',
+    /findFirst\(\{ where: \{ scope: 'GLOBAL', name: st\.name \}/.test(seed) && /await this\.autoApprove\(tx, s, v, null\);/.test(seed)
     && !/APPROVED|decidedById|approvedSha256|\.script\.update|deleteMany|\.delete\(/.test(seed) && /authorId: STARTER_AUTHOR_ID, contributorIds: \[STARTER_AUTHOR_ID\]/.test(seed)
     && /action: 'SCRIPT_CREATED'/.test(seed) && /onModuleInit\(\) \{[\s\S]*?this\.seedStarterCatalog\(\)/.test(lib), 'ScriptLibraryService.seedStarterCatalog');
   const acc = code(read('apps/api/src/script-library/access.ts'));
@@ -17344,6 +17348,49 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     setup.includes(`Install Node.js ${NODE},`) && setup.includes(`Node.js ${NODE}+ is required`), 'docs/setup.md');
   check('§186: helmet is on a release that supports that Node major (9 requires 22)',
     /"helmet": "\^9\./.test(read('apps/api/package.json')), 'apps/api/package.json helmet');
+}
+
+{
+  // §187 (0.197): scripts approved and proposed automatically, edited and
+  // deleted by Platform Admins only, flagged by anyone who sees them.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const lib = strip(read('apps/api/src/script-library/script-library.service.ts'));
+  const acc = strip(read('apps/api/src/script-library/access.ts'));
+  const run = strip(read('apps/api/src/script-run/script-run.service.ts'));
+  const m166 = read('apps/api/prisma/migrations/0166_script_auto_approval/migration.sql');
+  const body = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  const auto = body(lib, 'private async autoApprove(');
+  check('§187: an automatic approval is recorded as one: the system approver and the flag, in the database and the service',
+    /export const AUTO_APPROVER_ID = 'rem0te-auto-approval';/.test(acc)
+      && /"autoApproved" = \("decidedById" IS NOT DISTINCT FROM 'rem0te-auto-approval'\)/.test(m166)
+      && /NOT "autoApproved" OR \("status" = 'APPROVED' AND NOT "selfReviewed"\)/.test(m166)
+      && /CREATE TRIGGER "ScriptVersion_auto_approval" BEFORE INSERT OR UPDATE ON "ScriptVersion"/.test(m166)
+      && /decidedById: AUTO_APPROVER_ID[^}]*autoApproved: true/.test(auto) && /action: 'SCRIPT_VERSION_AUTO_APPROVED'/.test(auto),
+    'autoApprove / 0166');
+  const save = ['async create(', 'async newVersion(', 'async submit('].map((h) => body(lib, h));
+  check('§187: every save that approves asks for a fresh sign-in before it writes',
+    save.every((b) => b && /assertFresh\(freshMethod, \{ action: 'scripts\.review'/.test(b) && b.indexOf('assertFresh(') < b.indexOf('autoApprove(')),
+    'create / newVersion / submit');
+  check('§187: editing, deleting and resolving flags are a Platform Admin\'s; flagging needs only to see the script',
+    /private canAuthor\(actor: ActorContext, _s: Script\) \{\s*return actor\.isPlatformAdmin;\s*\}/.test(lib)
+      && /if \(!actor\.isPlatformAdmin\) throw new ForbiddenException\(\{ code: 'NOT_ALLOWED', message: 'Only a Platform Admin can delete a script\.' \}\);/.test(body(lib, 'async remove('))
+      && /assertFresh\(freshMethod, \{ action: 'scripts\.review'/.test(body(lib, 'async remove('))
+      && /if \(!actor\.isPlatformAdmin\) throw new ForbiddenException/.test(body(lib, 'async resolveFlag('))
+      && /await this\.load\(actor, scriptId\)/.test(body(lib, 'async flag(')),
+    'script-library.service.ts');
+  check('§187: deletion and flags are one-way in the database; a deleted script is found nowhere and runs nowhere',
+    /OLD\."deletedAt" IS NULL AND NEW\."deletedAt" IS NOT NULL THEN/.test(m166) && /CREATE TRIGGER "ScriptFlag_guard" BEFORE UPDATE OR DELETE ON "ScriptFlag"/.test(m166)
+      && /\{ deletedAt: null \}/.test(acc) && /\{ deletedAt: null, OR:/.test(acc)
+      && /if \(!s \|\| !view \|\| s\.deletedAt\) throw new NotFoundException/.test(lib)
+      && /if \(!v \|\| !visible \|\| v\.script\.deletedAt\) throw new NotFoundException/.test(run),
+    '0166 / access.ts / load()');
+  const sweep = body(run, 'async autoPropose(');
+  check('§187: automatic proposals go through sendProposal as the system proposer, newest approved version only, never re-proposing a revoked one; deleted scripts are revoked',
+    /await this\.sendProposal\(v, \{ userId: AUTO_PROPOSER_ID \}\)/.test(sweep) && /allowlistEntries: \{ none: \{\} \}/.test(sweep) && /script: \{ deletedAt: null \}/.test(sweep)
+      && /if \(newest\.get\(v\.scriptId\) !== v\.version\) continue;/.test(sweep)
+      && /this\.signer\.revokeScript\(e\.id, reason\)/.test(sweep) && /this\.relay\.invalidate\(\);/.test(sweep)
+      && (run.match(/this\.signer\.proposeScript\(/g) ?? []).length === 1 && /private async sendProposal\(/.test(run),
+    'script-run.service.ts autoPropose');
 }
 
 if (failures.length > 0) {
