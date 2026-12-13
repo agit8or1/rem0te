@@ -22,9 +22,10 @@
  * - Semgrep (0.195): a result with no inline suppression whose rule is at
  *   `error` level and not tagged LOW or MEDIUM CONFIDENCE, unless
  *   .semgrep-gate.json accepts that rule at that path with a reason. The run
- *   itself must have succeeded (invocations[].executionSuccessful), and an
- *   error notification (a file Semgrep could not scan) blocks unless the same
- *   file lists it as a known parse error, with a reason. Every other result
+ *   itself must have succeeded (invocations[].executionSuccessful), and a
+ *   file Semgrep could not fully read (an error notification, or a syntax or
+ *   internal matching error, which Semgrep reports as warnings) blocks unless
+ *   the same file lists it as a known parse error, with a reason. Every other result
  *   and notification is listed, not blocking.
  *
  * Everything else (CodeQL, Semgrep below that bar, Trivy misconfigurations, unfixable or
@@ -180,9 +181,12 @@ export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors
         const uri = n.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? '';
         const text = String(n.message?.text ?? '');
         const known = exceptions.knownParseErrors.find((k) => (uri && uri === k.path) || text.includes(k.path));
-        const isError = n.level === 'error';
-        rows.push(row('semgrep', n.descriptor?.id ?? 'notification', uri || text.slice(0, 120), n.level ?? 'note', isError && !known,
-          isError ? (known ? `not scanned, known: ${known.reason}` : 'not scanned: an unlisted scanner error blocks') : 'scanner note'));
+        // A file Semgrep could not fully read: an error notification, or a
+        // syntax or internal matching error (Semgrep reports those as warnings).
+        const isError = n.level === 'error' || /syntax error|internal matching error|parse/i.test(`${n.descriptor?.id ?? ''} ${text}`);
+        const where = (uri || text).replace(/\s+/g, ' ').slice(0, 140);
+        rows.push(row('semgrep', n.descriptor?.id ?? 'notification', where, n.level ?? 'note', isError && !known,
+          isError ? (known ? `not fully scanned, known: ${known.reason}` : 'not fully scanned: an unlisted file blocks') : 'scanner note'));
       }
     }
     for (const r of run.results) {

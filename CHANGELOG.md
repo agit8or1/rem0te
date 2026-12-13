@@ -27,10 +27,17 @@ passed.
 - a file Semgrep could not scan;
 - a report that is missing, malformed, or not Semgrep's.
 
+Semgrep reports a file it could not fully parse as a warning, so a syntax
+or internal matching error also counts as "not scanned". The gate's first
+run on GitHub surfaced eight such files, which were invisible before: four
+workflows (a `${{ }}` expression in a run step) and four shell scripts
+(valid Bash Semgrep rejects, checked with `bash -n` in CI).
+
 The exceptions live in `.semgrep-gate.json`: one rule at one exact path, or
 one known parse error, each with a reason. It starts with no accepted
-results and the two parse errors recorded on 2026-12-10. On the last main
-report the gate lists 6 results and blocks none. Existing code-scanning
+results and those eight files. On that real report the gate lists 37 rows
+and blocks none. With an empty exceptions file, 34 rows block. A missing
+report exits 1. Existing code-scanning
 dismissals are kept as the historical record.
 
 **The six findings.** Three `regex-dos` results in `installer-base.ts` are

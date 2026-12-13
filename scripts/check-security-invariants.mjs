@@ -17239,7 +17239,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const gate = read('scripts/scan-gate.mjs'), wf = read('.github/workflows/security-scans.yml');
   check('§183: scan-gate blocks error-level Semgrep results not tagged low or medium confidence, an incomplete run, an unlisted unscanned file, and a missing or foreign report',
     /export function gateSemgrep\(/.test(gate) && /const high = level === 'error' && conf !== 'LOW' && conf !== 'MEDIUM';/.test(gate)
-      && /inv\.executionSuccessful === false/.test(gate) && /isError && !known/.test(gate)
+      && /inv\.executionSuccessful === false/.test(gate) && /isError && !known/.test(gate) && /syntax error\|internal matching error/.test(gate)
       && /not a SARIF 2\.1\.0 report with runs/.test(gate) && /not Semgrep/.test(gate) && /no rules ran/.test(gate)
       && /else if \(flag === '--semgrep'\)/.test(gate), 'scripts/scan-gate.mjs');
   check('§183: the workflow keeps the report (missing is an error) and gates it in its own job',

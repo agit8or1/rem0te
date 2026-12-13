@@ -530,16 +530,23 @@ job):
   `semgrep-rules/` state none and so count), unless `.semgrep-gate.json`
   accepts that rule at that exact path with a reason;
 - a run that did not complete (`executionSuccessful: false`);
-- an error notification (a file Semgrep could not scan) for a file that
+- a file Semgrep could not fully read (an error notification, or a syntax or
+  internal matching error, which Semgrep reports at warning level) that
   `.semgrep-gate.json` does not list as a known parse error, with a reason;
 - a report that is missing (the upload step uses `if-no-files-found: error`),
   unreadable, not SARIF 2.1.0, not Semgrep's, without a results array, or
   from a run with no rules.
 
 Everything else is listed in the job summary and stays in code scanning.
-`.semgrep-gate.json` starts with no accepted results and two known parse
-errors (`lab-windows.yml`, `lab-screen-reader.yml`, the internal matching
-errors recorded on 2026-12-10). Existing code-scanning dismissals are kept as
+`.semgrep-gate.json` starts with no accepted results and eight known parse
+errors, as the gate's first run on GitHub listed them (PR #350, run
+49044578500). Four are workflows where Semgrep cannot parse a `${{ }}`
+expression in a run step; the workflow audit (§177) reads them in full. Four
+are shell scripts with valid Bash that Semgrep rejects: base-8 arithmetic, a
+command substitution in a parameter default, a `/dev/tcp` redirection.
+`unit-security-scans.mjs` runs `bash -n` on each. Before 0.195 these partial
+scans were invisible. On that real report the gate lists 37 rows and blocks
+none; with an empty exceptions file, the same report blocks on 34 rows. Existing code-scanning dismissals are kept as
 they are: they are the historical record.
 
 ## Secret scanner review, 2026-12-13 (0.195)

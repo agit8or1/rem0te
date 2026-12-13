@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditWorkflow, runScripts, usesOf } from './lib/workflow-audit.mjs';
@@ -306,8 +307,24 @@ console.log('\nSemgrep gate (0.195)');
     assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), none)), ['Syntax error']);
     const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/lab-windows.yml', reason: 'Semgrep internal matching error, covered by actionlint' }] }));
     assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), ex)), []);
-    const warn = [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'warning', message: { text: 'partial parse' } }] }];
-    const rows = gateSemgrep(report([], rules, warn), none); assert.equal(rows.length, 1); assert.equal(rows[0].blocking, false);
+    const note = [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'note', message: { text: 'rules loaded' } }] }];
+    const rows = gateSemgrep(report([], rules, note), none); assert.equal(rows.length, 1); assert.equal(rows[0].blocking, false);
+  });
+  t('a syntax or internal matching error blocks even at warning level (as Semgrep reports them), unless the file is listed', () => {
+    const inv = [{ executionSuccessful: true, toolExecutionNotifications: [
+      { level: 'warning', descriptor: { id: 'Syntax error' }, message: { text: 'Syntax error at line scripts/new.sh:3:\n `x`' } },
+      { level: 'warning', descriptor: { id: 'Internal matching error' }, message: { text: 'Internal matching error when running r on .github/workflows/ci.yml' } }] }];
+    const rows = gateSemgrep(report([], rules, inv), none);
+    assert.deepEqual(blocks(rows), ['Syntax error', 'Internal matching error']);
+    assert.ok(rows.every((r) => !/\n/.test(r.where)), 'one line per row');
+    const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/ci.yml', reason: 'expression syntax, audited in full elsewhere' }] }));
+    assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), ex)), ['Syntax error']);
+  });
+  t('every shell script listed as a known parse error passes bash -n, as its reason says', () => {
+    const ex = readSemgrepExceptions(readFileSync(join(ROOT, '.semgrep-gate.json'), 'utf8'));
+    const sh = ex.knownParseErrors.filter((e) => /bash -n/.test(e.reason)).map((e) => e.path);
+    assert.ok(sh.length >= 4);
+    for (const f of sh) execFileSync('bash', ['-n', join(ROOT, f)]);
   });
   t('a missing, malformed or foreign report cannot pass', () => {
     assert.throws(() => gateSemgrep(null), /SARIF/);

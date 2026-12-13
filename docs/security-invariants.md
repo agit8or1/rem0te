@@ -6037,7 +6037,9 @@ Nothing is relaxed.
   with no inline suppression whose rule is at `error` level and not tagged LOW
   or MEDIUM CONFIDENCE, unless `.semgrep-gate.json` accepts that rule at that
   path with a reason. It also blocks a run that did not complete, a file
-  Semgrep could not scan that the same file does not list, and a report that
+  Semgrep could not fully read (syntax and internal matching errors count,
+  though Semgrep reports them as warnings) that the same file does not list,
+  and a report that
   is missing, unreadable, not SARIF 2.1.0, not Semgrep's, has no results
   array, or ran no rules. An exception names one rule at one path, never a
   directory or wildcard.
