@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.194.3",
+  "version": "0.195.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 360,
-    "development": 89,
+    "items": 365,
+    "development": 90,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 399,
-  "futureItems": 39,
-  "grades": 374,
+  "tracked": 405,
+  "futureItems": 40,
+  "grades": 379,
   "levels": {
     "implementation": {
-      "complete": 335,
+      "complete": 341,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 36
+      "not_started": 35
     },
     "testing": {
       "validated": 65,
-      "automated": 256,
-      "none": 53
+      "automated": 262,
+      "none": 52
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 309
+      "none": 314
     }
   },
   "builtUntested": [
@@ -252,6 +252,7 @@
     "sec.audit-0189-access-log",
     "sec.audit-0189-restore-args",
     "cs.proposed-feature-gate",
+    "cs.revision2-compat",
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
@@ -271,6 +272,7 @@
     "sec.legacy-trust-default",
     "sec.codeql-first-triage",
     "sec.pnpm-install-policy",
+    "sec.pnpm-trust-policy",
     "sec.dast",
     "ra.tray-user-keys",
     "dm.pool-limits",
@@ -300,10 +302,14 @@
     "ops.deps-2026-12-11",
     "ops.deps-xsys-0.51",
     "ops.e2e-job-timeout-130",
+    "quality.dynamic-regex",
+    "perf.heartbeat-reads",
     "ra.rustdesk-permissions-explicit",
     "ra.unlock-privacy-session",
     "sec.codescan-second-run",
-    "ux.device-tab-strip-overflow"
+    "ux.device-tab-strip-overflow",
+    "security.semgrep-gate",
+    "security.test-material"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -335,7 +341,6 @@
     "sec.standard-agent-portal-trust",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
-    "sec.pnpm-trust-policy",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -550,6 +555,10 @@
     {
       "id": "patch.missed-window-catchup",
       "reason": "Needs the owner's decision: installing outside the signed window changes what approvers approve."
+    },
+    {
+      "id": "deps.major-upgrades",
+      "reason": "Each is a migration with breaking changes, not maintenance; no current version has a known vulnerability (pnpm audit 0 on 2026-12-13), and a NestJS 12 bump was refused by npm at the deploy target before (CLAUDE.md)."
     }
   ],
   "platforms": [
@@ -630,9 +639,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 146,
-      "development": 84,
-      "testing": 44,
+      "items": 148,
+      "development": 85,
+      "testing": 45,
       "readiness": 8
     },
     {
@@ -646,10 +655,10 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 10,
+      "items": 11,
       "development": 100,
-      "testing": 55,
-      "readiness": 10
+      "testing": 54,
+      "readiness": 9
     },
     {
       "id": "console",
@@ -662,9 +671,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 21,
-      "development": 91,
-      "testing": 38,
+      "items": 23,
+      "development": 92,
+      "testing": 39,
       "readiness": 0
     }
   ],
@@ -3119,6 +3128,14 @@
       "readiness": 0
     },
     {
+      "id": "cs.revision2-compat",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "sec.rustdesk-real-proof",
       "area": "security",
       "scope": "current",
@@ -3327,8 +3344,8 @@
       "id": "sec.pnpm-trust-policy",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3681,6 +3698,27 @@
       "readiness": 0
     },
     {
+      "id": "quality.dynamic-regex",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "perf.heartbeat-reads",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "deps.major-upgrades",
+      "area": "releases",
+      "scope": "future"
+    },
+    {
       "id": "ra.rustdesk-permissions-explicit",
       "area": "remote-access",
       "scope": "current",
@@ -3742,6 +3780,22 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "security.semgrep-gate",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "security.test-material",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     }
   ]

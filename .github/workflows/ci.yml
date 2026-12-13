@@ -480,6 +480,10 @@ jobs:
       # word), the shipped API sandbox, the score and the off-switch list.
       - name: Server security tests
         run: node apps/api/scripts/unit-host-security.mjs
+      # 0.195: the patterns once built with new RegExp from a variable, now
+      # literals or string scanning, against the patterns they replaced.
+      - name: Text matchers (unit)
+        run: node apps/api/scripts/unit-text-match.mjs
 
       # The 0.185 portal and host-deployment fixes (§175): the host helper's
       # parser and serve() with the runner over a real unix socket, the pool

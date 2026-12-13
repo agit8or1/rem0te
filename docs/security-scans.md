@@ -21,7 +21,7 @@ security, and nothing below is marked clean that was not scanned.
 | OSV-Scanner 2.7.1 | Every lockfile (`pnpm-lock.yaml`, `go.sum`) | Same | High or critical with a fixed version |
 | `pnpm audit` (pnpm 11.27.0) | `--prod` and full | Not wired (OSV reads the same lockfile) | — |
 | Trivy 0.77.0 | `fs`: vuln, secret, misconfig | Same | High or critical vulnerability with a fixed version; high or critical secret |
-| Semgrep 1.189.0 | `p/default`, `p/typescript`, `p/nodejs`, `p/golang`, `p/secrets`, `p/github-actions`, `semgrep-rules/nodejs-security.yml`, `--metrics=off` | Same rulesets, digest-pinned image | Never (reports) |
+| Semgrep 1.189.0 | `p/default`, `p/typescript`, `p/nodejs`, `p/golang`, `p/secrets`, `p/github-actions`, `semgrep-rules/nodejs-security.yml`, `--metrics=off` | Same rulesets, digest-pinned image | From 0.195: an unsuppressed error-level result not tagged low or medium confidence, an incomplete run, an unlisted unscanned file, a missing or malformed report (`.semgrep-gate.json` holds the exceptions) |
 | govulncheck v1.11.0 | Symbol level, `GOOS=linux` and `GOOS=windows`; binary mode on `dist/windows-installer.exe` (until 0.193) | Symbol level, both GOOS; from 0.193 also binary mode on the Windows agent built as `rem0te-signed-publish` builds it, whose embedded Go version must be the go.mod toolchain | A called vulnerability with a fixed version |
 | CodeQL (`security-extended`) | **Not run** (cannot run on this host) | JavaScript/TypeScript, Go (linux and windows builds) | Code scanning's own rules |
 | OWASP ZAP 2.17.1 | Baseline of the console and an authenticated active scan of the public API, against a disposable stack (`scripts/dast-zap.sh`) | `dast.yml`, weekly and on demand | A High alert fails the job |
@@ -187,7 +187,8 @@ below. No suppression comment was added in 0.191, and `security-scans.yml`'s rul
   both. **#45 `trustPolicy: no-downgrade` was not adopted:** pnpm 11.27
   refuses three locked versions under it (chokidar 4.0.3,
   eslint-import-resolver-typescript 3.10.1, semver 6.3.1) and fails the
-  install. It waits as `sec.pnpm-trust-policy`.
+  install. It waits as `sec.pnpm-trust-policy`. **Adopted in 0.195**, with
+  those three exact versions in `trustPolicyExclude` (below).
 - **Scripts and labs.** The four Windows and POSIX lab scripts wrote their
   evidence to the predictable `tmpdir()/lab-part` when neither `--part` nor
   `RUNNER_TEMP` was given (#168–#176); they now make a fresh 0700
@@ -259,7 +260,7 @@ None found in product code. Two notes for the owner:
 | 42 | Semgrep | `dynamic-urllib-use-detected` | `deploy/scripts/rem0te-external-check.py:40` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). rem0te-external-check.py builds an https URL from this host's own configured name, with certificate verification. |
 | 43 | Semgrep | `pnpm-block-exotic-sub-dependencies` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.191: blockExoticSubdeps: true; pnpm install --frozen-lockfile still passes. |
 | 44 | Semgrep | `pnpm-minimum-release-age` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.191: minimumReleaseAge: 1440 written down (pnpm 11's default); pnpm install --frozen-lockfile still passes. |
-| 45 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | false positive | Won't fix now: trustPolicy: no-downgrade refuses three locked versions (chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1, semver 6.3.1) and fails every install. Tracked as sec.pnpm-trust-policy. |
+| 45 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.195: `trustPolicy: no-downgrade` with the three refused versions excluded by exact version (lint/build tooling only); the frozen install passes and §183 holds the policy |
 | 46 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/action_windows.go:232` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). Absolute or fixed program, argument array, no shell: installedRustdeskExe() (%ProgramFiles%\\RustDesk) with the constant --get-id (§80). |
 | 47 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/action_windows.go:301` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). Absolute or fixed program, argument array, no shell: System32 shutdown.exe or wevtutil.exe only, arguments from the closed maintenance catalog (§14, §32). |
 | 48 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/cmd/rem0te-tray/main_windows.go:529` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). Absolute or fixed program, argument array, no shell: the tray starts its own executable for the chat window with --chat-window and the pinned portal (§45, §55). |
@@ -492,11 +493,105 @@ them. The run on 0.191 itself raised seven new alerts:
 | 264 | CodeQL | `js/http-to-file-access` | `apps/api/scripts/e2e-policy-expiry.mjs:189` | used in tests | The suite writes the approval keys its own loopback scratch API served to a temporary folder for the agent simulator. |
 | 265 | CodeQL | `js/http-to-file-access` | `apps/api/scripts/e2e-policy-expiry.mjs:273` | used in tests | As #264. |
 | 266 | Semgrep | `detect-insecure-websocket` | `docs/security-scans.md:257` | false positive | A row of this page's table describing #40 (`hbbs-probe.py --no-tls`); documentation, no code. |
-| 267 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | won't fix now | #45 again: `trustPolicy: no-downgrade` refuses three locked versions and fails every install (`sec.pnpm-trust-policy`). |
+| 267 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.195: `trustPolicy: no-downgrade` with the three refused versions excluded by exact version (lint/build tooling only); the frozen install passes and §183 holds the policy |
 | 268 | Semgrep | `pnpm-minimum-release-age` | `pnpm-workspace.yaml:12` | won't fix now | The rule asks for 10080 minutes. Tried on 2026-12-11: pnpm 11.27 then refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix) and fails every frozen install. It stays 1440; Dependabot's seven-day cooldown already holds its own updates back a week (`sec.pnpm-release-age-7d`). |
 | 269 | CodeQL | `js/incomplete-multi-character-sanitization` | `apps/web/scripts/gen-docs-bundle.mjs:169` | **fixed** | Fixed in 0.191.3: a heading's table-of-contents text has tags stripped until none is left, then any stray `<` or `>`. Build time, over this repository's own pages. |
 | 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
 | 273 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-rotate-after-use.mjs:113` | used in tests | As #88 (0.194): the suite seeds its scratch database with a fixture device secret hashed the way the server stores it (SHA-256 of a random secret) and checks the staged password's SHA-256 the heartbeat hands out. No user password is hashed. |
+
+## Semgrep gate and the 2026-12-12 audit (0.195)
+
+The independent audit of 2026-12-12 noted that Semgrep reported six findings
+while the workflow passed. Checked against HEAD (ec74c65c) on 2026-12-13, in
+GitHub's processed SARIF of the last main run (62 results, 56 of them carrying
+an inline `nosemgrep` suppression), the six unsuppressed results were:
+
+| Rule | Location | Before 0.195 | 0.195 |
+|---|---|---|---|
+| `regex-dos` | `apps/api/src/public/installer-base.ts:17`, `:18`, `:19` | false positive (#26–#28): HOST and PORT are constants | **fixed**: `isHostPort` and `isConfiguredBase` parse the address, same strings accepted |
+| `regex-dos` | `apps/api/scripts/bench-console.mjs:213` | used in tests (#2) | unchanged: a benchmark's own route list on a scratch stack; warning level, below the gate |
+| `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | won't fix now (#267) | unchanged (`sec.pnpm-trust-policy`) |
+| `pnpm-minimum-release-age` | `pnpm-workspace.yaml:12` | won't fix now (#268) | unchanged |
+
+The audit's five ESLint warnings were four `new RegExp` built from a variable
+(`host-runner.ts:361`, `parsers.ts:227`, `pki.ts:166`, `pki.ts:351`, each
+suppressed for Semgrep in 0.187 as constant input) and one `any`
+(`key-throttler.guard.ts:41`). All five are fixed in code rather than
+suppressed: a `*`-only glob matcher, one literal pattern per APT key, string
+scanning for the PEM block and the plist value, and `Record<string, unknown>`.
+`unit-text-match.mjs` compares each replacement with the pattern it replaced,
+malformed input included. Lint now runs with `--max-warnings 0` (API and web:
+0 problems).
+
+**What blocks now** (`scripts/scan-gate.mjs --semgrep`, the `semgrep-gate`
+job):
+
+- a result with no inline suppression whose rule is at `error` level and not
+  tagged LOW or MEDIUM CONFIDENCE (Semgrep's own tags; our rules in
+  `semgrep-rules/` state none and so count), unless `.semgrep-gate.json`
+  accepts that rule at that exact path with a reason;
+- a run that did not complete (`executionSuccessful: false`);
+- a file Semgrep could not fully read (an error notification, or a syntax or
+  internal matching error, which Semgrep reports at warning level) that
+  `.semgrep-gate.json` does not list as a known parse error, with a reason;
+- a report that is missing (the upload step uses `if-no-files-found: error`),
+  unreadable, not SARIF 2.1.0, not Semgrep's, without a results array, or
+  from a run with no rules.
+
+Everything else is listed in the job summary and stays in code scanning.
+`.semgrep-gate.json` starts with no accepted results and eight known parse
+errors, as the gate's first run on GitHub listed them (PR #350, run
+49044578500). Four are workflows where Semgrep cannot parse a `${{ }}`
+expression in a run step; the workflow audit (§177) reads them in full. Four
+are shell scripts with valid Bash that Semgrep rejects: base-8 arithmetic, a
+command substitution in a parameter default, a `/dev/tcp` redirection.
+`unit-security-scans.mjs` runs `bash -n` on each. Before 0.195 these partial
+scans were invisible. On that real report the gate lists 37 rows and blocks
+none; with an empty exceptions file, the same report blocks on 34 rows. Existing code-scanning dismissals are kept as
+they are: they are the historical record.
+
+## Secret scanner review, 2026-12-13 (0.195)
+
+The audit's redacted scan reported 109 candidate matches. The same review
+here, with Gitleaks 8.30.1 (checksum verified). No value was printed:
+findings were classified by rule, file and line, with values redacted.
+
+| Scan | Matches | Verdict |
+|---|---|---|
+| Working tree, Gitleaks' default rules only (no allowlists) | 131: 126 in tracked files, 5 in untracked build output (`dist/`) | 123 in tests, fixtures, test keys and tooling; 1 in docs; 7 in other files, all false positives: 4 are `rem0te-…` encryption purpose labels in `mdm-setup.service.ts` and `warranty.service.ts`, 3 are made-up ids in the fixture generators `gen-msa-grant-fixture.mjs` and `gen-r3-examples.mjs` |
+| Working tree, `.gitleaks.toml` | 5 before 0.195 → 1 after (untracked `dist/` only, which CI does not scan) | `e2e-mfa-enrol.mjs` ×2 (a route path), `unit-security-scans.mjs` (the gate test's fake finding), and a `private-key` in `e2e-signed-release.mjs`: a PEM header around made-up base64 that no key parser accepts, written to prove the release tool refuses key material. Each is now allowlisted by its exact path for that rule |
+| Full history, every ref, `.gitleaks.toml` (what Monday's scheduled run reads) | 12, all `generic-api-key` | none blocks |
+
+**Every private key in the repository is synthetic.** The public half of each
+PEM private key in a tracked file was compared with production's public keys
+(the six update-root keys, the approval signer's key and the MDM intermediate
+CA), by fingerprint only. Result: 3 parseable keys, all the contract's
+`*.TEST-ONLY.pem` examples, none matching; 2 blocks that are not keys at all
+(placeholders). Nothing to escalate, and nothing to rotate.
+
+**Test material cannot ship** (§183): the API compiles only `src` and
+`prisma`; no file under `apps/api/src` names a TEST-ONLY key; the agent embeds
+only its trust root, its icons and `wua.ps1`, and Go never builds `_test.go`
+or `testdata/`; the in-app docs bundle reads only `docs/*.md`, so
+`docs/contracts/.../examples/keys/` stays out.
+
+### Follow-up on the owner's acceptance (0.195)
+
+The owner accepted the remaining recommendations, and two of the exceptions turned out to be fixable after all:
+
+- **`bench-console.mjs` regex-dos.** `BENCH_ONLY` is now a `|`-separated list of label fragments matched as
+  plain text, in the same `A|B` form the docs already used. Nothing builds a regular expression from the
+  environment any more.
+- **`pnpm-trust-policy`.** `trustPolicy: no-downgrade` is on. A locked version whose trust evidence is weaker
+  than an earlier release of the same package (lost provenance, a possible takeover) now fails the install.
+  pnpm 11.27 refuses exactly three locked versions under it, all lint or build tooling and none in a production
+  install: chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1. Each is excluded by exact
+  version, so a new release of any of them is still checked. With the exclusions,
+  `pnpm install --frozen-lockfile` passes (975 entries); without them, it fails on exactly those three.
+
+**`pnpm-minimum-release-age` stays a warning.** The setting is one day; Semgrep suggests seven. Seven would
+reject 60 entries already locked since 2026-12-07 (Next 16.5.1 and Radix) and fail every install. Dependabot
+already waits seven days before it proposes a version (cooldown). §183 holds the floor at one day.
 
 ## Suppressions
 
@@ -507,11 +602,14 @@ off a rule everywhere.
   shapes (`rem0te-…` labels, `0123…` placeholders); the contract's examples
   and TEST-ONLY keys by path; each test fixture file by its own path for
   `generic-api-key` (and one each for `private-key` and
-  `stripe-access-token`); the removed RustDesk config for history.
+  `stripe-access-token`, and from 0.195 the signed-release test's placeholder
+  key block); the removed RustDesk config for history.
 - **`.trivyignore.yaml`**: one secret rule on one page, three Dockerfile checks
   on `.oss-scanner/Dockerfile`; each with a statement and an expiry.
 - **`.semgrepignore`**: tests, capture tooling, the contract's examples and
   seven tooling scripts, each with its reason. Shipped code has none; its
   false positives are inline `nosemgrep: <rule> -- <reason> (0.187)`.
+- **`.semgrep-gate.json`** (0.195): what the Semgrep gate accepts: one rule at
+  one exact path, or one known parse error, each with its reason.
 
 When a suppression's expiry passes, the finding returns and is triaged again.

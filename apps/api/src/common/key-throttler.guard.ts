@@ -38,7 +38,7 @@ export class KeyAwareThrottlerGuard extends ThrottlerGuard {
     super(options, storageService, reflector);
   }
 
-  protected async getTracker(req: Record<string, any>, context?: ExecutionContext): Promise<string> {
+  protected async getTracker(req: Record<string, unknown>, context?: ExecutionContext): Promise<string> {
     const address = await super.getTracker(req);
     if (!context) return address;
     const byKey = this.reflector.getAllAndOverride<boolean>(THROTTLE_BY_API_KEY, [
@@ -47,7 +47,7 @@ export class KeyAwareThrottlerGuard extends ThrottlerGuard {
     if (!byKey) return address;
     let pending = this.keyIds.get(req);
     if (!pending) {
-      pending = this.keyIdOf(req.headers?.authorization);
+      pending = this.keyIdOf((req.headers as { authorization?: unknown } | undefined)?.authorization);
       this.keyIds.set(req, pending);
     }
     return trackerFor(await pending, address);

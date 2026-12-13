@@ -210,7 +210,9 @@ const stats = (xs) => { const s = [...xs].sort((x, y) => x - y); return { median
  * is a 400 EXPORT_TOO_LARGE, and that refusal is what is measured).
  */
 let snapshotName = 'read';
-const ONLY = process.env.BENCH_ONLY ? new RegExp(process.env.BENCH_ONLY, 'i') : null;
+// 0.195: a `|`-separated list of label fragments, matched case-insensitively as
+// plain text: not a regular expression built from the environment (Semgrep regex-dos).
+const ONLY = process.env.BENCH_ONLY ? process.env.BENCH_ONLY.toLowerCase().split('|').map((s) => s.trim()).filter(Boolean) : null;
 async function measure(cookie, p, { rounds = ROUNDS, expect = 200 } = {}) {
   const ok = (st) => (Array.isArray(expect) ? expect.includes(st) : st === expect);
   const one = async () => {
@@ -322,8 +324,8 @@ async function main() {
   for (const [page, reads] of PAGES) {
     console.log(`\n${page}`);
     for (const [label, p, opts] of reads) {
-      // 0.179: BENCH_ONLY=<regular expression> times only the reads whose label matches.
-      if (ONLY && !ONLY.test(`${page}: ${label}`)) continue;
+      // 0.179: BENCH_ONLY times only the reads whose label matches (0.195: plain fragments, `A|B`).
+      if (ONLY && !ONLY.some((f) => `${page}: ${label}`.toLowerCase().includes(f))) continue;
       snapshotName = `${page} ${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       // An unexpected answer is recorded and the run goes on, so one refusal never loses every later figure.
       let m;

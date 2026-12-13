@@ -1,0 +1,38 @@
+{
+  "$comment": "Semgrep's blocking exceptions (0.195; scripts/scan-gate.mjs, docs/security-scans.md). scan-gate blocks an unsuppressed Semgrep result at error level that is not tagged LOW or MEDIUM CONFIDENCE, and any error notification (a file Semgrep could not scan). An entry here accepts one rule at one path, or one known parse error, and must say why. A false positive in shipped code is an inline `nosemgrep: <rule-id> -- <reason>` on its line instead. Never a directory, never a wildcard.",
+  "accepted": [],
+  "knownParseErrors": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full."
+    },
+    {
+      "path": ".github/workflows/lab-posix.yml",
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full."
+    },
+    {
+      "path": ".github/workflows/lab-screen-reader.yml",
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full. Also an internal matching error in two curl rules (2026-12-10)."
+    },
+    {
+      "path": ".github/workflows/lab-windows.yml",
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full. Also an internal matching error in two curl rules (2026-12-10)."
+    },
+    {
+      "path": "deploy/release/lib.sh",
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (base-8 arithmetic, `8#$mode`), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+    },
+    {
+      "path": "deploy/release/rem0te-signed-setup.sh",
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a command substitution inside a parameter default), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+    },
+    {
+      "path": "deploy/release/rem0te-signed-status",
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a command substitution inside a parameter default), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+    },
+    {
+      "path": "scripts/run-e2e.sh",
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a `/dev/tcp` redirection in a subshell), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+    }
+  ]
+}

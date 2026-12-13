@@ -4726,6 +4726,20 @@
       "note": "0.189 (P19, INTEGRATION_COORDINATION.md §12A). device_timeline_v1, ticket_create_request_v1 and security_findings_v1 were active as soon as a peer's signed capabilities listed them. Now each also needs CLIENTST0R_PROPOSED_FEATURES to name it, checked before the peer is asked; every sender refuses while off. The e2e runs a reference peer advertising every proposal and an unknown feature: with the switch absent or naming only an unknown word the capabilities document is never fetched and nothing is sent. Not tried against a real ClientSt0r."
     },
     {
+      "id": "cs.revision2-compat",
+      "area": "clientst0r-integration",
+      "title": "A revision 2 peer keeps working against revision 3, checked in CI",
+      "docs": "docs/contracts/ticket-rmm-v1/README.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-integration-r3.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (audit phase 4): the audit saw rem0te advertise revision 3 while ClientSt0r's tests expected 2. Revision 3 was agreed on 2026-11-11 and built in 0.158; revisions only add fields. unit-integration-r3 now checks that every field of the revision 2 capabilities example survives at revision 3 with the same JSON type, that the only new top-level fields are the optional capabilities and diagnostics, and that each example set's index names its revision. The contract README states the compatibility rule (read contract_revision as 'at least'). INTEGRATION_COORDINATION.md proposes CS-14 to ClientSt0r: assert >= 2 in its cross-peer tests. ClientSt0r's repository was not touched; its own run against rem0te remains cs.interop-record."
+    },
+    {
       "id": "sec.rustdesk-real-proof",
       "area": "security",
       "title": "Prove the 0.189 RustDesk and installer fixes on real Windows, Linux, macOS and RustDesk",
@@ -5068,10 +5082,14 @@
       "area": "security",
       "title": "Adopt pnpm's trustPolicy: no-downgrade",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.191 (code scanning #45): pnpm 11.27 with trustPolicy: no-downgrade refuses chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1 as possible takeovers (older releases published without the provenance later ones carry), so every install fails. Adopt it once those leave the lockfile, or with a reviewed trustPolicyExclude."
+      "note": "Found in 0.191 (code scanning #45): pnpm 11.27 with trustPolicy: no-downgrade refuses chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1 as possible takeovers (older releases published without the provenance later ones carry), so every install fails. Adopt it once those leave the lockfile, or with a reviewed trustPolicyExclude. Adopted in 0.195 with that reviewed exclusion: trustPolicy: no-downgrade plus trustPolicyExclude naming exactly those three versions (lint/build tooling, none in a production install). pnpm install --frozen-lockfile passes (975 entries) and fails without the exclusions. §183 (CI) holds the policy on, at most three exclusions, each one exact version.",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.195"
     },
     {
       "id": "sec.dast",
@@ -5690,6 +5708,47 @@
       "note": "0.191.1: timeout-minutes 100 → 130 on the e2e job, with the owner's agreement (2026-12-11). 0.190's run took 92 minutes; 0.191.0's first run was cancelled at 100 with 5,059 browser checks passed and none failed. Testing none: a CI setting, proven only by the next runs finishing."
     },
     {
+      "id": "quality.dynamic-regex",
+      "area": "releases",
+      "title": "No regular expression built from a variable at the audited sites, and lint allows no warnings",
+      "docs": "docs/security-scans.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-text-match.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195: the audit's five ESLint warnings are fixed in code. host-runner.ts uses starGlobMatch (only * is special, bounded steps), parsers.ts one literal per APT key, pki.ts string scanning for the PEM block and the plist value (pki.ts still imports only node:crypto), key-throttler.guard.ts Record<string, unknown>. installer-base.ts's three assembled patterns (Semgrep regex-dos #26-#28) are now a parser that accepts the same strings. unit-text-match (8 checks) compares each replacement with the old pattern over intended and malformed input. ESLint went from 5 warnings to 0 (API and web), and lint now runs with --max-warnings 0."
+    },
+    {
+      "id": "perf.heartbeat-reads",
+      "area": "releases",
+      "title": "One heartbeat reads its computer, monitors and update-trust mode once each",
+      "docs": "docs/server-sizing.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-signed-updates.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (audit phase 5): profile plus query log of bench-heartbeat showed the monitoring step reading the computer and its monitors twice and a legacy heartbeat reading the update-trust mode twice. Now once each (MonitoringService.heartbeatStep; the trust gate is reused). bench-heartbeat at 1,000 computers: 26.6-28.5 -> 23.5-25.3 transactions per heartbeat; CPU and throughput within host noise, not claimed. e2e-monitoring 142/0, group-policies 77/0, alert-quality 47/0, dual-agent 33/0, agent-upgrade, auto-migration, signed-updates 54/0 on a scratch database."
+    },
+    {
+      "id": "deps.major-upgrades",
+      "area": "releases",
+      "title": "Major dependency upgrades: NestJS 12, Prisma 7, helmet 9, otplib 13, TypeScript 7, Tailwind 4, ESLint 10",
+      "docs": "docs/security-scans.md",
+      "scope": "future",
+      "scopeReason": "Each is a migration with breaking changes, not maintenance; no current version has a known vulnerability (pnpm audit 0 on 2026-12-13), and a NestJS 12 bump was refused by npm at the deploy target before (CLAUDE.md).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.195 (audit phase 6). pnpm outdated: 17 packages a major behind (production: @nestjs/* 11 -> 12, @prisma/client 5 -> 7, helmet 8 -> 9, otplib 12 -> 13). Each needs its own release with the deploy manifest regenerated and npm resolution checked at the target."
+    },
+    {
       "id": "ra.rustdesk-permissions-explicit",
       "area": "remote-access",
       "title": "Every RustDesk permission written explicitly by the installers",
@@ -5787,6 +5846,35 @@
       "testing": "none",
       "readiness": "none",
       "note": "Split from sec.csp-nonce on 2026-12-12. The console's img-src allows any https: origin only because Settings → Branding accepts a logo URL on any host (TenantBranding.logoUrl, @IsUrl). Production's logo is an upload (/uploads/logos/…). Closing img-src to 'self' data: blob: means the branding form accepting uploads only, and existing external URLs migrated or shown as missing: a visible change for the owner to agree."
+    },
+    {
+      "id": "security.semgrep-gate",
+      "area": "security",
+      "title": "Semgrep blocks on a stated bar: high-severity, high-confidence results, failed runs and missing reports",
+      "docs": "docs/security-scans.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (§183): before this, Semgrep only reported, and the 2026-12-12 audit saw six findings while the workflow passed. scan-gate.mjs --semgrep in a new semgrep-gate job blocks an unsuppressed error-level result not tagged LOW or MEDIUM CONFIDENCE (unless .semgrep-gate.json accepts that rule at that exact path, with a reason), an incomplete run, an unlisted file Semgrep could not scan, and a missing, malformed or non-Semgrep report. On the last main SARIF it lists 6 results and blocks 0. unit-security-scans has 12 new checks; §183 failed both deliberate breakages tried (lint warnings allowed; a directory exception). The gate's first run on GitHub is this release's pull request."
+    },
+    {
+      "id": "security.test-material",
+      "area": "security",
+      "title": "Secret-scanner review: test credentials verified synthetic, and test material kept out of builds",
+      "docs": "docs/security-scans.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (§183): Gitleaks 8.30.1 with default rules found 131 working-tree matches (126 tracked), all tests, fixtures, labels or placeholders. The repository config left 5, now 1 (untracked dist only). Full history: 12 generic-api-key matches, none blocking. Every committed PEM private key was compared with production's public keys (update root x6, approval signer, MDM intermediate CA) by fingerprint: 0 matches, so nothing to escalate. §183 checks that the API compiles only src and prisma, no TEST-ONLY key sits under src, the agent embeds only its trust root, icons and wua.ps1, the docs bundle reads only docs/*.md, and every Gitleaks path allowlist is anchored at both ends."
     }
   ]
 }

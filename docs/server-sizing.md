@@ -165,6 +165,36 @@ Warm-up with snapshots on (**measured**, 0.35 build): the result upload averaged
 upgrade. A stored snapshot measured 4,776 bytes per row (heap plus indexes) for the bench's results, whose payloads
 are smaller than a real desktop's; the ≈ 78 KB per device above is the computed figure for real ones.
 
+#### Measured in 0.195
+
+The 2026-12-12 audit asked for a performance pass with before-and-after measurements. A CPU profile of the API
+under `bench-heartbeat.mjs` showed most heartbeat time is Prisma query work. A query log of the steady rounds
+showed three reads repeated within one heartbeat:
+- the monitoring step read the computer and its monitors twice, once for live-sample alerts and again for the
+  agent's `monitor` block;
+- a legacy-channel heartbeat read the update-trust mode twice, once for the update gate and again for the
+  migration step.
+
+0.195 reads each once (`MonitoringService.heartbeatStep`; the gate's answer is reused). The result is unchanged:
+resolving both kinds of monitor together evaluates the same groups for every key (see `rulesFor`), and
+`e2e-monitoring` (142/0), `e2e-group-policies`, `e2e-alert-quality`, `e2e-dual-agent`, `e2e-agent-upgrade`,
+`e2e-auto-migration` and `e2e-signed-updates` all pass.
+
+1,000 computers, 16 in flight, three rounds, automatic snapshots on, on the shared host at load average 3–5
+(2026-12-13):
+
+| Build | Transactions per heartbeat | API CPU per heartbeat | Throughput |
+|---|---|---|---|
+| 0.194.3 | 26.6–28.5 | 53.9–86.6 ms | 43–94 /s |
+| 0.195.0, run 1 | 23.5–25.3 | 46.3–58.8 ms | 74–99 /s |
+| 0.195.0, run 2 | 24.3–24.4 | 44.5–46.9 ms | 95–106 /s |
+
+As in 0.36, the transaction count is the steady figure: about three fewer per heartbeat, which is about 11%.
+CPU and throughput moved with the host's other work by more than the difference, so they are not claimed as a
+gain. The bench answers no security scan, so every steady heartbeat also paid the scheduled security check's
+three reads (its quiet window starts only once nothing is due). A real agent answers them, so production
+heartbeats do not pay these reads.
+
 ## Database growth
 
 Measured on-disk cost per row, **heap plus every index**, from 20,000 synthetic rows per table shaped like what the

@@ -5,6 +5,164 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.195.0] — 2026-12-13 · *Tinsmith*
+
+The first part of the corrective maintenance release from the 2026-12-12
+independent audit: phases 1 to 6, covering scanner findings, lint warnings,
+the secret-scanner review, the ClientSt0r contract revision, performance and
+dependencies. Every finding
+was checked against HEAD (ec74c65c) before anything changed. Invariant §183.
+
+### Semgrep now blocks, on a stated bar (`security.semgrep-gate`)
+
+**What was wrong.** Semgrep only reported. The audit saw six findings while
+the workflow passed. A crashed or partial scan, or a missing report, also
+passed.
+
+**What changed.** `scan-gate.mjs --semgrep` runs in a new `semgrep-gate` job
+(the Semgrep image has no Node), reading the report the scan job keeps
+(`if-no-files-found: error`). It blocks:
+- an unsuppressed result at `error` level that is not tagged LOW or MEDIUM
+  CONFIDENCE;
+- a run that did not complete;
+- a file Semgrep could not scan;
+- a report that is missing, malformed, or not Semgrep's.
+
+Semgrep reports a file it could not fully parse as a warning, so a syntax
+or internal matching error also counts as "not scanned". The gate's first
+run on GitHub surfaced eight such files, which were invisible before: four
+workflows (a `${{ }}` expression in a run step) and four shell scripts
+(valid Bash Semgrep rejects, checked with `bash -n` in CI).
+
+The exceptions live in `.semgrep-gate.json`: one rule at one exact path, or
+one known parse error, each with a reason. It starts with no accepted
+results and those eight files. On that real report the gate lists 37 rows
+and blocks none. With an empty exceptions file, 34 rows block. A missing
+report exits 1. Existing code-scanning
+dismissals are kept as the historical record.
+
+**The six findings.** Three `regex-dos` results in `installer-base.ts` are
+fixed (next section). The benchmark's `regex-dos` (test-only, warning level)
+and the two pnpm policy rules (#267, #268, tested won't-fix) stay, as
+documented.
+
+### No pattern built from a variable at the audited sites (`quality.dynamic-regex`)
+
+The audit's five ESLint warnings are fixed in code. No rule was disabled:
+- `host-runner.ts` matches sshd `Include` globs with `starGlobMatch`. Only
+  `*` is special, and matching takes bounded steps.
+- `parsers.ts` uses one literal pattern per APT key.
+- `pki.ts` reads the PEM block and the plist value by string scanning. It is
+  still pure and imports only `node:crypto`.
+- `key-throttler.guard.ts` takes `Record<string, unknown>` instead of `any`.
+- `installer-base.ts`'s three assembled patterns became `isHostPort` and
+  `isConfiguredBase`, which accept exactly the same strings, https only in
+  production. §155's check now reads the new form; the rule is unchanged.
+
+`unit-text-match.mjs` (8 checks, in CI) compares each replacement with the
+pattern it replaced, over intended and malformed input, including a hostile
+glob that would backtrack.
+
+ESLint went from 5 warnings to 0, and API and web lint now run with
+`--max-warnings 0`.
+
+### Secret-scanner review (`security.test-material`)
+
+Gitleaks 8.30.1 (checksum verified) was run with values redacted:
+- **Default rules on the working tree:** 131 matches, all tests, fixtures,
+  `rem0te-…` encryption labels, or placeholders.
+- **The repository config:** 5 matches before, 1 after (untracked `dist/`
+  only). The three tracked ones are now allowlisted by exact path, including
+  `e2e-signed-release.mjs`'s placeholder key block, which no parser accepts.
+- **Full history:** 12 entropy-only matches, none blocking. Monday's first
+  scheduled full-history run should pass.
+
+Every committed private key was compared with production's public keys
+(update root, approval signer, MDM intermediate CA) by fingerprint: none
+matched. Nothing to escalate or rotate.
+
+§183 checks that test material cannot ship: the API compiles only `src` and
+`prisma`, the agent embeds only its trust root, icons and `wua.ps1`, the docs
+bundle reads only `docs/*.md`, and every Gitleaks path allowlist is anchored
+at both ends.
+
+### ClientSt0r: revision 3, and peers still at revision 2 (`cs.revision2-compat`)
+
+The audit reported that rem0te advertises `ticket-rmm-v1` revision 3 while
+ClientSt0r's tests expect revision 2. Checked: revision 3 is what both sides
+agreed on 2026-11-11, built in 0.158. Revisions only add fields, so a peer at
+revision 2 keeps working.
+
+`unit-integration-r3.mjs` (CI) now proves it with three new checks:
+- every field of the revision 2 capabilities example is still present at
+  revision 3, with the same JSON type;
+- the only new top-level fields are the optional `capabilities` and
+  `diagnostics`;
+- each example set's `index.json` names its revision.
+
+Approvals, signing, delegation, and the organization-to-business binding are
+unchanged. The contract README now states the rule: read `contract_revision`
+as *at least* the revision a peer implements. `INTEGRATION_COORDINATION.md`
+records the finding and proposes CS-14 to ClientSt0r: assert `>= 2`, and pin
+`examples/revision-3/` when ClientSt0r moves to revision 3. ClientSt0r's
+repository is not touched.
+
+### Heartbeats read less (`perf.heartbeat-reads`)
+
+A CPU profile of the API under `bench-heartbeat.mjs`, plus a query log of
+its steady rounds, found three reads repeated within one heartbeat:
+- the monitoring step read the computer and its monitors twice;
+- a legacy-channel heartbeat read the update-trust mode twice.
+
+Each is now read once. The result is unchanged: resolving both kinds of
+monitor together evaluates the same groups for every key. At 1,000
+computers, transactions per heartbeat fell from 26.6–28.5 to 23.5–25.3. CPU
+and throughput moved with the shared host's load by more than the
+difference, so `docs/server-sizing.md` does not claim them as a gain. The
+affected e2e suites pass on a scratch database: monitoring 142/0,
+group-policies 77/0, alert-quality 47/0, dual-agent 33/0, agent-upgrade,
+auto-migration, signed-updates 54/0.
+
+### Dependencies (`deps.major-upgrades`)
+
+`pnpm audit` reports no vulnerability, in production or in development
+dependencies. govulncheck, OSV and Trivy pass on this branch. 17 packages
+are a major version behind (NestJS 12, Prisma 7, helmet 9, otplib 13 in
+production). Each is a migration with breaking changes, not maintenance, so
+none is bumped here; they are recorded as future work with that reason. Go
+module updates available to the agent are minor or indirect, and none
+carries a finding.
+
+### pnpm refuses trust downgrades (`sec.pnpm-trust-policy`)
+
+`trustPolicy: no-downgrade` is on. A locked version with weaker trust
+evidence than an earlier release of the same package (lost provenance, a
+possible takeover) now fails the install. 0.191 left it off because pnpm
+refuses three locked versions under it. Those three are now excluded by
+exact version: chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and
+semver 6.3.1, all lint or build tooling and none in a production install.
+The frozen install passes (975 entries) and fails without the exclusions.
+§183 holds the policy on, with at most three exclusions, each one exact
+version. `minimumReleaseAge` stays at one day: seven would reject 60 entries
+locked since 2026-12-07. `bench-console.mjs`'s `BENCH_ONLY` is matched as
+plain label fragments, so no Semgrep regex warning is left.
+
+### Measured
+
+| | Before | After |
+|---|---|---|
+| ESLint (API, web) | 5 warnings, 0 errors | 0 problems, `--max-warnings 0` |
+| Semgrep results with no suppression (last main report) | 6 | 3, all documented |
+| Semgrep gate | none (report only) | blocks on the bar above |
+| Gitleaks, repository config, working tree | 5 | 1 (untracked build output) |
+| Committed private keys matching production | not checked | 0 of 3 |
+| Security invariants | 2,162 | 2,171 |
+| Revision 2 compatibility checked in CI | no | yes (3 checks; `unit-integration-r3` 49 → 52) |
+| Transactions per heartbeat (1,000 computers) | 26.6–28.5 | 23.5–25.3 |
+| Known dependency vulnerabilities (pnpm audit, all) | 0 | 0 |
+
+Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated), `cs.revision2-compat` (new, complete, automated), `perf.heartbeat-reads` (new, complete, automated), `deps.major-upgrades` (new, future), `sec.pnpm-trust-policy` (complete, automated)
+
 ## [0.194.3] — 2026-12-12 · *Lattice*
 
 A policy restart plan that the computer never picked up was not asked for

@@ -368,6 +368,8 @@ every change pushed (that would be a sequence and a gap fill, which P17 delibera
 | CS-13 | Acknowledge or counter section 5E (P18) and its questions (a)–(c) | Revision 8 (ticket links) | Outstanding — proposed 2026-12-10 |
 | CS-12 | Acknowledge or counter section 5D (P17) and its questions (a)–(c); if agreed, accept `security.snapshot` at the events URL and list `security_findings_v1` in the capabilities document's `features` | Revision 7 (security summary) | Outstanding — proposed 2026-12-09 |
 
+| CS-14 | In the cross-peer tests, read `contract_revision` as "at least the revision ClientSt0r implements" (`>= 2` today), not `== 2`, as section 4B and the contract README say a peer should. When ClientSt0r moves to revision 3, pin `examples/revision-3/` | Revision 2 peers against a revision 3 rem0te | Proposed 2026-12-13 (rem0te 0.195) |
+
 CS-1 to CS-7: ClientSt0r reports (2026-11-19) that all of them shipped in its released 3.17.664 and later. rem0te
 records that as reported and has not run a release of ClientSt0r against itself (`cs.interop-record`).
 
@@ -413,6 +415,20 @@ Separately, "latest" resolved to rem0te `d30e3b91` (v0.154.0, 2026-12-10), which
 (0.192 and later on 2026-12-12). It looks like the job picks the newest GitHub **release**, and rem0te has not
 published releases for every version since. ClientSt0r may prefer the newest `v*` tag on `main`.
 Nothing in this note is a contract change.
+
+**2026-12-13: "rem0te advertises revision 3, ClientSt0r's tests expect revision 2" (rem0te 0.195; no API change).**
+The independent audit of 2026-12-12 reported this as a contract mismatch. Checked on rem0te's side:
+- Revision 3 is the revision both sides agreed on 2026-11-11 (section 5), built in 0.158. `/capabilities` has
+  reported `contract_revision: 3` since then.
+- Revisions only add fields. A revision 2 peer keeps working: every field of the revision 2 capabilities example
+  is still present at revision 3 with the same JSON type. The only new top-level fields are `capabilities` and
+  `diagnostics`, both optional in the runtime schema. `unit-integration-r3.mjs` (CI) now checks exactly this.
+  Approvals, signing, delegation, and the organization-to-business binding are unchanged.
+- `examples/*.json` is the revision 2 record and `examples/revision-3/` the revision 3 set. Each `index.json` says
+  which revision it is.
+
+So the mismatch is an equality assertion in a peer's test, not a change on rem0te's side. The proposal is CS-14
+(section 6). rem0te does not edit ClientSt0r's repository.
 
 **Level of proof.** The 2026-11-11 cross-peer row is ClientSt0r's report of its own harness; rem0te records it as
 reported. Path A ran ClientSt0r's real provider code inside ClientSt0r's Django against the real rem0te

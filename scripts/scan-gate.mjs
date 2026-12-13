@@ -3,7 +3,7 @@
  * The security scans' blocking rule (0.187, §177; docs/security-scans.md).
  *
  *   node scripts/scan-gate.mjs [--gitleaks FILE] [--osv FILE] [--trivy FILE]
- *                              [--govulncheck FILE]...
+ *                              [--govulncheck FILE]... [--semgrep FILE]
  *
  * Reads the scanners' JSON reports (as security-scans.yml writes them),
  * prints one table, and exits 1 when anything blocks:
@@ -19,7 +19,16 @@
  *   version. The Go database carries no severity, so a reachable, fixable
  *   vulnerability is treated as high.
  *
- * Everything else (CodeQL, Semgrep, Trivy misconfigurations, unfixable or
+ * - Semgrep (0.195): a result with no inline suppression whose rule is at
+ *   `error` level and not tagged LOW or MEDIUM CONFIDENCE, unless
+ *   .semgrep-gate.json accepts that rule at that path with a reason. The run
+ *   itself must have succeeded (invocations[].executionSuccessful), and a
+ *   file Semgrep could not fully read (an error notification, or a syntax or
+ *   internal matching error, which Semgrep reports as warnings) blocks unless
+ *   the same file lists it as a known parse error, with a reason. Every other result
+ *   and notification is listed, not blocking.
+ *
+ * Everything else (CodeQL, Semgrep below that bar, Trivy misconfigurations, unfixable or
  * lower-severity vulnerabilities, imported-but-not-called Go vulnerabilities)
  * is reported, never blocking. A report that cannot be read blocks: a scan
  * that did not run is not a clean scan.
@@ -31,6 +40,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const SEMGREP_EXCEPTIONS = process.env.SEMGREP_EXCEPTIONS ?? '.semgrep-gate.json';
 export const NONBLOCKING_GITLEAKS_RULES = new Set(['generic-api-key']);
 const HIGH = new Set(['HIGH', 'CRITICAL']);
 
@@ -139,6 +149,62 @@ export function gateGovulncheck(objects) {
   return rows;
 }
 
+/** .semgrep-gate.json: the documented exceptions (0.195). Every entry needs a reason. */
+export function readSemgrepExceptions(text) {
+  const cfg = JSON.parse(text);
+  const accepted = cfg.accepted ?? [], parse = cfg.knownParseErrors ?? [];
+  if (!Array.isArray(accepted) || !Array.isArray(parse)) throw new Error('semgrep exceptions: accepted and knownParseErrors must be arrays');
+  for (const e of accepted) if (typeof e?.rule !== 'string' || typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: an accepted entry needs rule, path and a reason (${JSON.stringify(e)})`);
+  for (const e of parse) if (typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: a known parse error needs path and a reason (${JSON.stringify(e)})`);
+  return { accepted, knownParseErrors: parse };
+}
+
+const confidenceOf = (rule) => {
+  const tags = rule?.properties?.tags ?? [];
+  for (const c of ['LOW', 'MEDIUM', 'HIGH']) if (tags.includes(`${c} CONFIDENCE`)) return c;
+  return 'unstated';
+};
+
+export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors: [] }) {
+  if (!sarif || sarif.version !== '2.1.0' || !Array.isArray(sarif.runs) || sarif.runs.length === 0) throw new Error('semgrep: not a SARIF 2.1.0 report with runs');
+  const rows = [];
+  for (const run of sarif.runs) {
+    const driver = run?.tool?.driver;
+    if (!driver || !/semgrep/i.test(driver.name ?? '')) throw new Error(`semgrep: the report's tool is ${JSON.stringify(driver?.name ?? null)}, not Semgrep`);
+    if (!Array.isArray(run.results)) throw new Error('semgrep: a run has no results array');
+    const rules = Array.isArray(driver.rules) ? driver.rules : [];
+    if (rules.length === 0) throw new Error('semgrep: no rules ran (an empty configuration is not a scan)');
+    const ruleById = new Map(rules.map((r) => [r.id, r]));
+    for (const inv of run.invocations ?? []) {
+      if (inv.executionSuccessful === false) rows.push(row('semgrep', 'execution', 'run', 'error', true, 'Semgrep reported that the scan did not complete'));
+      for (const n of inv.toolExecutionNotifications ?? []) {
+        const uri = n.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? '';
+        const text = String(n.message?.text ?? '');
+        const known = exceptions.knownParseErrors.find((k) => (uri && uri === k.path) || text.includes(k.path));
+        // A file Semgrep could not fully read: an error notification, or a
+        // syntax or internal matching error (Semgrep reports those as warnings).
+        const isError = n.level === 'error' || /syntax error|internal matching error|parse/i.test(`${n.descriptor?.id ?? ''} ${text}`);
+        const where = (uri || text).replace(/\s+/g, ' ').slice(0, 140);
+        rows.push(row('semgrep', n.descriptor?.id ?? 'notification', where, n.level ?? 'note', isError && !known,
+          isError ? (known ? `not fully scanned, known: ${known.reason}` : 'not fully scanned: an unlisted file blocks') : 'scanner note'));
+      }
+    }
+    for (const r of run.results) {
+      if (Array.isArray(r.suppressions) && r.suppressions.length) continue; // inline nosemgrep, each with its reason
+      const rule = ruleById.get(r.ruleId);
+      const level = r.level ?? rule?.defaultConfiguration?.level ?? 'warning';
+      const conf = confidenceOf(rule);
+      const where = r.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? '?';
+      const line = r.locations?.[0]?.physicalLocation?.region?.startLine;
+      const high = level === 'error' && conf !== 'LOW' && conf !== 'MEDIUM';
+      const ok = high && exceptions.accepted.find((e) => e.rule === r.ruleId && e.path === where);
+      rows.push(row('semgrep', r.ruleId, line ? `${where}:${line}` : where, `${level}, ${conf.toLowerCase()} confidence`, high && !ok,
+        high ? (ok ? `accepted: ${ok.reason}` : 'high severity, high confidence: blocks') : 'below the blocking bar'));
+    }
+  }
+  return rows;
+}
+
 function main(argv) {
   const rows = [];
   const errors = [];
@@ -151,6 +217,7 @@ function main(argv) {
       else if (flag === '--osv') rows.push(...gateOsv(JSON.parse(text)));
       else if (flag === '--trivy') rows.push(...gateTrivy(JSON.parse(text)));
       else if (flag === '--govulncheck') rows.push(...gateGovulncheck(parseJsonStream(text)));
+      else if (flag === '--semgrep') rows.push(...gateSemgrep(JSON.parse(text), readSemgrepExceptions(readFileSync(resolve(SEMGREP_EXCEPTIONS), 'utf8'))));
       else errors.push(`unknown flag ${flag}`);
     } catch (e) {
       errors.push(`${flag} ${file}: ${e.message} (a report that cannot be read blocks)`);

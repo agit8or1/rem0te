@@ -692,7 +692,15 @@ check(
   const enr = read('apps/api/src/enrollment/enrollment.service.ts');
   const mr = enr.slice(enr.indexOf('async monitorReport('), enr.indexOf('async monitorReport(') + 900);
   check('a monitor report needs the device secret', /secretMatches\(node\.agentSecretHash, dto\.agentSecret\)/.test(mr) && /UnauthorizedException/.test(mr), 'monitor-report must authenticate like command-result');
-  check('only an authenticated heartbeat is handed monitor queries', /if \(authenticated\) \{\s*try \{\s*await this\.monitoring\.onLiveSample/.test(enr), 'heartbeatConfig must be gated on authenticated');
+  check('only an authenticated heartbeat is handed monitor queries', /if \(authenticated\) \{\s*try \{\s*monitor = await this\.monitoring\.heartbeatStep\(node\.endpointId\)/.test(enr), 'heartbeatStep (0.195; onLiveSample + heartbeatConfig before) must be gated on authenticated');
+  {
+    // 0.195: the merged step still applies live alerts before it builds the agent's block, for an ACTIVE computer only.
+    const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+    const hs = mon.slice(mon.indexOf('async heartbeatStep('), mon.indexOf('private async agentConfigFor('));
+    check('the heartbeat monitoring step reads an ACTIVE computer and applies live alerts before the agent block',
+      /const ep = await this\.endpoint\(endpointId\);\s*if \(!ep\) return null;/.test(hs) && hs.indexOf('applyLiveRules(') > 0 && hs.indexOf('applyLiveRules(') < hs.indexOf('agentConfigFor(')
+        && /findFirst\(\{ where: \{ id: endpointId, status: 'ACTIVE' \}/.test(mon), 'heartbeatStep order or endpoint filter changed');
+  }
   const mon = [read('apps/api/src/monitoring/monitoring.service.ts'), read('apps/api/src/monitoring/monitoring-admin.service.ts'), read('apps/api/src/monitoring/alert-events.service.ts'), eng].join('\n');
   check('monitoring never sets or lifts a containment pause, or touches security alerts',
     !/containmentPause\.|securityAlert\.|alertSuppression\./.test(mon), 'maintenance windows are MonitorSuppression only');
@@ -14928,7 +14936,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     ['safeHost', 'safeKey', 'safeToken', 'safeVersion'].every((f) => new RegExp(`function ${f}\\(`).test(pub) && (pub.match(new RegExp(`${f}\\(`, 'g')) ?? []).length >= 3)
       // 0.185 (§175): matched whole, in installer-base.ts, never by prefix.
       && /return installerBase\(this\.urls\.apiConfigured\(\), req\.headers as [^,]+, process\.env\.NODE_ENV === 'production'\);/.test(pub)
-      && read('apps/api/src/public/installer-base.ts').includes("export const CONFIGURED_BASE_RE = new RegExp(`^https://${HOST}${PORT}(?:/[A-Za-z0-9._~/-]*)?$`);")
+      // 0.195: the pattern became isConfiguredBase(); the rule is the same: whole, and https only in production.
+      && /const scheme = s\.startsWith\('https:\/\/'\) \? 'https:\/\/' : !production && s\.startsWith\('http:\/\/'\) \? 'http:\/\/' : null;/.test(read('apps/api/src/public/installer-base.ts'))
+      && /if \(configured && isConfiguredBase\(configured, production\)\) return configured;/.test(read('apps/api/src/public/installer-base.ts'))
       && /if !strings\.HasPrefix\(u, "https:\/\/"\)/.test(read('tools/windows-installer/main.go')),
     'public.controller.ts / tools/windows-installer/main.go');
   const gcm = walk('apps/api/src').flatMap((f) => { const s = read(f); return [...s.matchAll(/createCipheriv\('aes-256-gcm'/g)].map((m) => ({ f, before: s.slice(Math.max(0, m.index - 200), m.index) })); });
@@ -17229,6 +17239,58 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§182 (0.194)');
   check('§182: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No rotation after use has run against a real Windows computer or RustDesk client.**'), 'docs/security-invariants.md');
   console.log('\n§182 Rotate after use (0.194): a handed-out permanent password rotated once its hold passes, by policy, conditionally and audited; never MSA; loosening asks');
+}
+
+// §183 (0.195): the Semgrep gate, no pattern built from a variable where the
+// 2026-12-12 audit found them, and test material kept out of what ships.
+{
+  const gate = read('scripts/scan-gate.mjs'), wf = read('.github/workflows/security-scans.yml');
+  check('§183: scan-gate blocks error-level Semgrep results not tagged low or medium confidence, an incomplete run, an unlisted unscanned file, and a missing or foreign report',
+    /export function gateSemgrep\(/.test(gate) && /const high = level === 'error' && conf !== 'LOW' && conf !== 'MEDIUM';/.test(gate)
+      && /inv\.executionSuccessful === false/.test(gate) && /isError && !known/.test(gate) && /syntax error\|internal matching error/.test(gate)
+      && /not a SARIF 2\.1\.0 report with runs/.test(gate) && /not Semgrep/.test(gate) && /no rules ran/.test(gate)
+      && /else if \(flag === '--semgrep'\)/.test(gate), 'scripts/scan-gate.mjs');
+  check('§183: the workflow keeps the report (missing is an error) and gates it in its own job',
+    /name: semgrep-sarif[\s\S]{0,120}if-no-files-found: error/.test(wf) && /semgrep-gate:[\s\S]{0,400}needs: semgrep[\s\S]{0,800}node scripts\/scan-gate\.mjs --semgrep/.test(wf), 'security-scans.yml');
+  let ex = null; try { ex = JSON.parse(read('.semgrep-gate.json')); } catch { /* reported below */ }
+  check('§183: every Semgrep exception names one rule at one exact path, or one file, with a reason; no wildcard or directory',
+    !!ex && [...(ex.accepted ?? []), ...(ex.knownParseErrors ?? [])].every((e) => typeof e.path === 'string' && !/[*?]|\/$/.test(e.path) && typeof e.reason === 'string' && e.reason.length >= 10)
+      && (ex.accepted ?? []).every((e) => typeof e.rule === 'string' && e.rule.length > 0), '.semgrep-gate.json');
+  const noDyn = [['apps/api/src/admin/host-security/host-runner.ts', 'sshdInclude'], ['apps/api/src/admin/host-security/parsers.ts', 'parseAutoUpgrades'], ['apps/api/src/mdm/setup/pki.ts', null], ['apps/api/src/public/installer-base.ts', null]];
+  check('§183: no RegExp is built from a variable in the sshd Include match, the APT parser, pki.ts or installer-base.ts',
+    noDyn.every(([f, fn]) => { const s = read(f); const body = fn ? s.slice(s.indexOf(`${fn}(`), s.indexOf(`${fn}(`) + 2500) : s; return !/new RegExp\(/.test(body); })
+      && /starGlobMatch\(base, n\)/.test(read('apps/api/src/admin/host-security/host-runner.ts')), noDyn.map(([f]) => f).join(', '));
+  check('§183: pki.ts still imports only node:crypto', [...read('apps/api/src/mdm/setup/pki.ts').matchAll(/^import .* from '([^']+)';$/gm)].every((m) => m[1] === 'node:crypto'), 'pki.ts');
+  check('§183: API and web lint allow no warnings, and CI runs unit-text-match',
+    /"lint": "eslint \. --max-warnings 0"/.test(read('apps/api/package.json')) && /"lint": "eslint \. --max-warnings 0"/.test(read('apps/web/package.json'))
+      && /node apps\/api\/scripts\/unit-text-match\.mjs/.test(read('.github/workflows/ci.yml')), 'package.json / ci.yml');
+  const tsc = JSON.parse(read('apps/api/tsconfig.json'));
+  const goFiles = (d, out = []) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (n === 'testdata' || n === 'node_modules') continue; if (statSync(join(ROOT, r)).isDirectory()) goFiles(r, out); else if (n.endsWith('.go') && !n.endsWith('_test.go')) out.push(r); } return out; };
+  const embeds = goFiles('tools/windows-installer').flatMap((f) => [...read(f).matchAll(/^\/\/go:embed (.+)$/gm)].map((m) => m[1].trim()));
+  check('§183: test material never ships: the API compiles only src and prisma, no TEST-ONLY key under src, the agent embeds only its trust root, icons and wua.ps1, the docs bundle reads only docs/*.md',
+    JSON.stringify(tsc.include) === JSON.stringify(['src/**/*', 'prisma/**/*'])
+      && !walk('apps/api/src').some((f) => /TEST-ONLY/.test(read(f)))
+      && embeds.length > 0 && embeds.every((e) => ['trustroot/root.json', 'icons/*.ico', 'wua.ps1'].includes(e))
+      && /readdirSync\(DOCS\)\.filter\(\(f\) => f\.endsWith\('\.md'\)\)/.test(read('apps/web/scripts/gen-docs-bundle.mjs')), `embeds: ${embeds.join(', ')}`);
+  const gl = read('.gitleaks.toml');
+  const pathLines = gl.split('\n').filter((l) => /'''\^?[a-zA-Z_.\\/-]*\//.test(l)).map((l) => l.match(/'''([^']*)'''/)?.[1]).filter(Boolean);
+  check('§183: every Gitleaks path allowlist is anchored at both ends', pathLines.length > 10 && pathLines.every((x) => x.startsWith('^') && x.endsWith('$')), pathLines.filter((x) => !(x.startsWith('^') && x.endsWith('$'))).join(', '));
+  const md = read('docs/security-invariants.md');
+  const p = md.indexOf('§183 (0.195)');
+  check('§183: docs/security-invariants.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**The Semgrep gate has not yet run on GitHub'), 'docs/security-invariants.md');
+  console.log('\n§183 Scanner gate and test material (0.195): Semgrep blocks on a stated bar, no regex from a variable at the audited sites, nothing test-only ships');
+}
+
+{
+  // §183 (0.195): pnpm refuses a locked version whose trust evidence fell (trustPolicy: no-downgrade).
+  // Exclusions name one exact version each, at most three, and the policy itself stays on.
+  const ws = read('pnpm-workspace.yaml');
+  const excl = (/^trustPolicyExclude:\n((?:  - .+\n)+)/m.exec(ws)?.[1] ?? '').split('\n').filter(Boolean).map((l) => l.replace(/^  - /, '').replace(/^'|'$/g, ''));
+  check('§183: pnpm installs with trustPolicy: no-downgrade, excluding at most three exact versions',
+    /^trustPolicy: no-downgrade$/m.test(ws) && excl.length <= 3 && excl.every((e) => /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+$/.test(e)),
+    `trustPolicy missing, or an exclusion is not one exact version: ${JSON.stringify(excl)}`);
+  check('§183: the minimum release age stays at least one day', Number(/^minimumReleaseAge: (\d+)$/m.exec(ws)?.[1] ?? 0) >= 1440, 'minimumReleaseAge below 1440');
+  check('§183: bench-console builds no regular expression from BENCH_ONLY', !/new RegExp\(process\.env/.test(read('apps/api/scripts/bench-console.mjs')), 'bench-console new RegExp(process.env…)');
 }
 
 if (failures.length > 0) {

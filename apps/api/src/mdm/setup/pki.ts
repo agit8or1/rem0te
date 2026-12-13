@@ -161,10 +161,50 @@ export function generatePushKey(): { keyPem: string; csrPem: string; spkiSha256:
   return { keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, csrPem: csrPem(csr), spkiSha256: sha256Hex(spkiOf(privateKey)) };
 }
 
+// 0.195: string scanning in place of two patterns built with new RegExp from
+// a label or key (kept in this file: pki.ts imports only node:crypto).
+const BASE64_BODY = /^[A-Za-z0-9+/=\s]+$/;
+
+/**
+ * The base64 body of the first `-----BEGIN <label>-----` … `-----END <label>-----`
+ * block whose body is only base64 and whitespace, or null. The same blocks the
+ * earlier `BEGIN label-----([A-Za-z0-9+/=\s]+)-----END label` pattern found.
+ */
+export function pemBlockBody(text: string, label: string): string | null {
+  const begin = `-----BEGIN ${label}-----`, end = `-----END ${label}-----`;
+  for (let at = text.indexOf(begin); at !== -1; at = text.indexOf(begin, at + 1)) {
+    const from = at + begin.length;
+    const to = text.indexOf(end, from);
+    if (to === -1) return null;
+    const body = text.slice(from, to);
+    if (body.length && BASE64_BODY.test(body)) return body;
+  }
+  return null;
+}
+
+/**
+ * In a plist's XML, the text of the `<string>` that directly follows
+ * `<key>name</key>` (whitespace between them allowed), or undefined. The
+ * first such pair wins, as the earlier `<key>k</key>\s*<string>(…?)</string>`
+ * pattern did.
+ */
+export function plistStringAfterKey(xml: string, key: string): string | undefined {
+  const k = `<key>${key}</key>`;
+  for (let at = xml.indexOf(k); at !== -1; at = xml.indexOf(k, at + 1)) {
+    let i = at + k.length;
+    while (i < xml.length && /\s/.test(xml[i])) i++;
+    if (!xml.startsWith('<string>', i)) continue;
+    const from = i + '<string>'.length;
+    const to = xml.indexOf('</string>', from);
+    if (to === -1) return undefined;
+    return xml.slice(from, to);
+  }
+  return undefined;
+}
+
 function pemBody(text: string, label: string): Buffer | null {
-  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the label is a constant of this file (0.187)
-  const m = text.match(new RegExp(`-----BEGIN ${label}-----([A-Za-z0-9+/=\\s]+)-----END ${label}-----`));
-  return m ? Buffer.from(m[1].replace(/\s+/g, ''), 'base64') : null;
+  const body = pemBlockBody(text, label);
+  return body ? Buffer.from(body.replace(/\s+/g, ''), 'base64') : null;
 }
 
 /** A CSR's subject, its public key's SHA-256, and whether its own signature verifies. */
@@ -347,8 +387,7 @@ export function buildPushCertRequest(p: { csrDer: Buffer; vendorKey: KeyObject; 
 export function readPushCertRequest(file: string): { csrDer: Buffer; chainPem: string; signature: Buffer } | null {
   try {
     const plist = Buffer.from(file.replace(/\s+/g, ''), 'base64').toString('utf8');
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the key is one of three constant plist key names (0.187)
-    const val = (k: string) => (plist.match(new RegExp(`<key>${k}</key>\\s*<string>([\\s\\S]*?)</string>`)) ?? [])[1];
+    const val = (k: string) => plistStringAfterKey(plist, k);
     const csr = val('PushCertRequestCSR'), chain = val('PushCertCertificateChain'), sig = val('PushCertSignature');
     if (!csr || !chain || !sig) return null;
     return { csrDer: Buffer.from(csr, 'base64'), chainPem: chain.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), signature: Buffer.from(sig, 'base64') };

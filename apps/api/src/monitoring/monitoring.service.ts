@@ -51,6 +51,8 @@ const LIVE_KINDS = new Set(['DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH']);
 const SWEEP_KINDS = new Set(['OFFLINE', 'REBOOT_PENDING', 'AGENT_SILENT']);
 /** What the agent is asked about and reports on: the heartbeat's monitor block and the monitor report. */
 const AGENT_KINDS: ReadonlySet<string> = new Set(['SERVICE_STOPPED', 'EVENT_MATCH']);
+/** Both of the above: what one heartbeat's monitoring step resolves, once (0.195). */
+const HEARTBEAT_KINDS: ReadonlySet<string> = new Set([...LIVE_KINDS, ...AGENT_KINDS]);
 /**
  * 0.55: read from what the server already stores — the inventory pass's
  * drives, the live sample's boot time, the patch scan and update-install
@@ -133,7 +135,28 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
   async heartbeatConfig(endpointId: string) {
     const ep = await this.endpoint(endpointId);
     if (!ep) return null;
-    const rules = await this.rulesFor(ep, AGENT_KINDS);
+    return this.agentConfigFor(endpointId, await this.rulesFor(ep, AGENT_KINDS));
+  }
+
+  /**
+   * One heartbeat's monitoring step (0.195, audit phase 5): onLiveSample
+   * then heartbeatConfig, with the computer and its monitors read once
+   * instead of twice. Resolving both kind sets together is exact, for the
+   * reason rulesFor gives: a group is evaluated when it carries a key that
+   * has a wanted kind somewhere, so a key with a live monitor brings in the
+   * same groups either way, and the extra groups an agent-kind key brings in
+   * cannot change who wins a live-kind key. Live alerts are applied before
+   * the agent block is built, as before; neither changes a monitor.
+   */
+  async heartbeatStep(endpointId: string, now = new Date()) {
+    const ep = await this.endpoint(endpointId);
+    if (!ep) return null;
+    const rules = await this.rulesFor(ep, HEARTBEAT_KINDS);
+    await this.applyLiveRules(ep, rules.filter((r) => LIVE_KINDS.has(r.kind)), now);
+    return this.agentConfigFor(endpointId, rules.filter((r) => AGENT_KINDS.has(r.kind)));
+  }
+
+  private async agentConfigFor(endpointId: string, rules: Awaited<ReturnType<MonitoringService['rulesFor']>>) {
     const evKeys = rules.filter((r) => r.kind === 'EVENT_MATCH').map((r) => r.key);
     const states = evKeys.length ? await this.prisma.endpointMonitorState.findMany({ where: { endpointId, ruleKey: { in: evKeys } }, select: { ruleKey: true, checkedAt: true } }) : [];
     return agentMonitorConfig(rules, Object.fromEntries(states.map((s) => [s.ruleKey, s.checkedAt])));
@@ -189,7 +212,11 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
   async onLiveSample(endpointId: string, now = new Date()) {
     const ep = await this.endpoint(endpointId);
     if (!ep) return;
-    const rules = await this.rulesFor(ep, LIVE_KINDS);
+    await this.applyLiveRules(ep, await this.rulesFor(ep, LIVE_KINDS), now);
+  }
+
+  private async applyLiveRules(ep: Ep, rules: Awaited<ReturnType<MonitoringService['rulesFor']>>, now: Date) {
+    const endpointId = ep.id;
     if (!rules.length) return;
     const live = await this.live(endpointId, ep.name);
     if (!live) return;
