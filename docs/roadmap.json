@@ -4420,11 +4420,14 @@
       "area": "security",
       "title": "A technician assignment can carry Remote connect without View devices, which never connects",
       "docs": "docs/access-control.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "release": "0.175",
-      "note": "Found in 0.175 (rbac.split-grant-device-read): Connect (authorizeConnect) reaches a technician's computer through a grant carrying computers:view, so a custom assignment that carries computers:connect on a computer no view grant names is refused, and from 0.175 its device page does not open either. The technician form accepts such an assignment without a word; Effective permissions now answers No for it. Closing it means the assignment form warning (or refusing) connect without view on the same computers, and the technician API saying the same."
+      "release": "0.196.4",
+      "note": "Found in 0.175 (rbac.split-grant-device-read): Connect (authorizeConnect) reaches a technician's computer through a grant carrying computers:view, so a custom assignment that carries computers:connect on a computer no view grant names is refused, and from 0.175 its device page does not open either. The technician form accepts such an assignment without a word; Effective permissions now answers No for it. Closing it means the assignment form warning (or refusing) connect without view on the same computers, and the technician API saying the same. 0.196.4: refused, not widened. POST /technicians/assignments answers 400 CONNECT_NEEDS_VIEW for capabilities (explicit, or a group's defaults) that carry computers:connect without computers:view, and the assignment form says so before submitting. Existing rows are untouched; Effective permissions still explains them (assignment_no_view). e2e-presets.mjs checks both refusals.",
+      "tests": [
+        "apps/api/scripts/e2e-presets.mjs"
+      ]
     },
     {
       "id": "ai.install-detection-windows",
@@ -5291,10 +5294,13 @@
       "title": "A pooled computer's password reveal answers PASSWORD_FALLBACK_OFF, not the ENDPOINT_UNASSIGNED e2e-adoption expects",
       "docs": "docs/readiness.md",
       "release": "0.185",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while running e2e-adoption.mjs for 0.185 (177/178): since 0.162 (§153) GET /endpoints/:id/password asks the remote access policy before admitWrite, so a pooled computer (no customer, so no policy allowing the fallback) is refused with 403 PASSWORD_FALLBACK_OFF rather than ENDPOINT_UNASSIGNED. The reveal is still refused; only the code differs from what the suite asserts. Not caused by 0.185 (no file on that path changed). Closing it means deciding which refusal comes first and making the suite agree."
+      "note": "Found while running e2e-adoption.mjs for 0.185 (177/178): since 0.162 (§153) GET /endpoints/:id/password asks the remote access policy before admitWrite, so a pooled computer (no customer, so no policy allowing the fallback) is refused with 403 PASSWORD_FALLBACK_OFF rather than ENDPOINT_UNASSIGNED. The reveal is still refused; only the code differs from what the suite asserts. Not caused by 0.185 (no file on that path changed). Closing it means deciding which refusal comes first and making the suite agree. Resolved by 2026-12-13 (recorded in 0.196.4): the unassigned refusal comes first. e2e-adoption.mjs asserts 403 ENDPOINT_UNASSIGNED for GET /endpoints/:id/password (reveal) and PATCH, and passed 178/178 in the full run on 0.195.1 (2026-12-13); the 0.185 run was 177/178.",
+      "tests": [
+        "apps/api/scripts/e2e-adoption.mjs"
+      ]
     },
     {
       "id": "agent.state-dir-ownership",
@@ -5402,10 +5408,14 @@
       "area": "patch-management",
       "title": "A policy severity filter silently excludes classes Windows never rates, such as Critical Updates",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found 2026-12-12 while checking why production's policy installs nothing. Windows Update gives an MSRC severity only to security updates. A policy that ticks Critical Updates and also ticks severities without Unrated therefore never installs a Critical Update, and the form does not say so. The fix is a warning in the policy form (and the template); signed documents are unchanged."
+      "note": "Found 2026-12-12 while checking why production's policy installs nothing. Windows Update gives an MSRC severity only to security updates. A policy that ticks Critical Updates and also ticks severities without Unrated therefore never installs a Critical Update, and the form does not say so. The fix is a warning in the policy form (and the template); signed documents are unchanged. 0.196.4: the policy form (and so a template applied to it) and an approved policy's page warn when a severity filter without Unrated shuts out ticked classes Windows never rates, naming them (lib/patching.ts classesShutOutBySeverity). Signed documents unchanged. unit-patch-severity.mjs (CI, 14 checks) covers the rule, its wording, that it matches the API's ('Unrated' for a missing severity, the same five severities) and that both screens use it.",
+      "tests": [
+        "apps/web/scripts/unit-patch-severity.mjs"
+      ],
+      "release": "0.196.4"
     },
     {
       "id": "patch.missed-window-catchup",
@@ -5881,10 +5891,13 @@
       "area": "security",
       "title": "pnpm minimumReleaseAge of seven days",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.191.3 (code scanning #268): Semgrep asks for minimumReleaseAge 10080. Tried 2026-12-11: pnpm 11.27 refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix UI) and fails every frozen install, so it stays 1440. Needs a way to take an urgent security update inside the week (minimumReleaseAgeExclude with a reviewed list) before it can be raised."
+      "note": "Found in 0.191.3 (code scanning #268): Semgrep asks for minimumReleaseAge 10080. Tried 2026-12-11: pnpm 11.27 refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix UI) and fails every frozen install, so it stays 1440. Needs a way to take an urgent security update inside the week (minimumReleaseAgeExclude with a reviewed list) before it can be raised. Done in 0.196.1 (recorded here in 0.196.4; 0.196.1 noted it under sec.pnpm-install-policy only): minimumReleaseAge 10080, with the 62 entries locked and younger than seven days on 2026-12-13 excluded by exact version (all age out by 2026-12-18). The urgent-update path the note asked for is the same mechanism: an exact-version minimumReleaseAgeExclude entry, which §183 caps at 62 and only lets shrink, so taking one inside the week means raising that cap in the same commit with the owner's agreement. CI's frozen installs enforce the policy and §183 holds it.",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ]
     },
     {
       "id": "ux.device-tab-strip-overflow",

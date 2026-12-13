@@ -240,6 +240,13 @@ async function main() {
     check(both.status === 400, 'preset and explicit capabilities together → 400');
     const cust = await assign({ userId: tCustom.id, businessId: bizA.id, capabilities: ['computers:view', 'computers:connect', 'computers:edit'] });
     check(cust.status === 201 && cust.body.data.presetId === null, 'custom assignment still possible (pre-0.23 behaviour)', msg(cust));
+    // 0.196.4 (rbac.connect-without-view-grant): Remote connect without View
+    // devices never connects, so it is refused rather than stored.
+    const connOnly = await assign({ userId: tCustom.id, businessId: bizA.id, capabilities: ['computers:connect', 'computers:edit'], endpointIds: [eps['WS-A5'].id] });
+    check(connOnly.status === 400 && code(connOnly) === 'CONNECT_NEEDS_VIEW', 'Remote connect without View devices → 400 CONNECT_NEEDS_VIEW', msg(connOnly));
+    const cg = await req('POST', '/technicians/groups', { s: Ms, body: { name: `pr-conn-${sfx}`, capabilities: ['computers:connect'] } });
+    const cgA = cg.body?.data?.id ? await assign({ groupId: cg.body.data.id, businessId: bizA.id }) : cg;
+    check(cgA.status === 400 && code(cgA) === 'CONNECT_NEEDS_VIEW', "a group whose defaults are connect without view → the same refusal", msg(cgA));
     await assign({ userId: burst.id, businessId: bizA.id, capabilities: ['computers:view', 'computers:connect', 'computers:event_logs', 'integration:ticket_analysis'] });
 
     const prev = await req('GET', '/security-controls/upgrade-preview', { s: M });

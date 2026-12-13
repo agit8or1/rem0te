@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { useAsks } from '@/lib/confirm-policy';
-import { POLICY_STATUS, CLASS_NAMES, DEFAULT_POLICY_CLASSES, DRIVERS_CLASS, SEVERITIES, describeWindow, type PolicyWindowInput } from '@/lib/patching';
+import { POLICY_STATUS, CLASS_NAMES, DEFAULT_POLICY_CLASSES, DRIVERS_CLASS, SEVERITIES, classesShutOutBySeverity, severityShutOutWarning, describeWindow, type PolicyWindowInput } from '@/lib/patching';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft } from '@/components/patching/window-editor';
 import { PolicyTemplatePicker, templateWindow } from '@/components/patching/policy-template';
 import { AlertTriangle, CheckCircle2, Loader2, Plus, ScrollText, XCircle } from 'lucide-react';
@@ -275,6 +275,9 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
             {SEVERITIES.map((s) => (
               <label key={s} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={severities.has(s)} onChange={(e) => setSeverities((x) => toggle(x, s, e.target.checked))} />{s}</label>
             ))}
+            {classesShutOutBySeverity(classes, severities).length > 0 && (
+              <p className="text-xs text-status-warning" role="status" data-testid="policy-severity-unrated-warning">{severityShutOutWarning(classesShutOutBySeverity(classes, severities))}</p>
+            )}
           </div>
           <div className="space-y-1">
             <Label htmlFor="pol-kbs" className="text-xs">KBs never to install</Label>

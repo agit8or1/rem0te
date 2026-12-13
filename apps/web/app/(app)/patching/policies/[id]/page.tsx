@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { directApproved } from '@/lib/direct-mode';
-import { CLASS_NAMES, DEPLOYMENT_STATUS, POLICY_STATUS, describeWindow, type PolicyWindowInput } from '@/lib/patching';
+import { CLASS_NAMES, DEPLOYMENT_STATUS, POLICY_STATUS, classesShutOutBySeverity, severityShutOutWarning, describeWindow, type PolicyWindowInput } from '@/lib/patching';
 import { describeOccurrence } from '@/lib/tasks';
 import { AlertTriangle, ArrowLeft, ExternalLink } from 'lucide-react';
 import { rebootSummary } from '@/components/patching/patch-reboot-choice';
@@ -120,7 +120,7 @@ export default function PolicyPage() {
         <CardContent className="text-xs space-y-3">
           <dl className="space-y-1.5">
             {row('Classes', d.allow.classifications.map((c) => CLASS_NAMES[c] ?? c).join(', '))}
-            {row('Severities', d.allow.severities?.join(', ') ?? 'any')}
+            {row('Severities', <span>{d.allow.severities?.join(', ') ?? 'any'}{classesShutOutBySeverity(d.allow.classifications, d.allow.severities).length > 0 && <span className="block text-status-warning" data-testid="policy-severity-unrated-warning">{severityShutOutWarning(classesShutOutBySeverity(d.allow.classifications, d.allow.severities))} This policy was approved with that filter; a policy that ticks Unrated installs them.</span>}</span>)}
             {row('Never installs', d.allow.excludeKbs?.join(', ') ?? 'nothing excluded')}
             {row('Window', <span data-testid="policy-window">{describeWindow(d.window)}{(p.upcomingWindows?.length ?? 0) > 0 && <span className="block text-muted-foreground">Next openings: {p.upcomingWindows!.map((o) => describeOccurrence(o, d.window.timezone)).join('; ')}</span>}</span>)}
             {row('Staging', <span data-testid="policy-staging">{d.staging === 'none' ? 'All at once: every device installs in the window together, with no test device' : 'One device first: the rest follow in rings, each after the one before it is confirmed'}</span>)}
