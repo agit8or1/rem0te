@@ -5265,7 +5265,8 @@ async function acceptInviteUi(browser, f, vp, theme, label) {
 // multi-factor, with no authenticator, signs in, sets one up on /mfa and only
 // then lands in the console. Its own tenant, so nobody else is asked for MFA.
 async function mfaEnrolUi(browser, vp, theme, label) {
-  const { authenticator } = apiRequire('otplib');
+  // 0.196: otplib 13; the shim keeps 12's authenticator.generate() shape.
+  const { authenticator } = await import(pathToFileURL(path.join(API_DIR, 'scripts/lib/test-authenticator.mjs')).href);
   const T = await prisma.tenant.create({ data: { name: `UI MFA ${vp}-${theme}-${sfx}`, slug: `ui-mfa-${vp}-${theme}-${sfx}`, isActive: true } });
   const tidy = [];
   const ctx = await newContext(browser, vp, theme);

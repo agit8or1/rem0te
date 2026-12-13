@@ -16,7 +16,7 @@
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
-import { authenticator } from 'otplib';
+import { authenticator } from './lib/test-authenticator.mjs';
 import { createCipheriv, randomBytes } from 'crypto';
 import { testApiBase } from './lib/test-api-base.mjs';
 

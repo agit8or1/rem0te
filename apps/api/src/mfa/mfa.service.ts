@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { authenticator } from 'otplib';
+import { matchingTotpStep, newTotpSecret, totpUri } from './totp';
 import * as qrcode from 'qrcode';
 import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
@@ -48,9 +48,9 @@ export class MfaService {
       throw new BadRequestException('Two-factor authentication is already on. Turn it off with a current code before setting up a new authenticator.');
     }
 
-    const secret = authenticator.generateSecret(20);
+    const secret = newTotpSecret();
     const issuer = this.config.get<string>('MFA_ISSUER', 'RebootRemote');
-    const otpauthUrl = authenticator.keyuri(user.email, issuer, secret);
+    const otpauthUrl = totpUri(user.email, issuer, secret);
     const qrCodeUrl = await qrcode.toDataURL(otpauthUrl);
     const encryptedSecret = this.encrypt(secret);
 
@@ -180,9 +180,7 @@ export class MfaService {
 
   /** The TOTP time step `code` is valid for, or null. */
   private matchingStep(code: string, secret: string): number | null {
-    const delta = authenticator.checkDelta(code, secret);
-    if (delta === null) return null;
-    return Math.floor(Date.now() / 1000 / (authenticator.allOptions().step ?? 30)) + delta;
+    return matchingTotpStep(code, secret);
   }
 
   /**

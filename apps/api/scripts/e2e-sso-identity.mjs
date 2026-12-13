@@ -41,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
-import { authenticator } from 'otplib';
+import { authenticator } from './lib/test-authenticator.mjs';
 import { freshTotp } from './lib/totp-fresh.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

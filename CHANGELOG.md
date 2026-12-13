@@ -5,6 +5,93 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.195.1] — 2026-12-13 · *Tinsmith*
+
+Major dependency upgrades from the audit's phase 6, done on the owner's
+"finish all": NestJS 12 and otplib 13 in production, ESLint 10 in the API.
+The remaining majors are measured and recorded with what blocks each.
+
+### NestJS 12 (`deps.nestjs-12`)
+
+`@nestjs/common`, `core` and `platform-express` go from 11 to 12.6.3, along
+with `config` 12.1.1, `jwt` 12.0.5, `passport` 12.0.2 and `schedule` 12.0.4.
+Every version is at least 17 days old, past the 7-day cooldown.
+- No source change was needed: the build has 0 type errors.
+- The booted API maps 866 routes, identical to `docs/API-REFERENCE.md`
+  (`gen-api-reference --check`).
+- The production manifest from `pnpm deploy:manifest` resolves under
+  `npm install --omit=dev --package-lock-only` with 0 vulnerabilities. That
+  is the step where npm at the deploy target refused NestJS 12 before.
+- The whole e2e suite runs on it: `scripts/run-e2e.sh` on a scratch
+  database passed 145 suites, `full`, `smoke`, `public-api` and `secreg`
+  among them. 8 suites were skipped because the host lacks a simulator or
+  binary they need (pwsh, `REMOTE_SIM`, the MDM and Caddy binaries); CI runs
+  them. `panel-upgrade` failed locally only because the database role this
+  host lends to test runs has no `CREATEDB`. Rerun under a scratch role
+  that has it, it passed 29/0, the v0.103.0 → v0.195.1 upgrade included.
+
+### otplib 13 for TOTP (`deps.otplib-13`, §184)
+
+otplib 13 replaces 12's `authenticator` object with functions, and its
+default verification window is not 12's. The port therefore lives in one
+module, `apps/api/src/mfa/totp.ts`, which keeps 12's parameters:
+- the current 30-second step only (`epochTolerance: 0`, as 12's
+  `window: 0`), with SHA-1, six digits and 20-byte secrets. Every enrolled
+  authenticator keeps working, and replay protection's `lastTotpStep` keeps
+  its numbering;
+- a malformed code or secret is a counted failure, not an exception (12
+  returned null; 13 throws).
+
+`unit-totp.mjs` (CI) checks the module against an RFC 6238 implementation
+written on `node:crypto`, so a library bug cannot agree with itself: the
+appendix B vectors, 200 random secrets, and the steps either side. §184
+holds the window, the single import and the CI step. Widening the tolerance
+and importing otplib in the service were each tried and caught.
+
+The e2e suites use a small shim with 12's `authenticator.generate()` shape
+(`scripts/lib/test-authenticator.mjs`). On a scratch database every suite
+that signs in with a code passes:
+
+| Suite | Result |
+|---|---|
+| credentials | 44/0 |
+| mfa-enrol | 58/0 |
+| invite-accept | 68/0 |
+| sso-identity | 128/0 |
+| credential-release | 30/0 |
+| security-audit-0183 | 79/0 |
+| security-audit | 60/0 |
+
+### ESLint 10 in the API
+
+`apps/api` lints with ESLint 10.16.0 (published 2026-11-27) at
+`--max-warnings 0`. This also clears the old ESLint 9 / `@eslint/js` 10 peer
+conflict in the API.
+
+The web app stays on ESLint 8 for now:
+- `eslint-config-next` 15's module patch crashes under ESLint 10;
+- `eslint-config-next` 16 brings the React Compiler rules, which report 108
+  findings. 69 of them are `set-state-in-effect`.
+
+Rules are not switched off to pass, so that work is `web.react-compiler-lint`.
+
+### Still owed (`deps.major-upgrades`)
+
+| Upgrade | Why it is not in this release |
+|---|---|
+| helmet 9 | Published 2026-12-09, inside the cooldown. Re-checked on Dec 16. |
+| Prisma 7 | A WASM compiler and a driver adapter in each of the 178 files that construct a client, plus the deploy target's client generation. |
+| TypeScript 7 | `typescript-eslint` 8.75 requires TypeScript below 6.1. |
+| Tailwind 4 | Changes utility defaults across 272 component files and needs visual regression captures. |
+
+### Deploying this release
+
+`apps/api/package.json` production dependencies changed, so the target's
+manifest is regenerated (`pnpm deploy:manifest`) and
+`npm install --omit=dev` runs at the target before the restart.
+
+Roadmap: `deps.nestjs-12` (new, complete, automated), `deps.otplib-13` (new, complete, automated), `web.react-compiler-lint` (new, planned), `deps.major-upgrades` (regraded note)
+
 ## [0.195.0] — 2026-12-13 · *Tinsmith*
 
 The first part of the corrective maintenance release from the 2026-12-12

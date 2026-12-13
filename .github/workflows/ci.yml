@@ -485,6 +485,9 @@ jobs:
       - name: Text matchers (unit)
         run: node apps/api/scripts/unit-text-match.mjs
 
+      - name: TOTP against an RFC 6238 oracle (unit)
+        run: node apps/api/scripts/unit-totp.mjs
+
       # The 0.185 portal and host-deployment fixes (§175): the host helper's
       # parser and serve() with the runner over a real unix socket, the pool
       # caps and refusal aggregation, Quick Connect's closed platform list,
