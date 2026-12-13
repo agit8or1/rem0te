@@ -193,6 +193,10 @@ enum ActivityAction {
   SCRIPT_CREATED
   SCRIPT_VERSION_CREATED
   SCRIPT_VERSION_SUBMITTED
+  SCRIPT_VERSION_AUTO_APPROVED
+  SCRIPT_DELETED
+  SCRIPT_FLAGGED
+  SCRIPT_FLAG_RESOLVED
   SCRIPT_VERSION_WITHDRAWN
   SCRIPT_VERSION_APPROVED
   SCRIPT_VERSION_REJECTED
@@ -4122,8 +4126,13 @@ model Script {
   // Not a relation: the record outlives the people in it, like DiagnosticRun.
   createdById String
   createdAt   DateTime    @default(now())
+  /// 0.197: a one-way mark (Platform Admins). Run history keeps its rows.
+  deletedAt    DateTime?
+  deletedById  String?
+  deleteReason String?
 
   versions ScriptVersion[]
+  flags    ScriptFlag[]
 
   // One name per business; global names are unique by a partial index (0035).
   @@unique([customerId, name])
@@ -4165,6 +4174,9 @@ model ScriptVersion {
   /// 0.40: approved by its author or a contributor, which only direct mode
   /// on the approval signer's default policy allows (0065 CHECKs and trigger).
   selfReviewed   Boolean             @default(false)
+  /// 0.197: approved automatically when saved; nobody reviewed it. The
+  /// approver is then 'rem0te-auto-approval' (0166 CHECKs and trigger).
+  autoApproved   Boolean             @default(false)
 
   // 0.34: the approval signer's allowlist entry for this version, as last
   // mirrored. The signer's own copy is the one that decides.
@@ -4172,6 +4184,23 @@ model ScriptVersion {
 
   @@unique([scriptId, version])
   @@index([scriptId, status])
+}
+
+/// 0.197: a person's concern about a script, with their reason. Resolved by
+/// a Platform Admin, never deleted (0166 trigger).
+model ScriptFlag {
+  id           String    @id @default(cuid())
+  scriptId     String
+  script       Script    @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+  version      Int?
+  flaggedById  String
+  reason       String
+  createdAt    DateTime  @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolution   String?
+
+  @@index([scriptId, resolvedAt])
 }
 
 // ── Running approved scripts (0.34) ─────────────────────────────────────────

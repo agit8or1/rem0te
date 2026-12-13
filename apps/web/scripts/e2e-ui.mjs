@@ -4926,10 +4926,10 @@ async function automationGuideUi(page, f, vp, label) {
   await go(page, '/automation/scripts');
   await page.locator('[data-testid="script-search"]').waitFor({ timeout: 15_000 }).catch(() => {});
   const total = await page.locator('[data-script-row]').count();
-  // 0.111: the master catalog — who enables (L3 and above), and the starter set, marked.
+  // 0.111: the master catalog and the starter set, marked. 0.197: approved automatically when saved, and anyone may flag.
   const catalogNote = await page.locator('[data-testid="script-catalog-note"]').innerText().catch(() => '');
-  check(/master catalog/.test(catalogNote) && /L3 technicians and above/.test(catalogNote) && await page.locator('[data-testid="script-starter"]').count() >= 1,
-    `${label}: the library names the master catalog, says only L3 and above enable, and marks the starter set`, catalogNote.slice(0, 160));
+  check(/master catalog/.test(catalogNote) && /approved automatically/.test(catalogNote) && /flag/.test(catalogNote) && await page.locator('[data-testid="script-starter"]').count() >= 1,
+    `${label}: the library names the master catalog, says scripts are approved automatically and can be flagged, and marks the starter set`, catalogNote.slice(0, 200));
   await page.locator('[data-testid="script-search"]').fill(`${TAG} Clock`);
   const narrowed = await page.locator('[data-script-row]').allInnerTexts();
   check(total >= 1 && narrowed.length >= 1 && narrowed.length <= total && narrowed.every((t) => t.includes('Clock')),

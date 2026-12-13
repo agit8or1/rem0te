@@ -1487,6 +1487,10 @@ export const scriptsApi = {
   withdraw: (id: string, version: number) => api.post(`/scripts/${id}/versions/${version}/withdraw`),
   review: (id: string, version: number, data: { decision: 'approve' | 'reject'; expectedSha256: string; note: string }) =>
     api.post(`/scripts/${id}/versions/${version}/review`, data),
+  // 0.197: Platform Admins delete (a reason; may answer STEP_UP_REQUIRED). Anyone who sees a script flags it.
+  remove: (id: string, reason: string) => api.post(`/scripts/${id}/delete`, { reason }),
+  flag: (id: string, data: { reason: string; version?: number }) => api.post(`/scripts/${id}/flags`, data),
+  resolveFlag: (id: string, flagId: string, resolution: string) => api.post(`/scripts/${id}/flags/${encodeURIComponent(flagId)}/resolve`, { resolution }),
 };
 
 // Running an approved library version (0.34). The portal proposes a version to

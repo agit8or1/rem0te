@@ -17,6 +17,16 @@ import { PLATFORM_PERM } from '../rbac/platform-permissions';
 export type ScriptView = 'full' | 'approved_only';
 
 /**
+ * 0.197: the approver recorded on an automatic approval, never a person (0166
+ * CHECK), and the proposer of the script-run sweep's automatic proposals.
+ * Here because this is the one library file other modules may import (§23).
+ */
+export const AUTO_APPROVER_ID = 'rem0te-auto-approval';
+export const AUTO_APPROVER_NAME = 'Rem0te: approved automatically, not reviewed';
+export const AUTO_PROPOSER_ID = 'rem0te-auto-propose';
+export const AUTO_PROPOSER_NAME = 'Rem0te: proposed automatically';
+
+/**
  * A library capability in the business this request acts in. A technician
  * needs it on a grant covering the WHOLE business: a script is not scoped
  * to a computer, so a grant naming computers confers no library rights.
@@ -82,9 +92,10 @@ export function viewOf(actor: ActorContext, s: { scope: string; customerId: stri
  */
 export function libraryWhere(actor: ActorContext, scope: string | null): Prisma.ScriptWhereInput {
   const bizVisible = !!scope && (actor.isPlatformAdmin || libraryCap(actor));
+  // 0.197: a deleted script is found nowhere: not the list, search or favourites.
   return actor.isPlatformAdmin && !scope
-    ? {}
-    : { OR: [{ scope: 'GLOBAL' }, ...(bizVisible ? [{ customerId: scope! }] : [])] };
+    ? { deletedAt: null }
+    : { deletedAt: null, OR: [{ scope: 'GLOBAL' }, ...(bizVisible ? [{ customerId: scope! }] : [])] };
 }
 
 /** The business a non-admin's list is scoped to: always their own. */

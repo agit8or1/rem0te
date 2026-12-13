@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.196.4",
+  "version": "0.197.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 371,
+    "items": 374,
     "development": 90,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 411,
+  "tracked": 414,
   "futureItems": 40,
-  "grades": 385,
+  "grades": 388,
   "levels": {
     "implementation": {
-      "complete": 350,
+      "complete": 352,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 32
+      "not_started": 33
     },
     "testing": {
       "validated": 66,
-      "automated": 271,
-      "none": 48
+      "automated": 273,
+      "none": 49
     },
     "readiness": {
       "production": 51,
       "lab": 15,
-      "none": 319
+      "none": 322
     }
   },
   "builtUntested": [
@@ -76,6 +76,8 @@
     "sc.library",
     "sc.master-catalog",
     "sc.enable-l3",
+    "sc.auto-approval",
+    "sc.flag-edit-delete",
     "au.schedules (windows)",
     "au.maintenance (windows)",
     "au.retry",
@@ -351,6 +353,7 @@
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
+    "ops.e2e-flaky-r05-races",
     "web.react-compiler-lint",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
@@ -628,10 +631,10 @@
     {
       "id": "scripting",
       "title": "Scripting",
-      "items": 4,
+      "items": 6,
       "development": 100,
-      "testing": 62,
-      "readiness": 12
+      "testing": 58,
+      "readiness": 8
     },
     {
       "id": "automation",
@@ -676,9 +679,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 26,
-      "development": 93,
-      "testing": 42,
+      "items": 27,
+      "development": 89,
+      "testing": 40,
       "readiness": 3
     }
   ],
@@ -1142,6 +1145,22 @@
     },
     {
       "id": "sc.enable-l3",
+      "area": "scripting",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sc.auto-approval",
+      "area": "scripting",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sc.flag-edit-delete",
       "area": "scripting",
       "scope": "current",
       "development": 100,
@@ -3676,6 +3695,14 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-flaky-r05-races",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

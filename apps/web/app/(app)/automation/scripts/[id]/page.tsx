@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Check, GitCompare, Pencil, Send, Undo2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Flag, GitCompare, Pencil, Send, Trash2, Undo2, X } from 'lucide-react';
 import { scriptsApi, type ScriptParameter, type ScriptRisk } from '@/lib/api-client';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
@@ -33,14 +33,16 @@ type Person = { id: string; name: string } | null;
 interface ScriptData {
   id: string; name: string; scope: 'global' | 'business'; businessName: string | null; createdAt: string; createdBy: Person; view: 'full' | 'approved_only';
   versions: { version: number; basedOn: number | null; status: string; risk: string; description: string; contentSha256: string; author: Person; createdAt: string; decidedBy: Person; decidedAt: string | null }[];
-  you: { canAuthor: boolean; canReview: boolean };
+  you: { canAuthor: boolean; canReview: boolean; canEdit?: boolean; canDelete?: boolean; canFlag?: boolean; canResolveFlags?: boolean };
+  /** 0.197: open flags. A Platform Admin reads every one; anyone else, how many and their own. */
+  flags?: { open: number; items: { id: string; version: number | null; reason: string; by: Person; mine: boolean; createdAt: string }[] };
 }
 interface Finding { rule: string; severity: 'caution' | 'danger'; title: string; why: string; line: number; excerpt: string }
 interface VersionData {
   id: string; version: number; status: string; basedOn: number | null; description: string; language: string; targetOs: string; risk: ScriptRisk; parameters: ScriptParameter[];
   content: string; contentBytes: number; contentSha256: string; definitionSha256: string; author: Person; createdAt: string; submittedAt: string | null;
   contributors?: Person[];
-  decision: { by: Person; at: string; note: string; approvedSha256: string | null; selfReviewed?: boolean } | null;
+  decision: { by: Person; at: string; note: string; approvedSha256: string | null; selfReviewed?: boolean; autoApproved?: boolean } | null;
   staticChecks: { checkerVersion: number; findings: Finding[]; truncated: boolean; disclaimer: string };
   you: { canSubmit: boolean; canWithdraw: boolean; canReview: boolean; cannotReviewBecause: string | null; canEdit: boolean; selfReview?: boolean };
 }
@@ -54,6 +56,7 @@ export default function ScriptPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [diff, setDiff] = useState<{ from: number; to: number } | null>(null);
+  const [panel, setPanel] = useState<'flag' | 'delete' | null>(null);
   useEffect(() => { if (s && (selected === null || !s.versions.some((v) => v.version === selected))) setSelected(s.versions[0]?.version ?? null); }, [s, selected]);
   const n = selected;
   const { data: v } = useQuery({ queryKey: ['script', id, 'v', n], enabled: !!n, queryFn: () => scriptsApi.version(id, n!).then((r) => r.data.data as VersionData) });
@@ -61,7 +64,7 @@ export default function ScriptPage() {
 
   const edit = useMutation({
     mutationFn: (body: Parameters<typeof scriptsApi.newVersion>[1]) => scriptsApi.newVersion(id, body),
-    onSuccess: (r) => { toast({ title: `Version ${r.data.data.version} saved as a draft`, description: 'It needs its own review; earlier approvals do not carry over.' }); setEditing(false); setSelected(r.data.data.version); refresh(); },
+    onSuccess: (r) => { toast({ title: `Version ${r.data.data.version} saved and approved`, description: 'Approved automatically. It goes to the approval signer within a minute.' }); setEditing(false); setSelected(r.data.data.version); refresh(); },
     onError: (e) => toast({ title: 'Not saved', description: apiMessage(e, 'The new version was refused.'), variant: 'destructive' }),
   });
 
@@ -72,8 +75,13 @@ export default function ScriptPage() {
     <div className="p-4 md:p-6">
       <BackLink />
       <PageHeader title={s.name} description={`${s.scope === 'global' ? 'Global script' : `Script for ${s.businessName ?? 'this customer'}`} · added ${formatDate(s.createdAt)}${s.createdBy ? ` by ${s.createdBy.name}` : ''}`}>
-        {v?.you.canEdit && !editing && <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="h-4 w-4 mr-1" />Edit as a new version</Button>}
+        {v?.you.canEdit && !editing && <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="h-4 w-4 mr-1" />Edit</Button>}
+        {s.you.canFlag && <Button size="sm" variant="outline" onClick={() => setPanel(panel === 'flag' ? null : 'flag')} aria-expanded={panel === 'flag'}><Flag className="h-4 w-4 mr-1" />Flag</Button>}
+        {s.you.canDelete && <Button size="sm" variant="outline" onClick={() => setPanel(panel === 'delete' ? null : 'delete')} aria-expanded={panel === 'delete'}><Trash2 className="h-4 w-4 mr-1" />Delete</Button>}
       </PageHeader>
+      {panel === 'flag' && <FlagForm id={id} version={n} onDone={() => { setPanel(null); refresh(); }} onCancel={() => setPanel(null)} />}
+      {panel === 'delete' && <DeleteForm id={id} name={s.name} onCancel={() => setPanel(null)} />}
+      {s.flags && s.flags.open > 0 && <FlagsCard id={id} flags={s.flags} canResolve={!!s.you.canResolveFlags} onChanged={refresh} />}
       <ScriptRunNotice />
       {s.view === 'approved_only' && <p className="mb-4 text-xs text-muted-foreground">This is a global script. You see its approved versions only, read-only.</p>}
 
@@ -81,7 +89,7 @@ export default function ScriptPage() {
         <Card className="mb-4">
           <CardHeader className="pb-3"><CardTitle className="text-sm">New version, edited from version {v.version}</CardTitle></CardHeader>
           <CardContent>
-            <VersionEditor initial={v} submitLabel="Save as a new draft" busy={edit.isPending} onCancel={() => setEditing(false)}
+            <VersionEditor initial={v} submitLabel="Save (approved automatically)" busy={edit.isPending} onCancel={() => setEditing(false)}
               onSubmit={(x) => edit.mutate({ ...x, basedOnVersion: v.version })} />
           </CardContent>
         </Card>
@@ -108,6 +116,93 @@ export default function ScriptPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+// ── 0.197: flag, delete, and the open flags ────────────────────────────────
+
+function FlagForm({ id, version, onDone, onCancel }: { id: string; version: number | null; onDone: () => void; onCancel: () => void }) {
+  const { toast } = useToast();
+  const [reason, setReason] = useState('');
+  const send = useMutation({
+    mutationFn: () => scriptsApi.flag(id, { reason: reason.trim(), ...(version ? { version } : {}) }),
+    onSuccess: () => { toast({ title: 'Script flagged', description: 'A Platform Admin sees your reason.' }); onDone(); },
+    onError: (e) => toast({ title: 'Not flagged', description: apiMessage(e, 'The flag was refused.'), variant: 'destructive' }),
+  });
+  return (
+    <Card className="mb-4" data-testid="script-flag-form">
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Flag this script{version ? ` (version ${version})` : ''}</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        <Label htmlFor="flag-reason" className="text-xs">Why are you flagging it?</Label>
+        <Textarea id="flag-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3}
+          placeholder="What is wrong with it, or what happened when it ran" aria-describedby="flag-reason-help" />
+        <p id="flag-reason-help" className="text-xs text-muted-foreground">At least 3 characters. Platform Admins read it and decide what to do.</p>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={reason.trim().length < 3 || send.isPending} onClick={() => send.mutate()}><Flag className="h-4 w-4 mr-1" />Flag it</Button>
+          <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DeleteForm({ id, name, onCancel }: { id: string; name: string; onCancel: () => void }) {
+  const { toast } = useToast();
+  const router = useRouter();
+  const [reason, setReason] = useState('');
+  const del = useMutation({
+    mutationFn: () => scriptsApi.remove(id, reason.trim()),
+    onSuccess: () => { toast({ title: 'Script deleted', description: 'It stops being runnable within a minute, when the approval signer has been told.' }); router.push('/automation/scripts'); },
+    onError: (e) => toast({ title: 'Not deleted', description: apiMessage(e, 'The delete was refused.'), variant: 'destructive' }),
+  });
+  return (
+    <Card className="mb-4" data-testid="script-delete-form">
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Delete &ldquo;{name}&rdquo;</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        <p className="text-xs text-muted-foreground">It disappears from the library and can no longer run anywhere. Its run history and audit trail stay. This cannot be undone.</p>
+        <Label htmlFor="delete-reason" className="text-xs">Reason</Label>
+        <Textarea id="delete-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} />
+        <div className="flex gap-2">
+          <Button size="sm" variant="destructive" disabled={reason.trim().length < 3 || del.isPending} onClick={() => del.mutate()}><Trash2 className="h-4 w-4 mr-1" />Delete script</Button>
+          <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function FlagsCard({ id, flags, canResolve, onChanged }: { id: string; flags: NonNullable<ScriptData['flags']>; canResolve: boolean; onChanged: () => void }) {
+  const { toast } = useToast();
+  const [resolving, setResolving] = useState<string | null>(null);
+  const [resolution, setResolution] = useState('');
+  const resolve = useMutation({
+    mutationFn: (flagId: string) => scriptsApi.resolveFlag(id, flagId, resolution.trim()),
+    onSuccess: () => { toast({ title: 'Flag resolved' }); setResolving(null); setResolution(''); onChanged(); },
+    onError: (e) => toast({ title: 'Not resolved', description: apiMessage(e, 'The flag could not be resolved.'), variant: 'destructive' }),
+  });
+  return (
+    <Card className="mb-4" data-testid="script-flags">
+      <CardHeader className="pb-3"><CardTitle className="text-sm flex items-center gap-2"><Flag className="h-4 w-4 text-status-warning" />{flags.open} open flag{flags.open === 1 ? '' : 's'}</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {flags.items.length === 0 && <p className="text-xs text-muted-foreground">Platform Admins read the reasons.</p>}
+        {flags.items.map((f) => (
+          <div key={f.id} className="rounded-md border p-2 space-y-1" data-flag={f.id}>
+            <p className="text-xs text-muted-foreground">{f.mine ? 'You' : f.by?.name ?? 'Someone'} · {formatDate(f.createdAt)}{f.version ? ` · version ${f.version}` : ''}</p>
+            <p className="whitespace-pre-wrap break-words">{f.reason}</p>
+            {canResolve && (resolving === f.id ? (
+              <div className="space-y-1">
+                <Label htmlFor={`res-${f.id}`} className="text-xs">What was done about it</Label>
+                <Textarea id={`res-${f.id}`} value={resolution} onChange={(e) => setResolution(e.target.value)} maxLength={1000} rows={2} />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={resolution.trim().length < 3 || resolve.isPending} onClick={() => resolve.mutate(f.id)}><Check className="h-4 w-4 mr-1" />Resolve</Button>
+                  <Button size="sm" variant="outline" onClick={() => { setResolving(null); setResolution(''); }}>Cancel</Button>
+                </div>
+              </div>
+            ) : <Button size="sm" variant="outline" onClick={() => { setResolving(f.id); setResolution(''); }}>Resolve…</Button>)}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -172,7 +267,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
   const askReview = useAsks('scripts.review');
   useEffect(() => { setNote(''); setAck(false); }, [v.version]);
   const fail = (title: string) => (e: unknown) => toast({ title, description: apiMessage(e, 'Refused.'), variant: 'destructive' });
-  const submit = useMutation({ mutationFn: () => scriptsApi.submit(id, v.version), onSuccess: () => { toast({ title: 'Submitted for review' }); onChanged(); }, onError: fail('Not submitted') });
+  const submit = useMutation({ mutationFn: () => scriptsApi.submit(id, v.version), onSuccess: () => { toast({ title: 'Approved automatically', description: 'It goes to the approval signer within a minute.' }); onChanged(); }, onError: fail('Not submitted') });
   const withdraw = useMutation({ mutationFn: () => scriptsApi.withdraw(id, v.version), onSuccess: () => { toast({ title: 'Withdrawn to draft' }); onChanged(); }, onError: fail('Not withdrawn') });
   const review = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => scriptsApi.review(id, v.version, { decision, expectedSha256: v.contentSha256, note: note.trim() }),
@@ -201,7 +296,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
             <dt className="text-muted-foreground">Size</dt><dd>{v.contentBytes.toLocaleString()} bytes</dd>
             {v.submittedAt && (<><dt className="text-muted-foreground">Submitted</dt><dd>{formatDate(v.submittedAt)}</dd></>)}
             {v.decision && (<><dt className="text-muted-foreground">{v.status === 'APPROVED' ? 'Approved' : 'Rejected'}</dt>
-              <dd>by {v.decision.by?.name ?? 'unknown'}, {formatDate(v.decision.at)}: &ldquo;{v.decision.note}&rdquo;{v.decision.approvedSha256 ? ` · over ${shortHash(v.decision.approvedSha256)}` : ''}{v.decision.selfReviewed ? ' · self-reviewed (direct mode)' : ''}</dd></>)}
+              <dd>by {v.decision.by?.name ?? 'unknown'}, {formatDate(v.decision.at)}: &ldquo;{v.decision.note}&rdquo;{v.decision.approvedSha256 ? ` · over ${shortHash(v.decision.approvedSha256)}` : ''}{v.decision.selfReviewed ? ' · self-reviewed (direct mode)' : ''}{v.decision.autoApproved ? ' · approved automatically when saved; nobody reviewed it' : ''}</dd></>)}
           </dl>
           <details className="text-xs" data-testid="script-run-facts">
             <summary className="cursor-pointer font-medium">How it runs on a device</summary>
@@ -254,8 +349,8 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
           <CardContent className="space-y-3 text-sm">
             {v.you.canSubmit && (
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" disabled={submit.isPending} onClick={() => submit.mutate()}><Send className="h-4 w-4 mr-1" />Submit for review</Button>
-                <span className="text-xs text-muted-foreground">Someone with the review permission, other than you, decides it.</span>
+                <Button size="sm" disabled={submit.isPending} onClick={() => submit.mutate()}><Send className="h-4 w-4 mr-1" />Approve and use this draft</Button>
+                <span className="text-xs text-muted-foreground">It is approved automatically and sent to the approval signer.</span>
               </div>
             )}
             {v.you.canWithdraw && (

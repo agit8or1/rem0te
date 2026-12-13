@@ -5,6 +5,130 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.197.0] — 2026-12-13 · *Scriptorium*
+
+Scripts are approved automatically, anyone can flag one with a reason, only
+Platform Admins edit or delete them, and the starter set grows from 6 to 26.
+This is the owner's request of 2026-12-13: *"need easier way to approve
+scripts. Go ahead and auto approve all, have a way to edit, flag, delete
+scripts. only admins can edit or delete. if a tech flags a script, have a text
+box for reasons why. Also need more scripts."*
+
+### Why it was hard to use
+
+Before 0.197 a script could run only after:
+
+1. a second person reviewed it in the library, and was never its author;
+2. someone at L3 or above pressed *Enable* to propose it to the approval
+   signer;
+3. the signer's own rule added it to the allowlist.
+
+Production had 6 starter scripts: 5 waiting in review, 1 approved, and none on
+the signer's allowlist. So no script could run.
+
+### Approved automatically (`sc.auto-approval`, §187)
+
+- **Saving approves.** Adding a script, saving an edit or using an old draft
+  approves that version at once. It needs a fresh sign-in (*Confirm it is
+  you*, the check approving needed), because the version can run soon after.
+- **Recorded as what it is.** The approver is *Rem0te: approved
+  automatically, not reviewed* (`rem0te-auto-approval`), the version is
+  marked `autoApproved`, and the audit trail has
+  `SCRIPT_VERSION_AUTO_APPROVED` with the person who saved it. Migration 0166
+  refuses the mark with any other approver, the system approver without the
+  mark, and any later change to it. A self-review from 0.40's direct mode is
+  still recorded separately.
+- **The backlog.** Versions waiting in review are approved the same way,
+  once, at start-up, audited as the backlog. Drafts are left: nobody asked
+  for them to be used.
+- **Proposed by itself.** A sweep in the script-run module sends the newest
+  approved version of each script with no allowlist entry to the signer about
+  once a minute, as *Rem0te: proposed automatically*. The **signer's rule is
+  unchanged**. Production's default policy is direct mode, so the entry is
+  active at once. A passkey signer still waits for its approvers, and its
+  page says nobody reviewed the script. A revoked version is never proposed
+  again. `SCRIPT_AUTO_PROPOSE=off` stops the sweep, for test stacks.
+- **Why a system identity.** When the signer is not in direct mode, it refuses
+  a proposal whose library reviewer is also a contributor. Recording the
+  author as the approver would have made every automatic approval
+  unproposable there, and a self-review is not what happened anyway.
+- **What did not change:** each run is a signed plan the agent verifies
+  (§39); the agent still refuses a run approved by a contributor; manual
+  *Enable* still needs `scripts:enable`; and the library itself still never
+  talks to the signer (§23). Only the script-run module does.
+
+### Flag, edit, delete (`sc.flag-edit-delete`, §187)
+
+- **Flag.** Anyone who can see a script presses **Flag** on its page and
+  writes why (3–1000 characters). The script shows how many flags are open,
+  and the list shows a flag badge. Platform Admins read every reason and who
+  gave it, and **Resolve** each with what was done. Anyone else sees their
+  own. A flag is never deleted on its own (only with its script), and its
+  reason never changes.
+- **Edit.** Platform Admins only. Each edit is a new version, approved
+  automatically. Writing a new customer script still needs *Write scripts*.
+- **Delete.** Platform Admins only, with a reason and a fresh sign-in. The
+  script leaves the library, search and favourites, and no run or proposal
+  of it is accepted. Within a minute the sweep revokes its live allowlist
+  entries on the signer, so agents refuse it. Its versions, run history,
+  flags and audit stay, and its name is freed. It is a one-way mark in the
+  database (0166), not a row deletion.
+
+### 20 more starter scripts (`sc.master-catalog`)
+
+The starter set now has 26 scripts. The 20 new ones are:
+- **Read-only reports:** system information and uptime, pending restart,
+  stopped automatic services, network configuration, battery health, recent
+  event log errors, local Administrators, BitLocker status (never keys),
+  free disk space, top processes, Windows activation (never a product key),
+  listening TCP ports, startup programs, and Windows Update status.
+- **Low-risk fixes:** reset the Windows Update download cache, renew DHCP
+  leases (never `/release`), re-register in DNS, verify the WMI repository,
+  and SFC and DISM in scan-only mode.
+
+None downloads anything, restarts the computer or touches security
+software. `unit-script-catalog.mjs` checks each against the library's rules
+and parses it with PowerShell 7.7.1 (223/0). **None has run on real Windows
+PowerShell 5.1.**
+
+### Tests
+
+On scratch databases:
+- **`e2e-script-library.mjs` (133/0)** checks that:
+  - saving needs the step-up, and the approval is recorded as automatic;
+  - only admins edit; flags and resolutions work, with every refusal;
+  - deletion and every refusal of it behave as described;
+  - the global and starter scripts, and the backlog, are approved;
+  - the database refuses an automatic mark by a person, the system approver
+    without the mark, flipping the mark, a deletion or resolution without a
+    reason, undeleting, rewriting a flag, and deleting a flag on its own.
+- **`e2e-script-run.mjs` (90/0)** gains a section with the sweep on: it
+  proposes within a minute (`AWAITING_APPROVAL` on this passkey signer, whose
+  page says nobody reviewed it), revokes a deleted script's entry on the
+  signer with the reason, and a run of the deleted script is a 404.
+- `automation-schedule` 73/0 and `revocation` 44/0, both updated to save
+  with a step-up.
+
+§187 is mutation-tested: letting *Write scripts* holders edit, dropping the
+admin check on delete, and saving without the step-up each fail it. The
+API reference was checked against the booted API: 869 routes. The
+route-access inventory (§166) refused to start the API until the three new
+handlers were reviewed. Migration 0166 was tested in SQL first: its
+first version accepted a deletion with no reason (`char_length(NULL)`
+passes a CHECK), which the suite caught.
+
+### Also found
+
+CI's e2e job failed for 0.196.0 and 0.196.2 on one `r05-races` check,
+"refused at delivery … 0 of 0". The race it provokes did not happen, so there
+was nothing to count. It passes locally and passed in the 0.196.3 run.
+Recorded as `ops.e2e-flaky-r05-races`, not fixed here.
+
+Roadmap: `sc.auto-approval` (new, complete, automated), `sc.flag-edit-delete`
+(new, complete, automated), `sc.master-catalog` (note: 26 scripts),
+`sc.enable-l3` (note: the sweep proposes without Enable),
+`ops.e2e-flaky-r05-races` (new, not started)
+
 ## [0.196.4] — 2026-12-13 · *Keelson*
 
 Two settings that silently did nothing now say so, and two roadmap items that

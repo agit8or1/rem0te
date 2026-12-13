@@ -1115,7 +1115,7 @@
         "apps/api/scripts/e2e-script-library.mjs"
       ],
       "readiness": "none",
-      "note": "0.111: global scripts are the master catalog; the API adds six starter scripts (DNS flush, print queue, old temporary files, Group Policy refresh, clock resync, disk health) once each, as version 1 In review by 'Rem0te starter catalog', never approving, changing or enabling one. unit-script-catalog.mjs checks each against the library's rules and parses it with pwsh 7 in CI; e2e-script-library.mjs proves the seeding on a scratch database. Not one starter script has run on real Windows (Windows PowerShell 5.1), so readiness is none."
+      "note": "0.111: global scripts are the master catalog; the API adds six starter scripts (DNS flush, print queue, old temporary files, Group Policy refresh, clock resync, disk health) once each, as version 1 In review by 'Rem0te starter catalog', never approving, changing or enabling one. unit-script-catalog.mjs checks each against the library's rules and parses it with pwsh 7 in CI; e2e-script-library.mjs proves the seeding on a scratch database. Not one starter script has run on real Windows (Windows PowerShell 5.1), so readiness is none. 0.197: 26 starter scripts (20 added: read-only diagnostics and low-risk fixes such as pending restart, BitLocker status, free space, listening ports, Windows Update status and cache reset, DHCP renew, SFC and DISM scans), each approved automatically and proposed to the signer like any saved script (sc.auto-approval). unit-script-catalog.mjs passes 223/0 with pwsh 7.7.1; none has run on real Windows."
     },
     {
       "id": "sc.enable-l3",
@@ -1131,7 +1131,36 @@
         "apps/api/scripts/unit-presets.mjs"
       ],
       "readiness": "none",
-      "note": "0.111, the owner's rule of 2026-12-01: proposing an approved version to the approval signer's allowlist, and revoking it, needs scripts:enable (a Business Owner; the L3 — Senior Technician preset; a Business User only if given it) or, for a master-catalog script, a Platform Admin or the platform permission of the same name. Reviewing no longer carries it. The signer's own approval rules are unchanged. e2e-script-run.mjs refuses a reviewer without it (SCRIPTS_ENABLE_REQUIRED); unit tests cover the presets and both copies of the rule. Not yet used in production."
+      "note": "0.111, the owner's rule of 2026-12-01: proposing an approved version to the approval signer's allowlist, and revoking it, needs scripts:enable (a Business Owner; the L3 — Senior Technician preset; a Business User only if given it) or, for a master-catalog script, a Platform Admin or the platform permission of the same name. Reviewing no longer carries it. The signer's own approval rules are unchanged. e2e-script-run.mjs refuses a reviewer without it (SCRIPTS_ENABLE_REQUIRED); unit tests cover the presets and both copies of the rule. Not yet used in production. 0.197: manual Enable still needs scripts:enable, but the automatic proposal sweep (sc.auto-approval, the owner's decision of 2026-12-13) proposes every approved version without anyone pressing Enable."
+    },
+    {
+      "id": "sc.auto-approval",
+      "area": "scripting",
+      "title": "Scripts approved automatically when saved, and proposed to the approval signer by themselves",
+      "docs": "docs/script-library.md",
+      "release": "0.197",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-script-library.mjs",
+        "apps/api/scripts/e2e-script-run.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.197, the owner's decision of 2026-12-13 ('auto approve all'). Saving (create, edit, an old draft) approves the version after a fresh sign-in, recorded as approver rem0te-auto-approval with autoApproved (0166 CHECKs and trigger refuse anything else); versions waiting in review are approved once at start-up; drafts are left. The script-run sweep proposes the newest approved version with no entry every minute as rem0te-auto-propose; the signer's own rule decides (direct mode in production: active at once). §187. e2e-script-library.mjs 133/0 (approval recorded as such, step-up, backlog, database refusals) and e2e-script-run.mjs 90/0 (the sweep proposes within a minute, AWAITING_APPROVAL on a passkey signer whose page says nobody reviewed it; a deleted script's entry revoked on the signer) on scratch databases. Not yet used on the production signer."
+    },
+    {
+      "id": "sc.flag-edit-delete",
+      "area": "scripting",
+      "title": "Flag a script with a reason; Platform Admins edit, delete and resolve flags",
+      "docs": "docs/script-library.md",
+      "release": "0.197",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-script-library.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.197, the owner's request of 2026-12-13. Anyone who can see a script flags it with a reason (3-1000 characters); a Platform Admin reads every reason and resolves each with what was done; others see the count and their own. Editing and deleting are a Platform Admin's; delete takes a reason and a fresh sign-in, is a one-way mark (0166), hides the script from list, search, favourites, runs and proposals, frees its name, and the sweep revokes its live signer entries. Flags are never deleted on their own. e2e-script-library.mjs proves each refusal and the database rules."
     },
     {
       "id": "sc.master-catalog-updates",
@@ -5681,6 +5710,16 @@
       ],
       "readiness": "none",
       "note": "0.190: CI's e2e job on #332 (bd5b43f5) failed eleven suites, each a test behind a deliberate release decision, or a fixture the product had outgrown. The password rule (0.178): passwords with no capital passed only before a TenantSettings row existed (e2e-security-audit-0183, -0186). Reset of another person's password or access asks permissions.change (0.183): e2e-credential-release, e2e-security-audit and e2e-mfa-enrol now confirm first, and mfa-enrol writes its own ask rows. security.policy asks (0.127/0.170): e2e-security-policy-rollout writes ask rows, proves the refusal, confirms, and rolls back without a proof. Only a Platform Admin attaches an existing account (0.183 C1): e2e-invite-accept asserts the owner's 409 ACCOUNT_EXISTS and nothing written, then a Platform Admin attaches it. The offboarding suspension reason's new words (0.183 M1). The support queue hides a request about a computer the reader cannot see (0.183 L4): e2e-tray's Quinn now gets a 404 and does not see it in her list. Launcher tokens use the derived key (0.186 R08): e2e-security-audit-0189 signs with purposeKeyHex, and its clean-up no longer stops on a missing model, which had left a PSA connector that failed the browser suite's guided-setup skip checks. Proposed ClientSt0r features off by default (0.189): e2e-security-audit-0186 switches security_findings_v1 on. e2e-panel-upgrade uses pg_dump/pg_restore of the server's major version, and the e2e job runs them from the service's own postgres:16 image through wrappers in /usr/lib/postgresql/16/bin, because the runner's apt has no postgresql-client-16 (a newer client's SET transaction_timeout broke the restore). No product code changed and no assertion was weakened. The panel-upgrade fix is verified only by CI: this host's only client is 16."
+    },
+    {
+      "id": "ops.e2e-flaky-r05-races",
+      "area": "releases",
+      "title": "r05-races fails when the race it provokes does not happen ('0 of 0' refused at delivery)",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found 2026-12-13 reading CI: the e2e job failed for 0.196.0 (#353) and 0.196.2 (#355) on one r05-races check, 'each one refused at delivery is audited (ACTION_DISPATCH_BLOCKED, policy_revoked: 0 of 0)', i.e. no request landed in the delivery-time window, so there was nothing to count. It passed 14/0 locally and in the 0.196.3 run. The check should force the window (or count only when it was reached) rather than depend on timing. 0.196.1's run also failed once in script-run (a FRONTDESK run) and has passed since; not reproduced."
     },
     {
       "id": "ops.deps-2026-12-11",

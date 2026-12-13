@@ -104,7 +104,7 @@ const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORI
 delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
-  MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', SNAPSHOT_SWEEP: 'off', RETENTION_SWEEP: 'off',
+  MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', SCRIPT_AUTO_PROPOSE: 'off', SNAPSHOT_SWEEP: 'off', RETENTION_SWEEP: 'off',
   APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
@@ -265,13 +265,12 @@ async function all() {
   section('Two library scripts, each approved and on the signer\'s allowlist');
   const lib = {};
   for (const [name, content] of [['first', S1], ['second', S2]]) {
-    let r = await req('POST', '/scripts', { s: fresh(S.abe), body: { scope: 'business', name: `RV ${name} ${sfx}`, description: `The ${name} script.`, risk: 'medium', parameters: DECLS, content } });
+    // 0.197: saving approves it automatically, after a fresh sign-in.
+    let r = await req('POST', '/scripts', { s: await stepUp(fresh(S.abe)), body: { scope: 'business', name: `RV ${name} ${sfx}`, description: `The ${name} script.`, risk: 'medium', parameters: DECLS, content } });
     const scriptId = r.data?.id;
     const v1 = await req('GET', `/scripts/${scriptId}/versions/1`, { s: S.abe });
     const versionId = v1.data?.id ?? v1.data?.version?.id;
-    await req('POST', `/scripts/${scriptId}/versions/1/submit`, { s: fresh(S.abe) });
-    r = await req('POST', `/scripts/${scriptId}/versions/1/review`, { s: await stepUp(fresh(S.rae)), body: { decision: 'approve', expectedSha256: sha(content), note: 'read it' } });
-    const reviewed = r.data?.status === 'APPROVED';
+    const reviewed = v1.data?.status === 'APPROVED';
     r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: fresh(S.rae) });
     const entry = r.data;
     await approve(entry.id, pk.olivia, { script: true });

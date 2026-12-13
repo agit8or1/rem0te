@@ -630,6 +630,10 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       submit: 'service',
       withdraw: 'service',
       review: 'service',
+      // 0.197 (§187): delete and resolve a flag check isPlatformAdmin in the service; flag checks the script is visible (load).
+      remove: 'service',
+      flag: 'service',
+      resolveFlag: 'service',
     },
   },
   ScriptRunController: {
