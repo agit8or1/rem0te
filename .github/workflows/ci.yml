@@ -54,6 +54,14 @@ jobs:
       - name: Versions and changelog
         run: node scripts/check-versions.mjs
 
+      # The deploy target installs the API's runtime dependencies with npm,
+      # from the generated manifest; CI tests pnpm's tree. 0.195.1 went down
+      # at the target because an open-ended override let npm take
+      # path-to-regexp 9 where pnpm had 8 (§185). Fails when npm cannot
+      # resolve the manifest or lands on a different release line.
+      - name: Target manifest resolves like the tested tree
+        run: node scripts/check-target-manifest.mjs
+
       # Development status (0.103): docs/roadmap.json is valid, the grading
       # rules hold, and the generated ROADMAP.md, README block, card, JSON and
       # console figures are what it gives. A status changes with its work.

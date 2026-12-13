@@ -264,6 +264,11 @@ previous build's files 404s every browser that already had the app open.
   cd /opt/reboot-remote/api && sudo npm install --omit=dev
   ```
 
+  `scripts/check-target-manifest.mjs` (CI, §185) does that resolution and
+  compares it with pnpm's tree: an open-ended override let npm take
+  path-to-regexp 9 where pnpm had 8, and 0.195.1 failed to start at the
+  target. Run it before a deploy that moves a production dependency.
+
   **Check that npm can resolve the tree before rsyncing anything**, because
   pnpm and npm disagree: pnpm is lenient about peer ranges and npm is not. A
   NestJS 12 bump passed all of CI under pnpm and was refused outright by npm at

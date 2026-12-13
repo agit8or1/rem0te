@@ -5,6 +5,57 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.195.2] — 2026-12-13 · *Tinsmith*
+
+0.195.1 failed to start at the deploy target, and the API was down for about
+two minutes. This release fixes the cause and adds the check that would have
+caught it.
+
+### What broke
+
+`npm install --omit=dev` at the target installed `path-to-regexp` 9.0.1. On
+restart, `@nestjs/core` 12 failed to load with `SyntaxError: The requested
+module 'path-to-regexp' does not provide an export named 'TokenData'`, and
+systemd restarted it every five seconds from about 18:18 to 18:20 UTC.
+
+The override in `pnpm-workspace.yaml` was `'path-to-regexp': '>=8.4.0'`, with
+no upper bound. pnpm's lockfile held 8.4.2, so CI and every e2e suite ran on
+8.x. npm at the target has no lockfile for that range and resolved it fresh,
+to the newest release: 9.0.1, a major published on 2026-12-04 that removes
+`TokenData`. The 0.195.1 release checks showed that npm could resolve the
+manifest. They did not show that npm would pick the same versions.
+
+The target was pinned to 8.4.2 and reinstalled. The API came back with all
+866 routes, and heartbeats resumed within a minute. The agent was then
+published (0.195.1, targets v103).
+
+### The fix (§185, `releases.target-manifest-parity`)
+
+- The override is now `'>=8.4.0 <9.0.0'`.
+- New `scripts/check-target-manifest.mjs`, run by CI's `check` job. It
+  generates the target manifest and resolves it with `npm install --omit=dev
+  --package-lock-only`. It fails if npm cannot resolve it, or would install
+  any package at a major version (for 0.x, a minor) that pnpm's production
+  tree for the API lacks.
+- Run against 0.195.1, the check also found two stale lockfile entries that
+  had drifted unnoticed. `@nestjs/common` 12.6.3 pins `file-type` 22.3.0,
+  but the lockfile still held 22.0.2 with `@tokenizer/inflate` 0.4, while
+  npm resolved 0.6. And `@types/express` asks for `@types/body-parser` `*`,
+  locked at 1.x while npm resolves 2.x.
+- The lockfile now has `file-type` 22.3.0, `@tokenizer/inflate` 0.6.1 and
+  `@types/body-parser` 2.2.0, all published more than 7 days ago. `strtok3`
+  is held at 10.8.0, because 10.9.0 is a day old. The check passes for 238
+  production packages.
+- `CLAUDE.md`'s deploy trap now names the script.
+- On the moved lockfile, against a scratch database: `smoke`, `full`,
+  `public-api`, `presets` (114/0), `software-deploy` (157/0) and
+  `software-catalog` (84/0) all pass. Mutation-tested: with the override
+  unbounded again, both checks fail (§185 statically, and the script by
+  reporting path-to-regexp 9.0.1).
+
+Roadmap: `releases.target-manifest-parity` (new, complete, automated),
+`deps.nestjs-12` (validated, production)
+
 ## [0.195.1] — 2026-12-13 · *Tinsmith*
 
 Major dependency upgrades from the audit's phase 6, done on the owner's
