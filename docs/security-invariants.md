@@ -6038,6 +6038,12 @@ Nothing is relaxed.
   gate itself is unchanged. A new check holds the step's order: an ACTIVE
   computer only, with live alerts applied before the agent's block is built.
 
+  Three more §183 checks (0.195, after the owner accepted the recommendations):
+  - pnpm installs with `trustPolicy: no-downgrade`, excluding at most three
+    versions, each named exactly;
+  - `minimumReleaseAge` stays at least one day;
+  - `bench-console.mjs` builds no regular expression from `BENCH_ONLY`.
+
 - **Semgrep blocks now, on a stated bar.** `scan-gate.mjs --semgrep`, in the
   `semgrep-gate` job, reads the report the scan job keeps. It blocks a result
   with no inline suppression whose rule is at `error` level and not tagged LOW

@@ -6,7 +6,7 @@
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 365,
-    "development": 89,
+    "development": 90,
     "testing": 51,
     "readiness": 14
   },
@@ -15,16 +15,16 @@
   "grades": 379,
   "levels": {
     "implementation": {
-      "complete": 340,
+      "complete": 341,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 36
+      "not_started": 35
     },
     "testing": {
       "validated": 65,
-      "automated": 261,
-      "none": 53
+      "automated": 262,
+      "none": 52
     },
     "readiness": {
       "production": 50,
@@ -272,6 +272,7 @@
     "sec.legacy-trust-default",
     "sec.codeql-first-triage",
     "sec.pnpm-install-policy",
+    "sec.pnpm-trust-policy",
     "sec.dast",
     "ra.tray-user-keys",
     "dm.pool-limits",
@@ -340,7 +341,6 @@
     "sec.standard-agent-portal-trust",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
-    "sec.pnpm-trust-policy",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -640,8 +640,8 @@
       "id": "security",
       "title": "Security",
       "items": 148,
-      "development": 84,
-      "testing": 44,
+      "development": 85,
+      "testing": 45,
       "readiness": 8
     },
     {
@@ -3344,8 +3344,8 @@
       "id": "sec.pnpm-trust-policy",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

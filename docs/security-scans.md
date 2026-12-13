@@ -187,7 +187,8 @@ below. No suppression comment was added in 0.191, and `security-scans.yml`'s rul
   both. **#45 `trustPolicy: no-downgrade` was not adopted:** pnpm 11.27
   refuses three locked versions under it (chokidar 4.0.3,
   eslint-import-resolver-typescript 3.10.1, semver 6.3.1) and fails the
-  install. It waits as `sec.pnpm-trust-policy`.
+  install. It waits as `sec.pnpm-trust-policy`. **Adopted in 0.195**, with
+  those three exact versions in `trustPolicyExclude` (below).
 - **Scripts and labs.** The four Windows and POSIX lab scripts wrote their
   evidence to the predictable `tmpdir()/lab-part` when neither `--part` nor
   `RUNNER_TEMP` was given (#168–#176); they now make a fresh 0700
@@ -259,7 +260,7 @@ None found in product code. Two notes for the owner:
 | 42 | Semgrep | `dynamic-urllib-use-detected` | `deploy/scripts/rem0te-external-check.py:40` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). rem0te-external-check.py builds an https URL from this host's own configured name, with certificate verification. |
 | 43 | Semgrep | `pnpm-block-exotic-sub-dependencies` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.191: blockExoticSubdeps: true; pnpm install --frozen-lockfile still passes. |
 | 44 | Semgrep | `pnpm-minimum-release-age` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.191: minimumReleaseAge: 1440 written down (pnpm 11's default); pnpm install --frozen-lockfile still passes. |
-| 45 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | false positive | Won't fix now: trustPolicy: no-downgrade refuses three locked versions (chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1, semver 6.3.1) and fails every install. Tracked as sec.pnpm-trust-policy. |
+| 45 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.195: `trustPolicy: no-downgrade` with the three refused versions excluded by exact version (lint/build tooling only); the frozen install passes and §183 holds the policy |
 | 46 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/action_windows.go:232` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). Absolute or fixed program, argument array, no shell: installedRustdeskExe() (%ProgramFiles%\\RustDesk) with the constant --get-id (§80). |
 | 47 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/action_windows.go:301` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). Absolute or fixed program, argument array, no shell: System32 shutdown.exe or wevtutil.exe only, arguments from the closed maintenance catalog (§14, §32). |
 | 48 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/cmd/rem0te-tray/main_windows.go:529` | false positive | Triaged in 0.187 (inline nosemgrep, not applied by the upload). Absolute or fixed program, argument array, no shell: the tray starts its own executable for the chat window with --chat-window and the pinned portal (§45, §55). |
@@ -492,7 +493,7 @@ them. The run on 0.191 itself raised seven new alerts:
 | 264 | CodeQL | `js/http-to-file-access` | `apps/api/scripts/e2e-policy-expiry.mjs:189` | used in tests | The suite writes the approval keys its own loopback scratch API served to a temporary folder for the agent simulator. |
 | 265 | CodeQL | `js/http-to-file-access` | `apps/api/scripts/e2e-policy-expiry.mjs:273` | used in tests | As #264. |
 | 266 | Semgrep | `detect-insecure-websocket` | `docs/security-scans.md:257` | false positive | A row of this page's table describing #40 (`hbbs-probe.py --no-tls`); documentation, no code. |
-| 267 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | won't fix now | #45 again: `trustPolicy: no-downgrade` refuses three locked versions and fails every install (`sec.pnpm-trust-policy`). |
+| 267 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | **fixed** | Fixed in 0.195: `trustPolicy: no-downgrade` with the three refused versions excluded by exact version (lint/build tooling only); the frozen install passes and §183 holds the policy |
 | 268 | Semgrep | `pnpm-minimum-release-age` | `pnpm-workspace.yaml:12` | won't fix now | The rule asks for 10080 minutes. Tried on 2026-12-11: pnpm 11.27 then refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix) and fails every frozen install. It stays 1440; Dependabot's seven-day cooldown already holds its own updates back a week (`sec.pnpm-release-age-7d`). |
 | 269 | CodeQL | `js/incomplete-multi-character-sanitization` | `apps/web/scripts/gen-docs-bundle.mjs:169` | **fixed** | Fixed in 0.191.3: a heading's table-of-contents text has tags stripped until none is left, then any stray `<` or `>`. Build time, over this repository's own pages. |
 | 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
@@ -573,6 +574,24 @@ CA), by fingerprint only. Result: 3 parseable keys, all the contract's
 only its trust root, its icons and `wua.ps1`, and Go never builds `_test.go`
 or `testdata/`; the in-app docs bundle reads only `docs/*.md`, so
 `docs/contracts/.../examples/keys/` stays out.
+
+### Follow-up on the owner's acceptance (0.195)
+
+The owner accepted the remaining recommendations, and two of the exceptions turned out to be fixable after all:
+
+- **`bench-console.mjs` regex-dos.** `BENCH_ONLY` is now a `|`-separated list of label fragments matched as
+  plain text, in the same `A|B` form the docs already used. Nothing builds a regular expression from the
+  environment any more.
+- **`pnpm-trust-policy`.** `trustPolicy: no-downgrade` is on. A locked version whose trust evidence is weaker
+  than an earlier release of the same package (lost provenance, a possible takeover) now fails the install.
+  pnpm 11.27 refuses exactly three locked versions under it, all lint or build tooling and none in a production
+  install: chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1. Each is excluded by exact
+  version, so a new release of any of them is still checked. With the exclusions,
+  `pnpm install --frozen-lockfile` passes (975 entries); without them, it fails on exactly those three.
+
+**`pnpm-minimum-release-age` stays a warning.** The setting is one day; Semgrep suggests seven. Seven would
+reject 60 entries already locked since 2026-12-07 (Next 16.5.1 and Radix) and fail every install. Dependabot
+already waits seven days before it proposes a version (cooldown). §183 holds the floor at one day.
 
 ## Suppressions
 

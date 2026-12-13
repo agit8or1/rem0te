@@ -5082,10 +5082,14 @@
       "area": "security",
       "title": "Adopt pnpm's trustPolicy: no-downgrade",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.191 (code scanning #45): pnpm 11.27 with trustPolicy: no-downgrade refuses chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1 as possible takeovers (older releases published without the provenance later ones carry), so every install fails. Adopt it once those leave the lockfile, or with a reviewed trustPolicyExclude."
+      "note": "Found in 0.191 (code scanning #45): pnpm 11.27 with trustPolicy: no-downgrade refuses chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1 as possible takeovers (older releases published without the provenance later ones carry), so every install fails. Adopt it once those leave the lockfile, or with a reviewed trustPolicyExclude. Adopted in 0.195 with that reviewed exclusion: trustPolicy: no-downgrade plus trustPolicyExclude naming exactly those three versions (lint/build tooling, none in a production install). pnpm install --frozen-lockfile passes (975 entries) and fails without the exclusions. §183 (CI) holds the policy on, at most three exclusions, each one exact version.",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.195"
     },
     {
       "id": "sec.dast",

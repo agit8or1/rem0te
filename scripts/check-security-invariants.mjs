@@ -17281,6 +17281,18 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§183 Scanner gate and test material (0.195): Semgrep blocks on a stated bar, no regex from a variable at the audited sites, nothing test-only ships');
 }
 
+{
+  // §183 (0.195): pnpm refuses a locked version whose trust evidence fell (trustPolicy: no-downgrade).
+  // Exclusions name one exact version each, at most three, and the policy itself stays on.
+  const ws = read('pnpm-workspace.yaml');
+  const excl = (/^trustPolicyExclude:\n((?:  - .+\n)+)/m.exec(ws)?.[1] ?? '').split('\n').filter(Boolean).map((l) => l.replace(/^  - /, '').replace(/^'|'$/g, ''));
+  check('§183: pnpm installs with trustPolicy: no-downgrade, excluding at most three exact versions',
+    /^trustPolicy: no-downgrade$/m.test(ws) && excl.length <= 3 && excl.every((e) => /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+$/.test(e)),
+    `trustPolicy missing, or an exclusion is not one exact version: ${JSON.stringify(excl)}`);
+  check('§183: the minimum release age stays at least one day', Number(/^minimumReleaseAge: (\d+)$/m.exec(ws)?.[1] ?? 0) >= 1440, 'minimumReleaseAge below 1440');
+  check('§183: bench-console builds no regular expression from BENCH_ONLY', !/new RegExp\(process\.env/.test(read('apps/api/scripts/bench-console.mjs')), 'bench-console new RegExp(process.env…)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

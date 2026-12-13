@@ -133,6 +133,20 @@ none is bumped here; they are recorded as future work with that reason. Go
 module updates available to the agent are minor or indirect, and none
 carries a finding.
 
+### pnpm refuses trust downgrades (`sec.pnpm-trust-policy`)
+
+`trustPolicy: no-downgrade` is on. A locked version with weaker trust
+evidence than an earlier release of the same package (lost provenance, a
+possible takeover) now fails the install. 0.191 left it off because pnpm
+refuses three locked versions under it. Those three are now excluded by
+exact version: chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and
+semver 6.3.1, all lint or build tooling and none in a production install.
+The frozen install passes (975 entries) and fails without the exclusions.
+§183 holds the policy on, with at most three exclusions, each one exact
+version. `minimumReleaseAge` stays at one day: seven would reject 60 entries
+locked since 2026-12-07. `bench-console.mjs`'s `BENCH_ONLY` is matched as
+plain label fragments, so no Semgrep regex warning is left.
+
 ### Measured
 
 | | Before | After |
@@ -147,7 +161,7 @@ carries a finding.
 | Transactions per heartbeat (1,000 computers) | 26.6–28.5 | 23.5–25.3 |
 | Known dependency vulnerabilities (pnpm audit, all) | 0 | 0 |
 
-Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated), `cs.revision2-compat` (new, complete, automated), `perf.heartbeat-reads` (new, complete, automated), `deps.major-upgrades` (new, future)
+Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated), `cs.revision2-compat` (new, complete, automated), `perf.heartbeat-reads` (new, complete, automated), `deps.major-upgrades` (new, future), `sec.pnpm-trust-policy` (complete, automated)
 
 ## [0.194.3] — 2026-12-12 · *Lattice*
 
