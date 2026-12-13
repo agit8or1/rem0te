@@ -1,33 +1,33 @@
 {
   "schema": 2,
-  "version": "0.195.1",
+  "version": "0.195.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 368,
+    "items": 369,
     "development": 89,
-    "testing": 50,
+    "testing": 51,
     "readiness": 14
   },
-  "tracked": 408,
+  "tracked": 409,
   "futureItems": 40,
-  "grades": 382,
+  "grades": 383,
   "levels": {
     "implementation": {
-      "complete": 343,
+      "complete": 344,
       "substantial": 1,
       "partial": 1,
       "early": 1,
       "not_started": 36
     },
     "testing": {
-      "validated": 65,
+      "validated": 66,
       "automated": 264,
       "none": 53
     },
     "readiness": {
-      "production": 50,
+      "production": 51,
       "lab": 15,
       "none": 317
     }
@@ -305,7 +305,7 @@
     "quality.dynamic-regex",
     "perf.heartbeat-reads",
     "deps.otplib-13",
-    "deps.nestjs-12",
+    "releases.target-manifest-parity",
     "ra.rustdesk-permissions-explicit",
     "ra.unlock-privacy-session",
     "sec.codescan-second-run",
@@ -674,10 +674,10 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 24,
-      "development": 92,
-      "testing": 39,
-      "readiness": 0
+      "items": 25,
+      "development": 93,
+      "testing": 42,
+      "readiness": 4
     }
   ],
   "items": [
@@ -3731,6 +3731,14 @@
     },
     {
       "id": "deps.nestjs-12",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 100,
+      "readiness": 100
+    },
+    {
+      "id": "releases.target-manifest-parity",
       "area": "releases",
       "scope": "current",
       "development": 100,

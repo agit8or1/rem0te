@@ -17308,6 +17308,18 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§184: CI runs the TOTP oracle test', /node apps\/api\/scripts\/unit-totp\.mjs/.test(read('.github/workflows/ci.yml')), 'ci.yml');
 }
 
+{
+  // §185 (0.195.2): the deploy target's npm resolves the release lines CI tested.
+  const ws = read('pnpm-workspace.yaml'), ci = read('.github/workflows/ci.yml'), tm = read('scripts/check-target-manifest.mjs');
+  check('§185: CI resolves the generated target manifest with npm and compares it with the tested tree',
+    /run: node scripts\/check-target-manifest\.mjs/.test(ci)
+      && /'--omit=dev', '--package-lock-only'/.test(tm) && /make-prod-manifest\.mjs/.test(tm)
+      && /if \(got && !want\.has\(got\)\) failures\.push/.test(tm) && /process\.exit\(1\)/.test(tm),
+    'ci.yml / scripts/check-target-manifest.mjs');
+  check('§185: the path-to-regexp override stays on the 8.x line NestJS 12 loads',
+    /^  'path-to-regexp': '>=8\.4\.0 <9\.0\.0'$/m.test(ws), "pnpm-workspace.yaml path-to-regexp override");
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

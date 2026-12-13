@@ -6091,4 +6091,23 @@ neighbouring 30-second steps without anyone noticing. The checks hold:
 Widening the tolerance and importing otplib in the service were each tried
 and caught.
 
+§185 (0.195.2) is target manifest parity (`releases.target-manifest-parity`).
+CI tests the tree pnpm resolved, but the deploy target installs the API's
+runtime dependencies with npm, from the manifest `make-prod-manifest.mjs`
+generates. 0.195.1 took the production API down for about two minutes on
+2026-12-13: the `path-to-regexp: '>=8.4.0'` override had no upper bound,
+pnpm's lockfile held 8.4.2, and npm resolved the range fresh to 9.0.1, which
+no longer exports `TokenData`. `@nestjs/core` 12 failed to load on its first
+start at the target, after every suite had passed. The checks hold:
+- CI's `check` job runs `scripts/check-target-manifest.mjs`. It generates the
+  manifest, resolves it with `npm install --omit=dev --package-lock-only`, and
+  fails when npm cannot resolve it, or would install a package at a major
+  version (for 0.x, a minor) that pnpm's production tree for the API does not
+  contain;
+- the `path-to-regexp` override is bounded to `<9.0.0`.
+
+Run against 0.195.1's tree, the script reported path-to-regexp 9.0.1, plus two
+stale lockfile entries that had drifted unnoticed (`@tokenizer/inflate` 0.4
+against npm's 0.6, `@types/body-parser` 1 against 2).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

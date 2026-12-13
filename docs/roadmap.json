@@ -5770,13 +5770,27 @@
       "docs": "docs/architecture.md",
       "release": "0.195.1",
       "implementation": "complete",
-      "testing": "automated",
+      "testing": "validated",
       "tests": [
         "apps/api/scripts/e2e-smoke.mjs",
         "apps/api/scripts/e2e-full.mjs"
       ],
+      "readiness": "production",
+      "note": "0.195.1: @nestjs/common, core and platform-express 11 -> 12.6.3; config 12.1.1, jwt 12.0.5, passport 12.0.2, schedule 12.0.4 (all published at least 17 days earlier). No source change: 0 type errors. The booted API maps 866 routes, identical to docs/API-REFERENCE.md (gen-api-reference --check). The generated production manifest resolves under npm --omit=dev with 0 vulnerabilities, which was the step that refused NestJS 12 before. 0.195.2: in production since 2026-12-13. Its first start at the target failed for about two minutes: npm resolved the open-ended path-to-regexp override to 9.0.1, which @nestjs/core 12 cannot load (TokenData). The target was pinned to 8.4.2, the API mapped 866 routes and heartbeats resumed; the override is now bounded (§185, releases.target-manifest-parity)."
+    },
+    {
+      "id": "releases.target-manifest-parity",
+      "area": "releases",
+      "title": "The deploy target resolves the dependency release lines CI tested",
+      "docs": "docs/security-invariants.md",
+      "release": "0.195.2",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-target-manifest.mjs"
+      ],
       "readiness": "none",
-      "note": "0.195.1: @nestjs/common, core and platform-express 11 -> 12.6.3; config 12.1.1, jwt 12.0.5, passport 12.0.2, schedule 12.0.4 (all published at least 17 days earlier). No source change: 0 type errors. The booted API maps 866 routes, identical to docs/API-REFERENCE.md (gen-api-reference --check). The generated production manifest resolves under npm --omit=dev with 0 vulnerabilities, which was the step that refused NestJS 12 before."
+      "note": "0.195.2 (§185): CI's check job generates the target manifest, resolves it with npm install --omit=dev --package-lock-only and fails when npm cannot resolve it or lands on a release line pnpm's production tree does not contain. Written after 0.195.1's path-to-regexp 9 outage at the target. Against 0.195.1 it reported path-to-regexp 9.0.1, @tokenizer/inflate 0.6 (pnpm 0.4) and @types/body-parser 2 (pnpm 1); with the override bounded and the lockfile moved to file-type 22.3.0 / inflate 0.6.1 / body-parser types 2.2.0 it passes for 238 packages."
     },
     {
       "id": "web.react-compiler-lint",
