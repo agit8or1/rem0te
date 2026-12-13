@@ -1172,8 +1172,10 @@ export class EnrollmentService {
     // signed_only it is handed nothing to run, or — when portal-mediated
     // migration is allowed — only the reinstall flag, which fetches the
     // migration script in place of an installer.
+    // Read once per heartbeat (0.195): the migration step below takes the same answer.
+    let trustGate: 'pass' | 'withhold' | 'migrate' = 'pass';
     if (authenticated) {
-      const gate = await this.updateTrust.gateForHeartbeat(dto.updateChannel === 'signed' ? 'signed' : 'legacy');
+      const gate = trustGate = await this.updateTrust.gateForHeartbeat(dto.updateChannel === 'signed' ? 'signed' : 'legacy');
       if (gate === 'withhold') {
         updateRustdesk = null;
         reinstallAgent = null;
@@ -1194,7 +1196,7 @@ export class EnrollmentService {
         const mig = await this.agentMigration.forHeartbeat({
           endpointId: node.endpointId, channel: dto.updateChannel === 'signed' ? 'signed' : 'legacy',
           updatesHeld, rolloutManaged,
-          gate: dto.updateChannel === 'signed' ? 'pass' : await this.updateTrust.gateForHeartbeat('legacy'),
+          gate: trustGate,
         });
         if (mig) {
           updateRustdesk = null;
@@ -1290,8 +1292,7 @@ export class EnrollmentService {
     let monitor: Awaited<ReturnType<MonitoringService['heartbeatConfig']>> = null;
     if (authenticated) {
       try {
-        await this.monitoring.onLiveSample(node.endpointId);
-        monitor = await this.monitoring.heartbeatConfig(node.endpointId);
+        monitor = await this.monitoring.heartbeatStep(node.endpointId);
       } catch (e) {
         this.logger.warn(`Monitoring step failed for endpoint ${node.endpointId}: ${String(e)}`);
       }

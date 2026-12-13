@@ -6032,6 +6032,12 @@ variable, and test material kept out of what ships (`docs/security-scans.md`
 `security.semgrep-gate`, `quality.dynamic-regex`, `security.test-material`).
 Nothing is relaxed.
 
+  Two neighbouring checks follow 0.195's heartbeat change (audit phase 5):
+  the monitoring step is one call, `heartbeatStep`. The check that only an
+  authenticated heartbeat is handed monitor queries now names that call; the
+  gate itself is unchanged. A new check holds the step's order: an ACTIVE
+  computer only, with live alerts applied before the agent's block is built.
+
 - **Semgrep blocks now, on a stated bar.** `scan-gate.mjs --semgrep`, in the
   `semgrep-gate` job, reads the report the scan job keeps. It blocks a result
   with no inline suppression whose rule is at `error` level and not tagged LOW

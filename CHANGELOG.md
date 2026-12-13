@@ -8,8 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [0.195.0] — 2026-12-13 · *Tinsmith*
 
 The first part of the corrective maintenance release from the 2026-12-12
-independent audit: phases 1 to 4, covering scanner findings, lint warnings,
-the secret-scanner review and the ClientSt0r contract revision. Every finding
+independent audit: phases 1 to 6, covering scanner findings, lint warnings,
+the secret-scanner review, the ClientSt0r contract revision, performance and
+dependencies. Every finding
 was checked against HEAD (ec74c65c) before anything changed. Invariant §183.
 
 ### Semgrep now blocks, on a stated bar (`security.semgrep-gate`)
@@ -106,6 +107,32 @@ records the finding and proposes CS-14 to ClientSt0r: assert `>= 2`, and pin
 `examples/revision-3/` when ClientSt0r moves to revision 3. ClientSt0r's
 repository is not touched.
 
+### Heartbeats read less (`perf.heartbeat-reads`)
+
+A CPU profile of the API under `bench-heartbeat.mjs`, plus a query log of
+its steady rounds, found three reads repeated within one heartbeat:
+- the monitoring step read the computer and its monitors twice;
+- a legacy-channel heartbeat read the update-trust mode twice.
+
+Each is now read once. The result is unchanged: resolving both kinds of
+monitor together evaluates the same groups for every key. At 1,000
+computers, transactions per heartbeat fell from 26.6–28.5 to 23.5–25.3. CPU
+and throughput moved with the shared host's load by more than the
+difference, so `docs/server-sizing.md` does not claim them as a gain. The
+affected e2e suites pass on a scratch database: monitoring 142/0,
+group-policies 77/0, alert-quality 47/0, dual-agent 33/0, agent-upgrade,
+auto-migration, signed-updates 54/0.
+
+### Dependencies (`deps.major-upgrades`)
+
+`pnpm audit` reports no vulnerability, in production or in development
+dependencies. govulncheck, OSV and Trivy pass on this branch. 17 packages
+are a major version behind (NestJS 12, Prisma 7, helmet 9, otplib 13 in
+production). Each is a migration with breaking changes, not maintenance, so
+none is bumped here; they are recorded as future work with that reason. Go
+module updates available to the agent are minor or indirect, and none
+carries a finding.
+
 ### Measured
 
 | | Before | After |
@@ -117,8 +144,10 @@ repository is not touched.
 | Committed private keys matching production | not checked | 0 of 3 |
 | Security invariants | 2,162 | 2,171 |
 | Revision 2 compatibility checked in CI | no | yes (3 checks; `unit-integration-r3` 49 → 52) |
+| Transactions per heartbeat (1,000 computers) | 26.6–28.5 | 23.5–25.3 |
+| Known dependency vulnerabilities (pnpm audit, all) | 0 | 0 |
 
-Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated), `cs.revision2-compat` (new, complete, automated)
+Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated), `cs.revision2-compat` (new, complete, automated), `perf.heartbeat-reads` (new, complete, automated), `deps.major-upgrades` (new, future)
 
 ## [0.194.3] — 2026-12-12 · *Lattice*
 

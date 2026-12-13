@@ -5718,6 +5718,33 @@
       "note": "0.195: the audit's five ESLint warnings are fixed in code. host-runner.ts uses starGlobMatch (only * is special, bounded steps), parsers.ts one literal per APT key, pki.ts string scanning for the PEM block and the plist value (pki.ts still imports only node:crypto), key-throttler.guard.ts Record<string, unknown>. installer-base.ts's three assembled patterns (Semgrep regex-dos #26-#28) are now a parser that accepts the same strings. unit-text-match (8 checks) compares each replacement with the old pattern over intended and malformed input. ESLint went from 5 warnings to 0 (API and web), and lint now runs with --max-warnings 0."
     },
     {
+      "id": "perf.heartbeat-reads",
+      "area": "releases",
+      "title": "One heartbeat reads its computer, monitors and update-trust mode once each",
+      "docs": "docs/server-sizing.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-signed-updates.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (audit phase 5): profile plus query log of bench-heartbeat showed the monitoring step reading the computer and its monitors twice and a legacy heartbeat reading the update-trust mode twice. Now once each (MonitoringService.heartbeatStep; the trust gate is reused). bench-heartbeat at 1,000 computers: 26.6-28.5 -> 23.5-25.3 transactions per heartbeat; CPU and throughput within host noise, not claimed. e2e-monitoring 142/0, group-policies 77/0, alert-quality 47/0, dual-agent 33/0, agent-upgrade, auto-migration, signed-updates 54/0 on a scratch database."
+    },
+    {
+      "id": "deps.major-upgrades",
+      "area": "releases",
+      "title": "Major dependency upgrades: NestJS 12, Prisma 7, helmet 9, otplib 13, TypeScript 7, Tailwind 4, ESLint 10",
+      "docs": "docs/security-scans.md",
+      "scope": "future",
+      "scopeReason": "Each is a migration with breaking changes, not maintenance; no current version has a known vulnerability (pnpm audit 0 on 2026-12-13), and a NestJS 12 bump was refused by npm at the deploy target before (CLAUDE.md).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.195 (audit phase 6). pnpm outdated: 17 packages a major behind (production: @nestjs/* 11 -> 12, @prisma/client 5 -> 7, helmet 8 -> 9, otplib 12 -> 13). Each needs its own release with the deploy manifest regenerated and npm resolution checked at the target."
+    },
+    {
       "id": "ra.rustdesk-permissions-explicit",
       "area": "remote-access",
       "title": "Every RustDesk permission written explicitly by the installers",

@@ -692,7 +692,15 @@ check(
   const enr = read('apps/api/src/enrollment/enrollment.service.ts');
   const mr = enr.slice(enr.indexOf('async monitorReport('), enr.indexOf('async monitorReport(') + 900);
   check('a monitor report needs the device secret', /secretMatches\(node\.agentSecretHash, dto\.agentSecret\)/.test(mr) && /UnauthorizedException/.test(mr), 'monitor-report must authenticate like command-result');
-  check('only an authenticated heartbeat is handed monitor queries', /if \(authenticated\) \{\s*try \{\s*await this\.monitoring\.onLiveSample/.test(enr), 'heartbeatConfig must be gated on authenticated');
+  check('only an authenticated heartbeat is handed monitor queries', /if \(authenticated\) \{\s*try \{\s*monitor = await this\.monitoring\.heartbeatStep\(node\.endpointId\)/.test(enr), 'heartbeatStep (0.195; onLiveSample + heartbeatConfig before) must be gated on authenticated');
+  {
+    // 0.195: the merged step still applies live alerts before it builds the agent's block, for an ACTIVE computer only.
+    const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+    const hs = mon.slice(mon.indexOf('async heartbeatStep('), mon.indexOf('private async agentConfigFor('));
+    check('the heartbeat monitoring step reads an ACTIVE computer and applies live alerts before the agent block',
+      /const ep = await this\.endpoint\(endpointId\);\s*if \(!ep\) return null;/.test(hs) && hs.indexOf('applyLiveRules(') > 0 && hs.indexOf('applyLiveRules(') < hs.indexOf('agentConfigFor(')
+        && /findFirst\(\{ where: \{ id: endpointId, status: 'ACTIVE' \}/.test(mon), 'heartbeatStep order or endpoint filter changed');
+  }
   const mon = [read('apps/api/src/monitoring/monitoring.service.ts'), read('apps/api/src/monitoring/monitoring-admin.service.ts'), read('apps/api/src/monitoring/alert-events.service.ts'), eng].join('\n');
   check('monitoring never sets or lifts a containment pause, or touches security alerts',
     !/containmentPause\.|securityAlert\.|alertSuppression\./.test(mon), 'maintenance windows are MonitorSuppression only');
