@@ -8,9 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [0.195.0] — 2026-12-13 · *Tinsmith*
 
 The first part of the corrective maintenance release from the 2026-12-12
-independent audit: phases 1 to 3, covering scanner findings, lint warnings and
-the secret-scanner review. Every finding was checked against HEAD (ec74c65c)
-before anything changed. Invariant §183.
+independent audit: phases 1 to 4, covering scanner findings, lint warnings,
+the secret-scanner review and the ClientSt0r contract revision. Every finding
+was checked against HEAD (ec74c65c) before anything changed. Invariant §183.
 
 ### Semgrep now blocks, on a stated bar (`security.semgrep-gate`)
 
@@ -78,6 +78,27 @@ matched. Nothing to escalate or rotate.
 bundle reads only `docs/*.md`, and every Gitleaks path allowlist is anchored
 at both ends.
 
+### ClientSt0r: revision 3, and peers still at revision 2 (`cs.revision2-compat`)
+
+The audit reported that rem0te advertises `ticket-rmm-v1` revision 3 while
+ClientSt0r's tests expect revision 2. Checked: revision 3 is what both sides
+agreed on 2026-11-11, built in 0.158. Revisions only add fields, so a peer at
+revision 2 keeps working.
+
+`unit-integration-r3.mjs` (CI) now proves it with three new checks:
+- every field of the revision 2 capabilities example is still present at
+  revision 3, with the same JSON type;
+- the only new top-level fields are the optional `capabilities` and
+  `diagnostics`;
+- each example set's `index.json` names its revision.
+
+Approvals, signing, delegation, and the organization-to-business binding are
+unchanged. The contract README now states the rule: read `contract_revision`
+as *at least* the revision a peer implements. `INTEGRATION_COORDINATION.md`
+records the finding and proposes CS-14 to ClientSt0r: assert `>= 2`, and pin
+`examples/revision-3/` when ClientSt0r moves to revision 3. ClientSt0r's
+repository is not touched.
+
 ### Measured
 
 | | Before | After |
@@ -88,8 +109,9 @@ at both ends.
 | Gitleaks, repository config, working tree | 5 | 1 (untracked build output) |
 | Committed private keys matching production | not checked | 0 of 3 |
 | Security invariants | 2,162 | 2,171 |
+| Revision 2 compatibility checked in CI | no | yes (3 checks; `unit-integration-r3` 49 → 52) |
 
-Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated)
+Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated), `cs.revision2-compat` (new, complete, automated)
 
 ## [0.194.3] — 2026-12-12 · *Lattice*
 

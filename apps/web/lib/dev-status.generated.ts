@@ -7,16 +7,16 @@ export const DEV_STATUS = {
   "version": "0.195.0",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 363,
+    "items": 364,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
   "futureItems": 39,
-  "grades": 377,
+  "grades": 378,
   "levels": {
     "implementation": {
-      "complete": 338,
+      "complete": 339,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -24,13 +24,13 @@ export const DEV_STATUS = {
     },
     "testing": {
       "validated": 65,
-      "automated": 259,
+      "automated": 260,
       "none": 53
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 312
+      "none": 313
     }
   },
   "platforms": [
@@ -127,10 +127,10 @@ export const DEV_STATUS = {
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 10,
+      "items": 11,
       "development": 100,
-      "testing": 55,
-      "readiness": 10
+      "testing": 54,
+      "readiness": 9
     },
     {
       "id": "console",

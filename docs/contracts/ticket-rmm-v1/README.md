@@ -24,6 +24,12 @@ The canonical interface between **ClientSt0r** and **rem0te**. rem0te owns it.
 `/capabilities` returns `contract_revision`. Revisions only add fields; a peer uses nothing newer than it
 implements.
 
+**Compatibility (0.195).** A peer reads `contract_revision` as *at least* the revision it implements, never as
+equal to it. A peer at revision 2 talking to a revision 3 rem0te gets every revision 2 field, unchanged in name and
+type, plus the optional revision 3 fields (`capabilities`, `diagnostics`), which it may ignore. `examples/*.json`
+is the revision 2 record and stays as it is; `examples/revision-3/` is the current set. Each `index.json` names its
+revision. `unit-integration-r3.mjs` checks both in CI.
+
 | Revision | rem0te | Adds |
 |---|---|---|
 | 1 | 0.25–0.29 | Jobs, events, action proposals (0.26), alerts and ticket links (0.29) |

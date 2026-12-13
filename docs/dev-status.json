@@ -5,17 +5,17 @@
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 363,
+    "items": 364,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 402,
+  "tracked": 403,
   "futureItems": 39,
-  "grades": 377,
+  "grades": 378,
   "levels": {
     "implementation": {
-      "complete": 338,
+      "complete": 339,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 65,
-      "automated": 259,
+      "automated": 260,
       "none": 53
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 312
+      "none": 313
     }
   },
   "builtUntested": [
@@ -252,6 +252,7 @@
     "sec.audit-0189-access-log",
     "sec.audit-0189-restore-args",
     "cs.proposed-feature-gate",
+    "cs.revision2-compat",
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
@@ -649,10 +650,10 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 10,
+      "items": 11,
       "development": 100,
-      "testing": 55,
-      "readiness": 10
+      "testing": 54,
+      "readiness": 9
     },
     {
       "id": "console",
@@ -3115,6 +3116,14 @@
     },
     {
       "id": "cs.proposed-feature-gate",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.revision2-compat",
       "area": "clientst0r-integration",
       "scope": "current",
       "development": 100,

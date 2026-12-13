@@ -4726,6 +4726,20 @@
       "note": "0.189 (P19, INTEGRATION_COORDINATION.md §12A). device_timeline_v1, ticket_create_request_v1 and security_findings_v1 were active as soon as a peer's signed capabilities listed them. Now each also needs CLIENTST0R_PROPOSED_FEATURES to name it, checked before the peer is asked; every sender refuses while off. The e2e runs a reference peer advertising every proposal and an unknown feature: with the switch absent or naming only an unknown word the capabilities document is never fetched and nothing is sent. Not tried against a real ClientSt0r."
     },
     {
+      "id": "cs.revision2-compat",
+      "area": "clientst0r-integration",
+      "title": "A revision 2 peer keeps working against revision 3, checked in CI",
+      "docs": "docs/contracts/ticket-rmm-v1/README.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-integration-r3.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (audit phase 4): the audit saw rem0te advertise revision 3 while ClientSt0r's tests expected 2. Revision 3 was agreed on 2026-11-11 and built in 0.158; revisions only add fields. unit-integration-r3 now checks that every field of the revision 2 capabilities example survives at revision 3 with the same JSON type, that the only new top-level fields are the optional capabilities and diagnostics, and that each example set's index names its revision. The contract README states the compatibility rule (read contract_revision as 'at least'). INTEGRATION_COORDINATION.md proposes CS-14 to ClientSt0r: assert >= 2 in its cross-peer tests. ClientSt0r's repository was not touched; its own run against rem0te remains cs.interop-record."
+    },
+    {
       "id": "sec.rustdesk-real-proof",
       "area": "security",
       "title": "Prove the 0.189 RustDesk and installer fixes on real Windows, Linux, macOS and RustDesk",

@@ -291,5 +291,41 @@ t('the worker holds request events under an integration pause without spending a
   assert.ok(d.indexOf("activePause(this.prisma, 'integration', ev.customerId)") < d.indexOf('signedPost(') && /lastDeliveryError: 'held: integration paused'/.test(d) && !/deliveryAttempts: attempts[^}]*held/.test(d));
 });
 
+// 0.195 (audit phase 4): a revision 2 peer keeps working against revision 3.
+// Revisions only add: every field the revision 2 capabilities example carries
+// is still there at revision 3 with the same JSON type, and the only new
+// top-level fields are the documented optional additions (P1). A peer pinned
+// to revision 2 reads `contract_revision >= 2`, not `== 2`.
+{
+  const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+  const capsOf = (f) => JSON.parse(readFileSync(path.join(exRoot, f), 'utf8')).response.body;
+  const r2 = capsOf('capabilities.json'), r3 = capsOf('revision-3/capabilities.json');
+  const sameShape = (a, b, at, out) => {
+    for (const [k, v] of Object.entries(a)) {
+      if (!(k in b)) { out.push(`${at}${k} missing`); continue; }
+      if (typeOf(v) !== typeOf(b[k])) { out.push(`${at}${k}: ${typeOf(v)} → ${typeOf(b[k])}`); continue; }
+      if (typeOf(v) === 'object') sameShape(v, b[k], `${at}${k}.`, out);
+      if (typeOf(v) === 'array' && typeOf(v[0]) === 'object' && typeOf(b[k][0]) === 'object') sameShape(v[0], b[k][0], `${at}${k}[].`, out);
+    }
+    return out;
+  };
+  t('revision 2 compatibility: every revision 2 capabilities field is still there, with the same type', () => {
+    assert.equal(r2.contract_revision, 2); assert.equal(r3.contract_revision, 3);
+    assert.deepEqual(sameShape(r2, r3, '', []), []);
+  });
+  t('revision 2 compatibility: revision 3 adds only the optional P1 fields at the top level', () => {
+    const added = Object.keys(r3).filter((k) => !(k in r2));
+    assert.deepEqual(added.sort(), ['capabilities', 'diagnostics']);
+    const shape = K.Capabilities.shape;
+    for (const k of added) assert.ok(shape[k].isOptional(), `${k} is optional in the runtime schema`);
+  });
+  t('revision 2 compatibility: the server advertises the current revision, and both example sets say which one they are', () => {
+    assert.equal(K.CONTRACT_REVISION, 3);
+    assert.equal(v2.contract_revision, 2);
+    assert.equal(JSON.parse(readFileSync(path.join(exRoot, 'revision-3', 'index.json'), 'utf8')).contract_revision, 3);
+    assert.ok(/contract_revision: CONTRACT_REVISION,/.test(src('integration/integration.controller.ts')));
+  });
+}
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${n} passed`);
