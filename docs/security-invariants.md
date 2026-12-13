@@ -6026,4 +6026,36 @@ a pause holds it; site beats customer; loosening asks. Unit:
 `unit-rotate-after-use.mjs` and `unit-remote-access.mjs` (in CI).
 **No rotation after use has run against a real Windows computer or RustDesk client.**
 
+§183 (0.195) is the Semgrep gate, the patterns no longer built from a
+variable, and test material kept out of what ships (`docs/security-scans.md`
+"Semgrep gate" and "Secret scanner review, 2026-12-13"; roadmap
+`security.semgrep-gate`, `quality.dynamic-regex`, `security.test-material`).
+Nothing is relaxed.
+
+- **Semgrep blocks now, on a stated bar.** `scan-gate.mjs --semgrep`, in the
+  `semgrep-gate` job, reads the report the scan job keeps. It blocks a result
+  with no inline suppression whose rule is at `error` level and not tagged LOW
+  or MEDIUM CONFIDENCE, unless `.semgrep-gate.json` accepts that rule at that
+  path with a reason. It also blocks a run that did not complete, a file
+  Semgrep could not scan that the same file does not list, and a report that
+  is missing, unreadable, not SARIF 2.1.0, not Semgrep's, has no results
+  array, or ran no rules. An exception names one rule at one path, never a
+  directory or wildcard.
+- **No pattern is assembled from a variable** in the sshd Include match
+  (`starGlobMatch`, only `*` is special, no backtracking blow-up), the APT
+  auto-upgrades parser (one literal per key), the MDM PEM and plist readers
+  (string scanning, still inside `pki.ts`, which imports only `node:crypto`),
+  or the installer address check (`isHostPort`, `isConfiguredBase`: the same
+  strings as before, https only in production). `unit-text-match.mjs`
+  compares each with the pattern it replaced over intended and malformed
+  input. API and web lint run with `--max-warnings 0`.
+- **Test material never ships.** The API build compiles only `src` and
+  `prisma`; nothing under `apps/api/src` names a TEST-ONLY key; the agent
+  embeds only its trust root, its icons and `wua.ps1`; the in-app docs bundle
+  reads only `docs/*.md`, so the contract's TEST-ONLY keys and examples stay
+  out. Every Gitleaks path allowlist is anchored at both ends. On 2026-12-13
+  no private key committed to the repository matched a production public key
+  (update root, approval signer, MDM intermediate CA).
+**The Semgrep gate has not yet run on GitHub's runner at the time of writing; its first run is this release's pull request.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

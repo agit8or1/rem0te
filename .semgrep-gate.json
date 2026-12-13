@@ -1,0 +1,8 @@
+{
+  "$comment": "Semgrep's blocking exceptions (0.195; scripts/scan-gate.mjs, docs/security-scans.md). scan-gate blocks an unsuppressed Semgrep result at error level that is not tagged LOW or MEDIUM CONFIDENCE, and any error notification (a file Semgrep could not scan). An entry here accepts one rule at one path, or one known parse error, and must say why. A false positive in shipped code is an inline `nosemgrep: <rule-id> -- <reason>` on its line instead. Never a directory, never a wildcard.",
+  "accepted": [],
+  "knownParseErrors": [
+    { "path": ".github/workflows/lab-windows.yml", "reason": "Semgrep 1.189's internal matching error on this workflow's expressions (2026-12-10, docs/security-scans.md); actionlint and the workflow audit cover it." },
+    { "path": ".github/workflows/lab-screen-reader.yml", "reason": "Semgrep 1.189's internal matching error on this workflow's expressions (2026-12-10, docs/security-scans.md); actionlint and the workflow audit cover it." }
+  ]
+}

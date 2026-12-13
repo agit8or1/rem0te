@@ -222,12 +222,12 @@ export function parseAptUpgradable(stdout: string): AptPackage[] | null {
 /** /etc/apt/apt.conf.d/20auto-upgrades: whether the periodic list refresh and unattended upgrades are on. */
 export function parseAutoUpgrades(text: string | null): { updateLists: boolean; unattended: boolean } | null {
   if (text === null) return null;
-  const get = (k: string) => {
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- k is one of two constant APT key names (0.187)
-    const m = new RegExp(`^\\s*APT::Periodic::${k}\\s+"(\\d+)"\\s*;`, 'm').exec(text);
-    return m ? Number(m[1]) > 0 : false;
+  // 0.195: one literal pattern per key (it was one pattern built from the key name).
+  const on = (re: RegExp) => { const m = re.exec(text); return m ? Number(m[1]) > 0 : false; };
+  return {
+    updateLists: on(/^\s*APT::Periodic::Update-Package-Lists\s+"(\d+)"\s*;/m),
+    unattended: on(/^\s*APT::Periodic::Unattended-Upgrade\s+"(\d+)"\s*;/m),
   };
-  return { updateLists: get('Update-Package-Lists'), unattended: get('Unattended-Upgrade') };
 }
 
 /** /var/run/reboot-required.pkgs: the packages asking for a restart, deduplicated. */

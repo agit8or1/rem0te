@@ -9,9 +9,11 @@ name: Security scans
 # What blocks (scripts/scan-gate.mjs): a secret Gitleaks finds by its format
 # (not the entropy-only generic-api-key rule); a HIGH or CRITICAL secret Trivy
 # finds; a HIGH or CRITICAL vulnerability, from OSV-Scanner or Trivy, that has
-# a fixed version; a Go vulnerability the code calls that has a fixed version.
-# Everything else reports to code scanning and the job summary: CodeQL,
-# Semgrep, Trivy's misconfigurations, vulnerabilities without a fix or below
+# a fixed version; a Go vulnerability the code calls that has a fixed version;
+# (0.195) an unsuppressed Semgrep result at error level and not low or medium
+# confidence, an incomplete Semgrep run, or a file it could not scan that
+# .semgrep-gate.json does not list. Everything else reports to code scanning
+# and the job summary: CodeQL, Semgrep below that bar, Trivy's misconfigurations, vulnerabilities without a fix or below
 # high. A scanner that fails to run fails its job: an unrun scan is not clean.
 #
 # Every tool is a pinned release checked against its published SHA-256, or an
@@ -203,8 +205,9 @@ jobs:
       image: semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Reports only (to code scanning); never blocks. Exclusions are in
-      # .semgrepignore and inline `nosemgrep` comments, each with its reason.
+      # Reports to code scanning; the semgrep-gate job below decides what
+      # blocks (0.195). Exclusions are in .semgrepignore and inline `nosemgrep`
+      # comments, each with its reason. A scan that exits non-zero fails here.
       - name: Scan
         env:
           SEMGREP_SEND_METRICS: 'off'
@@ -219,6 +222,36 @@ jobs:
         with:
           sarif_file: semgrep.sarif
           category: semgrep
+      - name: Keep the report for the gate
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: error
+          retention-days: 7
+
+  # 0.195: the Semgrep image has no Node, so the gate reads its report here.
+  # A missing, unreadable or non-Semgrep report blocks; so does a scan that
+  # did not complete, an unlisted file Semgrep could not scan, and a new
+  # high-severity, high-confidence result (scripts/scan-gate.mjs,
+  # .semgrep-gate.json).
+  semgrep-gate:
+    name: Semgrep gate
+    needs: semgrep
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: semgrep-sarif
+          path: ${{ runner.temp }}/semgrep
+      - name: Gate
+        run: node scripts/scan-gate.mjs --semgrep "$RUNNER_TEMP/semgrep/semgrep.sarif"
 
   govulncheck:
     name: govulncheck (agent)

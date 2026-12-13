@@ -21,7 +21,7 @@ security, and nothing below is marked clean that was not scanned.
 | OSV-Scanner 2.7.1 | Every lockfile (`pnpm-lock.yaml`, `go.sum`) | Same | High or critical with a fixed version |
 | `pnpm audit` (pnpm 11.27.0) | `--prod` and full | Not wired (OSV reads the same lockfile) | — |
 | Trivy 0.77.0 | `fs`: vuln, secret, misconfig | Same | High or critical vulnerability with a fixed version; high or critical secret |
-| Semgrep 1.189.0 | `p/default`, `p/typescript`, `p/nodejs`, `p/golang`, `p/secrets`, `p/github-actions`, `semgrep-rules/nodejs-security.yml`, `--metrics=off` | Same rulesets, digest-pinned image | Never (reports) |
+| Semgrep 1.189.0 | `p/default`, `p/typescript`, `p/nodejs`, `p/golang`, `p/secrets`, `p/github-actions`, `semgrep-rules/nodejs-security.yml`, `--metrics=off` | Same rulesets, digest-pinned image | From 0.195: an unsuppressed error-level result not tagged low or medium confidence, an incomplete run, an unlisted unscanned file, a missing or malformed report (`.semgrep-gate.json` holds the exceptions) |
 | govulncheck v1.11.0 | Symbol level, `GOOS=linux` and `GOOS=windows`; binary mode on `dist/windows-installer.exe` (until 0.193) | Symbol level, both GOOS; from 0.193 also binary mode on the Windows agent built as `rem0te-signed-publish` builds it, whose embedded Go version must be the go.mod toolchain | A called vulnerability with a fixed version |
 | CodeQL (`security-extended`) | **Not run** (cannot run on this host) | JavaScript/TypeScript, Go (linux and windows builds) | Code scanning's own rules |
 | OWASP ZAP 2.17.1 | Baseline of the console and an authenticated active scan of the public API, against a disposable stack (`scripts/dast-zap.sh`) | `dast.yml`, weekly and on demand | A High alert fails the job |
@@ -498,6 +498,75 @@ them. The run on 0.191 itself raised seven new alerts:
 | 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
 | 273 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-rotate-after-use.mjs:113` | used in tests | As #88 (0.194): the suite seeds its scratch database with a fixture device secret hashed the way the server stores it (SHA-256 of a random secret) and checks the staged password's SHA-256 the heartbeat hands out. No user password is hashed. |
 
+## Semgrep gate and the 2026-12-12 audit (0.195)
+
+The independent audit of 2026-12-12 noted that Semgrep reported six findings
+while the workflow passed. Checked against HEAD (ec74c65c) on 2026-12-13, in
+GitHub's processed SARIF of the last main run (62 results, 56 of them carrying
+an inline `nosemgrep` suppression), the six unsuppressed results were:
+
+| Rule | Location | Before 0.195 | 0.195 |
+|---|---|---|---|
+| `regex-dos` | `apps/api/src/public/installer-base.ts:17`, `:18`, `:19` | false positive (#26–#28): HOST and PORT are constants | **fixed**: `isHostPort` and `isConfiguredBase` parse the address, same strings accepted |
+| `regex-dos` | `apps/api/scripts/bench-console.mjs:213` | used in tests (#2) | unchanged: a benchmark's own route list on a scratch stack; warning level, below the gate |
+| `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | won't fix now (#267) | unchanged (`sec.pnpm-trust-policy`) |
+| `pnpm-minimum-release-age` | `pnpm-workspace.yaml:12` | won't fix now (#268) | unchanged |
+
+The audit's five ESLint warnings were four `new RegExp` built from a variable
+(`host-runner.ts:361`, `parsers.ts:227`, `pki.ts:166`, `pki.ts:351`, each
+suppressed for Semgrep in 0.187 as constant input) and one `any`
+(`key-throttler.guard.ts:41`). All five are fixed in code rather than
+suppressed: a `*`-only glob matcher, one literal pattern per APT key, string
+scanning for the PEM block and the plist value, and `Record<string, unknown>`.
+`unit-text-match.mjs` compares each replacement with the pattern it replaced,
+malformed input included. Lint now runs with `--max-warnings 0` (API and web:
+0 problems).
+
+**What blocks now** (`scripts/scan-gate.mjs --semgrep`, the `semgrep-gate`
+job):
+
+- a result with no inline suppression whose rule is at `error` level and not
+  tagged LOW or MEDIUM CONFIDENCE (Semgrep's own tags; our rules in
+  `semgrep-rules/` state none and so count), unless `.semgrep-gate.json`
+  accepts that rule at that exact path with a reason;
+- a run that did not complete (`executionSuccessful: false`);
+- an error notification (a file Semgrep could not scan) for a file that
+  `.semgrep-gate.json` does not list as a known parse error, with a reason;
+- a report that is missing (the upload step uses `if-no-files-found: error`),
+  unreadable, not SARIF 2.1.0, not Semgrep's, without a results array, or
+  from a run with no rules.
+
+Everything else is listed in the job summary and stays in code scanning.
+`.semgrep-gate.json` starts with no accepted results and two known parse
+errors (`lab-windows.yml`, `lab-screen-reader.yml`, the internal matching
+errors recorded on 2026-12-10). Existing code-scanning dismissals are kept as
+they are: they are the historical record.
+
+## Secret scanner review, 2026-12-13 (0.195)
+
+The audit's redacted scan reported 109 candidate matches. The same review
+here, with Gitleaks 8.30.1 (checksum verified). No value was printed:
+findings were classified by rule, file and line, with values redacted.
+
+| Scan | Matches | Verdict |
+|---|---|---|
+| Working tree, Gitleaks' default rules only (no allowlists) | 131: 126 in tracked files, 5 in untracked build output (`dist/`) | 123 in tests, fixtures, test keys and tooling; 1 in docs; 7 in other files, all false positives: 4 are `rem0te-…` encryption purpose labels in `mdm-setup.service.ts` and `warranty.service.ts`, 3 are made-up ids in the fixture generators `gen-msa-grant-fixture.mjs` and `gen-r3-examples.mjs` |
+| Working tree, `.gitleaks.toml` | 5 before 0.195 → 1 after (untracked `dist/` only, which CI does not scan) | `e2e-mfa-enrol.mjs` ×2 (a route path), `unit-security-scans.mjs` (the gate test's fake finding), and a `private-key` in `e2e-signed-release.mjs`: a PEM header around made-up base64 that no key parser accepts, written to prove the release tool refuses key material. Each is now allowlisted by its exact path for that rule |
+| Full history, every ref, `.gitleaks.toml` (what Monday's scheduled run reads) | 12, all `generic-api-key` | none blocks |
+
+**Every private key in the repository is synthetic.** The public half of each
+PEM private key in a tracked file was compared with production's public keys
+(the six update-root keys, the approval signer's key and the MDM intermediate
+CA), by fingerprint only. Result: 3 parseable keys, all the contract's
+`*.TEST-ONLY.pem` examples, none matching; 2 blocks that are not keys at all
+(placeholders). Nothing to escalate, and nothing to rotate.
+
+**Test material cannot ship** (§183): the API compiles only `src` and
+`prisma`; no file under `apps/api/src` names a TEST-ONLY key; the agent embeds
+only its trust root, its icons and `wua.ps1`, and Go never builds `_test.go`
+or `testdata/`; the in-app docs bundle reads only `docs/*.md`, so
+`docs/contracts/.../examples/keys/` stays out.
+
 ## Suppressions
 
 Each is narrow: a path, or an exact value shape, for a named rule. None turns
@@ -507,11 +576,14 @@ off a rule everywhere.
   shapes (`rem0te-…` labels, `0123…` placeholders); the contract's examples
   and TEST-ONLY keys by path; each test fixture file by its own path for
   `generic-api-key` (and one each for `private-key` and
-  `stripe-access-token`); the removed RustDesk config for history.
+  `stripe-access-token`, and from 0.195 the signed-release test's placeholder
+  key block); the removed RustDesk config for history.
 - **`.trivyignore.yaml`**: one secret rule on one page, three Dockerfile checks
   on `.oss-scanner/Dockerfile`; each with a statement and an expiry.
 - **`.semgrepignore`**: tests, capture tooling, the contract's examples and
   seven tooling scripts, each with its reason. Shipped code has none; its
   false positives are inline `nosemgrep: <rule> -- <reason> (0.187)`.
+- **`.semgrep-gate.json`** (0.195): what the Semgrep gate accepts: one rule at
+  one exact path, or one known parse error, each with its reason.
 
 When a suppression's expiry passes, the finding returns and is triaged again.

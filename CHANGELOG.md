@@ -5,6 +5,92 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.195.0] — 2026-12-13 · *Tinsmith*
+
+The first part of the corrective maintenance release from the 2026-12-12
+independent audit: phases 1 to 3, covering scanner findings, lint warnings and
+the secret-scanner review. Every finding was checked against HEAD (ec74c65c)
+before anything changed. Invariant §183.
+
+### Semgrep now blocks, on a stated bar (`security.semgrep-gate`)
+
+**What was wrong.** Semgrep only reported. The audit saw six findings while
+the workflow passed. A crashed or partial scan, or a missing report, also
+passed.
+
+**What changed.** `scan-gate.mjs --semgrep` runs in a new `semgrep-gate` job
+(the Semgrep image has no Node), reading the report the scan job keeps
+(`if-no-files-found: error`). It blocks:
+- an unsuppressed result at `error` level that is not tagged LOW or MEDIUM
+  CONFIDENCE;
+- a run that did not complete;
+- a file Semgrep could not scan;
+- a report that is missing, malformed, or not Semgrep's.
+
+The exceptions live in `.semgrep-gate.json`: one rule at one exact path, or
+one known parse error, each with a reason. It starts with no accepted
+results and the two parse errors recorded on 2026-12-10. On the last main
+report the gate lists 6 results and blocks none. Existing code-scanning
+dismissals are kept as the historical record.
+
+**The six findings.** Three `regex-dos` results in `installer-base.ts` are
+fixed (next section). The benchmark's `regex-dos` (test-only, warning level)
+and the two pnpm policy rules (#267, #268, tested won't-fix) stay, as
+documented.
+
+### No pattern built from a variable at the audited sites (`quality.dynamic-regex`)
+
+The audit's five ESLint warnings are fixed in code. No rule was disabled:
+- `host-runner.ts` matches sshd `Include` globs with `starGlobMatch`. Only
+  `*` is special, and matching takes bounded steps.
+- `parsers.ts` uses one literal pattern per APT key.
+- `pki.ts` reads the PEM block and the plist value by string scanning. It is
+  still pure and imports only `node:crypto`.
+- `key-throttler.guard.ts` takes `Record<string, unknown>` instead of `any`.
+- `installer-base.ts`'s three assembled patterns became `isHostPort` and
+  `isConfiguredBase`, which accept exactly the same strings, https only in
+  production. §155's check now reads the new form; the rule is unchanged.
+
+`unit-text-match.mjs` (8 checks, in CI) compares each replacement with the
+pattern it replaced, over intended and malformed input, including a hostile
+glob that would backtrack.
+
+ESLint went from 5 warnings to 0, and API and web lint now run with
+`--max-warnings 0`.
+
+### Secret-scanner review (`security.test-material`)
+
+Gitleaks 8.30.1 (checksum verified) was run with values redacted:
+- **Default rules on the working tree:** 131 matches, all tests, fixtures,
+  `rem0te-…` encryption labels, or placeholders.
+- **The repository config:** 5 matches before, 1 after (untracked `dist/`
+  only). The three tracked ones are now allowlisted by exact path, including
+  `e2e-signed-release.mjs`'s placeholder key block, which no parser accepts.
+- **Full history:** 12 entropy-only matches, none blocking. Monday's first
+  scheduled full-history run should pass.
+
+Every committed private key was compared with production's public keys
+(update root, approval signer, MDM intermediate CA) by fingerprint: none
+matched. Nothing to escalate or rotate.
+
+§183 checks that test material cannot ship: the API compiles only `src` and
+`prisma`, the agent embeds only its trust root, icons and `wua.ps1`, the docs
+bundle reads only `docs/*.md`, and every Gitleaks path allowlist is anchored
+at both ends.
+
+### Measured
+
+| | Before | After |
+|---|---|---|
+| ESLint (API, web) | 5 warnings, 0 errors | 0 problems, `--max-warnings 0` |
+| Semgrep results with no suppression (last main report) | 6 | 3, all documented |
+| Semgrep gate | none (report only) | blocks on the bar above |
+| Gitleaks, repository config, working tree | 5 | 1 (untracked build output) |
+| Committed private keys matching production | not checked | 0 of 3 |
+| Security invariants | 2,162 | 2,171 |
+
+Roadmap: `security.semgrep-gate` (new, complete, automated), `quality.dynamic-regex` (new, complete, automated), `security.test-material` (new, complete, automated)
+
 ## [0.194.3] — 2026-12-12 · *Lattice*
 
 A policy restart plan that the computer never picked up was not asked for

@@ -69,7 +69,19 @@ paths = [
   '''^tools/windows-installer/internal/agent/agent_test\.go$''',
   '''^tools/windows-installer/internal/chat/host_test\.go$''',
   '''^tools/windows-installer/lab_windows_test\.go$''',
+  # 0.195 review: a password-change route path, and the scan gate's own fake finding.
+  '''^apps/api/scripts/e2e-mfa-enrol\.mjs$''',
+  '''^scripts/unit-security-scans\.mjs$''',
 ]
+
+# e2e-signed-release.mjs proves the release tool refuses a file holding key
+# material; the block it writes is a PEM header around made-up base64 that no
+# key parser accepts (checked 2026-12-13: not a key, and no production public
+# key matches any key in the repository). One rule, one path.
+[[allowlists]]
+description = "the signed-release test's unparseable placeholder private-key block"
+targetRules = ["private-key"]
+paths = ['''^apps/api/scripts/e2e-signed-release\.mjs$''']
 
 # unit-ai-timeline.mjs feeds the redactor a made-up `rk_live_…` string to
 # prove it is removed.

@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditWorkflow, runScripts, usesOf } from './lib/workflow-audit.mjs';
-import { gateGitleaks, gateGovulncheck, gateOsv, gateTrivy, parseJsonStream } from './scan-gate.mjs';
+import { gateGitleaks, gateGovulncheck, gateOsv, gateSemgrep, gateTrivy, parseJsonStream, readSemgrepExceptions } from './scan-gate.mjs';
 import { parsePnpmGraph, pnpmProdClosure, productionSbom, snapshotKey } from './sbom.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -269,6 +269,62 @@ console.log('\nAES-GCM tag length (Semgrep gcm-no-tag-length, fixed in 0.187)');
     assert.ok(sites.length >= 6, `only ${sites.length} sites`);
     const bad = sites.filter(([, m]) => !/aes-256-gcm/.test(m) || !/authTagLength: 16/.test(m));
     assert.deepEqual(bad, []);
+  });
+}
+
+console.log('\nSemgrep gate (0.195)');
+{
+  const rule = (id, level, conf) => ({ id, defaultConfiguration: { level }, properties: conf ? { tags: [`${conf} CONFIDENCE`] } : {} });
+  const res = (ruleId, uri, line, extra = {}) => ({ ruleId, locations: [{ physicalLocation: { artifactLocation: { uri }, region: { startLine: line } } }], ...extra });
+  const report = (results, rules, invocations = [{ executionSuccessful: true, toolExecutionNotifications: [] }]) =>
+    ({ version: '2.1.0', runs: [{ tool: { driver: { name: 'Semgrep OSS', rules } }, invocations, results }] });
+  const rules = [rule('r.high', 'error', 'HIGH'), rule('r.custom', 'error'), rule('r.med', 'error', 'MEDIUM'), rule('r.low', 'error', 'LOW'), rule('r.warn', 'warning', 'HIGH')];
+  const none = { accepted: [], knownParseErrors: [] };
+  const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
+  t('a clean report passes', () => assert.deepEqual(blocks(gateSemgrep(report([], rules), none)), []));
+  t('an error-level, high-confidence result blocks', () => assert.deepEqual(blocks(gateSemgrep(report([res('r.high', 'a.ts', 1)], rules), none)), ['r.high']));
+  t('an error-level rule with no stated confidence (our own rules) blocks', () => assert.deepEqual(blocks(gateSemgrep(report([res('r.custom', 'a.ts', 1)], rules), none)), ['r.custom']));
+  t('medium or low confidence, or warning level, is listed, not blocking', () => {
+    const rows = gateSemgrep(report([res('r.med', 'a.ts', 1), res('r.low', 'b.ts', 2), res('r.warn', 'c.ts', 3)], rules), none);
+    assert.equal(rows.length, 3); assert.deepEqual(blocks(rows), []);
+  });
+  t('an inline nosemgrep (a SARIF suppression) is not a finding', () => assert.deepEqual(gateSemgrep(report([res('r.high', 'a.ts', 1, { suppressions: [{ kind: 'inSource' }] })], rules), none), []));
+  t('an accepted exception names one rule at one path, and only that', () => {
+    const ex = readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'a.ts', reason: 'triaged: constant input only' }] }));
+    assert.deepEqual(blocks(gateSemgrep(report([res('r.high', 'a.ts', 1), res('r.high', 'b.ts', 1)], rules), ex)), ['r.high']);
+    assert.equal(gateSemgrep(report([res('r.high', 'a.ts', 1)], rules), ex)[0].blocking, false);
+  });
+  t('an exception without a reason, rule or path is refused', () => {
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'a.ts' }] })), /reason/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ path: 'a.ts', reason: 'long enough reason' }] })), /rule/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: 'x.yml', reason: 'short' }] })), /reason/);
+    assert.throws(() => readSemgrepExceptions('{not json'));
+  });
+  t('a scan that did not complete blocks', () => assert.deepEqual(blocks(gateSemgrep(report([], rules, [{ executionSuccessful: false }]), none)), ['execution']));
+  t('a file Semgrep could not scan blocks unless listed, with a reason', () => {
+    const inv = [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'error', descriptor: { id: 'Syntax error' }, message: { text: 'Syntax error at line .github/workflows/lab-windows.yml:12' } }] }];
+    assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), none)), ['Syntax error']);
+    const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/lab-windows.yml', reason: 'Semgrep internal matching error, covered by actionlint' }] }));
+    assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), ex)), []);
+    const warn = [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'warning', message: { text: 'partial parse' } }] }];
+    const rows = gateSemgrep(report([], rules, warn), none); assert.equal(rows.length, 1); assert.equal(rows[0].blocking, false);
+  });
+  t('a missing, malformed or foreign report cannot pass', () => {
+    assert.throws(() => gateSemgrep(null), /SARIF/);
+    assert.throws(() => gateSemgrep({ version: '2.1.0', runs: [] }), /runs/);
+    assert.throws(() => gateSemgrep({ version: '2.0.0', runs: [{}] }), /SARIF/);
+    assert.throws(() => gateSemgrep({ version: '2.1.0', runs: [{ tool: { driver: { name: 'CodeQL', rules } }, results: [] }] }), /not Semgrep/);
+    assert.throws(() => gateSemgrep({ version: '2.1.0', runs: [{ tool: { driver: { name: 'Semgrep OSS', rules } } }] }), /results/);
+    assert.throws(() => gateSemgrep({ version: '2.1.0', runs: [{ tool: { driver: { name: 'Semgrep OSS', rules: [] } }, results: [] }] }), /no rules/);
+  });
+  t('the repository exceptions file reads, and every entry has its reason', () => {
+    const ex = readSemgrepExceptions(readFileSync(join(ROOT, '.semgrep-gate.json'), 'utf8'));
+    for (const e of [...ex.accepted, ...ex.knownParseErrors]) assert.ok(!/[*]|\/$/.test(e.path), `no wildcard or directory: ${e.path}`);
+  });
+  t('the workflow gates the Semgrep report in its own job', () => {
+    const wf = readFileSync(join(ROOT, '.github/workflows/security-scans.yml'), 'utf8');
+    assert.match(wf, /semgrep-gate:[\s\S]*needs: semgrep[\s\S]*scan-gate\.mjs --semgrep/);
+    assert.match(wf, /name: semgrep-sarif[\s\S]*if-no-files-found: error/);
   });
 }
 

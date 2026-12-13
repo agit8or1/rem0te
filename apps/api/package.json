@@ -1,13 +1,13 @@
 {
   "name": "@reboot-remote/api",
-  "version": "0.194.3",
+  "version": "0.195.0",
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "prisma": "prisma",
     "security:regression": "node scripts/security-regression.mjs",
     "lint:fix": "eslint . --fix"

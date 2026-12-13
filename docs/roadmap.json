@@ -5690,6 +5690,20 @@
       "note": "0.191.1: timeout-minutes 100 → 130 on the e2e job, with the owner's agreement (2026-12-11). 0.190's run took 92 minutes; 0.191.0's first run was cancelled at 100 with 5,059 browser checks passed and none failed. Testing none: a CI setting, proven only by the next runs finishing."
     },
     {
+      "id": "quality.dynamic-regex",
+      "area": "releases",
+      "title": "No regular expression built from a variable at the audited sites, and lint allows no warnings",
+      "docs": "docs/security-scans.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-text-match.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195: the audit's five ESLint warnings are fixed in code. host-runner.ts uses starGlobMatch (only * is special, bounded steps), parsers.ts one literal per APT key, pki.ts string scanning for the PEM block and the plist value (pki.ts still imports only node:crypto), key-throttler.guard.ts Record<string, unknown>. installer-base.ts's three assembled patterns (Semgrep regex-dos #26-#28) are now a parser that accepts the same strings. unit-text-match (8 checks) compares each replacement with the old pattern over intended and malformed input. ESLint went from 5 warnings to 0 (API and web), and lint now runs with --max-warnings 0."
+    },
+    {
       "id": "ra.rustdesk-permissions-explicit",
       "area": "remote-access",
       "title": "Every RustDesk permission written explicitly by the installers",
@@ -5787,6 +5801,35 @@
       "testing": "none",
       "readiness": "none",
       "note": "Split from sec.csp-nonce on 2026-12-12. The console's img-src allows any https: origin only because Settings → Branding accepts a logo URL on any host (TenantBranding.logoUrl, @IsUrl). Production's logo is an upload (/uploads/logos/…). Closing img-src to 'self' data: blob: means the branding form accepting uploads only, and existing external URLs migrated or shown as missing: a visible change for the owner to agree."
+    },
+    {
+      "id": "security.semgrep-gate",
+      "area": "security",
+      "title": "Semgrep blocks on a stated bar: high-severity, high-confidence results, failed runs and missing reports",
+      "docs": "docs/security-scans.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (§183): before this, Semgrep only reported, and the 2026-12-12 audit saw six findings while the workflow passed. scan-gate.mjs --semgrep in a new semgrep-gate job blocks an unsuppressed error-level result not tagged LOW or MEDIUM CONFIDENCE (unless .semgrep-gate.json accepts that rule at that exact path, with a reason), an incomplete run, an unlisted file Semgrep could not scan, and a missing, malformed or non-Semgrep report. On the last main SARIF it lists 6 results and blocks 0. unit-security-scans has 12 new checks; §183 failed both deliberate breakages tried (lint warnings allowed; a directory exception). The gate's first run on GitHub is this release's pull request."
+    },
+    {
+      "id": "security.test-material",
+      "area": "security",
+      "title": "Secret-scanner review: test credentials verified synthetic, and test material kept out of builds",
+      "docs": "docs/security-scans.md",
+      "release": "0.195",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.195 (§183): Gitleaks 8.30.1 with default rules found 131 working-tree matches (126 tracked), all tests, fixtures, labels or placeholders. The repository config left 5, now 1 (untracked dist only). Full history: 12 generic-api-key matches, none blocking. Every committed PEM private key was compared with production's public keys (update root x6, approval signer, MDM intermediate CA) by fingerprint: 0 matches, so nothing to escalate. §183 checks that the API compiles only src and prisma, no TEST-ONLY key sits under src, the agent embeds only its trust root, icons and wua.ps1, the docs bundle reads only docs/*.md, and every Gitleaks path allowlist is anchored at both ends."
     }
   ]
 }

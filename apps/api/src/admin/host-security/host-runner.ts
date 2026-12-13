@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as tls from 'node:tls';
 import { validAddress, validJail } from './parsers';
+import { starGlobMatch } from '../../common/text-match';
 
 /**
  * Everything the API does to this host, in one closed list (0.74, §84; 0.185,
@@ -357,12 +358,10 @@ export class HostRunner {
     const dir = path.posix.dirname(abs);
     const base = path.posix.basename(abs);
     if (dir !== SSHD_INCLUDE_DIR || !/^[A-Za-z0-9_.*-]+$/.test(base)) return [{ path: abs, text: null }];
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the name passed a strict charset and is escaped; only * becomes .* (0.187)
-    const re = new RegExp(`^${base.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
     let names: string[];
     if (this.fixture) names = this.fixture.dirs?.[dir] ?? [];
     else { try { names = fs.readdirSync(dir); } catch { return [{ path: abs, text: null }]; } }
-    return names.filter((n) => re.test(n)).sort().map((n) => {
+    return names.filter((n) => starGlobMatch(base, n)).sort().map((n) => {
       const p = path.posix.join(dir, n);
       if (this.fixture) return { path: p, text: this.fixture.files?.[p] ?? null };
       try { return { path: p, text: fs.readFileSync(p, 'utf8').slice(0, 200_000) }; } catch { return { path: p, text: null }; }
