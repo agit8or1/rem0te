@@ -24,6 +24,29 @@ export const DRIVERS_CLASS = 'ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0';
 
 export const SEVERITIES = ['Critical', 'Important', 'Moderate', 'Low', 'Unrated'] as const;
 
+/** The one class Windows Update gives an MSRC severity to. */
+export const SECURITY_UPDATES_CLASS = '0fa1201d-4330-4fa8-8ae9-b877473b6441';
+
+/**
+ * 0.196.4 (patch.severity-filter-unrated): the ticked classes a severity filter
+ * silently shuts out. Windows Update rates only Security Updates; every other
+ * class arrives with no severity, which the policy treats as Unrated. So a
+ * filter that names severities but not Unrated never installs a Critical
+ * Update, a rollup, a driver or a definition update, and nothing says so.
+ * Returns their names, empty when the filter is off or includes Unrated.
+ */
+export function classesShutOutBySeverity(classes: Iterable<string>, severities: Iterable<string> | undefined): string[] {
+  const sev = new Set(severities ?? []);
+  if (sev.size === 0 || sev.has('Unrated')) return [];
+  return [...classes].filter((c) => c !== SECURITY_UPDATES_CLASS).map((c) => CLASS_NAMES[c] ?? c);
+}
+
+/** The sentence both the form and the policy page show for that case. */
+export function severityShutOutWarning(names: string[]): string {
+  const one = names.length === 1;
+  return `${names.join(', ')} ${one ? 'has' : 'have'} no severity in Windows Update, so with these severities ${one ? 'it never installs' : 'they never install'}. Tick Unrated to include ${one ? 'it' : 'them'}.`;
+}
+
 export const WEEKDAYS = [
   { id: 'mon', label: 'Mon' }, { id: 'tue', label: 'Tue' }, { id: 'wed', label: 'Wed' }, { id: 'thu', label: 'Thu' },
   { id: 'fri', label: 'Fri' }, { id: 'sat', label: 'Sat' }, { id: 'sun', label: 'Sun' },

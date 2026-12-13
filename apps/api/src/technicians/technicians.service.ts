@@ -235,6 +235,18 @@ export class TechniciansService {
         `Choose at least one capability. Assignable: ${TECHNICIAN_ASSIGNABLE_CAPABILITIES.join(', ')}`,
       );
     }
+    // 0.196.4 (rbac.connect-without-view-grant): Connect reaches a computer
+    // only through a grant that also carries View devices on it, and from
+    // 0.186 (R01) every capability for a computer comes from one grant. An
+    // assignment with Remote connect but not View devices therefore never
+    // connects and opens no device page; it used to be accepted without a
+    // word. Refused, not widened: adding View devices is the manager's choice.
+    if (capabilities.includes(CAP.COMPUTERS_CONNECT) && !capabilities.includes(CAP.COMPUTERS_VIEW)) {
+      throw new BadRequestException({
+        code: 'CONNECT_NEEDS_VIEW',
+        message: 'Remote connect needs View devices in the same assignment: Connect only reaches a device through a grant that also lets the person see it. Add View devices, or leave Remote connect out.',
+      });
+    }
     const endpointIds = [...new Set((input.endpointIds ?? []).filter((x) => typeof x === 'string'))];
     await this.assertEndpointsInBusiness(business.id, endpointIds);
     const { startsAt, expiresAt } = this.parseDates(input);

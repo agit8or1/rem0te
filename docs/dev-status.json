@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.196.3",
+  "version": "0.196.4",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 371,
-    "development": 89,
+    "development": 90,
     "testing": 51,
     "readiness": 14
   },
@@ -15,16 +15,16 @@
   "grades": 385,
   "levels": {
     "implementation": {
-      "complete": 346,
+      "complete": 350,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 36
+      "not_started": 32
     },
     "testing": {
       "validated": 66,
-      "automated": 267,
-      "none": 52
+      "automated": 271,
+      "none": 48
     },
     "readiness": {
       "production": 51,
@@ -234,6 +234,7 @@
     "security.audit-1210-r01-cross-grant",
     "security.audit-1210-r07-outbound",
     "security.audit-1210-r08-step-up",
+    "rbac.connect-without-view-grant",
     "ai.install-detection-windows",
     "rep.saved-filters",
     "rep.drilldowns",
@@ -281,9 +282,11 @@
     "in.mtls-site-marker",
     "dm.apple-attested-identity",
     "sec.input-hardening-0185",
+    "dm.adoption-password-refusal-code",
     "agent.software-verified-bytes",
     "patch.series-create-race",
     "patch.restart-retry-lapsed",
+    "patch.severity-filter-unrated",
     "sec.audit-0151-account-takeover",
     "sec.audit-0183-account-takeover",
     "sec.audit-0183-offboarding",
@@ -311,6 +314,7 @@
     "ra.installer-password-confirmation",
     "ra.unlock-privacy-session",
     "sec.codescan-second-run",
+    "sec.pnpm-release-age-7d",
     "ux.device-tab-strip-overflow",
     "security.semgrep-gate",
     "security.test-material"
@@ -334,7 +338,6 @@
     "sec.programdata-acl-windows",
     "sec.route-inventory-declared-controls",
     "sec.disclosure-timelines",
-    "rbac.connect-without-view-grant",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "perf.dashboard-large",
@@ -348,10 +351,7 @@
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
-    "dm.adoption-password-refusal-code",
-    "patch.severity-filter-unrated",
     "web.react-compiler-lint",
-    "sec.pnpm-release-age-7d",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.csp-image-origins"
@@ -597,8 +597,8 @@
       "id": "device-management",
       "title": "Device management",
       "items": 17,
-      "development": 88,
-      "testing": 62,
+      "development": 94,
+      "testing": 65,
       "readiness": 31
     },
     {
@@ -621,8 +621,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 17,
-      "development": 88,
-      "testing": 53,
+      "development": 94,
+      "testing": 56,
       "readiness": 13
     },
     {
@@ -645,8 +645,8 @@
       "id": "security",
       "title": "Security",
       "items": 149,
-      "development": 85,
-      "testing": 45,
+      "development": 86,
+      "testing": 46,
       "readiness": 8
     },
     {
@@ -2960,8 +2960,8 @@
       "id": "rbac.connect-without-view-grant",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3469,8 +3469,8 @@
       "id": "dm.adoption-password-refusal-code",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3533,8 +3533,8 @@
       "id": "patch.severity-filter-unrated",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3799,8 +3799,8 @@
       "id": "sec.pnpm-release-age-7d",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

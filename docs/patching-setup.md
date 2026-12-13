@@ -170,7 +170,9 @@ Then:
 3. Choose what it may install:
    - the classes (Security, Critical, Update Rollups, Updates, and from 0.42 Drivers and Definition Updates — only
      Security is ticked to start with, and drivers are installed only if you tick them);
-   - optionally, severities;
+   - optionally, severities. **Windows Update rates only Security Updates.** Every other class arrives with no
+     severity and counts as *Unrated*, so if you tick severities, tick **Unrated** too or the other classes you
+     ticked never install. From 0.196.4 the form and the policy's page say which classes a filter shuts out;
    - any KBs it must never install.
 4. Choose when:
    - the maintenance window: **Weekly** (the days of the week) or, from 0.53, **Monthly** — the nth or last weekday

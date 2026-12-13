@@ -999,6 +999,13 @@ function CreateAssignmentDialog({
     if (!businessId) return 'Choose a customer.';
     if (!presetChoice) return 'Loading access levels…';
     if (custom && f.capabilities.length === 0 && !(f.target === 'group' && (group?.capabilities.length ?? 0) > 0)) return 'Choose at least one permission.';
+    // 0.196.4: the API refuses Remote connect without View devices (CONNECT_NEEDS_VIEW).
+    const effectiveCaps = custom ? (f.capabilities.length ? f.capabilities : (f.target === 'group' ? group?.capabilities ?? [] : [])) : [];
+    if (effectiveCaps.includes('computers:connect') && !effectiveCaps.includes('computers:view')) {
+      return f.capabilities.length
+        ? 'Remote connect needs View devices in the same assignment: Connect only reaches a device the person can also see. Add View devices, or leave Remote connect out.'
+        : "The group's default permissions include Remote connect without View devices, which never connects. Choose the permissions here instead.";
+    }
     if (!f.whole && f.endpointIds.length === 0) return 'Pick at least one device, or choose the whole customer.';
     if (f.startsAt && f.expiresAt && new Date(f.expiresAt) <= new Date(f.startsAt)) return 'The end must be after the start.';
     if (f.scheduled) return scheduleProblem(f.schedule);

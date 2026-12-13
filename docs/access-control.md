@@ -442,6 +442,13 @@ connect to a computer, give them one assignment that carries both *View
 devices* and *Remote connect* on it (or a preset whose policy allows seeing
 the inventory and connecting).
 
+**From 0.196.4 such an assignment is refused when it is made.** An assignment
+whose permissions (chosen, or copied from a group's defaults) include
+*Remote connect* but not *View devices* is answered `400 CONNECT_NEEDS_VIEW`,
+and the form says so before you submit. Nothing is added for you: add *View
+devices*, or leave *Remote connect* out. Assignments made before 0.196.4 are
+left as they are; *Effective permissions* explains them.
+
 ---
 
 ## Every route declares how it is authorized (0.176)

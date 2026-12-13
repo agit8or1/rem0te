@@ -137,6 +137,10 @@ jobs:
         run: node apps/web/scripts/unit-device-freshness.mjs
       - name: Device list built-in views (unit)
         run: node apps/web/scripts/unit-device-list-views.mjs
+      # A patch policy's severity filter shuts out the classes Windows never
+      # rates unless Unrated is ticked (0.196.4); the form and page warn. Pure.
+      - name: Patch severity filter (unit)
+        run: node apps/web/scripts/unit-patch-severity.mjs
 
       - name: Remote support states (unit)
         run: node apps/web/scripts/unit-remote-states.mjs

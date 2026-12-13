@@ -5,6 +5,63 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.196.4] — 2026-12-13 · *Keelson*
+
+Two settings that silently did nothing now say so, and two roadmap items that
+were already done are recorded as done.
+
+### A patch policy's severity filter shuts out unrated classes (`patch.severity-filter-unrated`)
+
+Windows Update gives an MSRC severity only to Security Updates. Every other
+class (Critical Updates, Update Rollups, Updates, Drivers, Definition Updates)
+arrives with no severity, which a policy treats as Unrated. So a policy that
+ticks Critical Updates and some severities, but not Unrated, never installs a
+Critical Update. That is why production's policy installed nothing
+(2026-12-12). The form gave no hint.
+
+The policy form, and so a template applied to it, now names the classes the
+filter shuts out and says to tick Unrated. An approved policy's page shows
+the same warning under *Severities*. Signed documents are unchanged. The
+rule lives in `lib/patching.ts`. `unit-patch-severity.mjs` (CI, 14 checks)
+covers it and its wording, checks it against the API's own rule (a missing
+severity is `'Unrated'`; the same five severities), and checks that both
+screens use it.
+
+### Remote connect without View devices is refused (`rbac.connect-without-view-grant`)
+
+Connect reaches a computer only through a grant that also carries View
+devices on it. From 0.186 (R01), every capability for a computer comes from
+one grant. So a custom assignment, or a group's defaults, carrying Remote
+connect without View devices never connected and opened no device page, yet
+it was saved without a word. `POST /technicians/assignments` now answers
+`400 CONNECT_NEEDS_VIEW`, and the assignment form says so before submitting.
+It is refused, not widened: whether to add View devices is the manager's
+call. Existing assignments are untouched, and Effective permissions still
+explains them (`assignment_no_view`). `e2e-presets.mjs` checks both
+refusals (116/0).
+
+### Recorded as done
+
+- `sec.pnpm-release-age-7d`: done in 0.196.1, which noted it only under the
+  parent item. The urgent-update path it asked for is an exact-version
+  exclusion. §183 caps that list and lets it only shrink, so taking an
+  update inside the week means raising the cap in the same commit, with
+  the owner's agreement.
+- `dm.adoption-password-refusal-code`: a pooled computer's password reveal
+  answers `ENDPOINT_UNASSIGNED` again. `e2e-adoption.mjs` asserts it, and
+  passed 178/178 in the full run on 0.195.1.
+
+On a scratch database: `presets` 116/0, `device-read` 122/0, `adoption`
+178/0, `patch-policies` 146/0 and `security-features` 42/0. The API and web
+lint and the web type check are clean.
+
+`docs/access-control.md` and `docs/patching-setup.md` describe both.
+
+Roadmap: `patch.severity-filter-unrated` (complete, automated),
+`rbac.connect-without-view-grant` (complete, automated),
+`sec.pnpm-release-age-7d` (complete, automated),
+`dm.adoption-password-refusal-code` (complete, automated)
+
 ## [0.196.3] — 2026-12-13 · *Keelson*
 
 The Windows installer can confirm the RustDesk password from the service's
