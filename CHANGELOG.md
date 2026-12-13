@@ -5,6 +5,61 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.196.3] — 2026-12-13 · *Keelson*
+
+The Windows installer can confirm the RustDesk password from the service's
+`RustDesk.toml` again. It had never managed to.
+
+### What was wrong
+
+After setting the permanent password, the installer retries `rustdesk
+--password` until it is confirmed: either RustDesk prints `Done!`, or the
+service's `RustDesk.toml` shows the password line changed (`Get-SvcPwLine`,
+from 0.24). That function was written inside a JS template literal with
+single backslashes. JavaScript drops a backslash before a character that is
+not an escape, so the PowerShell that shipped was:
+
+```
+foreach ($f in @("$svcDirRustDesk.toml", "$sysDirRustDesk.toml")) {
+    $m = Select-String -LiteralPath $f -Pattern '^s*passwords*=' ...
+```
+
+`$svcDirRustDesk` is an undefined variable, and the pattern cannot match
+`password = '…'`. The TOML confirmation therefore never fired. On a RustDesk
+build whose `--password` output the installer cannot capture, every install
+ran all twelve attempts (about a minute of waiting) and logged *RustDesk did
+not confirm the new password … re-run this installer* even when the password
+had been applied. The same mistake turned four Windows paths in a comment into
+nonsense. CodeQL reported it as `js/useless-regexp-character-escape` (alert
+#271); a PowerShell parse cannot catch it, because the result is valid syntax.
+
+### Fixed
+
+- The backslashes are doubled. The generated function now reads
+  `"$svcDir\RustDesk.toml"` with `-Pattern '^\s*password\s*='`.
+
+### Tests
+
+- `unit-signed-installer.mjs` (CI, using the runner's `pwsh`):
+  - In both installer variants, it asserts the generated function's paths and
+    pattern, and that no path variable runs into the next path segment.
+  - It runs the generated function against a `RustDesk.toml`. The function
+    returns the password line when one is set, and nothing when none is.
+  - On the old code, 8 of these checks fail: the function returned nothing.
+    With the fix, all 73 pass, including the parse of both installers by
+    PowerShell 7.7.1.
+- New `unit-template-escapes.mjs` (CI) walks every untagged template literal
+  in `apps/api/src` with the TypeScript parser. It fails on any backslash that
+  JavaScript would drop. It found 12 on the old file, all in
+  `windows-script.ts`, and finds none in the 695 files now. Escapes such as
+  `\t`, `\u` and `\0` are legal JavaScript, so it allows them; the 5 that
+  remain in the source are intended.
+- `docs/troubleshooting.md` says what the warning means now.
+
+Not yet watched on a real Windows endpoint.
+
+Roadmap: `ra.installer-password-confirmation` (new, complete, automated)
+
 ## [0.196.2] — 2026-12-13 · *Keelson*
 
 Coordination with ClientSt0r only. This release changes no code and no

@@ -55,6 +55,28 @@ for (const [label, script] of [['legacy', legacy], ['signed', signed]]) {
     /Get-ChildItem -LiteralPath \$SETUP_DIR -Force -ErrorAction SilentlyContinue \|\s*Where-Object \{ \$_\.Name -ne 'signed' \} \|\s*Remove-Item -Recurse/.test(cleanupOf(script)));
 }
 
+// ── 0.196.3: Get-SvcPwLine, as generated ───────────────────────────────────
+// The function was written with single backslashes inside the JS template, so
+// the installer shipped `"$svcDirRustDesk.toml"` (an undefined variable) and
+// `-Pattern '^s*passwords*='`: the TOML confirmation of the permanent password
+// never matched, and a RustDesk build whose `--password` output could not be
+// captured ran all twelve attempts and logged a false "did not confirm".
+const svcPwOf = (script) => {
+  const i = script.indexOf('function Get-SvcPwLine {');
+  if (i < 0) return '';
+  return script.slice(i, script.indexOf('\n}\n', i) + 2);
+};
+for (const [label, script] of [['legacy', legacy], ['signed', signed]]) {
+  const fn = svcPwOf(script);
+  check(`${label}: Get-SvcPwLine reads $svcDir\\RustDesk.toml and $sysDir\\RustDesk.toml`,
+    fn.includes('@("$svcDir\\RustDesk.toml", "$sysDir\\RustDesk.toml")'), fn.split('\n')[1]);
+  check(`${label}: Get-SvcPwLine matches "password =" with whitespace`, fn.includes("-Pattern '^\\s*password\\s*='"), fn.split('\n')[3]);
+  // The symptom in general: a path variable run into the next word because a
+  // backslash between them was eaten by the template literal.
+  const glued = [...script.matchAll(/\$(svcDir|sysDir|STATEDIR|SETUP_DIR|env:ProgramData|env:APPDATA)[A-Z][A-Za-z0-9]*/g)].map((m) => m[0]);
+  check(`${label}: no path variable is glued to the next path segment`, glued.length === 0, glued.join(', '));
+}
+
 // ── static: what the signed variant must never contain ─────────────────────
 for (const [re, what] of [
   [/\biex\b/i, 'iex'],
@@ -214,6 +236,23 @@ if ($e.Count) { Write-Output ($e[0].Message + " @" + $e[0].Extent.StartLineNumbe
     cr.status === 0 && exists(join(setup, 'signed', 'rustdesk-1.5.3-x86_64.exe')) && exists(join(setup, 'signed', 'install.ps1')), `exit ${cr.status} ${cr.stderr}`);
   check('pwsh: the cleanup removes everything else under setup', !exists(join(setup, 'rustdesk-1.4.6.exe')) && !exists(join(setup, 'old-dir')));
   check('pwsh: the cleanup leaves heartbeat.ps1 for the rewrite to replace', exists(join(st, 'heartbeat.ps1')));
+
+  // Run the generated Get-SvcPwLine against service profiles laid out the way
+  // RustDesk writes them (0.196.3).
+  for (const [label, script] of [['legacy', legacy], ['signed', signed]]) {
+    const svc = mkdtempSync(join(tmpdir(), 'rem0te-svcpw-'));
+    const sys = mkdtempSync(join(tmpdir(), 'rem0te-syspw-'));
+    writeFileSync(join(sys, 'RustDesk.toml'), "enc_id = 'x'\npassword = '00abc123'\nsalt = 'y'\n");
+    const fnFile = join(dir, `svcpw-${label}.ps1`);
+    // The function exactly as generated: pwsh on Linux takes `\` as a separator.
+    writeFileSync(fnFile, `$svcDir = '${svc}'\n$sysDir = '${sys}'\n${svcPwOf(script)}\nGet-SvcPwLine\n`);
+    const r = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', fnFile], { encoding: 'utf8' });
+    check(`pwsh: ${label} Get-SvcPwLine finds "password = ..." in the service's RustDesk.toml`,
+      r.status === 0 && r.stdout.trim() === `${sys}\\RustDesk.toml|password = '00abc123'`, `exit ${r.status} out=${JSON.stringify(r.stdout.trim())} ${r.stderr}`);
+    writeFileSync(join(sys, 'RustDesk.toml'), "enc_id = 'x'\n");
+    const none = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', fnFile], { encoding: 'utf8' });
+    check(`pwsh: ${label} Get-SvcPwLine is empty when no password is set`, none.status === 0 && none.stdout.trim() === '', JSON.stringify(none.stdout));
+  }
 }
 
 if (failures.length) {

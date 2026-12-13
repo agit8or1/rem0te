@@ -929,10 +929,10 @@ Step 3 6 "Configuring server ($REM0TE_HOST)..."
 # Stop the service so the CLI writes directly to the config, not via a running-service IPC race.
 Stop-Rustdesk
 
-# RustDesk's service stores its data under ServiceProfiles\LocalService even
+# RustDesk's service stores its data under ServiceProfiles\\LocalService even
 # though the service runs as LocalSystem — confirmed from the log path it
-# actually writes (…\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\log).
-# This previously said \LocalSystem, which is not a real Windows profile (that
+# actually writes (…\\ServiceProfiles\\LocalService\\AppData\\Roaming\\RustDesk\\log).
+# This previously said \\LocalSystem, which is not a real Windows profile (that
 # tree holds LocalService and NetworkService), so the write landed in a
 # directory nothing reads. The service therefore ran on a DEFAULT config
 # pointing at the public rustdesk.com rendezvous while every check here passed,
@@ -1080,9 +1080,9 @@ Start-Sleep -Seconds 4
 # confirms, or until the service's own RustDesk.toml shows the password
 # changed (in case this build's output cannot be captured).
 function Get-SvcPwLine {
-    foreach ($f in @("$svcDir\RustDesk.toml", "$sysDir\RustDesk.toml")) {
+    foreach ($f in @("$svcDir\\RustDesk.toml", "$sysDir\\RustDesk.toml")) {
         try {
-            $m = Select-String -LiteralPath $f -Pattern '^\s*password\s*=' -ErrorAction Stop | Select-Object -First 1
+            $m = Select-String -LiteralPath $f -Pattern '^\\s*password\\s*=' -ErrorAction Stop | Select-Object -First 1
             if ($m) { return ($f + '|' + $m.Line.Trim()) }
         } catch {}
     }

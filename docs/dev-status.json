@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.196.2",
+  "version": "0.196.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 370,
+    "items": 371,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 410,
+  "tracked": 411,
   "futureItems": 40,
-  "grades": 384,
+  "grades": 385,
   "levels": {
     "implementation": {
-      "complete": 345,
+      "complete": 346,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 66,
-      "automated": 266,
+      "automated": 267,
       "none": 52
     },
     "readiness": {
       "production": 51,
       "lab": 15,
-      "none": 318
+      "none": 319
     }
   },
   "builtUntested": [
@@ -308,6 +308,7 @@
     "releases.target-manifest-parity",
     "releases.node-22",
     "ra.rustdesk-permissions-explicit",
+    "ra.installer-password-confirmation",
     "ra.unlock-privacy-session",
     "sec.codescan-second-run",
     "ux.device-tab-strip-overflow",
@@ -603,10 +604,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 30,
+      "items": 31,
       "development": 83,
       "testing": 50,
-      "readiness": 14
+      "readiness": 13
     },
     {
       "id": "monitoring",
@@ -3764,6 +3765,14 @@
     },
     {
       "id": "ra.rustdesk-permissions-explicit",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.installer-password-confirmation",
       "area": "remote-access",
       "scope": "current",
       "development": 100,

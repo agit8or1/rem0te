@@ -5834,6 +5834,21 @@
       "note": "0.191.3, the owner's request of 2026-12-11 (\"I dont see the Privacy mode in the rust desk toolbar when connected. Make sure all options are enabled\"). The Windows (signed and legacy), Linux and macOS installers now write access-mode = 'custom' and the twelve enable-* permissions = 'Y' into RustDesk2.toml, the same keys as the signed agent's Managed Secure Access order. Read from RustDesk 1.5.5's source: privacy mode is drawn in the Display menu only with keyboard control, the enable-privacy-mode permission (default on) and a supported implementation (Windows 10 build 19041+; all four production computers qualify), and no Rem0te code had ever written a RustDesk permission (no Managed Secure Access grant exists in production). Testing automated: the unit test checks the list against the Go agent and both Windows here-strings and the POSIX sources. Readiness none: an existing computer takes the permissions at its next install, RustDesk upgrade or reinstall, and none has yet."
     },
     {
+      "id": "ra.installer-password-confirmation",
+      "area": "remote-access",
+      "title": "The Windows installer confirms the RustDesk password from the service's RustDesk.toml",
+      "docs": "docs/troubleshooting.md",
+      "release": "0.196.3",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-signed-installer.mjs",
+        "apps/api/scripts/unit-template-escapes.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.196.3: from 0.24 the installer's Get-SvcPwLine was written with single backslashes inside a JS template literal, so the script that shipped read \"$svcDirRustDesk.toml\" (an undefined variable) with the pattern '^s*passwords*=' and never found the password line. A RustDesk build whose --password output could not be captured therefore ran all twelve attempts and logged a false 'did not confirm the new password'. Fixed (doubled backslashes). unit-signed-installer.mjs (CI, with the runner's pwsh) now asserts the generated function in both variants and runs it against a RustDesk.toml: it returns the password line, and nothing when none is set; on the old code it returned nothing (8 checks failed, tried). unit-template-escapes.mjs (CI) fails on any backslash JavaScript drops in an API template literal (12 on the old file, all in windows-script.ts; 0 now). Not yet watched on a real Windows endpoint."
+    },
+    {
       "id": "ra.unlock-privacy-session",
       "area": "remote-access",
       "title": "Unlock remote desktop: end a RustDesk session that holds privacy mode",
