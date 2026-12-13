@@ -34,7 +34,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
-import { authenticator } from 'otplib';
+import { authenticator } from './lib/test-authenticator.mjs';
 import { freshTotp } from './lib/totp-fresh.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';

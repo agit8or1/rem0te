@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.195.0",
+  "version": "0.195.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 365,
-    "development": 90,
-    "testing": 51,
+    "items": 368,
+    "development": 89,
+    "testing": 50,
     "readiness": 14
   },
-  "tracked": 405,
+  "tracked": 408,
   "futureItems": 40,
-  "grades": 379,
+  "grades": 382,
   "levels": {
     "implementation": {
-      "complete": 341,
+      "complete": 343,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 35
+      "not_started": 36
     },
     "testing": {
       "validated": 65,
-      "automated": 262,
-      "none": 52
+      "automated": 264,
+      "none": 53
     },
     "readiness": {
       "production": 50,
       "lab": 15,
-      "none": 314
+      "none": 317
     }
   },
   "builtUntested": [
@@ -304,6 +304,8 @@
     "ops.e2e-job-timeout-130",
     "quality.dynamic-regex",
     "perf.heartbeat-reads",
+    "deps.otplib-13",
+    "deps.nestjs-12",
     "ra.rustdesk-permissions-explicit",
     "ra.unlock-privacy-session",
     "sec.codescan-second-run",
@@ -346,6 +348,7 @@
     "dm.apple-attested-identity-real",
     "dm.adoption-password-refusal-code",
     "patch.severity-filter-unrated",
+    "web.react-compiler-lint",
     "sec.pnpm-release-age-7d",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
@@ -639,7 +642,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 148,
+      "items": 149,
       "development": 85,
       "testing": 45,
       "readiness": 8
@@ -663,15 +666,15 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 78,
-      "development": 99,
+      "items": 79,
+      "development": 97,
       "testing": 62,
       "readiness": 30
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 23,
+      "items": 24,
       "development": 92,
       "testing": 39,
       "readiness": 0
@@ -3717,6 +3720,30 @@
       "id": "deps.major-upgrades",
       "area": "releases",
       "scope": "future"
+    },
+    {
+      "id": "deps.otplib-13",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "deps.nestjs-12",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "web.react-compiler-lint",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     },
     {
       "id": "ra.rustdesk-permissions-explicit",

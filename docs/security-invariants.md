@@ -6072,4 +6072,23 @@ Nothing is relaxed.
   (update root, approval signer, MDM intermediate CA).
 **The Semgrep gate has not yet run on GitHub's runner at the time of writing; its first run is this release's pull request.**
 
+§184 (0.195.1) is TOTP on otplib 13 (`deps.otplib-13`). otplib 13 replaces 12's
+`authenticator` object with functions, and its default verification window
+is not 12's. A port that took the new default would have accepted codes from
+neighbouring 30-second steps without anyone noticing. The checks hold:
+- `apps/api/src/mfa/totp.ts` verifies with `epochTolerance: 0`, 30-second
+  steps, six digits and SHA-1, so only the current step is accepted, as 12's
+  `window: 0` did;
+- a malformed code or secret is a counted failure, not an exception;
+- a new secret is 20 random bytes;
+- only that module imports otplib, and the MFA service checks codes through
+  `matchingTotpStep`, whose step number is what replay protection stores in
+  `lastTotpStep`;
+- CI runs `unit-totp.mjs`, which checks the module against an RFC 6238
+  implementation written on `node:crypto` (the appendix B vectors, 200
+  random secrets, and the steps either side).
+
+Widening the tolerance and importing otplib in the service were each tried
+and caught.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

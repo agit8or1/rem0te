@@ -17293,6 +17293,21 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§183: bench-console builds no regular expression from BENCH_ONLY', !/new RegExp\(process\.env/.test(read('apps/api/scripts/bench-console.mjs')), 'bench-console new RegExp(process.env…)');
 }
 
+{
+  // §184 (0.195.1): TOTP on otplib 13 accepts the current step only, in one module.
+  const totp = read('apps/api/src/mfa/totp.ts'), mfaSvc = read('apps/api/src/mfa/mfa.service.ts');
+  const srcImportsOtplib = walk('apps/api/src').filter((f) => f !== 'apps/api/src/mfa/totp.ts' && /from 'otplib'/.test(read(f)));
+  check('§184: a TOTP code is checked in the current 30-second step only, and a malformed code or secret is a failure, not an exception',
+    /verifySync\(\{ secret, token: code, epoch, epochTolerance: 0, period: TOTP_PERIOD, digits: 6, algorithm: 'sha1' \}\)/.test(totp)
+      && /export const TOTP_PERIOD = 30;/.test(totp) && /catch \{\s*return null;\s*\}/.test(totp)
+      && /generateSecret\(\{ length: 20 \}\)/.test(totp),
+    'apps/api/src/mfa/totp.ts');
+  check('§184: only mfa/totp.ts imports otplib, and the MFA service checks codes through it',
+    srcImportsOtplib.length === 0 && /return matchingTotpStep\(code, secret\);/.test(mfaSvc) && !/authenticator\.(generate|check|keyuri|verify|allOptions)/.test(mfaSvc),
+    `otplib imported outside mfa/totp.ts: ${srcImportsOtplib.join(', ')}`);
+  check('§184: CI runs the TOTP oracle test', /node apps\/api\/scripts\/unit-totp\.mjs/.test(read('.github/workflows/ci.yml')), 'ci.yml');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
