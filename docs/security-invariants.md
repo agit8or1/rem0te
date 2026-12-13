@@ -6041,7 +6041,11 @@ Nothing is relaxed.
   Three more §183 checks (0.195, after the owner accepted the recommendations):
   - pnpm installs with `trustPolicy: no-downgrade`, excluding at most three
     versions, each named exactly;
-  - `minimumReleaseAge` stays at least one day;
+  - `minimumReleaseAge` stays at least seven days (one day until 0.196.1).
+    The 62 entries that were already locked and younger than seven days on
+    2026-12-13 are excluded, each by exact version. All of them pass seven
+    days by 2026-12-18. The list may shrink but never grow, and a range or
+    wildcard fails;
   - `bench-console.mjs` builds no regular expression from `BENCH_ONLY`.
 
 - **Semgrep blocks now, on a stated bar.** `scan-gate.mjs --semgrep`, in the

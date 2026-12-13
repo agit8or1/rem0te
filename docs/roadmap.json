@@ -5072,10 +5072,13 @@
       "title": "Decide pnpm's trustPolicy, blockExoticSubdeps and minimumReleaseAge explicitly",
       "docs": "docs/security-scans.md",
       "implementation": "complete",
-      "testing": "none",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Decided in 0.191: pnpm-workspace.yaml sets minimumReleaseAge: 1440 (pnpm 11's default, written down) and blockExoticSubdeps: true, and `pnpm install --frozen-lockfile` passes with both. trustPolicy: no-downgrade was tried and refuses three locked versions (chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1, semver 6.3.1), so it is not set: sec.pnpm-trust-policy. No test file: CI's frozen install is what exercises it.",
-      "release": "0.191"
+      "note": "Decided in 0.191: pnpm-workspace.yaml sets minimumReleaseAge: 1440 (pnpm 11's default, written down) and blockExoticSubdeps: true, and `pnpm install --frozen-lockfile` passes with both. trustPolicy: no-downgrade was tried and refuses three locked versions (chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1, semver 6.3.1), so it is not set: sec.pnpm-trust-policy. No test file: CI's frozen install is what exercises it. 0.196.1: minimumReleaseAge raised from one day to seven (10080). The 62 entries locked and younger than that on 2026-12-13 are excluded by exact version and all age out by 2026-12-18; removing one makes pnpm refuse exactly that entry (tried with helmet@9.0.0). §183 fails on an age under seven days, a range or wildcard exclusion, or more than 62. Testing graded automated in 0.196.1: every CI job's pnpm install --frozen-lockfile verifies the lockfile against the policy, and §183 (check-security-invariants.mjs, CI) holds the settings.",
+      "release": "0.191",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ]
     },
     {
       "id": "sec.pnpm-trust-policy",
