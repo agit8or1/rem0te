@@ -5,6 +5,54 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.196.0] — 2026-12-13 · *Keelson*
+
+The production host moves from Node 20 to Node 22, and the API takes helmet 9,
+which needs it. The minor version moves because the supported runtime changes:
+an operator rerunning the installer on a Node 20 host gets 22.
+
+### Why Node first
+
+The owner asked for helmet 9 ahead of its scheduled date. helmet 9.0.0
+requires Node 22, but the production API, web app and approval signer ran on
+`/usr/bin/node` 20.20.2, which reached end of life on 2026-04-30. CI and every
+local e2e run already used 22, so a helmet bump that passed everything would
+have failed on the host's first restart, the same way path-to-regexp 9 took
+0.195.1 down (§185). Nothing compared production's Node with what CI tested.
+
+### Changed
+
+- `deploy/scripts/install.sh` installs NodeSource `setup_22.x`, and upgrades
+  a host whose Node is below 22 (it was below 20).
+- `engines.node` is `>=22` in the root, API and web `package.json`.
+- `docs/setup.md` says 22 and how to move an existing host: NodeSource 22,
+  `npm rebuild` in `/opt/reboot-remote/api`, then restart the API, web and
+  approval signer units.
+- helmet 8.3.0 → 9.0.0. Its breaking changes are CSP directive value types,
+  an HSTS `max-age` cap, an empty `Referrer-Policy` and Node 22. None of
+  them touches the API's options (`contentSecurityPolicy` in production,
+  `crossOriginEmbedderPolicy: false`). Both versions were run side by side
+  with those options, and the headers are identical in production and
+  non-production mode.
+
+### §186 (`releases.node-22`)
+
+The invariants script now fails if the installer, an `engines` field, a
+workflow's `node-version` or `docs/setup.md` names a Node major below 22, or
+if helmet leaves 9. A `setup_20` installer, a `node-version: 20` workflow and
+helmet `^8` were each tried and caught.
+
+### Tests
+
+On Node 22.22.1 against a scratch database, with helmet 9: `smoke`, `full`,
+`public-api`, `security-audit` (60/0), `secreg`, `presets` (114/0),
+`chat-attachments` (88/0) and `tray` (165/0) pass. The last two check
+response security headers. `software-deploy` passes 157/0. The API's lint
+and build are clean, and `check-target-manifest` passes for 238 packages.
+
+Roadmap: `releases.node-22` (new, complete, automated),
+`deps.major-upgrades` (note: helmet 9 done)
+
 ## [0.195.2] — 2026-12-13 · *Tinsmith*
 
 0.195.1 failed to start at the deploy target, and the API was down for about

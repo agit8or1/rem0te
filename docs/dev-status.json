@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.195.2",
+  "version": "0.196.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 369,
+    "items": 370,
     "development": 89,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 409,
+  "tracked": 410,
   "futureItems": 40,
-  "grades": 383,
+  "grades": 384,
   "levels": {
     "implementation": {
-      "complete": 344,
+      "complete": 345,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 66,
-      "automated": 264,
+      "automated": 265,
       "none": 53
     },
     "readiness": {
       "production": 51,
       "lab": 15,
-      "none": 317
+      "none": 318
     }
   },
   "builtUntested": [
@@ -306,6 +306,7 @@
     "perf.heartbeat-reads",
     "deps.otplib-13",
     "releases.target-manifest-parity",
+    "releases.node-22",
     "ra.rustdesk-permissions-explicit",
     "ra.unlock-privacy-session",
     "sec.codescan-second-run",
@@ -674,10 +675,10 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 25,
+      "items": 26,
       "development": 93,
       "testing": 42,
-      "readiness": 4
+      "readiness": 3
     }
   ],
   "items": [
@@ -3739,6 +3740,14 @@
     },
     {
       "id": "releases.target-manifest-parity",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "releases.node-22",
       "area": "releases",
       "scope": "current",
       "development": 100,

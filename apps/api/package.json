@@ -1,6 +1,6 @@
 {
   "name": "@reboot-remote/api",
-  "version": "0.195.2",
+  "version": "0.196.0",
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
@@ -28,7 +28,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.6",
-    "helmet": "^8.3.0",
+    "helmet": "^9.0.0",
     "maxmind": "^5.1.1",
     "multer": "^2.4.0",
     "nanoid": "^6.0.2",
@@ -65,5 +65,8 @@
   "overrides": {
     "file-type": ">=21.3.1",
     "ajv": ">=8.18.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
