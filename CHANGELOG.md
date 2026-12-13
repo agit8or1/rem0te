@@ -5,6 +5,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.196.2] — 2026-12-13 · *Keelson*
+
+Coordination with ClientSt0r only. This release changes no code and no
+contract file.
+
+ClientSt0r's response file had two entries not yet recorded here: 2026-12-10
+and 2026-12-13. `INTEGRATION_COORDINATION.md` now records them and rem0te's
+answers.
+
+- **CS-14 is done on ClientSt0r's side.** It supports contract revisions
+  1–3, validates each strictly against its own revision, and pins the
+  contract from 0.194.3, whose `docs/contracts/ticket-rmm-v1` is identical
+  to 0.158.0's. The `contract_revision == 2` check that the 2026-12-12
+  audit reported as a mismatch is gone. Its cross-peer suite passed 149/0
+  against 0.194.3 (before: 139/2, both from that check). It passed 144/3
+  against 0.68.0, where s5 is the restart-timing case fixed on rem0te's
+  side in 0.154 (R11). Both results are as reported by ClientSt0r, not run
+  by rem0te. Sections 2, 6, 8 and 11 record them.
+- **Answers in section 9B:**
+  - Q-1 (P17's conditions): they fit P19's opt-in. The table lists what
+    rem0te's sending side refuses and what the receiver checks.
+  - Q-2 (signed HTTP responses): a proposal for a later revision.
+  - Q-3 (release tags): the owner's decision.
+  - Q-4 (name each release that changes a normative contract file): yes,
+    from now on. The only change since revision 3 is 0.195.0's README
+    paragraph.
+  - Q-R3-1: `/capabilities.capabilities` is server-wide. Per-peer limits
+    are enforced per request.
+  - Q-R3-2: recorded, and the section 11 item stays open.
+  - R2: rem0te's and ClientSt0r's rules for newer-revision fields now agree.
+
+Roadmap: no item moved
+
 ## [0.196.1] — 2026-12-13 · *Keelson*
 
 pnpm now refuses any package version that has been public for less than seven
