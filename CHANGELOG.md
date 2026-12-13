@@ -5,6 +5,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.196.1] — 2026-12-13 · *Keelson*
+
+pnpm now refuses any package version that has been public for less than seven
+days. It was one day.
+
+### Why
+
+A compromised npm release is usually found and pulled within days, so a
+one-day wait still lets one in. Semgrep had suggested seven days, and
+Dependabot already waited seven (its cooldown). The policy covers every
+install on the host and in CI, including `pnpm add` and `pnpm update` run by
+hand, which the cooldown does not cover.
+
+0.195 left it at one day because seven rejected the existing lockfile. That
+is still the case: 62 locked entries were published after 2026-12-06,
+including Next 16.5.1 and its SWC binaries, 32 Radix packages,
+typescript-eslint 8, helmet 9.0.0, vite 8.4.2 and marked 18.4.1.
+
+### Changed
+
+- `minimumReleaseAge: 10080` in `pnpm-workspace.yaml`.
+- `minimumReleaseAgeExclude` names those 62 entries, each by exact version,
+  so the current lockfile installs. All of them pass seven days by
+  2026-12-18 (`eslint-scope` 9.1.3 is the last), and should be removed then.
+  An exclusion covers one version only: with `helmet@9.0.0` dropped from the
+  list, pnpm refused exactly that entry and nothing else. Any newer version
+  of these packages waits the full seven days.
+- §183 requires at least seven days. It fails on a range or wildcard in the
+  exclusions, or on more than 62 of them, so the list can only shrink. A
+  one-day age, `helmet@*` and an added 63rd entry were each tried and caught.
+
+`pnpm install --frozen-lockfile` passes the policy check (991 entries). No
+installed package changes, so nothing reaches the deploy target.
+
+Roadmap: `sec.pnpm-install-policy` (automated; seven-day release age)
+
 ## [0.196.0] — 2026-12-13 · *Keelson*
 
 The production host moves from Node 20 to Node 22, and the API takes helmet 9,

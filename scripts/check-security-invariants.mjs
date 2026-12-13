@@ -17289,7 +17289,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§183: pnpm installs with trustPolicy: no-downgrade, excluding at most three exact versions',
     /^trustPolicy: no-downgrade$/m.test(ws) && excl.length <= 3 && excl.every((e) => /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+$/.test(e)),
     `trustPolicy missing, or an exclusion is not one exact version: ${JSON.stringify(excl)}`);
-  check('§183: the minimum release age stays at least one day', Number(/^minimumReleaseAge: (\d+)$/m.exec(ws)?.[1] ?? 0) >= 1440, 'minimumReleaseAge below 1440');
+  // 0.196.1: seven days, with the entries already locked when it was raised
+  // excluded by exact version. The list was 62 on 2026-12-13 and may only shrink.
+  const ageExcl = (/^minimumReleaseAgeExclude:\n((?:  - .+\n)+)/m.exec(ws)?.[1] ?? '').split('\n').filter(Boolean).map((l) => l.replace(/^  - /, '').replace(/^'|'$/g, ''));
+  check('§183: the minimum release age stays at least seven days', Number(/^minimumReleaseAge: (\d+)$/m.exec(ws)?.[1] ?? 0) >= 10080, 'minimumReleaseAge below 10080');
+  check('§183: release-age exclusions are exact versions, at most the 62 locked when the age was raised',
+    ageExcl.length <= 62 && ageExcl.every((e) => /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+$/.test(e)),
+    `minimumReleaseAgeExclude: ${ageExcl.length} entries, or one is not an exact version: ${JSON.stringify(ageExcl.filter((e) => !/@\d+\.\d+\.\d+$/.test(e)))}`);
   check('§183: bench-console builds no regular expression from BENCH_ONLY', !/new RegExp\(process\.env/.test(read('apps/api/scripts/bench-console.mjs')), 'bench-console new RegExp(process.env…)');
 }
 
