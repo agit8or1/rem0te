@@ -6110,4 +6110,20 @@ Run against 0.195.1's tree, the script reported path-to-regexp 9.0.1, plus two
 stale lockfile entries that had drifted unnoticed (`@tokenizer/inflate` 0.4
 against npm's 0.6, `@types/body-parser` 1 against 2).
 
+§186 (0.196.0) is one Node major (`releases.node-22`). Production ran Node
+20.20.2, past its end of life on 2026-04-30, while CI and every local e2e
+run used 22. helmet 9 requires 22, and a bump that installs cleanly with pnpm
+on 22 would have failed on the production host's first restart, as
+path-to-regexp 9 did in 0.195.1 (§185). The checks hold:
+- `deploy/scripts/install.sh` installs NodeSource's `setup_22.x` and
+  upgrades a host below 22;
+- the root, API and web `package.json` declare `engines.node` `>=22`;
+- no workflow tests on a Node older than 22;
+- `docs/setup.md` names 22;
+- helmet is on 9, so moving Node back would fail here rather than at the
+  target.
+
+A setup_20 installer, a node-version 20 workflow and helmet ^8 were each
+tried and caught.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

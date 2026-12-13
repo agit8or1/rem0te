@@ -62,11 +62,15 @@ apt-get install -y -qq \
   fail2ban ufw \
   debian-keyring debian-archive-keyring apt-transport-https
 
-# ─── Node.js 20 ──────────────────────────────────────────────────────────────
-if ! command -v node &>/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d 'v')" -lt 20 ]]; then
-  step "Installing Node.js 20…"
+# ─── Node.js 22 ──────────────────────────────────────────────────────────────
+# 22 from 0.196.0: Node 20 reached end of life on 2026-04-30, helmet 9 needs 22,
+# and CI has always tested on 22. Rerunning this on a host with 20 moves it to
+# 22 (the NodeSource script replaces the apt source). §186 keeps this, the
+# engines fields, CI and docs/setup.md on one major.
+if ! command -v node &>/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d 'v')" -lt 22 ]]; then
+  step "Installing Node.js 22…"
   # nosemgrep: bash.curl.security.curl-pipe-bash.curl-pipe-bash -- the NodeSource installer over HTTPS, run once by the operator at install; documented (0.187)
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs
 else
   info "Node.js $(node -v) already installed."

@@ -17320,6 +17320,26 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /^  'path-to-regexp': '>=8\.4\.0 <9\.0\.0'$/m.test(ws), "pnpm-workspace.yaml path-to-regexp override");
 }
 
+{
+  // §186 (0.196.0): one Node major everywhere the runtime is chosen.
+  const NODE = 22;
+  const inst = read('deploy/scripts/install.sh'), setup = read('docs/setup.md');
+  const engines = ['package.json', 'apps/api/package.json', 'apps/web/package.json'].map((p) => [p, JSON.parse(read(p)).engines?.node]);
+  const wf = readdirSync(join(ROOT, '.github/workflows')).filter((f) => /\.ya?ml$/.test(f))
+    .flatMap((f) => [...read(`.github/workflows/${f}`).matchAll(/node-version:\s*['"]?(\d+)/g)].map((m) => [f, Number(m[1])]));
+  check('§186: the installer installs and requires the Node major the release is built for',
+    inst.includes(`setup_${NODE}.x`) && !/setup_(?!22\.x)\d+\.x/.test(inst) && inst.includes(`-lt ${NODE} ]]`),
+    'deploy/scripts/install.sh');
+  check('§186: every package declares engines.node >= the release Node major',
+    engines.every(([, e]) => e === `>=${NODE}`), JSON.stringify(engines));
+  check('§186: no workflow tests on an older Node than production runs',
+    wf.length > 0 && wf.every(([, v]) => v >= NODE), JSON.stringify(wf.filter(([, v]) => v < NODE)));
+  check('§186: docs/setup.md names the same Node major',
+    setup.includes(`Install Node.js ${NODE},`) && setup.includes(`Node.js ${NODE}+ is required`), 'docs/setup.md');
+  check('§186: helmet is on a release that supports that Node major (9 requires 22)',
+    /"helmet": "\^9\./.test(read('apps/api/package.json')), 'apps/api/package.json helmet');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

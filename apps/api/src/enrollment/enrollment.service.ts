@@ -1700,7 +1700,8 @@ export class EnrollmentService {
    *
    * hbbs (OSS) exposes no API, so its SQLite peer table is the only source of
    * truth. We shell out to the sqlite3 CLI rather than take a dependency:
-   * node:sqlite does not exist on the Node 20 this service runs under, and
+   * node:sqlite did not exist on the Node 20 this service ran under until
+   * 0.196.0, is still experimental on 22, and
    * better-sqlite3 would mean a compiled native module for one read-only
    * query.
    *

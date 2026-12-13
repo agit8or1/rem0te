@@ -5746,7 +5746,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Recorded in 0.195 (audit phase 6). pnpm outdated: 17 packages a major behind (production: @nestjs/* 11 -> 12, @prisma/client 5 -> 7, helmet 8 -> 9, otplib 12 -> 13). Each needs its own release with the deploy manifest regenerated and npm resolution checked at the target. 0.195.1: NestJS 12 (deps.nestjs-12), otplib 13 (deps.otplib-13) and ESLint 10 in the API done. Still owed, each measured on 2026-12-13: helmet 9.0.0 was published 2026-12-09, inside the 7-day cooldown (re-check 2026-12-16); Prisma 7 drops the Rust engine for a WASM compiler and requires a driver adapter in each of the 178 files that construct a PrismaClient, plus the deploy target's client generation; TypeScript 7 is refused by typescript-eslint 8.75 (peer typescript <6.1); Tailwind 4 changes utility defaults across 272 component files and 32 @apply blocks and needs visual regression captures; ESLint 10 in the web app waits on web.react-compiler-lint."
+      "note": "Recorded in 0.195 (audit phase 6). pnpm outdated: 17 packages a major behind (production: @nestjs/* 11 -> 12, @prisma/client 5 -> 7, helmet 8 -> 9, otplib 12 -> 13). Each needs its own release with the deploy manifest regenerated and npm resolution checked at the target. 0.195.1: NestJS 12 (deps.nestjs-12), otplib 13 (deps.otplib-13) and ESLint 10 in the API done. Still owed, each measured on 2026-12-13: helmet 9.0.0 was published 2026-12-09, inside the 7-day cooldown (re-check 2026-12-16); Prisma 7 drops the Rust engine for a WASM compiler and requires a driver adapter in each of the 178 files that construct a PrismaClient, plus the deploy target's client generation; TypeScript 7 is refused by typescript-eslint 8.75 (peer typescript <6.1); Tailwind 4 changes utility defaults across 272 component files and 32 @apply blocks and needs visual regression captures; ESLint 10 in the web app waits on web.react-compiler-lint. 0.196.0: helmet 9 done (releases.node-22): it needs Node 22, so production moved from Node 20 first; headers byte-identical to 8.3 for the API's options."
     },
     {
       "id": "deps.otplib-13",
@@ -5791,6 +5791,20 @@
       ],
       "readiness": "none",
       "note": "0.195.2 (§185): CI's check job generates the target manifest, resolves it with npm install --omit=dev --package-lock-only and fails when npm cannot resolve it or lands on a release line pnpm's production tree does not contain. Written after 0.195.1's path-to-regexp 9 outage at the target. Against 0.195.1 it reported path-to-regexp 9.0.1, @tokenizer/inflate 0.6 (pnpm 0.4) and @types/body-parser 2 (pnpm 1); with the override bounded and the lockfile moved to file-type 22.3.0 / inflate 0.6.1 / body-parser types 2.2.0 it passes for 238 packages."
+    },
+    {
+      "id": "releases.node-22",
+      "area": "releases",
+      "title": "Node 22 as the runtime, and helmet 9 on it",
+      "docs": "docs/setup.md",
+      "release": "0.196.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.196.0 (§186): production ran Node 20.20.2 (end of life 2026-04-30) while CI and local e2e ran 22. deploy/scripts/install.sh now installs NodeSource 22 and upgrades a host below it; engines.node >=22 in the root, API and web manifests; docs/setup.md says 22; §186 fails on a setup_20 installer, a node-version 20 workflow or helmet ^8 (each tried). helmet 8.3.0 -> 9.0.0: its breaking changes (CSP directive value types, HSTS max-age cap, empty Referrer-Policy, Node 22) touch none of the API's options (contentSecurityPolicy on in production, crossOriginEmbedderPolicy off); a side-by-side run of both versions produced identical headers in production and non-production mode. Production is graded when the host runs it."
     },
     {
       "id": "web.react-compiler-lint",

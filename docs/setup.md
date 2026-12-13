@@ -49,7 +49,7 @@ sudo bash deploy/scripts/install.sh your-domain.example.com admin@example.com
 Replace `your-domain.example.com` with your actual domain (DNS must already point to this server). The email is for your platform admin account — if omitted it defaults to `admin@your-domain`.
 
 **The installer will:**
-- Install Node.js 20, pnpm, PostgreSQL, Caddy, fail2ban, ufw
+- Install Node.js 22, pnpm, PostgreSQL, Caddy, fail2ban, ufw
 - Download and install RustDesk server (`hbbs` + `hbbr`) and generate its keypair
 - Generate random secrets (JWT, encryption key, DB password)
 - Build the app from source
@@ -436,7 +436,7 @@ apt-get install -y nodejs npm postgresql caddy fail2ban
 npm install -g pnpm
 ```
 
-Node.js 20+ is required. Install via [NodeSource](https://github.com/nodesource/distributions) if your distro ships an older version.
+Node.js 22+ is required (0.196.0; Node 20 reached end of life on 2026-04-30). A host still on 20 moves to 22 by rerunning `deploy/scripts/install.sh`, or with NodeSource's `setup_22.x`, then `sudo npm rebuild` in `/opt/reboot-remote/api` and a restart of the API, web and approval signer units. Install via [NodeSource](https://github.com/nodesource/distributions) if your distro ships an older version.
 
 ### 2. RustDesk server
 
