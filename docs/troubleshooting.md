@@ -123,6 +123,15 @@ Rem0te stores the device's permanent password encrypted and hands it to the
 client. It desyncs if someone ran `rustdesk --password` on the device by hand.
 Stage a credential rotation from the device's page, or re-run the installer.
 
+The installer's log line *RustDesk did not confirm the new password* means
+neither confirmation arrived: RustDesk did not print `Done!`, and the
+service's `RustDesk.toml` did not change. Before 0.196.3 the second check
+could never succeed (the generated script read the wrong path), so on a
+RustDesk build whose output the installer cannot capture this warning
+appeared on every install and cost about a minute of retries. If it appears
+on 0.196.3 or later, the password really may not have reached the service:
+re-run the installer, or stage a rotation.
+
 ---
 
 ## "Someone turns on privacy mode, exit"
