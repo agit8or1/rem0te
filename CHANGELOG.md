@@ -5,6 +5,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.197.4] — 2026-12-14 · *Scriptorium*
+
+The dashboard overview at 25,000 devices does about 0.6 s less work. It still
+takes over 2.5 s there, and `perf.dashboard-large` stays partly built.
+
+### Changed
+
+- **The work queue's stale-coverage cause** read every critical security
+  finding in scope, then read the same computers again by an id list. At
+  25,000 devices (16,668 computers with a stale critical check) those two
+  Prisma reads took about 1.1 s. Nearly all of that was Prisma turning rows
+  into objects: the database answered in 0.15 s. The cause now picks the
+  Security Center's computers through Prisma, ids only, under exactly the
+  same rule. It then reads their findings, with the few device columns it
+  uses, in one read-only statement in `reports/fleet-sql.ts`
+  (`criticalFindings`). That stage went from about 1.4 s to 0.9 s.
+- **The site filter's list** used Prisma's `distinct`, which reads every
+  visible computer and removes duplicates in JavaScript: about 0.38 s at
+  25,000. It is now a database `groupBy`, about 15 ms. Past 500 sites, the
+  500 listed are now the first by id rather than whichever 500 the read
+  returned.
+- **Checks:** §142 now counts ten fleet-SQL readers and allows the work
+  queue causes to import exactly one of them; §156 still keeps raw SQL out
+  of the causes file. The finding-tables writer check exempts `fleet-sql.ts`
+  by name, since §142 refuses any write in it. `unit-fleet-aggregates.mjs`
+  counts ten statements.
+
+### Verified
+
+- Every overview answer (whole fleet and one customer) equals 0.197.3's once
+  times and ages are taken out, the site list included. Checked over
+  alternating runs on the same 25,000 devices.
+- `e2e-work-queue` 50/0, `queue-ring-gate` 32/0, `fleet-aggregates` 126/0,
+  `fleet-large` 27/0, `dashboard` 58/0 and `security-center` 89/0 on a
+  scratch database. `unit-dashboard-queue` 106/0, `unit-fleet-aggregates`
+  39/0 and `unit-fleet-large` 27/0.
+- Whole-request medians on this shared host ranged from 2.6 to 3.7 s for
+  both builds, so the gain is measured stage by stage
+  (`docs/server-sizing.md`). Not measured on a real fleet.
+
+Roadmap: `perf.dashboard-large` (note updated; still partly built)
+
+---
+
 ## [0.197.3] — 2026-12-14 · *Scriptorium*
 
 The launcher's Rust dependencies can now be scanned, and CI compiles them. That

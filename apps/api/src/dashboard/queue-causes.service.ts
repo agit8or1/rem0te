@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { withBusinessAndSite, type Ref } from '../common/related';
+import { criticalFindings } from '../reports/fleet-sql';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { SecurityComplianceService } from '../security-center/security-compliance.service';
 import { SecurityExceptionsService } from '../security-center/security-exceptions.service';
@@ -301,15 +302,24 @@ export class QueueCausesService {
 
   async coverage(c: CauseContext, sec: Prisma.EndpointWhereInput): Promise<QueueItem[]> {
     const now = c.now.getTime();
-    const findings = await this.prisma.endpointSecurityFinding.findMany({
-      where: { controlId: { in: CRITICAL_IDS }, endpoint: sec },
-      select: { endpointId: true, controlId: true, status: true, checkedAt: true }, take: CAUSE_READ_MAX * 10,
-    });
+    // 0.197.4 (perf.dashboard-large): the Center's computers are chosen through
+    // Prisma, ids only, so `sec` stays the one rule; their critical findings and
+    // the device columns this rule reads are then one read-only statement
+    // (reports/fleet-sql.ts criticalFindings, §142). Before, the
+    // findings and then the same computers by an id list were two Prisma reads
+    // of every row: about 1.1 s of the overview at 25,000 devices, nearly all
+    // of it Prisma turning rows into objects (the database took 0.15 s).
+    const secIds = (await this.prisma.endpoint.findMany({ where: sec, select: { id: true } })).map((e) => e.id);
+    if (!secIds.length) return [];
+    const findings = await criticalFindings(this.prisma, secIds, CRITICAL_IDS, CAUSE_READ_MAX * 10);
     if (!findings.length) return [];
-    const ids = [...new Set(findings.map((f) => f.endpointId))];
-    const devs = await this.devices(sec, ids);
+    const first = new Map<string, (typeof findings)[number]>();
+    for (const f of findings) if (!first.has(f.endpointId)) first.set(f.endpointId, f);
+    const devs = new Map((await withBusinessAndSite(this.prisma, [...first.values()].map((f) => ({
+      id: f.endpointId, name: f.name, hostname: f.hostname, customerId: f.customerId, siteId: f.siteId, platform: f.platform,
+    })))).map((e) => [e.id, e]));
     const by = new Map<string, typeof findings>();
-    for (const f of findings) by.set(f.endpointId, [...(by.get(f.endpointId) ?? []), f]);
+    for (const f of findings) { const l = by.get(f.endpointId); if (l) l.push(f); else by.set(f.endpointId, [f]); }
     const out: QueueItem[] = [];
     for (const [id, fs] of by) {
       const e = devs.get(id);

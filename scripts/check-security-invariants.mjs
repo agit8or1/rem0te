@@ -9898,7 +9898,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // names the current findings (EndpointSecurityFinding).
   const RET = 'retention/retention.service.ts';
   const retSrc = read(`${SRC}/${RET}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  const writers = walk(SRC).filter((f) => !f.endsWith(RET) && /\.(endpointSecurityFinding|securityFindingEvent)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"(EndpointSecurityFinding|SecurityFindingEvent)"/.test(read(f)));
+  // 0.197.4: reports/fleet-sql.ts names EndpointSecurityFinding in one SELECT (criticalFindings); §142 refuses any write in that file.
+  const writers = walk(SRC).filter((f) => !f.endsWith(RET) && !f.endsWith('reports/fleet-sql.ts') && /\.(endpointSecurityFinding|securityFindingEvent)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"(EndpointSecurityFinding|SecurityFindingEvent)"/.test(read(f)));
   check('only SecurityFindingsService writes the two finding tables (and the retention sweep only deletes history past 400 days, §131)',
     writers.length === 1 && writers[0].endsWith('security-center/security-findings.service.ts')
       && (retSrc.match(/"SecurityFindingEvent"/g) ?? []).length === 2 && /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(/.test(retSrc)
@@ -13592,7 +13593,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§142: fleet-sql.ts only reads: every query one $queryRaw of a Prisma.sql template; no unsafe, raw or join fragment, no executeRaw, no model call, no write',
     // 0.179 (§169): exactly eight statements, one per exported reader (the overview's four and agent coverage's five became one
     // each); a new query changes this number in the same commit. 0.182 adds the ninth, healthDrillIds (rep.drilldowns-health).
-    raws === 9 && (fsq.match(/^export async function \w+/gm) ?? []).length === 9 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.197.4 adds the tenth, criticalFindings (perf.dashboard-large: the work queue's coverage cause).
+    raws === 10 && (fsq.match(/^export async function \w+/gm) ?? []).length === 10 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -13610,8 +13612,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const importers = walk(SRC).filter((f) => f.endsWith('.ts') && /from '(\.\.\/reports\/|\.\/)fleet-sql'/.test(read(f))).map((f) => f.slice(SRC.length + 1)).sort();
   // 0.174 (§164): the device list reads one function, drillIds, so a report figure's link lists what it counts.
-  check('§142: only the overview, the reports service and (for drillIds) the device list read through fleet-sql.ts', J(importers) === J(['dashboard/overview.service.ts', 'endpoints/endpoint-list.service.ts', 'reports/reports.service.ts'])
-    && /^import \{ drillIds \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`)), importers.join(', '));
+  // 0.197.4: the work queue's coverage cause reads one function, criticalFindings.
+  check('§142: only the overview, the reports service, (for drillIds) the device list and (for criticalFindings) the work queue causes read through fleet-sql.ts',
+    J(importers) === J(['dashboard/overview.service.ts', 'dashboard/queue-causes.service.ts', 'endpoints/endpoint-list.service.ts', 'reports/reports.service.ts'])
+    && /^import \{ drillIds \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`))
+    && /^import \{ criticalFindings \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/dashboard/queue-causes.service.ts`)), importers.join(', '));
   const rs = code(read(`${SRC}/reports/reports.service.ts`));
   // 0.179 (§169): agent coverage is one statement (agentCoverageFigures); every exported reader is matched by name, and the
   // count is exact, so a new call site changes this list in the same commit.
