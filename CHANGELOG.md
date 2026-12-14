@@ -5,6 +5,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.197.2] — 2026-12-14 · *Scriptorium*
+
+Clicking **Sign in** before the page had finished loading could put your
+password in the URL. This was found by chasing a flaky screen-reader lab run.
+
+### Fixed
+
+- **Sign-in before hydration (§189).** The sign-in form is server-rendered,
+  and React attaches its submit handler a moment later. The form had no
+  `method`, so a click (or Enter) in that gap was a native GET submit to
+  `/login?email=…&password=…`. The password went into the address bar, the
+  browser history and any proxy's access log, and the page stayed on
+  `/login` as if nothing had happened. On a fast connection the gap is a few
+  milliseconds; on a slow one it is long enough to hit. The accept-invite
+  page's new-password form had the same gap. Both pages' forms now have
+  `method="post"`, and their submit buttons stay disabled until React has
+  hydrated. A new check (§189) holds both.
+- **Screen-reader lab, VoiceOver.** About one run in four failed on GitHub's
+  macOS runner with `page.waitForURL: Timeout 60000ms exceeded` in
+  `signIn` (runs 49162857674, 49158011639, 49148310873, each time in a
+  different scenario). That was the gap above: the spec clicked before
+  hydration and the form submitted natively. `sr.spec.mjs` now waits for
+  the hydration marker before signing in, as `e2e-ui.mjs` always has. One
+  other failure, in run 49154020727 (`VoiceOver cannot be started`,
+  `osascript ETIMEDOUT`), is the runner's and is not addressed here.
+
+Roadmap: `auth.login-prehydration-submit` (new, complete)
+
+---
+
 ## [0.197.1] — 2026-12-14 · *Scriptorium*
 
 The flaky `r05-races` e2e suite is fixed. Fixing it found a real race in patch

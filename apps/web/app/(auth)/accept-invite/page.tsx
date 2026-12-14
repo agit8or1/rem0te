@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
@@ -32,6 +32,8 @@ const errOf = (e: unknown) => acceptError((e as ApiError)?.response?.data);
  * token is taken out of the address bar as soon as it is read, so it is not
  * left in the history or sent on as a referrer.
  */
+const noSubscribe = () => () => {};
+
 export default function AcceptInvitePage() {
   const router = useRouter();
   const confirmAsk = useConfirm();
@@ -40,6 +42,8 @@ export default function AcceptInvitePage() {
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // 0.197.2: no native submit before hydration (see the sign-in page): it would put the new password in a GET query.
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
   const [step, setStep] = useState<AcceptStep | 'form'>('form');
   const [setup, setSetup] = useState<{ qrCodeUrl: string; secret: string } | null>(null);
   const [code, setCode] = useState('');
@@ -154,7 +158,7 @@ export default function AcceptInvitePage() {
     );
   } else if (step === 'enrol') {
     body = (
-      <form onSubmit={confirmCode} className="space-y-4" data-testid="accept-invite-enrol">
+      <form onSubmit={confirmCode} method="post" className="space-y-4" data-testid="accept-invite-enrol">
         <StatusBadge tone="pending" label="One more step" />
         <p className="text-sm">
           Your organisation requires a second factor. Scan this code with an authenticator app, then enter the
@@ -189,7 +193,7 @@ export default function AcceptInvitePage() {
     );
   } else {
     body = (
-      <form onSubmit={submit} className="space-y-4" data-testid="accept-invite-form">
+      <form onSubmit={submit} method="post" className="space-y-4" data-testid="accept-invite-form">
         <div className="space-y-2">
           <Label htmlFor="accept-password">Choose a password</Label>
           <Input
@@ -207,7 +211,7 @@ export default function AcceptInvitePage() {
           />
         </div>
         {alert}
-        <Button type="submit" className="w-full" disabled={busy}>
+        <Button type="submit" className="w-full" disabled={busy || !hydrated}>
           {busy ? 'Setting your password…' : 'Set password and join'}
         </Button>
         <p className="text-xs text-muted-foreground">

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.197.1",
+  "version": "0.197.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 375,
+    "items": 376,
     "development": 91,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 415,
+  "tracked": 416,
   "futureItems": 40,
-  "grades": 389,
+  "grades": 390,
   "levels": {
     "implementation": {
-      "complete": 354,
+      "complete": 355,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 66,
-      "automated": 275,
+      "automated": 276,
       "none": 48
     },
     "readiness": {
       "production": 51,
       "lab": 15,
-      "none": 323
+      "none": 324
     }
   },
   "builtUntested": [
@@ -82,6 +82,7 @@
     "au.maintenance (windows)",
     "au.retry",
     "sec.containment",
+    "auth.login-prehydration-submit",
     "sec.sso",
     "in.ai",
     "in.psa",
@@ -648,7 +649,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 149,
+      "items": 150,
       "development": 86,
       "testing": 46,
       "readiness": 8
@@ -1241,6 +1242,14 @@
       "development": 100,
       "testing": 100,
       "readiness": 100
+    },
+    {
+      "id": "auth.login-prehydration-submit",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.sso",

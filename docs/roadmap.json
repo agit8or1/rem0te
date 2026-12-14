@@ -1295,6 +1295,21 @@
       "readiness": "production"
     },
     {
+      "id": "auth.login-prehydration-submit",
+      "area": "security",
+      "title": "Sign-in and accept-invite forms cannot submit natively before the page hydrates",
+      "docs": "docs/security-invariants.md",
+      "release": "0.197.2",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found 2026-12-14 from the screen-reader lab's VoiceOver flake (sign-in timed out on /login in runs 49162857674, 49158011639, 49148310873). The login form had no method and only an onSubmit, so a click before hydration did a native GET to /login?email=…&password=…, which put the password in the URL and stayed on /login. The accept-invite form had the same gap. Both now have method=\"post\" and a submit button disabled until hydrated; sr.spec.mjs waits for hydration before signing in. §189 holds it; e2e-ui signs in through the same form."
+    },
+    {
       "id": "sec.sso",
       "area": "security",
       "title": "Single sign-on (OIDC, Keycloak)",
