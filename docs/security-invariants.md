@@ -6234,4 +6234,17 @@ own-sessions filter, that there is exactly one session read in the module,
 and that `connectNote` in `facts.ts` returns nothing unless the transport is
 registered and no connection was confirmed.
 
+§192 (0.198.1) is the web unit's system-call filter (`sec.web-unit-syscall-filter`).
+`reboot-remote-web.service` had the API's sandbox but not its
+`SystemCallFilter=@system-service`, so `systemd-analyze security` rated it
+5.8 (MEDIUM) against the API's 4.5. It now has the filter, with
+`SystemCallErrorNumber=EPERM`, as the API does. Before it went on, a copy of
+the production server ran on a spare loopback port under
+`SystemCallLog=~@system-service`: the sign-in page, redirects, static chunks,
+the image optimiser and the `/api` rewrite logged no call outside the set. A
+control run logging `@file-system` produced entries, so the empty log meant
+nothing was called. Then the same copy ran with the filter enforced, with no
+error. In production the unit rates 4.5 (OK). The check holds both lines in
+the repository's unit, which the installer copies.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
