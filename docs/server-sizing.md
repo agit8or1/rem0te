@@ -525,6 +525,34 @@ times the two runs were made at (time stamps, and ages such as "last seen 3 h ag
 runs), every answer is identical, the overview included. `e2e-fleet-large.mjs` and `e2e-fleet-aggregates.mjs`
 prove the same for an admin, an owner and a restricted technician. None of it has been measured on a real fleet.
 
+## The overview's work queue at 25,000 devices (0.197.4)
+
+*Measured on 2026-12-14* with `bench-console.mjs` against a scratch database with the same generator's 25,000
+devices (833 customers, 1,666 sites, 2,084 open and 50,000 resolved alerts), as a Platform Admin. Each stage of
+`/dashboard/overview` was timed inside a copy of the build, five to six requests each. The table gives the
+milliseconds from the start of the request.
+
+| Stage | 0.197.3 | 0.197.4 |
+|---|---|---|
+| Figures (`overviewCounts`) done | 1,140–1,350 | 1,125–1,275 |
+| Work queue causes done | 3,200–3,800 | 2,625–2,990 |
+| of which, the coverage cause | 1,310–1,460 | 900–1,020 |
+| Site filter list | 360–400 | 13–16 |
+
+- **The coverage cause** read the critical findings, then the same 16,668 computers again by an id list. Those
+  were two Prisma reads, and nearly all of their cost was Prisma building 16,668 objects twice: the database
+  answered the join in 0.15 s. It now chooses the Security Center's computers through Prisma (ids only, the
+  same rule) and reads the findings with the device columns it uses in one statement (`fleet-sql.ts`
+  `criticalFindings`).
+- **The site list** used Prisma's `distinct`, which reads every visible computer and removes duplicates in
+  JavaScript. It is now a `groupBy` in the database.
+- **Whole requests** on this shared host gave medians of 2.6–3.7 s for both builds across four alternating
+  runs, so the gain is within the host's noise there. The stage timings above are the measurement. Every
+  answer equals 0.197.3's once times and ages are taken out, the 500-site list included.
+- **Still open** (`perf.dashboard-large`): the figures statement, about 1.1 s, and the coverage cause's
+  16,668 rows, about 0.9 s. On this generator every computer has a stale critical finding, which is the worst
+  case for that cause.
+
 ## Re-measuring
 
 The numbers above come from a script you can run against your own hardware — on a **scratch** database, never

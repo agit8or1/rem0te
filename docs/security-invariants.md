@@ -5419,6 +5419,16 @@ reference). Unit: `unit-fleet-large.mjs` (in CI). Benchmark:
 `bench-console.mjs` at 25,000 devices, every answer snapshotted and compared
 (`BENCH_SNAPSHOT`). **None of it has been measured on a real fleet.**
 
+0.197.4 adds two reads to the overview, still speed only. The work queue's
+stale-coverage cause chooses the Security Center's computers through Prisma
+(ids only, `sec` unchanged), then reads their critical findings, with the
+device columns it uses, through `fleet-sql.ts`'s tenth reader,
+`criticalFindings`. It is the one function `queue-causes.service.ts` may
+import from there, and §156 still keeps raw SQL out of that file. The site
+filter's list is a `groupBy` in the database instead of Prisma's in-memory
+`distinct`. The finding-tables writer check exempts `fleet-sql.ts` by name,
+because §142 refuses any write in it.
+
 §170 (0.180) is every macOS and Linux administrator, counted
 (`docs/security-findings.md`; roadmap `sec.posix-admin-group-complete`).
 §137's counts take in every source, still as a count and never a name, and

@@ -549,8 +549,13 @@ export class DashboardOverviewService {
     // 0.167 (§158): a site or My devices narrows the queue to the devices left in `visible` (queue.ts narrowQueue).
     const queue = rankQueue(narrowQueue(items, { siteId, deviceIds: narrowed ? seen : null }), QUEUE_LIMIT);
     // The sites this person can see in the scope, for the site filter: named only through baseVisible.
+    // 0.197.4 (perf.dashboard-large): grouped in the database. Prisma's
+    // `distinct` read every visible computer (25,000 at the benchmark) and
+    // removed duplicates in JavaScript; a site belongs to one customer, so the
+    // pairs are the sites. Past 500 sites the 500 are now the first by id, not
+    // whichever 500 the read happened to return.
     const siteRows = baseVisible
-      ? await this.prisma.endpoint.findMany({ where: { AND: [baseVisible, { siteId: { not: null } }] }, select: { siteId: true, customerId: true }, distinct: ['siteId'], take: 500 })
+      ? await this.prisma.endpoint.groupBy({ by: ['siteId', 'customerId'], where: { AND: [baseVisible, { siteId: { not: null } }] }, orderBy: [{ siteId: 'asc' }, { customerId: 'asc' }], take: 500 })
       : [];
     const sites = (await withBusinessAndSite(this.prisma, siteRows))
       .filter((r) => r.site)

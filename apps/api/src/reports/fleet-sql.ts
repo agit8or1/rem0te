@@ -599,3 +599,28 @@ export async function healthDrillIds(prisma: PrismaService, ids: string[], now: 
       ELSE false END) IS TRUE`);
   return rows.map((x) => x.id);
 }
+
+/**
+ * 0.197.4 (perf.dashboard-large): the work queue's stale-coverage cause
+ * (dashboard/queue-causes.service.ts coverage). The critical findings of the
+ * given computers (the Security Center's scope, chosen by the caller through
+ * Prisma), each with the device columns that cause reads, at most `max` rows.
+ * The rule (which control is critical for which platform, and when a result is
+ * unknown) stays in TypeScript; this only reads.
+ */
+export async function criticalFindings(prisma: PrismaService, ids: string[], controlIds: string[], max: number): Promise<{
+  endpointId: string; controlId: string; status: string; checkedAt: Date;
+  name: string; hostname: string | null; customerId: string | null; siteId: string | null; platform: string | null;
+}[]> {
+  return prisma.$queryRaw<{
+    endpointId: string; controlId: string; status: string; checkedAt: Date;
+    name: string; hostname: string | null; customerId: string | null; siteId: string | null; platform: string | null;
+  }[]>(Prisma.sql`WITH ${idSet(ids)}
+    SELECT f."endpointId", f."controlId", f."status", f."checkedAt",
+           e."name", e."hostname", e."customerId", e."siteId", e."platform"
+      FROM "EndpointSecurityFinding" f
+      JOIN v ON v.id = f."endpointId"
+      JOIN "Endpoint" e ON e.id = f."endpointId"
+     WHERE f."controlId" = ANY(${controlIds}::text[])
+     LIMIT ${max}`);
+}
