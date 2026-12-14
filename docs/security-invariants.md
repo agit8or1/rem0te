@@ -6188,4 +6188,18 @@ the race left. Tried with two sessions in both orders:
 The checks hold the compare-and-set, the locking trigger, and that no later
 migration replaces it.
 
+§189 (0.197.2) is sign-in before hydration (`auth.login-prehydration-submit`).
+The sign-in form had no `method` and only a React submit handler. The page is
+server-rendered, so its button was clickable before React attached that
+handler. A click (or Enter) in that gap submitted the form natively: a GET to
+`/login?email=…&password=…`. The password went into the address bar, the
+browser history and any proxy's log, and the page stayed on `/login`. The
+accept-invite page's new-password form had the same gap. The screen-reader
+lab's VoiceOver job hit it on GitHub's slow macOS runner, in about one run in
+four: its sign-in timed out waiting to leave `/login`.
+
+Both pages' forms now have `method="post"`, and their submit buttons stay
+disabled until React has hydrated (`useSyncExternalStore`, false in the server
+render). The check holds both on each page.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -17410,6 +17410,19 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     '0167_patch_policy_live_lock');
 }
 
+{
+  // §189 (0.197.2): a password form cannot submit natively before React hydrates.
+  for (const f of ['apps/web/app/(auth)/login/page.tsx', 'apps/web/app/(auth)/accept-invite/page.tsx']) {
+    const src = read(f);
+    const forms = src.match(/<form [^>]*>/g) ?? [];
+    check(`§189: every form on ${f} posts (never a GET with the password in the query) and its password submit waits for hydration`,
+      forms.length > 0 && forms.every((t) => /\bmethod="post"/.test(t))
+        && /const hydrated = useSyncExternalStore\(noSubscribe, \(\) => true, \(\) => false\);/.test(src)
+        && /<Button type="submit"[^>]*disabled=\{busy \|\| !hydrated\}/.test(src),
+      f);
+  }
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

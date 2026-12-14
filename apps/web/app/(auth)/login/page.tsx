@@ -120,6 +120,11 @@ function LoginForm() {
   }
 
   const busy = loading || passkeyLoading;
+  // 0.197.2: false in the server render, true once React has hydrated. Until
+  // then the form has no submit handler, and a click (or Enter) submitted it
+  // natively: a GET to /login?email=…&password=…, the password in the address
+  // bar, the history and any proxy's log, and the page still on /login.
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
 
   return (
     <div className="space-y-4">
@@ -128,7 +133,7 @@ function LoginForm() {
           {ssoError}
         </div>
       )}
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} method="post" className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
           <Input
@@ -157,7 +162,7 @@ function LoginForm() {
         </div>
         {/* 0.159: an alert, so a screen reader says why sign-in was refused. */}
         {error && <p id="login-error" role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" className="w-full" disabled={busy}>
+        <Button type="submit" className="w-full" disabled={busy || !hydrated}>
           {loading ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
