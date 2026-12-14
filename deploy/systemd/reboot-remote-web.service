@@ -29,6 +29,13 @@ ProtectHome=true
 ReadWritePaths=/opt/reboot-remote/web/standalone/apps/web
 CapabilityBoundingSet=
 AmbientCapabilities=
+# 0.198.1 (sec.web-unit-syscall-filter): the API's system-call filter. Node
+# and Next.js's standalone server need nothing outside @system-service:
+# checked on this host by running the server with SystemCallLog=~@system-service
+# (pages, static chunks, the image optimiser, the /api rewrite), which logged
+# nothing, before the filter was turned on. systemd-analyze security: 5.8 -> 4.x.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

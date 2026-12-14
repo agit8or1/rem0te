@@ -5100,10 +5100,14 @@
       "area": "security",
       "title": "Give the web unit the API unit's systemd system-call filter",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Found in 0.187: systemd-analyze security --offline rates reboot-remote-web 5.8 (MEDIUM) against the API's 4.5, chiefly because it lacks SystemCallFilter=@system-service. Needs the owner: a production unit change to be tested on the host."
+      "release": "0.198.1",
+      "implementation": "complete",
+      "testing": "validated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "production",
+      "note": "Found in 0.187: systemd-analyze security --offline rates reboot-remote-web 5.8 (MEDIUM) against the API's 4.5, chiefly because it lacks SystemCallFilter=@system-service. Needs the owner: a production unit change to be tested on the host. Done in 0.198.1 (§192), with the owner's go-ahead on 2026-12-14. On the production host: a copy of the server on a spare loopback port under SystemCallLog=~@system-service (sign-in page, redirects, static chunks, the image optimiser, the /api rewrite) logged no call outside the set, while a control logging @file-system did log. The same copy with the filter enforced served every request without an error. The production unit then took SystemCallFilter=@system-service and SystemCallErrorNumber=EPERM, and systemd-analyze security rates it 4.5 (OK), down from 5.8. The web service has run under it since."
     },
     {
       "id": "sec.launcher-cargo-lock",

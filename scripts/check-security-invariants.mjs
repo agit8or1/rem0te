@@ -17461,6 +17461,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /export const TRANSPORT_STATES = \['registered', 'not_registered', 'unknown'\] as const;/.test(facts), 'facts.ts connectNote');
 }
 
+{
+  // §192 (0.198.1): the web unit has the API's system-call filter.
+  const web = read('deploy/systemd/reboot-remote-web.service');
+  check('§192: reboot-remote-web.service filters system calls to @system-service, refusing others with EPERM, inside its sandbox',
+    /^SystemCallFilter=@system-service$/m.test(web) && /^SystemCallErrorNumber=EPERM$/m.test(web)
+      && /^NoNewPrivileges=true$/m.test(web) && /^ProtectSystem=strict$/m.test(web) && /^CapabilityBoundingSet=$/m.test(web)
+      && !/^SystemCallFilter=.*@(privileged|mount|raw-io|reboot|swap|module|setuid)/m.test(web), 'deploy/systemd/reboot-remote-web.service');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

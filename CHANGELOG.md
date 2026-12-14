@@ -5,6 +5,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.198.1] — 2026-12-14 · *Lodestar*
+
+The web front end's systemd unit gets the API's system-call filter.
+
+### Security
+
+- **`reboot-remote-web.service` filters system calls (§192).** The web
+  unit had the API's sandbox (no new privileges, read-only system, no
+  capabilities) but not its `SystemCallFilter=@system-service`.
+  `systemd-analyze security` rated it 5.8 (MEDIUM) against the API's 4.5.
+  It now has the same filter, refusing anything else with `EPERM`.
+- **Tested on the production host before it went on.** A copy of the
+  production web server ran on a spare loopback port and was exercised: the
+  sign-in page, redirects, static chunks, the image optimiser and the `/api`
+  rewrite.
+  - Under `SystemCallLog=~@system-service` it logged no call outside the
+    set. A control run logging `@file-system` did produce entries, so the
+    empty log was real.
+  - With the filter enforced it served every request without an error.
+- **The production unit** has the filter, applied on 2026-12-14, and now
+  rates 4.5 (OK). The installer copies the unit from
+  `deploy/systemd/`, so new installs get it too.
+- **On an existing install,** copy
+  `deploy/systemd/reboot-remote-web.service` to `/etc/systemd/system/`, run
+  `systemctl daemon-reload` and restart `reboot-remote-web`. To undo, remove
+  the two `SystemCallFilter`/`SystemCallErrorNumber` lines and do the same.
+
+Roadmap: `sec.web-unit-syscall-filter` (complete, validated, in production)
+
+---
+
 ## [0.198.0] — 2026-12-14 · *Lodestar*
 
 When RustDesk says it cannot connect through the rendezvous server but Rem0te
