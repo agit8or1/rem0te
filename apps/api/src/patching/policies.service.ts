@@ -278,7 +278,15 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async setStatus(r: PatchPolicy, status: PatchPolicy['status'], meta: Record<string, unknown>, approvals?: Prisma.InputJsonValue) {
-    const u = await this.prisma.patchPolicy.update({ where: { id: r.id }, data: { status, ...(approvals !== undefined ? { approvals } : {}) } });
+    // 0.197.1: only over the status this pass read. A sweep that read the
+    // policy before a revocation, and heard ACTIVE from a signer the
+    // revocation had not reached yet, wrote ACTIVE over REVOKED and went live
+    // under it until the next pass mirrored the signer back (found by
+    // e2e-r05-races: the revoked policy still held its computers). If the row
+    // moved meanwhile, whatever moved it decided; nothing is written or audited.
+    const c = await this.prisma.patchPolicy.updateMany({ where: { id: r.id, status: r.status }, data: { status, ...(approvals !== undefined ? { approvals } : {}) } });
+    if (!c.count) return (await this.prisma.patchPolicy.findUnique({ where: { id: r.id } })) ?? r;
+    const u = await this.prisma.patchPolicy.findUniqueOrThrow({ where: { id: r.id } });
     await this.audit.log({ tenantId: r.tenantId ?? undefined, customerId: r.customerId, action: 'PATCH_POLICY_UPDATED', resource: 'patch_policy', resourceId: r.id, meta: { from: r.status, status, ...meta } });
     if (status === 'ACTIVE') await this.goLive(u);
     return u;

@@ -5,6 +5,76 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.197.1] — 2026-12-14 · *Scriptorium*
+
+The flaky `r05-races` e2e suite is fixed. Fixing it found a real race in patch
+policies: a policy revoked while the sweep activated it could keep holding its
+computers for good, so none of them could join another policy.
+
+### The product bug (`patch.policy-live-race`, §188)
+
+Each computer in a patch policy has a `PatchPolicyComputer.live` flag, which
+means "this policy patches it now". A computer is live in one policy at a
+time. Migration 0072 kept the flag honest with two triggers: one refuses
+`live = true` unless the policy is ACTIVE, and the other clears a policy's
+live rows when it leaves ACTIVE.
+
+Under READ COMMITTED those two missed each other when the sweep's `goLive`
+and an owner's revoke ran at once. `goLive` read the policy as ACTIVE and
+set `live`. The revoke cleared only the rows that were live in its own
+snapshot. The new row survived, live under a REVOKED policy, and nothing ever
+cleared it. Every computer in it was then refused by any other policy with
+`COMPUTER_IN_POLICY: the active policy "…" already patches it`, until someone
+fixed the row by hand. The approval signer was never affected: it held the
+policy revoked and signed nothing under it.
+
+- **Migration 0167** reads the policy `FOR SHARE` in the live trigger, so
+  the two wait for each other:
+  - going live first: the revoke waits, then clears the row;
+  - revoking first: going live waits, then is refused.
+
+  Both orders were tried with two concurrent sessions, and so was the old
+  trigger, which left the row live. The migration also clears any row the
+  race left behind. Production had none.
+- **`setStatus`** in the sweep wrote the policy's status by id alone, so a
+  pass that read the policy before a revoke could write ACTIVE over REVOKED,
+  until the next pass mirrored the signer back. It is now a compare-and-set
+  on the status it read. When the row has moved, it writes, audits and goes
+  live with nothing.
+- **§188** holds the compare-and-set and the locking trigger, and fails if
+  a later migration replaces the trigger. Removing `FOR SHARE` or the
+  status guard makes it fail.
+
+### The flaky test (`ops.e2e-flaky-r05-races`)
+
+CI's e2e job failed for 0.196.0 and 0.196.2 on `r05-races`. Locally it
+failed about 1 run in 5. Each failing run's own diagnostics found the next
+cause:
+
+1. **The 2-second patch sweep cancelled the plans before the heartbeat
+   reached them.** It did this through two paths: the revoked policy itself,
+   and `stopOrphans`. Delivery refuses a plan on the policy's status alone.
+   So for the delivery check the test writes the revocation with
+   `signerRevokedAt` set and the deployment marked COMPLETED, which neither
+   path takes up. It then puts both back, and the sweep closes the deployment
+   and tells the signer as before.
+2. **A fixed three polls could end before a plan was offered.** It now polls
+   until the refusal appears (30 s at most), and reports the heartbeats if
+   it doesn't.
+3. **A read landed between two writes.** In the retry race,
+   `ActionRetryService` writes a target's state and then its audit, in two
+   statements, and the check could read between them. It now waits up to
+   5 s for the audit the settled state calls for.
+4. **About 1 run in 8 still crashed** on `COMPUTER_IN_POLICY`: the product
+   bug above.
+
+After all four: 8 of 8 local runs pass. On the same build, `presets` 116/0,
+`patch-policies` 146/0, `patch-assignment` 77/0, `policy-expiry` 59/0,
+`restart-windows` 65/0 and `staged-patching` 100/0.
+
+Roadmap: `patch.policy-live-race` (new, complete, automated),
+`ops.e2e-flaky-r05-races` (complete, automated)
+
 ## [0.197.0] — 2026-12-13 · *Scriptorium*
 
 Scripts are approved automatically, anyone can flag one with a reason, only

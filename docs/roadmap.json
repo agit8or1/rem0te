@@ -5447,6 +5447,21 @@
       "release": "0.196.4"
     },
     {
+      "id": "patch.policy-live-race",
+      "area": "patch-management",
+      "title": "A patch policy revoked while the sweep activates it leaves no computer held by it",
+      "docs": "docs/security-invariants.md",
+      "release": "0.197.1",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-r05-races.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found 2026-12-14 by e2e-r05-races (about 1 run in 8 crashed on COMPUTER_IN_POLICY after a revoked policy). Two parts. (1) PatchPoliciesService.setStatus wrote the status by id alone, so a sweep pass that read the policy before a revoke and heard ACTIVE from the signer wrote ACTIVE over REVOKED until the next pass; now a compare-and-set on the status read. (2) The lasting one: 0072's live trigger and release trigger missed each other under READ COMMITTED when goLive and a revoke ran at once, leaving PatchPolicyComputer.live true under a REVOKED policy for good, so its computers could join no other policy. Migration 0167 reads the policy FOR SHARE in that trigger and repairs any stranded row (production had none). Proven with two psql sessions in both orders (the revoke waits then clears; or going live waits then is refused); the old trigger left the row live. §188 holds both."
+    },
+    {
       "id": "patch.missed-window-catchup",
       "area": "patch-management",
       "title": "A computer off for its whole install or restart window is caught up when it comes back",
@@ -5716,10 +5731,14 @@
       "area": "releases",
       "title": "r05-races fails when the race it provokes does not happen ('0 of 0' refused at delivery)",
       "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found 2026-12-13 reading CI: the e2e job failed for 0.196.0 (#353) and 0.196.2 (#355) on one r05-races check, 'each one refused at delivery is audited (ACTION_DISPATCH_BLOCKED, policy_revoked: 0 of 0)', i.e. no request landed in the delivery-time window, so there was nothing to count. It passed 14/0 locally and in the 0.196.3 run. The check should force the window (or count only when it was reached) rather than depend on timing. 0.196.1's run also failed once in script-run (a FRONTDESK run) and has passed since; not reproduced."
+      "note": "Found 2026-12-13 reading CI: the e2e job failed for 0.196.0 (#353) and 0.196.2 (#355) on one r05-races check, 'each one refused at delivery is audited (ACTION_DISPATCH_BLOCKED, policy_revoked: 0 of 0)', i.e. no request landed in the delivery-time window, so there was nothing to count. It passed 14/0 locally and in the 0.196.3 run. The check should force the window (or count only when it was reached) rather than depend on timing. 0.196.1's run also failed once in script-run (a FRONTDESK run) and has passed since; not reproduced. 0.197.1: three causes, each found from a failing run's own diagnostics. (1) The 2-second patch sweep cancelled the plans before the heartbeat reached them, by two paths: the revoked policy (while signerRevokedAt is null) and stopOrphans (any ACTIVE or PAUSED deployment under a revoked policy). For the delivery check the revocation is now written with signerRevokedAt set and the deployment marked COMPLETED, which neither path takes up (delivery refuses on the policy's status alone); both are put back afterwards and the sweep closes the deployment and tells the signer as before. (2) A fixed three polls could end before a plan was offered; it now polls until the refusal appears (30 s cap) and prints the heartbeats on failure. (3) In the retry race, ActionRetryService writes the target's state and then its audit in two statements, and the check could read between them; it now waits up to 5 s for the audit the settled state calls for. (4) With those fixed, about one run in eight still crashed on COMPUTER_IN_POLICY: a real race in the product, fixed as patch.policy-live-race (§188). Before: 1 in 5 and 2 in 8 local runs failed; after: see the 0.197.1 changelog.",
+      "tests": [
+        "apps/api/scripts/e2e-r05-races.mjs"
+      ],
+      "release": "0.197.1"
     },
     {
       "id": "ops.deps-2026-12-11",

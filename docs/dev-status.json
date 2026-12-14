@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.197.0",
+  "version": "0.197.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 374,
-    "development": 90,
+    "items": 375,
+    "development": 91,
     "testing": 51,
     "readiness": 14
   },
-  "tracked": 414,
+  "tracked": 415,
   "futureItems": 40,
-  "grades": 388,
+  "grades": 389,
   "levels": {
     "implementation": {
-      "complete": 352,
+      "complete": 354,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 33
+      "not_started": 32
     },
     "testing": {
       "validated": 66,
-      "automated": 273,
-      "none": 49
+      "automated": 275,
+      "none": 48
     },
     "readiness": {
       "production": 51,
       "lab": 15,
-      "none": 322
+      "none": 323
     }
   },
   "builtUntested": [
@@ -289,6 +289,7 @@
     "patch.series-create-race",
     "patch.restart-retry-lapsed",
     "patch.severity-filter-unrated",
+    "patch.policy-live-race",
     "sec.audit-0151-account-takeover",
     "sec.audit-0183-account-takeover",
     "sec.audit-0183-offboarding",
@@ -304,6 +305,7 @@
     "sec.audit-0189-install-caddy-domain",
     "ops.e2e-totp-window",
     "ops.e2e-stack-drift-0190",
+    "ops.e2e-flaky-r05-races",
     "ops.deps-2026-12-11",
     "ops.deps-xsys-0.51",
     "ops.e2e-job-timeout-130",
@@ -353,7 +355,6 @@
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
-    "ops.e2e-flaky-r05-races",
     "web.react-compiler-lint",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
@@ -623,10 +624,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 17,
+      "items": 18,
       "development": 94,
       "testing": 56,
-      "readiness": 13
+      "readiness": 12
     },
     {
       "id": "scripting",
@@ -680,8 +681,8 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 27,
-      "development": 89,
-      "testing": 40,
+      "development": 93,
+      "testing": 42,
       "readiness": 3
     }
   ],
@@ -3557,6 +3558,14 @@
       "readiness": 0
     },
     {
+      "id": "patch.policy-live-race",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "patch.missed-window-catchup",
       "area": "patch-management",
       "scope": "future"
@@ -3701,8 +3710,8 @@
       "id": "ops.e2e-flaky-r05-races",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

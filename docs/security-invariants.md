@@ -6160,4 +6160,32 @@ hand. Mutations were tried: an approval by a person with the flag, the
 system id without it, flipping the flag later, renaming a script without
 deleting it, undeleting, and editing or deleting a flag. Each was refused.
 
+§188 (0.197.1) is the patch policy sweep's status write (`patch.status-cas`).
+A sweep pass read a policy as AWAITING_APPROVAL and asked the approval signer,
+which still said ACTIVE because the revocation had not reached it yet.
+Meanwhile the owner revoked it, and the pass then wrote ACTIVE over REVOKED and
+went live under it. The signer already held it revoked, so it signed nothing
+under it, and the next pass mirrored REVOKED back. Until then the portal showed
+a revoked policy as active and its computers could not join another policy.
+`setStatus` is now a compare-and-set on the status the pass read. When the row
+moved meanwhile, it writes, audits and goes live with nothing.
+
+The same race had a second, lasting form in the database. 0072's two triggers
+keep `PatchPolicyComputer.live` true only under an ACTIVE policy: one refuses
+`live = true` otherwise, and the other clears a policy's live rows when it
+leaves ACTIVE. Under READ COMMITTED they missed each other when `goLive` and a
+revoke ran at once. The new live row survived under a REVOKED policy, and
+nothing would ever clear it, so its computers could join no other policy
+(`COMPUTER_IN_POLICY`). `e2e-r05-races.mjs` hit it about once in eight runs;
+production had none.
+
+Migration 0167 reads the policy `FOR SHARE` in that trigger and clears any row
+the race left. Tried with two sessions in both orders:
+- going live first: the revoke waits, then clears the row;
+- revoking first: going live waits, then is refused;
+- the old trigger, for comparison, leaves the row live.
+
+The checks hold the compare-and-set, the locking trigger, and that no later
+migration replaces it.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
