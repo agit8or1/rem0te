@@ -33,13 +33,46 @@ export function useBrowserValue<T extends string | number | boolean | null | und
 
 // ── The time, as a value that changes on a schedule ─────────────────────────
 
-interface Clock { now: number | null; subs: Set<() => void>; timer: ReturnType<typeof setInterval> | null }
+// subscribe and getSnapshot are made once per interval and never per render.
+// useSyncExternalStore resubscribes whenever subscribe's identity changes; a
+// fresh closure each render meant unsubscribe (last one out cleared the time),
+// resubscribe, a new Date.now(), a "changed" snapshot, another render — React
+// error #185, and the device page fell into its error boundary (found by the
+// screen-reader lab before 0.198.2 merged). The time is also never cleared on
+// unsubscribe: a value that changes while nothing ticks is the same loop.
+interface Clock {
+  now: number;
+  subs: Set<() => void>;
+  timer: ReturnType<typeof setInterval> | null;
+  subscribe: (onChange: () => void) => () => void;
+  get: () => number;
+}
 const clocks = new Map<number, Clock>();
 const clockOf = (ms: number): Clock => {
-  let c = clocks.get(ms);
-  if (!c) { c = { now: null, subs: new Set(), timer: null }; clocks.set(ms, c); }
+  const had = clocks.get(ms);
+  if (had) return had;
+  const c: Clock = {
+    now: Date.now(),
+    subs: new Set(),
+    timer: null,
+    subscribe: (onChange) => {
+      c.subs.add(onChange);
+      if (!c.timer) {
+        c.timer = setInterval(() => { c.now = Date.now(); for (const f of c.subs) f(); }, ms);
+        // Back from idle with an old reading: tick once now, outside render.
+        if (Date.now() - c.now >= ms) { c.now = Date.now(); queueMicrotask(() => { for (const f of c.subs) f(); }); }
+      }
+      return () => {
+        c.subs.delete(onChange);
+        if (c.subs.size === 0 && c.timer) { clearInterval(c.timer); c.timer = null; }
+      };
+    },
+    get: () => c.now,
+  };
+  clocks.set(ms, c);
   return c;
 };
+const serverNow = () => null;
 
 /**
  * The current time in ms, refreshed every `intervalMs` while any component
@@ -49,19 +82,6 @@ const clockOf = (ms: number): Clock => {
  * the same instant.
  */
 export function useNow(intervalMs = 30_000): number | null {
-  return useSyncExternalStore(
-    (onChange) => {
-      const c = clockOf(intervalMs);
-      c.subs.add(onChange);
-      if (!c.timer) {
-        c.timer = setInterval(() => { c.now = Date.now(); for (const f of c.subs) f(); }, intervalMs);
-      }
-      return () => {
-        c.subs.delete(onChange);
-        if (c.subs.size === 0 && c.timer) { clearInterval(c.timer); c.timer = null; c.now = null; }
-      };
-    },
-    () => { const c = clockOf(intervalMs); if (c.now === null) c.now = Date.now(); return c.now; },
-    () => null,
-  );
+  const c = clockOf(intervalMs);
+  return useSyncExternalStore<number | null>(c.subscribe, c.get, serverNow);
 }

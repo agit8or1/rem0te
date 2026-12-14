@@ -64,15 +64,51 @@ does.
     Create, one Save, and the catalog-only control picker.
   - §127's preview check needed no change: the card still makes an object
     URL of the chosen file and releases it.
+- **Two unit suites pinned the same old code, and follow it the same way.**
+  - `unit-device-freshness.mjs` matched the device page's
+    `tabFreshness(…, Date.now(), HEARTBEAT_STALE_MS)`. It now matches
+    `tabFreshness(…, now, HEARTBEAT_STALE_MS)` with `now` from `useNow()`,
+    and "says nothing until loaded" also waits for the clock.
+  - `unit-schedule-export-link.mjs` had the two schedules-page patterns §130
+    had, and takes the same two new ones.
+
+### Fixed (before merge)
+
+- **The device page fell into its error boundary** (React error #185,
+  "Maximum update depth exceeded"). Every device page and its Security tab
+  showed only *Reload* and *Back*.
+  - The cause was the first `useNow()`. It handed `useSyncExternalStore` a
+    new `subscribe` closure on every render, and React resubscribes whenever
+    that identity changes.
+  - The last subscriber leaving cleared the shared time. Resubscribing then
+    read a new `Date.now()`, React saw a changed snapshot and rendered
+    again, endlessly.
+  - `subscribe` and `getSnapshot` are now made once per interval, and the
+    time is never cleared on unsubscribe. `unit-device-freshness.mjs` checks
+    both, and fails on the broken version.
+  - Found by CI before merge: the NVDA screen-reader lab reported focus lost
+    to the document on every third Tab (the page had two controls), and the
+    browser suite timed out waiting for the workspace tabs. Reproduced and
+    then cleared on this host with `sr-lab.mjs --stack-check`.
+- **A flaky leak check in `e2e-remediation-webhooks.mjs`.** "Never the note,
+  the reference, who dismissed it or the device's name" also looked for the
+  bare words `note` and `external` anywhere in the body. A business ID that
+  happened to start `cmxnote…` failed a clean payload.
+  - The note's text, the reference, the owner's id and email, and the
+    hostname are still looked for anywhere in the body.
+  - The two words are now looked for in the payload's key names, at every
+    depth. A key such as `dismissal_note` is still refused.
 
 ### Verified
 
 - `pnpm lint` (ESLint 10, `--max-warnings 0`) is clean, `tsc` passes, and
   `next build` succeeds.
-- `check-design-tokens` 160/0 and `unit-a11y` 143/0, plus the 12 unit suites
-  that read web code.
-- The browser suite (`e2e-ui.mjs`, CI's e2e job) is the behaviour check. It
-  was not run locally.
+- `check-design-tokens` 160/0 and `unit-a11y` 143/0, plus all 22 web unit
+  suites CI runs and every API or root suite that reads web code.
+- `sr-lab.mjs --stack-check` (headless Chromium over all six screen-reader
+  scenarios, page half of the judge) 10/0 after the fix, 9/1 before.
+- The browser suite (`e2e-ui.mjs`, CI's e2e job) is the full behaviour
+  check. It was not run locally.
 
 Roadmap: `web.react-compiler-lint` (complete), `deps.major-upgrades` (note: ESLint 10 in the web app done)
 
