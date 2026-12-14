@@ -5,6 +5,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.197.3] — 2026-12-14 · *Scriptorium*
+
+The launcher's Rust dependencies can now be scanned, and CI compiles them. That
+first compile showed that the launcher could not be built from a clean
+checkout, so its missing icons are committed too.
+
+### Fixed
+
+- **The Tauri launcher's `Cargo.lock` is committed (§190).** Before this,
+  `apps/launcher/src-tauri` had no lockfile. OSV-Scanner, Trivy and
+  Dependabot could not tell which versions of its crates a build would use,
+  so none of them were scanned; `docs/security-scans.md` listed it under
+  *Not scanned*. The lockfile was generated with cargo 1.100.1 against
+  `Cargo.toml` as it stands. It holds 449 crates, including tauri 2.13.1,
+  reqwest 0.12.28 and tokio 1.54.2. OSV-Scanner 2.7.1 finds nothing in it.
+  The security-scans OSV job now names it.
+- **CI compiles the launcher's Rust for the first time.** The new
+  `launcher-rust` job (not a required check) installs webkit2gtk and the
+  other Tauri system libraries, builds the front end and runs
+  `cargo check --locked`. Until now a cargo Dependabot PR's green check
+  proved only that the launcher's TypeScript built. The comments in
+  `.github/dependabot.yml` say so now; majors are still held.
+- **The launcher could not be built from a clean checkout.** The first run
+  of that job failed in `tauri::generate_context!`: `failed to open icon
+  …/src-tauri/icons/32x32.png`. `tauri.conf.json` names five bundle icons,
+  and none of them had ever been committed. Anyone who built the launcher
+  had made their own icons locally and never pushed them. The five are now
+  committed. They were generated with `tauri icon` from a 1024 px render of
+  the tray agent's own "normal" icon: `rem0te-tray/icons/gen-icons.mjs`'s
+  48 px geometry, scaled up. §190 checks that every icon the config names
+  exists.
+
+Roadmap: `sec.launcher-cargo-lock` (complete)
+
+---
+
 ## [0.197.2] — 2026-12-14 · *Scriptorium*
 
 Clicking **Sign in** before the page had finished loading could put your

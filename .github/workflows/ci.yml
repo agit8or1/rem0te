@@ -1281,6 +1281,35 @@ jobs:
           pnpm --filter @reboot-remote/launcher exec tsc --noEmit
           pnpm --filter @reboot-remote/launcher build
 
+  # The launcher's Rust side, compiled against its committed Cargo.lock
+  # (0.197.3, sec.launcher-cargo-lock). Until now nothing compiled it: the
+  # launcher job above builds only its TypeScript, so a cargo Dependabot PR
+  # arrived with a green check that proved nothing about the crate.
+  # `--locked` fails if Cargo.toml and the lockfile disagree. The front end is
+  # built first because tauri::generate_context! embeds ../dist.
+  launcher-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System libraries for Tauri on Linux
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @reboot-remote/launcher...
+      - run: pnpm --filter @reboot-remote/launcher build
+      - name: cargo check --locked
+        working-directory: apps/launcher/src-tauri
+        run: cargo check --locked --all-targets
+
   # The end-to-end suites, against a disposable Postgres. Until 0.30.1 these
   # ran only by hand while .github/SECURITY.md said CI ran them. Each suite
   # starts the compiled API itself (or scripts/run-e2e.sh starts one per
