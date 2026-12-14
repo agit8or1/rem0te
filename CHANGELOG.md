@@ -5,6 +5,51 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.198.0] — 2026-12-14 · *Lodestar*
+
+When RustDesk says it cannot connect through the rendezvous server but Rem0te
+shows the device online, the device page now says why.
+
+### Added
+
+- **"Registered, but not answering" (§191).** A device's RustDesk can keep
+  registering with hbbs (UDP, every few seconds) while it cannot accept a
+  session, which needs it to answer over TCP. That happens when it is
+  half-asleep, its RustDesk service is stuck, or its network drops its
+  connections. The console then showed it online and **Registered**, while
+  the technician's RustDesk said it could not connect through the rendezvous
+  server. Found on 2026-12-14: one home PC kept registering while its agent
+  had stopped checking in at 16:45, and `hbbs-probe.py` timed out on it.
+  `GET /endpoints/:id/remote-health` now returns `connectNote` when all of
+  these hold:
+  - **your own** latest Connect to the device in the last two hours opened
+    RustDesk at least two minutes ago;
+  - nothing confirmed a connection;
+  - hbbs has the device registered now.
+
+  The **Remote support and agent health** card then shows **Registered, but
+  not answering** and what to do (restart the device or its RustDesk
+  service). It never says the session failed: Rem0te confirms a connection
+  only through the device's agent, so with the agent silent it says that
+  too. It is a note beside §161's three facts, not a fourth transport state.
+  It reads only the caller's own sessions, so nobody else's Connects show.
+- **Docs:** `docs/troubleshooting.md` gains *Registered, but not answering*,
+  and the `hbbs-probe.py` table explains a `timed out` result. Also updated:
+  `docs/connecting.md`, and the in-app help under Devices.
+
+### Verified
+
+- `unit-remote-health.mjs` 80/0 (14 new: the grace, the window, confirmed,
+  cancelled, not opened, not registered, agent silent, unreadable times).
+- `e2e-remote-health.mjs` 58/0 on a scratch database (8 new: someone else's
+  Connect is never shown, the grace, confirmed, not registered, agent
+  silent).
+- Not yet seen on a real failed Connect.
+
+Roadmap: `ra.connect-not-answering` (new, complete)
+
+---
+
 ## [0.197.4] — 2026-12-14 · *Scriptorium*
 
 The dashboard overview at 25,000 devices does about 0.6 s less work. It still

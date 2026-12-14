@@ -285,6 +285,12 @@ each with its own state and age. None of them is folded into an "online" figure.
   yours. The Connect script checks your side (below).
 - **None of the three says a session would connect.** That also needs a
   direct path or the relay, and the right password.
+- **Registered, but not answering (0.198).** When your own Connect to the
+  device opened RustDesk at least two minutes ago, nothing confirmed a
+  connection, and hbbs has the device registered, the card adds a note
+  beside the three facts. It is not a fourth state:
+  [troubleshooting.md](troubleshooting.md#registered-but-not-answering-0198)
+  explains it.
 
 When the agent is not checking in, the same card lists the local repair steps
 for that device, with the documented commands to copy. Rem0te runs none of them

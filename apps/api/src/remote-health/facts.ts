@@ -185,6 +185,57 @@ export function transportFact(t: TransportInput, now: number): Fact<TransportSta
     detail: `hbbs did not have this device's RustDesk registered ${ago(age)}.${lastWords} The device is off, offline, its RustDesk service is stopped, or it is pointed at another server.` };
 }
 
+/**
+ * 0.198.0 (ra.connect-not-answering): registered, but not answering. hbbs's
+ * registration (Transport) only shows the device's RustDesk can SEND to the
+ * rendezvous server, which is UDP. To accept a session the device must also
+ * answer the server's request to connect, over TCP. A device that is
+ * half-asleep, whose RustDesk service is stuck, or whose network drops its
+ * outgoing TCP keeps registering and never answers: the technician's RustDesk
+ * then says it cannot connect through the rendezvous server, while the
+ * console still shows the device registered. The note is that combination:
+ * the caller's own latest Connect to this device, inside CONNECT_NOTE_WINDOW_MS,
+ * opened RustDesk at least CONNECT_CONFIRM_GRACE_MS ago and was never
+ * confirmed, and hbbs has the device registered now. It is a note beside the
+ * three facts, never a fourth state of any of them, and it never says the
+ * session failed: Rem0te confirms a connection only through the device's
+ * agent, so with the agent silent it says that too.
+ */
+export const CONNECT_NOTE_WINDOW_MS = 2 * 60 * 60_000;
+export const CONNECT_CONFIRM_GRACE_MS = 2 * 60_000;
+
+export interface LastConnect {
+  /** When the Connect was asked for (the session's createdAt). */
+  at: Date | string;
+  clientOpenedAt: Date | string | null;
+  confirmedAt: Date | string | null;
+  status: string;
+}
+export interface ConnectNote {
+  kind: 'registered_not_answering';
+  /** When the unconfirmed Connect opened RustDesk (ISO). */
+  attemptAt: string;
+  text: string;
+}
+
+export function connectNote(transport: Fact<TransportState>, checkIn: Fact<CheckInState>, last: LastConnect | null, now: number): ConnectNote | null {
+  if (!last || transport.state !== 'registered') return null;
+  const asked = toMs(last.at), opened = toMs(last.clientOpenedAt);
+  if (asked === null || opened === null || now - asked > CONNECT_NOTE_WINDOW_MS) return null;
+  if (toMs(last.confirmedAt) !== null || last.status === 'SESSION_STARTED' || last.status === 'CANCELED') return null;
+  if (now - opened < CONNECT_CONFIRM_GRACE_MS) return null;
+  const silent = checkIn.state !== 'current'
+    ? ' Rem0te confirms a connection through the device\'s agent, and the agent is not checking in, so a session could have connected without Rem0te seeing it.'
+    : '';
+  return {
+    kind: 'registered_not_answering',
+    attemptAt: iso(opened)!,
+    text: `Registered, but not answering: your Connect ${ago(now - opened)} opened RustDesk and no connection was confirmed, while this device's RustDesk is registered with the rendezvous server.${silent}`
+      + ' Registration shows only that the device can send to the server. To accept a session it must also answer, and a device that is half-asleep, whose RustDesk service is stuck, or whose network drops its connections keeps registering without answering.'
+      + ' If RustDesk said it could not connect through the rendezvous server, restart the device or its RustDesk service.',
+  };
+}
+
 export interface RemoteHealth {
   checkIn: Fact<CheckInState>;
   relay: Fact<RelayState>;

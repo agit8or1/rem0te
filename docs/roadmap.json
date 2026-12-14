@@ -624,6 +624,22 @@
       "note": "Built in 0.171 (§161): remote-health/facts.ts (pure) and RemoteHealthService. GET endpoints/:id/remote-health (computers:view, assertEndpointInScope then endpointVisibilityWhere AND the id) gives check-in (HEARTBEAT_STALE_MS), relay (a TCP probe of 21116/21117 from the server, reused a minute) and transport (hbbs presence: the stale sweep's answer kept in memory, and a live question for the one device, reused 15 s), each with state, time and age and no 'online' field. Unknown for hbbs not answering, stale answers, no RustDesk ID or no relay host. Endpoint.hbbsSeenAt (0152) records the last registration, written only by recordPresence. The device list shows check-in and RustDesk apart (never 'Online ·') and the relay once above the table. e2e-remote-health.mjs proves Unknown before the stand-ins listen, the three facts side by side, scope (404 across customers and outside a grant), the sweep writing hbbsSeenAt for registered devices only, and the list rows."
     },
     {
+      "id": "ra.connect-not-answering",
+      "area": "remote-access",
+      "title": "Registered, but not answering: a failed Connect to a device RustDesk still has registered is named on the device page",
+      "docs": "docs/troubleshooting.md",
+      "release": "0.198.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-remote-health.mjs",
+        "apps/api/scripts/e2e-remote-health.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "Asked for by the owner on 2026-12-14 after DS-HOME1 kept registering with hbbs (presence answered registered every check) while its agent stopped at 16:45 and hbbs-probe timed out: RustDesk said it could not connect through the rendezvous server while the console said online. GET endpoints/:id/remote-health now returns connectNote when the caller's own latest Connect to the device in the last two hours opened RustDesk at least two minutes ago, nothing confirmed a connection, and hbbs has the device registered; the card shows 'Registered, but not answering' with what to do. With the agent silent it says Rem0te could not have confirmed the connection. A note, never a fourth transport state (§161); only the caller's own sessions (§191). unit-remote-health 14 new checks, e2e-remote-health 8 new (58/0 on a scratch database). Not yet seen on a real failed Connect."
+    },
+    {
       "id": "ra.connect-stages",
       "area": "remote-access",
       "title": "Legacy Connect stages and failure reasons, with consent and what Rem0te cannot see",

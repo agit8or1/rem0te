@@ -24,6 +24,9 @@ import {
  *   - The local repair path when the agent is not checking in: steps from
  *     facts the server holds, with the documented commands to copy. Nothing
  *     here runs anything; copying is the only action.
+ *   - 0.198.0: when your own last Connect here was never confirmed while hbbs
+ *     has the device registered, a note says it is registered but not
+ *     answering, and what to do (ra.connect-not-answering).
  *   - Recent Connect attempts, refusals included, each with its stage, its
  *     failure reason and what Rem0te cannot see (only with sessions:view).
  */
@@ -31,6 +34,8 @@ import {
 interface RepairStep { id: string; title: string; detail: string; who: string; commands: { id: string; shell: string; text: string }[] }
 interface RemoteHealthView {
   checkIn: Fact; relay: Fact; transport: Fact; computedAt: string; relayHost: string | null;
+  /** 0.198.0 (ra.connect-not-answering): registered, but your last Connect was never confirmed. */
+  connectNote?: { kind: 'registered_not_answering'; attemptAt: string; text: string } | null;
   repair: { needed: boolean; why: string; steps: RepairStep[]; note: string };
 }
 type Attempt =
@@ -102,6 +107,12 @@ export function RemoteHealthCard({ endpointId, canSeeSessions }: { endpointId: s
               <FactRow title={FACT_TITLE.relay} fact={v.relay} now={now} testId="fact-relay" />
               <FactRow title={FACT_TITLE.transport} fact={v.transport} now={now} testId="fact-transport" />
             </div>
+            {v.connectNote && (
+              <div role="status" className="rounded-md border bg-status-warning-soft px-3 py-2" data-testid="connect-not-answering" data-kind={v.connectNote.kind}>
+                <p className="text-sm font-medium">Registered, but not answering</p>
+                <p className="mt-1 text-xs">{v.connectNote.text}</p>
+              </div>
+            )}
 
             <section className="space-y-2" data-testid="repair-plan" data-needed={v.repair.needed ? 'true' : 'false'}>
               <h3 className="text-sm font-medium">Local repair</h3>

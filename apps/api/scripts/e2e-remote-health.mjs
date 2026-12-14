@@ -355,6 +355,41 @@ async function main() {
     const after = (await req('GET', '/sessions/stats', { s: S.owner })).body?.data;
     check(after.active === before.active + 1, 'an agent confirmation seen just now is active', JSON.stringify(after));
   }
+
+  section('Registered, but not answering: your own unconfirmed Connect beside a registered device (0.198.0)');
+  {
+    const na = await mkPc('NA', { reg: true });
+    const ago = (ms) => new Date(Date.now() - ms);
+    const base = { tenantId: tenant.id, customerId: A.id, endpointId: na.id, launchRequestedAt: ago(5 * 60_000), statusSource: 'connect_script' };
+    let d = (await health(na.id)).body?.data;
+    check(d?.transport?.state === 'registered' && d.connectNote === null, 'registered, no Connect yet: no note', JSON.stringify(d?.connectNote));
+    await prisma.supportSession.create({ data: { ...base, technicianId: pat.id, status: 'CLIENT_OPENED', clientOpenedAt: ago(5 * 60_000), createdAt: ago(5 * 60_000) } });
+    d = (await health(na.id)).body?.data;
+    check(d.connectNote === null, "someone else's unconfirmed Connect is never shown: the note reads only the caller's own", JSON.stringify(d.connectNote));
+    const mine = await prisma.supportSession.create({ data: { ...base, technicianId: owner.id, status: 'CLIENT_OPENED', clientOpenedAt: ago(30_000), createdAt: ago(40_000) } });
+    d = (await health(na.id)).body?.data;
+    check(d.connectNote === null, 'RustDesk opened 30 s ago: too soon to say', JSON.stringify(d.connectNote));
+    await prisma.supportSession.update({ where: { id: mine.id }, data: { clientOpenedAt: ago(5 * 60_000), createdAt: ago(5 * 60_000) } });
+    d = (await health(na.id)).body?.data;
+    check(d.connectNote?.kind === 'registered_not_answering' && /^Registered, but not answering: your Connect 5 min ago/.test(d.connectNote.text)
+      && /restart the device or its RustDesk service/.test(d.connectNote.text) && !/without Rem0te seeing it/.test(d.connectNote.text)
+      && d.transport.state === 'registered' && d.checkIn.state === 'current',
+      "opened five minutes ago, never confirmed, device registered: the note, beside the three facts (which are unchanged)", JSON.stringify(d.connectNote));
+    await prisma.supportSession.update({ where: { id: mine.id }, data: { status: 'SESSION_STARTED', statusSource: 'endpoint_agent', connectionConfirmedAt: new Date(), lastSignalAt: new Date() } });
+    d = (await health(na.id)).body?.data;
+    check(d.connectNote === null, 'once the agent confirms the connection: no note', JSON.stringify(d.connectNote));
+    await prisma.supportSession.create({ data: { ...base, technicianId: owner.id, status: 'CLIENT_OPENED', clientOpenedAt: ago(4 * 60_000), createdAt: ago(4 * 60_000) } });
+    registered.delete(na.rid);
+    await sleep(16_000); // the device page's live presence answer is reused for 15 s
+    d = (await health(na.id)).body?.data;
+    check(d.transport.state === 'not_registered' && d.connectNote === null, 'not registered: no note (Transport already says the device cannot be reached)', JSON.stringify({ t: d.transport.state, n: d.connectNote }));
+    await prisma.supportSession.create({ data: { ...base, endpointId: dev.SILENT.id, technicianId: owner.id, status: 'CLIENT_OPENED', clientOpenedAt: ago(6 * 60_000), createdAt: ago(6 * 60_000) } });
+    const sd = (await health(dev.SILENT.id)).body?.data;
+    check(sd.checkIn.state === 'stale' && sd.connectNote?.kind === 'registered_not_answering' && /could have connected without Rem0te seeing it/.test(sd.connectNote.text),
+      'agent silent as well: the note says Rem0te could not have confirmed the connection', JSON.stringify(sd.connectNote));
+    const old = await prisma.supportSession.create({ data: { ...base, technicianId: owner.id, status: 'CLIENT_OPENED', clientOpenedAt: ago(3 * 3_600_000), createdAt: ago(3 * 3_600_000) } });
+    check(!!old, '(an unconfirmed Connect three hours ago is outside the window; unit-remote-health.mjs proves the window)');
+  }
 }
 
 let crashed = null;
