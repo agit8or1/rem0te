@@ -7,7 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.197.3] — 2026-12-14 · *Scriptorium*
 
-The launcher's Rust dependencies can now be scanned, and CI compiles them.
+The launcher's Rust dependencies can now be scanned, and CI compiles them. That
+first compile showed that the launcher could not be built from a clean
+checkout, so its missing icons are committed too.
 
 ### Fixed
 
@@ -25,6 +27,15 @@ The launcher's Rust dependencies can now be scanned, and CI compiles them.
   `cargo check --locked`. Until now a cargo Dependabot PR's green check
   proved only that the launcher's TypeScript built. The comments in
   `.github/dependabot.yml` say so now; majors are still held.
+- **The launcher could not be built from a clean checkout.** The first run
+  of that job failed in `tauri::generate_context!`: `failed to open icon
+  …/src-tauri/icons/32x32.png`. `tauri.conf.json` names five bundle icons,
+  and none of them had ever been committed. Anyone who built the launcher
+  had made their own icons locally and never pushed them. The five are now
+  committed. They were generated with `tauri icon` from a 1024 px render of
+  the tray agent's own "normal" icon: `rem0te-tray/icons/gen-icons.mjs`'s
+  48 px geometry, scaled up. §190 checks that every icon the config names
+  exists.
 
 Roadmap: `sec.launcher-cargo-lock` (complete)
 

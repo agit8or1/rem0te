@@ -6208,7 +6208,10 @@ Trivy and Dependabot could not resolve which versions of its 449 crates a
 build would use, and nothing compiled the Rust side at all. The lockfile is
 now committed, OSV-Scanner's command names it (the §177 check holds that),
 and CI's `launcher-rust` job builds the front end and then runs
-`cargo check --locked`. The checks hold that the lockfile locks the launcher
-crate and tauri 2, and that the job compiles against it.
+`cargo check --locked`. That job's first run showed that the launcher had
+never built from a clean checkout: none of the five bundle icons that
+`tauri.conf.json` names had been committed. They are now. The checks hold
+that the lockfile locks the launcher crate and tauri 2, that every named
+icon exists, and that the job compiles against the lockfile.
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
