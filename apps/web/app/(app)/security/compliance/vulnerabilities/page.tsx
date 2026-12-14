@@ -43,6 +43,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { Definition, Empty, PermissionChecking, Refused, Table, ago } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { useBrowserValue } from '@/lib/client-hooks';
 import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
@@ -59,29 +60,32 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-
 const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
 const STATES: DeviceState[] = ['exposed', 'unknown', 'none_reported', 'not_applicable'];
 
+/** One query parameter of the address when `ok` accepts it, '' otherwise. */
+function urlParam(name: string, ok: (v: string) => boolean): string {
+  try { const v = new URLSearchParams(window.location.search).get(name); return v && ok(v) ? v : ''; } catch { return ''; /* no URL state */ }
+}
+
 export default function VulnerabilitiesPage() {
   const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
   const gate = permissionGate(permsLoading, allowed);
-  const [view, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks' | 'apps'>('cves');
   const [accepting, setAccepting] = React.useState<ExceptableExposure | null>(null);
   const qc = useQueryClient();
-  const [customerId, setCustomerId] = React.useState('');
-  const [kevOnly, setKevOnly] = React.useState(false);
-  const [state, setState] = React.useState<DeviceState | ''>('');
+  // 0.146: a view named in the address bar (a scheduled mail's link), read once after mount; unknown values are ignored.
+  // 0.198.2: read without an effect, each value the address's until it is changed here.
+  const urlCustomer = useBrowserValue(() => urlParam('customerId', (c) => /^[A-Za-z0-9_-]{8,64}$/.test(c)), '');
+  const urlKev = useBrowserValue(() => urlParam('kev', (k) => k === 'only') === 'only', false);
+  const urlState = useBrowserValue(() => urlParam('state', (st) => (STATES as string[]).includes(st)) as DeviceState | '', '');
+  const [viewSet, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks' | 'apps' | null>(null);
+  const view = viewSet ?? (urlState ? 'devices' : 'cves');
+  const [customerSet, setCustomerId] = React.useState<string | null>(null);
+  const customerId = customerSet ?? urlCustomer;
+  const [kevSet, setKevOnly] = React.useState<boolean | null>(null);
+  const kevOnly = kevSet ?? urlKev;
+  const [stateSet, setState] = React.useState<DeviceState | '' | null>(null);
+  const state = stateSet ?? urlState;
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState<string | null>(null);
-  // 0.146: a view named in the address bar (a scheduled mail's link), read once after mount; unknown values are ignored.
-  React.useEffect(() => {
-    try {
-      const q = new URLSearchParams(window.location.search);
-      const c = q.get('customerId');
-      if (c && /^[A-Za-z0-9_-]{8,64}$/.test(c)) setCustomerId(c);
-      if (q.get('kev') === 'only') setKevOnly(true);
-      const st = q.get('state');
-      if (st && (STATES as string[]).includes(st)) { setState(st as DeviceState); setView('devices'); }
-    } catch { /* no URL state */ }
-  }, []);
   const base: Record<string, string> = { ...(customerId ? { customerId } : {}) };
   const cveParams: Record<string, string> = { ...base, ...(kevOnly ? { kev: 'only' } : {}) };
   const devParams: Record<string, string> = { ...base, ...(state ? { state } : {}) };

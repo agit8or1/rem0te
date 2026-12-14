@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { endpointsApi } from '@/lib/api-client';
@@ -70,7 +70,8 @@ function TrmmLanding() {
   const agent = params.get('agent') ?? params.get('agent_id') ?? '';
   const action = params.get('action') === 'open' ? 'open' : 'connect';
 
-  const [launched, setLaunched] = useState(false);
+  // A ref, not state (0.198.2): it is only a guard, never drawn.
+  const launched = useRef(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['trmm-resolve', host, client, site, agent],
@@ -102,15 +103,15 @@ function TrmmLanding() {
    * row. Firing twice would be two sessions for one click.
    */
   useEffect(() => {
-    if (!exact || launched) return;
-    setLaunched(true);
+    if (!exact || launched.current) return;
+    launched.current = true;
     if (action === 'open') {
       router.replace(`/endpoints/${exact.id}`);
     } else {
       void go(exact.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exact, launched, action]);
+  }, [exact, action]);
 
   async function go(endpointId: string, remember = false) {
     if (remember && agent && can(CAP.COMPUTERS_EDIT)) {

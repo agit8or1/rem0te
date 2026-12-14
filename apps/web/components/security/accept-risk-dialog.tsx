@@ -50,7 +50,13 @@ export function AcceptRiskDialog({ finding, groups, canWiden, onClose, onDone }:
   const [days, setDays] = React.useState(DEFAULT_EXPIRY_DAYS);
   const [scope, setScope] = React.useState<ScopeKind>('endpoint');
   const [groupId, setGroupId] = React.useState('');
-  React.useEffect(() => { if (finding) { setReason(''); setDays(DEFAULT_EXPIRY_DAYS); setScope('endpoint'); setGroupId(groups?.[0]?.id ?? ''); } }, [finding, groups]);
+  // A new finding (or group list) starts the form again; adjusted during render
+  // rather than in an effect (0.198.2).
+  const [seen, setSeen] = React.useState<{ finding: ExceptableFinding | null; groups?: { id: string; name: string }[] } | null>(null);
+  if (!seen || seen.finding !== finding || seen.groups !== groups) {
+    setSeen({ finding, groups });
+    if (finding) { setReason(''); setDays(DEFAULT_EXPIRY_DAYS); setScope('endpoint'); setGroupId(groups?.[0]?.id ?? ''); }
+  }
   const m = useMutation({
     mutationFn: () => securityExceptionsApi.create({
       findingId: finding!.id, scope, ...(scope === 'group' ? { groupId } : {}), reason: reason.trim(), expiresInDays: days,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -39,7 +39,9 @@ export default function BusinessDetailPage() {
   const search = useSearchParams();
   const asked = search.get('tab');
   const [tab, setTab] = useState<string>((TABS as readonly string[]).includes(asked ?? '') ? (asked as string) : 'overview');
-  useEffect(() => { if (asked && (TABS as readonly string[]).includes(asked)) setTab(asked); }, [asked]);
+  // 0.198.2: a new ?tab= opens its tab, during render rather than in an effect.
+  const [seenAsked, setSeenAsked] = useState(asked);
+  if (seenAsked !== asked) { setSeenAsked(asked); if (asked && (TABS as readonly string[]).includes(asked)) setTab(asked); }
   const pickTab = (t: string) => { setTab(t); router.replace(t === 'overview' ? `/businesses/${id}` : `/businesses/${id}?tab=${t}`, { scroll: false }); };
 
   const { data: business, isLoading } = useQuery({

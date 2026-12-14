@@ -15,6 +15,7 @@ import {
   capsReason, connectionHealth, keyList, offeredLine, otherIntegrations, peerFileState,
   type IntegrationOverview, type PeerCapsView, type PeerView,
 } from '@/lib/integrations-overview';
+import { useNow } from '@/lib/client-hooks';
 
 /**
  * Administration → Integrations (0.113): where this server connects to other
@@ -165,7 +166,10 @@ function Capabilities({ id }: { id: string }) {
  * time the answer was read. An old or timeless answer is "Status unknown".
  */
 function Health({ caps }: { caps: PeerCapsView }) {
-  const h = connectionHealth(caps, Date.now());
+  // Until the clock is known (hydration) the answer's age is not, so it reads
+  // as unknown (0.198.2).
+  const now = useNow();
+  const h = connectionHealth(caps, now ?? Infinity);
   return (
     <p className="flex flex-wrap items-center gap-2" data-testid="integrations-health">
       <StatusBadge tone={h.tone} label={h.label} />

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useNow } from '@/lib/client-hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
@@ -198,6 +199,8 @@ function SnapshotFrame({ endpointId, snapKey, title, note, children }: {
     onError: (e) => toast({ title: 'Could not refresh', description: errText(e, 'The request was refused.'), variant: 'destructive' }),
   });
 
+  const now = useNow();
+
   if (q.isLoading) return <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</div>;
   if (q.isError || !q.data) return <p className="text-sm text-status-critical">{errText(q.error, 'Not available for this device.')}</p>;
   const s = q.data;
@@ -209,7 +212,7 @@ function SnapshotFrame({ endpointId, snapKey, title, note, children }: {
       : null;
   const auto = s.automatic;
   const why = blocked ? null : automaticBlocker(s);
-  const old = !!s.takenAt && Date.now() - new Date(s.takenAt).getTime() > OLD_MS;
+  const old = !!s.takenAt && now !== null && now - new Date(s.takenAt).getTime() > OLD_MS;
   const waiting = !!s.pending || refresh.isPending;
   const by = s.latest?.automatic ? ', automatically' : s.latest?.requestedBy.name ? `, asked for by ${s.latest.requestedBy.name}` : '';
   const schedule = auto?.state === 'on' && auto.intervalMinutes

@@ -65,16 +65,21 @@ function ProviderDialog({
   const [error, setError] = useState('');
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  useEffect(() => {
-    if (!open) return;
-    setError('');
-    setForm(provider ? {
-      name: provider.name, issuer: provider.issuer, clientId: provider.clientId, clientSecret: '',
-      secretMode: 'keep', redirectUri: provider.redirectUri, scopes: provider.scopes,
-      groupsClaim: provider.groupsClaim ?? '', allowProvisioning: provider.allowProvisioning, enabled: provider.enabled,
-    } : { ...blank, redirectUri: suggestedRedirectUri });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, provider, suggestedRedirectUri]);
+  // Opening the dialog (or a new provider or redirect while open) starts the
+  // form again; adjusted during render rather than in an effect (0.198.2).
+  // `seen` starts closed so a dialog mounted open is filled on its first render.
+  const [seen, setSeen] = useState<{ open: boolean; provider: Provider | null; suggestedRedirectUri: string } | null>(null);
+  if (!seen || seen.open !== open || seen.provider !== provider || seen.suggestedRedirectUri !== suggestedRedirectUri) {
+    setSeen({ open, provider, suggestedRedirectUri });
+    if (open) {
+      setError('');
+      setForm(provider ? {
+        name: provider.name, issuer: provider.issuer, clientId: provider.clientId, clientSecret: '',
+        secretMode: 'keep', redirectUri: provider.redirectUri, scopes: provider.scopes,
+        groupsClaim: provider.groupsClaim ?? '', allowProvisioning: provider.allowProvisioning, enabled: provider.enabled,
+      } : { ...blank, redirectUri: suggestedRedirectUri });
+    }
+  }
 
   const save = useMutation({
     mutationFn: () => {

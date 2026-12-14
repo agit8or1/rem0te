@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { patchingApi, type PatchPolicySettingInput } from '@/lib/api-client';
@@ -56,8 +56,14 @@ export function PatchPolicySetting({ endpointId }: { endpointId: string }) {
     queryKey: ['endpoint-patch-policy', endpointId],
     queryFn: () => patchingApi.endpointPolicy(endpointId).then((r) => r.data.data as EffectivePolicy),
   });
+  // Each answer from the server resets the choice to what it holds; adjusted
+  // during render rather than in an effect (0.198.2).
   const [value, setValue] = useState('');
-  useEffect(() => { if (p) setValue(encode(p.setting)); }, [p]);
+  const [seenP, setSeenP] = useState<EffectivePolicy | undefined>(undefined);
+  if (seenP !== p) {
+    setSeenP(p);
+    if (p) setValue(encode(p.setting));
+  }
   const save = useMutation({
     mutationFn: () => patchingApi.setEndpointPolicy(endpointId, decode(value)),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['endpoint-patch-policy', endpointId] }); qc.invalidateQueries({ queryKey: ['patch-series'] }); toast({ title: 'Patch policy saved', description: 'It applies by revision of the policies involved; this card shows where that stands.' }); },

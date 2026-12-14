@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { Activity, Clock, MapPin, Siren } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Definition } from '@/components/dashboard/definition';
 import { BOTTOM_TABS, chooseTab, type BottomTab } from '@/lib/dashboard-layout';
 import type { DefinitionEntry } from '@/lib/dashboard-panels';
+import { useBrowserValue } from '@/lib/client-hooks';
 
 export interface TabSpec {
   id: BottomTab;
@@ -45,13 +46,14 @@ function writeTab(userId: string | null | undefined, tab: BottomTab) {
  */
 export function BottomTabs({ tabs, userId, mode, height }: { tabs: TabSpec[]; userId: string | null | undefined; mode: 'tabs' | 'links'; height: number | null }) {
   const ids = BOTTOM_TABS.filter((t) => tabs.some((x) => x.id === t));
+  // The stored choice is read after mount: the server render cannot see it.
+  // 0.198.2: read without an effect; a tab picked here then wins.
+  const stored = useBrowserValue(() => readTab(userId), null);
   const [tab, setTab] = useState<BottomTab | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
-  // The stored choice is read after mount: the server render cannot see it.
-  useEffect(() => { setTab((cur) => chooseTab(cur ?? readTab(userId), ids)); }, [userId, ids.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (ids.length === 0) return null;
-  const active = chooseTab(tab, ids)!;
+  const active = chooseTab(tab ?? stored, ids)!;
 
   if (mode === 'links') {
     const loc = tabs.find((t) => t.id === 'locations');

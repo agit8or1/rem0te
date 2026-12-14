@@ -5856,7 +5856,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Recorded in 0.195 (audit phase 6). pnpm outdated: 17 packages a major behind (production: @nestjs/* 11 -> 12, @prisma/client 5 -> 7, helmet 8 -> 9, otplib 12 -> 13). Each needs its own release with the deploy manifest regenerated and npm resolution checked at the target. 0.195.1: NestJS 12 (deps.nestjs-12), otplib 13 (deps.otplib-13) and ESLint 10 in the API done. Still owed, each measured on 2026-12-13: helmet 9.0.0 was published 2026-12-09, inside the 7-day cooldown (re-check 2026-12-16); Prisma 7 drops the Rust engine for a WASM compiler and requires a driver adapter in each of the 178 files that construct a PrismaClient, plus the deploy target's client generation; TypeScript 7 is refused by typescript-eslint 8.75 (peer typescript <6.1); Tailwind 4 changes utility defaults across 272 component files and 32 @apply blocks and needs visual regression captures; ESLint 10 in the web app waits on web.react-compiler-lint. 0.196.0: helmet 9 done (releases.node-22): it needs Node 22, so production moved from Node 20 first; headers byte-identical to 8.3 for the API's options."
+      "note": "Recorded in 0.195 (audit phase 6). pnpm outdated: 17 packages a major behind (production: @nestjs/* 11 -> 12, @prisma/client 5 -> 7, helmet 8 -> 9, otplib 12 -> 13). Each needs its own release with the deploy manifest regenerated and npm resolution checked at the target. 0.195.1: NestJS 12 (deps.nestjs-12), otplib 13 (deps.otplib-13) and ESLint 10 in the API done. Still owed, each measured on 2026-12-13: helmet 9.0.0 was published 2026-12-09, inside the 7-day cooldown (re-check 2026-12-16); Prisma 7 drops the Rust engine for a WASM compiler and requires a driver adapter in each of the 178 files that construct a PrismaClient, plus the deploy target's client generation; TypeScript 7 is refused by typescript-eslint 8.75 (peer typescript <6.1); Tailwind 4 changes utility defaults across 272 component files and 32 @apply blocks and needs visual regression captures; ESLint 10 in the web app waits on web.react-compiler-lint. 0.196.0: helmet 9 done (releases.node-22): it needs Node 22, so production moved from Node 20 first; headers byte-identical to 8.3 for the API's options. 0.198.2: ESLint 10 in the web app done (web.react-compiler-lint). Still owed: Prisma 7, TypeScript 7, Tailwind 4."
     },
     {
       "id": "deps.otplib-13",
@@ -5921,10 +5921,14 @@
       "area": "console",
       "title": "The console passes eslint-config-next 16's React Compiler rules (prerequisite for ESLint 10 in the web app)",
       "docs": "docs/ux/SHARED_DESIGN_SYSTEM.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.198.2",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.195.1 (deps.major-upgrades): the web app cannot take ESLint 10 on eslint-config-next 15 (its rushstack patch crashes), and config-next 16 brings react-hooks 7, which reports 108 findings: set-state-in-effect 69, refs 18, purity 14, use-memo 2, immutability 2, no-location-assign-relative-destination 3, plus 6 stale disable directives. Rules are not turned off to pass (repo rule), so each component is fixed, with the browser suite as the check."
+      "note": "Found in 0.195.1 (deps.major-upgrades): the web app cannot take ESLint 10 on eslint-config-next 15 (its rushstack patch crashes), and config-next 16 brings react-hooks 7, which reports 108 findings: set-state-in-effect 69, refs 18, purity 14, use-memo 2, immutability 2, no-location-assign-relative-destination 3, plus 6 stale disable directives. Rules are not turned off to pass (repo rule), so each component is fixed, with the browser suite as the check. Done in 0.198.2 (2026-12-14): eslint-config-next 16.5.1 and ESLint 10.16 in the web app, with eslint.config.mjs on the package's own flat config (FlatCompat, @eslint/eslintrc and @eslint/js removed). Measured 114 findings in 70 files (set-state-in-effect 69, refs 18, purity 14, no-location-assign-relative-destination 3, use-memo 2, immutability 2, 6 stale disables); every one fixed in the component, no rule turned off and no disable comment added. Browser-only reads go through lib/client-hooks.ts (useHydrated, useBrowserValue, useNow: useSyncExternalStore, hydration-safe); effects that reset state on a change became React's adjust-during-render pattern keyed on the old effect's own dependencies. pnpm lint (CI check job) runs the rules; the browser suite is the behaviour check."
     },
     {
       "id": "ra.rustdesk-permissions-explicit",

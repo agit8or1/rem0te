@@ -171,8 +171,8 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
     return out;
   }, [ringOf]);
   // All at once: the ticked computers, in the list's order, as plans of up to 25 that wait for nothing.
-  const order = (c?.computers ?? []).map((x) => x.id);
-  const allRings = useMemo(() => chunkRings(order.filter((id) => picked.has(id))), [order.join(','), picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const computers = c?.computers;
+  const allRings = useMemo(() => chunkRings((computers ?? []).map((x) => x.id).filter((id) => picked.has(id))), [computers, picked]);
   const rings = testFirst ? stagedRings : allRings;
   const ringsOk = testFirst
     ? rings.length >= 1 && rings[0].length === 1 && rings.every((r) => r.length >= 1 && r.length <= MAX_PER_PLAN)

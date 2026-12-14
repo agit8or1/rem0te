@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -57,7 +57,11 @@ export default function ScriptPage() {
   const [editing, setEditing] = useState(false);
   const [diff, setDiff] = useState<{ from: number; to: number } | null>(null);
   const [panel, setPanel] = useState<'flag' | 'delete' | null>(null);
-  useEffect(() => { if (s && (selected === null || !s.versions.some((v) => v.version === selected))) setSelected(s.versions[0]?.version ?? null); }, [s, selected]);
+  // The newest version when none is chosen or the chosen one is gone, set during render, not in an effect (0.198.2).
+  if (s && (selected === null || !s.versions.some((v) => v.version === selected))) {
+    const newest = s.versions[0]?.version ?? null;
+    if (newest !== selected) setSelected(newest);
+  }
   const n = selected;
   const { data: v } = useQuery({ queryKey: ['script', id, 'v', n], enabled: !!n, queryFn: () => scriptsApi.version(id, n!).then((r) => r.data.data as VersionData) });
   const refresh = () => qc.invalidateQueries({ queryKey: ['script', id] });
@@ -265,7 +269,9 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
   const [note, setNote] = useState('');
   const [ack, setAck] = useState(false);
   const askReview = useAsks('scripts.review');
-  useEffect(() => { setNote(''); setAck(false); }, [v.version]);
+  // A different version starts with an empty note and no acknowledgement (0.198.2: during render, not in an effect).
+  const [noteFor, setNoteFor] = useState(v.version);
+  if (noteFor !== v.version) { setNoteFor(v.version); setNote(''); setAck(false); }
   const fail = (title: string) => (e: unknown) => toast({ title, description: apiMessage(e, 'Refused.'), variant: 'destructive' });
   const submit = useMutation({ mutationFn: () => scriptsApi.submit(id, v.version), onSuccess: () => { toast({ title: 'Approved automatically', description: 'It goes to the approval signer within a minute.' }); onChanged(); }, onError: fail('Not submitted') });
   const withdraw = useMutation({ mutationFn: () => scriptsApi.withdraw(id, v.version), onSuccess: () => { toast({ title: 'Withdrawn to draft' }); onChanged(); }, onError: fail('Not withdrawn') });

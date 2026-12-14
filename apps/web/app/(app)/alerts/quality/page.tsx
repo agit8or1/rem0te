@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useBrowserValue } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, FlaskConical, RotateCcw, ShieldCheck, XCircle } from 'lucide-react';
@@ -67,10 +68,12 @@ export default function QualityPage() {
   const { user, can, isPlatformAdmin, isBusinessOwner, businessId } = usePermissions();
   const configure = isBusinessOwner || can('monitoring:configure' as never);
   const [f, setF] = useState<QualityFilters>({});
-  const [openRule, setOpenRule] = useState<string | null>(null);
+  // A rule named in the address opens on arrival; the person's own choice (null included) replaces it (0.198.2).
+  const ruleInUrl = useBrowserValue(() => { const r = new URLSearchParams(window.location.search).get('rule'); return r && /^[A-Za-z0-9_-]{8,64}$/.test(r) ? r : null; }, null);
+  const [chosenRule, setOpenRule] = useState<string | null | undefined>(undefined);
+  const openRule = chosenRule === undefined ? ruleInUrl : chosenRule;
   const [editor, setEditor] = useState<{ draft: Partial<QualityDraft>; editId?: string; revision?: number } | null>(null);
   const [ruleStatus, setRuleStatus] = useState('');
-  useEffect(() => { const r = new URLSearchParams(window.location.search).get('rule'); if (r && /^[A-Za-z0-9_-]{8,64}$/.test(r)) setOpenRule(r); }, []);
 
   const summary = useQuery<Summary>({ queryKey: ['q-summary', f], queryFn: () => qualityApi.summary(f).then((r) => r.data.data), enabled: !!user, retry: false });
   const recs = useQuery<{ recommendations: Rec[] }>({ queryKey: ['q-recs', f], queryFn: () => qualityApi.recommendations(f).then((r) => r.data.data), enabled: !!user, retry: false });

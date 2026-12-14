@@ -215,7 +215,6 @@ export function Sidebar({ className, inDrawer = false }: { className?: string; i
         data-testid="brand-header"
       >
         {logoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img src={logoUrl} alt={portalTitle} className={cn('h-7 w-auto object-contain', collapsed ? 'max-w-[36px]' : 'max-w-[100px]')}
             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
         ) : (

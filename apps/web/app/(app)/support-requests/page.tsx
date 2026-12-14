@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useBrowserValue } from '@/lib/client-hooks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { api, endpointsApi, quickConnectApi, supportRequestsApi } from '@/lib/api-client';
@@ -114,12 +115,15 @@ export default function SupportRequestsPage() {
   const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const [filter, setFilter] = useState('open');
   const [mine, setMine] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   // ?open=<id> (0.36): a computer's tray history links straight to a request.
-  useEffect(() => {
+  // Read from the browser after hydration; a row chosen (or the dialog closed,
+  // null) overrides it, `undefined` being nothing chosen yet (0.198.2).
+  const urlOpen = useBrowserValue(() => {
     const id = new URLSearchParams(window.location.search).get('open');
-    if (id && /^[a-z0-9]{20,40}$/.test(id)) setSelectedId(id);
-  }, []);
+    return id && /^[a-z0-9]{20,40}$/.test(id) ? id : null;
+  }, null);
+  const [selectedChoice, setSelectedId] = useState<string | null | undefined>(undefined);
+  const selectedId = selectedChoice === undefined ? urlOpen : selectedChoice;
   const allowed = can(CAP.SUPPORT_REQUESTS);
 
   const { data, isLoading, isFetching, refetch } = useQuery<SupportRequest[]>({

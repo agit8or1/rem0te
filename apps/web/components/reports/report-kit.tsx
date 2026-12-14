@@ -19,6 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { refusalMessage } from '@/components/endpoints/list/api';
 import { cn } from '@/lib/utils';
+import { useHydrated } from '@/lib/client-hooks';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { SavedFilters } from '@/components/reports/saved-filters';
 
@@ -87,15 +88,15 @@ export function ScheduleLink({ report, filters, facets }: { report: string; filt
 export function useReportFilters(keys: (keyof ReportFilters)[]) {
   const [filters, setFilters] = React.useState<ReportFilters>(EMPTY_FILTERS);
   const [ready, setReady] = React.useState(false);
-  React.useEffect(() => {
+  // Read once, on arrival: the first render after hydration, during render rather than in an effect (0.198.2).
+  const hydrated = useHydrated();
+  if (hydrated && !ready) {
+    setReady(true);
     try {
       const q = new URLSearchParams(window.location.search);
       setFilters((f) => ({ ...f, ...Object.fromEntries(keys.filter((k) => q.get(k)).map((k) => [k, q.get(k)!])) }));
     } catch { /* no URL state */ }
-    setReady(true);
-    // Read once, on arrival.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }
   React.useEffect(() => {
     if (!ready) return;
     const p = new URLSearchParams();

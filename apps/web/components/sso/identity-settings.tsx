@@ -7,7 +7,7 @@
  * checks it again (apps/api/src/sso/sso.service.ts settings(),
  * sso-identity.service.ts); the form only words the rules.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, KeyRound, Link2, LifeBuoy, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { ssoApi } from '@/lib/api-client';
@@ -52,11 +52,12 @@ export function ProviderTrustSection({ provider }: { provider: ProviderTrust }) 
     trustIdpMfa: provider.trustIdpMfa, trustIdpPasskey: provider.trustIdpPasskey, allowPlatformAdmin: provider.allowPlatformAdmin,
     sessionCheckFailMode: provider.sessionCheckFailMode, postLogoutRedirectUri: provider.postLogoutRedirectUri ?? '',
   });
-  const [f, setF] = useState(initial);
+  // The provider's settings until Change is pressed; then a draft seeded from
+  // them there (0.198.2: derived, and seeded in the click, not in an effect).
+  const [draft, setDraft] = useState(initial);
   const [editing, setEditing] = useState(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!editing) setF(initial()); }, [provider, editing]);
-  const set = <K extends keyof ReturnType<typeof initial>>(k: K, v: ReturnType<typeof initial>[K]) => setF((x) => ({ ...x, [k]: v }));
+  const f = editing ? draft : initial();
+  const set = <K extends keyof ReturnType<typeof initial>>(k: K, v: ReturnType<typeof initial>[K]) => setDraft((x) => ({ ...x, [k]: v }));
 
   const save = useMutation({
     mutationFn: () => ssoApi.update(provider.id, {
@@ -89,7 +90,7 @@ export function ProviderTrustSection({ provider }: { provider: ProviderTrust }) 
     <div className="space-y-3 rounded-md border p-3" data-testid="sso-trust">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-sm font-medium"><ShieldCheck className="h-4 w-4" /> Trust and sign-out</p>
-        {!editing && <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Change</Button>}
+        {!editing && <Button variant="outline" size="sm" onClick={() => { setDraft(initial()); setEditing(true); }}>Change</Button>}
       </div>
 
       {!editing ? (

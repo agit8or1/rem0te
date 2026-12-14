@@ -191,7 +191,7 @@ function useQueueRoom(root: React.RefObject<HTMLDivElement | null>, ready: boole
   const [m, setM] = useState<{ extra: number; chrome: number } | null>(null);
   useLayoutEffect(() => {
     const r = root.current;
-    if (!r || !fitted) { setM(null); return; }
+    if (!r || !fitted) return;
     const read = () => {
       const panel = r.querySelector('[data-testid="dashboard-queue"]');
       const list = panel?.querySelector('[data-list="queue"]');
@@ -209,7 +209,8 @@ function useQueueRoom(root: React.RefObject<HTMLDivElement | null>, ready: boole
     for (const el of r.querySelectorAll('[data-testid="dashboard-queue"], [data-testid="dashboard-bottom"]')) ro.observe(el);
     return () => { ro.disconnect(); mo.disconnect(); };
   }, [root, ready, fitted]);
-  return m;
+  // Not fitted, nothing to measure: null, derived rather than set in the effect (0.198.2).
+  return fitted ? m : null;
 }
 
 /**

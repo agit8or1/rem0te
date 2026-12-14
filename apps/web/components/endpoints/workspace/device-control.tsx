@@ -56,7 +56,7 @@ const OPEN_JOB = ['AWAITING_APPROVAL', 'APPROVED', 'DISPATCHED'];
 
 /** The charsets the actions accept (the same as the API's SERVICE_NAME_RE / PROCESS_NAME_RE). */
 const SERVICE_NAME_RE = /^[A-Za-z0-9_]{1,64}$/;
-// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+// Refusing control characters is the point.
 const SERVICE_DISPLAY_NAME_RE = /^[^\x00-\x1f\x7f"<>\\]{1,256}$/;
 const PROCESS_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.()+-]{0,63}$/;
 

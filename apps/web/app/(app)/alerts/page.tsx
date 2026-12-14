@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, CheckCircle2, Network, Settings2, Siren } from 'lucide-react';
@@ -15,6 +15,7 @@ import { apiError } from '@/components/security-controls/shared';
 import { AlertDetail, type AlertRow, AutoTicketBadge, ClassBadge, SeverityBadge, StateBadge, type Summary } from '@/components/monitoring/alerts';
 import { scopeParam, siteParam, withoutNarrowing } from '@/lib/scope-param';
 import { ScopeFilterNote } from '@/components/common/scope-filter-note';
+import { useBrowserValue } from '@/lib/client-hooks';
 
 /**
  * Alerts (0.29).
@@ -29,34 +30,43 @@ import { ScopeFilterNote } from '@/components/common/scope-filter-note';
 const STATES = ['active', 'open', 'acknowledged', 'resolved', 'all'];
 const SEVERITIES = ['critical', 'warning', 'info'];
 
+/** One query parameter of the address, when `ok` accepts it. */
+function param(name: string, ok: (v: string) => boolean): string | null {
+  const v = new URLSearchParams(window.location.search).get(name);
+  return v && ok(v) ? v : null;
+}
+
 export default function AlertsPage() {
   const { user, can, isBusinessOwner } = usePermissions();
   const qc = useQueryClient();
-  const [state, setStateRaw] = useState('active');
-  const [severity, setSeverityRaw] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [linked, setLinked] = useState<string | null>(null);
-  // 0.66: ?fingerprint=… lists the alerts with one event fingerprint ("View similar alerts").
-  const [fingerprint, setFingerprint] = useState<string | null>(null);
-  // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; the alerts API applies its own scope to it.
-  const [biz, setBiz] = useState<string | null>(null);
-  // 0.167 (§158): ?siteId=… from a narrowed dashboard; the alerts API ANDs it with its own scope.
-  const [site, setSite] = useState<string | null>(null);
   // The filters live in the URL too, so the dashboard's "Critical alerts" and
   // any shared link open the list already filtered. Unknown values are ignored.
-  useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    const st = q.get('state'), sv = q.get('severity');
-    if (st && STATES.includes(st)) setStateRaw(st);
-    if (sv && SEVERITIES.includes(sv)) setSeverityRaw(sv);
-    // ?alert=<id> (0.34: the link in an alert email) opens that alert.
-    const al = q.get('alert');
-    if (al && /^[A-Za-z0-9_-]{8,64}$/.test(al)) { setLinked(al); setOpen(al); }
-    const fp = q.get('fingerprint');
-    if (fp && /^[0-9a-f]{32}$/.test(fp)) setFingerprint(fp);
-    setBiz(scopeParam(window.location.search));
-    setSite(siteParam(window.location.search));
-  }, []);
+  // 0.198.2: each is the address's value until the page changes it, read
+  // without an effect (undefined: not changed here yet).
+  const urlState = useBrowserValue(() => param('state', (v) => STATES.includes(v)), null);
+  const urlSeverity = useBrowserValue(() => param('severity', (v) => SEVERITIES.includes(v)), null);
+  // ?alert=<id> (0.34: the link in an alert email) opens that alert.
+  const urlAlert = useBrowserValue(() => param('alert', (v) => /^[A-Za-z0-9_-]{8,64}$/.test(v)), null);
+  const urlFingerprint = useBrowserValue(() => param('fingerprint', (v) => /^[0-9a-f]{32}$/.test(v)), null);
+  const urlBiz = useBrowserValue(() => scopeParam(window.location.search), null);
+  const urlSite = useBrowserValue(() => siteParam(window.location.search), null);
+  const [stateSet, setStateRaw] = useState<string | undefined>(undefined);
+  const state = stateSet ?? urlState ?? 'active';
+  const [severitySet, setSeverityRaw] = useState<string | undefined>(undefined);
+  const severity = severitySet ?? urlSeverity ?? '';
+  const [openSet, setOpen] = useState<string | null | undefined>(undefined);
+  const open = openSet === undefined ? urlAlert : openSet;
+  const [linkedSet, setLinked] = useState<string | null | undefined>(undefined);
+  const linked = linkedSet === undefined ? urlAlert : linkedSet;
+  // 0.66: ?fingerprint=… lists the alerts with one event fingerprint ("View similar alerts").
+  const [fingerprintSet, setFingerprint] = useState<string | null | undefined>(undefined);
+  const fingerprint = fingerprintSet === undefined ? urlFingerprint : fingerprintSet;
+  // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; the alerts API applies its own scope to it.
+  const [bizSet, setBiz] = useState<string | null | undefined>(undefined);
+  const biz = bizSet === undefined ? urlBiz : bizSet;
+  // 0.167 (§158): ?siteId=… from a narrowed dashboard; the alerts API ANDs it with its own scope.
+  const [siteSet, setSite] = useState<string | null | undefined>(undefined);
+  const site = siteSet === undefined ? urlSite : siteSet;
   function syncUrl(st: string, sv: string) {
     const q = new URLSearchParams(window.location.search);
     if (st === 'active') q.delete('state'); else q.set('state', st);

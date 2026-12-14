@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Pencil, RefreshCw, Sparkles, X } from 'lucide-react';
@@ -269,10 +269,13 @@ function AiSummary({ endpointId, stored }: { endpointId: string; stored: string 
   const [text, setText] = useState<string | null>(stored);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(stored ?? '');
-  useEffect(() => {
+  // A summary saved since mount fills an empty panel; adjusted during render
+  // rather than in an effect (0.198.2).
+  const [seenStored, setSeenStored] = useState(stored);
+  if (seenStored !== stored) {
+    setSeenStored(stored);
     if (stored && text === null) { setText(stored); setDraft(stored); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored]);
+  }
 
   const status = useTimelineStatus(endpointId);
   const st = status.data;

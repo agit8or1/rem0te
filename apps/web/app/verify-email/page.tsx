@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useBrowserValue } from '@/lib/client-hooks';
 import { MailCheck } from 'lucide-react';
 import { emailApi } from '@/lib/api-client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,11 +13,9 @@ import { Button } from '@/components/ui/button';
  * scanners follow links — the button posts the single-use token.
  */
 export default function VerifyEmailPage() {
-  const [token, setToken] = useState<string | null>(null);
+  // Read from the address after hydration (0.198.2), through useBrowserValue rather than an effect.
+  const token = useBrowserValue(() => { try { return new URLSearchParams(window.location.search).get('token'); } catch { return null; } }, null);
   const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'done' | 'error'; text?: string }>({ kind: 'idle' });
-  useEffect(() => {
-    try { setToken(new URLSearchParams(window.location.search).get('token')); } catch { setToken(null); }
-  }, []);
   const confirm = async () => {
     if (!token) return;
     setState({ kind: 'busy' });

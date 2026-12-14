@@ -21,6 +21,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
 import { cn, formatDate } from '@/lib/utils';
+import { useNow } from '@/lib/client-hooks';
 
 // ─── Types (apps/api/src/technicians/technicians.service.ts: mine, overview) ─
 
@@ -335,12 +336,14 @@ function RequestAccess({
     return [...m.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [assigned, mine]);
 
+  const now = useNow();
   const endpointIds = f.endpointIds.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
   const problem = (() => {
     if (!f.businessId) return 'Choose a customer.';
     if (f.capabilities.length === 0) return 'Choose at least one permission.';
     if (!f.expiresAt) return 'An access request needs an end time.';
-    if (new Date(f.expiresAt) <= new Date(f.startsAt || Date.now())) return 'The end must be after the start.';
+    // 0.198.2: no start means now, from the shared clock (not known in the first render, when nothing is filled in).
+    if (new Date(f.expiresAt).getTime() <= (f.startsAt ? new Date(f.startsAt).getTime() : now ?? -Infinity)) return 'The end must be after the start.';
     if (f.reason.trim().length < 3) return 'Give a reason (at least 3 characters).';
     return null;
   })();

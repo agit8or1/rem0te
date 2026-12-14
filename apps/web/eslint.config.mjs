@@ -1,8 +1,5 @@
-import { FlatCompat } from '@eslint/eslintrc';
-import js from '@eslint/js';
+import nextCoreWebVitals from 'eslint-config-next/core-web-vitals';
 import tseslint from 'typescript-eslint';
-
-const compat = new FlatCompat({ recommendedConfig: js.configs.recommended });
 
 /**
  * ESLint flat config for the web app.
@@ -11,14 +8,16 @@ const compat = new FlatCompat({ recommendedConfig: js.configs.recommended });
  * interactive setup prompt and hung rather than linting anything — which is
  * also why it never ran in CI.
  *
- * eslint-config-next is still eslintrc-shaped, hence FlatCompat.
+ * eslint-config-next 16 ships flat config (0.198.2, web.react-compiler-lint):
+ * it brings eslint-plugin-react-hooks 7 and its React Compiler rules, which
+ * the app passes with none of them turned off.
  */
 const config = [
   {
     ignores: ['.next/**', 'node_modules/**', 'next-env.d.ts'],
   },
 
-  ...compat.extends('next/core-web-vitals'),
+  ...nextCoreWebVitals,
 
   {
     files: ['**/*.ts', '**/*.tsx'],

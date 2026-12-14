@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, AlertTriangle, Globe } from 'lucide-react';
 import { publicAddressApi, type PublicAddressCheck, type PublicAddressInfo } from '@/lib/api-client';
@@ -47,9 +47,12 @@ export function PublicAddressCard() {
   const [confirmPasskeys, setConfirmPasskeys] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  useEffect(() => {
+  // The field follows each answer from the server, set during render rather than in an effect (0.198.2).
+  const [seen, setSeen] = useState<PublicAddressInfo | undefined>(undefined);
+  if (info !== seen) {
+    setSeen(info);
     if (info) setValue(info.setting ?? info.effective);
-  }, [info]);
+  }
 
   const here = typeof window !== 'undefined' ? window.location.origin : null;
 

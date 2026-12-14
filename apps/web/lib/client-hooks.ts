@@ -1,0 +1,67 @@
+'use client';
+
+/**
+ * Browser-only values without a set-state-in-effect (0.198.2,
+ * web.react-compiler-lint).
+ *
+ * The console used to read the browser after hydration with
+ * `useEffect(() => setX(read()), [])`: correct for hydration, but React 19's
+ * compiler rules (eslint-plugin-react-hooks 7, `set-state-in-effect`) refuse
+ * it, because it renders twice for one value. These hooks are the one way the
+ * app does it now. Each one renders its server value during the server render
+ * and hydration, then the browser's, with no mismatch, through
+ * useSyncExternalStore.
+ */
+import { useSyncExternalStore } from 'react';
+
+const noSubscribe = () => () => {};
+
+/** False in the server render and while hydrating, true after. */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(noSubscribe, () => true, () => false);
+}
+
+/**
+ * A browser-only value read once on the client (localStorage, the location,
+ * matchMedia), `server` until then. `read` must return a primitive (or the
+ * same object each time): useSyncExternalStore compares snapshots with
+ * Object.is, and a fresh object every call would never settle.
+ */
+export function useBrowserValue<T extends string | number | boolean | null | undefined>(read: () => T, server: T): T {
+  return useSyncExternalStore(noSubscribe, read, () => server);
+}
+
+// ── The time, as a value that changes on a schedule ─────────────────────────
+
+interface Clock { now: number | null; subs: Set<() => void>; timer: ReturnType<typeof setInterval> | null }
+const clocks = new Map<number, Clock>();
+const clockOf = (ms: number): Clock => {
+  let c = clocks.get(ms);
+  if (!c) { c = { now: null, subs: new Set(), timer: null }; clocks.set(ms, c); }
+  return c;
+};
+
+/**
+ * The current time in ms, refreshed every `intervalMs` while any component
+ * uses it; null in the server render and while hydrating. For ages ("4 min
+ * ago") and comparisons against now, which may not call Date.now() during
+ * render (`purity`). Every component on one interval shares one timer and sees
+ * the same instant.
+ */
+export function useNow(intervalMs = 30_000): number | null {
+  return useSyncExternalStore(
+    (onChange) => {
+      const c = clockOf(intervalMs);
+      c.subs.add(onChange);
+      if (!c.timer) {
+        c.timer = setInterval(() => { c.now = Date.now(); for (const f of c.subs) f(); }, intervalMs);
+      }
+      return () => {
+        c.subs.delete(onChange);
+        if (c.subs.size === 0 && c.timer) { clearInterval(c.timer); c.timer = null; c.now = null; }
+      };
+    },
+    () => { const c = clockOf(intervalMs); if (c.now === null) c.now = Date.now(); return c.now; },
+    () => null,
+  );
+}

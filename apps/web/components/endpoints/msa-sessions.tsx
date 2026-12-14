@@ -191,13 +191,19 @@ export function useManagedConnect(endpointId: string) {
     window.location.href = msaSessionsApi.connectScriptUrl(session.grantId);
     toast({ title: session.mode === 'view' ? 'Starting a view-only session' : 'Starting the session', description: `Managed session: ${sessionWhat(session)}. The Connect script carries a one-time password and works once.` });
   }, [session, toast]);
+  // What the page shows: launched once this grant was ready, and it stays so
+  // (the ref above is only the effect's guard). 0.198.2: kept in state during
+  // render, since render may not read a ref.
+  const [launchedFor, setLaunchedFor] = useState<string | null>(null);
+  if (session?.ready && launchedFor !== session.grantId) setLaunchedFor(session.grantId);
+  const launchedNow = launchedFor !== null && launchedFor === grantId;
   return {
     connect: (mode?: 'view_only') => start.mutate(mode),
-    pending: start.isPending || (open && !!grantId && !session?.ready && !!session?.timeline.live && !launched.current),
+    pending: start.isPending || (open && !!grantId && !session?.ready && !!session?.timeline.live && !launchedNow),
     dialog: (
       <ManagedConnectDialog
         open={open} onOpenChange={setOpen} error={error} session={session ?? null}
-        startedAt={startedAt} timeoutMs={timeoutMs} launched={launched.current} starting={start.isPending}
+        startedAt={startedAt} timeoutMs={timeoutMs} launched={launchedNow} starting={start.isPending}
       />
     ),
   };
@@ -207,7 +213,7 @@ function ManagedConnectDialog(p: {
   open: boolean; onOpenChange: (o: boolean) => void; error: string | null; session: MsaSession | null;
   startedAt: number; timeoutMs: number; launched: boolean; starting: boolean;
 }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!p.open) return;
     const t = setInterval(() => setNow(Date.now()), 1000);

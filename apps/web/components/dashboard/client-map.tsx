@@ -112,10 +112,14 @@ export function ClientMap({ businessId, embedded, bare, info }: {
   const [detail, setDetail] = useState<Basemap | null>(null);
   const detailAsked = useRef(false);
   const [selected, setSelected] = useState<Point | null>(null);
-  const [hover, setHover] = useState<{ p: Point; x: number; y: number } | null>(null);
+  // `w` is the map's width when the hover began: the tooltip is clamped to it,
+  // and a ref cannot be read during render (0.198.2).
+  const [hover, setHover] = useState<{ p: Point; x: number; y: number; w: number } | null>(null);
   const [size, setSize] = useState({ w: VIEW_W, h: 300 });
   const wrapRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  // The cursor follows this; drag.current is for the handlers (0.198.2).
+  const [dragging, setDragging] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard-map', businessId ?? 'all'],
@@ -167,8 +171,14 @@ export function ClientMap({ businessId, embedded, bare, info }: {
     return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, zoom: Math.max(MIN_Z, z) };
   }, [points]);
 
+  // A new home (the fleet moved) resets the camera, adjusted during render
+  // rather than in an effect (0.198.2).
   const [cam, setCam] = useState(home);
-  useEffect(() => { setCam(home); }, [home]);
+  const [camHome, setCamHome] = useState(home);
+  if (camHome !== home) {
+    setCamHome(home);
+    setCam(home);
+  }
 
   // Fetched once, on the first zoom that can show the difference. A failure
   // leaves the coarse outline in place, which is a worse map but still a map.
@@ -217,6 +227,7 @@ export function ClientMap({ businessId, embedded, bare, info }: {
 
   const onDown = (e: React.MouseEvent) => {
     drag.current = { x: e.clientX, y: e.clientY, cx: cam.cx, cy: cam.cy };
+    setDragging(true);
   };
   const onMove = (e: React.MouseEvent) => {
     const d = drag.current;
@@ -229,7 +240,7 @@ export function ClientMap({ businessId, embedded, bare, info }: {
       cy: d.cy - ((e.clientY - d.y) / r.height) * vh,
     }));
   };
-  const endDrag = () => { drag.current = null; };
+  const endDrag = () => { drag.current = null; setDragging(false); };
 
   // preserveAspectRatio="slice" scales uniformly by whichever axis overflows and
   // centres the result; world → screen has to match that exactly or the labels
@@ -358,7 +369,7 @@ export function ClientMap({ businessId, embedded, bare, info }: {
             <div
               ref={wrapRef}
               className={`relative w-full ${mapH} overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700 bg-[#a8cbe6] dark:bg-[#0b1f38] select-none`}
-              style={{ cursor: drag.current ? 'grabbing' : 'grab' }}
+              style={{ cursor: dragging ? 'grabbing' : 'grab' }}
               onWheel={onWheel}
               onMouseDown={onDown}
               onMouseMove={onMove}
@@ -403,8 +414,9 @@ export function ClientMap({ businessId, embedded, bare, info }: {
                   return (
                     <g key={p.key}
                        onMouseEnter={(e) => {
-                         const rc = wrapRef.current?.getBoundingClientRect();
-                         if (rc) setHover({ p, x: e.clientX - rc.left, y: e.clientY - rc.top });
+                         const el = wrapRef.current;
+                         const rc = el?.getBoundingClientRect();
+                         if (el && rc) setHover({ p, x: e.clientX - rc.left, y: e.clientY - rc.top, w: el.clientWidth });
                        }}
                        onClick={() => setSelected(isSel ? null : p)}
                        className="cursor-pointer">
@@ -491,7 +503,7 @@ export function ClientMap({ businessId, embedded, bare, info }: {
                 <div
                   className="pointer-events-none absolute z-10 rounded-md border bg-popover px-2.5 py-1.5 text-xs shadow-lg"
                   style={{
-                    left: Math.min(hover.x + 12, (wrapRef.current?.clientWidth ?? 0) - 200),
+                    left: Math.min(hover.x + 12, hover.w - 200),
                     top: Math.max(hover.y - 44, 4),
                     maxWidth: 190,
                   }}

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useRef, FormEvent } from 'react';
+import { useState, useRef, FormEvent } from 'react';
+import { useBrowserValue } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi, supportRequestsApi } from '@/lib/api-client';
@@ -42,11 +43,13 @@ export default function SettingsPage() {
   const qc = useQueryClient();
   const router = useRouter();
   // ?tab=confirm (0.49) opens a tab directly; read after mount so the server render matches.
-  const [tab, setTab] = useState('general');
-  useEffect(() => {
+  // 0.198.2: through useBrowserValue, not an effect; a tab the person picks wins over it.
+  const tabInUrl = useBrowserValue(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && (ALL_TABS as readonly string[]).includes(t)) setTab(t);
-  }, []);
+    return t && (ALL_TABS as readonly string[]).includes(t) ? t : null;
+  }, null);
+  const [chosenTab, setTab] = useState<string | null>(null);
+  const tab = chosenTab ?? tabInUrl ?? 'general';
 
   // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
   const { data: me } = useCurrentUser();
@@ -99,7 +102,10 @@ export default function SettingsPage() {
   const [logoUploading, setLogoUploading] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  // The form follows each read of the tenant, set during render rather than in an effect (0.198.2).
+  const [seenTenant, setSeenTenant] = useState<typeof tenant>(undefined);
+  if (tenant !== seenTenant) {
+    setSeenTenant(tenant);
     if (tenant) {
       const t = tenant as Record<string, unknown>;
       setName((t.name as string) ?? '');
@@ -127,7 +133,7 @@ export default function SettingsPage() {
         });
       }
     }
-  }, [tenant]);
+  }
 
   const { data: platformSettings } = useQuery({
     queryKey: ['platform-settings'],
@@ -135,7 +141,9 @@ export default function SettingsPage() {
     enabled: isPlatformAdmin,
   });
 
-  useEffect(() => {
+  const [seenPlatform, setSeenPlatform] = useState<typeof platformSettings>(undefined);
+  if (platformSettings !== seenPlatform) {
+    setSeenPlatform(platformSettings);
     if (platformSettings) {
       const p = platformSettings as Record<string, boolean>;
       setQuickConnect({
@@ -145,7 +153,7 @@ export default function SettingsPage() {
         quickConnectLinux: !!p.quickConnectLinux,
       });
     }
-  }, [platformSettings]);
+  }
 
   const saveQuickConnect = useMutation({
     mutationFn: () => platformApi.saveSettings(quickConnect),

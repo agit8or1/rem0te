@@ -1,7 +1,7 @@
 'use client';
 
 import { EndpointDiagnosticsCatalog } from '@/components/endpoints/endpoint-diagnostics-catalog';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import { endpointsApi, msaApi, offboardingApi } from '@/lib/api-client';
@@ -49,6 +49,7 @@ import { HEARTBEAT_STALE_MS } from '@/lib/connectivity';
 import { useNavigation } from '@/lib/navigation';
 import { orderGroups } from '@/lib/workspace-modes';
 import { IntegrationLaunchBanner } from '@/components/endpoints/integration-launch-banner';
+import { useBrowserValue, useNow } from '@/lib/client-hooks';
 
 /**
  * The device workspace (0.31): one page for one computer.
@@ -74,28 +75,36 @@ export default function EndpointDetailPage() {
   const canView = can(CAP.COMPUTERS_VIEW);
   const canEventLogs = can(CAP.COMPUTERS_EVENT_LOGS);
 
-  const [tab, setTabState] = useState<WorkspaceTab>('overview');
   const tabsRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   // 0.75: the Tools panel, and what it opened a tab for (an action to pick, a
   // check to mark, a log to choose). `n` remounts the tab's component when the
   // same tab is opened again for something else.
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [focus, setFocus] = useState<{ action?: string; check?: string; log?: string; n: number }>({ n: 0 });
-  const [launchId, setLaunchId] = useState<string | null>(null);
+  // The query string is read from the browser after hydration; a tab or focus
+  // chosen on the page overrides it (0.198.2).
+  const param = (k: string) => new URLSearchParams(window.location.search).get(k);
   // ?tab= opens that tab (alert links, bookmarks and the docs screenshots use
   // it); old values from before the regrouping map to where their content went.
-  useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    const t = parseTab(q.get('tab'));
-    if (t) setTabState(t);
-    // 0.75: ?tab=actions&action=…, ?tab=diagnostics&check=…, ?tab=events&log=… (the Tools panel's deep links).
-    const f = { action: q.get('action') ?? undefined, check: q.get('check') ?? undefined, log: q.get('log') ?? undefined };
-    if (f.action || f.check || f.log) setFocus({ ...f, n: 1 });
-    // 0.158: ?launch= — a ClientSt0r launch link the person just opened.
-    const l = q.get('launch');
-    if (l && /^[a-z0-9]{8,40}$/.test(l)) setLaunchId(l);
-  }, []);
+  const urlTab = useBrowserValue(() => parseTab(param('tab')), null);
+  const [tabOverride, setTabState] = useState<WorkspaceTab | null>(null);
+  const tab: WorkspaceTab = tabOverride ?? urlTab ?? 'overview';
+  // 0.75: ?tab=actions&action=…, ?tab=diagnostics&check=…, ?tab=events&log=… (the Tools panel's deep links).
+  const urlAction = useBrowserValue(() => param('action'), null);
+  const urlCheck = useBrowserValue(() => param('check'), null);
+  const urlLog = useBrowserValue(() => param('log'), null);
+  const urlFocus = useMemo<{ action?: string; check?: string; log?: string; n: number }>(() => (
+    urlAction || urlCheck || urlLog
+      ? { action: urlAction ?? undefined, check: urlCheck ?? undefined, log: urlLog ?? undefined, n: 1 }
+      : { n: 0 }
+  ), [urlAction, urlCheck, urlLog]);
+  const [focusOverride, setFocus] = useState<{ action?: string; check?: string; log?: string; n: number } | null>(null);
+  const focus = focusOverride ?? urlFocus;
+  // 0.158: ?launch= — a ClientSt0r launch link the person just opened.
+  const launchId = useBrowserValue(() => {
+    const l = param('launch');
+    return l && /^[a-z0-9]{8,40}$/.test(l) ? l : null;
+  }, null);
   const setTab = useCallback((t: WorkspaceTab, f?: { action?: string; check?: string; log?: string }) => {
     setTabState(t);
     const url = new URL(window.location.href);
@@ -103,7 +112,8 @@ export default function EndpointDetailPage() {
     for (const k of ['action', 'check', 'log'] as const) {
       if (f?.[k]) url.searchParams.set(k, f[k]!); else url.searchParams.delete(k);
     }
-    setFocus((cur) => ({ ...(f ?? {}), n: cur.n + 1 }));
+    // n only has to differ from the last one, which was 0 or 1 before any override.
+    setFocus((cur) => ({ ...(f ?? {}), n: (cur?.n ?? 1) + 1 }));
     window.history.replaceState(window.history.state, '', url);
     // From a link further down the Overview, bring the tab into view.
     tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -248,6 +258,9 @@ export default function EndpointDetailPage() {
   const viaGrant = msaOn && msaManaged?.state === 'verified';
   const startConnect = (mode?: 'view_only') => (viaGrant ? managedConnect.connect(mode) : launchMutation.mutate(mode));
 
+  // The freshness line's clock; null until hydrated, when no line is said (0.198.2).
+  const now = useNow();
+
   if (isLoading) return <div className="p-6 text-muted-foreground text-sm">Loading…</div>;
   if (!endpoint) return <div className="p-6 text-muted-foreground text-sm">Not found</div>;
 
@@ -297,14 +310,14 @@ export default function EndpointDetailPage() {
     : active === 'monitoring' ? !!mon.data
       : active === 'patches' ? !!patches.data
         : active in { processes: 1, services: 1, network: 1 } ? snap.loaded : true;
-  const freshness = !loaded ? null : tabFreshness(active, {
+  const freshness = !loaded || now === null ? null : tabFreshness(active, {
     lastSeenAt: (ep.lastSeenAt as string | null | undefined) ?? null,
     inventoryAt: inventory.data?.inventory?.collectedAt ?? null,
     monitorReportAt: mon.data?.reportedAt ?? null,
     patchScan: patches.data?.summary ? { at: patches.data.summary.evidence.at, freshness: patches.data.summary.evidence.freshness } : null,
     snapshotAt: snap.takenAt,
     snapshotStaleMs: SNAPSHOT_OLD_MS,
-  }, Date.now(), HEARTBEAT_STALE_MS);
+  }, now, HEARTBEAT_STALE_MS);
 
   // "Agent out of date" opens what the header offers: the upgrade to the full
   // agent when the server offers it, otherwise Update agent; with neither it

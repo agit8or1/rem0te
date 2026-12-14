@@ -76,15 +76,23 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
   const [removing, setRemoving] = useState<{ row: Row; mark: Mark }[] | null>(null);
   const [bundleNote, setBundleNote] = useState<string | null>(null);
 
-  useEffect(() => { if (isPlatformAdmin && initialBusinessId !== undefined) setTarget(initialBusinessId); }, [isPlatformAdmin, initialBusinessId]);
+  // The resets below compare with the value seen last and adjust during
+  // render rather than in an effect (0.198.2).
+  const [seenInitial, setSeenInitial] = useState({ isPlatformAdmin, initialBusinessId });
+  if (seenInitial.isPlatformAdmin !== isPlatformAdmin || seenInitial.initialBusinessId !== initialBusinessId) {
+    setSeenInitial({ isPlatformAdmin, initialBusinessId });
+    if (isPlatformAdmin && initialBusinessId !== undefined) setTarget(initialBusinessId);
+  }
   // Filter as you type, a moment after the typing stops.
   useEffect(() => {
     const t = setTimeout(() => { const s = typed.trim(); setQ(s.length >= 2 && QUERY_RE.test(s) ? s : ''); }, 300);
     return () => clearTimeout(t);
   }, [typed]);
-  useEffect(() => { setPage(1); }, [q]);
+  const [seenQ, setSeenQ] = useState(q);
+  if (seenQ !== q) { setSeenQ(q); setPage(1); }
   // A new target catalog: what was ticked or reported was for the old one.
-  useEffect(() => { setSelected(new Map()); setResults(new Map()); setBundleNote(null); }, [target]);
+  const [seenTarget, setSeenTarget] = useState(target);
+  if (seenTarget !== target) { setSeenTarget(target); setSelected(new Map()); setResults(new Map()); setBundleNote(null); }
 
   const params = { q: q || undefined, page, pageSize: 50, sort: sort || undefined, publisher: publisher || undefined, letter: letter || undefined, businessId: isPlatformAdmin && target ? target : undefined };
   const browse = useQuery({

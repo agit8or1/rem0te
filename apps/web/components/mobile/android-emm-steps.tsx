@@ -239,7 +239,7 @@ export function AndroidEnterpriseSteps({ view, ask, onNote, part }: { view: Andr
         {shown && (
           <div className="space-y-2 rounded-md border-2 border-status-warning-base bg-status-warning-soft p-3 text-xs" data-testid="mdm-android-token-shown">
             <p className="font-semibold">Shown once, for {shown.businessName} ({shown.personalUsage === 'allowed' ? 'work profile' : 'fully managed'}); expires {when(shown.expiresAt)}.</p>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a data URL made by the API; nothing is fetched */}
+            {/* A data URL made by the API; nothing is fetched. */}
             <img src={shown.qrDataUrl} alt="Enrollment QR code" width={240} height={240} className="rounded bg-white p-1" data-testid="mdm-android-token-qr" />
             <p className="break-all font-mono" data-testid="mdm-android-token-link">{enrollLink(shown.value)}</p>
             <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(enrollLink(shown.value)); onNote({ ok: true, text: 'Link copied.' }); }}><Copy className="mr-1 h-3 w-3" />Copy link</Button>

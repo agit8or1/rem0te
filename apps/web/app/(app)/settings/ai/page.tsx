@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
@@ -45,9 +45,11 @@ export default function AiSettingsPage() {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const fail = (e: unknown) => setNotice({ ok: false, text: apiError(e).message });
   const { data, error } = useQuery<AiSettingsView>({ queryKey: ['ai-settings'], queryFn: () => aiApi.settings().then((r) => r.data.data), enabled: isPlatformAdmin, retry: false });
-  const [f, setF] = useState<Form | null>(null);
+  // The person's edits; until there are any the form is what the server holds,
+  // derived rather than copied in an effect (0.198.2).
+  const [edits, setF] = useState<Form | null>(null);
+  const f = edits ?? (data ? formFrom(data) : null);
   const askSave = useAsks('ai.settings');
-  useEffect(() => { if (data && !f) setF(formFrom(data)); }, [data, f]);
 
   const effectiveModel = f ? (f.provider === 'anthropic' && f.modelPick !== OTHER ? f.modelPick : f.model.trim()) : '';
   const moved = !!data?.configured && !!f && (f.provider !== data.provider || (f.provider === 'openai_compatible' && (f.baseUrl.trim().replace(/\/+$/, '') !== (data.baseUrl ?? '') || f.authStyle !== data.authStyle)));
@@ -74,7 +76,7 @@ export default function AiSettingsPage() {
 
   if (!user) return null;
   if (!isPlatformAdmin) return <div className="p-6 text-sm text-muted-foreground">The AI provider is configured by a Platform Admin.</div>;
-  const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
+  const set = (p: Partial<Form>) => setF((x) => { const base = x ?? (data ? formFrom(data) : null); return base ? { ...base, ...p } : base; });
   return (
     <div className="max-w-4xl space-y-4 p-4 md:p-6">
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>

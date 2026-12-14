@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
@@ -37,12 +37,11 @@ function ScopeCard({ scope, businessId, ok, fail }: { scope: 'global' | 'busines
   const { data: rec } = useQuery<{ recipients: EmailRecipientView[] }>({ queryKey: ['email-recipients', scope, businessId], queryFn: () => emailApi.recipients(scope, businessId).then((r) => r.data.data), retry: false });
   const [f, setF] = useState<Form | null>(null);
   const askSave = useAsks('psa.connector');
-  useEffect(() => {
-    if (data && !f) {
-      const c = data.connector;
-      setF({ kind: c?.kind ?? 'email', enabled: c?.enabled ?? true, label: c?.label ?? '', emailRecipientId: c?.emailRecipientId ?? '', webhookUrl: '', webhookSecret: '', clearSecret: false, ticketLinkHost: c?.ticketLinkHost ?? '' });
-    }
-  }, [data, f]);
+  // Seeded from the first answer, and again after a save, during render rather than in an effect (0.198.2).
+  if (data && !f) {
+    const c = data.connector;
+    setF({ kind: c?.kind ?? 'email', enabled: c?.enabled ?? true, label: c?.label ?? '', emailRecipientId: c?.emailRecipientId ?? '', webhookUrl: '', webhookSecret: '', clearSecret: false, ticketLinkHost: c?.ticketLinkHost ?? '' });
+  }
   const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
   const done = (r: PsaScopeView | null, text: string) => { if (r) qc.setQueryData(key, r); setF(null); qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ['psa-ticket-status'] }); ok(text); };
   const save = useMutation({

@@ -105,7 +105,10 @@ function AutoMigration({ a, admin }: { a: Overview['steps']['computers']['auto']
   const [soak, setSoak] = React.useState(String(a.soakMinutes));
   const [confirm, setConfirm] = React.useState<null | 'resume' | 'restart'>(null);
   const askAuto = useAsks('agent.automigrate');
-  React.useEffect(() => { setSoak(String(a.soakMinutes)); }, [a.soakMinutes]);
+  // A saved soak time from the server replaces what is typed; adjusted during
+  // render rather than in an effect (0.198.2).
+  const [seenSoak, setSeenSoak] = React.useState(a.soakMinutes);
+  if (seenSoak !== a.soakMinutes) { setSeenSoak(a.soakMinutes); setSoak(String(a.soakMinutes)); }
   const done = () => qc.invalidateQueries({ queryKey: ['agent-signing-overview'] });
   const put = useMutation({
     mutationFn: (body: { mode?: 'off' | 'canary_then_all'; soakMinutes?: number }) => agentSigningApi.putAuto(body),

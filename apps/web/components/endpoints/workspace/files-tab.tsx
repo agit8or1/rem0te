@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useNow } from '@/lib/client-hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CheckCircle2, Loader2, Search, ShieldAlert, X } from 'lucide-react';
 import { filesApi } from '@/lib/api-client';
@@ -306,8 +307,7 @@ export function DeviceFilesTab({ endpointId, ep }: { endpointId: string; ep: Rec
 
 /** One transfer this browser started: it moves the bytes, shows progress, and offers Cancel. */
 function TransferProgress({ ep, stallMinutes, endpointId, job, onDone, onDismiss }: { ep: Record<string, unknown>; stallMinutes: number | null; endpointId: string; job: Job; onDone: () => void; onDismiss: () => void }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const now = useNow(1000);
   const { toast } = useToast();
   const [t, setT] = useState<Transfer | null>(null);
   const [moved, setMoved] = useState(0);
@@ -317,7 +317,7 @@ function TransferProgress({ ep, stallMinutes, endpointId, job, onDone, onDismiss
   const stopped = useRef(false);
   // The parent's callback changes every render; the transfer must not restart with it.
   const doneRef = useRef(onDone);
-  doneRef.current = onDone;
+  useEffect(() => { doneRef.current = onDone; });
 
   useEffect(() => {
     const onDone = () => doneRef.current();
@@ -466,8 +466,8 @@ function TransferProgress({ ep, stallMinutes, endpointId, job, onDone, onDismiss
         {/* 0.93: the server's own clocks — the hard limit and, while it runs, when it stalls out without progress. */}
         {t && (t.state === 'pending' || t.state === 'transferring') && (
           <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground" data-testid="files-deadline">
-            {t.notAfter && <span>Hard limit: {deadlineText(t.notAfter, now)}</span>}
-            {t.lastProgressAt && stallMinutes ? <span>Without progress it {deadlineText(new Date(new Date(t.lastProgressAt).getTime() + stallMinutes * 60_000), now, { future: 'stops', past: 'stopped' })}</span> : null}
+            {now !== null && t.notAfter && <span>Hard limit: {deadlineText(t.notAfter, now)}</span>}
+            {now !== null && t.lastProgressAt && stallMinutes ? <span>Without progress it {deadlineText(new Date(new Date(t.lastProgressAt).getTime() + stallMinutes * 60_000), now, { future: 'stops', past: 'stopped' })}</span> : null}
           </p>
         )}
         <ToolTarget ep={ep} runsAs="SYSTEM" />

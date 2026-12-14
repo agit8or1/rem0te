@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { endpointsApi, diagnosticsApi } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
@@ -115,11 +115,22 @@ function reportValue(v: unknown): string {
   return String(v);
 }
 
+/**
+ * The time of a click (0.198.2). Called only from runAction, on a click; the compiler cannot tell that a
+ * handler made inside the checks' `.map()` runs on a click and not during render.
+ */
+function clickTime(): number {
+  return Date.now();
+}
+
 export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: string; canConnect: boolean }) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [pending, setPending] = useState<{ id: string; label: string } | null>(null);
   const [helperAt, setHelperAt] = useState<number | null>(null);
+  // The download whose report has been announced (0.198.2): waiting ends when a newer report arrives,
+  // derived rather than cleared from an effect.
+  const announced = useRef<number | null>(null);
 
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery<DiagnosticsResult>({
     queryKey: ['diagnostics', endpointId],
@@ -134,13 +145,17 @@ export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: strin
     queryFn: () => diagnosticsApi.latestTechnicianReport().then((r) => r.data?.data ?? null),
     enabled: canConnect,
     retry: false,
-    refetchInterval: helperAt && Date.now() - helperAt < 15 * 60_000 ? 10_000 : false,
+    refetchInterval: (query) => {
+      const at = query.state.data?.submittedAt ? new Date(query.state.data.submittedAt).getTime() : 0;
+      return helperAt && at <= helperAt && Date.now() - helperAt < 15 * 60_000 ? 10_000 : false;
+    },
   });
 
   const latestAt = latest?.submittedAt ? new Date(latest.submittedAt).getTime() : 0;
+  const waiting = helperAt !== null && latestAt <= helperAt;
   useEffect(() => {
-    if (helperAt && latestAt > helperAt) {
-      setHelperAt(null);
+    if (helperAt && latestAt > helperAt && announced.current !== helperAt) {
+      announced.current = helperAt;
       qc.invalidateQueries({ queryKey: ['diagnostics', endpointId] });
       toast({ title: 'Report received from your device' });
     }
@@ -169,12 +184,13 @@ export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: strin
   function runAction(a: { id: string; label: string }) {
     if (a.id === 'run_technician_check') {
       if (!canConnect) return;
-      setHelperAt(Date.now());
-      window.location.href = diagnosticsApi.helperUrl(endpointId);
+      setHelperAt(clickTime());
+      // A download, as before: a full page request for the helper (0.198.2: assign, not an href write).
+      window.location.assign(new URL(diagnosticsApi.helperUrl(endpointId), window.location.origin).toString());
       return;
     }
     if (a.id === 'technician_setup') {
-      window.location.href = '/downloads';
+      window.location.assign(new URL('/downloads', window.location.origin).toString());
       return;
     }
     setPending(a);
@@ -284,7 +300,7 @@ export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: strin
             <CardTitle className="text-sm">Latest check of your device</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {helperAt && (
+            {waiting && (
               <p className="text-xs text-muted-foreground">
                 Waiting for the helper to report. Run the downloaded file on your Windows device.
               </p>

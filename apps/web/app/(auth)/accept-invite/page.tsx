@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { StatusBadge } from '@/components/common/status-badge';
 import { useConfirm } from '@/components/providers/confirm-provider';
+import { useBrowserValue } from '@/lib/client-hooks';
 import {
   INVITE_TOKEN_RE, PASSWORD_MIN, acceptError, passwordFormProblem, stepAfterAccept, type AcceptStep,
 } from '@/lib/invite-accept';
@@ -34,10 +35,24 @@ const errOf = (e: unknown) => acceptError((e as ApiError)?.response?.data);
  */
 const noSubscribe = () => () => {};
 
+/**
+ * The invite token, read from the address once and kept (0.198.2): the page
+ * takes it out of the address bar after reading it, so a second read would find
+ * nothing. A new link (an address with a token in it again) is read afresh,
+ * and leaving the page forgets it (the effect below).
+ */
+let takenToken: string | null = null;
+function readInviteToken(): string | null {
+  let t: string | null = null;
+  try { t = new URLSearchParams(window.location.search).get('token'); } catch { t = null; }
+  if (t !== null) takenToken = INVITE_TOKEN_RE.test(t) ? t : null;
+  return takenToken;
+}
+
 export default function AcceptInvitePage() {
   const router = useRouter();
   const confirmAsk = useConfirm();
-  const [token, setToken] = useState<string | null | undefined>(undefined);
+  const token = useBrowserValue<string | null | undefined>(readInviteToken, undefined);
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
@@ -52,12 +67,12 @@ export default function AcceptInvitePage() {
   const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    let t: string | null = null;
     try {
-      t = new URLSearchParams(window.location.search).get('token');
-      if (t) window.history.replaceState(null, '', window.location.pathname);
-    } catch { t = null; }
-    setToken(t && INVITE_TOKEN_RE.test(t) ? t : null);
+      if (new URLSearchParams(window.location.search).get('token')) window.history.replaceState(null, '', window.location.pathname);
+    } catch { /* nothing to take out */ }
+    // The kept token lives only as long as this page: leaving forgets it, so a
+    // later visit without a token in its address reads "no token", as before.
+    return () => { takenToken = null; };
   }, []);
 
   useEffect(() => {
@@ -168,7 +183,6 @@ export default function AcceptInvitePage() {
           <>
             <div className="flex justify-center">
               {/* A data: URL made by the API; next/image would refuse it without a loader. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={setup.qrCodeUrl} alt="Authenticator QR code" width={180} height={180} className="rounded border" />
             </div>
             <div className="space-y-1">

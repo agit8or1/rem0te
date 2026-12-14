@@ -18,6 +18,7 @@ import { formatDate } from '@/lib/utils';
 import { ScrollText, Search, Loader2, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { EntryActions, NOT_CONFIGURED_AI, useAiStatus, useTicketStatus } from '@/components/endpoints/ai-ticket-actions';
 import { StatusBadge, type Tone } from '@/components/common/status-badge';
+import { useNow } from '@/lib/client-hooks';
 
 /**
  * Reading a Windows event log off a managed computer.
@@ -210,6 +211,8 @@ export function EndpointEventLog({
   // 0.93: a filter over the entries already collected (message, provider, event ID, level). Each row
   // keeps its index in the collected result, which Ask AI and Create ticket name it by.
   const [find, setFind] = useState('');
+  // The request's deadline is worded against this clock (0.198.2).
+  const now = useNow();
   const visible = filterRows(events.map((row, i) => ({ row, i })), find, ({ row }) => `${row.message ?? ''} ${row.provider ?? ''} ${row.eventId ?? ''} ${row.levelName ?? ''}`);
   // A result nobody on this screen asked for gets said so, rather than
   // implying the Fetch button produced it.
@@ -386,7 +389,7 @@ export function EndpointEventLog({
               <p className="text-sm text-muted-foreground py-4 text-center" data-testid="event-log-waiting">
                 Requested {formatDate(shown.createdAt)}. This page updates itself when
                 the device answers.
-                {shown.expiresAt ? <> If the device does not pick it up, it {deadlineText(shown.expiresAt, Date.now(), { future: 'expires', past: 'expired' })}.</> : null}
+                {shown.expiresAt && now !== null ? <> If the device does not pick it up, it {deadlineText(shown.expiresAt, now, { future: 'expires', past: 'expired' })}.</> : null}
               </p>
             )}
             <div className="mb-2">

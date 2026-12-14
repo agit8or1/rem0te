@@ -26,6 +26,7 @@
  * schedule for that tenant (a Platform Admin's only).
  */
 import * as React from 'react';
+import { useHydrated } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
@@ -53,13 +54,15 @@ interface Level { tenantId: string; customerId: string; siteId: string }
 function useLevel() {
   const [level, setLevel] = React.useState<Level>({ tenantId: '', customerId: '', siteId: '' });
   const [ready, setReady] = React.useState(false);
-  React.useEffect(() => {
+  // Read once, on arrival: the first render after hydration, during render rather than in an effect (0.198.2).
+  const hydrated = useHydrated();
+  if (hydrated && !ready) {
+    setReady(true);
     try {
       const q = new URLSearchParams(window.location.search);
       setLevel({ tenantId: q.get('tenantId') ?? '', customerId: q.get('customerId') ?? '', siteId: q.get('siteId') ?? '' });
     } catch { /* no URL state */ }
-    setReady(true);
-  }, []);
+  }
   React.useEffect(() => {
     if (!ready) return;
     const s = new URLSearchParams(centerParams({ tenantId: level.tenantId, customerId: level.customerId, siteId: level.siteId })).toString();

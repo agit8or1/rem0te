@@ -32,7 +32,9 @@ export function ReportBrandingCard() {
   const [name, setName] = React.useState('');
   const [file, setFile] = React.useState<File | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => { if (q.data) setName(q.data.name ?? ''); }, [q.data]);
+  // Refilled from each new read. 0.198.2: during render, from the last read seen, not in an effect.
+  const [seenData, setSeenData] = React.useState<ReportBranding | undefined>(undefined);
+  if (seenData !== q.data) { setSeenData(q.data); if (q.data) setName(q.data.name ?? ''); }
   const done = (title: string) => { toast({ title }); void qc.invalidateQueries({ queryKey: ['report-branding'] }); };
   const fail = async (e: unknown, title: string) => toast({ title, description: await refusalMessage(e, 'The change was refused.'), variant: 'destructive' });
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCurrentUser } from '@/lib/auth';
-import { Suspense, useState, useEffect, useSyncExternalStore } from 'react';
+import { Suspense, useState, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authApi, mfaApi, passkeysApi, ssoApi } from '@/lib/api-client';
@@ -43,34 +43,29 @@ function ProfileTab() {
     firstName: '', lastName: '', email: '', phone: '', jobTitle: '',
     address: '', city: '', state: '', country: '', postalCode: '', timeZone: '',
   };
-  const [form, setForm] = useState<ProfileForm>(empty);
-  const [loaded, setLoaded] = useState(false);
+  // 0.198.2: the user's edits; until the first one the form shows the profile as read.
+  const [edits, setEdits] = useState<ProfileForm | null>(null);
+  const loaded = !!profile;
+  const p = (profile ?? {}) as Partial<ProfileForm>;
+  const form: ProfileForm = edits ?? (profile ? {
+    firstName:  p.firstName  ?? '',
+    lastName:   p.lastName   ?? '',
+    email:      p.email      ?? '',
+    phone:      p.phone      ?? '',
+    jobTitle:   p.jobTitle   ?? '',
+    address:    p.address    ?? '',
+    city:       p.city       ?? '',
+    state:      p.state      ?? '',
+    country:    p.country    ?? '',
+    postalCode: p.postalCode ?? '',
+    timeZone:   p.timeZone   ?? '',
+  } : empty);
   // Changing the address a password reset goes to needs the password.
   const [currentPassword, setCurrentPassword] = useState('');
   const savedEmail = (profile as { email?: string } | undefined)?.email ?? '';
   const emailChanged = loaded && form.email.trim().toLowerCase() !== savedEmail.toLowerCase();
   const set = <K extends keyof ProfileForm>(k: K, v: ProfileForm[K]) =>
-    setForm((f) => ({ ...f, [k]: v }));
-
-  useEffect(() => {
-    if (profile && !loaded) {
-      const p = profile as Partial<ProfileForm>;
-      setForm({
-        firstName:  p.firstName  ?? '',
-        lastName:   p.lastName   ?? '',
-        email:      p.email      ?? '',
-        phone:      p.phone      ?? '',
-        jobTitle:   p.jobTitle   ?? '',
-        address:    p.address    ?? '',
-        city:       p.city       ?? '',
-        state:      p.state      ?? '',
-        country:    p.country    ?? '',
-        postalCode: p.postalCode ?? '',
-        timeZone:   p.timeZone   ?? '',
-      });
-      setLoaded(true);
-    }
-  }, [profile, loaded]);
+    setEdits((f) => ({ ...(f ?? form), [k]: v }));
 
   const mutation = useMutation({
     mutationFn: () => authApi.updateProfile(emailChanged ? { ...form, currentPassword } : form),
@@ -275,7 +270,7 @@ function MfaTab() {
       setShowDisable(false); setDisableCode('');
       // Turning 2FA off ends every session on the account, this one included.
       toast({ title: 'Two-factor authentication disabled', description: 'Sign in again to continue.' });
-      setTimeout(() => { window.location.href = '/login'; }, 1200);
+      setTimeout(() => { window.location.assign(new URL('/login', window.location.origin).toString()); }, 1200);
     },
     onError: (e: unknown) => {
       const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Invalid code';

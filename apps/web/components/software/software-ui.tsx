@@ -7,6 +7,7 @@ import { AlertTriangle, Loader2, Search } from 'lucide-react';
 import { softwareApi, type SoftwareDetection, type SoftwareEntryInput, type SoftwareHash } from '@/lib/api-client';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
+import { useNow } from '@/lib/client-hooks';
 import { DEPLOYMENT_STATUS } from '@/lib/patching';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -77,14 +78,16 @@ export function WingetIndexStatus({ idx, isPlatformAdmin, onRead, compact }: { i
     onSuccess: () => { onRead?.(); toast({ title: 'Winget index read' }); },
     onError: (e) => { onRead?.(); toast({ title: 'Not read', description: refusalText(e, 'The index could not be read.'), variant: 'destructive' }); },
   });
+  // 0.198.2: the shared clock, not Date.now() in render; null (not known) only while hydrating.
+  const now = useNow();
   if (!idx) return null;
   const empty = idx.packages === 0;
   // 0.43: a copy more than two days old (the sweep reads daily) is called out too, not only an empty one.
-  const stale = !empty && (!idx.refreshedAt || Date.now() - new Date(idx.refreshedAt).getTime() > INDEX_STALE_MS);
+  const stale = !empty && (!idx.refreshedAt || (now !== null && now - new Date(idx.refreshedAt).getTime() > INDEX_STALE_MS));
   const when = (s: string) => formatDate(s);
   const next = idx.sweep === 'off'
     ? 'The automatic read is switched off on this server (WINGET_INDEX_SWEEP=off).'
-    : idx.nextReadAt ? `It is read automatically ${new Date(idx.nextReadAt).getTime() <= Date.now() + 60_000 ? 'within the next 15 minutes' : `at about ${when(idx.nextReadAt)}`}.` : '';
+    : idx.nextReadAt ? `It is read automatically ${now !== null && new Date(idx.nextReadAt).getTime() <= now + 60_000 ? 'within the next 15 minutes' : `at about ${when(idx.nextReadAt)}`}.` : '';
   return (
     <div className={`text-xs ${empty || stale ? 'rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2' : 'text-muted-foreground'} space-y-1`} data-testid="winget-index-status" data-index-empty={empty ? 'true' : 'false'} data-index-stale={stale ? 'true' : 'false'}>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">

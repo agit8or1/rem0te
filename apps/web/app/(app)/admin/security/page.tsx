@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SecurityFeaturesTab } from '@/components/security-controls/security-features';
 import { apiError, Chip, CHIP } from '@/components/security-controls/shared';
 import { cn } from '@/lib/utils';
+import { useBrowserValue } from '@/lib/client-hooks';
 
 // ─── Shapes (apps/api/src/admin/security.service.ts) ─────────────────────────
 
@@ -294,7 +295,9 @@ const EXPIRY_CHOICES: Array<[string, string]> = [['', 'No expiry'], ['30', '30 d
 function AcceptDialog({ finding, onClose, onDone }: { finding: Finding | null; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState('');
   const [expiry, setExpiry] = useState('');
-  useEffect(() => { if (finding) { setReason(''); setExpiry(''); } }, [finding]);
+  // 0.198.2: cleared when another finding is opened, during render rather than in an effect.
+  const [seenFinding, setSeenFinding] = useState<Finding | null>(null);
+  if (seenFinding !== finding) { setSeenFinding(finding); if (finding) { setReason(''); setExpiry(''); } }
   const m = useMutation({
     mutationFn: () => securityApi.acceptFinding(finding!.id, { reason: reason.trim(), ...(expiry ? { expiresInDays: Number(expiry) } : {}), ...(finding?.fingerprint ? { fingerprint: finding.fingerprint } : {}) }),
     onSuccess: () => { m.reset(); onDone(); },
@@ -342,7 +345,9 @@ function AccessRulesTab() {
   const q = useQuery({ queryKey: ['security-config'], queryFn: () => data<Config>(securityApi.getConfig()) });
   const [max, setMax] = useState('');
   const [minutes, setMinutes] = useState('');
-  useEffect(() => { if (q.data) { setMax(String(q.data.maxLoginAttempts)); setMinutes(String(q.data.lockoutMinutes)); } }, [q.data]);
+  // 0.198.2: refilled from each new read, during render rather than in an effect.
+  const [seenData, setSeenData] = useState<Config | undefined>(undefined);
+  if (seenData !== q.data) { setSeenData(q.data); if (q.data) { setMax(String(q.data.maxLoginAttempts)); setMinutes(String(q.data.lockoutMinutes)); } }
   const done = (d: Config) => { qc.setQueryData(['security-config'], d); qc.invalidateQueries({ queryKey: ['security-posture'] }); };
   const save = useMutation({ mutationFn: () => data<Config>(securityApi.updateConfig({ maxLoginAttempts: Number(max), lockoutMinutes: Number(minutes) })), onSuccess: done });
   const clear = useMutation({ mutationFn: () => data<Config>(securityApi.updateConfig({ clearUnenforced: true })), onSuccess: done });
@@ -416,7 +421,9 @@ const ADDR_RE = /^[0-9A-Fa-f.:/]{2,64}$/;
 function JailSettings({ jail, onDone }: { jail: string; onDone: () => void }) {
   const q = useQuery({ queryKey: ['jail-config', jail], queryFn: () => data<{ bantime: number; findtime: number; maxretry: number }>(securityApi.getJailConfig(jail)), staleTime: 0 });
   const [v, setV] = useState({ bantime: '', findtime: '', maxretry: '' });
-  useEffect(() => { if (q.data) setV({ bantime: String(q.data.bantime), findtime: String(q.data.findtime), maxretry: String(q.data.maxretry) }); }, [q.data]);
+  // 0.198.2: refilled from each new read, during render rather than in an effect.
+  const [seenData, setSeenData] = useState<typeof q.data>(undefined);
+  if (seenData !== q.data) { setSeenData(q.data); if (q.data) setV({ bantime: String(q.data.bantime), findtime: String(q.data.findtime), maxretry: String(q.data.maxretry) }); }
   const save = useMutation({
     mutationFn: () => securityApi.updateJailConfig(jail, Object.fromEntries((['bantime', 'findtime', 'maxretry'] as const).filter((k) => q.data && v[k] !== String(q.data[k])).map((k) => [k, Number(v[k])]))),
     onSuccess: () => { q.refetch(); onDone(); },
@@ -815,12 +822,16 @@ const TABS = [
   ['tls', 'TLS & web', Lock], ['os-updates', 'OS updates', Package], ['dependencies', 'Dependencies', Package], ['features', 'Security features', ShieldCheck],
 ] as const;
 
+function readHashTab(): string | null {
+  try { const h = window.location.hash.slice(1); return TABS.some(([v]) => v === h) ? h : null; } catch { return null; }
+}
+
 export default function SecurityPage() {
-  const [tab, setTab] = useState<string>('overview');
-  useEffect(() => {
-    try { const h = window.location.hash.slice(1); if (TABS.some(([v]) => v === h)) setTab(h); } catch { /* ignore */ }
-  }, []);
-  const change = (v: string) => { setTab(v); try { window.history.replaceState(null, '', `#${v}`); } catch { /* ignore */ } };
+  // 0.198.2: the address's #tab until one is picked, read without an effect.
+  const hashTab = useBrowserValue(readHashTab, null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const tab = picked ?? hashTab ?? 'overview';
+  const change = (v: string) => { setPicked(v); try { window.history.replaceState(null, '', `#${v}`); } catch { /* ignore */ } };
   const tabs = useMemo(() => TABS, []);
   return (
     <div className="max-w-5xl space-y-6 p-4 sm:p-6">
