@@ -49,7 +49,7 @@ import { HEARTBEAT_STALE_MS } from '@/lib/connectivity';
 import { useNavigation } from '@/lib/navigation';
 import { orderGroups } from '@/lib/workspace-modes';
 import { IntegrationLaunchBanner } from '@/components/endpoints/integration-launch-banner';
-import { useBrowserValue, useNow } from '@/lib/client-hooks';
+import { useBrowserValue, useNow, useLocationSearch } from '@/lib/client-hooks';
 
 /**
  * The device workspace (0.31): one page for one computer.
@@ -83,7 +83,8 @@ export default function EndpointDetailPage() {
   const [toolsOpen, setToolsOpen] = useState(false);
   // The query string is read from the browser after hydration; a tab or focus
   // chosen on the page overrides it (0.198.2).
-  const param = (k: string) => new URLSearchParams(window.location.search).get(k);
+  const search = useLocationSearch();
+  const param = (k: string) => new URLSearchParams(search).get(k);
   // ?tab= opens that tab (alert links, bookmarks and the docs screenshots use
   // it); old values from before the regrouping map to where their content went.
   const urlTab = useBrowserValue(() => parseTab(param('tab')), null);

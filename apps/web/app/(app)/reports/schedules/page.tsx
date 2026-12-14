@@ -3,7 +3,7 @@
 import { DeliveryDiagnostics } from '@/components/reports/delivery-diagnostics';
 import { SavedFilters, SAVED_FILTER_REPORTS } from '@/components/reports/saved-filters';
 import { useState } from 'react';
-import { useHydrated } from '@/lib/client-hooks';
+import { useHydrated, useLocationSearch } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
@@ -102,9 +102,9 @@ type ListData = { schedules: Schedule[]; recipients: { id: string; address: stri
  * another period is prefilled weekly and the page says so.
  */
 type Prefill = { businessId: string | null; tenantId: string | null; form: Partial<ReportScheduleInput>; label: string; periodNote: string | null };
-function readPrefill(): Prefill | null {
+function readPrefill(search: string): Prefill | null {
   try {
-    const q = new URLSearchParams(window.location.search);
+    const q = new URLSearchParams(search);
     const r = REPORTS.find((x) => x.id === q.get('report'));
     if (!r) return null;
     const id = (k: string) => (/^[A-Za-z0-9_-]{8,64}$/.test(q.get(k) ?? '') ? q.get(k)! : null);
@@ -112,7 +112,7 @@ function readPrefill(): Prefill | null {
     const days = q.get('days');
     const monthly = days === '30';
     // 0.138: a Center export link's format and filters, closed values only (unknown ones are dropped).
-    const exp = readExportPrefill(window.location.search);
+    const exp = readExportPrefill(search);
     return {
       businessId: id('businessId'),
       // 0.150 (§142): a tenant's level, from a Center link only (readExportPrefill: the three reports, a well-formed id).
@@ -152,7 +152,8 @@ export default function ReportSchedulesPage() {
   const [prefill, setPrefill] = useState<Prefill | null | undefined>(undefined);
   // 0.198.2: this and the adjustments below happen during render, each when what it follows changes, not in effects.
   const hydrated = useHydrated();
-  if (hydrated && prefill === undefined) setPrefill(readPrefill());
+  const search = useLocationSearch();
+  if (hydrated && prefill === undefined) setPrefill(readPrefill(search));
   // A Platform Admin arrives on the report's business; anyone else always works in their own.
   const [pickedFor, setPickedFor] = useState({ prefill, isPlatformAdmin });
   if (pickedFor.prefill !== prefill || pickedFor.isPlatformAdmin !== isPlatformAdmin) {

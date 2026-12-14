@@ -26,7 +26,7 @@ import { Label } from '@/components/ui/label';
 import { LastChecked, TaskRow } from '@/components/tasks/task-ui';
 import { mineParam, scopeParam, siteParam, withoutNarrowing } from '@/lib/scope-param';
 import { ScopeFilterNote } from '@/components/common/scope-filter-note';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 
 const STATES: { v: string; label: string }[] = [
   { v: 'in_flight', label: 'In progress' }, { v: 'scheduled', label: 'Scheduled' }, { v: 'approval', label: 'Pending approval' }, { v: 'problem', label: 'Failed or overdue' },
@@ -38,12 +38,13 @@ export default function TasksPage() {
   const { can, isLoading: permsLoading, user } = usePermissions();
   // The query string is read from the browser after hydration; a choice made
   // on the page overrides it (0.198.2).
+  const search = useLocationSearch();
   const urlState = useBrowserValue(() => {
-    const s = new URLSearchParams(window.location.search).get('state');
+    const s = new URLSearchParams(search).get('state');
     return s && STATES.some((x) => x.v === s) ? s : null;
   }, null);
   const urlType = useBrowserValue(() => {
-    const t = new URLSearchParams(window.location.search).get('type');
+    const t = new URLSearchParams(search).get('type');
     return t && TYPE_LABEL[t] ? t : null;
   }, null);
   const [stateChoice, setState] = useState<string | null>(null);
@@ -52,9 +53,9 @@ export default function TasksPage() {
   const type = typeChoice ?? urlType ?? '';
   // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /tasks applies its own scope to it.
   // 0.167 (§158): ?siteId=… or ?mine=favorite from a narrowed dashboard; GET /tasks ANDs them with its own scope.
-  const urlBiz = useBrowserValue(() => scopeParam(window.location.search), null);
-  const urlSite = useBrowserValue(() => siteParam(window.location.search), null);
-  const urlMine = useBrowserValue(() => mineParam(window.location.search), null);
+  const urlBiz = useBrowserValue(() => scopeParam(search), null);
+  const urlSite = useBrowserValue(() => siteParam(search), null);
+  const urlMine = useBrowserValue(() => mineParam(search), null);
   const [narrowingCleared, setNarrowingCleared] = useState(false);
   const biz = narrowingCleared ? null : urlBiz;
   const site = narrowingCleared ? null : urlSite;

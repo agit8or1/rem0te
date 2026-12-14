@@ -9,7 +9,7 @@ import { ArrowLeft, BellOff, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { businessesApi, emailApi, integrationsApi, monitoringApi, type EmailRecipientView, type MonitorKindId, type Severity } from '@/lib/api-client';
 import { EmailOffNotice, RecipientsCard } from '@/components/email/recipients-card';
 import { usePermissions } from '@/lib/auth';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import { PageHeader } from '@/components/common/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -166,8 +166,9 @@ export default function MonitoringSettingsPage() {
   // after mount so the page still prerenders; only meaningful to someone who
   // may pick a business at all, and the server re-checks the choice.
   // 0.198.2: read without an effect; the address's until one is picked here.
+  const search = useLocationSearch();
   const urlBusiness = useBrowserValue(() => {
-    const b = new URLSearchParams(window.location.search).get('businessId');
+    const b = new URLSearchParams(search).get('businessId');
     return b && /^[a-z0-9]{10,40}$/.test(b) ? b : '';
   }, '');
   const [pickedSet, setPicked] = useState<string | null>(null);

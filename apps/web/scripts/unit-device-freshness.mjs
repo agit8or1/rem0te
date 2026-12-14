@@ -120,5 +120,21 @@ const useNowFn = hooks.match(/export function useNow\([\s\S]*?\n\}/)?.[0] ?? '';
 check('useNow hands React the same subscribe and getSnapshot every render', /useSyncExternalStore<number \| null>\(c\.subscribe, c\.get, serverNow\)/.test(useNowFn) && !/=>/.test(useNowFn.replace(/^[^{]*\{/, '')));
 check('the clock is never cleared when the last subscriber leaves', !/c\.now = null/.test(hooks) && /now: number;/.test(hooks));
 
+// 0.198.2: the address during render is useLocationSearch(), never
+// window.location.search, which still holds the previous page's query on a
+// client-side navigation (a schedule link opened an empty form; a rule group's
+// link listed every computer). Every useBrowserValue reader in the app is checked.
+{
+  const { readdirSync, statSync } = await import('node:fs');
+  const walk = (d) => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : /\.tsx?$/.test(n) ? [f] : []; });
+  const bad = [];
+  for (const f of [...walk(join(WEB, 'app')), ...walk(join(WEB, 'components'))]) {
+    const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/useBrowserValue(?:<[^>]*>)?\(\(\) => \{?[\s\S]{0,200}?window\.location\.search/g)) bad.push(f.slice(WEB.length + 1));
+  }
+  check('no useBrowserValue reads window.location.search (useLocationSearch is the address during render)', bad.length === 0, bad.join(', '));
+  check('useLocationSearch is the router\'s query, empty until hydrated', /export function useLocationSearch\(\): string \{\n  const params = useSearchParams\(\);\n  const hydrated = useHydrated\(\);\n  if \(!hydrated\) return '';/.test(hooks));
+}
+
 console.log(`unit-device-freshness: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

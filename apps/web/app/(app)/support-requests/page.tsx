@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { api, endpointsApi, quickConnectApi, supportRequestsApi } from '@/lib/api-client';
@@ -118,8 +118,9 @@ export default function SupportRequestsPage() {
   // ?open=<id> (0.36): a computer's tray history links straight to a request.
   // Read from the browser after hydration; a row chosen (or the dialog closed,
   // null) overrides it, `undefined` being nothing chosen yet (0.198.2).
+  const search = useLocationSearch();
   const urlOpen = useBrowserValue(() => {
-    const id = new URLSearchParams(window.location.search).get('open');
+    const id = new URLSearchParams(search).get('open');
     return id && /^[a-z0-9]{20,40}$/.test(id) ? id : null;
   }, null);
   const [selectedChoice, setSelectedId] = useState<string | null | undefined>(undefined);

@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { refusalMessage } from '@/components/endpoints/list/api';
 import { cn } from '@/lib/utils';
-import { useHydrated } from '@/lib/client-hooks';
+import { useHydrated, useLocationSearch } from '@/lib/client-hooks';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { SavedFilters } from '@/components/reports/saved-filters';
 
@@ -90,10 +90,11 @@ export function useReportFilters(keys: (keyof ReportFilters)[]) {
   const [ready, setReady] = React.useState(false);
   // Read once, on arrival: the first render after hydration, during render rather than in an effect (0.198.2).
   const hydrated = useHydrated();
+  const search = useLocationSearch();
   if (hydrated && !ready) {
     setReady(true);
     try {
-      const q = new URLSearchParams(window.location.search);
+      const q = new URLSearchParams(search);
       setFilters((f) => ({ ...f, ...Object.fromEntries(keys.filter((k) => q.get(k)).map((k) => [k, q.get(k)!])) }));
     } catch { /* no URL state */ }
   }

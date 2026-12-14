@@ -13,6 +13,7 @@
  * useSyncExternalStore.
  */
 import { useSyncExternalStore } from 'react';
+import { useSearchParams } from 'next/navigation';
 
 const noSubscribe = () => () => {};
 
@@ -29,6 +30,26 @@ export function useHydrated(): boolean {
  */
 export function useBrowserValue<T extends string | number | boolean | null | undefined>(read: () => T, server: T): T {
   return useSyncExternalStore(noSubscribe, read, () => server);
+}
+
+/**
+ * The address's query string ('?a=1', or '' when there is none), '' in the
+ * server render and while hydrating, as the effects it replaced read it.
+ *
+ * Never read `window.location.search` during render instead: on a client-side
+ * navigation (a <Link> click) the new page renders before the router updates
+ * the address bar, so it still holds the previous page's query. A link to
+ * /reports/schedules?report=… then opened an empty form, and a rule group's
+ * link to /endpoints?groupId=… listed every computer (found by the browser
+ * suite before 0.198.2 merged). Next's useSearchParams is the destination's
+ * query during that render, and follows the page's own replaceState.
+ */
+export function useLocationSearch(): string {
+  const params = useSearchParams();
+  const hydrated = useHydrated();
+  if (!hydrated) return '';
+  const s = params?.toString() ?? '';
+  return s ? `?${s}` : '';
 }
 
 // ── The time, as a value that changes on a schedule ─────────────────────────

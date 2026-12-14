@@ -90,6 +90,34 @@ does.
     to the document on every third Tab (the page had two controls), and the
     browser suite timed out waiting for the workspace tabs. Reproduced and
     then cleared on this host with `sr-lab.mjs --stack-check`.
+- **Links into a page with a query opened it as if the query were not
+  there.** The browser suite (CI) failed 9 checks in each of its four
+  layouts. Two links were broken:
+  - *Schedule this report* opened an empty schedule form (no business, no
+    report, no "prefilled" note), and so did the Security Center's export
+    link.
+  - A rule group's link on a device page listed every computer, not the
+    group's six.
+  - The cause: the fixes read `window.location.search` during render. On a
+    client-side navigation (a link click) Next renders the new page before
+    it updates the address bar, so that is still the previous page's query.
+    The effects they replaced ran after the address had changed.
+  - Every render-time read of the address now goes through
+    `useLocationSearch()` in `lib/client-hooks.ts`. That is Next's
+    `useSearchParams()`, and like the effects it is empty until hydrated.
+    17 pages and components changed. `verify-email` is wrapped in a
+    Suspense boundary for it.
+  - Reads in effects and event handlers were already correct, and are
+    unchanged.
+  - `unit-device-freshness.mjs` now fails on any `useBrowserValue` that
+    reads `window.location.search`. It found `verify-email` on its first
+    run.
+  - §130 and `unit-schedule-export-link.mjs` matched
+    `readExportPrefill(window.location.search)` and `readPrefill()`. They
+    now match `readExportPrefill(search)` and `readPrefill(search)`, with
+    `search` from `useLocationSearch()`. Both still check the same
+    property: the export prefill is read inside the page's own
+    `readPrefill`.
 - **A flaky leak check in `e2e-remediation-webhooks.mjs`.** "Never the note,
   the reference, who dismissed it or the device's name" also looked for the
   bare words `note` and `external` anywhere in the body. A business ID that
@@ -108,7 +136,9 @@ does.
 - `sr-lab.mjs --stack-check` (headless Chromium over all six screen-reader
   scenarios, page half of the judge) 10/0 after the fix, 9/1 before.
 - The browser suite (`e2e-ui.mjs`, CI's e2e job) is the full behaviour
-  check. It was not run locally.
+  check. It needs simulators this host does not have, so it was not run
+  locally. Its second CI run (5063 passed, 36 failed) found the address bug
+  above.
 
 Roadmap: `web.react-compiler-lint` (complete), `deps.major-upgrades` (note: ESLint 10 in the web app done)
 

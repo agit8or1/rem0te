@@ -58,7 +58,7 @@ import type { Child } from '@/lib/security-compliance';
 import { shortDate } from '@/lib/security-exceptions';
 import { scopeParam, SCOPE_ID } from '@/lib/scope-param';
 import { EnforcementNote, RolloutComposer, RolloutsList } from '@/components/security/policy-rollouts';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import {
   AUTHORITY_SETTINGS, AUTHORITY_SETTING_TEXT, DEFAULT_AUTHORITY, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PHASE_TEXT, PHASE_TONE, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
   authoritiesFromDoc, browserZone, changeText, scheduleOf, choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
@@ -483,9 +483,10 @@ export default function SecurityPoliciesPage() {
   // 0.165 (ux.queue-links): ?customerId=…&policy=… from the work queue's drift rows. The Center's scope() and the policy's own read apply their rules.
   // Read from the browser after hydration; a choice made here overrides it,
   // and `undefined` is "nothing chosen yet", since a closed panel is null (0.198.2).
-  const urlCustomerId = useBrowserValue(() => scopeParam(window.location.search, 'customerId'), null);
+  const search = useLocationSearch();
+  const urlCustomerId = useBrowserValue(() => scopeParam(search, 'customerId'), null);
   const urlPolicy = useBrowserValue(() => {
-    const p = new URLSearchParams(window.location.search).get('policy');
+    const p = new URLSearchParams(search).get('policy');
     return p && SCOPE_ID.test(p) ? p : null;
   }, null);
   const [customerChoice, setCustomerId] = React.useState<string | null>(null);

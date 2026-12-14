@@ -38,7 +38,7 @@ import { exceptedLabel } from '@/lib/security-exceptions';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { cn } from '@/lib/utils';
 import { SavedFilters } from '@/components/reports/saved-filters';
-import { useBrowserValue, useHydrated } from '@/lib/client-hooks';
+import { useHydrated, useLocationSearch } from '@/lib/client-hooks';
 import {
   CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL, centerParams, findingBadge,
   type FindingFilter, type FindingsPage, type Child,
@@ -58,7 +58,7 @@ export default function SecurityFindingsPage() {
   const gate = permissionGate(permsLoading, allowed);
   // 0.198.2: the filters in the address until one is changed here, read
   // without an effect; the address then follows the filters (below).
-  const search = useBrowserValue(() => window.location.search, '');
+  const search = useLocationSearch();
   const urlF = React.useMemo<Filters>(() => {
     try {
       const q = new URLSearchParams(search);

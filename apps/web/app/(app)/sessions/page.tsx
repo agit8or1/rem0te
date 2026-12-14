@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { sessionsApi, endpointsApi } from '@/lib/api-client';
@@ -100,7 +100,8 @@ export default function SessionsPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /sessions applies its own scope to it.
   // Read from the address after hydration (0.198.2); clearing the filter wins over it.
-  const bizInUrl = useBrowserValue(() => scopeParam(window.location.search), null);
+  const search = useLocationSearch();
+  const bizInUrl = useBrowserValue(() => scopeParam(search), null);
   const [cleared, setCleared] = useState(false);
   const biz = cleared ? null : bizInUrl;
 

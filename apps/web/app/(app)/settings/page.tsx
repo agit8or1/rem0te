@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, FormEvent } from 'react';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi, supportRequestsApi } from '@/lib/api-client';
@@ -44,8 +44,9 @@ export default function SettingsPage() {
   const router = useRouter();
   // ?tab=confirm (0.49) opens a tab directly; read after mount so the server render matches.
   // 0.198.2: through useBrowserValue, not an effect; a tab the person picks wins over it.
+  const search = useLocationSearch();
   const tabInUrl = useBrowserValue(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
+    const t = new URLSearchParams(search).get('tab');
     return t && (ALL_TABS as readonly string[]).includes(t) ? t : null;
   }, null);
   const [chosenTab, setTab] = useState<string | null>(null);

@@ -8,7 +8,7 @@ import {
   Loader2, MoreHorizontal, Rows3, Search, SlidersHorizontal, Star, Trash2, Users, X,
 } from 'lucide-react';
 import { useNavigation } from '@/lib/navigation';
-import { useHydrated } from '@/lib/client-hooks';
+import { useHydrated, useLocationSearch } from '@/lib/client-hooks';
 import { BUILTIN_VIEWS, NOT_OFFERED, matchBuiltin, type BuiltinView } from '@/lib/device-builtin-views';
 import { endpointsApi, remoteHealthApi } from '@/lib/api-client';
 import { agoText, type Fact } from '@/lib/remote-health';
@@ -37,9 +37,9 @@ const ALL = '__all__'; // Radix Select cannot carry an empty value.
 const DEFAULT_DIR: Partial<Record<SortKey, 'asc' | 'desc'>> = { online: 'asc', name: 'asc', business: 'asc', site: 'asc', os: 'asc', user: 'asc', warranty: 'asc' };
 
 /** Filters, sort and page in the address bar, so a view can be bookmarked or shared (the server scopes it for whoever opens it). */
-function readUrl(): { filters: DeviceFilters; sort: SortKey; dir: 'asc' | 'desc'; page: number } | null {
+function readUrl(search: string): { filters: DeviceFilters; sort: SortKey; dir: 'asc' | 'desc'; page: number } | null {
   try {
-    const q = new URLSearchParams(window.location.search);
+    const q = new URLSearchParams(search);
     if (![...q.keys()].length) return null;
     // An absent key is '' — never null. (Before 0.35 an absent key whose
     // allowed values include '' came back as null, and toParams threw on its
@@ -119,12 +119,13 @@ export function DeviceList() {
   // Per-viewer state from this browser, after mount (localStorage is not there during SSR).
   // 0.198.2: read once in the first render after hydration, not in an effect.
   const hydrated = useHydrated();
+  const search = useLocationSearch();
   if (hydrated && !ready) {
     const p = loadPrefs();
     if (p.columns?.length) setColumns(p.columns.filter((c) => COLUMNS.some((d) => d.id === c)));
     setDensity(p.density);
     setLegacy(loadLegacyViews());
-    const u = readUrl();
+    const u = readUrl(search);
     if (u) { setFilters(u.filters); setSearchInput(u.filters.search); setSort(u.sort); setDir(u.dir); setPage(u.page); }
     setReady(true);
   }

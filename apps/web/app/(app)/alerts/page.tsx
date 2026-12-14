@@ -15,7 +15,7 @@ import { apiError } from '@/components/security-controls/shared';
 import { AlertDetail, type AlertRow, AutoTicketBadge, ClassBadge, SeverityBadge, StateBadge, type Summary } from '@/components/monitoring/alerts';
 import { scopeParam, siteParam, withoutNarrowing } from '@/lib/scope-param';
 import { ScopeFilterNote } from '@/components/common/scope-filter-note';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 
 /**
  * Alerts (0.29).
@@ -31,8 +31,8 @@ const STATES = ['active', 'open', 'acknowledged', 'resolved', 'all'];
 const SEVERITIES = ['critical', 'warning', 'info'];
 
 /** One query parameter of the address, when `ok` accepts it. */
-function param(name: string, ok: (v: string) => boolean): string | null {
-  const v = new URLSearchParams(window.location.search).get(name);
+function param(search: string, name: string, ok: (v: string) => boolean): string | null {
+  const v = new URLSearchParams(search).get(name);
   return v && ok(v) ? v : null;
 }
 
@@ -43,13 +43,14 @@ export default function AlertsPage() {
   // any shared link open the list already filtered. Unknown values are ignored.
   // 0.198.2: each is the address's value until the page changes it, read
   // without an effect (undefined: not changed here yet).
-  const urlState = useBrowserValue(() => param('state', (v) => STATES.includes(v)), null);
-  const urlSeverity = useBrowserValue(() => param('severity', (v) => SEVERITIES.includes(v)), null);
+  const search = useLocationSearch();
+  const urlState = useBrowserValue(() => param(search, 'state', (v) => STATES.includes(v)), null);
+  const urlSeverity = useBrowserValue(() => param(search, 'severity', (v) => SEVERITIES.includes(v)), null);
   // ?alert=<id> (0.34: the link in an alert email) opens that alert.
-  const urlAlert = useBrowserValue(() => param('alert', (v) => /^[A-Za-z0-9_-]{8,64}$/.test(v)), null);
-  const urlFingerprint = useBrowserValue(() => param('fingerprint', (v) => /^[0-9a-f]{32}$/.test(v)), null);
-  const urlBiz = useBrowserValue(() => scopeParam(window.location.search), null);
-  const urlSite = useBrowserValue(() => siteParam(window.location.search), null);
+  const urlAlert = useBrowserValue(() => param(search, 'alert', (v) => /^[A-Za-z0-9_-]{8,64}$/.test(v)), null);
+  const urlFingerprint = useBrowserValue(() => param(search, 'fingerprint', (v) => /^[0-9a-f]{32}$/.test(v)), null);
+  const urlBiz = useBrowserValue(() => scopeParam(search), null);
+  const urlSite = useBrowserValue(() => siteParam(search), null);
   const [stateSet, setStateRaw] = useState<string | undefined>(undefined);
   const state = stateSet ?? urlState ?? 'active';
   const [severitySet, setSeverityRaw] = useState<string | undefined>(undefined);

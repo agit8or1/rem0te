@@ -43,7 +43,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { Definition, Empty, PermissionChecking, Refused, Table, ago } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
-import { useBrowserValue } from '@/lib/client-hooks';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
@@ -61,8 +61,8 @@ const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { respo
 const STATES: DeviceState[] = ['exposed', 'unknown', 'none_reported', 'not_applicable'];
 
 /** One query parameter of the address when `ok` accepts it, '' otherwise. */
-function urlParam(name: string, ok: (v: string) => boolean): string {
-  try { const v = new URLSearchParams(window.location.search).get(name); return v && ok(v) ? v : ''; } catch { return ''; /* no URL state */ }
+function urlParam(search: string, name: string, ok: (v: string) => boolean): string {
+  try { const v = new URLSearchParams(search).get(name); return v && ok(v) ? v : ''; } catch { return ''; /* no URL state */ }
 }
 
 export default function VulnerabilitiesPage() {
@@ -73,9 +73,10 @@ export default function VulnerabilitiesPage() {
   const qc = useQueryClient();
   // 0.146: a view named in the address bar (a scheduled mail's link), read once after mount; unknown values are ignored.
   // 0.198.2: read without an effect, each value the address's until it is changed here.
-  const urlCustomer = useBrowserValue(() => urlParam('customerId', (c) => /^[A-Za-z0-9_-]{8,64}$/.test(c)), '');
-  const urlKev = useBrowserValue(() => urlParam('kev', (k) => k === 'only') === 'only', false);
-  const urlState = useBrowserValue(() => urlParam('state', (st) => (STATES as string[]).includes(st)) as DeviceState | '', '');
+  const search = useLocationSearch();
+  const urlCustomer = useBrowserValue(() => urlParam(search, 'customerId', (c) => /^[A-Za-z0-9_-]{8,64}$/.test(c)), '');
+  const urlKev = useBrowserValue(() => urlParam(search, 'kev', (k) => k === 'only') === 'only', false);
+  const urlState = useBrowserValue(() => urlParam(search, 'state', (st) => (STATES as string[]).includes(st)) as DeviceState | '', '');
   const [viewSet, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks' | 'apps' | null>(null);
   const view = viewSet ?? (urlState ? 'devices' : 'cves');
   const [customerSet, setCustomerId] = React.useState<string | null>(null);
