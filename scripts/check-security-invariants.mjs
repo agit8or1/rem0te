@@ -17428,6 +17428,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const lock = existsSync(join(ROOT, 'apps/launcher/src-tauri/Cargo.lock')) ? read('apps/launcher/src-tauri/Cargo.lock') : '';
   check('§190: apps/launcher/src-tauri/Cargo.lock is committed and locks the launcher crate',
     /^version = \d+$/m.test(lock) && /\[\[package\]\]\nname = "reboot-remote-launcher"/.test(lock) && /\[\[package\]\]\nname = "tauri"\nversion = "2\./.test(lock), 'Cargo.lock');
+  // A clean checkout must build: generate_context! opens every bundle icon, and none was committed until 0.197.3.
+  const icons = JSON.parse(read('apps/launcher/src-tauri/tauri.conf.json')).bundle?.icon ?? [];
+  check('§190: every icon tauri.conf.json names is committed under src-tauri',
+    icons.length > 0 && icons.every((f) => existsSync(join(ROOT, 'apps/launcher/src-tauri', f))), icons.filter((f) => !existsSync(join(ROOT, 'apps/launcher/src-tauri', f))).join(', ') || 'tauri.conf.json');
   const ciy = read('.github/workflows/ci.yml');
   const lr = ciy.split(/\n  (?=[a-z-]+:\n)/).find((b) => b.startsWith('launcher-rust:')) ?? '';
   check('§190: CI compiles the launcher against the lockfile (cargo check --locked) after building its front end',
