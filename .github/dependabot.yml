@@ -190,20 +190,18 @@ updates:
 
   # ── Tauri launcher (Rust) ────────────────────────────────────────────────
   #
-  # Nothing in CI compiles this. The "Typecheck and build launcher" job builds
-  # the launcher's TypeScript; the Rust in src-tauri is only ever built when
-  # someone produces an installer locally. So a green check on a cargo PR says
-  # nothing whatsoever about whether the crate still compiles.
+  # From 0.197.3 Cargo.lock is committed and CI's launcher-rust job runs
+  # `cargo check --locked`, so a cargo PR is compiled before it is merged.
+  # It is still never linked into an installer or run in CI.
   #
-  # Minor and patch updates still come through on that basis — they are
-  # low-risk and the next local build catches a mistake. Majors do not:
+  # Majors stay held:
   # reqwest 0.12 -> 0.13 touches the one HTTP client the launcher uses, with
   # default-features off and rustls-tls selected by hand, and merging it blind
   # would leave a broken installer build to be discovered at release time by
   # whoever is trying to ship.
   #
-  # Lift this when CI builds the Rust side (it needs a Rust toolchain and the
-  # webkit2gtk system libraries), and do the upgrade with a toolchain in hand.
+  # Do that upgrade with a toolchain in hand: launcher-rust compiles it, but
+  # only a run of the built launcher proves the TLS setup still works.
   - package-ecosystem: cargo
     directory: "/apps/launcher/src-tauri"
     # 0.187 (§177, Semgrep dependabot-missing-cooldown): wait seven days
@@ -212,12 +210,9 @@ updates:
     cooldown:
       default-days: 7
     schedule:
-      # Tuesday, so it does not pile onto Monday with the npm batch. Note what
-      # weekly means for this one specifically: nothing in CI compiles the Rust
-      # side, so these arrive with a green check that proves only that the
-      # launcher's TypeScript still builds. Read them as unverified until CI
-      # grows a Rust toolchain — the same trap the gomod entry was in until
-      # 0.18.11.
+      # Tuesday, so it does not pile onto Monday with the npm batch. From
+      # 0.197.3 these are compiled by CI's launcher-rust job (cargo check
+      # --locked); they are not run.
       interval: weekly
       day: tuesday
     open-pull-requests-limit: 3

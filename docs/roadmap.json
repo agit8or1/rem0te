@@ -5094,10 +5094,14 @@
       "area": "security",
       "title": "Commit the launcher's Cargo.lock so its Rust dependencies can be scanned",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.197.3",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.187: apps/launcher/src-tauri has no committed Cargo.lock, so OSV-Scanner, Trivy and Dependabot cannot resolve the launcher's Rust dependency versions. Its dependencies were not scanned."
+      "note": "Done in 0.197.3 (§190): Cargo.lock committed (449 crates, generated with cargo 1.100.1; tauri 2.13.1, reqwest 0.12.28, tokio 1.54.2). OSV-Scanner 2.7.1 found nothing in it locally; security-scans.yml's OSV job now names it and Trivy's fs scan picks it up. CI's new launcher-rust job builds the front end and runs cargo check --locked on ubuntu-latest, the first time anything in CI compiles the launcher's Rust. Not built into an installer or run."
     },
     {
       "id": "sec.codeql-first-triage",

@@ -6202,4 +6202,13 @@ Both pages' forms now have `method="post"`, and their submit buttons stay
 disabled until React has hydrated (`useSyncExternalStore`, false in the server
 render). The check holds both on each page.
 
+§190 (0.197.3) is the launcher's Rust lockfile (`sec.launcher-cargo-lock`).
+`apps/launcher/src-tauri` had no committed `Cargo.lock`, so OSV-Scanner,
+Trivy and Dependabot could not resolve which versions of its 449 crates a
+build would use, and nothing compiled the Rust side at all. The lockfile is
+now committed, OSV-Scanner's command names it (the §177 check holds that),
+and CI's `launcher-rust` job builds the front end and then runs
+`cargo check --locked`. The checks hold that the lockfile locks the launcher
+crate and tauri 2, and that the job compiles against it.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

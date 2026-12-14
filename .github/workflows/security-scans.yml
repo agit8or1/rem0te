@@ -146,13 +146,13 @@ jobs:
           echo "${OSV_SHA256}  osv-scanner" | sha256sum -c -
           chmod +x osv-scanner
       # Every lockfile in the repository: pnpm-lock.yaml (API, web, launcher
-      # front end) and the agent's go.mod/go.sum. The Tauri launcher's
-      # Cargo.lock is not committed, so it cannot be scanned (see the doc).
+      # front end), the agent's go.mod/go.sum and, from 0.197.3, the Tauri
+      # launcher's Cargo.lock (sec.launcher-cargo-lock).
       - name: Scan
         run: |
-          "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod \
+          "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod -L apps/launcher/src-tauri/Cargo.lock \
             --format json --output-file "$RUNNER_TEMP/osv.json" || [ $? -eq 1 ]
-          "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod \
+          "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod -L apps/launcher/src-tauri/Cargo.lock \
             --format sarif --output-file "$RUNNER_TEMP/osv.sarif" || [ $? -eq 1 ]
       - name: Upload SARIF
         if: ${{ !cancelled() && hashFiles(format('{0}/osv.sarif', runner.temp)) != '' }}

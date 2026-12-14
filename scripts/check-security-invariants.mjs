@@ -17423,6 +17423,18 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   }
 }
 
+{
+  // §190 (0.197.3): the launcher's Rust dependencies are locked, scanned and compiled.
+  const lock = existsSync(join(ROOT, 'apps/launcher/src-tauri/Cargo.lock')) ? read('apps/launcher/src-tauri/Cargo.lock') : '';
+  check('§190: apps/launcher/src-tauri/Cargo.lock is committed and locks the launcher crate',
+    /^version = \d+$/m.test(lock) && /\[\[package\]\]\nname = "reboot-remote-launcher"/.test(lock) && /\[\[package\]\]\nname = "tauri"\nversion = "2\./.test(lock), 'Cargo.lock');
+  const ciy = read('.github/workflows/ci.yml');
+  const lr = ciy.split(/\n  (?=[a-z-]+:\n)/).find((b) => b.startsWith('launcher-rust:')) ?? '';
+  check('§190: CI compiles the launcher against the lockfile (cargo check --locked) after building its front end',
+    /run: cargo check --locked/.test(lr) && /working-directory: apps\/launcher\/src-tauri/.test(lr) && lr.indexOf('@reboot-remote/launcher build') > 0
+      && lr.indexOf('@reboot-remote/launcher build') < lr.indexOf('cargo check --locked'), 'ci.yml launcher-rust');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

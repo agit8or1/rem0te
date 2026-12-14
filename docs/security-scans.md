@@ -37,11 +37,19 @@ advisory with no fix cannot block every merge while it waits.
 random-looking string (fixture ids, hashes, test keys); every one of its 162
 historical matches was a false positive. An unreadable report blocks.
 
+## The launcher's Rust dependencies
+
+From 0.197.3 `apps/launcher/src-tauri/Cargo.lock` is committed
+(`sec.launcher-cargo-lock`, §190). OSV-Scanner reads it with the other
+lockfiles, Trivy finds it in its filesystem scan, and Dependabot's cargo entry
+proposes updates against it. Its first scan, 449 crates (tauri 2.13.1,
+reqwest 0.12.28, tokio 1.54.2), found nothing. CI's `launcher-rust` job
+compiles the crate with `cargo check --locked`, so the lockfile and
+`Cargo.toml` cannot drift apart and a cargo update is compiled before it is
+merged.
+
 ## Not scanned
 
-- **The launcher's Rust dependencies.** `apps/launcher/src-tauri` has no
-  committed `Cargo.lock`, so no tool can resolve their versions
-  (`sec.launcher-cargo-lock`).
 - **CodeQL** cannot run on this host. Its first run on GitHub (2026-12-11) is
   triaged below, in *GitHub code scanning, first run*.
 - **The Caddyfile and the systemd units** have no scanner in Trivy's set; they

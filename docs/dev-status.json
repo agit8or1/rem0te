@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.197.2",
+  "version": "0.197.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 390,
   "levels": {
     "implementation": {
-      "complete": 355,
+      "complete": 356,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 32
+      "not_started": 31
     },
     "testing": {
       "validated": 66,
-      "automated": 276,
-      "none": 48
+      "automated": 277,
+      "none": 47
     },
     "readiness": {
       "production": 51,
@@ -274,6 +274,7 @@
     "sec.gcm-tag-length",
     "sec.legacy-installer-stub-go",
     "sec.legacy-trust-default",
+    "sec.launcher-cargo-lock",
     "sec.codeql-first-triage",
     "sec.pnpm-install-policy",
     "sec.pnpm-trust-policy",
@@ -352,7 +353,6 @@
     "sec.posix-install-trust",
     "sec.standard-agent-portal-trust",
     "sec.web-unit-syscall-filter",
-    "sec.launcher-cargo-lock",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -650,7 +650,7 @@
       "id": "security",
       "title": "Security",
       "items": 150,
-      "development": 86,
+      "development": 87,
       "testing": 46,
       "readiness": 8
     },
@@ -3354,8 +3354,8 @@
       "id": "sec.launcher-cargo-lock",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
