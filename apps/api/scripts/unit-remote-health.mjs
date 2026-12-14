@@ -96,6 +96,31 @@ section('Three facts, never one');
   check(JSON.stringify(F.CHECK_IN_STATES) === '["current","stale","never"]' && JSON.stringify(F.RELAY_STATES) === '["reachable","partial","unreachable","unknown"]' && JSON.stringify(F.TRANSPORT_STATES) === '["registered","not_registered","unknown"]', 'the closed state lists');
 }
 
+section('Registered, but not answering (0.198.0): a note beside the facts');
+{
+  const reg = F.transportFact({ hasRustdeskId: true, presence: { at: NOW - 10_000, answered: true, registered: true }, lastRegisteredAt: null }, NOW);
+  const notReg = F.transportFact({ hasRustdeskId: true, presence: { at: NOW - 10_000, answered: true, registered: false }, lastRegisteredAt: null }, NOW);
+  const unk = F.transportFact({ hasRustdeskId: true, presence: null, lastRegisteredAt: null }, NOW);
+  const cur = F.checkInFact(new Date(NOW - 2 * MIN), NOW), stale = F.checkInFact(new Date(NOW - 40 * MIN), NOW);
+  const att = (o = {}) => ({ at: new Date(NOW - 5 * MIN), clientOpenedAt: new Date(NOW - 5 * MIN), confirmedAt: null, status: 'CLIENT_OPENED', ...o });
+  const n = F.connectNote(reg, cur, att(), NOW);
+  check(n?.kind === 'registered_not_answering' && n.attemptAt === new Date(NOW - 5 * MIN).toISOString() && /^Registered, but not answering: your Connect 5 min ago/.test(n.text), 'registered, opened five minutes ago, unconfirmed: the note, with when', JSON.stringify(n));
+  check(/send to the server/.test(n.text) && /restart the device or its RustDesk service/.test(n.text) && !/without Rem0te seeing it/.test(n.text), '…it says what registration shows, and what to do; with the agent checking in it adds nothing about confirmation');
+  check(/without Rem0te seeing it/.test(F.connectNote(reg, stale, att(), NOW)?.text ?? ''), 'agent silent: it says Rem0te could not have confirmed the connection');
+  check(F.connectNote(reg, cur, null, NOW) === null, 'no Connect: no note');
+  check(F.connectNote(notReg, cur, att(), NOW) === null && F.connectNote(unk, cur, att(), NOW) === null, 'not registered, or unknown: no note (Transport says it)');
+  check(F.connectNote(reg, cur, att({ confirmedAt: new Date(NOW - 4 * MIN) }), NOW) === null && F.connectNote(reg, cur, att({ status: 'SESSION_STARTED' }), NOW) === null, 'confirmed: no note');
+  check(F.connectNote(reg, cur, att({ status: 'CANCELED' }), NOW) === null, 'cancelled by the technician: no note');
+  check(F.connectNote(reg, cur, att({ clientOpenedAt: null }), NOW) === null, 'RustDesk never opened: no note (the Connect timeline says why)');
+  check(F.connectNote(reg, cur, att({ clientOpenedAt: new Date(NOW - F.CONNECT_CONFIRM_GRACE_MS + 1) }), NOW) === null
+    && F.connectNote(reg, cur, att({ clientOpenedAt: new Date(NOW - F.CONNECT_CONFIRM_GRACE_MS) }), NOW) !== null, 'inside the two-minute grace: too soon; at it: the note');
+  check(F.connectNote(reg, cur, att({ at: new Date(NOW - F.CONNECT_NOTE_WINDOW_MS - 1) }), NOW) === null && F.CONNECT_NOTE_WINDOW_MS === 2 * 60 * MIN, 'a Connect asked for over two hours ago: no note');
+  check(F.connectNote(reg, cur, att({ status: 'FAILED' }), NOW)?.kind === 'registered_not_answering' && F.connectNote(reg, cur, att({ status: 'STATUS_UNKNOWN' }), NOW)?.kind === 'registered_not_answering',
+    'reported failed, or timed out unknown: the note (no confirmation came)');
+  check(F.connectNote(reg, cur, att({ clientOpenedAt: 'garbage' }), NOW) === null, 'an unreadable time: no note');
+  check(JSON.stringify(F.TRANSPORT_STATES) === JSON.stringify(['registered', 'not_registered', 'unknown']), 'the transport states are unchanged: the note is not a fourth');
+}
+
 section('Local repair: from facts, closed commands, display only');
 {
   const base = { platform: 'windows', agent: 'standard', checkIn: 'stale', transport: 'registered', updateTrust: 'legacy_allowed', migration: null, candidateSecret: false, noDeviceSecret: false, trayPaired: true, portalHost: 'portal.example.com' };

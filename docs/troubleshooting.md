@@ -23,6 +23,7 @@ sudo deploy/scripts/hbbs-probe.py <rustdesk-id>
 | `OFFLINE` | Server is fine; device is not registered right now | [Device not registered](#device-not-registered) |
 | `ID_NOT_EXIST` | hbbs has never seen this ID | [Device on the wrong server](#device-on-the-wrong-server) |
 | `LICENSE_MISMATCH` | Keys disagree | [Key mismatch](#key-mismatch) |
+| `timed out` | hbbs has the device registered, but the device never answered the request | [Registered, but not answering](#registered-but-not-answering-0198) |
 
 hbbs writes **nothing** to its log when a connection request fails — no line for
 an unknown ID, none for an offline peer, none for a key mismatch. Reading
@@ -277,6 +278,36 @@ minute) and **RustDesk transport** (whether hbbs had the device's RustDesk ID
 registered when it was last asked). Anything Rem0te could not ask, or asked too
 long ago, reads **Unknown**, never fine. See
 [connecting.md](connecting.md#three-facts-never-one-0171).
+
+## Registered, but not answering (0.198)
+
+RustDesk says it **cannot connect through the rendezvous server**, yet Rem0te
+shows the device online and its RustDesk **Registered**. Both are right.
+
+Registration is the device's RustDesk *sending* to hbbs every few seconds, over
+UDP. To accept a session the device must also *answer* when hbbs asks it to,
+over TCP. A device can keep registering while it cannot answer:
+
+- it is half-asleep (Windows modern standby keeps some networking alive);
+- its RustDesk service is stuck;
+- its network is dropping its outgoing TCP connections.
+
+A Rem0te agent that stopped checking in at the same time points to the last
+two: its heartbeat is HTTPS, which is TCP too.
+
+From 0.198, when **your own** Connect to a device opened RustDesk at least two
+minutes ago, no connection was confirmed, and hbbs has the device registered,
+the device page's **Remote support and agent health** card says **Registered,
+but not answering**, with what to do. It reads only your own Connects from the
+last two hours. It never says a session failed: Rem0te confirms a connection
+only through the device's agent, so with the agent silent it says that too.
+
+`sudo deploy/scripts/hbbs-probe.py <rustdesk-id>` reports this as `timed
+out`: hbbs passed the request on and the device never replied.
+
+**Fix:** restart the device, or its RustDesk service (`services.msc`, then
+**RustDesk**, then **Restart**). If it keeps happening after the device has
+been idle for a while, set its sleep to **Never** while it is plugged in.
 
 ---
 

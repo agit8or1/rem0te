@@ -6224,4 +6224,14 @@ never built from a clean checkout: none of the five bundle icons that
 that the lockfile locks the launcher crate and tauri 2, that every named
 icon exists, and that the job compiles against the lockfile.
 
+§191 (0.198.0) is the remote-health card's "Registered, but not answering"
+note (`ra.connect-not-answering`). It reads a support session, so it reads
+only the caller's own: the one `supportSession.findFirst` in
+`RemoteHealthService` is limited to `technicianId: actor.userId` and the last
+two hours. It runs after the computer is scoped (§161), and the note is a
+separate field, never a fourth transport state. The checks hold the
+own-sessions filter, that there is exactly one session read in the module,
+and that `connectNote` in `facts.ts` returns nothing unless the transport is
+registered and no connection was confirmed.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

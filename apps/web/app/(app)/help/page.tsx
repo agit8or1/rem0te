@@ -462,7 +462,10 @@ const SECTIONS: Section[] = [
           with what each one does and does not prove, the steps to repair an agent that stopped checking in (with
           the commands to copy; Rem0te runs none of them), and your recent Connect attempts with each one&apos;s
           stage, a refusal&apos;s reason, why it failed and what Rem0te cannot see. Under{' '}
-          <em>It failed</em> in a session you can say what RustDesk showed you.
+          <em>It failed</em> in a session you can say what RustDesk showed you. From 0.198, when your own Connect
+          opened RustDesk but no connection was confirmed while the device&apos;s RustDesk is registered, the card
+          says <em>Registered, but not answering</em>: the device can send to the rendezvous server but is not
+          accepting connections. Restart it, or its RustDesk service.
         </p>
         <p>
           <strong className="text-foreground">Health</strong> is the worst open monitoring alert, in words (0.68):

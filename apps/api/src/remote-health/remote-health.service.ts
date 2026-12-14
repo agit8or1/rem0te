@@ -8,8 +8,8 @@ import { PublicUrlService } from '../platform/public-url.service';
 import { runsSignedAgent } from '../common/agent-identity';
 import { queryHbbsOnline } from '../enrollment/hbbs-presence';
 import {
-  LIVE_PRESENCE_TTL_MS, RELAY_PROBE_TTL_MS, SEEN_WRITE_EVERY_MS,
-  listFacts, remoteHealth, type PresenceRead, type RelayProbe, type TransportInput,
+  CONNECT_NOTE_WINDOW_MS, LIVE_PRESENCE_TTL_MS, RELAY_PROBE_TTL_MS, SEEN_WRITE_EVERY_MS,
+  connectNote, listFacts, remoteHealth, type PresenceRead, type RelayProbe, type TransportInput,
 } from './facts';
 import { repairPlan, type RepairFacts } from './repair';
 
@@ -181,10 +181,16 @@ export class RemoteHealthService {
     const node = ep.rustdeskNode;
     const hasRustdeskId = !!node?.rustdeskId && PEER_ID_RE.test(node.rustdeskId);
 
-    const [relay, live, mode] = await Promise.all([
+    const [relay, live, mode, last] = await Promise.all([
       this.relay(),
       hasRustdeskId ? this.livePresence(node!.rustdeskId) : Promise.resolve(null),
       this.updateTrust.mode().catch(() => null),
+      // 0.198.0 (ra.connect-not-answering): the caller's own latest Connect to this device only, so the note shows nobody else's sessions.
+      this.prisma.supportSession.findFirst({
+        where: { endpointId: ep.id, technicianId: actor.userId, createdAt: { gte: new Date(now - CONNECT_NOTE_WINDOW_MS) } },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, clientOpenedAt: true, connectionConfirmedAt: true, status: true },
+      }),
     ]);
     // The device's own answer when it has one; else the sweep's.
     const sweep = this.presence;
@@ -214,7 +220,9 @@ export class RemoteHealthService {
       trayPaired: platform !== 'windows' || !ep.agentVersion ? null : signed ? true : !!ep.trayPairedAt,
       portalHost,
     };
-    return { ...health, relayHost: relay.host, repair: repairPlan(facts) };
+    const note = connectNote(health.transport, health.checkIn,
+      last ? { at: last.createdAt, clientOpenedAt: last.clientOpenedAt, confirmedAt: last.connectionConfirmedAt, status: last.status } : null, now);
+    return { ...health, connectNote: note, relayHost: relay.host, repair: repairPlan(facts) };
   }
 }
 

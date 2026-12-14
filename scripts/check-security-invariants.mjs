@@ -17444,6 +17444,23 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && lr.indexOf('@reboot-remote/launcher build') < lr.indexOf('cargo check --locked'), 'ci.yml launcher-rust');
 }
 
+{
+  // §191 (0.198.0): "Registered, but not answering" reads only the caller's own Connects.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const svc = strip(read('apps/api/src/remote-health/remote-health.service.ts'));
+  const facts = strip(read('apps/api/src/remote-health/facts.ts'));
+  const fn = facts.slice(facts.indexOf('export function connectNote('), facts.indexOf('export interface RemoteHealth {'));
+  check('§191: the note reads one support session, the caller\'s own, from the last two hours, after the computer is scoped',
+    (svc.match(/\.supportSession\./g) ?? []).length === 1
+      && /this\.prisma\.supportSession\.findFirst\(\{\s*where: \{ endpointId: ep\.id, technicianId: actor\.userId, createdAt: \{ gte: new Date\(now - CONNECT_NOTE_WINDOW_MS\) \} \}/.test(svc)
+      && svc.indexOf('assertEndpointInScope') < svc.indexOf('supportSession.findFirst'),
+    'remote-health.service.ts forDevice');
+  check('§191: connectNote says nothing unless the transport is registered and no connection was confirmed, and is no transport state',
+    /if \(!last \|\| transport\.state !== 'registered'\) return null;/.test(fn)
+      && /if \(toMs\(last\.confirmedAt\) !== null \|\| last\.status === 'SESSION_STARTED' \|\| last\.status === 'CANCELED'\) return null;/.test(fn)
+      && /export const TRANSPORT_STATES = \['registered', 'not_registered', 'unknown'\] as const;/.test(facts), 'facts.ts connectNote');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
