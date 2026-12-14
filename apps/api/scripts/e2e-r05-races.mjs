@@ -298,6 +298,12 @@ async function all() {
       const settled = await until(async () => { await heartbeat(fd); const t = await prisma.actionTarget.findFirst({ where: { jobId: root.id } }); return t?.retryState && t.retryState !== 'claimed' ? t : null; }, 20_000);
       const dis = await disable;
       const retries = await prisma.actionJob.findMany({ where: { retryOfId: root.id } });
+      // 0.197.1 (ops.e2e-flaky-r05-races): the retry sweep writes the target's
+      // state, then the audit, in two statements; reading straight after the
+      // state can land between them ("refused" with no audit yet, 1 in 5
+      // locally). Wait for the audit that state calls for, as the check needs.
+      const want = settled?.retryState === 'requested' ? 'ACTION_RETRY_REQUESTED' : settled?.retryState === 'refused' ? 'ACTION_RETRY_REFUSED' : null;
+      if (want) await until(() => prisma.activityLog.findFirst({ where: { resourceId: root.id, action: want } }), 5_000);
       const audits = await prisma.activityLog.findMany({ where: { resourceId: root.id, action: { in: ['ACTION_RETRY_REQUESTED', 'ACTION_RETRY_REFUSED'] } } });
       let ok = false, kind = 'neither';
       if (settled?.retryState === 'requested') {
@@ -369,15 +375,50 @@ async function all() {
     await approvePolicy(pol.id, pk.quinn);
     const jobs = await until(async () => { const j = await policyJobs(pol.id); return j.length === 2 && j.every((x) => x.status === 'APPROVED' && x.envelope) ? j : null; });
     check(!!jobs, 'the sweep signs both rings under the active policy (not handed to anyone yet)', J((await prisma.patchPolicy.findUnique({ where: { id: pol.id } }))?.lastProposal));
-    await prisma.patchPolicy.update({ where: { id: pol.id }, data: { status: 'REVOKED', revokedAt: new Date(), revokedById: owen.id, revokeReason: 'R05 fixture: revoked while the sweep proposed' } });
-    const got = await deliveriesAfter(pol.id, 3);
-    const after = await policyJobs(pol.id);
-    check(got.length === 0 && after.every((j) => j.targets.every((t) => t.status === 'CANCELED' && ['policy_revoked', 'plan canceled'].includes(t.statusReason ?? ''))), 'neither ring plan is handed to its computer: each target is cancelled at delivery (policy_revoked), never dispatched', J({ got, t: after.map((j) => j.targets.map((t) => [t.status, t.statusReason])) }));
-    const atDelivery = after.flatMap((j) => j.targets).filter((t) => t.statusReason === 'policy_revoked').length;
-    const blocked = (await prisma.activityLog.findMany({ where: { action: 'ACTION_DISPATCH_BLOCKED', resourceId: { in: after.map((j) => j.id) } } })).filter((a) => a.metadata?.reason === 'policy_revoked').length;
-    check(atDelivery >= 1 && blocked === atDelivery, `each one refused at delivery is audited (ACTION_DISPATCH_BLOCKED, policy_revoked: ${blocked} of ${atDelivery})`, J({ atDelivery, blocked }));
+    // 0.197.1 (ops.e2e-flaky-r05-races): the sweep runs every 2 s, and two of
+    // its paths cancel a revoked policy's plans as "plan canceled": the revoked
+    // policy itself (while signerRevokedAt is null) and stopOrphans (any ACTIVE
+    // or PAUSED deployment under a revoked policy). When either ticked between
+    // this write and the heartbeats below, nothing was left to refuse at
+    // delivery and the check counted "0 of 0" (CI, 0.196.0 and 0.196.2; 1 in 5
+    // locally). Delivery refuses on the policy's status alone
+    // (ActionsService.policyNotInForce), so for this window the revocation is
+    // written with signerRevokedAt set and the deployment marked COMPLETED,
+    // which neither path takes up. Both are then put back, and the sweep closes
+    // the deployment and tells the signer as it would have.
+    const deps = await prisma.patchDeployment.findMany({ where: { policyId: pol.id }, select: { id: true, status: true } });
+    await prisma.$transaction([
+      prisma.patchPolicy.update({ where: { id: pol.id }, data: { status: 'REVOKED', revokedAt: new Date(), revokedById: owen.id, revokeReason: 'R05 fixture: revoked while the sweep proposed', signerRevokedAt: new Date() } }),
+      prisma.patchDeployment.updateMany({ where: { policyId: pol.id }, data: { status: 'COMPLETED' } }),
+    ]);
+    // With the sweep held off nothing else cancels the plans, so the computers
+    // poll until one is offered and refused (a heartbeat may carry no actions:
+    // a fixed number of polls was the second way this check counted 0 of 0).
+    const got = [], seen = [];
+    const ids = new Set((await policyJobs(pol.id)).map((j) => j.id));
+    const refusedAt = async () => (await policyJobs(pol.id)).flatMap((j) => j.targets).filter((t) => t.status === 'CANCELED' && t.statusReason === 'policy_revoked').length;
+    await until(async () => {
+      for (const pc of [p1, p2]) {
+        const hb = await heartbeat(pc);
+        seen.push(hb.status);
+        for (const d of hb.body?.data?.actions ?? []) if (ids.has(d.jobId)) got.push(d.jobId);
+      }
+      return (await refusedAt()) >= 1;
+    }, 30_000);
+    check(got.length === 0, 'neither ring plan is handed to its computer', J({ got }));
+    const held = await policyJobs(pol.id);
+    const atDelivery = held.flatMap((j) => j.targets).filter((t) => t.status === 'CANCELED' && t.statusReason === 'policy_revoked').length;
+    const blocked = (await prisma.activityLog.findMany({ where: { action: 'ACTION_DISPATCH_BLOCKED', resourceId: { in: held.map((j) => j.id) } } })).filter((a) => a.metadata?.reason === 'policy_revoked').length;
+    check(atDelivery >= 1 && blocked === atDelivery, `the ring offered to its computer is refused at delivery and audited (ACTION_DISPATCH_BLOCKED, policy_revoked: ${blocked} of ${atDelivery})`, J({ atDelivery, blocked, heartbeats: [...new Set(seen)], polls: seen.length, t: held.map((j) => j.targets.map((t) => [t.status, t.statusReason])) }));
+    await prisma.$transaction([
+      ...deps.map((d) => prisma.patchDeployment.update({ where: { id: d.id }, data: { status: d.status } })),
+      prisma.patchPolicy.update({ where: { id: pol.id }, data: { signerRevokedAt: null } }),
+    ]);
     const closed = await until(async () => { const d = await prisma.patchDeployment.findMany({ where: { policyId: pol.id } }); return d.length && d.every((x) => x.status === 'CANCELED') ? d : null; }, 10_000);
     check(!!closed, 'the next sweep closes the deployment left open under the revoked policy', J(await prisma.patchDeployment.findMany({ where: { policyId: pol.id }, select: { status: true } })));
+    const after = await policyJobs(pol.id);
+    check(after.every((j) => j.targets.every((t) => t.status === 'CANCELED' && ['policy_revoked', 'plan canceled'].includes(t.statusReason ?? ''))) && (await deliveriesAfter(pol.id, 2)).length === 0,
+      'and no target was ever dispatched: each is cancelled at delivery (policy_revoked) or with its plan (plan canceled)', J(after.map((j) => j.targets.map((t) => [t.status, t.statusReason]))));
     const confirmed = await until(async () => (await prisma.patchPolicy.findUnique({ where: { id: pol.id } }))?.signerRevokedAt, 10_000);
     check(!!confirmed, 'and the sweep tells the signer, which confirms the revocation');
     const p = await sj(`${INTERNAL}/internal/v1/policies/${pol.id}/plans`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { ...jobs[0].plan, jobId: hex(16) }, policyDigest: pol.digest, evidence: null }) });

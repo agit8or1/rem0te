@@ -17393,6 +17393,23 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'script-run.service.ts autoPropose');
 }
 
+{
+  // §188 (0.197.1): the patch policy sweep writes a status only over the one it read.
+  const pol = read('apps/api/src/patching/policies.service.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ss = pol.slice(pol.indexOf('private async setStatus('), pol.indexOf('private async record('));
+  check('§188: setStatus is a compare-and-set on the status the sweep read, and does nothing (no audit, no going live) when the row moved',
+    /updateMany\(\{ where: \{ id: r\.id, status: r\.status \}/.test(ss) && /if \(!c\.count\) return /.test(ss)
+      && ss.indexOf('if (!c.count) return') < ss.indexOf('this.audit.log(') && ss.indexOf('if (!c.count) return') < ss.indexOf('this.goLive(')
+      && !/patchPolicy\.update\(\{ where: \{ id: r\.id \}, data: \{ status/.test(ss),
+    'PatchPoliciesService.setStatus');
+  const m167 = read('apps/api/prisma/migrations/0167_patch_policy_live_lock/migration.sql');
+  check('§188: a computer goes live only while its policy is ACTIVE, read FOR SHARE so a concurrent revoke waits for it or refuses it (0167)',
+    /CREATE OR REPLACE FUNCTION patch_policy_computer_live\(\)[\s\S]*?"status" = 'ACTIVE' FOR SHARE\)/.test(m167)
+      && /UPDATE "PatchPolicyComputer" c SET "live" = false\s+WHERE c\."live" AND NOT EXISTS/.test(m167)
+      && !readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d > '0167_patch_policy_live_lock').some((d) => /patch_policy_computer_live/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`))),
+    '0167_patch_policy_live_lock');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
