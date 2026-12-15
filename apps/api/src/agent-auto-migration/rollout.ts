@@ -134,6 +134,8 @@ export interface GateInput {
   repoConfigured: boolean;
   publishedSha256: string | null;
   trustMode: 'legacy_allowed' | 'signed_only';
+  /** 0.202 (§194): a stored Legacy allowed was retired; the migration it allowed continues. */
+  legacyRetired?: boolean;
 }
 
 /**
@@ -141,14 +143,16 @@ export interface GateInput {
  * portal migration on, every standard agent is already handed the migration
  * on each check-in; without it, the portal hands standard agents nothing to
  * run, which is exactly what a per-computer migration is refused for
- * (agent-migration.ts, SIGNED_ONLY).
+ * (agent-migration.ts, SIGNED_ONLY). 0.202 (§194): a retired Legacy allowed
+ * is the exception: the per-computer migration it allowed stays open, so
+ * the automatic one (the same requests) continues too.
  */
 export function gate(i: GateInput): GateReason | null {
   if (i.settings.mode === 'off') return 'mode_off';
   if (!i.settings.processOn) return 'process_off';
   if (!i.repoConfigured) return 'no_repository';
   if (!i.publishedSha256 || !/^[0-9a-f]{64}$/.test(i.publishedSha256)) return 'no_release';
-  if (i.trustMode === 'signed_only') return 'signed_only';
+  if (i.trustMode === 'signed_only' && !i.legacyRetired) return 'signed_only';
   return null;
 }
 

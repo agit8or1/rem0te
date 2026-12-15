@@ -44,6 +44,7 @@ import { isUnassigned } from '../common/unassigned';
 import { RejectionGate } from '../common/rejection-audit';
 import { POOL_MAX_PENDING, POOL_MAX_PENDING_PER_SOURCE, poolRefusal } from '../common/pool-limits';
 import { remoteWorkWanted } from '../remote-ops/presence';
+import { standardAgentHandout, standardAgentMayRunCode, type HeartbeatGate } from '../update-trust/standard-agent';
 
 const execFileAsync = promisify(execFile);
 
@@ -1089,11 +1090,22 @@ export class EnrollmentService {
       };
     }
 
+    // The update-trust gate, read once per heartbeat (0.195). 0.202 (§194):
+    // read before the rotation step, because a standard agent that may not
+    // run portal code is not handed a RustDesk password change either, and
+    // a rotation is recorded as delivered only when it is.
+    const legacyChannel = dto.updateChannel !== 'signed';
+    let trustGate: HeartbeatGate = 'pass';
+    if (authenticated) trustGate = await this.updateTrust.gateForHeartbeat(legacyChannel ? 'legacy' : 'signed');
+    const standardReadOnly = legacyChannel && !standardAgentMayRunCode(trustGate);
+    // This computer's own migration nonce, when the migration step hands it one.
+    let migrationNonce: string | null = null;
+
     // If a credential rotation is pending for this node, include the new
     // plaintext in the response. The endpoint applies it via
     // rustdesk.exe --password and POSTs to /enrollment/confirm-rotation.
     let rotate: { password: string; sha256: string } | null = null;
-    const refreshed = authenticated
+    const refreshed = authenticated && !standardReadOnly
       ? await this.prisma.rustdeskNode.findUnique({
           where: { id: node.id }, select: { pendingPassword: true },
         })
@@ -1202,11 +1214,10 @@ export class EnrollmentService {
     // signed_only it is handed nothing to run, or — when portal-mediated
     // migration is allowed — only the reinstall flag, which fetches the
     // migration script in place of an installer.
-    // Read once per heartbeat (0.195): the migration step below takes the same answer.
-    let trustGate: 'pass' | 'withhold' | 'migrate' = 'pass';
+    // Read once per heartbeat (0.195), above: the migration step below takes the same answer.
     if (authenticated) {
-      const gate = trustGate = await this.updateTrust.gateForHeartbeat(dto.updateChannel === 'signed' ? 'signed' : 'legacy');
-      if (gate === 'withhold') {
+      const gate = trustGate;
+      if (gate === 'withhold' || gate === 'retired') {
         updateRustdesk = null;
         reinstallAgent = null;
       } else if (gate === 'migrate') {
@@ -1229,6 +1240,7 @@ export class EnrollmentService {
           gate: trustGate,
         });
         if (mig) {
+          migrationNonce = mig.nonce;
           updateRustdesk = null;
           reinstallAgent = { targetVersion: this.platformVersion(), nonce: mig.nonce };
         }
@@ -1270,6 +1282,13 @@ export class EnrollmentService {
     if (updatesHeld) {
       updateRustdesk = null;
       reinstallAgent = null;
+    }
+
+    // 0.202 (§194): the last word for a standard agent. Whatever the steps
+    // above decided, it is handed no RustDesk update, no rotation, and a
+    // reinstall flag only as its migration to the signed agent.
+    if (authenticated && legacyChannel) {
+      ({ updateRustdesk, reinstallAgent, rotate } = standardAgentHandout(trustGate, { updateRustdesk, reinstallAgent, rotate }, migrationNonce));
     }
 
     // Live session state, and whatever collection work is queued for this

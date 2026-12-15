@@ -128,7 +128,8 @@ export class SecurityFeaturesService {
     const mode = await this.updateTrust.mode();
     const served = this.updateTrust.status();
     out['release-signing'] = {
-      state: `${mode.mode === 'signed_only' ? 'Signed only' : 'Legacy allowed'}${mode.mode === 'signed_only' ? ` · portal migration ${mode.legacyPortalMigration ? 'on' : 'off'}` : ''}`,
+      // 0.202 (§194): Legacy allowed is retired; standard agents are read-only in every mode.
+      state: `${mode.mode === 'signed_only' ? 'Signed only' : mode.modeSource === 'unsigned' ? 'Unsigned: no signing configured' : 'Legacy allowed'}${mode.mode === 'signed_only' ? ` · portal migration ${mode.legacyPortalMigration ? 'on' : 'off'}${mode.legacyRetired ? ' · Legacy allowed retired' : ''}` : ''} · standard agents read-only`,
       detail: served.configured ? `Repository served: root v${served.roles?.root.version}, targets v${served.roles?.targets.version}. Not verified by the portal — agents verify.` : `No signed repository is served (${served.reason ?? 'not configured'}).`,
       source: 'mirror',
     };

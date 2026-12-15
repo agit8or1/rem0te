@@ -27,6 +27,8 @@ git -C "$ROOT" archive "$TAG" tools/windows-installer | tar -x -C "$WORK" || exi
 ( cd "$ROOT/tools/windows-installer" && go build -o "$WORK/release" ./cmd/rem0te-release ) || exit 1
 
 export DATABASE_URL="$DB" I_KNOW_THIS_IS_NOT_PRODUCTION=1 NODE_ENV=test
+# 0.202 (§194): as run-e2e.sh, the test switch keeps a stored legacy_allowed (test databases only).
+export LEGACY_AGENT_CODE_TEST=on
 for v in PATCH_POLICY_SWEEP METRIC_SWEEP RETENTION_SWEEP REPORT_SCHEDULE_SWEEP CHAT_RETENTION_SWEEP SCRIPT_OUTPUT_SWEEP \
          SNAPSHOT_SWEEP TRAY_SWEEP AUTO_MIGRATION_SWEEP WINGET_INDEX_SWEEP WARRANTY_SWEEP AUTOMATION_SWEEP RESTART_WINDOW_SWEEP SSO_SESSION_SWEEP; do
   export "$v=off"

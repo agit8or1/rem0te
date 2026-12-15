@@ -831,6 +831,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
     why: 'Each handler asserts Platform Admin first (§43).',
     routes: {
       get: 'platform-admin',
+      // 0.202 (§194): the fleet notice's count; asserts Platform Admin first, like get.
+      standardAgents: 'platform-admin',
       setMode: 'platform-admin',
     },
   },

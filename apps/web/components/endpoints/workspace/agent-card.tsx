@@ -216,6 +216,11 @@ export function AgentCard({ endpointId, canEdit, alerts }: { endpointId: string;
                 <p className="text-muted-foreground">Last seen: signed {ago(a.dualAgent.signedSeenAt)}, standard {ago(a.dualAgent.legacySeenAt)}.</p>
               </div>
             )}
+            {a.readOnly && (
+              <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs" data-testid="agent-read-only" role="note">
+                <p><span className="font-medium">Needs migration.</span> {a.readOnly.text}</p>
+              </div>
+            )}
             <Row label="Type"><Badge variant="secondary">{KIND_LABEL[a.kind]}</Badge></Row>
             <Row label="Version">
               <span className="inline-flex flex-col items-end gap-0.5" data-testid="agent-card-version">

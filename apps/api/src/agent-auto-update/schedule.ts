@@ -241,7 +241,7 @@ export interface DecideInput {
   facts: AgentFacts;
   served: Served;
   /** UpdateTrustService.gateForHeartbeat for this channel. */
-  gate: 'pass' | 'withhold' | 'migrate';
+  gate: 'pass' | 'withhold' | 'migrate' | 'retired';
   mode: AgentMode;
   /** 0.46: where `mode` came from (resolveMode), so an Off says whose it is. */
   modeSource?: ModeSource;
@@ -302,7 +302,8 @@ export function decide(i: DecideInput): Decision {
   if (i.mode === 'OFF') return out('opted_out', i.modeSource === 'computer' ? 'computer_off' : 'policy_off', t);
   // A standard agent in Signed only is handed nothing to run; with portal
   // migration on, every heartbeat already hands it the migration instead.
-  if (channel !== 'signed' && i.gate === 'withhold') return out('manual', 'signed_only', t);
+  // 0.202 (§194): a retired Legacy allowed is read-only too, but for its own migration.
+  if (channel !== 'signed' && (i.gate === 'withhold' || i.gate === 'retired')) return out('manual', 'signed_only', t);
   if (channel !== 'signed' && i.gate === 'migrate') return out('queued', 'portal_migration', t);
 
   const now = i.now.getTime();
@@ -347,7 +348,7 @@ export const REASON_TEXT: Record<Reason, string> = {
   read_only_agent: 'The Linux and macOS agents act on nothing the server sends, so they are never updated from here. Re-run the installer on the computer.',
   not_windows: 'Not a Windows agent the server can update.',
   no_device_secret: 'This computer has never authenticated with a device secret (an agent older than 0.13.0), so the server cannot ask it for anything. Re-run the installer with an enrolment token from Add device.',
-  signed_only: 'This portal is in Signed only, which hands standard agents nothing to run. Upgrade it to the signed agent (rem0te-agent.exe migrate, locally or through GPO/Intune).',
+  signed_only: 'The standard agent is read-only: this portal hands it nothing to run (0.202). Upgrade it to the signed agent (Upgrade to full agent on its page, or rem0te-agent.exe migrate locally or through GPO/Intune).',
   archived: 'Archived: nothing is sent to an archived computer.',
   no_target: 'The server cannot say what to update to (no readable version.json, or no signed build published).',
   version_unparsed: 'The agent reports a version that is not a dotted number, so it cannot be compared.',

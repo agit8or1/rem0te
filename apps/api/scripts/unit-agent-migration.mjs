@@ -61,6 +61,7 @@ check(code({ portalHost: null }) === 'NO_PORTAL_ADDRESS', 'no portal address: NO
 check(code({ mode: 'signed_only', legacyPortalMigration: false }) === 'SIGNED_ONLY', 'Signed only: SIGNED_ONLY (a per-computer request must not reopen what the mode closed)');
 check(code({ mode: 'signed_only', legacyPortalMigration: true }) === null, 'Signed only + portal migration: allowed (every legacy agent is already handed this script)');
 check(code({ mode: 'legacy_allowed', legacyPortalMigration: true }) === null, 'Legacy allowed: allowed');
+check(code({ mode: 'signed_only', legacyPortalMigration: false, legacyRetired: true }) === null, '0.202 (§194): Signed only after Legacy allowed was retired: allowed (the per-computer migration Legacy allowed allowed stays open)');
 check(code({ updatesPause: 'A global write pause is in effect' }) === 'CONTAINED' && M.migrationBlock({ ...ok, updatesPause: 'X: reason' }).reason === 'X: reason', 'an updates pause: CONTAINED, with the pause message');
 check(code({ inRollout: true }) === 'IN_ROLLOUT', 'a rollout in progress: IN_ROLLOUT');
 check(code({ platform: 'linux', hasSecret: false, repoConfigured: false }) === 'LINUX_AGENT_READ_ONLY', 'the first unmet precondition wins (platform before secret before repository)');

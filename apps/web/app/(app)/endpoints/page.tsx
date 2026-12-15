@@ -5,6 +5,7 @@ import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { DeviceList } from '@/components/endpoints/list/device-list';
+import { StandardAgentNotice } from '@/components/endpoints/standard-agent-notice';
 import { CAP, usePermissions } from '@/lib/auth';
 
 export default function EndpointsPage() {
@@ -24,6 +25,9 @@ export default function EndpointsPage() {
           </Button>
         )}
       </PageHeader>
+
+      {/* 0.202 (§194): Platform Admins, while standard agents are left. */}
+      <StandardAgentNotice />
 
       <DeviceList />
     </div>

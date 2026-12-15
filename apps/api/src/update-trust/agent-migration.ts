@@ -117,6 +117,8 @@ export interface MigrationFacts {
   portalHost: string | null;
   mode: TrustMode;
   legacyPortalMigration: boolean;
+  /** 0.202 (§194): a stored Legacy allowed was retired; its per-computer migration stays open. */
+  legacyRetired?: boolean;
   /** The containment message when an `updates` pause applies to this computer, else null. */
   updatesPause: string | null;
   inRollout: boolean;
@@ -177,7 +179,7 @@ export function migrationBlock(f: MigrationFacts): MigrationBlock | null {
   if (!f.portalHost) {
     return { code: 'NO_PORTAL_ADDRESS', reason: 'The portal has no https public address or relay host to put in the migration script.', fix: 'Set the public address in Settings.' };
   }
-  if (f.mode === 'signed_only' && !f.legacyPortalMigration) {
+  if (f.mode === 'signed_only' && !f.legacyPortalMigration && !f.legacyRetired) {
     return {
       code: 'SIGNED_ONLY',
       reason: 'This portal is in Signed only: standard agents are handed nothing to run, and a migration from the console would hand this one a portal-served script.',
@@ -207,7 +209,7 @@ export const NOT_CONFIRMED_AFTER_MS = 2 * 3600_000;
 
 export const HOLD_TEXT: Record<string, string> = {
   contained: 'held by an updates containment pause',
-  signed_only: 'held: the portal is in Signed only, which hands standard agents nothing to run',
+  signed_only: 'held: the portal is in Signed only without portal migration, which hands standard agents nothing to run',
   rollout: 'held while a staged rollout owns this computer\'s updates',
   no_release: 'held: no signed agent is published',
 };

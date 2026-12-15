@@ -275,7 +275,9 @@ sudo -u reboot bash -c 'cd /opt/reboot-remote/api && ./node_modules/.bin/prisma 
 **The update-trust setting is a choice** (`sec.legacy-trust-default`). With a
 signed repository configured and nobody having chosen, the server reads it as
 *Signed only* and records that once. Legacy (standard) Windows agents then get
-nothing to run from the portal. A *Legacy allowed* someone chose is kept. If
+nothing to run from the portal. A *Legacy allowed* someone chose was kept by
+0.193; from 0.202 it is retired at start-up (audited once) and standard agents
+are read-only until migrated. If
 you still have legacy agents, read *The default is signed only once signing
 is configured* in [update-signing.md](update-signing.md) before upgrading.
 

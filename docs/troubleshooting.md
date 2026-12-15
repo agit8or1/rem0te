@@ -638,7 +638,8 @@ moving:
 | It says | Meaning | Fix |
 |---|---|---|
 | *Waiting for step 1 / step 2* | No signed repository, or no `windows/rem0te-agent.exe` in it | `sudo ./deploy/release/rem0te-signed-setup.sh` once, then `sudo rem0te-signed-publish` |
-| *The portal is in Signed only* | Nothing is migrated from the portal in that mode, by design | Migrate locally or through GPO/Intune, or switch to Legacy allowed (reviewed) |
+| *The portal is in Signed only* | Nothing is migrated from the portal in that mode, by design | Migrate locally or through GPO/Intune, or allow portal migration (reviewed). Legacy allowed is retired from 0.202; a server that was in it keeps the automatic migration |
+| *STANDARD_AGENT_READ_ONLY* on Rotate password, Reinstall agent or Update agent | 0.202: a standard agent is read-only until it is migrated, so nothing that runs code or changes the computer is sent to it | Upgrade it to the full agent from its page (Agent → Upgrade to full agent), or locally with `rem0te-agent.exe migrate` |
 | *Choosing a canary* for a long time | No eligible standard Windows device is checking in (paused, in a rollout, opted out, offline) | The held counts say which; the canary must be checking in now |
 | *Halted: the canary did not report the signed agent within 2 hours* | The migration script did not run or failed. The standard agent doesn't report its exit code | Run `rem0te-agent.exe status` on the canary, then **Resume** (the same device) or **Restart with another canary** |
 | *Halted: the canary reported a failed update* | Its `agent-status.json` result was a failure (shown) | Fix the cause on that device, then resume, or restart with another |

@@ -169,7 +169,7 @@ export function repairPlan(f: RepairFacts): RepairPlan {
     }
     if (f.updateTrust === 'signed_only') {
       add({ id: 'signed_only', who: 'console', title: 'Move it to the signed agent',
-        detail: 'This portal is in Signed only, so a standard agent is handed no update or reinstall, on purpose. Use Upgrade to full agent on the Agent card, or its one-line command on the computer.' });
+        detail: 'A standard agent is read-only until it is migrated (0.202): this portal hands it no update, reinstall or password rotation, on purpose. Use Upgrade to full agent on the Agent card, or its one-line command on the computer.' });
     }
   } else if (f.platform === 'linux') {
     add({ id: 'linux_timer', who: 'admin_at_computer', title: 'Check the agent timer and its log',

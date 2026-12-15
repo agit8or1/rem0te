@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.201.0",
+  "version": "0.202.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 379,
+    "items": 380,
     "development": 92,
     "testing": 52,
     "readiness": 14
   },
-  "tracked": 421,
+  "tracked": 422,
   "futureItems": 42,
-  "grades": 393,
+  "grades": 394,
   "levels": {
     "implementation": {
-      "complete": 365,
+      "complete": 366,
       "substantial": 0,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 283,
+      "automated": 284,
       "none": 43
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 326
+      "none": 327
     }
   },
   "builtUntested": [
@@ -262,6 +262,7 @@
     "cs.proposed-feature-gate",
     "cs.revision2-compat",
     "sec.agent-device-secret-rotation",
+    "sec.standard-agent-portal-trust",
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
@@ -355,7 +356,7 @@
     "sec.rustdesk-real-proof",
     "sec.agent-secret-rotation-approvals",
     "sec.posix-install-trust",
-    "sec.standard-agent-portal-trust",
+    "sec.standard-agent-undeliverable-staging",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -658,7 +659,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 151,
+      "items": 152,
       "development": 89,
       "testing": 48,
       "readiness": 8
@@ -3243,6 +3244,14 @@
     },
     {
       "id": "sec.standard-agent-portal-trust",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.standard-agent-undeliverable-staging",
       "area": "security",
       "scope": "current",
       "development": 0,

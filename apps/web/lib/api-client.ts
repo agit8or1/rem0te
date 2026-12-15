@@ -901,8 +901,11 @@ export type InspectAction =
 // Signed update chain (0.24): mirror status, trust mode, agent inventory.
 export const updateTrustApi = {
   get: () => api.get('/admin/update-trust'),
+  // 0.202 (§194): Legacy allowed is retired; signed_only is the only mode the API accepts.
   setMode: (mode: 'legacy_allowed' | 'signed_only', legacyPortalMigration: boolean) =>
     api.put('/admin/update-trust/mode', { mode, legacyPortalMigration }),
+  /** 0.202 (§194): the fleet notice: standard agents left to migrate. */
+  standardAgents: () => api.get('/admin/update-trust/standard-agents'),
 };
 
 // Containment (0.28): global write pause and business suspension. Setting

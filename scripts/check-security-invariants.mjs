@@ -2709,9 +2709,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /if \(updateNonce && !jobNonce\) \{\s*const mig = await this\.agentMigration\.scriptForNonce\(updateNonce\);/.test(pub)
       && /MIGRATION_NONCE_RE\.test\(nonce\)/.test(sfn) && /where: \{ nonce, \.\.\.OPEN \}/.test(sfn),
     'the nonce branch must go through scriptForNonce, which matches only open requests');
-  check('Signed only without portal migration: refused, held and served nothing',
-    /\n\s*if \(f\.mode === 'signed_only' && !f\.legacyPortalMigration\) \{\s*return \{\s*code: 'SIGNED_ONLY'/.test(mig)
-      && /const allowed = mode\.mode === 'legacy_allowed' \|\| mode\.legacyPortalMigration;\s*if \(!allowed \|\| !agent \|\| !host\) return MIGRATION_UNAVAILABLE;/.test(sfn)
+  // 0.202 (§194): changed on purpose: a server whose stored Legacy allowed was
+  // retired keeps the per-computer migration Legacy allowed allowed. A server
+  // that chose Signed only is unchanged.
+  check('Signed only without portal migration (and not retired from Legacy allowed): refused, held and served nothing',
+    /\n\s*if \(f\.mode === 'signed_only' && !f\.legacyPortalMigration && !f\.legacyRetired\) \{\s*return \{\s*code: 'SIGNED_ONLY'/.test(mig)
+      && /const allowed = mode\.mode === 'legacy_allowed' \|\| mode\.legacyPortalMigration \|\| mode\.legacyRetired;\s*if \(!allowed \|\| !agent \|\| !host\) return MIGRATION_UNAVAILABLE;/.test(sfn)
       && /i\.updatesHeld \? 'contained'\s*: i\.gate === 'withhold' \? 'signed_only'/.test(msvc)
       && !/Invoke-|iex|Start-|&\s*\$/.test(mig.slice(mig.indexOf('export const MIGRATION_UNAVAILABLE'), mig.indexOf('export const MIGRATION_NONCE_RE'))),
     'migrationBlock, scriptForNonce and forHeartbeat must each keep the Signed only boundary; MIGRATION_UNAVAILABLE runs nothing');
@@ -4092,8 +4095,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /updateMany\(\{ where: \{ id: migrationId, automatic: true, \.\.\.OPEN \}, data: \{ cancelledAt: new Date\(\) \} \}\)/.test(fb(msvc, 'async cancelAutomatic('))
       && /"AgentMigration_automatic_shape" CHECK \(\s*\("automatic" AND "requestedById" IS NULL AND "rolloutId" IS NOT NULL\) OR \(NOT "automatic" AND "rolloutId" IS NULL\)/.test(sql),
     'cancelAutomatic matches automatic: true; 0064 ties automatic to no requester and a rollout');
-  check('Signed only (with or without portal migration): the sweep does nothing',
-    /if \(i\.trustMode === 'signed_only'\) return 'signed_only';/.test(ro) && /if \(g\.gate \|\| !g\.agent\) return;/.test(fb(svc, 'async tick('))
+  // 0.202 (§194): changed on purpose: not on a server whose Legacy allowed was retired.
+  check('Signed only (with or without portal migration, unless Legacy allowed was retired there): the sweep does nothing',
+    /if \(i\.trustMode === 'signed_only' && !i\.legacyRetired\) return 'signed_only';/.test(ro) && /if \(g\.gate \|\| !g\.agent\) return;/.test(fb(svc, 'async tick('))
       && /if \(i\.settings\.mode === 'off'\) return 'mode_off';/.test(ro) && /if \(!i\.publishedSha256 \|\| !\/\^\[0-9a-f\]\{64\}\$\/\.test\(i\.publishedSha256\)\) return 'no_release';/.test(ro),
     "gate(): mode off, no release and signed_only return a reason; tick() returns on any gate");
   const ns = ro.slice(ro.indexOf('export function nextStep('), ro.indexOf('// ── Picking computers'));
@@ -17200,7 +17204,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /ALTER COLUMN "updateTrustMode" DROP DEFAULT/.test(mig) && /ALTER COLUMN "updateTrustMode" DROP NOT NULL/.test(mig)
       && /a\."resource" = 'update_trust'/.test(mig) && /CHECK \("updateTrustMode" IS NULL OR "updateTrustMode" IN \('legacy_allowed', 'signed_only'\)\)/.test(mig), '0164');
   const modeFn = svc.slice(svc.indexOf('async mode()'), svc.indexOf('private async recordSignedDefault'));
-  const modeSteps = ["modeSource: 'chosen' }", "if (!this.isConfigured()) return { mode: 'legacy_allowed', legacyPortalMigration, modeSource: 'unsigned' };", 'await this.recordSignedDefault(', "return { mode: 'signed_only', legacyPortalMigration, modeSource: 'chosen' };"];
+  // 0.202 (§194): each return also carries legacyRetired; the order is unchanged.
+  const modeSteps = ["modeSource: 'chosen', legacyRetired }", "if (!this.isConfigured()) return { mode: 'legacy_allowed', legacyPortalMigration, modeSource: 'unsigned', legacyRetired };", 'await this.recordSignedDefault(', "return { mode: 'signed_only', legacyPortalMigration, modeSource: 'chosen', legacyRetired };"];
   const modeAt = modeSteps.map((t) => modeFn.indexOf(t));
   check('§181: mode() keeps a chosen mode, reads no choice as legacy only without a signed repository (labelled unsigned), else records signed_only',
     modeAt.every((i, k) => i >= 0 && (k === 0 || i > modeAt[k - 1])), 'update-trust.service.ts');
@@ -17737,6 +17742,87 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const at = md.indexOf('§198 (0.201)');
   check('§198: docs/security-invariants.md has the paragraph, and it says it has never run on a real computer',
     at > 0 && md.slice(at, at + 6000).includes('**It has never run on a real computer.**'), 'docs/security-invariants.md');
+}
+
+{
+  // §194 (0.202): the standard agent is read-only until migrated, and Legacy
+  // allowed is retired (sec.standard-agent-portal-trust, the owner's decision
+  // of 2026-12-14).
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const sa = strip(read('apps/api/src/update-trust/standard-agent.ts'));
+  const ut = read('apps/api/src/update-trust/update-trust.service.ts');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  const tcs = read('apps/api/src/security-controls/trust-change.service.ts');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const rau = read('apps/api/src/endpoints/rotate-after-use.service.ts');
+  const aus = read('apps/api/src/agent-upgrade/agent-upgrade.service.ts');
+  const sch = read('apps/api/src/agent-auto-update/schedule.ts');
+  check('§194: the test switch is NODE_ENV=test and LEGACY_AGENT_CODE_TEST exactly "on", read in one place only, set nowhere under deploy/',
+    /return env\.NODE_ENV === 'test' && env\.LEGACY_AGENT_CODE_TEST === 'on';/.test(sa)
+      && walk('apps/api/src').filter((f) => /\.ts$/.test(f) && /LEGACY_AGENT_CODE_TEST/.test(strip(read(f)))).map((f) => f.replace(/^.*apps\/api\/src\//, '')).join(',') === 'update-trust/standard-agent.ts'
+      && walk('deploy').every((f) => !/LEGACY_AGENT_CODE_TEST/.test(read(f))), 'standard-agent.ts / deploy');
+  const gate = sa.slice(sa.indexOf('export function standardAgentGate('), sa.indexOf('export const standardAgentMayRunCode'));
+  check('§194: the standard gate passes only under the test switch with a stored legacy_allowed; otherwise migrate, retired or withhold',
+    /if \(f\.testSwitch && f\.mode === 'legacy_allowed'\) return 'pass';/.test(gate) && (gate.match(/return 'pass'/g) ?? []).length === 1
+      && /return 'withhold';\s*\}$/.test(gate.trim()) && /export const standardAgentMayRunCode = \(gate: HeartbeatGate\): boolean => gate === 'pass';/.test(sa), 'standard-agent.ts');
+  const ho = sa.slice(sa.indexOf('export function standardAgentHandout('), sa.indexOf('export function standardAgentRefusal('));
+  check('§194: standardAgentHandout drops RustDesk updates and rotations, and a reinstall unless it is the migration',
+    /if \(standardAgentMayRunCode\(gate\)\) return out;/.test(ho) && /return \{ updateRustdesk: null, reinstallAgent: isMigration \? r : null, rotate: null \};/.test(ho)
+      && /\(gate === 'migrate' && !r\.nonce\)/.test(ho) && /migrationNonce !== null && r\.nonce === migrationNonce && \(gate === 'migrate' \|\| gate === 'retired'\)/.test(ho), 'standard-agent.ts');
+  const gfh = ut.slice(ut.indexOf('async gateForHeartbeat('), ut.indexOf('async standardAgentCount('));
+  check('§194: gateForHeartbeat: a signed agent passes, a standard one goes through standardAgentGate with the test switch',
+    /if \(channel === 'signed'\) return 'pass';/.test(gfh) && /return standardAgentGate\(\{/.test(gfh) && /testSwitch: legacyCodeForTests\(\)/.test(gfh)
+      && !/return 'pass'[\s\S]*return 'pass'/.test(gfh), 'update-trust.service.ts');
+  const rotAt = enr.indexOf('let rotate: { password: string; sha256: string } | null = null;');
+  const gateAt = enr.indexOf("if (authenticated) trustGate = await this.updateTrust.gateForHeartbeat(legacyChannel ? 'legacy' : 'signed');");
+  const pauseAt = enr.indexOf('// v0.28: updates paused everywhere or for this business.');
+  const lastAt = enr.indexOf('({ updateRustdesk, reinstallAgent, rotate } = standardAgentHandout(trustGate, { updateRustdesk, reinstallAgent, rotate }, migrationNonce));');
+  const retAt = enr.indexOf('updateRustdesk,\n      reinstallAgent,', lastAt);
+  check('§194: the heartbeat reads the gate before the rotation step, hands no staged rotation to a read-only standard agent, and puts every answer through standardAgentHandout after the pause',
+    gateAt > 0 && gateAt < rotAt && /const refreshed = authenticated && !standardReadOnly\n/.test(enr)
+      && (enr.match(/gateForHeartbeat\(/g) ?? []).length === 1
+      && lastAt > pauseAt && pauseAt > 0 && /if \(authenticated && legacyChannel\) \{\s*\(\{ updateRustdesk, reinstallAgent, rotate \} = standardAgentHandout\(/.test(enr)
+      && retAt > lastAt && /migrationNonce = mig\.nonce;/.test(enr), 'enrollment.service.ts');
+  const setFn = ut.slice(ut.indexOf('async setMode('), ut.indexOf('// ── Containment, per heartbeat'));
+  check('§194: setMode refuses legacy_allowed before anything else (no review, no write); trust review refuses to approve or apply it',
+    setFn.indexOf("if (next.mode === 'legacy_allowed') throw new BadRequestException(LEGACY_ALLOWED_RETIRED);") > 0
+      && setFn.indexOf("if (next.mode === 'legacy_allowed') throw") < setFn.indexOf('this.trust.request(') && !/widening\.push\('legacy agents may run portal-served installers again'\)/.test(setFn)
+      && /code: 'LEGACY_ALLOWED_RETIRED'/.test(ut)
+      && tcs.indexOf("?.value?.mode === 'legacy_allowed'") > 0 && tcs.indexOf("?.value?.mode === 'legacy_allowed'") < tcs.indexOf('const claimed = await this.prisma.trustChangeRequest.updateMany(')
+      && /if \(v\.mode === 'legacy_allowed'\) throw new BadRequestException\(\{ code: 'LEGACY_ALLOWED_RETIRED'/.test(tcs), 'update-trust.service.ts / trust-change.service.ts');
+  const ret = ut.slice(ut.indexOf('private async retireLegacy('), ut.indexOf('async retirePendingLegacyRequests('));
+  check('§194: a stored legacy_allowed is retired by one conditional write from legacy_allowed (signed_only, portal migration off, stamped), audited only by the read that wrote it',
+    /if \(raw === 'legacy_allowed' && !legacyCodeForTests\(\)\) return this\.retireLegacy\(legacyPortalMigration\);/.test(ut)
+      && /updateMany\(\{\s*where: \{ id: 'singleton', updateTrustMode: 'legacy_allowed' \},\s*data: \{ updateTrustMode: 'signed_only', legacyPortalMigration: false, legacyRetiredAt: new Date\(\) \},/.test(ret)
+      && /if \(r\.count === 1\) \{\s*try \{\s*await this\.audit\.logOrFail\(\{\s*action: 'PLATFORM_SETTINGS_UPDATED', resource: 'update_trust', resourceId: 'singleton',/.test(ret)
+      && /reason: 'legacy_allowed_retired'/.test(ret)
+      && /async onApplicationBootstrap\(\): Promise<void> \{\s*try \{\s*await this\.mode\(\);\s*await this\.retirePendingLegacyRequests\(\);/.test(ut), 'update-trust.service.ts');
+  const m170 = read('apps/api/prisma/migrations/0170_standard_agent_read_only/migration.sql');
+  check('§194: 0170 adds legacyRetiredAt with a CHECK tying it to signed_only, and rewrites no mode in SQL',
+    /ADD COLUMN "legacyRetiredAt" TIMESTAMP\(3\);/.test(m170) && /CHECK \("legacyRetiredAt" IS NULL OR "updateTrustMode" = 'signed_only'\)/.test(m170)
+      && !/^\s*UPDATE\b/im.test(m170), '0170');
+  check('§194: the console refuses rotation and reinstall for a standard agent (409 STANDARD_AGENT_READ_ONLY) unless the gate passes; Update agent too; rotate-after-use skips it; the schedule holds on retired',
+    /await this\.refuseOnStandardAgent\(endpointId, 'Rotating the password from the console', 'rotate'\);/.test(eps)
+      && /await this\.refuseOnStandardAgent\(id, 'Reinstalling the agent from the console', 'reinstall'\);/.test(eps)
+      && /if \(standardAgentMayRunCode\(gate\) \|\| \(kind === 'reinstall' && gate === 'migrate'\)\) return;\s*throw new ConflictException\(standardAgentRefusal\(what\)\);/.test(eps)
+      && /if \(gate !== 'pass' && gate !== 'migrate'\) \{\s*throw new ConflictException\(\{ code: 'STANDARD_AGENT_READ_ONLY'/.test(aus)
+      && /const standardMayChange = standardAgentMayRunCode\(await this\.updateTrust\.gateForHeartbeat\('legacy'\)\);/.test(rau)
+      && /\(standardMayChange \|\| !isWindowsPlatform\(n\.endpoint\.platform\) \|\| runsSignedAgent\(/.test(rau)
+      && /\(i\.gate === 'withhold' \|\| i\.gate === 'retired'\)\) return out\('manual', 'signed_only', t\);/.test(sch), 'endpoints / agent-upgrade / rotate-after-use / schedule');
+  const page = read('apps/web/app/(app)/settings/security/update-signing/page.tsx');
+  check('§194: the console offers no way to choose Legacy allowed, and the fleet notice and Agent card push migration',
+    !/mutate\(\{ mode: 'legacy_allowed'/.test(page) && !/Allow legacy again/.test(page)
+      && /data-testid="standard-agent-notice"/.test(read('apps/web/components/endpoints/standard-agent-notice.tsx'))
+      && /<StandardAgentNotice \/>/.test(read('apps/web/app/(app)/endpoints/page.tsx'))
+      && /data-testid="agent-read-only"/.test(read('apps/web/components/endpoints/workspace/agent-card.tsx')), 'web');
+  const runE2e = read('scripts/run-e2e.sh');
+  check('§194: run-e2e.sh and compat-agents.sh export the test switch, e2e-ui.mjs sets it, and run-e2e.sh runs the proof without it',
+    /^export LEGACY_AGENT_CODE_TEST=on$/m.test(runE2e) && /^export LEGACY_AGENT_CODE_TEST=on$/m.test(read('scripts/compat-agents.sh'))
+      && /LEGACY_AGENT_CODE_TEST: 'on'/.test(read('apps/web/scripts/e2e-ui.mjs')) && / standard-agent-read-only; do run /.test(runE2e)
+      && /delete baseEnv\.LEGACY_AGENT_CODE_TEST;/.test(read('apps/api/scripts/e2e-standard-agent-read-only.mjs')), 'run-e2e.sh / compat-agents.sh / e2e-ui.mjs');
+  const md = read('docs/security-invariants.md');
+  const p194 = md.indexOf('§194 (0.202)');
+  check('§194: docs/security-invariants.md has the paragraph', p194 > 0 && md.slice(p194, p194 + 6000).includes('**No real Windows computer has run a standard or signed agent against this release.**'), 'docs/security-invariants.md');
 }
 
 if (failures.length > 0) {

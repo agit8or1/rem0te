@@ -55,6 +55,8 @@ export interface AgentCardData {
   autoUpdate: null | AutoUpdateState;
   /** 0.51: a leftover standard heartbeat is reporting beside the signed agent (seen in the last day). Null otherwise. */
   dualAgent?: null | { signedSeenAt: string; legacySeenAt: string; legacyVersion: string | null; text: string; fix: string; command: string };
+  /** 0.202 (§194): the standard agent only reports until it is migrated. */
+  readOnly?: null | { text: string };
 }
 
 export interface AutoUpdateState {

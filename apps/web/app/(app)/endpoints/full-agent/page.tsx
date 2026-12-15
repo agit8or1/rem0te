@@ -18,6 +18,7 @@ import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { useAsks } from '@/lib/confirm-policy';
 import { ago } from '@/components/endpoints/workspace/device-model';
+import { StandardAgentNotice } from '@/components/endpoints/standard-agent-notice';
 
 /**
  * Devices → Full agent (0.37): moving computers to the signed ("full")
@@ -223,6 +224,7 @@ export default function FullAgentPage() {
       />
       {!allowed ? <p className="text-sm text-muted-foreground">This page needs the View devices permission.</p> : (
         <>
+          <StandardAgentNotice />
           <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-xs" data-testid="full-agent-honest">
             The signed agent and its tray have not yet run on real Windows. The first device that moves — the canary — is the first time; that is why
             the rest wait for it.

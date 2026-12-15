@@ -20,6 +20,10 @@ fi
 [[ -f "$ROOT/apps/api/dist/main.js" ]] || { echo "build the API first: cd apps/api && npx nest build" >&2; exit 2; }
 OUT="${COMPAT_OUT:-$ROOT/.compat-logs}/wire"; mkdir -p "$OUT"
 export DATABASE_URL="$DB" I_KNOW_THIS_IS_NOT_PRODUCTION=1 NODE_ENV=test COMPAT_OUT="${COMPAT_OUT:-$ROOT/.compat-logs}"
+# 0.202 (§194): as run-e2e.sh and compat-agents.sh, the test switch keeps a stored
+# legacy_allowed (test databases only), so a captured standard agent still gets
+# its staged rotation and the wire format is what is checked.
+export LEGACY_AGENT_CODE_TEST=on
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
 export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}" SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
 cd "$ROOT/apps/api"

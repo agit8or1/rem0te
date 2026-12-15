@@ -67,6 +67,12 @@ export class TrustChangeService {
     if (!row) throw new NotFoundException('Request not found');
     if (row.status !== 'PENDING') throw new ConflictException(`Request is ${row.status.toLowerCase()}`);
     assertIndependentReviewer(actor, row.requestedById, 'trust change');
+    // 0.202 (§194): Legacy allowed is retired. A review asking for it is not
+    // claimed or applied: it was superseded at start-up, and one that slipped
+    // through is refused here before anything is written.
+    if (decision === 'APPROVE' && row.kind === 'update_trust' && (row.payload as { value?: { mode?: unknown } } | null)?.value?.mode === 'legacy_allowed') {
+      throw new ConflictException({ code: 'LEGACY_ALLOWED_RETIRED', message: 'Legacy allowed is retired (0.202) and can no longer be applied. Deny this request.' });
+    }
 
     // Claim it first (conditional update), so two reviewers cannot both apply.
     const claimed = await this.prisma.trustChangeRequest.updateMany({
@@ -127,6 +133,8 @@ export class TrustChangeService {
         // the payload was written by the requester, approved by someone else.
         const v = value as { mode?: string; legacyPortalMigration?: unknown };
         if (v.mode !== 'legacy_allowed' && v.mode !== 'signed_only') throw new BadRequestException('Unknown update trust mode');
+        // 0.202 (§194): never legacy_allowed, whoever approved it.
+        if (v.mode === 'legacy_allowed') throw new BadRequestException({ code: 'LEGACY_ALLOWED_RETIRED', message: 'Legacy allowed is retired (0.202).' });
         const data = { updateTrustMode: v.mode, legacyPortalMigration: v.legacyPortalMigration === true };
         await this.prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: data, create: { id: 'singleton', ...data } });
         await this.audit.log({ action: 'PLATFORM_SETTINGS_UPDATED', resource: 'update_trust', resourceId: 'singleton', meta: { after: data, viaTrustReview: true } });
