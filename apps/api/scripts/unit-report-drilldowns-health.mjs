@@ -93,11 +93,20 @@ check('drillSet: alerts and offline assert the report route\'s capability (View 
   && /family === 'alerts'\) \{\s*this\.acl\.assertCapability\(actor, CAP\.ALERTS_VIEW\);/.test(ds) && /family === 'offline'\) \{\s*this\.acl\.assertCapability\(actor, CAP\.ALERTS_VIEW\);\s*this\.alertsWhere\(actor, q\);/.test(ds));
 check('drillSet: alerts from the report\'s own alertRows, offline from its own episodes and coverage, software from its own rows',
   /alertSets\(await this\.alertRows\(actor, q, now\)\)/.test(ds) && /this\.offlineEpisodes\(actor, q, now\)/.test(ds) && /this\.offlineCoverage\(actor, q\)/.test(ds) && /this\.softwareRows\(actor, q, now\)/.test(ds));
-check('drillSet: alert and offline sets are kept inside devicesWhere (inReport)', (ds.match(/await this\.inReport\(actor, q, /g) ?? []).length === 2
-  && /where: \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: all \} \}\] \}/.test(rs));
+// 0.199.1: the offline sets go through offlineInReport, which keeps the
+// episode sets inside devicesWhere (inReport) and takes the coverage sets
+// as they are, because offlineCoverage builds them from devicesWhere's own
+// rows; the last two conditions pin that.
+const oir = rs.slice(rs.indexOf('private async offlineInReport('), rs.indexOf('private async offlineInReport(') + 600);
+const ocv = rs.slice(rs.indexOf('private async offlineCoverage('), rs.indexOf('private async offlineCoverage(') + 2000);
+check('drillSet: alert and offline sets are kept inside devicesWhere (inReport)',
+  /await this\.inReport\(actor, q, alertSets\(/.test(ds) && /await this\.offlineInReport\(actor, q, computers, cov\)/.test(ds)
+  && /where: \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: all \} \}\] \}/.test(rs)
+  && /const sets = offlineSets\(computers, cov\);\s*const episodes = await this\.inReport\(actor, q, \{ 'offline\.recorded': sets\['offline\.recorded'\], 'offline\.still_offline': sets\['offline\.still_offline'\] \}\);\s*return \{ \.\.\.sets, \.\.\.episodes \};/.test(oir)
+  && /this\.prisma\.endpoint\.findMany\(\{ where: this\.devicesWhere\(actor, q\),/.test(ocv) && /ids: eps\.map\(\(e\) => e\.id\), not \}/.test(ocv));
 check('the report\'s coverage figure and the not-monitored drill share one rule (offlineCoverage)', (rs.match(/this\.offlineCoverage\(actor, q\)/g) ?? []).length === 2);
 check('the reports\' device counts come from the same sets the list resolves',
-  /counted\(await this\.inReport\(actor, q, alertSets\(rows\)\)\)/.test(rs) && /counted\(await this\.inReport\(actor, q, offlineSets\(computers, cov\)\)\)/.test(rs) && /drills: counted\(softwareSets\(rows, null\)\)/.test(rs));
+  /counted\(await this\.inReport\(actor, q, alertSets\(rows\)\)\)/.test(rs) && /counted\(await this\.offlineInReport\(actor, q, computers, cov\)\)/.test(rs) && /drills: counted\(softwareSets\(rows, null\)\)/.test(rs));
 const els = strip(read('src', 'endpoints', 'endpoint-list.service.ts'));
 check('the list keeps its own candidates (visible AND ACTIVE) that are in the report\'s set, and asks the report as the caller',
   /if \(drillFamily\(q\.drill\) !== 'fleet'\) \{\s*const set = await this\.moduleRef\.get<ReportsService>\(DRILL_SET_TOKEN, \{ strict: false \}\)\.drillSet\(actor, \{ drill: q\.drill, drillDays: q\.drillDays, drillEntry: q\.drillEntry, businessId: q\.businessId, siteId: q\.siteId \}\);\s*return candidates\.filter\(\(id\) => set\.has\(id\)\);/.test(els)

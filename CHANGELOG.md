@@ -60,6 +60,11 @@ answer is byte for byte the same. `perf.dashboard-large` and
   chose, after the count and the cap. §169 checks the cap on those ids. §172
   checks both halves of the offline drill: `inReport` for the episodes, and
   `offlineCoverage`'s own devicesWhere for the coverage.
+  `unit-report-drilldowns-health.mjs` pinned the old call
+  (`inReport(…, offlineSets(…))`) and failed CI on this release; it now
+  checks the same rule in its new form: both the count and the drill use
+  `offlineInReport`, its episode sets go through `inReport`, and
+  `offlineCoverage` reads `devicesWhere`'s own rows.
   `unit-fleet-aggregates.mjs` counts eleven statements. `unit-fleet-large.mjs`
   proves the one-pass statement's mapping, `kindApplies` against
   `effectiveRules`, and the two new readers' mappings.
