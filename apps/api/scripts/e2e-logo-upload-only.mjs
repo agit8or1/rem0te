@@ -29,7 +29,7 @@ import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
