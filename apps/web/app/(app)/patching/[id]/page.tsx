@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { updateStateOf } from '@/lib/patch-lifecycle';
 import { formatDate } from '@/lib/utils';
+import { useNow } from '@/lib/client-hooks';
 import { DIRECT_DEFAULT_REASON, DIRECT_TOAST, oldAgentUpdateRefusal } from '@/lib/direct-mode';
 import { useAsks } from '@/lib/confirm-policy';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
@@ -218,7 +219,8 @@ export default function DeploymentPage() {
 function RingCard({ r, d, onChanged }: { r: Ring; d: Deployment; onChanged: () => void }) {
   // 0.52: a plan whose start has not come has reached no computer; it can be canceled (POST /actions/:id/cancel touches only undelivered targets).
   const open = !!r.job && ['AWAITING_APPROVAL', 'APPROVED'].includes(r.job.status);
-  const scheduled = open && Date.parse(r.job!.window.notBefore) > Date.now();
+  const now = useNow();
+  const scheduled = open && now !== null && Date.parse(r.job!.window.notBefore) > now;
   const cancelable = open && (r.job!.status === 'AWAITING_APPROVAL' || (scheduled && r.computers.every((c) => !c.status || c.status === 'PENDING')));
   return (
     <Card>

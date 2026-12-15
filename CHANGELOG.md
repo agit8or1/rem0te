@@ -5,6 +5,145 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.198.2] — 2026-12-14 · *Lodestar*
+
+The web app now passes React 19's compiler lint rules and runs on ESLint 10.
+Nothing should look different. The browser suite is the check that nothing
+does.
+
+### Changed
+
+- **ESLint 10 and eslint-config-next 16 in the web app**
+  (`web.react-compiler-lint`). eslint-config-next 16 brings
+  eslint-plugin-react-hooks 7 and its React Compiler rules, which found 114
+  problems in 70 files:
+
+  | Rule | Count |
+  |---|---|
+  | `set-state-in-effect` | 69 |
+  | `refs` | 18 |
+  | `purity` | 14 |
+  | `no-location-assign-relative-destination` | 3 |
+  | `use-memo` | 2 |
+  | `immutability` | 2 |
+  | stale disable comments | 6 |
+
+  Every one is fixed in its component; no rule is off and no disable
+  comment was added. `eslint.config.mjs` now uses the package's own flat
+  config, so `FlatCompat`, `@eslint/eslintrc` and `@eslint/js` are gone
+  (dev-only).
+- **How the fixes are shaped:**
+  - **Browser-only values** (localStorage, the address, the time) were read
+    with `useEffect(() => setX(read()), [])`, which renders twice for one
+    value. They now come from `lib/client-hooks.ts`: `useHydrated`,
+    `useBrowserValue` and `useNow`, built on `useSyncExternalStore`, so the
+    server render and hydration still agree.
+  - **Effects that reset state when something changed** now do it during
+    render (React's documented pattern), keyed on exactly the old effect's
+    dependencies, so the same values land one frame sooner.
+  - **Forms seeded from a server read** follow the same rule.
+  - **`Date.now()` during render** became `useNow()` (a shared clock,
+    refreshed every 30 s).
+  - **Relative `location.href` writes** became
+    `location.assign(new URL(…, origin))`. They are still full page loads.
+- **Small differences you might notice:**
+  - A page opened by an in-app link with filters in its address no longer
+    sends one request with empty filters first.
+  - The diagnostics helper's 15-minute polling limit now stops on time.
+  - The world map's cursor returns from "grabbing" on mouse-up.
+  - Ages such as "4 min ago" tick every 30 s.
+  - The accept-invite page keeps the token it took out of the address only
+    while it is open.
+- **Two security checks follow the new code shape, with the same
+  properties.**
+  - §130 matched the schedules page's prefill read as
+    `useEffect(() => { setPrefill(readPrefill()); }, [])`, the exact pattern
+    the new rule forbids. It now matches the read during render after
+    hydration, and the catalog check matches `if (catalog && !editing)`.
+  - It still asserts one `readPrefill` holding the export prefill, one
+    Create, one Save, and the catalog-only control picker.
+  - §127's preview check needed no change: the card still makes an object
+    URL of the chosen file and releases it.
+- **Two unit suites pinned the same old code, and follow it the same way.**
+  - `unit-device-freshness.mjs` matched the device page's
+    `tabFreshness(…, Date.now(), HEARTBEAT_STALE_MS)`. It now matches
+    `tabFreshness(…, now, HEARTBEAT_STALE_MS)` with `now` from `useNow()`,
+    and "says nothing until loaded" also waits for the clock.
+  - `unit-schedule-export-link.mjs` had the two schedules-page patterns §130
+    had, and takes the same two new ones.
+
+### Fixed (before merge)
+
+- **The device page fell into its error boundary** (React error #185,
+  "Maximum update depth exceeded"). Every device page and its Security tab
+  showed only *Reload* and *Back*.
+  - The cause was the first `useNow()`. It handed `useSyncExternalStore` a
+    new `subscribe` closure on every render, and React resubscribes whenever
+    that identity changes.
+  - The last subscriber leaving cleared the shared time. Resubscribing then
+    read a new `Date.now()`, React saw a changed snapshot and rendered
+    again, endlessly.
+  - `subscribe` and `getSnapshot` are now made once per interval, and the
+    time is never cleared on unsubscribe. `unit-device-freshness.mjs` checks
+    both, and fails on the broken version.
+  - Found by CI before merge: the NVDA screen-reader lab reported focus lost
+    to the document on every third Tab (the page had two controls), and the
+    browser suite timed out waiting for the workspace tabs. Reproduced and
+    then cleared on this host with `sr-lab.mjs --stack-check`.
+- **Links into a page with a query opened it as if the query were not
+  there.** The browser suite (CI) failed 9 checks in each of its four
+  layouts. Two links were broken:
+  - *Schedule this report* opened an empty schedule form (no business, no
+    report, no "prefilled" note), and so did the Security Center's export
+    link.
+  - A rule group's link on a device page listed every computer, not the
+    group's six.
+  - The cause: the fixes read `window.location.search` during render. On a
+    client-side navigation (a link click) Next renders the new page before
+    it updates the address bar, so that is still the previous page's query.
+    The effects they replaced ran after the address had changed.
+  - Every render-time read of the address now goes through
+    `useLocationSearch()` in `lib/client-hooks.ts`. That is Next's
+    `useSearchParams()`, and like the effects it is empty until hydrated.
+    17 pages and components changed. `verify-email` is wrapped in a
+    Suspense boundary for it.
+  - Reads in effects and event handlers were already correct, and are
+    unchanged.
+  - `unit-device-freshness.mjs` now fails on any `useBrowserValue` that
+    reads `window.location.search`. It found `verify-email` on its first
+    run.
+  - §130 and `unit-schedule-export-link.mjs` matched
+    `readExportPrefill(window.location.search)` and `readPrefill()`. They
+    now match `readExportPrefill(search)` and `readPrefill(search)`, with
+    `search` from `useLocationSearch()`. Both still check the same
+    property: the export prefill is read inside the page's own
+    `readPrefill`.
+- **A flaky leak check in `e2e-remediation-webhooks.mjs`.** "Never the note,
+  the reference, who dismissed it or the device's name" also looked for the
+  bare words `note` and `external` anywhere in the body. A business ID that
+  happened to start `cmxnote…` failed a clean payload.
+  - The note's text, the reference, the owner's id and email, and the
+    hostname are still looked for anywhere in the body.
+  - The two words are now looked for in the payload's key names, at every
+    depth. A key such as `dismissal_note` is still refused.
+
+### Verified
+
+- `pnpm lint` (ESLint 10, `--max-warnings 0`) is clean, `tsc` passes, and
+  `next build` succeeds.
+- `check-design-tokens` 160/0 and `unit-a11y` 143/0, plus all 22 web unit
+  suites CI runs and every API or root suite that reads web code.
+- `sr-lab.mjs --stack-check` (headless Chromium over all six screen-reader
+  scenarios, page half of the judge) 10/0 after the fix, 9/1 before.
+- The browser suite (`e2e-ui.mjs`, CI's e2e job) is the full behaviour
+  check. It needs simulators this host does not have, so it was not run
+  locally. Its second CI run (5063 passed, 36 failed) found the address bug
+  above.
+
+Roadmap: `web.react-compiler-lint` (complete), `deps.major-upgrades` (note: ESLint 10 in the web app done)
+
+---
+
 ## [0.198.1] — 2026-12-14 · *Lodestar*
 
 The web front end's systemd unit gets the API's system-call filter.

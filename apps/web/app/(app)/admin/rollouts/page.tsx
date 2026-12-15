@@ -208,13 +208,18 @@ function PilotGroupDialog({
   const [ids, setIds] = useState<string[]>([]);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!open) return;
-    setName(group?.name ?? '');
-    setDescription(group?.description ?? '');
-    setIds(group?.members.map((m) => m.endpointId) ?? []);
-    setError('');
-  }, [open, group]);
+  // Fill from the group whenever the dialog opens or the group changes while
+  // open. 0.198.2: during render, from the last values seen, not in an effect.
+  const [seen, setSeen] = useState<{ open: boolean; group: PilotGroup | null }>({ open: false, group: null });
+  if (seen.open !== open || seen.group !== group) {
+    setSeen({ open, group });
+    if (open) {
+      setName(group?.name ?? '');
+      setDescription(group?.description ?? '');
+      setIds(group?.members.map((m) => m.endpointId) ?? []);
+      setError('');
+    }
+  }
 
   const save = useMutation({
     mutationFn: () => rolloutsApi.savePilotGroup({
@@ -357,24 +362,32 @@ function CreateRolloutDialog({
   const [allowSignatureOnly, setAllowSignatureOnly] = useState(false);
   const [error, setError] = useState('');
 
-  // Reset every time the dialog opens.
-  useEffect(() => {
-    if (!open) return;
-    setName(''); setComponent('RUSTDESK'); setTargetVersion(''); setEndpointIds([]); setBusinessIds([]);
-    setPilotGroupId(''); setBatchSize('10'); setFailureThreshold('1'); setMaxAttempts('3');
-    setBackoffMinutes('30'); setVerifyTimeoutMinutes('60'); setUseWindow(false); setTimeZone(localTimeZone());
-    setWindows([{ days: [1, 2, 3, 4, 5], start: '22:00', end: '05:00' }]);
-    setDeferOnUnknownSession(true); setAllowSignatureOnly(false); setError('');
-  }, [open]);
-
-  // Pre-fill the target: the pinned (or latest) RustDesk release, or this
-  // server's own version for the agent — the only agent version it can serve.
+  // Reset every time the dialog opens, then pre-fill the target: the pinned
+  // (or latest) RustDesk release, or this server's own version for the agent
+  // — the only agent version it can serve — again whenever the component or
+  // those versions change while it is open. 0.198.2: during render, from the
+  // last values seen, not in two effects; the result is what the effects left.
   const rustdeskDefault = pin?.pinnedVersion ?? pin?.latestVersion ?? '';
-  useEffect(() => {
-    if (!open) return;
-    if (component === 'AGENT') setTargetVersion(appVersion?.version ?? '');
-    else setTargetVersion((v) => (v && v !== appVersion?.version ? v : rustdeskDefault));
-  }, [open, component, appVersion?.version, rustdeskDefault]);
+  const appV = appVersion?.version;
+  const [seen, setSeen] = useState<{ open: boolean; component: 'RUSTDESK' | 'AGENT'; appV?: string; rustdeskDefault: string }>(
+    { open: false, component: 'RUSTDESK', appV: undefined, rustdeskDefault: '' });
+  if (seen.open !== open || seen.component !== component || seen.appV !== appV || seen.rustdeskDefault !== rustdeskDefault) {
+    const opening = open && !seen.open;
+    const comp = opening ? 'RUSTDESK' : component;
+    setSeen({ open, component: comp, appV, rustdeskDefault });
+    if (opening) {
+      setName(''); setComponent('RUSTDESK'); setEndpointIds([]); setBusinessIds([]);
+      setPilotGroupId(''); setBatchSize('10'); setFailureThreshold('1'); setMaxAttempts('3');
+      setBackoffMinutes('30'); setVerifyTimeoutMinutes('60'); setUseWindow(false); setTimeZone(localTimeZone());
+      setWindows([{ days: [1, 2, 3, 4, 5], start: '22:00', end: '05:00' }]);
+      setDeferOnUnknownSession(true); setAllowSignatureOnly(false); setError('');
+    }
+    if (open) {
+      if (comp === 'AGENT') setTargetVersion(appV ?? '');
+      else if (opening) setTargetVersion(rustdeskDefault);
+      else setTargetVersion((v) => (v && v !== appV ? v : rustdeskDefault));
+    }
+  }
 
   const int = (s: string) => Number.parseInt(s, 10);
   const numbersValid =

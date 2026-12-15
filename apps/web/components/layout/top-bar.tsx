@@ -31,7 +31,8 @@ export function TopBar() {
   // (UX P1-17: it fell to the page body, and a keyboard user started over).
   const returnTo = useRef<HTMLElement | null>(null);
   const mac = useIsMac();
-  const drawer = useNavDrawer();
+  // Destructured (0.198.2): the trigger's ref apart from the values render reads.
+  const { triggerRef: drawerTriggerRef, open: drawerOpen, setOpen: setDrawerOpen } = useNavDrawer();
   const { prefs, setPrefs } = useNavigation();
 
   useEffect(() => {
@@ -54,12 +55,12 @@ export function TopBar() {
     <header className="relative z-30 flex h-12 shrink-0 items-center gap-1.5 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-4" data-testid="top-bar">
       <button
         type="button"
-        ref={drawer.triggerRef}
-        onClick={() => drawer.setOpen(true)}
+        ref={drawerTriggerRef}
+        onClick={() => setDrawerOpen(true)}
         aria-label="Open menu"
         aria-haspopup="dialog"
-        aria-expanded={drawer.open}
-        aria-controls={drawer.open ? NAV_DRAWER_ID : undefined}
+        aria-expanded={drawerOpen}
+        aria-controls={drawerOpen ? NAV_DRAWER_ID : undefined}
         data-testid="nav-drawer-trigger"
         className={cn(headerButton, 'w-8 px-0 md:hidden')}
       >

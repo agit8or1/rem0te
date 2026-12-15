@@ -2,7 +2,8 @@
 
 import { DeliveryDiagnostics } from '@/components/reports/delivery-diagnostics';
 import { SavedFilters, SAVED_FILTER_REPORTS } from '@/components/reports/saved-filters';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useHydrated, useLocationSearch } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
@@ -101,9 +102,9 @@ type ListData = { schedules: Schedule[]; recipients: { id: string; address: stri
  * another period is prefilled weekly and the page says so.
  */
 type Prefill = { businessId: string | null; tenantId: string | null; form: Partial<ReportScheduleInput>; label: string; periodNote: string | null };
-function readPrefill(): Prefill | null {
+function readPrefill(search: string): Prefill | null {
   try {
-    const q = new URLSearchParams(window.location.search);
+    const q = new URLSearchParams(search);
     const r = REPORTS.find((x) => x.id === q.get('report'));
     if (!r) return null;
     const id = (k: string) => (/^[A-Za-z0-9_-]{8,64}$/.test(q.get(k) ?? '') ? q.get(k)! : null);
@@ -111,7 +112,7 @@ function readPrefill(): Prefill | null {
     const days = q.get('days');
     const monthly = days === '30';
     // 0.138: a Center export link's format and filters, closed values only (unknown ones are dropped).
-    const exp = readExportPrefill(window.location.search);
+    const exp = readExportPrefill(search);
     return {
       businessId: id('businessId'),
       // 0.150 (§142): a tenant's level, from a Center link only (readExportPrefill: the three reports, a well-formed id).
@@ -149,13 +150,19 @@ export default function ReportSchedulesPage() {
   const allowed = useMayOwnSchedules();
   // undefined until the address bar has been read (after mount).
   const [prefill, setPrefill] = useState<Prefill | null | undefined>(undefined);
-  useEffect(() => { setPrefill(readPrefill()); }, []);
+  // 0.198.2: this and the adjustments below happen during render, each when what it follows changes, not in effects.
+  const hydrated = useHydrated();
+  const search = useLocationSearch();
+  if (hydrated && prefill === undefined) setPrefill(readPrefill(search));
   // A Platform Admin arrives on the report's business; anyone else always works in their own.
-  useEffect(() => {
-    if (!isPlatformAdmin) return;
-    if (prefill?.businessId) setPicked(prefill.businessId);
-    else if (prefill?.tenantId) setPicked(`t:${prefill.tenantId}`);
-  }, [prefill, isPlatformAdmin]);
+  const [pickedFor, setPickedFor] = useState({ prefill, isPlatformAdmin });
+  if (pickedFor.prefill !== prefill || pickedFor.isPlatformAdmin !== isPlatformAdmin) {
+    setPickedFor({ prefill, isPlatformAdmin });
+    if (isPlatformAdmin) {
+      if (prefill?.businessId) setPicked(prefill.businessId);
+      else if (prefill?.tenantId) setPicked(`t:${prefill.tenantId}`);
+    }
+  }
 
   const { data, error } = useQuery<ListData>({ queryKey: ['report-schedules', businessId, tenantId], queryFn: () => reportSchedulesApi.list(businessId, tenantId).then((r) => r.data.data), enabled: allowed, retry: false });
   // 0.150: a tenant's schedule names only the Center's three reports that read a tenant.
@@ -186,16 +193,23 @@ export default function ReportSchedulesPage() {
   const [diagOpen, setDiagOpen] = useState<string | null>(null);
   const askSchedule = useAsks('reports.schedule');
   const prefillApplies = !!prefill && (isPlatformAdmin ? prefill.businessId === businessId && (prefill.tenantId ?? null) === tenantId : !!businessId && !prefill.tenantId);
-  useEffect(() => {
+  // The form starts again when the business, tenant or prefill changes (and once after hydration, as on mount).
+  const [formFor, setFormFor] = useState<{ businessId: string | null; tenantId: string | null; prefill: Prefill | null | undefined; prefillApplies: boolean } | null>(null);
+  if (hydrated && (!formFor || formFor.businessId !== businessId || formFor.tenantId !== tenantId || formFor.prefill !== prefill || formFor.prefillApplies !== prefillApplies)) {
+    setFormFor({ businessId, tenantId, prefill, prefillApplies });
     setEditing(null);
     const base = tenantId ? { ...blank(), report: 'security-summary' as ScheduledReportKey, format: 'pdf' as ScheduleFormat } : blank();
     setForm(prefill && prefillApplies ? { ...base, ...prefill.form } : base);
-  }, [businessId, tenantId, prefill, prefillApplies]);
+  }
   // A prefilled control the catalog does not list (in its category) is dropped once the catalog is read; an edit keeps what is stored.
-  useEffect(() => {
-    if (!catalog || editing) return;
-    setForm((f) => (f.filters?.controlId && !keepCatalogControl(f.filters.controlId, catalog, f.filters.category) ? { ...f, filters: { ...f.filters, controlId: null } } : f));
-  }, [catalog, editing, form.filters?.controlId]);
+  const controlId = form.filters?.controlId;
+  const [checkedFor, setCheckedFor] = useState<{ catalog: CatalogControl[] | undefined; editing: string | null; controlId: string | null | undefined } | null>(null);
+  if (!checkedFor || checkedFor.catalog !== catalog || checkedFor.editing !== editing || checkedFor.controlId !== controlId) {
+    setCheckedFor({ catalog, editing, controlId });
+    if (catalog && !editing) {
+      setForm((f) => (f.filters?.controlId && !keepCatalogControl(f.filters.controlId, catalog, f.filters.category) ? { ...f, filters: { ...f.filters, controlId: null } } : f));
+    }
+  }
   const refresh = () => qc.invalidateQueries({ queryKey: ['report-schedules'] });
   const save = useMutation({
     mutationFn: () => {

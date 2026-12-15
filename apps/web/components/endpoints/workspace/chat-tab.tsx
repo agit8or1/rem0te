@@ -93,16 +93,28 @@ function Transcript({ endpointId, conversationId, live, canAck }: { endpointId: 
   });
   // Not recorded (0.36): the server deletes a message once both sides have it,
   // so this panel keeps what it has seen, for as long as the page is open.
-  const kept = useRef<Map<string, Message>>(new Map());
+  // Kept in state, merged when a new transcript arrives, because a ref may not
+  // be read during render (0.198.2).
+  const [kept, setKept] = useState<Map<string, Message>>(() => new Map());
+  const [keptFrom, setKeptFrom] = useState<typeof data>(undefined);
   const acked = useRef<Set<string>>(new Set());
   const recorded = data?.recorded ?? true;
-  if (data && !recorded) for (const m of data.messages) kept.current.set(m.id, m);
-  const messages = !data ? [] : recorded ? data.messages : Array.from(kept.current.values());
-  const toAck = !data || recorded || !canAck || !live ? [] : data.messages.filter((m) => m.sender === 'END_USER' && !acked.current.has(m.id)).map((m) => m.id);
-  const ackKey = toAck.join(',');
+  if (data !== keptFrom) {
+    setKeptFrom(data);
+    if (data && !recorded) {
+      const next = new Map(kept);
+      for (const m of data.messages) next.set(m.id, m);
+      setKept(next);
+    }
+  }
+  const messages = !data ? [] : recorded ? data.messages : Array.from(kept.values());
+  // Every reply that could need acknowledging; the effect drops the ones
+  // already acknowledged, since `acked` is a ref (0.198.2).
+  const ackKey = !data || recorded || !canAck || !live ? '' : data.messages.filter((m) => m.sender === 'END_USER').map((m) => m.id).join(',');
   useEffect(() => {
     if (!ackKey) return;
-    const ids = ackKey.split(',');
+    const ids = ackKey.split(',').filter((id) => !acked.current.has(id));
+    if (ids.length === 0) return;
     ids.forEach((id) => acked.current.add(id));
     endpointsApi.chatAck(endpointId, conversationId, ids).catch(() => ids.forEach((id) => acked.current.delete(id)));
   }, [ackKey, endpointId, conversationId]);

@@ -46,17 +46,19 @@ export function CustomerReportBrandingCard({ businessId }: { businessId: string 
   const [file, setFile] = React.useState<File | null>(null);
   const [preview, setPreview] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => { if (q.data) setName(q.data.name ?? ''); }, [q.data]);
-  // The preview is the chosen file's own bytes, in this browser only; released when it changes or the card goes.
-  React.useEffect(() => {
-    if (!file) { setPreview(null); return; }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  // The name follows each read from the server, during render rather than in an effect (0.198.2).
+  const [seen, setSeen] = React.useState<CustomerReportBranding | undefined>(undefined);
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data) setName(q.data.name ?? '');
+  }
+  // The preview is the chosen file's own bytes, in this browser only; made when the file is chosen,
+  // released when it changes or the card goes.
+  const chooseFile = (file: File | null) => { setFile(file); setPreview(file ? URL.createObjectURL(file) : null); };
+  React.useEffect(() => { const url = preview; return () => { if (url) URL.revokeObjectURL(url); }; }, [preview]);
   const done = (title: string) => { toast({ title }); void qc.invalidateQueries({ queryKey: key }); };
   const fail = async (e: unknown, title: string) => toast({ title, description: await refusalMessage(e, 'The change was refused.'), variant: 'destructive' });
-  const clearFile = () => { setFile(null); if (fileRef.current) fileRef.current.value = ''; };
+  const clearFile = () => { chooseFile(null); if (fileRef.current) fileRef.current.value = ''; };
 
   const saveName = useMutation({
     mutationFn: () => api.put(`/report-branding/customers/${encodeURIComponent(businessId)}/name`, { name: name.trim() || null }),
@@ -106,7 +108,7 @@ export function CustomerReportBrandingCard({ businessId }: { businessId: string 
             {logo ? `On file: ${logo.type === 'image/png' ? 'PNG' : 'JPEG'}, ${logo.width} × ${logo.height} pixels, ${Math.ceil(logo.bytes / 1024)} KB.` : 'No logo on file.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <input id="customer-branding-logo" ref={fileRef} type="file" accept="image/png,image/jpeg" className="text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input id="customer-branding-logo" ref={fileRef} type="file" accept="image/png,image/jpeg" className="text-sm" onChange={(e) => chooseFile(e.target.files?.[0] ?? null)} />
             <Button type="button" variant="outline" disabled={!file || tooBig || upload.isPending} onClick={() => upload.mutate()}>Upload logo</Button>
             {file && <Button type="button" variant="ghost" onClick={clearFile}>Clear</Button>}
             {logo && <Button type="button" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>Remove logo</Button>}
@@ -114,7 +116,6 @@ export function CustomerReportBrandingCard({ businessId }: { businessId: string 
           {preview && (
             <div className="space-y-1" data-testid="customer-branding-preview">
               <p className="text-xs text-muted-foreground">Preview of the file you chose (not yet uploaded):</p>
-              {/* eslint-disable-next-line @next/next/no-img-element -- an object URL of local bytes, never a remote image */}
               <img src={preview} alt="Preview of the chosen logo" className="max-h-16 max-w-48 rounded border bg-background object-contain p-1" />
             </div>
           )}

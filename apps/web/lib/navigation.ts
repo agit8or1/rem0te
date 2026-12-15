@@ -11,21 +11,25 @@
  * resolves it through that record's own visibility rule and leaves out what
  * the caller cannot open; the page itself checks again when it loads.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { navigationApi, type NavItemKind, type NavPreferences, type NavPreferencesInput, type NavigationState } from './api-client';
 import { usePermissions } from './auth';
 import { NAV, pageLabel, type NavCtx } from '@/components/layout/nav-model';
+import { useBrowserValue } from './client-hooks';
 
 export const NAV_KEY = ['me', 'navigation'] as const;
 const MIRROR = 'nav.prefs';
 
 const DEFAULTS: NavPreferences = { mode: 'standard', sidebarCollapsed: false, pinnedGroups: [], density: 'comfortable', workspace: 'all', dashboardLayout: 'role', dashboardPanels: [], contextBusiness: null };
 
-function readMirror(): Partial<NavPreferences> {
+function readMirrorRaw(): string | null {
+  try { return window.localStorage.getItem(MIRROR); } catch { return null; }
+}
+function parseMirror(raw: string | null): Partial<NavPreferences> {
   try {
-    const v = JSON.parse(window.localStorage.getItem(MIRROR) ?? 'null');
+    const v = JSON.parse(raw ?? 'null');
     if (!v || typeof v !== 'object') return {};
     const groups = new Set(NAV.map((s) => s.id));
     return {
@@ -54,8 +58,11 @@ export function useNavCtx(): NavCtx {
 export function useNavigation() {
   const qc = useQueryClient();
   const { user } = usePermissions();
-  const [mirror, setMirror] = useState<Partial<NavPreferences>>({});
-  useEffect(() => { setMirror(readMirror()); }, []);
+  // The stored mirror, read in the browser after hydration (0.198.2); once a change is saved here, that change.
+  const raw = useBrowserValue(readMirrorRaw, null);
+  const stored = useMemo(() => parseMirror(raw), [raw]);
+  const [saved, setMirror] = useState<Partial<NavPreferences> | null>(null);
+  const mirror = saved ?? stored;
   const q = useQuery<NavigationState>({
     queryKey: NAV_KEY,
     queryFn: () => navigationApi.get().then((r) => r.data.data),
@@ -141,8 +148,8 @@ export function useApplyDensity(density: NavPreferences['density']) {
 }
 
 export function useIsMac() {
-  const [mac, setMac] = useState(false);
-  useEffect(() => { try { setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)); } catch { /* unknown platform */ } }, []);
-  return mac;
+  return useBrowserValue(() => {
+    try { return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent); } catch { return false; /* unknown platform */ }
+  }, false);
 }
 

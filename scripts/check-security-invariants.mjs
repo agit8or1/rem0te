@@ -12080,15 +12080,16 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/\/reports\/schedules\?/.test(findings + center),
     'findings/page.tsx / page.tsx');
   const sched = code(read('apps/web/app/(app)/reports/schedules/page.tsx'));
-  const prefillFn = (sched.match(/function readPrefill\(\)[\s\S]*?\n\}\n/) ?? [''])[0];
+  const prefillFn = (sched.match(/function readPrefill\(search: string\)[\s\S]*?\n\}\n/) ?? [''])[0];
   check('§130: the schedule page only fills its form: the export prefill inside its own readPrefill, one Create, one Save',
-    /const exp = readExportPrefill\(window\.location\.search\);/.test(prefillFn) && (sched.match(/readExportPrefill\(/g) ?? []).length === 1
+    /const exp = readExportPrefill\(search\);/.test(prefillFn) && (sched.match(/readExportPrefill\(/g) ?? []).length === 1
       && (sched.match(/reportSchedulesApi\.create\(/g) ?? []).length === 1 && (sched.match(/save\.mutate\(\)/g) ?? []).length === 1
-      && /useEffect\(\(\) => \{ setPrefill\(readPrefill\(\)\); \}, \[\]\);/.test(sched),
+      // 0.198.2 (web.react-compiler-lint): read once after hydration during render, no longer in a mount effect.
+      && /if \(hydrated && prefill === undefined\) setPrefill\(readPrefill\(search\)\);/.test(sched) && /const search = useLocationSearch\(\);/.test(sched),
     'reports/schedules/page.tsx');
   check('§130: its control picker offers only the server\'s catalog, and a prefilled control the catalog does not list is dropped',
     /controlOptions\(catalog, form\.filters\?\.category\)\.map/.test(sched) && /r\.data\?\.data\?\.facets\?\.controls/.test(sched)
-      && /if \(!catalog \|\| editing\) return;/.test(sched) && /keepCatalogControl\(f\.filters\.controlId, catalog, f\.filters\.category\)/.test(sched)
+      && /if \(catalog && !editing\) \{/.test(sched) && /keepCatalogControl\(f\.filters\.controlId, catalog, f\.filters\.category\)/.test(sched)
       && /return controlOptions\(catalog, category\)\.some\(\(c\) => c\.id === controlId\) \? controlId : null;/.test(libc) && /if \(!controlId \|\| !catalog\) return null;/.test(libc),
     'reports/schedules/page.tsx / keepCatalogControl');
   const sctl = code(read('apps/api/src/reports/report-schedules.controller.ts'));

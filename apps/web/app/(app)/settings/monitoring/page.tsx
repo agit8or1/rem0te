@@ -2,13 +2,14 @@
 
 import { FormTemplatePicker } from '@/components/common/form-template-picker';
 import { MAINTENANCE_TEMPLATES, NOTIFY_TEMPLATES, maintenancePreview, notifyPreview } from '@/lib/form-templates';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, BellOff, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { businessesApi, emailApi, integrationsApi, monitoringApi, type EmailRecipientView, type MonitorKindId, type Severity } from '@/lib/api-client';
 import { EmailOffNotice, RecipientsCard } from '@/components/email/recipients-card';
 import { usePermissions } from '@/lib/auth';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import { PageHeader } from '@/components/common/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -161,14 +162,17 @@ function Notice({ n }: { n: { ok: boolean; text: string } | null }) {
 export default function MonitoringSettingsPage() {
   const { user, isPlatformAdmin, canManageTechnicians, technician, businessId: ownBusiness } = usePermissions();
   const msp = (isPlatformAdmin || canManageTechnicians) && !technician;
-  const [picked, setPicked] = useState('');
   // ?businessId= opens one business's policies (Add device links here). Read
   // after mount so the page still prerenders; only meaningful to someone who
   // may pick a business at all, and the server re-checks the choice.
-  useEffect(() => {
-    const b = new URLSearchParams(window.location.search).get('businessId');
-    if (b && /^[a-z0-9]{10,40}$/.test(b)) setPicked(b);
-  }, []);
+  // 0.198.2: read without an effect; the address's until one is picked here.
+  const search = useLocationSearch();
+  const urlBusiness = useBrowserValue(() => {
+    const b = new URLSearchParams(search).get('businessId');
+    return b && /^[a-z0-9]{10,40}$/.test(b) ? b : '';
+  }, '');
+  const [pickedSet, setPicked] = useState<string | null>(null);
+  const picked = pickedSet ?? urlBusiness;
   const businessId = ownBusiness ?? (picked || null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const fail = (e: unknown) => setNotice({ ok: false, text: apiError(e).message });

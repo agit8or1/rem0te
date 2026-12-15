@@ -38,6 +38,7 @@ import { exceptedLabel } from '@/lib/security-exceptions';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { cn } from '@/lib/utils';
 import { SavedFilters } from '@/components/reports/saved-filters';
+import { useHydrated, useLocationSearch } from '@/lib/client-hooks';
 import {
   CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL, centerParams, findingBadge,
   type FindingFilter, type FindingsPage, type Child,
@@ -55,22 +56,25 @@ export default function SecurityFindingsPage() {
   const [accepting, setAccepting] = React.useState<(ExceptableFinding & { canWiden: boolean }) | null>(null);
   const allowed = can(CAP.SECURITY_VIEW);
   const gate = permissionGate(permsLoading, allowed);
-  const [f, setF] = React.useState<Filters>(EMPTY);
-  const [page, setPage] = React.useState(1);
-  const [ready, setReady] = React.useState(false);
-  React.useEffect(() => {
+  // 0.198.2: the filters in the address until one is changed here, read
+  // without an effect; the address then follows the filters (below).
+  const search = useLocationSearch();
+  const urlF = React.useMemo<Filters>(() => {
     try {
-      const q = new URLSearchParams(window.location.search);
-      setF((x) => ({ ...x, ...Object.fromEntries(KEYS.filter((k) => q.get(k)).map((k) => [k, q.get(k)!])) }));
-    } catch { /* no URL state */ }
-    setReady(true);
-  }, []);
+      const q = new URLSearchParams(search);
+      return { ...EMPTY, ...Object.fromEntries(KEYS.filter((k) => q.get(k)).map((k) => [k, q.get(k)!])) };
+    } catch { return EMPTY; /* no URL state */ }
+  }, [search]);
+  const [fSet, setF] = React.useState<Filters | null>(null);
+  const f = fSet ?? urlF;
+  const [page, setPage] = React.useState(1);
+  const ready = useHydrated();
   React.useEffect(() => {
     if (!ready) return;
     const s = new URLSearchParams(centerParams(f)).toString();
     window.history.replaceState(null, '', `${window.location.pathname}${s ? `?${s}` : ''}`);
   }, [f, ready]);
-  const set = (k: keyof Filters, v: string) => { setF((x) => ({ ...x, [k]: v, ...(k === 'customerId' ? { siteId: '' } : {}) })); setPage(1); };
+  const set = (k: keyof Filters, v: string) => { setF((x) => ({ ...(x ?? f), [k]: v, ...(k === 'customerId' ? { siteId: '' } : {}) })); setPage(1); };
   const params = centerParams(f);
 
   const list = useQuery({

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.198.1",
+  "version": "0.198.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 391,
   "levels": {
     "implementation": {
-      "complete": 358,
+      "complete": 359,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 30
+      "not_started": 29
     },
     "testing": {
       "validated": 67,
-      "automated": 278,
-      "none": 46
+      "automated": 279,
+      "none": 45
     },
     "readiness": {
       "production": 52,
@@ -317,6 +317,7 @@
     "deps.otplib-13",
     "releases.target-manifest-parity",
     "releases.node-22",
+    "web.react-compiler-lint",
     "ra.rustdesk-permissions-explicit",
     "ra.installer-password-confirmation",
     "ra.unlock-privacy-session",
@@ -356,7 +357,6 @@
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
-    "web.react-compiler-lint",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.csp-image-origins"
@@ -674,7 +674,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 79,
-      "development": 97,
+      "development": 99,
       "testing": 62,
       "readiness": 30
     },
@@ -3812,8 +3812,8 @@
       "id": "web.react-compiler-lint",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

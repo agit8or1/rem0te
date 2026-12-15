@@ -119,7 +119,9 @@ export function DocsBrowser({ children }: { children?: React.ReactNode }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  useEffect(() => setCursor(0), [query]);
+  // A new query starts at the first hit, set during render rather than in an effect (0.198.2).
+  const [cursorFor, setCursorFor] = useState(query);
+  if (cursorFor !== query) { setCursorFor(query); setCursor(0); }
 
   const go = (h: Hit) => { setQuery(''); router.push(`/docs/${h.page.slug}${h.id ? `#${h.id}` : ''}`); };
 

@@ -23,7 +23,8 @@ api.interceptors.response.use(
     if (typeof window !== 'undefined' && error?.response?.status === 401
       && !['/login', '/mfa'].includes(window.location.pathname)) {
       const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
-      window.location.href = `/login?returnTo=${returnTo}`;
+      // Still a full page load (0.198.2), now to an absolute URL: this runs outside React, with no router.
+      window.location.href = new URL(`/login?returnTo=${returnTo}`, window.location.origin).toString();
     }
     return Promise.reject(error);
   },

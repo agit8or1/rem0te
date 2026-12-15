@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { sessionsApi, endpointsApi } from '@/lib/api-client';
@@ -98,8 +99,11 @@ export default function SessionsPage() {
   const canConnect = can(CAP.COMPUTERS_CONNECT);
   const [detailId, setDetailId] = useState<string | null>(null);
   // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /sessions applies its own scope to it.
-  const [biz, setBiz] = useState<string | null>(null);
-  useEffect(() => { setBiz(scopeParam(window.location.search)); }, []);
+  // Read from the address after hydration (0.198.2); clearing the filter wins over it.
+  const search = useLocationSearch();
+  const bizInUrl = useBrowserValue(() => scopeParam(search), null);
+  const [cleared, setCleared] = useState(false);
+  const biz = cleared ? null : bizInUrl;
 
   const { data: sessionsData, isLoading: sessionsLoading } = useQuery({
     queryKey: ['sessions', biz],
@@ -171,7 +175,7 @@ export default function SessionsPage() {
           </Button>
         )}
       </PageHeader>
-      {biz && <ScopeFilterNote onClear={() => { setBiz(null); window.history.replaceState(null, '', withoutScope(window.location.pathname, window.location.search)); }} />}
+      {biz && <ScopeFilterNote onClear={() => { setCleared(true); window.history.replaceState(null, '', withoutScope(window.location.pathname, window.location.search)); }} />}
 
       <Tabs defaultValue="connected">
         <TabsList>

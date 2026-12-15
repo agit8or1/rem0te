@@ -10,6 +10,7 @@ import { CardHeading } from '@/components/endpoints/card-heading';
 import { StatusBadge } from '@/components/common/status-badge';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { useToast } from '@/hooks/use-toast';
+import { useNow } from '@/lib/client-hooks';
 import { ConnectTimelineNotes, type ConnectTimelineView } from '@/components/sessions/connect-timeline-notes';
 import {
   BADGE_TONE, FACT_TITLE, REPAIR_WHO_LABEL, agoText, toneOf, type Fact,
@@ -86,8 +87,10 @@ export function RemoteHealthCard({ endpointId, canSeeSessions }: { endpointId: s
     queryFn: () => sessionsApi.attempts(endpointId).then((r) => r.data.data as { attempts: Attempt[]; refusalsShown: 'all' | 'own'; days: number; cannotSee: string[]; consent: { enforced: boolean; text: string } }),
     enabled: canSeeSessions,
   });
-  const [now, setNow] = React.useState<number | null>(null);
-  React.useEffect(() => { setNow(Date.now()); }, [q.dataUpdatedAt]);
+  // 0.198.2: the shared clock, never earlier than the last read's arrival
+  // (which is what the effect this replaced took as now); null until hydrated.
+  const clock = useNow();
+  const now = clock === null ? null : Math.max(clock, q.dataUpdatedAt);
   const v = q.data;
 
   return (

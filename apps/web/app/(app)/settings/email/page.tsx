@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
@@ -45,9 +45,8 @@ export default function EmailSettingsPage() {
   const [f, setF] = useState<Form | null>(null);
   const [testTo, setTestTo] = useState('');
   const askSave = useAsks('email.relay');
-  useEffect(() => {
-    if (data && !f) setF({ enabled: data.enabled, host: data.host ?? '', port: String(data.port ?? 587), tlsMode: data.tlsMode ?? 'starttls', username: data.username ?? '', password: '', clearPassword: false, fromAddress: data.fromAddress ?? '', fromName: data.fromName ?? '' });
-  }, [data, f]);
+  // Seeded from the first answer, and again after a save or discard, during render rather than in an effect (0.198.2).
+  if (data && !f) setF({ enabled: data.enabled, host: data.host ?? '', port: String(data.port ?? 587), tlsMode: data.tlsMode ?? 'starttls', username: data.username ?? '', password: '', clearPassword: false, fromAddress: data.fromAddress ?? '', fromName: data.fromName ?? '' });
 
   const relayMoved = !!data?.configured && !!f && (f.host.trim().toLowerCase() !== data.host || Number(f.port) !== data.port || (f.username.trim() || null) !== (data.username ?? null) || f.tlsMode !== data.tlsMode);
   const save = useMutation({

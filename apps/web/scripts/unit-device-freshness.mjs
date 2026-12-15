@@ -97,17 +97,44 @@ check('a time in the future is "just now", never negative', F.relativeAge(iso(-3
 check('the sentence names stale', F.freshnessText({ label: 'Last check-in', at: iso(2 * HB), verdict: 'stale' }, NOW) === 'Last check-in 1 h ago — stale');
 check('the sentence says not reported yet', F.freshnessText({ label: 'Update scan', at: null, verdict: 'unknown' }, NOW) === 'Update scan: not reported yet');
 
-// The page passes the existing constants, never literals.
+// The page passes the existing constants, never literals. From 0.198.2 the
+// clock is useNow() (React Compiler purity: no Date.now() in render), which is
+// null before hydration, so nothing is said until it ticks.
 const page = readFileSync(join(WEB, 'app', '(app)', 'endpoints', '[id]', 'page.tsx'), 'utf8');
-check('the page passes HEARTBEAT_STALE_MS from lib/connectivity', /tabFreshness\(active, \{[\s\S]*?\}, Date\.now\(\), HEARTBEAT_STALE_MS\)/.test(page) && /import \{ HEARTBEAT_STALE_MS \} from '@\/lib\/connectivity'/.test(page));
+check('the page passes HEARTBEAT_STALE_MS from lib/connectivity', /tabFreshness\(active, \{[\s\S]*?\}, now, HEARTBEAT_STALE_MS\)/.test(page) && /const now = useNow\(\);/.test(page) && /import \{ HEARTBEAT_STALE_MS \} from '@\/lib\/connectivity'/.test(page));
 check('the page passes the snapshot tabs\' own OLD_MS', /snapshotStaleMs: SNAPSHOT_OLD_MS/.test(page) && /OLD_MS as SNAPSHOT_OLD_MS/.test(page));
-check('the page says nothing until the source has loaded', /const freshness = !loaded \? null : tabFreshness\(/.test(page));
+check('the page says nothing until the source has loaded', /const freshness = !loaded \|\| now === null \? null : tabFreshness\(/.test(page));
 const snap = readFileSync(join(WEB, 'components', 'endpoints', 'workspace', 'snapshot-tabs.tsx'), 'utf8');
 const hook = snap.match(/export function useSnapshotTakenAt[\s\S]*?\n\}/)?.[0] ?? '';
 const own = snap.match(/function useSnapshot\([\s\S]*?\n\}/)?.[0] ?? '';
 check('the snapshot time is read through the tab\'s own query key and route',
   /queryKey: \['diagnostics-snapshot', endpointId, key\]/.test(hook) && /queryKey: \['diagnostics-snapshot', endpointId, key\]/.test(own)
     && hook.includes('/diagnostics/snapshots/${key}') && own.includes('/diagnostics/snapshots/${key}') && /enabled: !!key/.test(hook));
+
+// 0.198.2: the clock the page reads. useSyncExternalStore resubscribes when
+// subscribe changes identity; an inline closure looped (React #185) and the
+// device page fell into its error boundary. One subscribe per interval, and the
+// time is never cleared on unsubscribe.
+const hooks = readFileSync(join(WEB, 'lib', 'client-hooks.ts'), 'utf8');
+const useNowFn = hooks.match(/export function useNow\([\s\S]*?\n\}/)?.[0] ?? '';
+check('useNow hands React the same subscribe and getSnapshot every render', /useSyncExternalStore<number \| null>\(c\.subscribe, c\.get, serverNow\)/.test(useNowFn) && !/=>/.test(useNowFn.replace(/^[^{]*\{/, '')));
+check('the clock is never cleared when the last subscriber leaves', !/c\.now = null/.test(hooks) && /now: number;/.test(hooks));
+
+// 0.198.2: the address during render is useLocationSearch(), never
+// window.location.search, which still holds the previous page's query on a
+// client-side navigation (a schedule link opened an empty form; a rule group's
+// link listed every computer). Every useBrowserValue reader in the app is checked.
+{
+  const { readdirSync, statSync } = await import('node:fs');
+  const walk = (d) => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : /\.tsx?$/.test(n) ? [f] : []; });
+  const bad = [];
+  for (const f of [...walk(join(WEB, 'app')), ...walk(join(WEB, 'components'))]) {
+    const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/useBrowserValue(?:<[^>]*>)?\(\(\) => \{?[\s\S]{0,200}?window\.location\.search/g)) bad.push(f.slice(WEB.length + 1));
+  }
+  check('no useBrowserValue reads window.location.search (useLocationSearch is the address during render)', bad.length === 0, bad.join(', '));
+  check('useLocationSearch is the router\'s query, empty until hydrated', /export function useLocationSearch\(\): string \{\n  const params = useSearchParams\(\);\n  const hydrated = useHydrated\(\);\n  if \(!hydrated\) return '';/.test(hooks));
+}
 
 console.log(`unit-device-freshness: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

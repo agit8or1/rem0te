@@ -53,7 +53,13 @@ export function VulnAcceptDialog({ exposure, groups, onClose, onDone }: {
   const [scope, setScope] = React.useState<ScopeKind>('endpoint');
   const [groupId, setGroupId] = React.useState('');
   const [ack, setAck] = React.useState(false);
-  React.useEffect(() => { if (exposure) { setReason(''); setDays(DEFAULT_EXPIRY_DAYS); setScope('endpoint'); setGroupId(groups?.[0]?.id ?? ''); setAck(false); } }, [exposure, groups]);
+  // Cleared for each exposure opened (or new group list). 0.198.2: during
+  // render, from the last values seen, not in an effect.
+  const [seen, setSeen] = React.useState<{ exposure: ExceptableExposure | null; groups?: { id: string; name: string }[] }>({ exposure: null, groups: undefined });
+  if (seen.exposure !== exposure || seen.groups !== groups) {
+    setSeen({ exposure, groups });
+    if (exposure) { setReason(''); setDays(DEFAULT_EXPIRY_DAYS); setScope('endpoint'); setGroupId(groups?.[0]?.id ?? ''); setAck(false); }
+  }
   const needsAck = !!exposure && exposure.kev !== 'not_listed';
   const m = useMutation({
     mutationFn: () => vulnExceptionsApi.create({

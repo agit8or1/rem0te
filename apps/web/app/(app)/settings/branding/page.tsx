@@ -1,7 +1,7 @@
 'use client';
 
 import { useCurrentUser, usePermissions } from '@/lib/auth';
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
@@ -39,7 +39,11 @@ export default function BrandingPage() {
     footerText: '',
   });
 
-  useEffect(() => {
+  // Refilled from each new read of the platform. 0.198.2: during render, from
+  // the last read seen, rather than in an effect.
+  const [seenTenant, setSeenTenant] = useState<typeof tenant>(undefined);
+  if (seenTenant !== tenant) {
+    setSeenTenant(tenant);
     if (tenant) {
       const branding = (tenant as Record<string, unknown>).branding as Record<string, unknown> | null;
       if (branding) {
@@ -53,7 +57,7 @@ export default function BrandingPage() {
         });
       }
     }
-  }, [tenant]);
+  }
 
   const updateMutation = useMutation({
     mutationFn: () =>

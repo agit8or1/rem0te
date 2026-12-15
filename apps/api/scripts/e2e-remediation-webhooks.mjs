@@ -225,7 +225,11 @@ async function all() {
   check(data1.state === 'dismissed' && data1.pass_checked_at === null && data1.device_id === win2.id && data1.control_id === CONTROL && data1.category === ctl.category && data1.severity === ctl.severity
     && data1.closed_at === row2.dismissedAt.toISOString() && data1.requested_at === new Date(req2.requestedAt).toISOString(), 'dismissed, no reading time, the device, the control and the times', J(data1));
   check(d1?.json?.business_id === A.id && d1.json.type === 'remediation.closed', 'the envelope names the business and the event', J(d1?.json));
-  check(![NOTE, `HALO2-${sfx}`, ownerA.id, ownerA.email, win2.hostname, 'note', 'external'].some((v) => d1.body.includes(v)), 'never the note, the reference, who dismissed it or the device\'s name', d1?.body);
+  // The words "note" and "external" are looked for in the payload's key names,
+  // at every depth. As bare substrings of the body they also matched random
+  // ids: a business cuid starting "cmxnote…" failed a clean payload (0.198.2).
+  const keysOf = (o) => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
+  check(![NOTE, `HALO2-${sfx}`, ownerA.id, ownerA.email, win2.hostname].some((v) => d1.body.includes(v)) && !keysOf(d1?.json).some((k) => /note|external/i.test(k)), 'never the note, the reference, who dismissed it or the device\'s name', d1?.body);
   const close2 = await prisma.securityRemediationClose.findUnique({ where: { requestId: req2.id } });
   check(!!close2 && close2.state === 'dismissed' && close2.evidenceAt === null && +close2.at === +row2.dismissedAt && close2.customerId === A.id && close2.endpointId === win2.id, 'one close row, matching the request', J(close2));
 

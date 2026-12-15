@@ -11,7 +11,7 @@
  * The API scopes it (endpointVisibilityWhere, computers:view). It polls every
  * 5 s while something is moving and every minute otherwise.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { tasksApi } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
@@ -26,6 +26,7 @@ import { Label } from '@/components/ui/label';
 import { LastChecked, TaskRow } from '@/components/tasks/task-ui';
 import { mineParam, scopeParam, siteParam, withoutNarrowing } from '@/lib/scope-param';
 import { ScopeFilterNote } from '@/components/common/scope-filter-note';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 
 const STATES: { v: string; label: string }[] = [
   { v: 'in_flight', label: 'In progress' }, { v: 'scheduled', label: 'Scheduled' }, { v: 'approval', label: 'Pending approval' }, { v: 'problem', label: 'Failed or overdue' },
@@ -35,23 +36,30 @@ const select = 'flex h-9 rounded-md border border-input bg-background px-3 py-1 
 
 export default function TasksPage() {
   const { can, isLoading: permsLoading, user } = usePermissions();
-  const [state, setState] = useState('all');
-  const [type, setType] = useState('');
+  // The query string is read from the browser after hydration; a choice made
+  // on the page overrides it (0.198.2).
+  const search = useLocationSearch();
+  const urlState = useBrowserValue(() => {
+    const s = new URLSearchParams(search).get('state');
+    return s && STATES.some((x) => x.v === s) ? s : null;
+  }, null);
+  const urlType = useBrowserValue(() => {
+    const t = new URLSearchParams(search).get('type');
+    return t && TYPE_LABEL[t] ? t : null;
+  }, null);
+  const [stateChoice, setState] = useState<string | null>(null);
+  const [typeChoice, setType] = useState<string | null>(null);
+  const state = stateChoice ?? urlState ?? 'all';
+  const type = typeChoice ?? urlType ?? '';
   // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /tasks applies its own scope to it.
-  const [biz, setBiz] = useState<string | null>(null);
   // 0.167 (§158): ?siteId=… or ?mine=favorite from a narrowed dashboard; GET /tasks ANDs them with its own scope.
-  const [site, setSite] = useState<string | null>(null);
-  const [mine, setMine] = useState<'favorite' | null>(null);
-  useEffect(() => {
-    try {
-      const q = new URLSearchParams(window.location.search);
-      const s = q.get('state'); if (s && STATES.some((x) => x.v === s)) setState(s);
-      const t = q.get('type'); if (t && TYPE_LABEL[t]) setType(t);
-      setBiz(scopeParam(window.location.search));
-      setSite(siteParam(window.location.search));
-      setMine(mineParam(window.location.search));
-    } catch { /* no query */ }
-  }, []);
+  const urlBiz = useBrowserValue(() => scopeParam(search), null);
+  const urlSite = useBrowserValue(() => siteParam(search), null);
+  const urlMine = useBrowserValue(() => mineParam(search), null);
+  const [narrowingCleared, setNarrowingCleared] = useState(false);
+  const biz = narrowingCleared ? null : urlBiz;
+  const site = narrowingCleared ? null : urlSite;
+  const mine = narrowingCleared ? null : urlMine;
   const { data, isLoading, isError } = useQuery<TaskList>({
     queryKey: ['tasks', 'list', state, type, biz, site, mine],
     enabled: can(CAP.COMPUTERS_VIEW),
@@ -63,7 +71,7 @@ export default function TasksPage() {
   return (
     <div className="space-y-4 p-4 sm:p-6">
       <PageHeader title="Tasks" description="Everything sent or queued to your devices, and where each one is: scheduled, pending approval, queued for the next check-in, handed out, running or done." />
-      {(biz || site || mine) && <ScopeFilterNote what={mine ? 'your favourite devices' : site ? 'one site' : 'one customer'} onClear={() => { setBiz(null); setSite(null); setMine(null); window.history.replaceState(null, '', withoutNarrowing(window.location.pathname, window.location.search)); }} />}
+      {(biz || site || mine) && <ScopeFilterNote what={mine ? 'your favourite devices' : site ? 'one site' : 'one customer'} onClear={() => { setNarrowingCleared(true); window.history.replaceState(null, '', withoutNarrowing(window.location.pathname, window.location.search)); }} />}
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor="tasks-state" className="text-xs">Show</Label>

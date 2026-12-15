@@ -160,7 +160,12 @@ export function CommandPalette({ open, onOpenChange, returnFocusTo }: {
     const t = setTimeout(() => setQ(text.trim().replace(/\s+/g, ' ')), DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [text]);
-  useEffect(() => { if (!open) { setText(''); setQ(''); } }, [open]);
+  // Closing clears the search; adjusted during render rather than in an effect (0.198.2).
+  const [seenOpen, setSeenOpen] = useState(open);
+  if (seenOpen !== open) {
+    setSeenOpen(open);
+    if (!open) { setText(''); setQ(''); }
+  }
 
   const ready = q.length >= MIN && q.length <= MAX;
   const { data, error, isFetching } = useQuery({
@@ -191,7 +196,8 @@ export function CommandPalette({ open, onOpenChange, returnFocusTo }: {
   // groups were rebuilt for the same one: a navigation refetch rebuilds `pages`, and resetting on
   // that undid an ArrowDown already pressed (the search palette suite caught it).
   const answerKey = groups ? `q:${shown?.query ?? ''}` : 'idle';
-  useEffect(() => { setActive(0); }, [answerKey]);
+  const [seenAnswer, setSeenAnswer] = useState(answerKey);
+  if (seenAnswer !== answerKey) { setSeenAnswer(answerKey); setActive(0); }
   useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);
     el?.scrollIntoView({ block: 'nearest' });

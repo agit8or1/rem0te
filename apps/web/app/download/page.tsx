@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useBrowserValue } from '@/lib/client-hooks';
 
 interface RustdeskConfig {
   relayHost: string | null;
@@ -145,11 +146,10 @@ export default function DownloadPage() {
   const [config, setConfig] = useState<RustdeskConfig | null>(null);
   const [downloads, setDownloads] = useState<OsDownloads[] | null>(null);
   const [releaseVersion, setReleaseVersion] = useState<string | null>(null);
-  const [apiBase, setApiBase] = useState('');
+  // 0.198.2: this server's own address, read without an effect ('' in the prerender).
+  const apiBase = useBrowserValue(() => window.location.origin, '');
 
   useEffect(() => {
-    setApiBase(window.location.origin);
-
     fetch('/api/v1/public/rustdesk-config')
       .then((r) => r.json())
       .then((d) => d.data && setConfig(d.data))

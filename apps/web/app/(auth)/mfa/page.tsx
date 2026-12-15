@@ -101,7 +101,6 @@ function EnrolPanel() {
         <>
           <div className="flex justify-center">
             {/* A data: URL made by the API; next/image would refuse it without a loader. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={setup.qrCodeUrl} alt="Authenticator QR code" width={180} height={180} className="rounded border" />
           </div>
           <div className="space-y-1">

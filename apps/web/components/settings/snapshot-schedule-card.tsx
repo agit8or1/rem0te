@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Camera } from 'lucide-react';
 import { snapshotScheduleApi, type SnapshotSchedule, type SnapshotScheduleKey } from '@/lib/api-client';
@@ -40,8 +40,14 @@ export function SnapshotScheduleCard() {
     enabled: show,
     retry: false,
   });
+  // Each answer from the server (a read or a save) replaces the draft; adjusted
+  // during render rather than in an effect (0.198.2).
   const [draft, setDraft] = useState<SnapshotSchedule | null>(null);
-  useEffect(() => { if (data) setDraft(data); }, [data]);
+  const [seenData, setSeenData] = useState<typeof data>(undefined);
+  if (seenData !== data) {
+    setSeenData(data);
+    if (data) setDraft(data);
+  }
 
   const save = useMutation({
     mutationFn: (d: SnapshotSchedule) => snapshotScheduleApi.set({ enabled: d.enabled, minutes: d.minutes, watchMinutes: d.watchMinutes }).then((r) => r.data.data),

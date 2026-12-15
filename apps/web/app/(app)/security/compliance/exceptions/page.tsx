@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { centerParams, type Child } from '@/lib/security-compliance';
 import { SCOPE_LABEL, shortDate, stateText, type ExceptionRow, type ExceptionsPage } from '@/lib/security-exceptions';
 import { scopeParam } from '@/lib/scope-param';
+import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 
 const STATES = [['active', 'Active'], ['ended', 'Ended or expired'], ['all', 'All']] as const;
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
@@ -46,10 +47,13 @@ export default function SecurityExceptionsPage() {
   const confirmAsk = useConfirm();
   const { toast } = useToast();
   const [state, setState] = React.useState<'active' | 'ended' | 'all'>('active');
-  const [customerId, setCustomerId] = React.useState('');
   const [page, setPage] = React.useState(1);
   // 0.165 (ux.queue-links): ?customerId=… from the work queue; the Center's scope() applies its own rule to it.
-  React.useEffect(() => { const c = scopeParam(window.location.search, 'customerId'); if (c) setCustomerId(c); }, []);
+  // Read from the browser after hydration; a customer picked here overrides it (0.198.2).
+  const search = useLocationSearch();
+  const urlCustomerId = useBrowserValue(() => scopeParam(search, 'customerId'), null);
+  const [customerChoice, setCustomerId] = React.useState<string | null>(null);
+  const customerId = customerChoice ?? urlCustomerId ?? '';
   const params = centerParams({ state, customerId, page });
 
   const list = useQuery({

@@ -93,7 +93,9 @@ export function DeviceTerminalTab({ endpointId, ep }: { endpointId: string; ep: 
   const sessions = list.data?.sessions ?? [];
   const mine = sessions.find((s) => s.mine && s.state !== 'ended') ?? null;
   const [viewing, setViewing] = useState<string | null>(null);
-  useEffect(() => { if (mine && viewing !== mine.id) setViewing(mine.id); }, [mine, viewing]);
+  // The person's own open session is always the one shown; adjusted during
+  // render rather than in an effect (0.198.2).
+  if (mine && viewing !== mine.id) setViewing(mine.id);
 
   const minAgent = list.data?.limits.minAgent ?? '0.77.0';
   const versionOk = typeof ep.agentVersion === 'string' && (compareVersions(ep.agentVersion, minAgent) ?? -1) >= 0;
@@ -219,8 +221,8 @@ function LiveTerminal({ ep, endpointId, sid, onClosed, onDismiss }: { ep: Record
   const { toast } = useToast();
   const [text, setText] = useState('');
   const [session, setSession] = useState<Session | null>(null);
-  const [readAt, setReadAt] = useState(Date.now());
-  const [now, setNow] = useState(Date.now());
+  const [readAt, setReadAt] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [line, setLine] = useState('');
   const after = useRef(0);
   const screen = useRef<HTMLPreElement>(null);

@@ -21,6 +21,7 @@ import { chatInboxApi } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
+import { useBrowserValue } from '@/lib/client-hooks';
 
 type InboxChat = {
   conversationId: string; endpointId: string; computerName: string; businessName: string | null; startedBy: string;
@@ -67,12 +68,13 @@ export function ChatInbox() {
   const pathname = usePathname();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
-  const [sound, setSound] = useState(false);
+  // The stored choice, read after hydration; a toggle here overrides it (0.198.2).
+  const storedSound = useBrowserValue(() => { try { return localStorage.getItem(SOUND_KEY) === 'on'; } catch { /* storage blocked */ return false; } }, false);
+  const [soundChoice, setSound] = useState<boolean | null>(null);
+  const sound = soundChoice ?? storedSound;
   const last = useRef<Inbox | null>(null);
   const seen = useRef<Map<string, string> | null>(null);
   const box = useRef<HTMLDivElement>(null);
-
-  useEffect(() => { try { setSound(localStorage.getItem(SOUND_KEY) === 'on'); } catch { /* storage blocked */ } }, []);
 
   const { data } = useQuery<Inbox>({
     queryKey: ['chat-inbox'],

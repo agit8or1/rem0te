@@ -19,6 +19,7 @@ import { EMPTY_PLACE, PlacePicker, errText, selectClass, type Place } from '@/co
 import { deploymentRecipes, type Recipe } from '@/components/adoption/recipes';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { useConfirm } from '@/components/providers/confirm-provider';
+import { useBrowserValue } from '@/lib/client-hooks';
 
 /**
  * Devices → Deploy agents (0.57). Multi-use deployment keys for fleet
@@ -158,8 +159,7 @@ function Keys({ enabled, onKey }: { enabled: boolean; onKey: (k: string) => void
 
 function Instructions({ keyValue, onKey }: { keyValue: string; onKey: (k: string) => void }) {
   const { toast } = useToast();
-  const [origin, setOrigin] = useState('');
-  useEffect(() => { setOrigin(window.location.origin); }, []);
+  const origin = useBrowserValue(() => window.location.origin, '');
   const valid = KEY_RE.test(keyValue);
   // The placeholder, never a real key, when none is entered: the page is safe to screenshot.
   const recipes = useMemo(() => deploymentRecipes(origin || 'https://portal.example.com', valid ? keyValue : '<DEPLOYMENT-KEY>'), [origin, keyValue, valid]);
