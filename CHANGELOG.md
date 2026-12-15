@@ -5,6 +5,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.199.0] — 2026-12-15 · *Palisade*
+
+The console now loads images from this server only. The portal logo is an
+upload, never a link to another site. `SECURITY.md` now says how fast a
+reported vulnerability is answered.
+
+### Changed
+
+- **Upload-only portal logo, and `img-src 'self' data: blob:`**
+  (`sec.csp-image-origins`, §193; the owner's decision of 2026-12-14).
+  - **Before:** the console's Content-Security-Policy allowed images from any
+    `https:` origin. The only reason was that Settings → Branding took a logo
+    at any address: the create DTO checked `@IsUrl`, and the update DTO only
+    `@IsString`, so it took any string at all.
+  - **The API** now accepts only the path the logo upload returns
+    (`UPLOADED_LOGO_RE` in `tenants/logo-url.ts`), or nothing.
+    - The pattern covers both file names the upload handler has ever
+      given. Production's own logo predates the 32-hex names (it is
+      `<ms>-<base 36>.png`), and a pattern written from today's handler
+      alone would have hidden it.
+    - Anything else is a 400 that says to upload the image.
+  - **A link saved before 0.199 is kept, not deleted, but no page receives
+    it.** The platform read, the branding save's answer, the sign-in page's
+    branding and Quick Connect all return `logoUrl: null` in its place. The
+    platform read adds `logoNeedsUpload: true`.
+  - **Both branding forms** (Settings and Settings → Branding) now use one
+    `LogoField`: preview, Upload logo, Remove, and a notice when a stored
+    link needs re-uploading. The free-text "Logo URL" field is gone.
+  - Each form sends `logoUrl` only when the logo was changed there.
+    Otherwise saving the title would quietly erase a stored link the read
+    no longer shows.
+  - The old upload button offered SVG, which the server has always refused.
+    It no longer offers it.
+- **Response times in `.github/SECURITY.md`** (`sec.disclosure-timelines`;
+  the owner's commitment of 2026-12-14). A report is acknowledged within 3
+  business days and assessed within 10, with a fix released or a
+  coordinated disclosure agreed within 90 days. A report that needs longer
+  gets a new date before the 90 days run out. `check-security-invariants.mjs`
+  holds the three lines.
+
+### Known issue
+
+- **`e2e-software-catalog` failed once on main at 0.198.1** (`0 passed, 1
+  failed`: "the scratch database already holds a winget index"). Something
+  earlier in that run left rows in `winget_packages`. It was not the winget
+  index sweep: `run-e2e.sh` has exported `WINGET_INDEX_SWEEP=off` since 0.41,
+  and every suite that starts its own API inherits it. Of the earlier
+  suites, only `e2e-software-browse` writes the index, and it deletes it in
+  its clean-up. The next run on main (0.198.2) passed, and so did this
+  release's. The cause is not found, so it is recorded
+  (`ops.e2e-winget-index-leftover`) rather than claimed fixed.
+
+### Verified
+
+- `e2e-logo-upload-only.mjs` (new, in CI; a scratch API on port 4881): 21
+  passed, 0 failed. It covers:
+  - ten refused values: `https:`, `http:`, protocol-relative, `javascript:`,
+    `data:`, a path escape, another folder, a made-up name, an `.svg` suffix
+    and upper-case;
+  - both file-name shapes accepted, and `null` and `''` removing the logo;
+  - a stored link never sent by the platform read, the sign-in branding or
+    Quick Connect;
+  - saving the title keeping the stored link;
+  - a Business Owner refused.
+- Production's actual logo file name matches the pattern (checked read-only
+  on the host).
+- The security invariants all hold, including §193's five checks. ESLint
+  and `tsc` are clean.
+
+Roadmap: `sec.csp-image-origins` (complete, automated), `sec.disclosure-timelines` (complete, automated), `ops.e2e-winget-index-leftover` (new, not started)
+
+---
+
 ## [0.198.2] — 2026-12-14 · *Lodestar*
 
 The web app now passes React 19's compiler lint rules and runs on ESLint 10.

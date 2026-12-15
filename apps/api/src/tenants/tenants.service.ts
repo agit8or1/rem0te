@@ -70,7 +70,7 @@ export class TenantsService {
       create: {
         tenantId,
         portalTitle: dto.portalTitle ?? 'Remote Support Portal',
-        logoUrl: dto.logoUrl ?? null,
+        logoUrl: dto.logoUrl || null,
         accentColor: dto.accentColor ?? '#3B82F6',
         supportEmail: dto.supportEmail ?? null,
         supportPhone: dto.supportPhone ?? null,
@@ -78,7 +78,7 @@ export class TenantsService {
       },
       update: {
         ...(dto.portalTitle !== undefined ? { portalTitle: dto.portalTitle } : {}),
-        ...(dto.logoUrl !== undefined ? { logoUrl: dto.logoUrl } : {}),
+        ...(dto.logoUrl !== undefined ? { logoUrl: dto.logoUrl || null } : {}),
         ...(dto.accentColor !== undefined ? { accentColor: dto.accentColor } : {}),
         ...(dto.supportEmail !== undefined ? { supportEmail: dto.supportEmail } : {}),
         ...(dto.supportPhone !== undefined ? { supportPhone: dto.supportPhone } : {}),

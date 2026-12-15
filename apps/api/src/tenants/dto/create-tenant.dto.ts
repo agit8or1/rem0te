@@ -5,12 +5,13 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  IsUrl,
   Matches,
   Max,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
+import { LOGO_UPLOAD_ONLY, UPLOADED_LOGO_RE } from '../logo-url';
 
 export class CreateTenantDto {
   @IsString()
@@ -27,8 +28,10 @@ export class CreateTenantDto {
   @IsString()
   portalTitle?: string;
 
+  // 0.199 (§193): an uploaded logo's path only, never another site's address.
   @IsOptional()
-  @IsUrl()
+  @ValidateIf((o: { logoUrl?: string | null }) => o.logoUrl !== null && o.logoUrl !== '')
+  @Matches(UPLOADED_LOGO_RE, { message: LOGO_UPLOAD_ONLY })
   logoUrl?: string;
 
   @IsOptional()
@@ -82,9 +85,12 @@ export class UpdateBrandingDto {
   @IsString()
   portalTitle?: string;
 
+  // 0.199 (§193): an uploaded logo's path only, never another site's address;
+  // null or '' removes the logo.
   @IsOptional()
-  @IsString()
-  logoUrl?: string;
+  @ValidateIf((o: { logoUrl?: string | null }) => o.logoUrl !== null && o.logoUrl !== '')
+  @Matches(UPLOADED_LOGO_RE, { message: LOGO_UPLOAD_ONLY })
+  logoUrl?: string | null;
 
   @IsOptional()
   @IsHexColor()
