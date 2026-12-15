@@ -4140,11 +4140,12 @@
       "area": "releases",
       "title": "Find what left a winget index in CI's scratch database before e2e-software-catalog",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-software-catalog.mjs"],
       "readiness": "none",
       "release": "0.199.0",
-      "note": "Recorded in 0.199.0. CI's e2e job on main at 0.198.1 (run 49358252721) failed e2e-software-catalog with 'the scratch database already holds a winget index'. Not the index sweep: run-e2e.sh has exported WINGET_INDEX_SWEEP=off since 0.41 and every self-starting suite inherits it. Only e2e-software-browse writes the index (and deletes it in clean-up, after its catalog entries; a failed earlier delete in that try block would skip it). The next main run (0.198.2) passed. Cause not found; not claimed fixed."
+      "note": "Recorded in 0.199.0; found and fixed in 0.208.1 (§203). CI's e2e job on main at 0.198.1 (run 49358252721) failed e2e-software-catalog with 'the scratch database already holds a winget index'. Cause: e2e-credential-release.mjs (0.164) removed every inherited *_SWEEP switch and turned only four back off, so its API ran the winget index sweep, which 30 s after start downloaded the real index from the internet; the suite runs about 40 s, so the read sometimes finished and left the index in the shared database. Fixed by turning every sweep off in that suite; §203 fails any script that strips the switches without turning WINGET_INDEX_SWEEP off again. Proof: CI's e2e runs e2e-software-catalog after e2e-credential-release on the same database, and it refuses a leftover index."
     },
     {
       "id": "ops.upgrade-from-0103",

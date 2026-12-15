@@ -72,7 +72,14 @@ const env = {
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
 };
 for (const k of Object.keys(env)) if (/(_SWEEP|_SEALER)$/.test(k)) delete env[k];
-Object.assign(env, { MONITOR_SWEEP: 'off', RETENTION_SWEEP: 'off', SCORE_SWEEP: 'off', SECURITY_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off' });
+// Every sweep this API reads, off (0.208.1, §203): this suite only answers
+// requests. Before 0.208.1 the line above removed run-e2e.sh's
+// WINGET_INDEX_SWEEP=off and only four came back, so 30 s after this API
+// started it downloaded the real winget index from the internet and, when the
+// suite ran long enough for the read to finish, left it in CI's scratch
+// database for e2e-software-catalog to refuse (run 49358252721).
+for (const k of ['MONITOR_SWEEP', 'RETENTION_SWEEP', 'SCORE_SWEEP', 'SECURITY_SWEEP', 'SNAPSHOT_SWEEP', 'STALE_SWEEP', 'TRAY_SWEEP', 'CHAT_RETENTION_SWEEP', 'WARRANTY_SWEEP', 'MDM_SWEEP', 'BACKUP_SYNC_SWEEP', 'VULN_FEED_SWEEP', 'SECURITY_WEBHOOK_SWEEP', 'SECURITY_POLICY_SWEEP', 'REPORT_SCHEDULE_SWEEP', 'AUTOMATION_SWEEP', 'RESTART_WINDOW_SWEEP', 'ACTION_RETRY_SWEEP', 'TERMINAL_SWEEP', 'PATCH_POLICY_SWEEP', 'AUTO_MIGRATION_SWEEP', 'WINGET_INDEX_SWEEP', 'SSO_SESSION_SWEEP', 'SCRIPT_OUTPUT_SWEEP', 'METRIC_SWEEP', 'CLIENT_UPDATE_SWEEP', 'ROTATE_AFTER_USE_SWEEP', 'INTEGRATION_REQUEST_SWEEP']) env[k] = 'off';
+env.AGENT_AUTO_UPDATE = 'off';
 delete env.INTEGRATION_PEERS_FILE; delete env.UPDATE_REPO_DIR;
 let api;
 function startApi() {

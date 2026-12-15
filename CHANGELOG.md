@@ -5,6 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.208.1] — 2026-12-15 · *Bulwark*
+
+A test fix: CI's e2e job no longer downloads the real winget index, and a leftover index no longer fails e2e-software-catalog at random.
+
+### Fixed
+
+- **e2e-software-catalog failed now and then with "the scratch database already holds a winget index"** (CI run 49358252721 on main at 0.198.1; the next run passed). The cause was `e2e-credential-release.mjs` (0.164). Before starting its own API it removes every inherited `*_SWEEP` switch, then turned only four back off (`MONITOR`, `RETENTION`, `SCORE`, `SECURITY`). So the `WINGET_INDEX_SWEEP=off` that `run-e2e.sh` exports never reached that API.
+  - The index sweep starts 30 seconds after the API does, and it downloaded the real winget community index from the internet into CI's shared scratch database.
+  - The suite takes about 40 seconds, so whether the download and its 2,000-row batches finished before the suite stopped the API was a matter of timing.
+  - e2e-software-browse had already passed and cleaned up its own index 30 minutes earlier. It was not the cause, and neither was the index sweep of the main scratch API, which had the switch.
+  - Apart from the flaky failure, it broke the standing rule that no test reaches a real outside service.
+- The suite now turns off every sweep its API reads, using the same list as `e2e-route-access.mjs` and `e2e-isolation-review.mjs`. It relies on none of them: it only answers requests.
+
+### Security invariants
+
+- **§203.** Every script in `apps/api/scripts` that removes the inherited `*_SWEEP` switches must set `WINGET_INDEX_SWEEP` off again after the strip. There are three such scripts today; the check fails with only one of the three left unfixed.
+  - A probe proves the reading itself: a strip with no restore fails; the list form and the object form pass.
+  - `run-e2e.sh` must still export the switch, and the index URL can still be replaced only by a loopback address.
+- The paragraph is in `docs/security-invariants.md`.
+
+### Tests
+
+- `check-security-invariants.mjs` passes. With the old suite restored it fails on §203.
+- The behavioural proof is CI's e2e job: e2e-software-catalog runs after e2e-credential-release on the same database, and refuses a leftover index.
+
+Roadmap: `ops.e2e-winget-index-leftover` (complete, automated)
+
+---
+
 ## [0.208.0] — 2026-12-15 · *Bulwark*
 
 No new computer is enrolled as the standard (legacy) agent any more, the console marks the standard agents that remain as reduced security, and customer and computer isolation is proven on every route family.
