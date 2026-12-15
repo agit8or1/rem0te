@@ -5142,10 +5142,21 @@
       "area": "security",
       "title": "A Windows first install that does not trust the portal: a pinned bootstrap like Linux and macOS",
       "docs": "docs/rustdesk-security.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/unit-windows-verify.mjs", "apps/api/scripts/e2e-windows-verified-install.mjs"],
+      "readiness": "none",
+      "note": "Found in the 2026-12-15 audit review (0.208, finding 4). Built in 0.209 (§204): every publish signs windows/bootstrap.ps1 (tools/windows-bootstrap/rem0te-install-verified.ps1, byte for byte) with {version, commit}. The console's one-line PowerShell command downloads it into memory, runs it only if its SHA-256 is the pinned one, and passes -Portal, -RootSha256 (the 1.root.json SHA-256 rem0te-signed-status prints) and -Token. The bootstrap proves its own pure-PowerShell Ed25519 verifier (Windows PowerShell 5.1 has none) on RFC 8032 vectors and damaged signatures, refuses a root that is not the pin, walks newer roots and timestamp -> snapshot -> targets with thresholds, expiry, version links and a rollback floor (HKLM\\SOFTWARE\\Rem0te\\InstallTrust), downloads windows/rem0te-agent.exe by its signed length and digest, and only then runs install from a folder locked to SYSTEM and Administrators. Add device and Deploy agents offer it; in signed_only it is the only Windows install offered (no irm | iex, .exe or .msi). Tests: unit-windows-verify.mjs in CI under pwsh on Linux (RFC 8032 vectors derived from the RFC's secret keys, 40 Node signatures, 45 forgeries including S + L, every refusal, root rotation, the console command) and in lab-windows.yml under Windows PowerShell 5.1 (not a required check; not yet run at the time of writing); e2e-windows-verified-install.mjs against a scratch API and a Go-signed repository. Never run on a real Windows endpoint, so readiness none. The relay host and key the agent pins at first install still come from the portal (sec.windows-install-relay-pin)."
+    },
+    {
+      "id": "sec.windows-install-relay-pin",
+      "area": "security",
+      "title": "The verified Windows install passes the relay host and key, so a portal that is not the real one cannot choose the relay",
+      "docs": "docs/rustdesk-security.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in the 2026-12-15 audit review (0.208, finding 4: an independently trusted bootstrap). A new Windows computer's install command (irm … | iex), the .exe and the .msi all come from the portal over TLS: the short script pins the signed agent's SHA-256, but the portal supplies both, so a portal whose address and TLS are taken serves its own. Once installed, the signed agent trusts only its embedded root. Linux and macOS have a pinned bootstrap from 0.204 (§197). Wanted: a command that pins the root of trust's SHA-256 (as rem0te-signed-status prints it), verifies the signed agent against it before running it, and is what Add device offers. Not started."
+      "note": "Found building sec.windows-install-pinned-bootstrap (0.209, §204). The verified Windows command runs only the signed agent, but `rem0te-agent.exe install` then takes the relay host and key it pins from GET /public/install/windows-params.json, from the portal. The Linux and macOS verified command passes them as arguments from the console instead (§197). Wanted: --relay-host/--relay-key on the agent's install (a new signed agent build), passed by the bootstrap from the command, with windows-params.json used only for the RustDesk version, which the agent already checks against signed targets. Not started."
     },
     {
       "id": "sec.isolation-review-1215",

@@ -215,11 +215,19 @@ mode off, §82), and its rollback restores what it saved.
   signed agent, which is the one thing that may still run on it. From 0.208
   (§202) no new computer is enrolled as a standard agent: `windows.ps1` serves
   the standard installer only under the test switch, and a server that
-  publishes no signed agent installs no Windows agent at all. The first
-  install of a Windows computer still trusts the portal's TLS for the short
-  script that fetches the signed agent and the digest it checks it against
-  (`sec.windows-install-pinned-bootstrap`, planned); Linux and macOS have a
-  pinned bootstrap from 0.204 (§197). **Signed
+  publishes no signed agent installs no Windows agent at all. The plain
+  first install of a Windows computer (`irm … | iex`, the `.exe`, the
+  `.msi`) trusts the portal's TLS for the short script that fetches the
+  signed agent and the digest it checks it against. From 0.209 (§204,
+  `sec.windows-install-pinned-bootstrap`) Add device and Deploy agents show
+  a **verified Windows command** when the release includes it: a PowerShell
+  bootstrap pinned by its SHA-256 checks the release from the pinned root of
+  trust, with its own Ed25519 verifier (Windows PowerShell 5.1 has none),
+  and runs the signed agent only by its signed length and digest; in
+  *signed only* it is the only Windows install offered
+  ([clients.md](clients.md)). The relay the agent pins at first install still
+  comes from the portal (`sec.windows-install-relay-pin`). Linux and macOS
+  have had a pinned bootstrap since 0.204 (§197). **Signed
   agent** updates verify TUF metadata from a root pinned at build time, refuse
   a downgrade, and run only plans the approval signer signed.
 - **The tray pipes** are local only, with a DACL naming SYSTEM and the session

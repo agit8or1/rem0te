@@ -241,6 +241,15 @@ jobs:
       - name: Verified Linux and macOS install (unit)
         run: node apps/api/scripts/unit-posix-verify.mjs
 
+      # The verified Windows first install (0.209, §204): the PowerShell
+      # bootstrap's own Ed25519 verifier against RFC 8032 vectors, Node
+      # signatures and forgeries, then the bootstrap against a loopback portal
+      # serving a repository signed with throwaway keys, every refusal, and
+      # the console's command — under the runner's pwsh. lab-windows.yml runs
+      # the same suite under Windows PowerShell 5.1.
+      - name: Verified Windows install (unit)
+        run: node --experimental-strip-types --no-warnings apps/api/scripts/unit-windows-verify.mjs
+
       # A backslash in a template literal that JavaScript drops changes the
       # PowerShell that ships without an error (0.196.3: the installer's
       # Get-SvcPwLine read "$svcDirRustDesk.toml" for two months).

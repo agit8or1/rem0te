@@ -236,9 +236,30 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Part 6 (0.209, §204, sec.windows-install-pinned-bootstrap): the verified
+  # Windows first install under Windows PowerShell 5.1 (.NET Framework), the
+  # shell a stock Windows computer has: the bootstrap's pure-PowerShell
+  # Ed25519 against RFC 8032 vectors and forgeries, every refusal against a
+  # loopback portal, and, as administrator, a genuine run that writes a
+  # stand-in agent (whoami.exe, signed into the throwaway repository) into a
+  # folder only SYSTEM and Administrators can write and runs it, records the
+  # versions in HKLM\SOFTWARE\Rem0te\InstallTrust (removed afterwards) and
+  # refuses a rollback from that record. Network: localhost only.
+  agent-lab-windows-bootstrap:
+    name: agent-lab-windows (verified install, PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Verified Windows install under Windows PowerShell 5.1
+        run: node --experimental-strip-types --no-warnings apps/api/scripts/unit-windows-verify.mjs --powershell powershell.exe
+
   # The evidence: every part merged into one file, and a summary on the run.
   agent-lab-windows:
-    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect]
+    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect, agent-lab-windows-bootstrap]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -259,10 +280,11 @@ jobs:
           retention-days: 90
       - name: Verdict
         run: |
-          echo "rustdesk: ${{ needs.agent-lab-windows-rustdesk.result }}, go: ${{ needs.agent-lab-windows-go.result }}, diagnostics: ${{ needs.agent-lab-windows-diagnostics.result }}, security: ${{ needs.agent-lab-windows-security.result }}, install detection: ${{ needs.agent-lab-windows-install-detect.result }}, merge failed: ${MERGE_FAILED:-0}"
+          echo "rustdesk: ${{ needs.agent-lab-windows-rustdesk.result }}, go: ${{ needs.agent-lab-windows-go.result }}, diagnostics: ${{ needs.agent-lab-windows-diagnostics.result }}, security: ${{ needs.agent-lab-windows-security.result }}, install detection: ${{ needs.agent-lab-windows-install-detect.result }}, verified install: ${{ needs.agent-lab-windows-bootstrap.result }}, merge failed: ${MERGE_FAILED:-0}"
           test "${{ needs.agent-lab-windows-rustdesk.result }}" = success
           test "${{ needs.agent-lab-windows-go.result }}" = success
           test "${{ needs.agent-lab-windows-diagnostics.result }}" = success
           test "${{ needs.agent-lab-windows-security.result }}" = success
           test "${{ needs.agent-lab-windows-install-detect.result }}" = success
+          test "${{ needs.agent-lab-windows-bootstrap.result }}" = success
           test "${MERGE_FAILED:-0}" = 0

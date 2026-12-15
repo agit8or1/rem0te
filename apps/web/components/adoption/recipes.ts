@@ -16,8 +16,14 @@
  * bootstrap's and the root's SHA-256 and passes the key as an argument; on a
  * signed-only server they carry only that. The info is public server data,
  * fetched by the page; the key still never leaves this browser.
+ *
+ * 0.209 (sec.windows-install-pinned-bootstrap, §204): the same for Windows.
+ * With the verified Windows command published, Group Policy, Intune, the RMM
+ * and Manual recipes run it (it pins the root's and the Windows bootstrap's
+ * SHA-256); on a signed-only server the irm | iex lines, the .exe and the
+ * .msi tab, each of which trusts this portal's TLS, are not offered.
  */
-import { legacyOffered, verifiedAvailable, verifiedCommand, type PosixInstallInfo } from '@/lib/posix-verified';
+import { legacyOffered, verifiedAvailable, verifiedCommand, windowsLegacyOffered, windowsVerifiedCommandOrNull, type PosixInstallInfo } from '@/lib/posix-verified';
 
 export interface Recipe {
   id: string;
@@ -49,28 +55,40 @@ export function deploymentRecipes(origin: string, key: string, posix: PosixInsta
     `try { Invoke-RestMethod -UseBasicParsing '${win}' | Invoke-Expression *>> $log } catch { "$(Get-Date -Format o) $_" | Out-File -Append $log; exit 1 }`,
   ].join('\n');
   const oneLinerWin = `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "${guard}; irm '${win}' | iex"`;
-  return [
+  const vWin = windowsVerifiedCommandOrNull(origin, posix, key);
+  const winLegacy = windowsLegacyOffered(posix);
+  const winPins = vWin && posix ? ` It pins the root of trust (${posix.rootSha256}) and the Windows bootstrap (${posix.windowsBootstrapSha256}): compare both once with sudo rem0te-signed-status on the server.` : '';
+  // The verified startup script: the same one line, its result as the script's exit code.
+  const ps1Verified = vWin ? [
+    '# install-rem0te.ps1 - runs as SYSTEM. Exits at once on a device that already has the agent.',
+    guard,
+    `$log = Join-Path $env:ProgramData 'Rem0te-deploy.log'`,
+    `try { & { ${vWin} } *>> $log; exit $LASTEXITCODE } catch { "$(Get-Date -Format o) $_" | Out-File -Append $log; exit 1 }`,
+  ].join('\n') : null;
+  const ps1Win = ps1Verified ?? ps1;
+  const oneLinerVerified = vWin ? `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "${guard}; ${vWin}; exit $LASTEXITCODE"` : null;
+  const recipes: Recipe[] = [
     {
       id: 'gpo', label: 'Group Policy',
       intro: 'A device startup script, which Windows runs as SYSTEM before anyone signs in. Works for every device in the OUs you link it to, through Active Directory.',
       steps: [
-        { text: 'Save this as install-rem0te.ps1 in the GPO’s Scripts\\Startup folder (or a share every device account can read):', code: ps1 },
+        { text: `Save this as install-rem0te.ps1 in the GPO’s Scripts\\Startup folder (or a share every device account can read)${ps1Verified ? '. It is the verified install: it runs the signed agent only after checking it from the pinned root of trust' : ''}:`, code: ps1Win },
         { text: 'Group Policy Management → create a GPO → Computer Configuration → Policies → Windows Settings → Scripts (Startup/Shutdown) → Startup → PowerShell Scripts → Add install-rem0te.ps1.' },
         { text: 'Link the GPO to the OU holding the devices. They install on their next restart (or after gpupdate /force and a restart).' },
         { text: 'Watch Devices → Unassigned (a review key) or the customer’s device list (a straight-in key).' },
       ],
-      note: 'The script is stored in SYSVOL, readable by every device and user in the domain: use a key with a sensible use limit and expiry, and revoke it when the rollout is done. The first line makes it a no-op on every later boot.',
+      note: `The script is stored in SYSVOL, readable by every device and user in the domain: use a key with a sensible use limit and expiry, and revoke it when the rollout is done. The first line makes it a no-op on every later boot.${winPins}`,
     },
     {
       id: 'intune', label: 'Intune',
       intro: 'Either a platform script (simplest) or a Win32 app (for a detection rule and retries). Both run as SYSTEM.',
       steps: [
-        { text: 'Platform script: Devices → Scripts and remediations → Platform scripts → Add → Windows 10 and later. Upload this as install-rem0te.ps1; run as the logged-on user: No; enforce signature check: No; run in 64-bit PowerShell: Yes.', code: ps1 },
+        { text: 'Platform script: Devices → Scripts and remediations → Platform scripts → Add → Windows 10 and later. Upload this as install-rem0te.ps1; run as the logged-on user: No; enforce signature check: No; run in 64-bit PowerShell: Yes.', code: ps1Win },
         { text: 'Or Win32 app: package install-rem0te.ps1 with IntuneWinAppUtil.exe (on a Windows device), then use this install command:', code: 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\install-rem0te.ps1' },
         { text: 'Uninstall command: leave a no-op (remove the agent from the console). Install behaviour: System. Detection rule: custom script —', code: `if (Get-ScheduledTask -TaskName 'Rem0teHeartbeat' -ErrorAction SilentlyContinue) { 'Installed' }` },
         { text: 'Assign to a device group.' },
       ],
-      note: 'Intune keeps the script content; anyone who can read the policy can read the key. Same advice: a use limit, an expiry, and revoke it afterwards. For an .msi (a line-of-business app), see the Windows Installer (.msi) tab.',
+      note: `Intune keeps the script content; anyone who can read the policy can read the key. Same advice: a use limit, an expiry, and revoke it afterwards.${winLegacy ? ' For an .msi (a line-of-business app), see the Windows Installer (.msi) tab.' : ''}${winPins}`,
     },
     {
       id: 'msi', label: 'Windows Installer (.msi)',
@@ -87,7 +105,8 @@ export function deploymentRecipes(origin: string, key: string, posix: PosixInsta
       id: 'rmm', label: 'Existing RMM',
       intro: 'Any tool that can run a command as SYSTEM (or root) on its devices: ConnectWise Automate, NinjaOne, Datto, Tactical RMM, PDQ, SCCM and so on.',
       steps: [
-        { text: 'Windows (run as SYSTEM):', code: oneLinerWin },
+        ...(oneLinerVerified ? [{ text: 'Windows, verified (run as SYSTEM):', code: oneLinerVerified }] : []),
+        ...(winLegacy ? [{ text: `Windows (run as SYSTEM)${oneLinerVerified ? ', unverified: trusts this portal’s TLS' : ''}:`, code: oneLinerWin }] : []),
         ...(vLinuxRoot ? [{ text: 'Linux, verified (run as root):', code: vLinuxRoot }] : []),
         ...(vMacRoot ? [{ text: 'macOS, verified (run as root; needs OpenSSL 3, e.g. brew install openssl@3):', code: vMacRoot }] : []),
         ...(legacy ? [
@@ -101,8 +120,11 @@ export function deploymentRecipes(origin: string, key: string, posix: PosixInsta
       id: 'manual', label: 'Manual',
       intro: 'One device at a time, with the same key — for a small office or a handful of stragglers.',
       steps: [
-        { text: 'Windows: open PowerShell as Administrator and run', code: `irm '${win}' | iex` },
-        { text: 'Or download an installer with the key built in (double-click, accept the UAC prompt):', code: `${origin}/api/v1/public/install/windows.exe?token=${key}` },
+        ...(vWin ? [{ text: 'Windows, verified: open PowerShell as Administrator and run', code: vWin }] : []),
+        ...(winLegacy ? [
+          { text: vWin ? 'Unverified (trusts this portal’s TLS): open PowerShell as Administrator and run' : 'Windows: open PowerShell as Administrator and run', code: `irm '${win}' | iex` },
+          { text: 'Or download an installer with the key built in (double-click, accept the UAC prompt):', code: `${origin}/api/v1/public/install/windows.exe?token=${key}` },
+        ] : []),
       ],
       note: 'For one device, Devices → Add device makes a single-use code instead, which is safer to hand to someone.',
     },
@@ -141,4 +163,5 @@ export function deploymentRecipes(origin: string, key: string, posix: PosixInsta
       note: 'There is no .pkg: building, signing and notarising a macOS package needs Apple’s tools and an Apple Developer ID, which this Linux server does not have. Use the script above; most MDMs run scripts as root.',
     },
   ];
+  return winLegacy ? recipes : recipes.filter((r) => r.id !== 'msi');
 }

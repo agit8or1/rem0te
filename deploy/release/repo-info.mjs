@@ -88,7 +88,8 @@ if (cmd === 'summary') {
   // 0.204 (§197): the verified Linux and macOS install. POSIX_ROOT_SHA256 is
   // the value its command pins: the SHA-256 of 1.root.json, read here from
   // the published directory, not through the portal.
-  for (const [k, name] of [['POSIX_LINUX', 'linux/install.sh'], ['POSIX_MACOS', 'macos/install.sh'], ['POSIX_BOOTSTRAP', 'posix/bootstrap.sh']]) {
+  // 0.209 (§204): WINDOWS_BOOTSTRAP, the verified Windows first install, pins the same root.
+  for (const [k, name] of [['POSIX_LINUX', 'linux/install.sh'], ['POSIX_MACOS', 'macos/install.sh'], ['POSIX_BOOTSTRAP', 'posix/bootstrap.sh'], ['WINDOWS_BOOTSTRAP', 'windows/bootstrap.ps1']]) {
     const t = entry(name);
     lines[`${k}_SHA256`] = SHA_RE.test(t?.hashes?.sha256 ?? '') ? t.hashes.sha256 : '';
   }

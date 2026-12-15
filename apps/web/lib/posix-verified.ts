@@ -28,6 +28,11 @@ export interface PosixInstallInfo {
   relayKey: string | null;
   /** 0.208 (§202): whether this server publishes the signed Windows agent, the only thing a new Windows computer is given. */
   windowsSignedAgent?: boolean;
+  /** 0.209 (§204): the verified Windows first install is published (root, windows/bootstrap.ps1, the signed agent). */
+  windowsVerified?: boolean;
+  windowsBootstrapSha256?: string | null;
+  /** 0.209 (§204): false in signed_only with the verified Windows command published: nothing that trusts this portal's TLS is offered. */
+  windowsLegacyOffered?: boolean;
 }
 
 /** 0.208 (§202): false only when the server said it publishes no signed Windows agent, so no Windows install can work. */
@@ -68,4 +73,48 @@ export function verifiedCommand(origin: string, info: PosixInstallInfo, os: Posi
     `  && ${sudo}sh ${BOOTSTRAP_FILE} --portal '${origin}' --root-sha256 ${info.rootSha256} \\`,
     `     --relay-host '${info.relayHost}' --relay-key '${info.relayKey}' --token '${token}'`,
   ].join('\n');
+}
+
+// ── Windows (0.209, sec.windows-install-pinned-bootstrap, §204) ─────────────
+
+export const WINDOWS_BOOTSTRAP_FILE = 'rem0te-install-verified.ps1';
+
+/** True when the server can serve the verified Windows command, with pins this page can put in a command safely. */
+export function windowsVerifiedAvailable(info: PosixInstallInfo | null | undefined): info is PosixInstallInfo {
+  return !!info && info.windowsVerified === true && HEX64.test(info.rootSha256 ?? '') && HEX64.test(info.windowsBootstrapSha256 ?? '');
+}
+
+/** Whether the Windows commands and downloads that trust this portal's TLS (irm | iex, .exe, .msi) may be shown. */
+export function windowsLegacyOffered(info: PosixInstallInfo | null | undefined): boolean {
+  return !info || info.windowsLegacyOffered !== false;
+}
+
+const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
+const TOKEN = /^[A-Fa-f0-9]{16,128}$|^<[A-Z-]{1,40}>$/;
+
+/**
+ * The verified Windows command, for an elevated PowerShell (Windows
+ * PowerShell 5.1 or PowerShell 7). It downloads the bootstrap into memory,
+ * refuses it unless its SHA-256 is the pinned one, and runs those same bytes
+ * as a script block — no file between the check and the run, and no
+ * execution-policy change. The bootstrap then verifies the signed agent from
+ * the pinned root before running it. One line, so it pastes into a console,
+ * an RMM's command box or a startup script alike; it never calls `exit`.
+ * `token` is the enrolment token, a deployment key or the page's placeholder.
+ * No double quote anywhere, so it also fits inside powershell.exe -Command "…".
+ */
+export function windowsVerifiedCommand(origin: string, info: PosixInstallInfo, token: string): string {
+  if (!ORIGIN.test(origin) || !TOKEN.test(token) || !windowsVerifiedAvailable(info)) throw new Error('Cannot build the verified Windows command from these values');
+  return [
+    `[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
+    `$b = (New-Object Net.WebClient).DownloadData('${origin}/api/v1/public/install/windows/bootstrap.ps1')`,
+    `$h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('x2') })`,
+    `if ($h -ne '${info.windowsBootstrapSha256}') { Write-Host ('Refused: the bootstrap SHA-256 is ' + $h + ', not the pinned one. Nothing was run.') -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) -Portal '${origin}' -RootSha256 '${info.rootSha256}' -Token '${token}' }`,
+  ].join('; ');
+}
+
+/** The verified Windows command, or null when it is not published or this page's origin or token cannot be written into it safely. */
+export function windowsVerifiedCommandOrNull(origin: string, info: PosixInstallInfo | null | undefined, token: string): string | null {
+  if (!windowsVerifiedAvailable(info)) return null;
+  try { return windowsVerifiedCommand(origin, info, token); } catch { return null; }
 }

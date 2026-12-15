@@ -306,6 +306,9 @@ done
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
 else printf '%-22s SKIPPED (RELEASE_BIN not set)\n' posix-verified-install; skipped+=(posix-verified-install); fi
+# The verified Windows first install (0.209, §204): a repository signed by the release tool, its own API (port 4902), the bootstrap under pwsh.
+if [[ -n "${RELEASE_BIN:-}" ]] && { [[ -n "${PWSH:-}" ]] || command -v pwsh >/dev/null; }; then run windows-verified-install node scripts/e2e-windows-verified-install.mjs
+else printf '%-22s SKIPPED (RELEASE_BIN / pwsh not available)\n' windows-verified-install; skipped+=(windows-verified-install); fi
 # Signed policy expiry (0.188, §178): the 90-day default, the never-expires exception, reviews, reminders, R05 races.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run policy-expiry node scripts/e2e-policy-expiry.mjs
 else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' policy-expiry; skipped+=(policy-expiry); fi
