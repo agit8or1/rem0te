@@ -179,7 +179,7 @@ export default function UpdateSigningPage() {
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
                     {data.modeSource === 'unsigned'
-                      ? 'This server has no signed update repository. Standard agents installed by hand still report, but nothing can be updated or migrated from here until signed releases are set up (docs/update-signing.md); signed only then becomes the default.'
+                      ? 'This server has no signed update repository, so it installs no Windows agent: new devices get only the signed agent, never the standard one (0.208). Standard agents already installed still report, but nothing can be added, updated or migrated from here until signed releases are set up (docs/update-signing.md); signed only then becomes the default.'
                       : 'Legacy allowed is set on this test database. It cannot be chosen in the console or through the API.'}
                   </span>
                 </p>

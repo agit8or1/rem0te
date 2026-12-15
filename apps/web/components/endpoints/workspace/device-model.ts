@@ -161,8 +161,9 @@ export function agentType(ep: Record<string, unknown>): AgentType {
   if (platform === 'windows' || ep.agentVersion) {
     return {
       kind: 'standard',
-      label: 'Standard agent',
-      explanation: 'Reports inventory, monitoring and pending updates (read-only). Approved actions and patch deployment need the signed agent.',
+      label: 'Standard agent (read-only)',
+      // 0.208 (§202): a reduced-security endpoint, said as such: the standard agent cannot verify what the portal sends.
+      explanation: 'Reduced security: the standard (legacy) agent cannot verify anything the portal sends, so it is read-only until migrated to the signed agent. It reports inventory, monitoring and pending updates; approved actions, scripts, patch deployment and password rotation need the signed agent.',
     };
   }
   return { kind: 'unknown', label: 'Agent unknown', explanation: 'This device has not reported which agent it runs.' };

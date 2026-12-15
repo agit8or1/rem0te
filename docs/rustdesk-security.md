@@ -212,7 +212,14 @@ mode off, §82), and its rollback restores what it saved.
 - **Standard (legacy) agent updates** trust the portal and TLS, so from 0.202
   (§194) the portal sends a standard agent none: it is read-only (reporting
   only, no update, reinstall or password rotation) until it is migrated to the
-  signed agent, which is the one thing that may still run on it. **Signed
+  signed agent, which is the one thing that may still run on it. From 0.208
+  (§202) no new computer is enrolled as a standard agent: `windows.ps1` serves
+  the standard installer only under the test switch, and a server that
+  publishes no signed agent installs no Windows agent at all. The first
+  install of a Windows computer still trusts the portal's TLS for the short
+  script that fetches the signed agent and the digest it checks it against
+  (`sec.windows-install-pinned-bootstrap`, planned); Linux and macOS have a
+  pinned bootstrap from 0.204 (§197). **Signed
   agent** updates verify TUF metadata from a root pinned at build time, refuse
   a downgrade, and run only plans the approval signer signed.
 - **The tray pipes** are local only, with a DACL naming SYSTEM and the session
@@ -230,6 +237,50 @@ mode off, §82), and its rollback restores what it saved.
   chooses is the RustDesk version, a genuine GitHub release checked against
   GitHub's digest. Not yet run on a real Linux or macOS endpoint
   (`docs/security-invariants.md` §197).
+
+## Customer and endpoint isolation (0.208)
+
+The 2026-12-15 audit asked for a review of every remote access, script,
+file transfer, monitoring, endpoint management and policy API for
+customer- and computer-level authorization (§202, `sec.isolation-review-1215`).
+The map is the route inventory (§196: every route declares its object scope),
+and the proof is `apps/api/scripts/e2e-isolation-review.mjs`, against a
+scratch API and database:
+
+- **A Business User of one customer, given one computer**, and **a
+  technician whose one assignment names one computer**, are refused (404, the
+  same as an id that does not exist) the customer's other computer and every
+  computer of another customer, on Connect, the Connect script, password
+  reveal and rotation, approved actions and diagnostics, script runs, file
+  transfers, the terminal, monitoring, the device record, its inventory and
+  agent card, an edit, and every per-computer policy read. Starting a file
+  transfer or a terminal is a Platform Admin capability (0.77, 0.78): every
+  other caller is refused it outright (403). A transfer of another computer
+  addressed through one the caller may use is a 404, and so are another
+  customer's alerts, scripts and policies by their own ids; none appears in
+  a list.
+- **A Business Owner** reaches every computer of their own customer and none
+  of another's; moving a computer into another customer, or onto another
+  customer's site, is refused and changes nothing.
+- **An API key** is a machine principal of one customer (0.161): no console
+  route accepts it, and on the public API another customer's computers are a
+  404 and in no list. A key has no per-computer scope: it reads every
+  computer of its own customer through `/pub/v1/computers`, by design, and
+  never a password.
+- **No credential crosses a boundary.** No response to any of them carries a
+  RustDesk password, or the RustDesk ID of a computer the caller may not see;
+  no activity-log row written during the run carries a password, and the
+  API's own output carries no password, API key or sign-in password.
+- **Nothing logs a secret.** `scripts/lib/secret-logging.mjs` (§202, in CI)
+  reads every Logger and console call and every activity-log `meta` in the
+  API and fails on a password, token, key or secret used as a value; a
+  yes/no about one (`credentialReleased: !!password`) passes, and an audit
+  `meta` that is a whole object must be reviewed by name.
+
+The ClientSt0r connector's boundary (a peer reaches only the customers it is
+mapped to) is proved by `e2e-integration.mjs` (§5, §150), unchanged here.
+Nothing in this review was refused on a real server; the suite runs only
+against a scratch database.
 
 ## ClientSt0r features that are only proposed
 

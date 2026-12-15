@@ -14,7 +14,7 @@ type StandardAgents = { count: number; mode: 'legacy_allowed' | 'signed_only'; m
  * read-only until it is moved to the signed agent. Drawn only when there is
  * at least one: nothing that cannot apply is drawn (STANDALONE_REQUIREMENTS).
  */
-export function StandardAgentNotice() {
+export function StandardAgentNotice({ compact = false }: { compact?: boolean } = {}) {
   const { isPlatformAdmin } = usePermissions();
   const { data } = useQuery<StandardAgents>({
     queryKey: ['standard-agents'],
@@ -25,6 +25,17 @@ export function StandardAgentNotice() {
   });
   if (!isPlatformAdmin || !data || data.count < 1) return null;
   const n = data.count;
+  // 0.208 (§202): the dashboard's one-line form, in its header, so the fitted layout keeps its rows.
+  if (compact) {
+    return (
+      <Link href="/endpoints?agent=standard" data-testid="standard-agent-notice-compact"
+        className="inline-flex items-center gap-1 text-status-warning underline"
+        title="The standard (legacy) agent cannot verify what the portal sends, so these devices are read-only until migrated to the signed agent.">
+        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+        {n} standard {n === 1 ? 'agent' : 'agents'}, read-only until migrated
+      </Link>
+    );
+  }
   return (
     <div role="note" data-testid="standard-agent-notice" className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />

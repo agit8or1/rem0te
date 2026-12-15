@@ -591,6 +591,12 @@ reinstall, agent update or password rotation), a stored *Legacy allowed* is
 moved to *Signed only* at start-up and audited once, and the only thing that
 still runs on a standard agent is its migration to the signed agent. See
 *Containment of the legacy path* in [update-signing.md](update-signing.md).
+**From 0.208 (§202) no new computer gets the standard agent**, in any mode: a
+new Windows computer is installed only as the signed agent, and a server
+that publishes none installs no Windows agent until signed releases are set
+up. Standard agents still in the fleet are marked as reduced security on the
+device list (*read-only, needs migration*), on the device page and, for a
+Platform Admin, on the dashboard.
 
 Move legacy agents in stages:
 1. allow portal migration (reviewed);

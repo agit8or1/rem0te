@@ -174,6 +174,8 @@ export const COLUMNS: ColumnDef[] = [
         <p className="text-muted-foreground">
           {shownAgentVersion(r.agent.versionView, r.agent.version) ?? 'version unknown'}
           {r.agent.versionView?.current === false && <span className="text-status-warning"> · update due</span>}
+          {/* 0.208 (§202): a standard Windows agent is a reduced-security endpoint, read-only until migrated (§194). */}
+          {r.agent.type === 'standard' && !/^linux|^(macos|mac|darwin|osx)\b/i.test(r.platform ?? '') && <span className="text-status-warning" data-testid="agent-needs-migration"> · read-only, needs migration</span>}
           {connectivityFrom(r, c.now) === 'online' ? '' : ` · ${ago(r.agent.lastHeartbeatAt, c.now)}`}
         </p>
       </div>

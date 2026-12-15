@@ -1152,7 +1152,44 @@ async function palette(page, f, vp, label) {
 
 const stepUpDialog = (page) => page.getByRole('dialog').filter({ hasText: 'Confirm it’s you' }).or(page.getByRole('dialog').filter({ hasText: "Confirm it's you" }));
 
+// 0.208 (§202): a Windows install link made while the server publishes no
+// signed agent shows the reason in step 3 and no .exe, .msi or command.
+async function windowsWithoutSignedAgent(page, f, label) {
+  await go(page, '/endpoints/enroll');
+  await page.locator('#ad-business').selectOption(f.A.id);
+  await page.getByRole('radio', { name: /Everyone at the customer/ }).check();
+  await page.locator('[data-testid="place-next"]').click();
+  await page.getByRole('radio', { name: /Windows/ }).first().check();
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
+  await page.locator('[data-testid="make-link"]').click();
+  const dlg = stepUpDialog(page);
+  if (await dlg.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false)) {
+    await dlg.locator('#stepup-value').fill(PW);
+    await dlg.getByRole('button', { name: 'Confirm' }).click();
+    await dlg.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+  }
+  const cmd = page.locator('[data-testid="step-command"][data-step-state="active"]');
+  await cmd.locator('[data-testid="windows-needs-signed-agent"]').waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await cmd.locator('[data-testid="windows-needs-signed-agent"]').isVisible() && !(await cmd.locator('[data-testid="download-installer"]').isVisible())
+    && !(await cmd.locator('[data-testid="download-msi"]').isVisible()) && !(await cmd.locator('[data-testid="copy-command"]').isVisible()),
+  `${label}: with no signed agent published, a Windows link offers no .exe, .msi or command, and says why (0.208)`);
+}
+
 async function addDevice(page, f, vp, label) {
+  // 0.208 (§202, sec.legacy-enrollment-closed): Add device draws no Windows
+  // command unless the server publishes the signed agent, so the Windows
+  // checks below run with the suite's own signed release switched on.
+  // Without RELEASE_BIN there is none: the page must say why (the note), and
+  // the download checks are not run, which fails under CI as the other
+  // signed-release checks do.
+  const signedOn = signedRelease(true);
+  if (!signedOn) {
+    await windowsWithoutSignedAgent(page, f, label);
+    // Not run is not passed: under CI it fails; elsewhere it is reported as not run.
+    if (process.env.CI) check(false, `${label}: the Windows download checks need a signed release: set RELEASE_BIN to the rem0te-release tool (CI's e2e job builds it)`);
+    else console.log(`  - ${label}: NOT RUN: the Windows download checks need RELEASE_BIN`);
+    return;
+  }
   await go(page, '/endpoints/enroll');
   await noSideScroll(page, `${label} Add device`);
   await page.locator('#ad-business').selectOption(f.A.id);
@@ -1198,12 +1235,7 @@ async function addDevice(page, f, vp, label) {
     `${label}: the silent install line is msiexec /i rem0te.msi TOKEN=<this link's token> /qn, ready to copy`);
   check(/has not yet been run on real Windows/.test(note) && /never the agent/.test(note) && /deployment key/.test(note),
     `${label}: the note says the .msi has not run on real Windows, that uninstalling it leaves the agent, and points to deployment keys`, note);
-  if (vp === 'desktop' && signedRelease(false)) {
-    await cmd.locator('[data-testid="download-msi"]').click();
-    await cmd.locator('[data-testid="msi-error"]').waitFor({ timeout: 15_000 }).catch(() => {});
-    check(/does not publish the signed agent yet/.test(await cmd.locator('[data-testid="msi-error"]').innerText().catch(() => '')),
-      `${label}: with no signed agent published, the page says the .msi needs it (no file saved)`);
-    signedRelease(true);
+  if (vp === 'desktop') {
     const haveTools = existsSync('/usr/bin/wixl') && existsSync('/usr/bin/msibuild');
     if (haveTools) {
       const [dlEvent] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }).catch(() => null), cmd.locator('[data-testid="download-msi"]').click()]);
@@ -1216,7 +1248,6 @@ async function addDevice(page, f, vp, label) {
       check(!process.env.CI && /msitools/.test(await cmd.locator('[data-testid="msi-error"]').innerText().catch(() => '')),
         `${label}: without msitools on the server the page says so (under CI msitools must be installed)`);
     }
-    signedRelease(false);
   }
   const dlBox = await dl.boundingBox();
   if (vp === 'phone') check(dlBox && dlBox.x >= 0 && dlBox.x + dlBox.width <= 375.5, `${label}: the download button fits the screen`, JSON.stringify(dlBox));
@@ -1226,6 +1257,12 @@ async function addDevice(page, f, vp, label) {
     `${label}: the Command tab shows the PowerShell command, for the same token`, cmdText);
   if (vp === 'phone') await noSideScroll(page, `${label} install command`);
   await shot(page, `${label}-add-device`);
+  // 0.208: with the signed agent withdrawn, Windows offers no install (no .exe,
+  // no .msi, no command) and says why. This replaces 0.65's "the .msi needs the
+  // signed agent" error, which a page that draws no Windows command can no
+  // longer reach.
+  signedRelease(false);
+  if (vp === 'desktop') await windowsWithoutSignedAgent(page, f, label);
   await cleanCheck(page, `${label} Add device`, (p) => stepUp403(p) || (p.kind === 'http' && p.status === 503 && ['MSI_NEEDS_SIGNED_AGENT', 'MSI_BUILDER_UNAVAILABLE'].includes(p.code)));
 }
 
