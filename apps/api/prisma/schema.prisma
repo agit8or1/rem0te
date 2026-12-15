@@ -1131,6 +1131,8 @@ model Endpoint {
   msaGrants         MsaGrant[]
   /// 0.72: the Managed Secure Access mode, when not Legacy (no row = Legacy).
   msaManaged        MsaManagedComputer?
+  /// 0.205 (§199): the rotate-after-use queue's state, when the sweep has acted on it.
+  rotateAfterUseJob RotateAfterUseJob?
   msaRevocations    MsaRevocation[]
   msaCutoverMembers MsaCutoverMember[]
   /// 0.77: background terminal sessions on this computer.
@@ -1555,6 +1557,9 @@ model RustdeskNode {
   // connected, never who — see sessions/session-reconciler.service.ts.
   rdSessionsActive     Int?
   rdSessionsObservedAt DateTime?
+
+  /// 0.205 (§199): the rotate-after-use queue's state for this computer.
+  afterUseJob RotateAfterUseJob?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -7122,4 +7127,54 @@ model PolicyExpiryReminder {
 
   @@unique([policyKind, policyId, reason, dueAt, days])
   @@index([customerId, createdAt])
+}
+
+/// 0.205 (§199, 0171; endpoints/rotate-after-use.service.ts,
+/// remote-access/rotation-queue.ts): what the rotate-after-use sweep last did
+/// for one computer's last release of its permanent password. Written only by
+/// the sweep. `disclosedAt` is the release it acted on: a later release starts
+/// again from no attempts. state: staged (a rotation was staged; done only
+/// once the device acknowledges, RustdeskNode.rotationAckAt), retrying (the
+/// staging failed; tried again from nextAttemptAt, backing off), failed (it
+/// failed ROTATE_AFTER_USE_MAX_ATTEMPTS times and is not tried again for this
+/// release), held (a remote containment pause holds it). No column holds a
+/// password.
+model RotateAfterUseJob {
+  nodeId        String       @id
+  node          RustdeskNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  endpointId    String       @unique
+  endpoint      Endpoint     @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  disclosedAt   DateTime
+  state         String
+  attempts      Int          @default(0)
+  lastError     String?
+  lastAttemptAt DateTime?
+  nextAttemptAt DateTime?
+  stagedAt      DateTime?
+  updatedAt     DateTime     @default(now()) @updatedAt
+
+  @@index([state])
+}
+
+/// 0.205 (§199, 0171): the rotate-after-use sweep's one row. `cursor` is the
+/// last RustdeskNode id a pass visited ('' is the start): each pass carries on
+/// from it in id order and wraps to the start at the end, so every computer
+/// is reached within bounded passes whatever sorts ahead of it. The lease
+/// (leaseOwner, leaseUntil) is taken by one conditional UPDATE, so only one
+/// API instance sweeps at a time. The last* counts are the last pass's.
+model RotateAfterUseSweep {
+  id          String    @id
+  cursor      String    @default("")
+  passes      Int       @default(0)
+  wraps       Int       @default(0)
+  leaseOwner  String?
+  leaseUntil  DateTime?
+  lastRunAt   DateTime?
+  lastWrapAt  DateTime?
+  lastScanned Int       @default(0)
+  lastStaged  Int       @default(0)
+  lastHeld    Int       @default(0)
+  lastFailed  Int       @default(0)
+  lastNotDue  Int       @default(0)
+  updatedAt   DateTime  @default(now()) @updatedAt
 }

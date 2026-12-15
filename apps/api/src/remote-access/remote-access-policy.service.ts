@@ -15,6 +15,8 @@ import {
   DEFAULT_ROTATE_AFTER_USE_HOURS, ROTATE_AFTER_USE_MAX_HOURS, effectiveRotation, isRotateHours, rotationLoosens,
   type RotationDecision, type RotationRow,
 } from './rotate-after-use';
+import { ROTATION_OVERDUE_HOURS } from './rotation-evidence';
+import { ROTATE_AFTER_USE_MAX_ATTEMPTS } from './rotation-queue';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SELECT = { id: true, scope: true, customerId: true, siteId: true, passwordFallback: true, rotateAfterUseHours: true, updatedAt: true } as const;
@@ -121,7 +123,7 @@ export class RemoteAccessPolicyService {
         sites: { id: string; name: string; policy: ReturnType<typeof view> | null; effective: FallbackDecision; rotation: RotationDecision }[];
       },
     };
-    if (!businessId) return out;
+    if (!businessId) return { ...out, rotationQueue: await this.rotationQueue(null, true) };
     const customer = await this.prisma.customer.findUnique({ where: { id: businessId }, select: { id: true, name: true } });
     if (!customer) throw new NotFoundException('Customer not found');
     const [rows, sites] = await Promise.all([
@@ -140,7 +142,47 @@ export class RemoteAccessPolicyService {
         return { id: s.id, name: s.name, policy: r ? view(r) : null, effective: effectiveFallback(rows, at), rotation: effectiveRotation(rows, at) };
       }),
     };
-    return out;
+    return { ...out, rotationQueue: await this.rotationQueue(businessId, actor.isPlatformAdmin || (actor.platformPermissions ?? []).includes(PLATFORM_PERM.TECHNICIANS_MANAGE)) };
+  }
+
+  /**
+   * What rotate after use is doing (0.205, §199): counts, never "staged" alone.
+   * Read only, in the database. `pending` is every rotation staged and not
+   * acknowledged; `overdue` those pending longer than ROTATION_OVERDUE_HOURS
+   * (a staged rotation is done only when the device acknowledges it).
+   * `retrying`, `failed` and `held` are the sweep's own jobs whose computer
+   * is still not rotated since the release they were about. The last pass's
+   * server-wide counts are only for a server-wide reader.
+   */
+  private async rotationQueue(customerId: string | null, serverWide: boolean) {
+    const now = Date.now();
+    const scope = { status: { not: 'ARCHIVED' as const }, ...(customerId ? { customerId } : {}) };
+    const [pending, overdue, jobs, sweep] = await Promise.all([
+      this.prisma.rustdeskNode.count({ where: { pendingPasswordAt: { not: null }, endpoint: scope } }),
+      this.prisma.rustdeskNode.count({ where: { pendingPasswordAt: { not: null, lt: new Date(now - ROTATION_OVERDUE_HOURS * 3_600_000) }, endpoint: scope } }),
+      this.prisma.$queryRaw<{ failed: number; retrying: number; held: number }[]>`
+        SELECT count(*) FILTER (WHERE j."state" = 'failed')::int AS "failed",
+               count(*) FILTER (WHERE j."state" = 'retrying')::int AS "retrying",
+               count(*) FILTER (WHERE j."state" = 'held')::int AS "held"
+          FROM "RotateAfterUseJob" j
+          JOIN "RustdeskNode" n ON n."id" = j."nodeId"
+          JOIN "Endpoint" e ON e."id" = j."endpointId"
+         WHERE e."status" <> 'ARCHIVED' AND (${customerId}::text IS NULL OR e."customerId" = ${customerId}::text)
+           AND j."disclosedAt" = n."passwordDisclosedAt" AND n."pendingPassword" IS NULL
+           AND (n."rotationAckAt" IS NULL OR n."rotationAckAt" < n."passwordDisclosedAt")`,
+      this.prisma.rotateAfterUseSweep.findUnique({ where: { id: 'rotate_after_use' } }),
+    ]);
+    const j = jobs[0] ?? { failed: 0, retrying: 0, held: 0 };
+    return {
+      enabled: process.env.ROTATE_AFTER_USE_SWEEP !== 'off',
+      pending, overdue, failed: Number(j.failed), retrying: Number(j.retrying), held: Number(j.held),
+      overdueHours: ROTATION_OVERDUE_HOURS, maxAttempts: ROTATE_AFTER_USE_MAX_ATTEMPTS,
+      lastRunAt: sweep?.lastRunAt?.toISOString() ?? null,
+      lastPass: serverWide && sweep ? {
+        passes: sweep.passes, wraps: sweep.wraps, lastWrapAt: sweep.lastWrapAt?.toISOString() ?? null,
+        visited: sweep.lastScanned, staged: sweep.lastStaged, held: sweep.lastHeld, failed: sweep.lastFailed, notDue: sweep.lastNotDue,
+      } : null,
+    };
   }
 
   // ── Write ───────────────────────────────────────────────────────────────

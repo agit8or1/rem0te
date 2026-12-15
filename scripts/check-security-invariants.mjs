@@ -17290,9 +17290,16 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§182: only endpoints.service.ts stages a password (pendingPassword: sealed)',
     walk('apps/api/src').filter((f) => /\.ts$/.test(f) && /pendingPassword: sealed/.test(read(f))).map((f) => f.replace(/^.*apps\/api\/src\//, '')).join(',') === 'endpoints/endpoints.service.ts', 'apps/api/src');
   const sw = read('apps/api/src/endpoints/rotate-after-use.service.ts');
-  check('§182: the sweep writes nothing itself, skips MSA, unassigned, archived and read-only agents, needs a device secret, and a remote pause holds it',
-    !/\.(update|updateMany|create|upsert|delete|deleteMany)\(/.test(sw) && /msaManaged: null/.test(sw) && /tenantId: \{ not: null \}, customerId: \{ not: null \}/.test(sw)
-      && /status: \{ not: 'ARCHIVED' \}/.test(sw) && /agentSecretHash: \{ not: null \}/.test(sw) && /readOnlyAgentOs\(/.test(sw)
+  // 0.205 (§199): "writes nothing itself" became "writes no RustdeskNode and
+  // no password, only its own queue rows", and the conditions moved from a
+  // Prisma where into the query that filters before the limit. Same guarantee.
+  const swSql = (sw.match(/\$queryRaw<[\s\S]*?>`([\s\S]*?)`;/) ?? ['', ''])[1];
+  const swWrites = [...sw.matchAll(/this\.prisma\.(\w+)\.(update|updateMany|create|createMany|upsert|delete|deleteMany)\(/g)].map((m) => m[1]);
+  check('§182: the sweep writes no RustdeskNode or password (only its own queue rows), skips MSA, unassigned, archived and read-only agents, needs a device secret, and a remote pause holds it',
+    swWrites.length > 0 && swWrites.every((t) => t === 'rotateAfterUseJob' || t === 'rotateAfterUseSweep') && !/rustdeskNode\.(update|updateMany|create|upsert|delete|deleteMany)\(/.test(sw)
+      && !/pendingPassword:/.test(sw) && !/UPDATE "RustdeskNode"/.test(sw)
+      && /NOT EXISTS \(SELECT 1 FROM "MsaManagedComputer" m WHERE m\."endpointId" = e\."id"\)/.test(swSql) && /e\."tenantId" IS NOT NULL AND e\."customerId" IS NOT NULL/.test(swSql)
+      && /e\."status" <> 'ARCHIVED'/.test(swSql) && /n\."agentSecretHash" IS NOT NULL/.test(swSql) && /readOnlyAgentOs\(/.test(sw)
       && /this\.containment\.blocking\('remote', ep\.customerId\)/.test(sw) && /rotationDue\(facts, d\.hours, now\)/.test(sw), 'rotate-after-use.service.ts');
   check('§182: ROTATE_AFTER_USE_SWEEP=off is exact, exported by run-e2e.sh, set by e2e-ui.mjs and dast-zap.sh, and named in OFF_SWITCHES',
     /env\.ROTATE_AFTER_USE_SWEEP !== 'off'/.test(sw) && /export ROTATE_AFTER_USE_SWEEP=off/.test(read('scripts/run-e2e.sh'))
@@ -17958,6 +17965,69 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     md.indexOf('§197 (0.204)') > 0 && p197.includes('**It has never run on a real Linux or macOS endpoint**'), 'docs/security-invariants.md');
   check('§197: CI runs the unit suite and the e2e (with the release tool)',
     /run: node apps\/api\/scripts\/unit-posix-verify\.mjs/.test(read('.github/workflows/ci.yml')) && /\bposix-verified-install\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+}
+
+// ── §199 (0.205): the rotate-after-use queue ────────────────────────────────
+// The owner's audit of 2026-12-15, finding 2: the sweep took 200 releases,
+// oldest first, and only then dropped the ones it would never stage, so 200
+// of those starved every computer behind them. The checks hold:
+//   - the database decides what it can BEFORE the limit (the conditions of
+//     §182, no acknowledgement since the release, not Linux or macOS, the
+//     §194 rule, the job's back-off), in id order from a cursor (keyset);
+//   - the rest is walked by runPass (pure) with the cap, the scan bound and
+//     the wrap, and the guard after the read stays;
+//   - one instance: the lease is one conditional UPDATE on the database's
+//     clock, renewed only by its owner, and the cursor is saved only by it;
+//   - retries are bounded (five, 0171's CHECK) with exponential back-off, the
+//     test-only base, failures recorded and reported;
+//   - the overdue read decides overdue in the database, and failed rotations
+//     after use reach the work queue, never grouped;
+//   - the paragraph, its honesty line, CI and run-e2e.sh.
+{
+  const sw = read('apps/api/src/endpoints/rotate-after-use.service.ts');
+  const sql = (sw.match(/\$queryRaw<[\s\S]*?>`([\s\S]*?)`;/) ?? ['', ''])[1];
+  const rq = read('apps/api/src/remote-access/rotation-queue.ts');
+  check('§199: the sweep\'s page filters in the database before its limit: release age, none staged, a secret, no acknowledgement since, assigned, not archived, not MSA, not Linux or macOS, the §194 rule, the back-off; keyset by id',
+    /n\."passwordDisclosedAt" IS NOT NULL AND n\."passwordDisclosedAt" <= \$\{releasedBefore\}/.test(sql) && /n\."pendingPassword" IS NULL/.test(sql)
+      && /\(n\."rotationAckAt" IS NULL OR n\."rotationAckAt" < n\."passwordDisclosedAt"\)/.test(sql) && /!~\* \$\{READ_ONLY_OS_SQL\}/.test(sql)
+      && /\$\{standardMayChange\}::boolean OR coalesce\(e\."platform", ''\) !~\* \$\{WINDOWS_SQL\}/.test(sql)
+      && /j\."disclosedAt" <> n\."passwordDisclosedAt" OR j\."state" IN \('staged', 'held'\)\s+OR \(j\."state" = 'retrying' AND j\."nextAttemptAt" <= \$\{at\}\)/.test(sql)
+      && /WHERE n\."id" > \$\{after\}/.test(sql) && /ORDER BY n\."id"\s+LIMIT \$\{limit\}/.test(sql)
+      && !/\$queryRawUnsafe|\$executeRawUnsafe/.test(sw) && !/take: ROTATE_AFTER_USE_BATCH/.test(sw), 'rotate-after-use.service.ts');
+  check('§199: the rest is walked by runPass from the saved cursor, with the guard after the read',
+    /const result = await runPass<PageRow>\(/.test(sw) && /\{ cursor: state\?\.cursor \?\? '' \}/.test(sw)
+      && /!readOnlyAgentOs\(n\.endpoint\.platform\)/.test(sw) && /!jobWaits\(n\.job, n\.passwordDisclosedAt\.getTime\(\), now\)/.test(sw)
+      && !/^\s*import\s/m.test(rq) && !/Date\.now\(|new Date\(|process\.env/.test(rq)
+      && /if \(c\.staged >= stageCap\) break outer;/.test(rq) && /if \(rows\.length < limit\) \{ cursor = ''; wrapped = true; break; \}/.test(rq)
+      && /while \(c\.scanned < scan\)/.test(rq) && /cursor = row\.id;/.test(rq), 'rotate-after-use.service.ts / rotation-queue.ts');
+  check('§199: one instance at a time: a conditional lease on the database clock, renewed only by its owner, the cursor saved only by it',
+    /UPDATE "RotateAfterUseSweep" SET "leaseOwner" = \$\{this\.owner\}[\s\S]{0,200}WHERE "id" = \$\{SWEEP_ID\} AND \("leaseUntil" IS NULL OR "leaseUntil" < \(now\(\) AT TIME ZONE 'UTC'\)\)/.test(sw)
+      && /WHERE "id" = \$\{SWEEP_ID\} AND "leaseOwner" = \$\{this\.owner\}/.test(sw) && /if \(!leased\) return null;/.test(sw)
+      && /if \(!\(await this\.renewLease\(\)\)\) throw/.test(sw) && /where: \{ id: SWEEP_ID, leaseOwner: this\.owner \},\s*data: \{\s*cursor: result\.cursor/.test(sw)
+      && /export const SWEEP_LEASE_MS = 120_000;/.test(rq), 'rotate-after-use.service.ts');
+  const mig = read('apps/api/prisma/migrations/0171_rotate_after_use_queue/migration.sql');
+  check('§199: retries are bounded with exponential back-off; the base is test-only; 0171 holds the states, five attempts and the error length',
+    /export const ROTATE_AFTER_USE_MAX_ATTEMPTS = 5;/.test(rq) && /return Math\.min\(capMs, baseMs \* 2 \*\* Math\.min\(n - 1, 30\)\);/.test(rq)
+      && /if \(attempts >= ROTATE_AFTER_USE_MAX_ATTEMPTS\) return \{ attempts, state: 'failed', nextAttemptAt: null \};/.test(rq)
+      && /env\.NODE_ENV === 'test' && Number\(env\.ROTATE_AFTER_USE_RETRY_BASE_SECONDS\) > 0/.test(sw)
+      && /CHECK \("state" IN \('staged', 'retrying', 'failed', 'held'\)\)/.test(mig) && /CHECK \("attempts" >= 0 AND "attempts" <= 5\)/.test(mig)
+      && /CHECK \("lastError" IS NULL OR length\("lastError"\) <= 200\)/.test(mig) && /CHECK \("id" = 'rotate_after_use'\)/.test(mig), 'rotation-queue.ts / 0171');
+  const off = read('apps/api/src/offboarding/offboarding.service.ts');
+  const cc = read('apps/api/src/dashboard/queue-causes.service.ts');
+  const unres = off.slice(off.indexOf('async unresolvedRotations('), off.indexOf('async failedAutoRotations('));
+  const failedRead = off.slice(off.indexOf('async failedAutoRotations('), off.indexOf('async disclosedCredentials('));
+  check('§199: overdue is decided in the database before the limit; failed rotations after use reach the work queue through the same visibility, never grouped',
+    /const pendingAt = opts\.overdue \? \{ not: null, lt: new Date\(now - ROTATION_OVERDUE_HOURS \* 3_600_000\) \} : \{ not: null \};/.test(unres) && /rustdeskNode: \{ pendingPasswordAt: pendingAt \}/.test(unres)
+      && /this\.acl\.endpointVisibilityWhere\(actor, businessId\)/.test(failedRead) && /state: 'failed'/.test(failedRead) && /rotationAckAt: \{ lt: node\.passwordDisclosedAt \}/.test(failedRead)
+      && /this\.offboarding\.failedAutoRotations\(c\.actor, c\.scope \?\? undefined\)/.test(cc)
+      && cc.indexOf('key: `rotation-failed:') > 0 && !/\bgroup(Href|Next)?:/.test(cc.slice(cc.indexOf('key: `rotation-failed:'), cc.indexOf('return out;', cc.indexOf('key: `rotation-failed:')))), 'offboarding.service.ts / queue-causes.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§199 (0.205)');
+  check('§199: docs/security-invariants.md has the paragraph, and it says no real server or device has run it',
+    at > 0 && md.slice(at, at + 7000).includes('**No rotation has been staged by this queue on a real server or acknowledged by a real device.**'), 'docs/security-invariants.md');
+  check('§199: CI runs the unit suite; run-e2e.sh runs the e2e before device-secret-rotation',
+    /run: node apps\/api\/scripts\/unit-rotation-queue\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\brotation-queue\b[^\n]*\bdevice-secret-rotation; do/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
 }
 
 if (failures.length > 0) {

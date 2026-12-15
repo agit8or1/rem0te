@@ -1,6 +1,6 @@
 {
-  "version": "0.204.1",
-  "codename": "Notary",
+  "version": "0.205.0",
+  "codename": "Turnstile",
   "releaseDate": "2026-12-15",
   "channel": "stable"
 }

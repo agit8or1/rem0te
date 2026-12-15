@@ -5,6 +5,87 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.205.0] — 2026-12-15 · *Turnstile*
+
+Rotate after use now reaches every computer that is due, however many others sort ahead of it, and says when a rotation is overdue or has failed.
+
+### Fixed — the rotate-after-use sweep could starve due computers for good (§199, `sec.rotation-queue-fairness`)
+
+**What was wrong** (the owner's security audit of 2026-12-15, finding 2,
+confirmed). Every five minutes `RotateAfterUseService.sweep` read the 200
+oldest releases of a permanent password (`take: 200`, `passwordDisclosedAt`
+ascending) and only then dropped the ones it would never stage: Linux and
+macOS computers, holds not yet passed, customers whose policy is off,
+releases already acknowledged, customers under a remote containment pause.
+None of those ever stops matching. Once 200 of them were the oldest, which on
+a server upgraded from before 0.194 (every policy set to off) is the normal
+case, every computer behind them was never rotated, and nothing said so: the
+sweep logged nothing when it staged nothing. The symptom is a handed-out
+password that keeps working days after its hold, with no staged rotation and
+no audit row.
+
+The dashboard had the same shape: the work queue's overdue rotations came
+from `OffboardingService.unresolvedRotations`, which read the first 1,000
+pending rotations by name and filtered `overdue` afterwards, so 1,000 pending
+ones that were not yet overdue hid every overdue one after them.
+
+**What changed.**
+
+- **The database decides first.** The sweep's page is one parameterised
+  query that keeps, before its limit, only releases at least an hour old with
+  none staged, a device secret, no acknowledgement since the release,
+  assigned, not archived, not Managed Secure Access, not Linux or macOS, not
+  a read-only standard agent (§194), and not waiting out a retry. The guard
+  after the read is kept.
+- **Fair for the rest.** A policy's hours and a pause are decided page by
+  page, in id order, from a cursor kept in the database
+  (`RotateAfterUseSweep`, migration 0171) that wraps to the start at the end.
+  A pass visits at most 2,000 computers and stages at most 200, and stops on
+  the computer that reached the cap. Every due computer is staged within
+  `passesToVisit(n)` passes (`remote-access/rotation-queue.ts`, pure).
+- **One instance at a time.** A pass takes a two-minute lease on the sweep's
+  row with one conditional `UPDATE` on the database's clock, renews it every
+  page while it is still its own, and saves the cursor only then. The
+  in-process `busy` flag stays for overlapping timers in one process.
+- **Retries, bounded, and recorded.** `RotateAfterUseJob` keeps, per
+  computer, what was staged and when, the attempts, the last error (one line,
+  at most 200 characters) and when to try next. A staging that fails is tried
+  again after 5, 10, 20 and 40 minutes; the fifth failure is `failed` and
+  that release is not tried again (a later release starts afresh).
+- **Staged is not done.** A rotation is done only when the device
+  acknowledges it (unchanged since §153). *Settings → Remote access* now
+  counts pending, overdue (more than 24 hours), retrying, failed and held,
+  and when the last pass ran; a Platform Admin also sees the last pass's
+  server-wide counts. The work queue's *Password rotation overdue* reads
+  overdue in the database, oldest first, and lists each failed rotation
+  after use, never grouped under the words for a staged one. No email or
+  webhook is sent yet (`sec.rotation-overdue-notify`).
+- Other rotation paths were checked and do not have the pattern: device-secret
+  rotation (§198) and Managed Secure Access stage only on request or an
+  event, not from a scheduled scan.
+
+**Changed checks, same guarantee.** §182's check said the sweep "writes
+nothing itself"; it now writes its own queue rows, so the check says it
+writes no `RustdeskNode` and no password and only `RotateAfterUseJob` and
+`RotateAfterUseSweep`, and reads the database conditions (MSA, unassigned,
+archived, a device secret) from the query instead of a Prisma `where`.
+
+`ROTATE_AFTER_USE_RETRY_BASE_SECONDS` is a test-only setting (read only under
+`NODE_ENV=test`).
+
+**Proof.** `unit-rotation-queue.mjs` (CI) and `e2e-rotation-queue.mjs`
+(`run-e2e.sh`, ports 4894 and 4895): 3,001 computers in a scratch database,
+1,895 never to be staged sorting ahead of 1,100 due (100 of them offline);
+0.194's query reads none of the due ones; two API instances stage all 1,100
+once each in 6 passes (the bound is 17), the cursor wraps, five failing
+stagings back off 1, 2, 4 and 8 seconds and stop at five, the overview and
+the work queue report them, and a lease held elsewhere keeps both instances
+off until it runs out. **Not run on a real server or device.**
+
+Roadmap: `sec.rotation-queue-fairness` (new, complete, automated), `sec.rotation-overdue-notify` (new, not started)
+
+---
+
 ## [0.204.1] — 2026-12-16 · *Notary*
 
 **npm at the deploy target installs the `strtok3` and `token-types` that CI tested.**

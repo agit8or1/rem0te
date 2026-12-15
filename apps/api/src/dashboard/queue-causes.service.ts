@@ -61,7 +61,9 @@ export interface CauseContext {
  *   exception_expiring the Center's scope() for a computer's exception, the
  *                      customer for a wider one; open, expiring within 14 days.
  *   rotation_overdue   OffboardingService.unresolvedRotations({ overdue }), the
- *                      Offboarding page's own read (endpointVisibilityWhere).
+ *                      Offboarding page's own read (endpointVisibilityWhere);
+ *                      and (0.205, §199) failedAutoRotations, a rotation after
+ *                      use the sweep gave up on, through the same visibility.
  *   coverage_stale     the Center's scope(); a critical control of the device's
  *                      own platform whose finding is unknown or stale.
  *   ring_blocked       a deployment every computer of which is visible (the
@@ -365,8 +367,11 @@ export class QueueCausesService {
     if (!this.acl.can(c.actor, CAP.COMPUTERS_VIEW) || !this.acl.can(c.actor, CAP.COMPUTERS_EDIT)) return [];
     // Offboarding's own read (endpointVisibilityWhere), narrowed to the overdue ones.
     const rows = await this.offboarding.unresolvedRotations(c.actor, c.scope ?? undefined, { overdue: true });
-    if (!rows.length) return [];
-    const ids = rows.map((r) => r.endpointId);
+    // 0.205 (§199): a rotation after use the sweep gave up on is overdue too:
+    // the handed-out password still works and nothing will try again.
+    const failed = await this.offboarding.failedAutoRotations(c.actor, c.scope ?? undefined);
+    if (!rows.length && !failed.length) return [];
+    const ids = [...new Set([...rows.map((r) => r.endpointId), ...failed.map((r) => r.endpointId)])];
     const [can, devs] = await Promise.all([this.editable(c.actor, ids), this.devices(this.acl.endpointVisibilityWhere(c.actor, c.scope), ids)]);
     // The Offboarding page is a Business Owner's or a Platform Admin's.
     const offboards = c.actor.isPlatformAdmin || (!c.actor.technician && this.acl.isBusinessOwner(c.actor));
@@ -384,6 +389,19 @@ export class QueueCausesService {
         next: { label: 'Rotate again', href: `/endpoints/${e.id}` }, href: `/endpoints/${e.id}`,
         group: `rotation:${e.customer?.id ?? '-'}:${e.site?.id ?? '-'}`, groupHref: groupHref ?? `/endpoints/${e.id}`,
         groupNext: groupHref ? { label: 'Open pending rotations', href: groupHref } : null,
+      });
+    }
+    for (const r of failed) {
+      const e = devs.get(r.endpointId);
+      if (!e || !can.has(e.id)) continue;
+      out.push({
+        key: `rotation-failed:${e.id}`, kind: 'rotation_overdue', severity: 'warning',
+        title: `${label(e)}: automatic password rotation failed`,
+        reason: `Its permanent RustDesk password was handed out ${age(r.disclosedAt, c.now)} ago. Rotate after use tried ${plural(r.attempts, 'time')} to stage a new one and has stopped trying, so the password that was handed out still works.`,
+        business: e.customer, site: e.site, device: { id: e.id, name: label(e) }, affected: 1,
+        since: r.lastAttemptAt ?? r.disclosedAt, evidence: evidenceOf(e.lastSeenAt, HEARTBEAT_STALE_MS, c.now), owner: UNASSIGNED,
+        // Never grouped: a group's words are about staged rotations not yet acknowledged.
+        next: { label: 'Rotate credential', href: `/endpoints/${e.id}` }, href: `/endpoints/${e.id}`,
       });
     }
     return out;

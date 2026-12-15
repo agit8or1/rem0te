@@ -495,6 +495,12 @@ jobs:
       - name: Rotate after use tests
         run: node apps/api/scripts/unit-rotate-after-use.mjs
 
+      # The rotate-after-use queue (0.205, §199): 3,000 modelled computers,
+      # the never-staged sorting first; every due one staged within the bound
+      # and once, the wrap, back-off bounded at five, the database pattern.
+      - name: Rotation queue tests
+        run: node apps/api/scripts/unit-rotation-queue.mjs
+
       # Remote support and agent health (0.171, §161): check-in, relay and
       # RustDesk transport as three facts with their ages (Unknown is never
       # fine), the local repair plan from facts with only documented

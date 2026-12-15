@@ -7,7 +7,7 @@ import { EndpointsService } from '../endpoints/endpoints.service';
 import { PLATFORM_PERM } from '../rbac/platform-permissions';
 import { CAP } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
-import { BULK_ROTATE_MAX, needsRotation, rotationEvidence } from '../remote-access/rotation-evidence';
+import { BULK_ROTATE_MAX, ROTATION_OVERDUE_HOURS, needsRotation, rotationEvidence } from '../remote-access/rotation-evidence';
 
 export type StepState = 'done' | 'pending' | 'skipped' | 'failed';
 export interface OffboardingStep { key: string; label: string; state: StepState; detail?: string; count?: number }
@@ -406,16 +406,22 @@ export class OffboardingService {
    * evidence (handed to the device, last acknowledgement, overdue), and
    * `overdue` narrows to the overdue ones: the read the work queue's
    * overdue-rotation cause is built on (0.165).
+   *
+   * 0.205 (§199): `overdue` is decided in the database, before the limit.
+   * It was decided after reading the first 1000 pending rotations by name,
+   * so 1000 pending ones that were not yet overdue hid every overdue one
+   * after them from the work queue. The oldest overdue come first.
    */
   async unresolvedRotations(actor: ActorContext, businessId?: string, opts: { overdue?: boolean } = {}) {
     const now = Date.now();
+    const pendingAt = opts.overdue ? { not: null, lt: new Date(now - ROTATION_OVERDUE_HOURS * 3_600_000) } : { not: null };
     const rows = await this.prisma.endpoint.findMany({
-      where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' }, rustdeskNode: { pendingPasswordAt: { not: null } } }] },
+      where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' }, rustdeskNode: { pendingPasswordAt: pendingAt } }] },
       select: {
         id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } },
         rustdeskNode: { select: { pendingPasswordAt: true, rotationRequestedAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true } },
       },
-      orderBy: { name: 'asc' },
+      orderBy: opts.overdue ? [{ rustdeskNode: { pendingPasswordAt: 'asc' } }, { id: 'asc' }] : { name: 'asc' },
       take: 1000,
     });
     return rows.map((e) => {
@@ -426,6 +432,29 @@ export class OffboardingService {
         state: ev.state, deliveredAt: ev.deliveredAt, lastAcknowledgedAt: ev.acknowledgedAt, overdue: ev.overdue, overdueSince: ev.overdueSince, text: ev.text,
       };
     }).filter((r) => !opts.overdue || r.overdue);
+  }
+
+  /**
+   * Rotations after use the sweep gave up on (0.205, §199): a staging that
+   * failed ROTATE_AFTER_USE_MAX_ATTEMPTS times, on a computer whose permanent
+   * password is still not rotated since it was handed out (none staged, no
+   * acknowledgement since). Among the computers this person can see, the
+   * oldest first, decided in the database before the limit. The work queue
+   * reports each one as an overdue rotation.
+   */
+  async failedAutoRotations(actor: ActorContext, businessId?: string) {
+    const node = this.prisma.rustdeskNode.fields;
+    const rows = await this.prisma.rotateAfterUseJob.findMany({
+      where: {
+        state: 'failed',
+        endpoint: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' } }] },
+        node: { pendingPassword: null, passwordDisclosedAt: { not: null }, OR: [{ rotationAckAt: null }, { rotationAckAt: { lt: node.passwordDisclosedAt } }] },
+      },
+      select: { endpointId: true, disclosedAt: true, attempts: true, lastAttemptAt: true },
+      orderBy: [{ lastAttemptAt: 'asc' }, { nodeId: 'asc' }],
+      take: 1000,
+    });
+    return rows.map((r) => ({ endpointId: r.endpointId, disclosedAt: r.disclosedAt.toISOString(), attempts: r.attempts, lastAttemptAt: r.lastAttemptAt?.toISOString() ?? null }));
   }
 
   // ── Previously disclosed credentials (0.162, §153) ──────────────────────
