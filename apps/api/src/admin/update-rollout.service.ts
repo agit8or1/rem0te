@@ -14,6 +14,8 @@ import { rustdeskAssetSha256 } from '../common/rustdesk-release';
 import { isWithinSchedule, parseSchedule } from '../rbac/schedule';
 import { queryHbbsOnline } from '../enrollment/hbbs-presence';
 import { openSessionReason } from './session-evidence';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { NOT_DELIVERED_STANDARD, NOT_DELIVERED_STANDARD_TEXT } from '../update-trust/standard-agent';
 
 const TAG_RE = /^\d+\.\d+\.\d+$/;
 const ACTIVE: UpdateJobStatus[] = ['DISPATCHED', 'INSTALLING', 'AWAITING_VERIFICATION'];
@@ -92,6 +94,7 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly updateTrust: UpdateTrustService,
   ) {}
 
   onModuleInit() {
@@ -178,7 +181,7 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
     const endpoints = await this.prisma.endpoint.findMany({
       where,
       select: {
-        id: true, customerId: true, platform: true, agentVersion: true,
+        id: true, customerId: true, platform: true, agentVersion: true, updateChannel: true, signedSeenAt: true,
         rustdeskNode: { select: { version: true, agentSecretHash: true } },
       },
       // A stable order, so the same request plans the same batches.
@@ -200,6 +203,12 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
       g.members.forEach((m) => pilotIds.add(m.endpointId));
     }
 
+    // 0.210 (§205): a read-only standard agent is handed no rollout
+    // (standardAgentHandout drops its nonce), so it is not given a job that
+    // would sit as dispatched and never be delivered. It is listed, skipped,
+    // with the reason the rollout view words as "not delivered".
+    const undeliverable = await this.updateTrust.undeliverableTo('rollout');
+
     const batchSize = Math.max(1, Math.min(500, input.batchSize ?? 10));
     const jobs: Prisma.UpdateJobCreateManyRolloutInput[] = [];
     let idx = 0;
@@ -209,6 +218,7 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
       if (busyIds.has(e.id)) skip = 'already_in_another_rollout';
       else if (!/windows/i.test(e.platform ?? '')) skip = 'platform_not_supported (staged updates are Windows-only)';
       else if (!e.rustdeskNode?.agentSecretHash) skip = 'device_not_authenticated (re-run installer first)';
+      else if (undeliverable(e)) skip = NOT_DELIVERED_STANDARD;
       else if (from && compareVersions(from, target) === 0) skip = 'already_on_target';
       else if (component === 'RUSTDESK' && from && compareVersions(from, target) > 0) skip = 'newer_than_target (downgrade not supported)';
       // A skipped computer takes no slot: otherwise a batch can be all
@@ -243,6 +253,7 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
       meta: {
         component, targetVersion: target, artifactSha256, jobs: jobs.length,
         skipped: jobs.filter((j) => j.status === 'SKIPPED').length,
+        notDelivered: jobs.filter((j) => j.failureReason === NOT_DELIVERED_STANDARD).length,
       },
     });
     return rollout;
@@ -270,17 +281,33 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
     if (!r) throw new NotFoundException('Rollout not found');
     const names = await this.prisma.endpoint.findMany({
       where: { id: { in: r.jobs.map((j) => j.endpointId) } },
-      select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } } },
+      select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, platform: true, updateChannel: true, signedSeenAt: true, customer: { select: { name: true } } },
     });
     const byId = new Map(names.map((n) => [n.id, n]));
+    // 0.210 (§205): a job skipped because the computer runs the read-only
+    // standard agent, or one still open on such a computer (a sweep that has
+    // not reached it yet), is "not delivered", never pending.
+    const undeliverable = await this.updateTrust.undeliverableTo('rollout');
     const counts: Record<string, number> = {};
     r.jobs.forEach((j) => { counts[j.status] = (counts[j.status] ?? 0) + 1; });
-    return { ...r, counts, jobs: r.jobs.map((j) => ({ ...j, endpoint: byId.get(j.endpointId) ?? null })) };
+    const jobs = r.jobs.map((j) => {
+      const ep = byId.get(j.endpointId) ?? null;
+      const notDelivered = j.failureReason === NOT_DELIVERED_STANDARD
+        || (NOT_DONE.includes(j.status) && !j.installStartedAt && undeliverable(ep));
+      const endpoint = ep ? { id: ep.id, name: ep.name, hostname: ep.hostname, isOnline: ep.isOnline, lastSeenAt: ep.lastSeenAt, customer: ep.customer } : null;
+      return { ...j, endpoint, notDelivered, notDeliveredText: notDelivered ? NOT_DELIVERED_STANDARD_TEXT : null };
+    });
+    return { ...r, counts, notDelivered: jobs.filter((j) => j.notDelivered).length, jobs };
   }
 
   async start(actor: ActorContext, id: string) {
-    const r = await this.prisma.updateRollout.findUnique({ where: { id }, include: { jobs: { select: { batch: true, status: true } } } });
-    if (!r) throw new NotFoundException('Rollout not found');
+    const head = await this.prisma.updateRollout.findUnique({ where: { id }, select: { status: true } });
+    if (!head) throw new NotFoundException('Rollout not found');
+    if (head.status !== 'DRAFT' && head.status !== 'PAUSED') throw new ConflictException(`Rollout is ${head.status.toLowerCase()}`);
+    // 0.210 (§205): jobs on read-only standard agents are skipped, audited,
+    // before the first batch is chosen, so a batch of them releases nothing.
+    await this.skipUndeliverable({ rolloutId: id }, actor);
+    const r = (await this.prisma.updateRollout.findUnique({ where: { id }, include: { jobs: { select: { batch: true, status: true } } } }))!;
     if (r.status !== 'DRAFT' && r.status !== 'PAUSED') throw new ConflictException(`Rollout is ${r.status.toLowerCase()}`);
     const pending = r.jobs.filter((j) => j.status === 'REQUESTED').map((j) => j.batch);
     const first = r.status === 'DRAFT' ? (pending.length ? Math.min(...pending) : 0) : r.currentBatch;
@@ -398,9 +425,65 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * 0.210 (§205): work staged for a read-only standard agent before 0.210
+   * (or before the computer was found to run one) can never be delivered:
+   * the heartbeat drops a rollout's nonce (standardAgentHandout). Each such
+   * job not yet started on the device (REQUESTED, or DISPATCHED with no
+   * installer fetched) is moved to SKIPPED with the reason
+   * `standard_agent_read_only`, its history gets a `not_delivered` event, and
+   * each rollout touched gets one STAGED_WORK_NOT_DELIVERABLE audit row
+   * naming the computers. A job already installing is left to its evidence.
+   * Nothing is skipped while the gate passes (a test database only).
+   */
+  async skipUndeliverable(where: { rolloutId?: string; endpointId?: string; rolloutIds?: string[] }, actor: ActorContext | null = null): Promise<number> {
+    const open = await this.prisma.updateJob.findMany({
+      where: {
+        ...(where.rolloutId ? { rolloutId: where.rolloutId } : {}),
+        ...(where.rolloutIds ? { rolloutId: { in: where.rolloutIds } } : {}),
+        ...(where.endpointId ? { endpointId: where.endpointId } : {}),
+        OR: [{ status: 'REQUESTED' }, { status: 'DISPATCHED', installStartedAt: null }],
+      },
+      select: { id: true, rolloutId: true, endpointId: true, status: true, customerId: true },
+    });
+    if (!open.length) return 0;
+    const undeliverable = await this.updateTrust.undeliverableTo('rollout');
+    const eps = await this.prisma.endpoint.findMany({
+      where: { id: { in: [...new Set(open.map((j) => j.endpointId))] } },
+      select: { id: true, platform: true, updateChannel: true, signedSeenAt: true, tenantId: true },
+    });
+    const standard = new Map(eps.filter((e) => undeliverable(e)).map((e) => [e.id, e]));
+    const byRollout = new Map<string, { endpointIds: string[]; tenantId: string | null }>();
+    for (const j of open) {
+      if (!standard.has(j.endpointId)) continue;
+      // Conditional on the state read: a job that moved in between is left alone.
+      const moved = await this.prisma.updateJob.updateMany({
+        where: { id: j.id, status: j.status, installStartedAt: null },
+        data: { status: 'SKIPPED', failureReason: NOT_DELIVERED_STANDARD, dispatchNonce: null, deferReason: null, completedAt: new Date() },
+      });
+      if (moved.count !== 1) continue;
+      await this.event(j.id, 'not_delivered', 'SKIPPED', { reason: NOT_DELIVERED_STANDARD, was: j.status });
+      const b = byRollout.get(j.rolloutId) ?? { endpointIds: [], tenantId: standard.get(j.endpointId)!.tenantId ?? null };
+      b.endpointIds.push(j.endpointId);
+      byRollout.set(j.rolloutId, b);
+    }
+    let n = 0;
+    for (const [rolloutId, b] of byRollout) {
+      n += b.endpointIds.length;
+      await this.audit.log({
+        actorId: actor?.userId, actorIp: actor?.ip,
+        action: 'STAGED_WORK_NOT_DELIVERABLE', resource: 'update_rollout', resourceId: rolloutId,
+        meta: { reason: NOT_DELIVERED_STANDARD, kind: 'rollout', count: b.endpointIds.length, endpointIds: b.endpointIds.slice(0, 200) },
+      });
+    }
+    return n;
+  }
+
   /** Timeouts, batch advancement, completion. Idempotent; runs every minute. */
   async tick(now: Date = new Date()) {
     const running = await this.prisma.updateRollout.findMany({ where: { status: { in: ['RUNNING', 'PAUSED'] } } });
+    // 0.210 (§205): an offline standard agent never heartbeats its jobs away.
+    if (running.length) await this.skipUndeliverable({ rolloutIds: running.map((r) => r.id) });
     for (const r of running) {
       // Timeouts apply to paused rollouts too: an install in flight still
       // needs a verdict.
@@ -459,12 +542,21 @@ export class UpdateRolloutService implements OnModuleInit, OnModuleDestroy {
     reinstallAgent?: { targetVersion: string; nonce: string } | null;
   }> {
     if (!f.authenticated) return { managed: false };
-    const jobs = await this.prisma.updateJob.findMany({
+    const openJobs = () => this.prisma.updateJob.findMany({
       where: { endpointId: f.endpointId, status: { in: NOT_DONE } },
       include: { rollout: true },
       orderBy: { createdAt: 'asc' },
     });
+    let jobs = await openJobs();
     if (jobs.length === 0) return { managed: false };
+
+    // 0.210 (§205): never dispatch to a read-only standard agent. Its open
+    // jobs are skipped, with the reason, instead of being recorded as
+    // dispatched and then dropped by standardAgentHandout.
+    if (await this.skipUndeliverable({ endpointId: f.endpointId })) {
+      jobs = await openJobs();
+      if (!jobs.length) return { managed: true, updateRustdesk: null, reinstallAgent: null };
+    }
 
     for (const j of jobs.filter((x) => ACTIVE.includes(x.status))) {
       await this.recordEvidence(j, f);

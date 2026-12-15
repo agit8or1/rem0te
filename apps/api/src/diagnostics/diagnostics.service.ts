@@ -10,6 +10,7 @@ import { EnrollmentService } from '../enrollment/enrollment.service';
 import { queryHbbsOnline } from '../enrollment/hbbs-presence';
 import { agentMeetsContract, AGENT_CONTRACT_VERSION, compareVersions } from '../common/agent-contract';
 import { CANDIDATE_LIVE_MS } from '../enrollment/device-secret';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { PublicUrlService } from '../platform/public-url.service';
 
 /**
@@ -114,6 +115,7 @@ export class DiagnosticsService {
     private readonly rustdesk: RustdeskService,
     private readonly enrollment: EnrollmentService,
     private readonly urls: PublicUrlService,
+    private readonly updateTrust: UpdateTrustService,
   ) {}
 
   async run(actor: ActorContext, endpointId: string) {
@@ -123,6 +125,7 @@ export class DiagnosticsService {
       where: { id: endpointId },
       select: {
         id: true, name: true, hostname: true, platform: true, agentVersion: true, isOnline: true, lastSeenAt: true, status: true,
+        updateChannel: true, signedSeenAt: true,
         rustdeskNode: {
           select: {
             rustdeskId: true, version: true, lastSeenAt: true, permanentPassword: true,
@@ -274,13 +277,17 @@ export class DiagnosticsService {
       }
 
       const want = await this.rustdesk.pinnedOrLatestVersion();
+      // 0.210 (§205): a RustDesk update is never handed to a read-only standard agent.
+      const standardUpdate = (await this.updateTrust.undeliverableTo('rustdesk_update'))(endpoint);
       const rv = node.version;
       checks.push({
         key: 'rustdesk_version', label: 'RustDesk version on the device', location: 'endpoint',
         status: !rv ? 'unavailable' : compareVersions(rv, want) >= 0 ? 'pass' : 'warn',
         source: 'Agent heartbeat (file version of rustdesk.exe)', observedAt: node.lastSeenAt?.toISOString() ?? null,
         summary: !rv ? 'Not reported.' : `${rv} installed; the supported version is ${want}.` +
-          (node.updateRequestedAt ? ` An update to ${node.updateTargetVersion} is staged.` : ''),
+          (node.updateRequestedAt
+            ? ((standardUpdate ? ` An update to ${node.updateTargetVersion} is staged but not delivered: standard agent, migrate to the signed agent.` : ` An update to ${node.updateTargetVersion} is staged.`))
+            : ''),
         nextSteps: rv && compareVersions(rv, want) < 0 ? ['Schedule it in an update rollout (Updates page).'] : [],
         actions: [],
       });
@@ -291,6 +298,9 @@ export class DiagnosticsService {
         orderBy: { createdAt: 'desc' }, select: { createdAt: true },
       });
       const pendingAge = node.pendingPasswordAt ? now.getTime() - node.pendingPasswordAt.getTime() : null;
+      // 0.210 (§205): a read-only standard agent is handed no rotation. A
+      // staged one is "not delivered", and no rotation is offered.
+      const standardReadOnly = (await this.updateTrust.undeliverableTo('rotation'))(endpoint);
       checks.push({
         key: 'credential_sync', label: 'Stored RustDesk credential', location: 'endpoint',
         status: node.pendingPasswordAt ? 'warn' : node.permanentPassword ? 'info' : 'warn',
@@ -299,15 +309,19 @@ export class DiagnosticsService {
           (node.permanentPassword
             ? 'A password is stored for this computer. Rem0te cannot confirm it matches what RustDesk on the computer expects without connecting.'
             : 'No password is stored; RustDesk will prompt for one.') +
-          (node.pendingPasswordAt
+          (node.pendingPasswordAt && standardReadOnly
+            ? ` A rotation is staged but not delivered: standard agent, migrate to the signed agent. It is handed no rotation, so the previous password stays in use.`
+            : '') +
+          (node.pendingPasswordAt && !standardReadOnly
             ? ` A rotation has been waiting for the computer to acknowledge it for ${ageText(pendingAge!)}${endpoint.isOnline ? '' : ' (the computer is offline)'}; until then the previous password is the one in use.`
             : '') +
           (lastRotation ? ` Last acknowledged rotation: ${lastRotation.createdAt.toISOString()}.` : ''),
         nextSteps: [
-          ...(node.pendingPasswordAt ? ['The rotation completes on the computer\'s next authenticated check-in.'] : []),
-          'If RustDesk reports a wrong password, rotate the credential (it is applied and acknowledged by the agent).',
+          ...(standardReadOnly ? ['Migrate this computer to the signed agent (Agent → Upgrade to full agent); a password rotation reaches it only after that.'] : []),
+          ...(node.pendingPasswordAt && !standardReadOnly ? ['The rotation completes on the computer\'s next authenticated check-in.'] : []),
+          ...(!standardReadOnly ? ['If RustDesk reports a wrong password, rotate the credential (it is applied and acknowledged by the agent).'] : []),
         ],
-        actions: node.agentSecretHash && !node.pendingPasswordAt
+        actions: node.agentSecretHash && !node.pendingPasswordAt && !standardReadOnly
           ? [{ id: 'rotate_credential', label: 'Rotate credential', changesConfiguration: true }] : [],
       });
 

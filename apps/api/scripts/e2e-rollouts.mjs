@@ -71,7 +71,11 @@ async function login(email) {
 const require = createRequire(import.meta.url);
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'admin', 'update-rollout.service.js');
 const { UpdateRolloutService } = require(dist);
-const engine = new UpdateRolloutService(prisma, { log: async () => {} });
+// 0.210 (§205): the engine asks UpdateTrustService which computers a rollout
+// can never reach. This suite drives standard agents under the test switch,
+// where the real gate passes and the answer is "none"; the stand-in says the
+// same. e2e-standard-agent-undeliverable proves the withheld case.
+const engine = new UpdateRolloutService(prisma, { log: async () => {} }, { undeliverableTo: async () => () => false });
 const tick = () => engine.tick();
 
 const created = { users: [], businesses: [], endpoints: [], rollouts: [], groups: [] };

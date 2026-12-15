@@ -19,12 +19,16 @@ import {
 } from '@/components/rollouts/endpoint-update-history';
 import { AlertTriangle, ArrowLeft, ChevronDown, ChevronRight, Pause, Play, XCircle } from 'lucide-react';
 import { ConnectivityIndicator } from '@/components/common/connectivity-indicator';
+import { StatusBadge } from '@/components/common/status-badge';
 
 interface JobRow extends UpdateJob {
   endpoint: {
     id: string; name: string; hostname: string | null; isOnline: boolean; lastSeenAt: string | null;
     customer: { name: string } | null;
   } | null;
+  /** 0.210 (§205): on a read-only standard agent: never delivered. */
+  notDelivered?: boolean;
+  notDeliveredText?: string | null;
 }
 interface Schedule { timeZone: string; windows: { days: number[]; start: string; end: string }[] }
 interface RolloutDetail {
@@ -36,6 +40,8 @@ interface RolloutDetail {
   deferOnUnknownSession: boolean; pausedReason: string | null;
   createdAt: string; startedAt: string | null; completedAt: string | null; canceledAt: string | null;
   counts: Partial<Record<JobStatus, number>>;
+  /** 0.210 (§205): jobs on read-only standard agents. */
+  notDelivered?: number;
   jobs: JobRow[];
 }
 
@@ -82,7 +88,9 @@ function JobItem({
         {job.endpoint && (
           <ConnectivityIndicator x={job.endpoint} short lowercase showDot={false} className="text-xs" />
         )}
-        <JobStatusBadge status={job.status} />
+        {job.notDelivered
+          ? <StatusBadge tone="warning" label="Not delivered: standard agent" data-testid="rollout-job-not-delivered" />
+          : <JobStatusBadge status={job.status} />}
         <RegistrationNote job={job} />
         <span className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
           <span className="font-mono">{job.fromVersion ?? '?'} → {job.installedVersion ?? '—'}</span>
@@ -97,7 +105,8 @@ function JobItem({
 
       <div className="pl-6 space-y-0.5 text-xs text-muted-foreground">
         {job.deferReason && job.status === 'REQUESTED' && <p>Deferred: {job.deferReason}</p>}
-        {job.failureReason && (
+        {job.notDelivered && <p className="text-status-warning">{job.notDeliveredText}</p>}
+        {job.failureReason && !job.notDelivered && (
           <p className={job.status === 'FAILED' ? 'text-destructive' : undefined}>
             {job.status === 'SKIPPED' ? 'Skipped' : job.status === 'REQUESTED' ? 'Last attempt failed' : job.status === 'CANCELED' ? 'Canceled' : 'Reason'}: {job.failureReason}
           </p>
@@ -274,6 +283,13 @@ export default function RolloutDetailPage() {
               ))}
               {r.jobs.length === 0 && <span className="text-sm text-muted-foreground">No jobs.</span>}
             </div>
+            {(r.notDelivered ?? 0) > 0 && (
+              <p className="text-xs text-status-warning" data-testid="rollout-not-delivered">
+                {r.notDelivered} device(s) not delivered: standard agent, migrate to the signed agent. A standard agent cannot verify
+                what the portal sends, so it is read-only and is handed no update. Migrate each one (Agent → Upgrade to full agent),
+                then include it in a new rollout.
+              </p>
+            )}
             {unverified > 0 && (
               <p className="text-xs text-status-warning">
                 {unverified} succeeded job(s) were verified by version and authenticated heartbeat only: the RustDesk server&apos;s

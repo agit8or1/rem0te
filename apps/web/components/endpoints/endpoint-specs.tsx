@@ -67,7 +67,11 @@ export interface InventoryPayload {
   rustdesk: {
     installedVersion: string | null; stagedVersion: string | null; stagedAt: string | null;
     stagedSource?: 'manual' | 'policy' | null; stagedHoldReason?: string | null;
+    /** 0.210 (§205): staged on a read-only standard agent, never delivered. */
+    stagedNotDelivered?: boolean;
   };
+  /** 0.210 (§205): staged work this computer's standard agent is never handed. */
+  standardAgent?: { readOnly: boolean; notDelivered: ('rustdesk_update' | 'reinstall' | 'rotation')[]; text: string | null };
   // The Rem0te agent, as distinct from the RustDesk client: this is the one
   // that decides whether the machine can collect anything at all.
   agent: {
@@ -81,6 +85,7 @@ export interface InventoryPayload {
     outdated: boolean;
     reinstallPending: boolean;
     reinstallDispatched: boolean;
+    reinstallNotDelivered?: boolean;
   };
   agentBound: boolean;
   // Heartbeats are arriving with a secret the server does not hold.
@@ -295,11 +300,15 @@ function UpdatesCard({ data, platform, onOpenPatches, endpointId }: { data: Inve
             <span className="font-mono text-xs">
               v{data.rustdesk.stagedVersion}
             </span>
-            <div className="text-xs text-muted-foreground">
+            {data.rustdesk.stagedNotDelivered ? (
+              <div className="text-xs text-status-warning" data-testid="staged-update-not-delivered">
+                Not delivered: standard agent, migrate to the signed agent.
+              </div>
+            ) : <div className="text-xs text-muted-foreground">
               {data.rustdesk.stagedSource === 'policy'
                 ? `automatic — applies inside its update policy's window${data.rustdesk.stagedHoldReason ? ` (waiting: ${HOLD_LABEL[data.rustdesk.stagedHoldReason] ?? data.rustdesk.stagedHoldReason})` : ''}`
                 : 'applies on the next heartbeat'}
-            </div>
+            </div>}
           </Row>
         )}
       </div>
@@ -556,9 +565,17 @@ export function EndpointSpecs({
             disabled={reinstall.isPending || data?.agent.reinstallPending}
           >
             <Download className={`h-3 w-3 mr-1 ${reinstall.isPending ? 'animate-pulse' : ''}`} />
-            {data?.agent.reinstallPending ? 'Reinstall queued' : 'Reinstall agent'}
+            {data?.agent.reinstallNotDelivered ? 'Reinstall not delivered' : data?.agent.reinstallPending ? 'Reinstall queued' : 'Reinstall agent'}
           </Button>
         </div>
+        {/* 0.210 (§205): staged work a standard agent is never handed, by name. */}
+        {!!data?.standardAgent?.notDelivered.length && (
+          <p className="mt-2 text-xs text-status-warning" data-testid="standard-agent-not-delivered">
+            {data.standardAgent.notDelivered.map((k) => ({ rustdesk_update: 'RustDesk update', reinstall: 'Reinstall', rotation: 'Password rotation' }[k])).join(', ')}
+            {' '}staged here: not delivered. {data.standardAgent.text}
+            {data.standardAgent.notDelivered.includes('rotation') && ' The current password keeps working until the device is migrated or the password is changed on it.'}
+          </p>
+        )}
       </div>
 
       {/* Resources first. It is what someone opens this page to see, and it is

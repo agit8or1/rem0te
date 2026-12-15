@@ -58,6 +58,8 @@ When access goes any other way than through this page (a suspension on the Peopl
 
 **Offboarding → Previously disclosed passwords** lists every device you can see whose permanent password was handed to someone since its last acknowledged rotation. *Rotate previously disclosed passwords* stages a new password on up to 50 of them in one request (needs `computers:edit`; it may ask you to confirm it is you, *Rotating disclosed passwords* in *Settings → Confirm it is you*, off by default). It is audited once as `CREDENTIALS_BULK_ROTATION_REQUESTED` with the device ids, and each device is then rotated exactly as from its own page. Each one stays pending until the device acknowledges; an offline device stays pending, and its old password keeps working, until it comes back.
 
+**Standard agents (0.210).** A device that still runs the read-only standard agent is handed no rotation, so none is staged on it: the list shows it as *Not delivered: standard agent*, the request reports it per device as not delivered (never as staged or rotated), and it stays listed, because the password that was handed out still works there. The same holds in an offboarding: it is shown as not rotatable, recorded as *not staged* with the reason, and the case stays open. A rotation staged on such a device before 0.210 reads *not delivered*, not *pending*. Migrate the device to the signed agent (*Agent → Upgrade to full agent*), then rotate it, or change the password on the device.
+
 The acknowledgement says the agent applied the password; RustDesk itself is not read back. **This has been proved against a simulated device only; no real Windows endpoint has applied a rotation in a test.**
 
 ## See also

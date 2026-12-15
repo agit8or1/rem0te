@@ -5119,12 +5119,13 @@
     {
       "id": "sec.standard-agent-undeliverable-staging",
       "area": "security",
-      "title": "Work staged for a read-only standard agent that can never be delivered is shown as pending",
+      "title": "Work that can never reach a read-only standard agent is not staged, and what was staged says not delivered",
       "docs": "docs/update-signing.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-standard-agent-undeliverable.mjs", "scripts/check-security-invariants.mjs"],
       "readiness": "none",
-      "note": "Found in 0.202 (§194). The heartbeat withholds a RustDesk update, a staged rollout job, a reinstall or a password rotation from a read-only standard agent, but some of it can still be staged: a staged rollout records its dispatch before the trust gate drops the flag (as it already did in Signed only before 0.202), a RustDesk update can be staged in bulk, and a rotation staged before the upgrade stays pending. These look pending in the console and are never delivered. Offboarding and bulk rotation now report a refusal for each standard agent instead of rotating its password, so a departed technician's known password on a standard agent stays valid until the computer is migrated. Wanted: skip standard agents when staging, say so in the rollout and offboarding views, and clear or label what is already staged."
+      "note": "Found in 0.202 (§194); built in 0.210 (§205). One rule, standardWorkUndeliverable (undeliverable unless the standard-agent gate passes; a reinstall under portal migration goes out as the migration), applied per computer by UpdateTrustService.undeliverableTo with the sticky signed-agent rule. Not staged: a rollout skips a standard computer at creation (SKIPPED, standard_agent_read_only); the bulk RustDesk update returns it in notDelivered, the device list's bulk client update refuses it per computer, the update policy queues nothing for it; bulk rotation and offboarding stage no rotation on it and report it per computer (not as an error, never as rotated). Already staged: a rollout job not started on the device is skipped with a not_delivered event and a STAGED_WORK_NOT_DELIVERABLE audit row (0175) on the heartbeat, at Start and by the minute sweep; a RustDesk update, reinstall or rotation on the computer is kept and labelled not delivered on the device page, Updates page, diagnostics, pending rotations and offboarding cases (row state not_delivered, the case stays open); the heartbeat records no reinstall as dispatched. The departed technician's password stays listed as exposed. Signed agents unchanged (dispatched, staged and handed out unattended, in the same suite). e2e-standard-agent-undeliverable.mjs proves each path on a scratch API; the update-policy skip is checked statically only, and the web views are not covered by the browser suite. Not run on real Windows. A job skipped this way is not re-created after migration: include the computer in a new rollout."
     },
     {
       "id": "sec.legacy-enrollment-closed",

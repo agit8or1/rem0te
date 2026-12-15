@@ -45,16 +45,22 @@ interface PendingRotation {
   endpointId: string; name: string; businessName: string | null; online: boolean; lastSeenAt: string | null; stagedAt: string;
   /** 0.162 (§153): durable evidence. Delivered is not done; only an acknowledgement is. */
   state?: 'staged' | 'delivered'; deliveredAt?: string | null; lastAcknowledgedAt?: string | null; overdue?: boolean;
+  /** 0.210 (§205): staged on a read-only standard agent, which is handed no rotation. */
+  notDelivered?: boolean; text?: string;
 }
 interface DisclosedItem {
   endpointId: string; name: string; businessName: string | null; online: boolean; lastSeenAt: string | null;
   disclosedAt: string | null; lastAcknowledgedAt: string | null; pending: boolean; overdue: boolean; needsRotation: boolean; canRotate: boolean;
+  /** 0.210 (§205): the read-only standard agent: exposed, and not rotatable until migrated. */
+  standardAgent?: boolean; notDeliveredText?: string | null;
 }
-interface Disclosed { items: DisclosedItem[]; needsRotation: number; max: number }
+interface Disclosed { items: DisclosedItem[]; needsRotation: number; notDeliverable?: number; max: number }
 interface Credential {
   endpointId: string; name: string; businessId: string | null; businessName: string | null;
   lastObtainedAt: string; how: string[]; online: boolean; lastSeenAt: string | null;
   canRotate: boolean; rotationAlreadyPending: boolean;
+  /** 0.210 (§205): the read-only standard agent: handed no rotation. */
+  standardAgent?: boolean; notDeliveredText?: string | null;
   /** 0.207 (§201): the last time the password itself was disclosed to this person. */
   passwordDisclosedAt?: string | null;
   /** Staged by the offboarding whatever is ticked: shown the password, not rotated since, none pending. */
@@ -132,9 +138,9 @@ function DisclosedCredentials({ businessId, isPlatformAdmin }: { businessId?: st
     refetchInterval: 30_000, retry: false,
   });
   const rotate = useMutation({
-    mutationFn: () => offboardingApi.rotateDisclosed(businessId ? { businessId } : {}).then((r) => r.data?.data as { requested: number; staged: number; remaining: number }),
+    mutationFn: () => offboardingApi.rotateDisclosed(businessId ? { businessId } : {}).then((r) => r.data?.data as { requested: number; staged: number; remaining: number; notDelivered?: number }),
     onSuccess: (r) => {
-      toast({ title: `${r.staged} of ${r.requested} rotations staged`, description: `Each device applies its new password at its next check-in; until it acknowledges, the old password still works.${r.remaining ? ` ${r.remaining} more remain: run it again.` : ''}` });
+      toast({ title: `${r.staged} of ${r.requested} rotations staged`, description: `Each device applies its new password at its next check-in; until it acknowledges, the old password still works.${r.remaining ? ` ${r.remaining} more remain: run it again.` : ''}${r.notDelivered ? ` Not delivered to ${r.notDelivered} device(s): standard agent, migrate to the signed agent. Their password is unchanged.` : ''}` });
       qc.invalidateQueries({ queryKey: ['offboarding'] });
     },
     onError: (e) => toast({ title: 'Not rotated', description: errMsg(e) ?? 'Could not stage the rotations', variant: 'destructive' }),
@@ -143,7 +149,7 @@ function DisclosedCredentials({ businessId, isPlatformAdmin }: { businessId?: st
   return (
     <Card data-testid="disclosed-credentials">
       <CardHeader>
-        <CardTitle className="text-base">Previously disclosed passwords ({data?.needsRotation ?? 0} to rotate)</CardTitle>
+        <CardTitle className="text-base">Previously disclosed passwords ({data?.needsRotation ?? 0} to rotate{data?.notDeliverable ? `, ${data.notDeliverable} on the standard agent` : ''})</CardTitle>
         <CardDescription>
           Devices whose permanent password was handed to someone since their last acknowledged rotation. Rotating stages a new password; the device applies it
           at its next check-in, and the old one keeps working until the device acknowledges. Rotating does not end a session that is already open.
@@ -171,7 +177,8 @@ function DisclosedCredentials({ businessId, isPlatformAdmin }: { businessId?: st
                       <td className="px-4 py-2 text-xs text-muted-foreground">{d.disclosedAt ? formatDate(d.disclosedAt) : '—'}</td>
                       <td className="px-4 py-2 text-xs text-muted-foreground">{d.lastAcknowledgedAt ? formatDate(d.lastAcknowledgedAt) : 'Never recorded'}</td>
                       <td className="px-4 py-2 text-xs">
-                        {d.pending ? <StatusBadge tone={d.overdue ? 'warning' : 'pending'} label={d.overdue ? 'Rotation pending, overdue' : 'Rotation pending'} />
+                        {d.standardAgent ? <span title={d.notDeliveredText ?? undefined} data-testid="disclosed-not-delivered"><StatusBadge tone="warning" label="Not delivered: standard agent" /> <span className="text-muted-foreground">migrate to the signed agent; the password handed out still works</span></span>
+                          : d.pending ? <StatusBadge tone={d.overdue ? 'warning' : 'pending'} label={d.overdue ? 'Rotation pending, overdue' : 'Rotation pending'} />
                           : !d.canRotate ? <span className="text-muted-foreground">No device secret: re-run its installer first</span>
                             : <StatusBadge tone="warning" label="Not rotated since" />}
                       </td>
@@ -342,6 +349,7 @@ function OffboardingInner() {
                     </td>
                     <td className="px-4 py-2 text-xs text-muted-foreground">
                       {formatDate(p.stagedAt)}
+                      {p.notDelivered && <> <StatusBadge tone="warning" label="Not delivered: standard agent" title={p.text} data-testid="pending-rotation-not-delivered" /></>}
                       {p.overdue && <> <StatusBadge tone="warning" label="Overdue" data-testid="pending-rotation-overdue" /></>}
                     </td>
                     <td className="px-4 py-2 text-xs text-muted-foreground" data-testid="pending-rotation-delivered">
@@ -711,7 +719,12 @@ function PreviewBody({
                       <span className="block text-xs text-muted-foreground">
                         {c.how.join(', ')} · last {formatDate(c.lastObtainedAt)}
                       </span>
-                      {!c.canRotate && (
+                      {!c.canRotate && c.standardAgent && (
+                        <span className="block text-xs text-status-warning" data-testid="offboarding-not-delivered">
+                          Not delivered: standard agent, migrate to the signed agent. It is handed no rotation, so the password this person had keeps working on it.
+                        </span>
+                      )}
+                      {!c.canRotate && !c.standardAgent && (
                         <span className="block text-xs text-status-warning">
                           Cannot rotate from here: no agent is bound to this device. Change its RustDesk password on the device itself.
                         </span>

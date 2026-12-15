@@ -336,6 +336,25 @@ decision of 2026-12-14). A standard (legacy) agent cannot verify anything the po
   and rotate-after-use skips it.
 - The one thing that may still run on it is its move to the signed agent.
 
+**Work that could never be delivered is not staged, and says so (0.210, §205,
+`sec.standard-agent-undeliverable-staging`).** Every view uses the same words: *Not delivered: standard agent,
+migrate to the signed agent.*
+
+- A staged rollout skips a standard computer when it is created (*Skipped*, `standard_agent_read_only`). A
+  job already open on one (from before 0.210) is labelled in the rollout view and moved to *Skipped* with
+  that reason, with a `not_delivered` event and one `STAGED_WORK_NOT_DELIVERABLE` audit entry per rollout:
+  at the computer's next check-in, when the rollout is started, or by the minute sweep if it is offline. A
+  job is never recorded as dispatched to a standard agent. A signed computer in the same rollout is handed
+  its update as before. Migrate the skipped computers, then include them in a new rollout.
+- The bulk RustDesk update (Updates page, or the device list's bulk action) stages nothing for a standard
+  computer and names each one as not delivered; the customer's update policy queues nothing for it.
+- Bulk rotation of previously disclosed passwords and offboarding stage no rotation on a standard computer.
+  Each is reported per computer, and stays listed as exposed: **the password that was shown still works on
+  it** until it is migrated or the password is changed on the device. Nothing says it was rotated.
+- A RustDesk update, reinstall or rotation already staged on a standard computer is kept and labelled *not
+  delivered* (device page, Updates page, diagnostics, pending rotations, an offboarding case), never
+  *pending*. The heartbeat records no reinstall as dispatched for it.
+
 *Legacy allowed* cannot be chosen: the console no longer offers it, `PUT /admin/update-trust/mode` refuses
 it with `400 LEGACY_ALLOWED_RETIRED` (no review is even requested), and a review asking for it cannot be
 approved (`409`).

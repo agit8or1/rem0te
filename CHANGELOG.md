@@ -5,6 +5,101 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.210.0] — 2026-12-15 · *Postmark*
+
+Work that can never reach a read-only standard agent is no longer staged for it, and work already staged on one says *not delivered* instead of *pending*.
+
+### Fixed — undeliverable work staged for standard agents (§205, `sec.standard-agent-undeliverable-staging`)
+
+**What was wrong.** 0.202 (§194) made the standard (legacy) Windows agent
+read-only: its heartbeat answer goes through `standardAgentHandout`, which
+drops any RustDesk update, rotation, rollout nonce or operator's reinstall.
+But several paths still staged that work, and the console then showed it as
+pending forever:
+
+- a staged rollout dispatched to a standard computer — the job was claimed
+  `DISPATCHED` with a nonce in `UpdateRolloutService.onHeartbeat`, and only
+  then did the gate drop the flag, so the job sat *in flight* until the
+  verify timeout, failed as `installer_not_fetched`, retried, and counted
+  against the rollout's failure threshold (a pilot batch of standard agents
+  could pause a whole rollout);
+- the Updates page's bulk RustDesk update, the device list's bulk client
+  update and the customer's update policy queued standard computers
+  (*Queued to v1.x* for good);
+- the heartbeat stamped `reinstallDispatchedAt` for an operator's reinstall
+  before the gate dropped it, so the device page said *dispatched*;
+- bulk rotation of disclosed passwords and a ticked offboarding computer
+  called `rotateCredential`, which refused the standard agent with a 409 —
+  reported as an error (the offboarding step read *failed*);
+- a rotation staged before the upgrade stayed *pending* (and *overdue*) in
+  the pending-rotations list, diagnostics and offboarding cases.
+
+**What changed.** One rule, `standardWorkUndeliverable(gate, kind)` in
+`update-trust/standard-agent.ts` (pure: undeliverable unless the gate passes,
+except a reinstall under portal migration, which is delivered as the
+migration), applied per computer by `UpdateTrustService.undeliverableTo(kind)`
+with the sticky signed-agent rule — the same test `refuseOnStandardAgent`
+already used. One sentence everywhere: *Not delivered: standard agent,
+migrate to the signed agent.*
+
+- **Rollouts.** Creation skips a standard computer (`SKIPPED`,
+  `standard_agent_read_only`; `UPDATE_ROLLOUT_CREATED` meta counts
+  `notDelivered`). A job already open on one and not started on the device
+  (`REQUESTED`, or `DISPATCHED` with no installer fetched) is moved to
+  `SKIPPED` with that reason by a conditional write, with a `not_delivered`
+  job event and one `STAGED_WORK_NOT_DELIVERABLE` audit row per rollout
+  (migration 0175 adds the action): on the computer's heartbeat, before
+  anything can be dispatched; at Start; and by the minute sweep, for an
+  offline one. A job whose installer was already fetched is left to its
+  evidence. The rollout view labels such jobs before any of that happens
+  and counts them. Skipped jobs are not re-created after a migration:
+  include the computer in a new rollout.
+- **Bulk RustDesk update.** `POST /admin/update/rustdesk` stages nothing for
+  a standard computer and returns each in `notDelivered`; the device list's
+  bulk `client.update` refuses it per computer (`STANDARD_AGENT_READ_ONLY`,
+  with the sentence); the update-policy sweep queues nothing for it. The
+  Updates page shows *Standard agent: migrate to the signed agent to update*,
+  or *Queued, not delivered* with Withdraw for one queued before 0.210.
+- **Reinstall.** The heartbeat no longer records a reinstall as dispatched
+  for a standard agent it withholds it from. The device page says *Reinstall
+  not delivered* for one requested before 0.202.
+- **Rotation.** Bulk rotation (`POST /offboarding/rotate-disclosed`) stages
+  nothing on a standard computer and reports it per computer as
+  `notDelivered` (never `staged`); Previously disclosed passwords lists it as
+  exposed and not rotatable and counts it apart. Offboarding's preview shows
+  it as not rotatable (not *rotates automatically*); a ticked one is
+  recorded as *not staged* with §201's reason, not as an error. An
+  offboarding case row for a rotation staged on a standard computer reads
+  `not_delivered` (not pending, not confirmed), says the password the person
+  saw still works there, and keeps the case open. Pending rotations and
+  diagnostics label it; diagnostics no longer offer Rotate credential for it.
+- **Device page.** `GET /endpoints/:id/inventory` carries `standardAgent`
+  (`readOnly`, the kinds of staged work not delivered, the sentence),
+  `rustdesk.stagedNotDelivered` and `agent.reinstallNotDelivered`.
+
+**Nothing claims a standard agent's password was rotated.** A staged
+rotation on one is kept (not cleared), never handed out and never counted
+delivered, and the departed technician's exposure stays listed until the
+computer is migrated or the password is changed on the device. Signed
+agents are unchanged: a signed computer in the same rollout is dispatched
+unattended, and its bulk update and bulk rotation are staged and handed out.
+
+**Test change.** `e2e-rollouts.mjs` constructs `UpdateRolloutService`
+directly; it now passes a stand-in `updateTrust` whose `undeliverableTo`
+reports nothing undeliverable, which is what the real service answers under
+the `LEGACY_AGENT_CODE_TEST` switch that suite runs with. The guarantees it
+asserts are unchanged.
+
+**Proof.** `e2e-standard-agent-undeliverable.mjs` (port 4904, in
+`run-e2e.sh` before `device-secret-rotation`, without the test switch, no
+repository): every path above for standard and signed computers side by
+side, the minute sweep included. §205 in `scripts/check-security-invariants.mjs`.
+Not covered: the update-policy sweep's skip (static check only) and the web
+views in the browser suite. **No real Windows computer has run against this
+release.**
+
+Roadmap: `sec.standard-agent-undeliverable-staging` (complete, automated)
+
 ## [0.209.0] — 2026-12-15 · *Anchorage*
 
 A new Windows computer can now be installed without trusting the portal: a

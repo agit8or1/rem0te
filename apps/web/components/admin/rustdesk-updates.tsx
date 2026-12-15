@@ -28,6 +28,10 @@ type Row = {
   updateSource?: 'manual' | 'policy' | null;
   updateRequestedBy?: { id: string; name: string } | null;
   updateHoldReason?: string | null;
+  /** 0.210 (§205): a read-only standard agent: handed no update until migrated. */
+  standardAgent?: boolean;
+  updateNotDelivered?: boolean;
+  notDeliveredText?: string | null;
   business?: { id: string; name: string } | null;
   /** null = the endpoint has never reported a version, so we genuinely do not know. */
   upToDate: boolean | null;
@@ -80,13 +84,16 @@ export function RustdeskUpdates({
   const stage = useMutation({
     mutationFn: (endpointIds?: string[]) => updateApi.updateRustdesk(endpointIds),
     onSuccess: (r) => {
-      const d = r.data?.data as { requested: number; skipped: number; targetVersion: string };
+      const d = r.data?.data as { requested: number; skipped: number; targetVersion: string; notDelivered?: { name: string | null }[] };
+      const nd = d.notDelivered?.length ?? 0;
+      // 0.210 (§205): devices on the read-only standard agent are not queued, and said so.
+      const ndText = nd ? ` Not delivered to ${nd} device${nd === 1 ? '' : 's'} (${d.notDelivered!.map((x) => x.name ?? '?').slice(0, 5).join(', ')}${nd > 5 ? ', …' : ''}): standard agent, migrate to the signed agent.` : '';
       setMsg(
-        d.requested === 0
-          ? `Nothing to do - every selected device is already on v${d.targetVersion}.`
+        (d.requested === 0
+          ? (nd ? 'Nothing queued.' : `Nothing to do - every selected device is already on v${d.targetVersion}.`)
           : `Queued ${d.requested} device${d.requested === 1 ? '' : 's'} for v${d.targetVersion}` +
-            (d.skipped ? ` (${d.skipped} already current)` : '') +
-            '. Each applies on its next heartbeat, within about 3 minutes.',
+            (d.skipped - nd ? ` (${d.skipped - nd} already current or not updatable)` : '') +
+            '. Each applies on its next heartbeat, within about 3 minutes.') + ndText,
       );
       qc.invalidateQueries({ queryKey: ['rustdesk-updates'] });
     },
@@ -197,7 +204,12 @@ export function RustdeskUpdates({
                     </td>
                     <td className="py-2 pr-3 font-mono">{r.version ? `v${r.version}` : '-'}</td>
                     <td className="py-2 pr-3">
-                      {r.updatePending ? (
+                      {r.standardAgent ? (
+                        <span className="flex items-center gap-1 text-status-warning" title={r.notDeliveredText ?? undefined} data-testid="rustdesk-update-not-delivered">
+                          <AlertCircle className="h-3 w-3" />
+                          {r.updateNotDelivered ? `Queued to v${r.updateTargetVersion}, not delivered: standard agent` : 'Standard agent: migrate to the signed agent to update'}
+                        </span>
+                      ) : r.updatePending ? (
                         <span
                           className="flex items-center gap-1 text-primary"
                           title={staleTarget(r) ? `Queued before v${latest} was released - click Update to target v${latest}` : undefined}
@@ -233,6 +245,15 @@ export function RustdeskUpdates({
                       )}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
+                      {r.standardAgent ? (
+                        r.updateNotDelivered ? (
+                          <Button variant="ghost" size="sm" onClick={() => r.endpointId && cancel.mutate(r.endpointId)} disabled={cancel.isPending}>
+                            Withdraw
+                          </Button>
+                        ) : r.endpointId ? (
+                          <Link href={`/endpoints/${r.endpointId}`} className="text-xs underline">Migrate</Link>
+                        ) : null
+                      ) : <>
                       {(staleTarget(r) || r.updateSource === 'policy') && (
                         <Button
                           variant="outline"
@@ -264,6 +285,7 @@ export function RustdeskUpdates({
                           Update
                         </Button>
                       )}
+                      </>}
                     </td>
                   </tr>
                 ))}

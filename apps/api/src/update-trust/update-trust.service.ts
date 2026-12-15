@@ -7,7 +7,9 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { TrustChangeService } from '../security-controls/trust-change.service';
 import { agentVersionView, servedVersionOf, type AgentVersionFacts, type AgentVersionView, type ServedAgentBuild } from '../common/agent-version-view';
 import { MSA_GRANT_KEYS_SCHEMA, MSA_GRANT_KEYS_TARGET } from '../msa/grant-key-commands';
-import { legacyCodeForTests, standardAgentGate, type HeartbeatGate } from './standard-agent';
+import { legacyCodeForTests, standardAgentGate, standardWorkUndeliverable, type HeartbeatGate, type StagedWorkKind } from './standard-agent';
+import { isWindowsPlatform } from '../common/platform';
+import { runsSignedAgent } from '../common/agent-identity';
 import { createHash } from 'crypto';
 import { posixMetaParts, posixMetaSource } from './posix-meta';
 
@@ -79,6 +81,9 @@ export interface MirrorStatus {
   targets?: { name: string; length: number; sha256: string; custom?: Record<string, unknown> }[];
   warnings: string[];
 }
+
+/** What undeliverableTo reads of a computer. */
+export interface StandardAgentFacts { platform: string | null; updateChannel?: string | null; signedSeenAt?: Date | null }
 
 @Injectable()
 export class UpdateTrustService implements OnApplicationBootstrap {
@@ -449,6 +454,22 @@ export class UpdateTrustService implements OnApplicationBootstrap {
       // Read only where it decides anything, as before 0.202: the served metadata is parsed unverified.
       signedAgentPublished: m.mode === 'signed_only' && m.legacyPortalMigration && !!this.agentTarget(), testSwitch: legacyCodeForTests(),
     });
+  }
+
+  /**
+   * 0.210 (§205): which computers `kind` of staged work can never reach now.
+   * The gate is read once; the predicate answers per computer: a Windows
+   * computer that does not run the signed agent (the sticky rule,
+   * common/agent-identity.ts, the same test refuseOnStandardAgent applies),
+   * while standardWorkUndeliverable says the heartbeat would drop it. Staging
+   * paths skip those computers and say so; views label what is already
+   * staged on them as not delivered instead of pending.
+   */
+  async undeliverableTo(kind: StagedWorkKind): Promise<(ep: StandardAgentFacts | null | undefined) => boolean> {
+    const blocked = standardWorkUndeliverable(await this.gateForHeartbeat('legacy'), kind);
+    const now = new Date();
+    return (ep) => blocked && !!ep && isWindowsPlatform(ep.platform)
+      && !runsSignedAgent({ updateChannel: ep.updateChannel ?? null, signedSeenAt: ep.signedSeenAt ?? null }, now);
   }
 
   /**

@@ -33,7 +33,7 @@ import { LEGACY_REFUSED_MESSAGE, legacyRefused } from '../msa/managed';
 import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
 import { FALLBACK_OFF_MESSAGE } from '../remote-access/fallback';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
-import { standardAgentMayRunCode, standardAgentRefusal } from '../update-trust/standard-agent';
+import { NOT_DELIVERED_STANDARD_TEXT, standardAgentMayRunCode, standardAgentRefusal } from '../update-trust/standard-agent';
 import { runsSignedAgent } from '../common/agent-identity';
 
 /**
@@ -1571,13 +1571,13 @@ export class EndpointsService {
 
     const [inventory, endpointRow, node, commands] = await Promise.all([
       this.inventory.get(id),
-      this.prisma.endpoint.findUnique({ where: { id }, select: { agentVersion: true, updateChannel: true, agentSha256: true, signedSeenAt: true } }),
+      this.prisma.endpoint.findUnique({ where: { id }, select: { agentVersion: true, updateChannel: true, agentSha256: true, signedSeenAt: true, platform: true } }),
       this.prisma.rustdeskNode.findUnique({
         where: { endpointId: id },
         select: {
           version: true, updateTargetVersion: true, updateRequestedAt: true,
           updateRequestSource: true, updateHoldReason: true,
-          agentSecretHash: true, reinstallRequestedAt: true, reinstallDispatchedAt: true,
+          agentSecretHash: true, reinstallRequestedAt: true, reinstallDispatchedAt: true, pendingPasswordAt: true,
           candidateSecretSeenAt: true, candidateSecretFirstAt: true,
           candidateSecretIp: true, candidateSecretConflict: true,
           agentSecretSetAt: true, secretRotationRequestedAt: true, pendingSecretAt: true,
@@ -1586,8 +1586,27 @@ export class EndpointsService {
       }),
       this.inventory.listCommands(id, 10),
     ]);
+    // 0.210 (§205): on a read-only standard agent a staged RustDesk update,
+    // reinstall or password rotation is never delivered. Said so, instead of
+    // "applies on the next heartbeat".
+    const facts = endpointRow;
+    const [updateUndeliverable, reinstallUndeliverable, rotationUndeliverable] = await Promise.all(
+      (['rustdesk_update', 'reinstall', 'rotation'] as const).map(async (k) => (await this.updateTrust.undeliverableTo(k))(facts)),
+    );
+    const pendingRotationAt = node?.pendingPasswordAt ?? null;
 
     return {
+      // 0.210 (§205): what this computer's agent can be handed. `notDelivered`
+      // names each kind of staged work that is there and never goes out.
+      standardAgent: {
+        readOnly: rotationUndeliverable,
+        notDelivered: [
+          ...(updateUndeliverable && node?.updateRequestedAt ? ['rustdesk_update'] : []),
+          ...(reinstallUndeliverable && node?.reinstallRequestedAt ? ['reinstall'] : []),
+          ...(rotationUndeliverable && pendingRotationAt ? ['rotation'] : []),
+        ],
+        text: rotationUndeliverable ? NOT_DELIVERED_STANDARD_TEXT : null,
+      },
       inventory,
       rustdesk: {
         installedVersion: node?.version ?? null,
@@ -1600,6 +1619,7 @@ export class EndpointsService {
         // on the next heartbeat. The page must not promise the latter for both.
         stagedSource: node?.updateRequestedAt ? (node.updateRequestSource === 'POLICY' ? 'policy' : 'manual') : null,
         stagedHoldReason: node?.updateRequestSource === 'POLICY' ? node.updateHoldReason ?? null : null,
+        stagedNotDelivered: !!node?.updateRequestedAt && updateUndeliverable,
       },
       // The Rem0te agent, which is a different question from the RustDesk
       // client: it is what decides whether this machine can collect anything
@@ -1619,7 +1639,8 @@ export class EndpointsService {
         required: AGENT_CONTRACT_VERSION,
         outdated: !agentMeetsContract(endpointRow?.agentVersion),
         reinstallPending: !!node?.reinstallRequestedAt,
-        reinstallDispatched: !!node?.reinstallDispatchedAt,
+        reinstallDispatched: !!node?.reinstallDispatchedAt && !reinstallUndeliverable,
+        reinstallNotDelivered: !!node?.reinstallRequestedAt && reinstallUndeliverable,
       },
       // The one thing that explains an endpoint reporting nothing at all: its
       // installer predates device secrets, so the server takes nothing it

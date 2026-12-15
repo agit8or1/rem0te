@@ -654,7 +654,10 @@ Creating one resolves, up front:
   **every** managed device. A device is
   **skipped** with a reason if it is not Windows (staged updates are
   Windows-only), has no device secret, is already on the target, would need a
-  downgrade, or is already in another rollout for the same component.
+  downgrade, is already in another rollout for the same component, or runs
+  the read-only standard agent (0.210: *not delivered: standard agent,
+  migrate to the signed agent*; a job already open on one is skipped and
+  audited, see [Update signing](update-signing.md#containment-of-the-legacy-path)).
 - **Batches.** A pilot group goes first (batch 0), then the rest in batches of
   the size you set.
 
