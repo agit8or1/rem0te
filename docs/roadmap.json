@@ -1258,21 +1258,52 @@
       "id": "sec.script-proposal-orphans",
       "area": "security",
       "title": "Find signer allowlist entries the pre-0.206 sweep created but never recorded",
-      "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "docs": "docs/script-library.md",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found fixing sec.script-proposal-queue (0.206). Before 0.206 a proposal the signer stored but whose answer the portal lost was proposed again under a new allowlist id, leaving an entry on the signer the portal never recorded. No plan names it (the portal names only recorded entries) and revocation is by content hash, but the portal cannot list it: the signer's internal API has no listing route, only the operator's `script list`. A reconciliation would need a read-only listing route on the signer."
+      "note": "0.213 (§208). The signer has a read-only listing route on its loopback-only internal listener (GET /internal/v1/scripts, paged by id, no script content, nothing about the roster; every other method 405, absent from the public listener). The portal's reconciliation (GET /script-runs/allowlist/orphans, Platform Admins) lists the signer's entries it has no record of, with whether it still has the version they name; a Platform Admin revokes a live one with a reason through the signer's existing one-way revocation (POST /script-runs/allowlist/orphans/:id/revoke, audited SCRIPT_ALLOWLIST_ORPHAN_REVOKED; an entry the portal recorded is refused, NOT_AN_ORPHAN). Shown on the script library page for Platform Admins only when a signer is configured and lists. The internal listener's only authentication is its loopback binding, as for every other internal route. e2e-script-high-risk.mjs (132/0) and unit-approval-signer.mjs (350/0). Never run against the production signer.",
+      "release": "0.213",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-script-high-risk.mjs"
+      ]
     },
     {
       "id": "sec.script-review-attestation",
       "area": "security",
       "title": "The approval signer verifies the library's independent review itself (a reviewer's signed attestation)",
       "docs": "docs/script-library.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "0.213 (§208). The independent reviewer of a version that needs one signs the approval with their passkey on the approval signer's own page (/attest/script/<request>): a WebAuthn assertion over a challenge binding the request, the version id, the content hash the signer computed, and the decision. The signer accepts it only from the reviewer the request names, enrolled on its own roster (the operator's fingerprint ceremony) as an approver for the business, who wrote none of it. The portal stores the assertion with the review (ScriptReviewAttestation, 0178: written once, by a non-contributor, over the version's own hash) and forwards it with the proposal; at admission the signer verifies it again against the roster's public key, its origin, RP ID and user verification, against its own record of the request, and once per entry (review_attestation_replayed). In direct mode it refuses a high-risk proposal without one (review_attestation_required). The library refuses an approval or countersignature of such a version without it (REVIEW_ATTESTATION_REQUIRED, or PASSKEY_REQUIRED for a reviewer with no passkey: no fallback), and the sweep, propose() and sendProposal require it. Low and medium risk and existing entries and runs are unchanged. unit-approval-signer.mjs (forged signature, another key, another hash, another version, another reviewer, not enrolled, disabled, replayed, other origin, no user verification, cross-origin) and e2e-script-high-risk.mjs on a scratch database with a loopback signer in direct mode, with synthetic passkeys through the real WebAuthn verification (unit-approval-signer 350/0, e2e-script-high-risk 132/0). Not run with a real authenticator; not deployed. The signer requires it only for a proposal declared high risk: see sec.script-risk-relabel-signer.",
+      "release": "0.213",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-script-high-risk.mjs",
+        "apps/api/scripts/unit-script-run.mjs"
+      ]
+    },
+    {
+      "id": "sec.approval-rp-id-portal-passkeys",
+      "area": "security",
+      "title": "Approver passkeys from the portal's Passkeys page work on the approval signer's page (the two RP IDs)",
+      "docs": "docs/approved-actions.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.script-high-risk-review (0.206). The signer refuses a high-risk proposal whose reviewedBy is the automatic approver or a contributor, but it cannot verify that the named reviewer really approved it in the library: a portal under an attacker's control can name anyone. With passkey approvers the signer's own two approvals still stand between it and an entry; in direct mode nothing does. Closing it needs the reviewer's passkey to sign the review (as the signer's own approvals are), which the library does not have."
+      "note": "Found integrating sec.script-review-attestation (0.213). The signer's roster is filled from the portal's Passkeys page export (roster add --export), and the signer verifies an assertion's RP ID hash against APPROVAL_RP_ID. A WebAuthn credential is bound to the RP ID it was created for and may only be used from that domain or its subdomains, so a passkey registered on the portal (WEBAUTHN_RP_ID, e.g. remote.example.com) cannot sign on the signer's page when APPROVAL_RP_ID is a sibling (approve.example.com), as docs/approved-actions.md suggests. It works only when the portal's RP ID is a parent domain both share. On the owner's server the two are siblings and the roster is empty (the signer runs in direct mode), so nothing fails today; from 0.213 a high-risk script version needs a roster member's attestation, so setting up a roster needs this resolved first. Options: register approver passkeys on the signer's own page (its own registration ceremony), or a documented shared parent RP ID (changing the portal's RP ID invalidates existing passkeys). Not started; the decision is the owner's."
+    },
+    {
+      "id": "sec.script-risk-relabel-signer",
+      "area": "security",
+      "title": "The approval signer recognises high-risk script content proposed again as low or medium",
+      "docs": "docs/script-library.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.script-review-attestation (0.213). The signer requires the reviewer's passkey attestation for a proposal declared high risk. The library's wider rule (content once declared high, or a risk lowered from high: reviewRequired, 0172) is the portal's: a portal under an attacker's control could propose the same bytes labelled low, and in direct mode the signer would admit them without an attestation. The portal itself sends the attestation for every version that needs one. Closing it on the signer needs its own memory of content hashes it has seen declared high, or the attestation for every proposal in direct mode."
     },
     {
       "id": "sc.flag-edit-delete",
@@ -4525,7 +4556,9 @@
       "docs": "docs/access-control.md",
       "implementation": "early",
       "testing": "automated",
-      "tests": ["apps/api/scripts/e2e-isolation-review.mjs"],
+      "tests": [
+        "apps/api/scripts/e2e-isolation-review.mjs"
+      ],
       "readiness": "none",
       "note": "Found while building sec.route-inventory-declared-controls (0.203): the static check proves a scope call or comparison is reachable from a route, not that it constrains the record the route looks up (a resolveScope computed and ignored still counts as filtered, and owner is a pattern). Doing it means a suite that, for every parameterised session route, asks for a record of another business as a Business Owner and a Business User and expects 404 or 403, driven by docs/route-inventory.json's objectScope column. 0.208 (§202): early. e2e-isolation-review.mjs asks, as a Business User given one computer, a technician assigned one computer and a Business Owner, for another computer's and another customer's records on 23 per-computer routes and a dozen by-id and list routes (remote access, actions, scripts, files, terminal, monitoring, endpoint management, policies) and expects 404 or 403. It is a chosen sample, not driven by the inventory's objectScope column, so most parameterised routes are still not asked."
     },
@@ -5159,7 +5192,10 @@
       "docs": "docs/update-signing.md",
       "implementation": "complete",
       "testing": "automated",
-      "tests": ["apps/api/scripts/e2e-isolation-review.mjs", "scripts/check-security-invariants.mjs"],
+      "tests": [
+        "apps/api/scripts/e2e-isolation-review.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
       "note": "The 2026-12-15 audit, finding 4 (0.208, §202). §194 left one door: a server with no signed repository (Unsigned) still served the standard installer from windows.ps1, with a token or without, so a new Windows computer could be enrolled as an agent that verifies nothing. windows.ps1 now builds it only when the standard-agent gate passes, which is never outside the NODE_ENV=test switch, and otherwise serves STANDARD_INSTALL_CLOSED (runs nothing); the .exe and .msi were already signed-agent only. No override exists. Add device shows no Windows command without a published signed agent (install/posix/info windowsSignedAgent). A standard Windows agent reads 'read-only, needs migration' in the device list, its device-page chip is a warning, and a Platform Admin's dashboard header counts them. Verified as already holding (the 0.208 changelog names the files): TUF rollback and freeze protection, a RustDesk downgrade only when the signed target allows it, approved actions at most once per job inside their signed window for this computer and this agent build, sequenced revocations, no fallback to unsigned execution. e2e-isolation-review.mjs proves the refusal on an Unsigned server with a token, a path token and none. Not run on real Windows; the console markings are not covered by the browser suite."
     },
@@ -5191,7 +5227,9 @@
       "docs": "docs/rustdesk-security.md",
       "implementation": "complete",
       "testing": "automated",
-      "tests": ["apps/api/scripts/e2e-isolation-review.mjs"],
+      "tests": [
+        "apps/api/scripts/e2e-isolation-review.mjs"
+      ],
       "readiness": "none",
       "note": "The 2026-12-15 audit, finding 6 (0.208, §202). e2e-isolation-review.mjs (run-e2e.sh, a scratch database): a Business User given one computer and a technician assigned one computer are refused (404) the other computer of their customer and another customer's on 23 per-computer routes across remote access (connect, connect.cmd, password, rotate), actions and diagnostics, file transfer, terminal, monitoring, the device record, edit, inventory, agent card and update, event log and four policy reads; starting a file transfer or a terminal is 403 for every caller but a Platform Admin (platform-only capabilities); a Business Owner is refused another customer's; another computer's transfer through a permitted one, and another customer's alerts, scripts and policies by id, are 404 and in no list; script runs of another customer's script, or on another customer's or an ungranted computer, are 404; moving a computer across customers or sites is refused; an API key is refused every console route and another customer's computers on the public API (it has no per-computer scope, by design); no response carries a password or a hidden computer's RustDesk ID, and no audit row or API output a password. No gap was found in the routes exercised, so no access code changed. ClientSt0r peers: e2e-integration.mjs (§5, §150), unchanged. Not every parameterised route is asked (sec.route-object-scope-requests). No route was refused on a real server."
     },
@@ -5202,7 +5240,9 @@
       "docs": "docs/security-invariants.md",
       "implementation": "complete",
       "testing": "automated",
-      "tests": ["scripts/check-security-invariants.mjs"],
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
       "note": "0.208 (§202, the 2026-12-15 audit, finding 6). scripts/lib/secret-logging.mjs reads every Logger and console call and every ActivityLog meta object under apps/api/src and fails on a secret-named identifier used as a value (a yes/no about one passes); a whole-object meta must be reviewed by name (six sites), and so must a matching name that is not a secret (one). No file is excluded; it proves itself on synthetic sources and fails on a stale review entry. It found nothing in 703 files on 0.208. Lexical: it cannot see a secret behind an innocent name, inside an Error's message, or in a shorthand { meta } built elsewhere. e2e-isolation-review.mjs also checks the audit rows and the API output of its run for the fixtures' passwords."
     },

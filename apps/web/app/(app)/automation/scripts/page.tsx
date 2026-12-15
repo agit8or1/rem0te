@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { ScriptFilterBar } from '@/components/automation/guide';
 import { EMPTY_SCRIPT_FILTER, filterScripts, type ScriptFilter } from '@/lib/automation-guide';
 import { ReviewBadge, ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass } from '@/components/scripts/script-ui';
+import { SignerOrphans } from '@/components/scripts/signer-orphans';
 
 /**
  * The script library (docs/script-library.md): scripts for this business and
@@ -81,6 +82,9 @@ export default function ScriptLibraryPage() {
           </select>
         </div>
       )}
+
+      {/* 0.213 (§208): signer allowlist entries the portal never recorded (Platform Admins). */}
+      {isPlatformAdmin && <SignerOrphans />}
 
       {creating && data && <CreateScript you={data.you} businesses={businesses} onDone={() => { setCreating(false); refetch(); }} />}
 

@@ -4,8 +4,8 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Check, Flag, GitCompare, Pencil, Send, Trash2, Undo2, X } from 'lucide-react';
-import { scriptsApi, type ScriptParameter, type ScriptRisk } from '@/lib/api-client';
+import { AlertTriangle, ArrowLeft, Check, Flag, GitCompare, KeyRound, Pencil, Send, Trash2, Undo2, X } from 'lucide-react';
+import { scriptRunsApi, scriptsApi, type ScriptParameter, type ScriptRisk } from '@/lib/api-client';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { useAsks } from '@/lib/confirm-policy';
@@ -47,9 +47,14 @@ interface VersionData {
   review?: {
     required: boolean; reason: string | null; independent: boolean; waitingForSecondPerson: boolean; notIndependentlyReviewed: boolean;
     countersign: { by: Person; at: string; note: string; reviewedSha256: string } | null;
+    /** 0.213 (§208): the independent review signed with the reviewer's passkey on the approval signer. */
+    attestation?: {
+      reviewer: { attested: boolean; fingerprint: string | null; at: string | null } | null;
+      mine: { status: 'PENDING' | 'ATTESTED'; attestUrl: string; fingerprint: string | null; at: string | null } | null;
+    } | null;
   };
   staticChecks: { checkerVersion: number; findings: Finding[]; truncated: boolean; disclaimer: string };
-  you: { canSubmit: boolean; canWithdraw: boolean; canReview: boolean; cannotReviewBecause: string | null; canEdit: boolean; selfReview?: boolean };
+  you: { canSubmit: boolean; canWithdraw: boolean; canReview: boolean; cannotReviewBecause: string | null; canEdit: boolean; selfReview?: boolean; canSignReview?: boolean; needsPasskey?: boolean };
 }
 interface DiffData { changed: string[]; added: number; removed: number; tooLarge: boolean; lines: { op: ' ' | '+' | '-'; text: string; a?: number; b?: number }[] }
 
@@ -296,6 +301,25 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
     onSuccess: (r) => { toast({ title: countersigning ? 'Independently reviewed' : r.data.data.status === 'APPROVED' ? 'Approved' : 'Rejected', description: r.data.data.status === 'APPROVED' ? 'Recorded against this exact content hash. Nothing has been run.' : undefined }); onChanged(); },
     onError: fail('Not recorded'),
   });
+  // 0.213 (§208): a review that needs a second person is signed with the reviewer's passkey on the approval signer first.
+  const att = v.review?.attestation ?? null;
+  const signedMine = att?.mine?.status === 'ATTESTED';
+  const needsSignature = !!v.review?.required && !signedMine;
+  const startSign = useMutation({
+    mutationFn: () => scriptRunsApi.startReviewAttestation(v.id),
+    onSuccess: (r) => {
+      const d = r.data.data as { status: string; attestUrl: string };
+      if (d.status !== 'ATTESTED') window.open(d.attestUrl, '_blank', 'noopener,noreferrer');
+      toast({ title: d.status === 'ATTESTED' ? 'Already signed' : 'Sign on the approval signer', description: d.status === 'ATTESTED' ? undefined : 'Its page opened in a new tab. Read the script there, approve with your passkey, then come back and press Check signature.' });
+      onChanged();
+    },
+    onError: fail('Not started'),
+  });
+  const recordSign = useMutation({
+    mutationFn: () => scriptRunsApi.recordReviewAttestation(v.id),
+    onSuccess: () => { toast({ title: 'Review signed', description: 'Your passkey signature is kept with the review. The approval signer checks it again before it adds this version.' }); onChanged(); },
+    onError: fail('Not signed yet'),
+  });
   const danger = v.staticChecks.findings.filter((f) => f.severity === 'danger').length;
   const lines = v.content.split(/\r?\n/);
   const flagged = new Set(v.staticChecks.findings.map((f) => f.line));
@@ -331,6 +355,8 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
               <dd>by {v.decision.by?.name ?? 'unknown'}, {formatDate(v.decision.at)}: &ldquo;{v.decision.note}&rdquo;{v.decision.approvedSha256 ? ` · over ${shortHash(v.decision.approvedSha256)}` : ''}{v.decision.selfReviewed ? ' · self-reviewed (direct mode)' : ''}{v.decision.autoApproved ? ' · approved automatically when saved; nobody reviewed it' : ''}</dd></>)}
             {v.review?.countersign && (<><dt className="text-muted-foreground">Independently reviewed</dt>
               <dd>by {v.review.countersign.by?.name ?? 'unknown'}, {formatDate(v.review.countersign.at)}: &ldquo;{v.review.countersign.note}&rdquo; · over {shortHash(v.review.countersign.reviewedSha256)}</dd></>)}
+            {att?.reviewer && (<><dt className="text-muted-foreground">Review signed</dt>
+              <dd data-testid="script-review-signed">{att.reviewer.attested ? `with the reviewer's passkey ${att.reviewer.fingerprint ?? ''}, ${att.reviewer.at ? formatDate(att.reviewer.at) : ''}` : 'not yet signed with the reviewer\'s passkey: it is not proposed to the approval signer until it is'}</dd></>)}
           </dl>
           <details className="text-xs" data-testid="script-run-facts">
             <summary className="cursor-pointer font-medium">How it runs on a device</summary>
@@ -377,7 +403,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
         </CardContent>
       </Card>
 
-      {(v.you.canSubmit || v.you.canWithdraw || v.you.canReview || ((v.status === 'IN_REVIEW' || countersigning) && v.you.cannotReviewBecause)) && (
+      {(v.you.canSubmit || v.you.canWithdraw || v.you.canReview || v.you.canSignReview || ((v.status === 'IN_REVIEW' || countersigning) && v.you.cannotReviewBecause)) && (
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-sm">Review</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
@@ -392,6 +418,25 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
             )}
             {(v.status === 'IN_REVIEW' || countersigning) && !v.you.canReview && v.you.cannotReviewBecause && !v.you.canWithdraw && <p className="text-xs text-muted-foreground" data-testid="script-cannot-review">{v.you.cannotReviewBecause}</p>}
             {v.status === 'IN_REVIEW' && !v.you.canReview && v.you.canWithdraw && <p className="text-xs text-muted-foreground">You wrote this version, so someone else must review it.</p>}
+            {v.you.needsPasskey && (
+              <p className="text-xs rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2" data-testid="script-needs-passkey">
+                <KeyRound className="inline h-3.5 w-3.5 mr-1" /><strong>You need a passkey to review this version.</strong> Its independent review is signed with your passkey on the approval signer. Add one under <Link className="underline" href="/account">My account → Passkeys</Link>, and ask the signer&apos;s operator to enrol it on the roster.
+              </p>
+            )}
+            {(v.you.canSignReview || (v.you.canReview && v.review?.required)) && (
+              <div className="space-y-2 rounded-md border p-2" data-testid="script-sign-review">
+                <p className="text-xs"><KeyRound className="inline h-3.5 w-3.5 mr-1" />{signedMine
+                  ? <>Your review is signed with your passkey {att?.mine?.fingerprint ?? ''}{att?.mine?.at ? `, ${formatDate(att.mine.at)}` : ''}.</>
+                  : <>This version needs an independent review, and that review is signed with your passkey on the approval signer&apos;s own page, over this exact content hash. Sign it there first{v.you.canReview ? ', then approve here' : ''}. The approval signer checks the signature again before it adds this version to its allowlist.</>}</p>
+                {!signedMine && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" disabled={startSign.isPending} onClick={() => startSign.mutate()}><KeyRound className="h-4 w-4 mr-1" />Sign with passkey</Button>
+                    {att?.mine && <Button size="sm" variant="outline" disabled={recordSign.isPending} onClick={() => recordSign.mutate()}>Check signature</Button>}
+                    {att?.mine?.attestUrl && <a className="text-xs underline self-center" href={att.mine.attestUrl} target="_blank" rel="noopener noreferrer">Open the signer&apos;s page again</a>}
+                  </div>
+                )}
+              </div>
+            )}
             {v.you.canReview && (
               <div className="space-y-2" data-review>
                 {v.you.selfReview && <p className="text-xs" data-self-review>The approval signer is in direct mode (its default policy), so you may review a version you wrote. It is recorded as a self-review, not an independent one.</p>}
@@ -406,7 +451,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
                     I have read the {danger} serious warning{danger === 1 ? '' : 's'} above and the lines they point at.</label>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" disabled={note.trim().length < 3 || (danger > 0 && !ack) || review.isPending} onClick={() => review.mutate('approve')}><Check className="h-4 w-4 mr-1" />Approve</Button>
+                  <Button size="sm" disabled={note.trim().length < 3 || (danger > 0 && !ack) || review.isPending || needsSignature} title={needsSignature ? 'Sign your review with your passkey first' : undefined} onClick={() => review.mutate('approve')}><Check className="h-4 w-4 mr-1" />Approve</Button>
                   {!countersigning && <Button size="sm" variant="destructive" disabled={note.trim().length < 3 || review.isPending} onClick={() => review.mutate('reject')}><X className="h-4 w-4 mr-1" />Reject</Button>}
                 </div>
               </div>

@@ -143,6 +143,8 @@ function plan({ args = { Name: 'world' }, b = block(), biz = 'biz_acme_0001', ac
   check('queue: backoff doubles from a minute and stops at six hours', q.proposeBackoffMs(1) === 60_000 && q.proposeBackoffMs(2) === 120_000 && q.proposeBackoffMs(4) === 480_000 && q.proposeBackoffMs(30) === 6 * 3600_000);
   check('queue: a refusal is retried until the bound, then given up', q.proposalOutcome(1, 'paused').status === 'PENDING' && q.proposalOutcome(q.PROPOSE_MAX_ATTEMPTS - 1, null).status === 'PENDING' && q.proposalOutcome(q.PROPOSE_MAX_ATTEMPTS, null).status === 'FAILED');
   check('queue: a refusal that asking again cannot change gives up at once', ['script_revoked', 'independent_review_required', 'hash_mismatch', 'script_id_reused', 'invalid_script'].every((c) => q.proposalOutcome(1, c).status === 'FAILED' && q.proposalOutcome(1, c).retryInMs === null));
+  // 0.213 (§208): a review attestation that does not verify, or was used already, is resent verbatim to no avail.
+  check('§208 queue: an invalid or replayed review attestation gives up at once; a missing one (a race with the reviewer) is retried', ['review_attestation_invalid', 'review_attestation_replayed'].every((c) => q.proposalOutcome(1, c).status === 'FAILED') && q.proposalOutcome(1, 'review_attestation_required').status === 'PENDING');
   check('queue: an unreachable signer (no code) backs off', q.proposalOutcome(3, null).retryInMs === 240_000);
   check('queue: the walk resumes after the last id handled, and starts over when none were', q.nextCursor(['a', 'b']) === 'b' && q.nextCursor([]) === '');
   check('queue: bounded batches and a lease', q.PROPOSE_BATCH > 0 && q.PROPOSE_BATCH <= 200 && q.REVOKE_BATCH > 0 && q.PROPOSE_LEASE_MS >= 60_000);

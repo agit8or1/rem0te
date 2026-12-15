@@ -927,7 +927,8 @@ const SECTIONS: Section[] = [
           device&apos;s failure is explained in words, with what to do. A script version shows where it stands
           (written, reviewed, on the signer&apos;s allowlist, run; 0.206: a high-risk version says{' '}
           <em>Waiting for a second person</em>, and one approved before that without a review says{' '}
-          <em>Not independently reviewed</em>) and how it runs on a device: as SYSTEM, in
+          <em>Not independently reviewed</em>; 0.213: that second person signs with a passkey on the approval
+          signer&apos;s page first, <em>Sign with passkey</em>) and how it runs on a device: as SYSTEM, in
           Windows PowerShell, with a timeout and 64 KB of redacted output. Before you propose a schedule, a summary
           says what it runs, where, when and in which time zone, what happens to an offline device, who must
           approve it, and how to stop it. None of this changes who may deploy, run or approve. More in{' '}
@@ -1734,7 +1735,9 @@ const SECTIONS: Section[] = [
           catalog actions on those devices, as with most RMMs. One exception (0.206): a{' '}
           <strong className="text-foreground">high-risk script</strong> still waits for a second person who did not
           write it to approve it in the script library before it can reach the signer, and its author can&apos;t
-          approve it, direct mode or not. What still holds: signing in, permissions, the
+          approve it, direct mode or not. From 0.213 that reviewer signs the approval with their own passkey on the
+          approval signer&apos;s page (their passkey enrolled on its roster), and the signer checks the signature
+          itself before it adds the script: a reviewer with no passkey can&apos;t review it. What still holds: signing in, permissions, the
           audit log, containment pauses, revocations, maintenance windows and session rules, and the device checking
           the signer&apos;s signature. Whether a request also asks you to confirm it is you is set under{' '}
           <Link href="/settings?tab=confirm" className="underline text-foreground">Settings → Confirm it is you</Link>{' '}

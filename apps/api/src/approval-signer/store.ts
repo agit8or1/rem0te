@@ -30,6 +30,10 @@
  *   <dir>/automations/<id>.json automation policies (0.58): the document, its decisions,
  *                               the signer's signature and the ledger of occurrence plans
  *   <dir>/automation-revocations/<id>.json  their revocations: write-once, never removed
+ *   <dir>/script-reviews/<id>.json  review requests (0.213, §208): a library version a reviewer
+ *                               attests with their passkey on this signer's page, and the assertion
+ *   <dir>/review-attestations/<challengeId>.json  which allowlist entry each attestation was
+ *                               admitted with: one entry per attestation (a replay is refused)
  *
  * The serving process never writes roster.json or policy.json: those belong
  * to the operator CLI. Counters live apart so that saving one can never
@@ -42,14 +46,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import type { AutomationRecord, Challenge, DevicePin, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord } from './core';
+import type { AutomationRecord, Challenge, DevicePin, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptReviewRecord } from './core';
 
 const ID = /^[a-f0-9]{32}$/;
 
 export class SignerStore {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {
-    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
+    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   }
 
   /** Run fn with every other mutation waiting. */
@@ -192,6 +196,19 @@ export class SignerStore {
       if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
       throw e;
     }
+  }
+
+  // ── Review attestations (0.213, §208) ─────────────────────────────────────
+  scriptReview(id: string): ScriptReviewRecord | null { return ID.test(id) ? this.read<ScriptReviewRecord>(path.join(this.dir, 'script-reviews', `${id}.json`)) : null; }
+  saveScriptReview(r: ScriptReviewRecord) { if (!ID.test(r.id)) throw new Error('bad review id'); this.write(path.join(this.dir, 'script-reviews', `${r.id}.json`), r); }
+  /** The allowlist entry an attestation was admitted with, or null. */
+  attestationUse(challengeId: string): string | null {
+    return /^[A-Za-z0-9_-]{20,64}$/.test(challengeId) ? this.read<{ allowlistId: string }>(path.join(this.dir, 'review-attestations', `${challengeId}.json`))?.allowlistId ?? null : null;
+  }
+  /** Record it. Replaces an earlier binding only when the caller has decided that entry no longer stands (rejected). */
+  bindAttestation(challengeId: string, allowlistId: string, at: string) {
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(challengeId) || !ID.test(allowlistId)) throw new Error('bad attestation binding');
+    this.write(path.join(this.dir, 'review-attestations', `${challengeId}.json`), { allowlistId, at });
   }
 
   /** Every revoked script content hash on disk. */

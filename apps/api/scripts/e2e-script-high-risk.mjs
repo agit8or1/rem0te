@@ -21,6 +21,13 @@
  *     keeps its live entry and its runs (the signer still admits a run of
  *     it), it is shown as not independently reviewed, and a countersignature
  *     makes it proposable;
+ *   - 0.213 (§208): the independent review is signed with the reviewer's
+ *     passkey on the signer's page (synthetic passkeys, the signer's real
+ *     WebAuthn verification); no passkey, or no signature, no approval; the
+ *     signer refuses a forged, replayed or other-hash attestation, and a
+ *     reviewer not enrolled on its roster cannot sign; the portal lists the
+ *     signer's entries it never recorded, for a Platform Admin, and revokes
+ *     one through the one-way revocation;
  *   - 600+ superseded, backing-off and ineligible versions ahead of an
  *     eligible one do not starve it; two sweeps at once make one entry; a
  *     proposal the signer stored before the portal recorded it is recovered,
@@ -42,6 +49,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -75,9 +83,11 @@ const signerCli = (args) => spawnSync(process.execPath, [path.join(dist, 'approv
 const { startSigner } = require(path.join(dist, 'approval-signer', 'server.js'));
 const core = require(path.join(dist, 'approval-signer', 'core.js'));
 const { SignerStore } = require(path.join(dist, 'approval-signer', 'store.js'));
-const signer = startSigner({ dir: signerDir, origin: 'http://127.0.0.1:1', rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
-await new Promise((r) => (signer.internal.listening ? r() : signer.internal.once('listening', r)));
+const SIGNER_ORIGIN = 'http://127.0.0.1:1';
+const signer = startSigner({ dir: signerDir, origin: SIGNER_ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
+await Promise.all([signer.internal, signer.pub].map((x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)))));
 const SIGNER_URL = `http://127.0.0.1:${signer.internal.address().port}`;
+const SIGNER_PUB = `http://127.0.0.1:${signer.pub.address().port}`;
 process.env.APPROVAL_SIGNER_INTERNAL_URL = SIGNER_URL; // for the in-process sweeps below
 const store = new SignerStore(signerDir);
 const signerEntries = () => readdirSync(path.join(signerDir, 'scripts')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => JSON.parse(readFileSync(path.join(signerDir, 'scripts', f), 'utf8')));
@@ -124,6 +134,20 @@ async function stepUp(s) {
   return { ...s, stepUp: m[1] };
 }
 const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code;
+// 0.213 (§208): the reviewer's page on the signer (its origin is SIGNER_ORIGIN; the test calls its listener directly).
+const signerPub = async (p, body) => { const r = await fetch(`${SIGNER_PUB}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: SIGNER_ORIGIN }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+/** Ask the portal for a review attestation, sign it on the signer's page with `key`, and record it in the portal. */
+async function signReview(sess, versionId, key, { record = true } = {}) {
+  const start = await req('POST', `/script-runs/versions/${versionId}/review-attestation`, { s: sess });
+  if (start.status !== 200) return { start };
+  if (start.data.status === 'ATTESTED') return { start, recorded: start };
+  const id = start.data.attestUrl.split('/').pop();
+  const c = await signerPub(`/attest/script/${id}/challenge`, { decision: 'approve' });
+  const d = c.status === 200 ? await signerPub(`/attest/script/${id}/decide`, { challengeId: c.body.challengeId, assertion: key.assert(c.body.options, { origin: SIGNER_ORIGIN }) }) : c;
+  const recorded = record ? await req('POST', `/script-runs/versions/${versionId}/review-attestation/record`, { s: sess }) : null;
+  return { start, id, c, d, recorded };
+}
+const enrolPasskey = async (u, key) => prisma.userMfaMethod.create({ data: { userId: u.id, type: 'WEBAUTHN', isActive: true, credentialId: key.credentialId, publicKey: Buffer.from(key.publicKey, 'base64url'), signCount: 0, name: 'e2e synthetic passkey' } });
 const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 400)}`;
 const refused = async (what, fn, re) => { let e = null; try { await fn(); } catch (x) { e = x; } check(!!e && re.test(String(e.message)), what, e ? String(e.message).slice(-200) : 'it was accepted'); };
 
@@ -181,6 +205,26 @@ async function all() {
   for (const [k, u] of Object.entries({ admin1, admin2, abe, rae, tess })) S[k] = await login(u.email);
   const F = {};
   for (const k of Object.keys(S)) F[k] = await stepUp(S[k]);
+
+  // 0.213 (§208): the reviewers' passkeys (synthetic), registered in the portal
+  // and enrolled on the signer's roster by its operator CLI with the fingerprint
+  // ceremony. Una has a portal passkey the signer's operator never enrolled;
+  // Nora is a reviewer with no passkey at all.
+  const K = { rae: syntheticPasskey({ userId: rae.id, name: 'HR rae-reviewer' }), admin2: syntheticPasskey({ userId: admin2.id, name: 'HR admin2' }), abe: syntheticPasskey({ userId: abe.id, name: 'HR abe-author' }) };
+  for (const [k, u] of [['rae', rae], ['admin2', admin2], ['abe', abe]]) {
+    await enrolPasskey(u, K[k]);
+    const fp = core.fingerprint({ credentialId: K[k].credentialId, publicKey: K[k].publicKey });
+    const o = signerCli(['roster', 'add', '--export', K[k].export(), '--approve', '*', '--confirm-fingerprint', fp]);
+    if (o.status !== 0) throw new Error(`roster add ${k}: ${o.stderr}`);
+  }
+  const una = await mkUser('una-unenrolled'), nora = await mkUser('nora-no-passkey');
+  await member(una, acme, ['computers:view', 'scripts:review']);
+  await member(nora, acme, ['computers:view', 'scripts:review']);
+  K.una = syntheticPasskey({ userId: una.id, name: 'HR una' });
+  await enrolPasskey(una, K.una);
+  S.una = await login(una.email); F.una = await stepUp(S.una);
+  S.nora = await login(nora.email); F.nora = await stepUp(S.nora);
+  check(signerCli(['roster', 'list']).stdout.includes(K.rae.name) && !signerCli(['roster', 'list']).stdout.includes('una'), '(the signer\'s roster holds the reviewers\' passkeys, enrolled with the fingerprint ceremony; not Una\'s)');
 
   // The sweeps: two service instances on this database and signer, as two API processes would be.
   const { ScriptRunService } = require(path.join(dist, 'script-run', 'script-run.service.js'));
@@ -244,6 +288,34 @@ async function all() {
   section('An independent approval binds the hash the reviewer saw');
   r = await req('POST', `/scripts/${sH}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha('something else'), note: 'checked it' } });
   check(r.status === 409 && code(r) === 'HASH_MISMATCH', 'a reviewer naming another hash: HASH_MISMATCH', msg(r));
+
+  section('0.213 (§208): the independent approval is signed with the reviewer\'s passkey on the approval signer first');
+  r = await req('POST', `/scripts/${sH}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(HIGH), note: 'checked it' } });
+  check(r.status === 409 && code(r) === 'REVIEW_ATTESTATION_REQUIRED' && (await vRow(sH, 1)).status === 'IN_REVIEW', 'Rae, with a passkey but no signature yet: 409 REVIEW_ATTESTATION_REQUIRED, nothing approved', msg(r));
+  check(!!(await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_REVIEW_REFUSED', resourceId: h1.id, metadata: { path: ['reason'], equals: 'review_not_attested' } } })), 'the refusal is audited (review_not_attested)');
+  r = await req('GET', `/scripts/${sH}/versions/1`, { s: S.nora });
+  check(r.status === 200 && r.data.you.canReview === false && r.data.you.needsPasskey === true && /no passkey/.test(r.data.you.cannotReviewBecause ?? ''), 'Nora, a reviewer with no passkey: the page says so, and offers no review', JSON.stringify(r.data?.you));
+  r = await req('POST', `/scripts/${sH}/versions/1/review`, { s: F.nora, body: { decision: 'approve', expectedSha256: sha(HIGH), note: 'checked it' } });
+  check(r.status === 409 && code(r) === 'PASSKEY_REQUIRED', 'and her approval is refused: 409 PASSKEY_REQUIRED (no fallback to an unsigned review)', msg(r));
+  r = await req('POST', `/script-runs/versions/${h1.id}/review-attestation`, { s: S.nora });
+  check(r.status === 409 && code(r) === 'PASSKEY_REQUIRED', 'nor can she start a signature without one', msg(r));
+  r = await req('POST', `/script-runs/versions/${h1.id}/review-attestation`, { s: S.abe });
+  check([403, 404].includes(r.status), 'the author cannot ask to sign a review of their own script', msg(r));
+  let x = await signReview(S.una, h1.id, K.una);
+  check(x.start.status === 200 && x.d.status === 403 && x.d.body?.error === 'not_authorized' && x.recorded.status === 409 && code(x.recorded) === 'REVIEW_NOT_SIGNED', 'Una has a portal passkey the signer never enrolled: the signer\'s page refuses it (not_authorized) and nothing is recorded', JSON.stringify({ d: x.d?.body, rec: x.recorded?.body }));
+  r = await req('POST', `/scripts/${sH}/versions/1/review`, { s: F.una, body: { decision: 'approve', expectedSha256: sha(HIGH), note: 'checked it' } });
+  check(r.status === 409 && code(r) === 'REVIEW_ATTESTATION_REQUIRED', 'so she cannot approve it either', msg(r));
+  x = await signReview(S.rae, h1.id, K.rae, { record: false });
+  r = await req('GET', `/scripts/${sH}/versions/1`, { s: S.rae });
+  check(x.d.status === 200 && x.d.body.status === 'ATTESTED' && r.data?.review?.attestation?.mine?.status === 'PENDING', 'Rae signs on the signer\'s page (her enrolled passkey); until the portal reads it back it is pending', JSON.stringify({ d: x.d?.body, att: r.data?.review?.attestation }));
+  r = await req('POST', `/script-runs/versions/${h1.id}/review-attestation/record`, { s: S.rae });
+  const att1 = await prisma.scriptReviewAttestation.findUnique({ where: { scriptVersionId_reviewerId: { scriptVersionId: h1.id, reviewerId: rae.id } } });
+  check(r.status === 200 && r.data.status === 'ATTESTED' && att1?.status === 'ATTESTED' && att1.contentSha256 === sha(HIGH) && att1.evidence?.credentialId === K.rae.credentialId, 'the portal keeps the assertion with the review: hers, over this hash', msg(r));
+  check(!!(await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_REVIEW_ATTESTED', resourceId: h1.id, actorId: rae.id } })) && !!(await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_REVIEW_ATTESTATION_REQUESTED', resourceId: h1.id, actorId: rae.id } })), 'asking and signing are audited');
+  await refused('the database refuses changing an attested review', () => prisma.scriptReviewAttestation.update({ where: { id: att1.id }, data: { evidence: { forged: true } } }), /cannot be changed/);
+  await refused('…or an attestation by the author', () => prisma.scriptReviewAttestation.create({ data: { scriptVersionId: h1.id, reviewerId: abe.id, contentSha256: sha(HIGH), requestId: 'e'.repeat(32), attestUrl: 'http://x' } }), /contributed none/);
+  await refused('…or one over another hash', () => prisma.scriptReviewAttestation.create({ data: { scriptVersionId: h1.id, reviewerId: admin2.id, contentSha256: sha('x'), requestId: 'f'.repeat(32), attestUrl: 'http://x' } }), /own content hash/);
+  // 0.213: the signature is asked for before the fresh sign-in, so this is checked once it is signed.
   r = await req('POST', `/scripts/${sH}/versions/1/review`, { s: S.rae, body: { decision: 'approve', expectedSha256: sha(HIGH), note: 'checked it' } });
   check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED', 'without a fresh sign-in: STEP_UP_REQUIRED', msg(r));
   r = await req('POST', `/scripts/${sH}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(HIGH), note: 'Read every line; the path is a parameter with a safe charset.' } });
@@ -251,6 +323,8 @@ async function all() {
   check(r.status === 200 && h1.status === 'APPROVED' && h1.decidedById === rae.id && h1.approvedSha256 === sha(HIGH) && !h1.autoApproved && !h1.selfReviewed, 'Rae, who wrote none of it, approves it: her id, over the exact hash, neither automatic nor self-reviewed', JSON.stringify({ by: h1.decidedById, sha: h1.approvedSha256 }));
   const appr = await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_VERSION_APPROVED', resourceId: h1.id } });
   check(appr?.actorId === rae.id && appr.metadata?.approvedSha256 === sha(HIGH) && appr.metadata?.reviewRequired === true, 'audited: who, the approved hash, that it needed review', JSON.stringify(appr?.metadata));
+  x = await signReview(S.admin2, (await vRow(sG, 1)).id, K.admin2);
+  check(x.recorded?.status === 200, '(the second Platform Admin signs his review of the global script)', JSON.stringify(x.recorded?.body ?? x.start?.body));
   r = await req('POST', `/scripts/${sG}/versions/1/review`, { s: F.admin2, body: { decision: 'approve', expectedSha256: sha(gContent), note: 'A second Platform Admin read it.' } });
   check(r.status === 200, 'a second Platform Admin approves the first one\'s global script', msg(r));
 
@@ -268,6 +342,8 @@ async function all() {
   r = await req('POST', '/scripts', { s: F.abe, body: { scope: 'business', name: `Relabelled ${sfx}`, description: 'The high-risk bytes, saved again as low.', risk: 'low', parameters: [], content: HIGH } });
   if (r.data?.id) created.scripts.push(r.data.id);
   check(r.status === 201 && r.data.status === 'IN_REVIEW' && /declared high risk/.test(r.data.reason ?? ''), 'the same bytes saved as a new low-risk script wait too (the content was declared high)', msg(r));
+  x = await signReview(S.rae, h3.id, K.rae);
+  check(x.recorded?.status === 200, '(Rae signs her review of the downgrade: it needs one, being a risk lowered from high)', JSON.stringify(x.recorded?.body));
   r = await req('POST', `/scripts/${sH}/versions/3/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: h3.contentSha256, note: 'Agreed: low risk.' } });
   check(r.status === 200, 'Rae approves the downgrade', msg(r));
   r = await req('POST', `/scripts/${sH}/versions`, { s: F.admin1, body: { basedOnVersion: 3, description: 'A low-risk tweak after the reviewed downgrade.', risk: 'low', parameters: [], content: 'Get-ChildItem C:\\Temp\n' } });
@@ -299,7 +375,7 @@ async function all() {
   check(!!e1 && e1.status === 'ACTIVE' && e1.proposedById === PROPOSER, 'it does propose the newest approved version of a reviewed script (direct: ACTIVE at once)', JSON.stringify(e1));
   const eg = (await entryOf((await vRow(sG, 1)).id))[0];
   const sgEntry = eg ? store.scriptEntry(eg.id) : null;
-  check(!!eg && eg.reviewedById === admin2.id && sgEntry?.proposal.reviewedBy.userId === admin2.id && sgEntry.proposal.risk === 'high', 'and the independently approved high-risk global script, naming its reviewer to the signer', JSON.stringify({ e: eg?.reviewedById, s: sgEntry?.proposal.reviewedBy }));
+  check(!!eg && eg.reviewedById === admin2.id && sgEntry?.proposal.reviewedBy.userId === admin2.id && sgEntry.proposal.risk === 'high' && sgEntry.reviewAttestedBy?.userId === admin2.id, 'and the independently approved high-risk global script, naming its reviewer to the signer with his verified passkey attestation', JSON.stringify({ e: eg?.reviewedById, s: sgEntry?.proposal.reviewedBy }));
   r = await req('POST', `/script-runs/versions/${legacy.id}/allowlist`, { s: F.rae });
   check(r.status === 409 && code(r) === 'INDEPENDENT_REVIEW_REQUIRED' && (await entryOf(legacy.id)).length === 0, 'a person proposing it by hand: 409 INDEPENDENT_REVIEW_REQUIRED, before the signer is asked', msg(r));
   r = await req('POST', `/script-runs/versions/${legacy.id}/allowlist`, { s: F.admin1 });
@@ -327,6 +403,10 @@ async function all() {
   r = await req('POST', `/scripts/${sL}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha('other'), note: 'checked it' } });
   check(r.status === 409 && code(r) === 'HASH_MISMATCH', 'a countersignature binds the hash too', msg(r));
   r = await req('POST', `/scripts/${sL}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(LEG), note: 'Read it: it clears Windows Temp only.' } });
+  check(r.status === 409 && code(r) === 'REVIEW_ATTESTATION_REQUIRED', '0.213: a countersignature is signed with the passkey first too', msg(r));
+  x = await signReview(S.rae, legacy.id, K.rae);
+  check(x.recorded?.status === 200, '(Rae signs her countersignature on the signer\'s page)', JSON.stringify(x.recorded?.body));
+  r = await req('POST', `/scripts/${sL}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(LEG), note: 'Read it: it clears Windows Temp only.' } });
   const cs = await prisma.scriptCountersign.findUnique({ where: { scriptVersionId: legacy.id } });
   check(r.status === 200 && r.data.countersigned === true && cs?.reviewerId === rae.id && cs.reviewedSha256 === sha(LEG), 'Rae countersigns it: her id, its hash, her note', msg(r));
   check((await vRow(sL, 1)).decidedById === AUTO, 'the original automatic approval is kept as it was (APPROVED is final)');
@@ -339,7 +419,7 @@ async function all() {
   await refused('…and changing or deleting one', () => prisma.scriptCountersign.update({ where: { scriptVersionId: legacy.id }, data: { note: 'rewritten' } }), /cannot be changed/);
   await svcA.autoPropose();
   const le = (await entryOf(legacy.id))[0];
-  check(!!le && le.status === 'ACTIVE' && le.reviewedById === rae.id && store.scriptEntry(le.id)?.proposal.reviewedBy.userId === rae.id, 'the next sweep proposes it, naming Rae as its reviewer; the signer admits it', JSON.stringify(le));
+  check(!!le && le.status === 'ACTIVE' && le.reviewedById === rae.id && store.scriptEntry(le.id)?.proposal.reviewedBy.userId === rae.id && store.scriptEntry(le.id)?.reviewAttestedBy?.userId === rae.id, 'the next sweep proposes it, naming Rae as its reviewer, with her attestation; the signer verified it and admits it', JSON.stringify(le));
 
   section('What already runs keeps running: an older high-risk entry is not revoked, and its runs are still admitted');
   const sK = (await prisma.script.create({ data: { scope: 'BUSINESS', tenantId: tenant.id, customerId: acme.id, name: `Kept running ${sfx}`, createdById: abe.id } })).id;
@@ -502,6 +582,92 @@ async function all() {
   await svcB.autoPropose();
   const gone = await prisma.scriptAllowlistEntry.findFirst({ where: { scriptVersionId: eligible.id } });
   check(gone?.status === 'REVOKED' && !!store.scriptEntry(gone.id)?.revokedAt && relay.invalidated >= 1, 'its entry is revoked on the signer and agents are told', JSON.stringify(gone));
+
+  section('0.213 (§208): a review made before 0.213 without a signature waits until its reviewer signs it');
+  const mkHigh = async (label) => {
+    const c = `Remove-Item -LiteralPath C:\\Temp\\${label} -Recurse -Force # ${sfx}\n`;
+    const rr = await req('POST', '/scripts', { s: F.abe, body: { scope: 'business', name: `Pre-0.213 ${label} ${sfx}`, description: 'High risk, reviewed before 0.213.', risk: 'high', parameters: [], content: c } });
+    created.scripts.push(rr.data.id);
+    const v = await vRow(rr.data.id, 1);
+    // Approved by Rae as 0.206–0.212 recorded it: an independent review, no signature.
+    await prisma.scriptVersion.update({ where: { id: v.id }, data: { status: 'APPROVED', decidedById: rae.id, decidedAt: new Date(), decisionNote: 'Reviewed before 0.213.', approvedSha256: v.contentSha256 } });
+    return { id: rr.data.id, v: await vRow(rr.data.id, 1), content: c };
+  };
+  const pre = await mkHigh('pre');
+  await prisma.scriptSweepCursor.deleteMany({});
+  await svcA.autoPropose();
+  check((await entryOf(pre.v.id)).length === 0 && !signerEntries().some((e) => e.proposal.versionId === pre.v.id), 'the sweep does not propose it: the signer in direct mode would refuse it without the attestation');
+  r = await req('GET', `/script-runs/versions/${pre.v.id}`, { s: S.rae });
+  check(r.data?.review?.attested === false && r.data.review.proposable === false && /passkey/.test(r.data.review.why ?? '') && r.data.you.canPropose === false, 'the Run panel says its review is not signed with the reviewer\'s passkey, and offers no Enable', JSON.stringify(r.data?.review));
+  r = await req('POST', `/script-runs/versions/${pre.v.id}/allowlist`, { s: F.admin1 });
+  check(r.status === 409 && code(r) === 'REVIEW_ATTESTATION_REQUIRED', 'a person proposing it: 409 REVIEW_ATTESTATION_REQUIRED, before the signer is asked', msg(r));
+  r = await fetch(`${API}/healthz`, { headers: { 'x-rem0te-health-token': HEALTH_TOKEN } }).then((x) => x.json());
+  check(r.scripts?.reviewNotAttested >= 1, '/healthz counts reviews not signed with a passkey', JSON.stringify(r.scripts));
+  r = await req('GET', `/scripts/${pre.id}/versions/1`, { s: S.rae });
+  check(r.data?.you?.canSignReview === true && r.data.review?.attestation?.reviewer?.attested === false, 'its page offers Rae, its reviewer, to sign it now', JSON.stringify(r.data?.you));
+  r = await req('POST', `/script-runs/versions/${pre.v.id}/review-attestation`, { s: S.admin2 });
+  check(r.status === 409 && code(r) === 'NOT_IN_REVIEW', 'nobody else can sign it in her place', msg(r));
+  x = await signReview(S.rae, pre.v.id, K.rae);
+  await svcA.autoPropose();
+  const preE = (await entryOf(pre.v.id))[0];
+  check(x.recorded?.status === 200 && !!preE && preE.status === 'ACTIVE' && store.scriptEntry(preE.id)?.reviewAttestedBy?.userId === rae.id, 'once she signs it, the next sweep proposes it with her attestation, and the signer admits it', JSON.stringify({ rec: x.recorded?.body, preE }));
+
+  section('0.213 (§208): a database that lies about the attestation gets nothing from the signer');
+  const lie = await mkHigh('lie');
+  // An attestation planted in the database: Rae's real one for another version, copied onto this one.
+  const real = await prisma.scriptReviewAttestation.findUnique({ where: { scriptVersionId_reviewerId: { scriptVersionId: h1.id, reviewerId: rae.id } } });
+  await prisma.scriptReviewAttestation.create({ data: { scriptVersionId: lie.v.id, reviewerId: rae.id, contentSha256: lie.v.contentSha256, requestId: randomBytes(16).toString('hex'), attestUrl: 'http://127.0.0.1:1/attest/script/x', status: 'ATTESTED', evidence: real.evidence, credentialFingerprint: 'planted', attestedAt: new Date() } });
+  await svcA.autoPropose();
+  let ls = await prisma.scriptProposalState.findUnique({ where: { scriptVersionId: lie.v.id } });
+  check((await entryOf(lie.v.id)).length === 0 && !signerEntries().some((e) => e.proposal.versionId === lie.v.id) && ls?.status === 'FAILED' && /another version or other content/.test(ls.lastError ?? ''), 'an attestation for another version: the signer refuses it (review_attestation_invalid) and the proposal is given up', JSON.stringify(ls));
+  // A forged signature on this version's own request: the signer's roster key decides.
+  const lie2 = await mkHigh('forged');
+  const sig = await signReview(S.rae, lie2.v.id, K.rae, { record: false });
+  const signed = (await signerPub(`/attest/script/${sig.id}/state`, {})).status; // (POST to /state is refused; read it below)
+  const view = await fetch(`${SIGNER_URL}/internal/v1/script-reviews/${sig.id}`).then((y) => y.json());
+  const ev = { ...view.attestation }; delete ev.userId; delete ev.at; delete ev.credential;
+  const sigBytes = Buffer.from(ev.signature, 'base64url'); sigBytes[sigBytes.length - 1] ^= 1;
+  await prisma.scriptReviewAttestation.update({ where: { scriptVersionId_reviewerId: { scriptVersionId: lie2.v.id, reviewerId: rae.id } }, data: { status: 'ATTESTED', evidence: { ...ev, signature: sigBytes.toString('base64url') }, credentialFingerprint: 'forged', attestedAt: new Date() } });
+  await svcA.autoPropose();
+  ls = await prisma.scriptProposalState.findUnique({ where: { scriptVersionId: lie2.v.id } });
+  check(signed === 405 && view.status === 'ATTESTED' && (await entryOf(lie2.v.id)).length === 0 && ls?.status === 'FAILED' && /does not verify/.test(ls.lastError ?? ''), 'a signature altered in the database: the signer\'s verification against the roster key refuses it', JSON.stringify(ls));
+  // Replaying a real attestation in a second proposal for the same version, straight to the signer.
+  const preEntry = store.scriptEntry(preE.id);
+  r = await signerPost('/internal/v1/scripts', { proposal: { ...preEntry.proposal, allowlistId: randomBytes(16).toString('hex') } });
+  check(r.status === 409 && r.body?.error === 'review_attestation_replayed', 'a real attestation replayed in a second proposal is refused (review_attestation_replayed)', JSON.stringify(r));
+  const noAtt = { ...preEntry.proposal, allowlistId: randomBytes(16).toString('hex') }; delete noAtt.reviewAttestation;
+  r = await signerPost('/internal/v1/scripts', { proposal: noAtt });
+  check(r.status === 409 && r.body?.error === 'review_attestation_required', 'and the same proposal without it is refused in direct mode (review_attestation_required)', JSON.stringify(r));
+
+  section('0.213 (§208, sec.script-proposal-orphans): signer entries the portal never recorded');
+  // As the old bug left them: stored by the signer, never recorded by the portal.
+  const ORPH = `Write-Output "orphan ${sfx}"\n`;
+  const orphan = { ...direct, allowlistId: randomBytes(16).toString('hex'), risk: 'low', content: ORPH, contentSha256: sha(ORPH), name: `Orphan ${sfx}` };
+  r = await signerPost('/internal/v1/scripts', { proposal: orphan });
+  check(r.status === 201 && r.body.status === 'ACTIVE', '(an entry the signer holds and the portal never recorded)', JSON.stringify(r));
+  r = await req('GET', '/script-runs/allowlist/orphans', { s: S.rae });
+  check(r.status === 403, 'only a Platform Admin may list them', msg(r));
+  r = await req('GET', '/script-runs/allowlist/orphans', { s: S.admin1 });
+  const recordedIds = new Set((await prisma.scriptAllowlistEntry.findMany({ select: { id: true } })).map((e) => e.id));
+  const listedOrphan = r.data?.entries?.find((e) => e.id === orphan.allowlistId);
+  check(r.status === 200 && r.data.supported === true && r.data.checked === signerEntries().length && !!listedOrphan && listedOrphan.revocable === true && listedOrphan.portalVersion?.sameContent === false
+    && r.data.entries.every((e) => !recordedIds.has(e.id)) && r.data.entries.some((e) => e.id === revId && e.status === 'REVOKED' && !e.revocable),
+    'a Platform Admin sees exactly the signer\'s entries the portal has no record of (live ones revocable, revoked ones shown as such)', JSON.stringify(r.data).slice(0, 600));
+  check(!JSON.stringify(r.data).includes(ORPH.trim()), 'the listing carries no script content');
+  check(store.scriptEntry(orphan.allowlistId)?.status === 'ACTIVE' && !store.scriptEntry(orphan.allowlistId)?.revokedAt, 'listing changes nothing on the signer');
+  r = await req('POST', `/script-runs/allowlist/orphans/${orphan.allowlistId}/revoke`, { s: S.rae, body: { reason: 'Orphan from before 0.206' } });
+  check(r.status === 403, 'a non-admin cannot revoke one', msg(r));
+  r = await req('POST', `/script-runs/allowlist/orphans/${orphan.allowlistId}/revoke`, { s: S.admin1, body: {} });
+  check(r.status === 400, 'revoking needs a reason', msg(r));
+  r = await req('POST', `/script-runs/allowlist/orphans/${preE.id}/revoke`, { s: S.admin1, body: { reason: 'not an orphan' } });
+  check(r.status === 409 && code(r) === 'NOT_AN_ORPHAN' && store.scriptEntry(preE.id)?.status === 'ACTIVE' && !store.scriptEntry(preE.id)?.revokedAt, 'an entry the portal recorded is not revoked from here (its Run panel does that)', msg(r));
+  r = await req('POST', `/script-runs/allowlist/orphans/${orphan.allowlistId}/revoke`, { s: S.admin1, body: { reason: 'Orphan from before 0.206' } });
+  const orphAudit = await prisma.activityLog.findFirst({ where: { action: 'SCRIPT_ALLOWLIST_ORPHAN_REVOKED', resourceId: orphan.allowlistId } });
+  check(r.status === 200 && r.data.status === 'REVOKED' && !!store.scriptEntry(orphan.allowlistId)?.revokedAt && orphAudit?.actorId === admin1.id && orphAudit.metadata?.contentSha256 === sha(ORPH), 'a Platform Admin revokes it through the signer\'s one-way revocation, with a reason, audited', msg(r));
+  const st2 = await fetch(`${SIGNER_URL}/internal/v1/revocations`).then((y) => y.json());
+  check(JSON.parse(Buffer.from(st2.statement, 'base64').toString('utf8')).scripts.includes(sha(ORPH)), 'its content is in the signed revocation statement agents check');
+  r = await req('POST', `/script-runs/allowlist/orphans/${orphan.allowlistId}/revoke`, { s: S.admin1, body: { reason: 'again' } });
+  check(r.status === 409 && code(r) === 'NOT_LIVE', 'revoking it again: NOT_LIVE', msg(r));
 }
 
 async function cleanup() {

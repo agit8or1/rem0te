@@ -5,6 +5,49 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.213.0] — 2026-12-15 · *Signet*
+
+The independent reviewer of a high-risk script signs the approval with their own passkey, on the approval signer's page, and the signer checks that signature itself before it adds the script. A Platform Admin can see, and revoke, signer allowlist entries the portal never recorded.
+
+### Added — the reviewer's passkey attestation (§208, `sec.script-review-attestation`)
+
+**What was wrong.** 0.206 (§200) made a high-risk script wait for a second person, and the approval signer refused a high-risk proposal whose `reviewedBy` was the automatic approver or a contributor. But the signer took the portal's word for who the reviewer was. A portal (or database) under an attacker's control could name any non-contributor, and in direct mode nothing else stood between that proposal and an ACTIVE allowlist entry.
+
+**What changed.** The review is signed with the reviewer's passkey on the signer's own origin, and the signer verifies it.
+
+- *Sign with passkey* on the version page asks the signer for a review request (`POST /internal/v1/script-reviews`). The signer hashes the content itself and serves it on `/attest/script/<request>` with its SHA-256. *Approve with passkey* there signs a WebAuthn challenge binding the request, the version id, that hash and the decision (`reviewAttestationDigest`, `webauthnChallenge`). Only the reviewer the request names can sign: their passkey must be on the signer's roster (the operator's fingerprint ceremony, the same registry every approval uses), as an approver for the script's customer (or every customer, for a master catalog script), and they must have written none of it.
+- *Check signature* reads the assertion back (`GET /internal/v1/script-reviews/:id`; script-run routes `review-attestation` and `review-attestation/record`) into `ScriptReviewAttestation` (migration 0178). The trigger allows one per version and reviewer, over the version's own hash, by a non-contributor, and refuses any change once attested.
+- The library refuses an approval or countersignature of a version that needs an independent review without the actor's attested row (`REVIEW_ATTESTATION_REQUIRED`). A reviewer with no passkey is told so on the page and refused (`PASSKEY_REQUIRED`). Nothing falls back to an unsigned review. The sweep (`proposal-sql.ts REVIEW_ATTESTED`), *Enable* and `sendProposal` send no such version without its reviewer's attestation, and `sendProposal` forwards it as `reviewAttestation`.
+- At admission the signer verifies the assertion again, from nothing the portal says (`verifyReviewAttestation`). It must be its own attested record of that request, for this version and content. The passkey must be on the roster now and not disabled, belong to the named reviewer, be an approver for the business and not a contributor. The signature must verify against the roster's public key with its origin, RP ID and user verification. Each assertion is good for one entry (`review_attestation_replayed`). In direct mode a high-risk proposal without a valid one is refused (`review_attestation_required`, `review_attestation_invalid`). In signed mode two roster approvers still decide, and an attestation that is sent is verified all the same. Both refusals give up the proposal at once (`PERMANENT_REFUSALS`). A missing attestation is retried, since the reviewer may still sign.
+- Unchanged: low and medium risk; existing entries, their runs and schedules (the signer checks the attestation when it adds an entry, never when it signs a run). A proposal stored before its review was signed is resent under the same allowlist id with the attestation added (`proposalIdentity` compares without it).
+- A high-risk version independently approved between 0.206 and 0.213 and not yet on the allowlist waits until its reviewer signs it from its page. The Run panel says why, and `/healthz` counts these (`reviewNotAttested`).
+
+**Not covered.** The signer asks for the attestation only on a proposal declared high risk. The library's wider rule (content once declared high, a risk lowered from high) is the portal's, so a portal that relabels high-risk bytes as low could still have them added in direct mode without one. That is now its own item (`sec.script-risk-relabel-signer`). No real authenticator has signed an attestation; the tests use synthetic passkeys through the signer's real WebAuthn verification.
+
+### Added — signer entries the portal never recorded (§208, `sec.script-proposal-orphans`)
+
+Before 0.206 a proposal the signer stored but whose answer the portal lost was proposed again under a new id. The first entry stayed on the signer, and the portal could not find it: the signer's internal API had no listing. Now it has one, read only: `GET /internal/v1/scripts`, on the loopback-only internal listener, paged by id, with no script content and nothing about the roster. Every other method gets 405, and the route is not on the public listener. `GET /script-runs/allowlist/orphans` (Platform Admins) lists the entries the portal has no record of, with whether it still has the version each names. A Platform Admin revokes a live one with a reason through the signer's existing one-way revocation (`POST /script-runs/allowlist/orphans/:id/revoke`, audited `SCRIPT_ALLOWLIST_ORPHAN_REVOKED`, the revocation statement relayed afresh). An entry the portal recorded is refused (`NOT_AN_ORPHAN`). The script library page shows the list only when a signer is configured and can list. The internal listener's only authentication is its loopback binding, as for every internal route.
+
+### Changed checks and tests
+
+- `check-security-invariants.mjs` §23: the script-run controller's exact route list gains the four routes above. None of them approves, adds or runs anything. §39: the signer client's script calls gain the read-only listing; §39 and §58: the two source-shape checks on `admitScriptProposal` accept its new fourth argument (the verified attestation). They assert the same guarantee: direct mode still comes from the signer's default policy alone. New §208 checks.
+- `unit-approval-signer.mjs`: the 0.206 pure check that a high-risk proposal reviewed by a non-contributor is ACTIVE in direct mode now also requires the verified attestation by that reviewer (and is refused without it, or with another person's).
+- `e2e-script-high-risk.mjs` signs each independent review with a synthetic passkey before approving it, and adds the refusals, the 0.206–0.213 case, the planted and altered attestations, and the orphan listing and revocation.
+
+### Upgrading
+
+Migration `0178_script_review_attestation`. Redeploy the approval signer **first**: it adds `script-reviews/` and `review-attestations/` to its directory. Until it is redeployed, the portal cannot ask for a signature, so a high-risk version cannot be approved. Reviewers need a passkey on their account, enrolled on the signer's roster as approvers are.
+
+`e2e-script-library.mjs` pins the keys of a version's `you` object to review permissions only. It now also allows `canSignReview` and `needsPasskey`, both review permissions. Its guarantee is unchanged: no key offers a run, a target or an endpoint.
+
+**Before deploying: a server whose signer has no approver roster.** A signer running in direct mode with no roster (the owner's server, at 0.212) cannot take any independent review. From this release, no new or changed high-risk script version can be approved until approvers are added to the signer's roster, while low- and medium-risk scripts and existing entries are unaffected. Adding them needs `sec.approval-rp-id-portal-passkeys` resolved first: passkeys registered on the portal cannot sign on the signer's page when the two RP IDs are sibling domains.
+
+**Pull request #376 (the stack's first full CI run).** ESLint: in `core.ts`, the attestation check's `let ok = false` had an initial value that was never read; it is now declared without one. In `server.ts`, the review route's regex `/^\/internal\/v1\/script-reviews(?:\/([a-f0-9]{32}))?$/` failed `security/detect-unsafe-regex`. `reviewRoute()` now matches the same two paths with a prefix test and a fixed 32-character id check, and anything else still falls through to *not found*.
+
+Roadmap: `sec.script-review-attestation` (complete, automated), `sec.script-proposal-orphans` (complete, automated), `sec.script-risk-relabel-signer` (new, planned), `sec.approval-rp-id-portal-passkeys` (new, not started)
+
+---
+
 ## [0.212.0] — 2026-12-15 · *Hallmark*
 
 The verified Linux and macOS install now takes the RustDesk version and package digests from the signed release, so a portal can no longer pick an older genuine RustDesk; and the verified command is offered on the public download page and in the public API's enrolment answer.

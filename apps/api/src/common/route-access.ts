@@ -643,6 +643,12 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       propose: 'service',
       revoke: 'service',
       run: 'service',
+      // 0.213 (§208): the attestation routes load the version through the library's visibility and check the review right,
+      // SAME_PERSON and the passkey; orphans and revokeOrphan check isPlatformAdmin in the service.
+      startAttestation: 'service',
+      recordAttestation: 'service',
+      orphans: 'service',
+      revokeOrphan: 'service',
     },
   },
   SearchController: {

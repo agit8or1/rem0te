@@ -563,6 +563,15 @@ approvals, the agent's checks, the journal, the dispatch rechecks, containment, 
   (`scripts/`, `script-revocations/`). An entry is added only by two passkey approvals on the signer's page, after
   the approvers read the content the signer holds and the hash it computed. The portal can propose an entry and
   revoke one; it can't add, activate or edit one. Revocation is by content SHA-256 and permanent.
+- **The library's independent review, signed (0.213).** A high-risk version's reviewer signs their approval with
+  their passkey on the signer's own page (`/attest/script/<request>`), over the content and hash the signer
+  holds. The passkey must be on the roster, as an approver for the script's customer, and belong to the reviewer
+  the request names, who wrote none of it. The portal keeps the signature with the review and forwards it with
+  the proposal, and the signer verifies it again against the roster's public key before it adds the entry. In
+  direct mode it refuses a high-risk proposal without one. Internal routes: `POST /internal/v1/script-reviews`
+  and `GET /internal/v1/script-reviews/:id` (ask for one, read it back; nothing over HTTP signs), and the
+  read-only `GET /internal/v1/scripts` listing (no content), which the portal reconciles against its own
+  records. See [Script library → The review is signed](script-library.md#the-review-is-signed-with-the-reviewers-passkey-0213).
 - **Revocation reaches signed runs (0.36).** The signer publishes a signed revocation statement (every revoked script
   hash and archived software entry), the portal relays it at `GET /api/v1/public/approval/revocations.json`, and a
   0.36 signed agent refuses a revoked run before journaling it, and runs nothing signed after the newest statement it

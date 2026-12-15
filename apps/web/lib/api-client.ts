@@ -1517,6 +1517,12 @@ export const scriptRunsApi = {
   revoke: (versionId: string, reason: string) => api.post(`/script-runs/versions/${versionId}/allowlist/revoke`, { reason }),
   run: (data: { scriptVersionId: string; endpointIds: string[]; parameters: Record<string, ScriptArgument>; timeoutMinutes: number; reason: string; windowHours?: number; schedule?: { local: string; timeZone: string } }) =>
     api.post('/script-runs', data),
+  // 0.213 (§208): the reviewer signs an independent review with their passkey on the approval signer's page.
+  startReviewAttestation: (versionId: string) => api.post(`/script-runs/versions/${encodeURIComponent(versionId)}/review-attestation`),
+  recordReviewAttestation: (versionId: string) => api.post(`/script-runs/versions/${encodeURIComponent(versionId)}/review-attestation/record`),
+  // 0.213 (§208): signer allowlist entries the portal has no record of (Platform Admins; read only), and revoking one.
+  orphans: () => api.get('/script-runs/allowlist/orphans'),
+  revokeOrphan: (allowlistId: string, reason: string) => api.post(`/script-runs/allowlist/orphans/${encodeURIComponent(allowlistId)}/revoke`, { reason }),
 };
 
 // ─── v0.58: automation schedules (docs/automation.md) ───────────────────────
