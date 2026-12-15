@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.216.0",
+  "version": "0.217.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 406,
+    "items": 407,
     "development": 92,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 448,
+  "tracked": 449,
   "futureItems": 42,
-  "grades": 420,
+  "grades": 421,
   "levels": {
     "implementation": {
-      "complete": 391,
+      "complete": 392,
       "substantial": 0,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 309,
+      "automated": 310,
       "none": 44
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 353
+      "none": 354
     }
   },
   "builtUntested": [
@@ -286,6 +286,7 @@
     "sec.standard-agent-undeliverable-staging",
     "sec.legacy-enrollment-closed",
     "sec.windows-install-pinned-bootstrap",
+    "sec.windows-install-relay-pin",
     "sec.isolation-review-1215",
     "sec.no-secrets-in-logs",
     "sec.policy-expiry-default",
@@ -382,7 +383,7 @@
     "auto.template-preview-signer",
     "sec.rustdesk-real-proof",
     "sec.posix-install-macos-verifier",
-    "sec.windows-install-relay-pin",
+    "sec.windows-relay-repin",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -685,7 +686,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 176,
+      "items": 177,
       "development": 89,
       "testing": 47,
       "readiness": 7
@@ -3470,6 +3471,14 @@
     },
     {
       "id": "sec.windows-install-relay-pin",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.windows-relay-repin",
       "area": "security",
       "scope": "current",
       "development": 0,

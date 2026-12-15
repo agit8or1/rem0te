@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, Circle, Copy, Download, Loader2, Terminal, XCircle } from 'lucide-react';
 import { businessesApi, endpointsApi, enrollmentApi, posixInstallApi, sitesApi, usersApi } from '@/lib/api-client';
-import { legacyOffered, verifiedAvailable, windowsInstallable, verifiedCommand, BOOTSTRAP_FILE, WINDOWS_BOOTSTRAP_FILE, windowsLegacyOffered, windowsVerifiedCommandOrNull, type PosixInstallInfo } from '@/lib/posix-verified';
+import { legacyOffered, verifiedAvailable, windowsInstallable, verifiedCommand, BOOTSTRAP_FILE, WINDOWS_BOOTSTRAP_FILE, windowsLegacyOffered, windowsVerifiedCommandOrNull, windowsCommandPinsRelay, type PosixInstallInfo } from '@/lib/posix-verified';
 import { CAP, usePermissions } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -599,7 +599,10 @@ export function AddDeviceFlow() {
                     <p className="text-xs text-muted-foreground">
                       Paste into PowerShell, run as administrator, on the device. It downloads {WINDOWS_BOOTSTRAP_FILE}, refuses it unless its
                       SHA-256 is the one in the command, and that script runs the signed Rem0te agent only after checking it against the
-                      server&rsquo;s signed release from the root of trust pinned here. This link&rsquo;s token is passed to it, never signed into it.
+                      server&rsquo;s signed release from the root of trust pinned here.{' '}
+                      {windowsCommandPinsRelay(posix)
+                        ? <>Your relay and this link&rsquo;s token are passed to it, never signed into it, and the agent pins that relay rather than asking this server for one.</>
+                        : <>This link&rsquo;s token is passed to it, never signed into it. With no relay in the command (a release published before 0.217, or no relay set), the agent takes the relay from this server.</>}
                     </p>
                     <CopyLine text={commands.verified} label="verified-command" />
                     <p className="text-xs text-muted-foreground" data-testid="verified-pins">

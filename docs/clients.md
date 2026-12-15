@@ -231,7 +231,7 @@ on), Add device and Deploy agents show a **verified command** for Windows, one
 line for an elevated PowerShell (Windows PowerShell 5.1 or PowerShell 7):
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $b = (New-Object Net.WebClient).DownloadData('https://<portal>/api/v1/public/install/windows/bootstrap.ps1'); $h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('x2') }); if ($h -ne '<bootstrap sha256>') { Write-Host ('Refused: …') -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) -Portal 'https://<portal>' -RootSha256 '<root sha256>' -Token '<token>' }
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $b = (New-Object Net.WebClient).DownloadData('https://<portal>/api/v1/public/install/windows/bootstrap.ps1'); $h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('x2') }); if ($h -ne '<bootstrap sha256>') { Write-Host ('Refused: …') -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) -Portal 'https://<portal>' -RootSha256 '<root sha256>' -Token '<token>' -RelayHost '<relay>' -RelayKey '<key>' }
 ```
 
 It downloads the bootstrap into memory, refuses it unless its SHA-256 is the
@@ -246,7 +246,7 @@ signed agent embeds), through timestamp, snapshot and targets, downloads
 `windows/rem0te-agent.exe`, refuses it unless its length and SHA-256 are the
 signed ones, writes it into a new folder only SYSTEM and Administrators can
 write, and only then runs `rem0te-agent.exe install --portal <host> --token
-<token>`. From there the agent verifies everything else against its embedded
+<token> --relay-host <relay> --relay-key <key>`. From there the agent verifies everything else against its embedded
 root, as before. It remembers the versions it verified in
 `HKLM\SOFTWARE\Rem0te\InstallTrust` and refuses older ones next time. Any
 failure prints *refused* and installs nothing; there is no fallback to an
@@ -260,12 +260,35 @@ server the console offers only the verified command for Windows — not the
 portal's TLS; otherwise those are still shown, labelled *unverified*. Saved
 as a file, the bootstrap also runs from Group Policy, Intune or an RMM
 (`powershell -NoProfile -ExecutionPolicy Bypass -File
-rem0te-install-verified.ps1 -Portal … -RootSha256 … -Token …`; its exit code
-is the result), and `-VerifyOnly` checks a release and runs nothing. The
-relay host and key are still the ones the portal gives the agent at first
-install (`sec.windows-install-relay-pin`). It has not yet run on a real
+rem0te-install-verified.ps1 -Portal … -RootSha256 … -Token … -RelayHost …
+-RelayKey …`; its exit code is the result), and `-VerifyOnly` checks a
+release and runs nothing.
+
+**The relay is in the command (0.217, `sec.windows-install-relay-pin`).** As
+in the Linux and macOS command, the relay host and key are arguments: the
+bootstrap checks them (a host name with no port, scheme or path; the key as
+*Settings → General → RustDesk* holds it) and passes them to the agent as
+`--relay-host`/`--relay-key`. The agent pins those in
+`C:\ProgramData\Rem0te\agent-pin.json` (with `"source": "command"`) and
+writes them for the signed install script; from `windows-params.json` it
+then uses only the RustDesk version, which it already refuses unless the
+release signed that build. If the portal's relay differs, the install still
+uses the command's, and says so: the bootstrap prints a warning,
+`rem0te-agent.exe status` shows `relayChangeRequested: true`, and the
+agent's last result (the device page's *Agent* card, *Last update result*) includes `relay pin kept:
+the portal's relay host or key differs from it`. Nothing later changes the
+pin: the heartbeat's `update` keeps it and reports a differing portal relay
+the same way, and an install on a computer that already has a pin keeps that
+pin, whatever its command says. The command passes the relay only when the
+published bootstrap takes it (a release published with 0.217 or later); a
+server still publishing an older release shows the command without it, and
+the agent takes the relay from the portal as before. The agent half reaches a
+computer only with a signed agent built from 0.217 or later, so run `sudo
+rem0te-signed-publish` after upgrading. `rem0te-agent.exe install` from
+Group Policy or Intune takes the same two flags; without them it behaves as
+before. It has not yet run on a real
 Windows endpoint: CI runs it under PowerShell 7 on Linux, and the Windows lab
-under Windows PowerShell 5.1; see `docs/security-invariants.md` §204.
+under Windows PowerShell 5.1; see `docs/security-invariants.md` §204 and §212.
 
 **The RustDesk version is signed too (0.212).** Each publish signs the
 RustDesk version it pins for Windows (Settings → Updates, else the latest)

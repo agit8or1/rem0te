@@ -5256,10 +5256,26 @@
       "area": "security",
       "title": "The verified Windows install passes the relay host and key, so a portal that is not the real one cannot choose the relay",
       "docs": "docs/rustdesk-security.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "tools/windows-installer/internal/agent/agent_test.go",
+        "apps/api/scripts/unit-windows-verify.mjs",
+        "apps/web/scripts/unit-posix-verified.mjs",
+        "apps/api/scripts/e2e-windows-verified-install.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found building sec.windows-install-pinned-bootstrap (0.209, §204): `rem0te-agent.exe install` pinned the relay host and key GET /public/install/windows-params.json named, so a portal that is not the real one chose every new Windows computer's relay. 0.217 (§212): the agent takes `install --relay-host <h> --relay-key <k>` (install only, both or neither, the host and key in the form the portal stores them), pins those (agent-pin.json source \"command\") and only compares the portal's relay, which it no longer uses or even validates; windows-params.json still gives the RustDesk version, which the agent checks against signed targets. A differing portal relay is reported (relayChangeRequested and `relay pin kept` in the last result the heartbeat sends), never applied; an existing pin wins over any install, and the heartbeat's update keeps the pin as before. The bootstrap takes -RelayHost/-RelayKey (checked before any request) and passes them; the console's command includes them only when the published bootstrap declares them (posix/info windowsRelayPin, read from the pinned bytes), so a server still publishing a 0.209-0.216 release keeps its working command without them. Proven by the agent's Go tests, unit-windows-verify (PowerShell 7), unit-posix-verified and e2e-windows-verified-install (Go-signed repository; a bootstrap re-signed without the parameters reported as not taking them). Not ready: the agent half reaches a computer only after a signed agent built from 0.217 is published (sudo rem0te-signed-publish), and none of it has run on a real Windows endpoint."
+    },
+    {
+      "id": "sec.windows-relay-repin",
+      "area": "security",
+      "title": "A deliberate relay move can re-pin a signed Windows agent without deleting its pin file by hand",
+      "docs": "docs/update-signing.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.windows-install-pinned-bootstrap (0.209, §204). The verified Windows command runs only the signed agent, but `rem0te-agent.exe install` then takes the relay host and key it pins from GET /public/install/windows-params.json, from the portal. The Linux and macOS verified command passes them as arguments from the console instead (§197). Wanted: --relay-host/--relay-key on the agent's install (a new signed agent build), passed by the bootstrap from the command, with windows-params.json used only for the RustDesk version, which the agent already checks against signed targets. Not started."
+      "note": "Found building sec.windows-install-relay-pin (0.217, §212). docs/update-signing.md told an operator to re-pin after a deliberate relay move with `rem0te-agent.exe migrate`, but resolvePin (tools/windows-installer/internal/agent/agent.go) returns the existing agent-pin.json for every mode, so migrate (and install, and from 0.217 install with --relay-host/--relay-key) never changes it; migrate without a pin pins the relay the legacy install used. 0.217 corrected the doc to the only working step (an administrator deletes C:\\ProgramData\\Rem0te\\agent-pin.json and runs the verified command again). Wanted: an explicit local re-pin (e.g. `rem0te-agent.exe repin --relay-host --relay-key`, administrator only, audited in the agent status), never driven by the portal. Not started."
     },
     {
       "id": "sec.isolation-review-1215",

@@ -239,8 +239,16 @@ mode off, §82), and its rollback restores what it saved.
   trust, with its own Ed25519 verifier (Windows PowerShell 5.1 has none),
   and runs the signed agent only by its signed length and digest; in
   *signed only* it is the only Windows install offered
-  ([clients.md](clients.md)). The relay the agent pins at first install still
-  comes from the portal (`sec.windows-install-relay-pin`). Linux and macOS
+  ([clients.md](clients.md)). From 0.217 (§212,
+  `sec.windows-install-relay-pin`) that command also carries the relay host
+  and key, as the Linux and macOS one does: the agent pins those
+  (`--relay-host`/`--relay-key`) and only compares the portal's relay with
+  them, reporting a difference (`relayChangeRequested`, and the agent's last
+  result) rather than using it, so a portal that is not the real one cannot
+  point a new computer's RustDesk at its own relay. Without the flags (an
+  older release, or a GPO command line without them) the agent pins the
+  portal's relay at first install, as before; after that no update rewrites
+  the pin. Linux and macOS
   have had a pinned bootstrap since 0.204 (§197). **Signed
   agent** updates verify TUF metadata from a root pinned at build time, refuse
   a downgrade, and run only plans the approval signer signed.

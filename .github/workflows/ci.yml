@@ -1756,6 +1756,9 @@ jobs:
       # a simulation of NTFS), installs from the verified manifest only
       # (internal/action/software_test.go) and an exposed uninstaller refused
       # (internal/action/remove_test.go).
+      # And the relay on the install command line (0.217, §212): the
+      # command's relay pinned over the portal's, a mismatch reported, every
+      # malformed flag refused (internal/agent/agent_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

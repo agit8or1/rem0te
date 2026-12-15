@@ -79,6 +79,39 @@ check('verifiedAvailable: not for a platform the release does not carry', !W.ver
 check('verifiedAvailable: not without the info, or with verified false', !W.verifiedAvailable(null, 'linux') && !W.verifiedAvailable({ ...info, verified: false }, 'linux'));
 check('legacyOffered: as the server says; offered when the info could not be read', W.legacyOffered({ ...info, legacyOffered: false }) === false && W.legacyOffered(info) === true && W.legacyOffered(null) === true);
 
+// The verified Windows command passes the relay (0.217, §212, sec.windows-install-relay-pin).
+{
+  const win = { ...info, windowsSignedAgent: true, windowsVerified: true, windowsBootstrapSha256: 'c'.repeat(64), windowsLegacyOffered: false, windowsRelayPin: true };
+  const cmd = W.windowsVerifiedCommand(ORIGIN, win, TOKEN);
+  const tail = ` -Token '${TOKEN}' -RelayHost 'relay.example.com' -RelayKey '${info.relayKey}' }`;
+  check('windows: with a bootstrap that takes them, the command passes -RelayHost and -RelayKey after -Token', cmd.endsWith(tail) && W.windowsCommandPinsRelay(win), cmd);
+  check('windows: the relay goes only to the bootstrap the pinned SHA-256 accepted (inside the else branch)',
+    cmd.indexOf(`if ($h -ne '${'c'.repeat(64)}')`) < cmd.indexOf('} else { & ([scriptblock]::Create(') && cmd.indexOf('} else {') < cmd.indexOf('-RelayHost'));
+  check('windows: still one line with no double quote', !cmd.includes('"') && !cmd.includes('\n'));
+  const old = W.windowsVerifiedCommand(ORIGIN, { ...win, windowsRelayPin: false }, TOKEN);
+  check('windows: a published bootstrap from before 0.217 (windowsRelayPin false) gets no relay arguments, which it would refuse',
+    !old.includes('-Relay') && old.endsWith(` -Token '${TOKEN}' }`) && !W.windowsCommandPinsRelay({ ...win, windowsRelayPin: false }));
+  check('windows: an API from before 0.217 (no windowsRelayPin) gets no relay arguments',
+    !W.windowsVerifiedCommand(ORIGIN, { ...win, windowsRelayPin: undefined }, TOKEN).includes('-Relay'));
+  for (const [name, patch] of [
+    ['a relay host with a quote', { relayHost: "relay.example.com';id;'" }],
+    ['a relay host with a port', { relayHost: 'relay.example.com:21117' }],
+    ['a relay host with ..', { relayHost: 'relay..example.com' }],
+    ['a relay host with a leading dot', { relayHost: '.relay.example.com' }],
+    ['a relay key with a quote', { relayKey: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44J'; id" }],
+    ['no relay configured', { relayHost: null, relayKey: null }],
+  ]) {
+    const c = W.windowsVerifiedCommand(ORIGIN, { ...win, ...patch }, TOKEN);
+    check(`windows: ${name} is never written into the command`, !c.includes('-Relay') && !c.includes(';id') && !c.includes('21117'), c);
+  }
+  check('windows: the command is still refused for a hostile token or origin', W.windowsVerifiedCommandOrNull(ORIGIN, win, "x'; id") === null && W.windowsVerifiedCommandOrNull('https://a.example/x', win, TOKEN) === null);
+  const api = readFileSync(join(ROOT, 'apps', 'api', 'src', 'update-trust', 'update-trust.service.ts'), 'utf8');
+  const takes = new Function('src', `${/export function bootstrapTakesRelay[\s\S]*?\n}/.exec(api)[0].replace('export function', 'return (function').replace(/: string\)/, ')').replace('): boolean {', ') {')}).call(null, src)`);
+  const boot = readFileSync(join(ROOT, 'tools', 'windows-bootstrap', 'rem0te-install-verified.ps1'), 'utf8');
+  check('server: the bootstrap in this tree is read as taking the relay, and one without the parameters is not',
+    takes(boot) && takes(boot.replace(/\n/g, '\r\n')) && !takes(boot.replace("    [string]$RelayHost = '',\n", '')) && !takes("[CmdletBinding()]\nparam(\n    [string]$Portal = ''\n)\n$ErrorActionPreference = 'Stop'\n# [string]$RelayHost = '',\n    [string]$RelayKey = '',\n"), '');
+}
+
 // The download page is wired to them.
 const dl = readFileSync(join(WEB, 'app', 'download', 'page.tsx'), 'utf8');
 check('the download page reads /public/install/posix/info and builds the command with no token',

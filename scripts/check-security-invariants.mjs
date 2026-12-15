@@ -18734,6 +18734,60 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§211 the approval signer judges a script\'s risk itself (0.216)');
 }
 
+{
+  // §212 (0.217): the verified Windows command carries the relay; the agent pins it and only compares the portal's.
+  const ag = read('tools/windows-installer/internal/agent/agent.go');
+  const fn = (name) => ag.slice(ag.indexOf(`func ${name}(`), ag.indexOf('\n}\n', ag.indexOf(`func ${name}(`)));
+  const v = ag.slice(ag.indexOf('func (o *Options) validate('), ag.indexOf('func ValidRelayHost('));
+  const resolve = fn('resolvePin');
+  const params = fn('fetchParams');
+  const s1 = fn('stage1');
+  const s2 = fn('stage2');
+  check('§212: the agent takes --relay-host/--relay-key for install only, both or neither, each against the pattern the portal stores and the signed script checks',
+    /if o\.Mode != ModeInstall \{\s*return fmt\.Errorf\("%w: --relay-host and --relay-key are for install only/.test(v)
+      && /if !ValidRelayHost\(o\.RelayHost\) \{/.test(v) && /if !ValidRelayKey\(o\.RelayKey\) \{/.test(v)
+      && /func ValidRelayHost\(h string\) bool \{ return ValidHost\(h\) \}/.test(ag) && /func ValidRelayKey\(k string\) bool \{ return keyRE\.MatchString\(k\) \}/.test(ag)
+      && /keyRE\s+= regexp\.MustCompile\(`\^\[A-Za-z0-9\+\/\]\{16,512\}=\{0,2\}\$`\)/.test(ag)
+      && /relayHost := fs\.String\("relay-host"/.test(read('tools/windows-installer/main.go')) && /RelayHost: \*relayHost, RelayKey: \*relayKey\}/.test(read('tools/windows-installer/main.go')),
+    'agent.go validate / main.go');
+  check('§212: with the flags the pin is the command\'s, an existing pin still wins, the portal\'s relay is only compared, and stage 1 hands the flags to stage 2',
+    /if o\.RelayPinned\(\) \{\s*pin\.Host, pin\.Key, pin\.Source = o\.RelayHost, o\.RelayKey, PinSourceCommand\s*\}/.test(resolve)
+      && resolve.indexOf('case haveExisting:') > 0 && resolve.indexOf('case haveExisting:') < resolve.indexOf('if o.RelayPinned() {\n\t\tpin.Host')
+      && /if !o\.RelayPinned\(\) && \(!ValidHost\(prm\.Host\) \|\| !keyRE\.MatchString\(prm\.Key\)\)/.test(params)
+      && /args = append\(args, "--relay-host", o\.RelayHost, "--relay-key", o\.RelayKey\)/.test(s1)
+      && /Host: pin\.Host, Key: pin\.Key,/.test(s2) && !/Host: prm\.Host|Key: prm\.Key/.test(s2),
+    'agent.go resolvePin / fetchParams / stage1 / stage2');
+  check('§212: a portal relay that differs from the pin is reported in the status and in the last result, right after the exit code',
+    /res := fmt\.Sprintf\("installer exit %d", code\)[\s\S]{0,400}if relayChange \{\s*res \+= "; relay pin kept: the portal's relay host or key differs from it"\s*\}\s*res \+= trayNote/.test(s2)
+      && /RelayChangeAsked: relayChange/.test(s2), 'agent.go stage2');
+  const boot = read('tools/windows-bootstrap/rem0te-install-verified.ps1');
+  const code = boot.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  check('§212: the bootstrap checks -RelayHost/-RelayKey (\\z-anchored) before anything is fetched and passes them on the one & $exe line',
+    /\[string\]\$RelayHost = '',\n\s*\[string\]\$RelayKey = '',/.test(boot)
+      && code.includes("if ($RelayHost -cnotmatch '^[A-Za-z0-9._-]{1,253}\\z' -or $RelayHost -match '\\.\\.' -or $RelayHost.StartsWith('.'))")
+      && code.includes("if ($RelayKey -cnotmatch '^[A-Za-z0-9+/]{16,512}={0,2}\\z')")
+      && code.indexOf('$relayArgs = @(') > 0 && code.indexOf('$relayArgs = @(') < code.indexOf("Get-Rem0teBytes 'public/updates/metadata/1.root.json'")
+      && code.includes('& $exe install --portal $portalHost --token $Token @relayArgs | Out-Host') && (code.match(/& \$exe /g) ?? []).length === 1,
+    'rem0te-install-verified.ps1');
+  const pv = read('apps/web/lib/posix-verified.ts');
+  const cmdFn = pv.slice(pv.indexOf('export function windowsVerifiedCommand('));
+  const ut = read('apps/api/src/update-trust/update-trust.service.ts');
+  check('§212: the console passes the relay only to a published bootstrap that declares it (windowsRelayPin, read from the pinned bytes), inside the branch that runs them',
+    /return info\.windowsRelayPin === true && HOST\.test\(host\) && !host\.startsWith\('\.'\) && !host\.includes\('\.\.'\) && KEY\.test\(key\)/.test(pv)
+      && /\} else \{ & \(\[scriptblock\]::Create\(\[Text\.Encoding\]::UTF8\.GetString\(\$b\)\)\) -Portal '\$\{origin\}' -RootSha256 '\$\{info\.rootSha256\}' -Token '\$\{token\}'\$\{relay\} \}/.test(cmdFn)
+      && /windowsRelayPin = bootstrapTakesRelay\(fs\.readFileSync\(wb\.path, 'latin1'\)\)/.test(ut) && /windowsRelayPin: v\.windowsRelayPin,/.test(read('apps/api/src/public/public.controller.ts')),
+    'posix-verified.ts / update-trust.service.ts / public.controller.ts');
+  const md = read('docs/security-invariants.md');
+  const p212 = md.indexOf('§212 (0.217)');
+  check('§212: the paragraph is in docs/security-invariants.md and says it has never run on a real Windows endpoint; CI runs the Go tests, both units and the e2e',
+    p212 > 0 && md.slice(p212, p212 + 8000).includes('**It has never run on a real Windows endpoint**')
+      && /TestInstallPinsCommandRelayOverPortal/.test(read('tools/windows-installer/internal/agent/agent_test.go'))
+      && /RelayHost/.test(read('apps/api/scripts/unit-windows-verify.mjs')) && /windowsRelayPin/.test(read('apps/web/scripts/unit-posix-verified.mjs'))
+      && /section\('The relay is the command\\'s \(0\.217, §212\)'\)/.test(read('apps/api/scripts/e2e-windows-verified-install.mjs'))
+      && /unit-posix-verified\.mjs/.test(read('.github/workflows/ci.yml')) && /go test/.test(read('.github/workflows/ci.yml')),
+    'docs / tests / ci.yml');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

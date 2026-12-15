@@ -35,6 +35,8 @@ export interface PosixInstallInfo {
   windowsBootstrapSha256?: string | null;
   /** 0.209 (§204): false in signed_only with the verified Windows command published: nothing that trusts this portal's TLS is offered. */
   windowsLegacyOffered?: boolean;
+  /** 0.217 (§212): the published Windows bootstrap takes -RelayHost/-RelayKey; the command passes the relay only then (an older one refuses unknown parameters). */
+  windowsRelayPin?: boolean;
 }
 
 /** 0.208 (§202): false only when the server said it publishes no signed Windows agent, so no Windows install can work. */
@@ -97,6 +99,17 @@ export function windowsLegacyOffered(info: PosixInstallInfo | null | undefined):
 const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 const TOKEN = /^[A-Fa-f0-9]{16,128}$|^<[A-Z-]{1,40}>$/;
 
+/** The relay as the bootstrap and the agent accept it: a host name (no leading dot, no "..") and the base64 key. */
+function windowsRelay(info: PosixInstallInfo): { host: string; key: string } | null {
+  const host = info.relayHost ?? '', key = info.relayKey ?? '';
+  return info.windowsRelayPin === true && HOST.test(host) && !host.startsWith('.') && !host.includes('..') && KEY.test(key) ? { host, key } : null;
+}
+
+/** Whether the verified Windows command will pin the relay itself (0.217, §212), rather than the agent taking the portal's. */
+export function windowsCommandPinsRelay(info: PosixInstallInfo | null | undefined): boolean {
+  return windowsVerifiedAvailable(info) && windowsRelay(info) !== null;
+}
+
 /**
  * The verified Windows command, for an elevated PowerShell (Windows
  * PowerShell 5.1 or PowerShell 7). It downloads the bootstrap into memory,
@@ -107,14 +120,22 @@ const TOKEN = /^[A-Fa-f0-9]{16,128}$|^<[A-Z-]{1,40}>$/;
  * an RMM's command box or a startup script alike; it never calls `exit`.
  * `token` is the enrolment token, a deployment key or the page's placeholder.
  * No double quote anywhere, so it also fits inside powershell.exe -Command "…".
+ *
+ * 0.217 (§212, sec.windows-install-relay-pin): with a bootstrap that takes
+ * them, the relay host and key are arguments too, as in the Linux and macOS
+ * command, and the agent pins those rather than the relay the portal's
+ * windows-params.json names. With an older published bootstrap they are left
+ * out (it would refuse them) and the agent pins the portal's, as before.
  */
 export function windowsVerifiedCommand(origin: string, info: PosixInstallInfo, token: string): string {
   if (!ORIGIN.test(origin) || !TOKEN.test(token) || !windowsVerifiedAvailable(info)) throw new Error('Cannot build the verified Windows command from these values');
+  const r = windowsRelay(info);
+  const relay = r ? ` -RelayHost '${r.host}' -RelayKey '${r.key}'` : '';
   return [
     `[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
     `$b = (New-Object Net.WebClient).DownloadData('${origin}/api/v1/public/install/windows/bootstrap.ps1')`,
     `$h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('x2') })`,
-    `if ($h -ne '${info.windowsBootstrapSha256}') { Write-Host ('Refused: the bootstrap SHA-256 is ' + $h + ', not the pinned one. Nothing was run.') -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) -Portal '${origin}' -RootSha256 '${info.rootSha256}' -Token '${token}' }`,
+    `if ($h -ne '${info.windowsBootstrapSha256}') { Write-Host ('Refused: the bootstrap SHA-256 is ' + $h + ', not the pinned one. Nothing was run.') -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) -Portal '${origin}' -RootSha256 '${info.rootSha256}' -Token '${token}'${relay} }`,
   ].join('; ');
 }
 

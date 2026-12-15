@@ -20,7 +20,13 @@
  *     timestamp (the release tool's refresh with a two-second lifetime), and
  *     a timestamp older than one this computer has seen (rollback);
  *   - a root rotation by the release tool is followed;
- *   - no per-device value is in any signed byte.
+ *   - no per-device value is in any signed byte;
+ *   - 0.217 (§212, sec.windows-install-relay-pin): the info route says the
+ *     published bootstrap takes -RelayHost/-RelayKey (windowsRelayPin) and
+ *     gives the relay; the bootstrap verifies with them; a published
+ *     bootstrap without those parameters (0.209-0.216) is reported as not
+ *     taking them, and windows-params.json still names the relay for agents
+ *     run without the flags.
  *
  *   cd apps/api && npx nest build
  *   RELEASE_BIN=/path/to/rem0te-release PWSH=/path/to/pwsh \
@@ -100,9 +106,9 @@ const get = async (p) => { const r = await fetch(`${API}${p}`); return { status:
 const TOKEN = randomBytes(16).toString('hex');
 const BOOT = path.join(work, 'rem0te-install-verified.ps1');
 let stateN = 0;
-function boot({ pin = ROOT_PIN, state = path.join(work, `state-${++stateN}`) } = {}) {
+function boot({ pin = ROOT_PIN, state = path.join(work, `state-${++stateN}`), relay = [] } = {}) {
   return new Promise((resolve) => {
-    const c = spawn(PS, ['-NoProfile', '-NonInteractive', '-File', BOOT, '-Portal', PORTAL, '-RootSha256', pin, '-Token', TOKEN, '-StateFile', state, '-VerifyOnly'],
+    const c = spawn(PS, ['-NoProfile', '-NonInteractive', '-File', BOOT, '-Portal', PORTAL, '-RootSha256', pin, '-Token', TOKEN, ...relay, '-StateFile', state, '-VerifyOnly'],
       { cwd: work, env: { PATH: process.env.PATH, HOME: work, TMPDIR: work } });
     let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
     const t = setTimeout(() => c.kill('SIGKILL'), 300_000);
@@ -143,6 +149,39 @@ async function main() {
     const r = await boot();
     check(r.code === 0 && new RegExp(`verified: windows/rem0te-agent\\.exe, release 99\\.2\\.0 \\(commit b{40}\\), sha256 ${sha(AGENT)}`).test(r.out),
       'verified through the scratch API (-VerifyOnly: this host runs nothing)', r.out);
+  }
+
+  section('The relay is the command\'s (0.217, §212)');
+  {
+    const ts = await prisma.tenantSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+    check(!!ts, 'the scratch database has tenant settings to hold the relay');
+    if (ts) {
+      saved.relay = { id: ts.id, rustdeskRelayHost: ts.rustdeskRelayHost, rustdeskPublicKey: ts.rustdeskPublicKey };
+      const RELAY_KEY = 'OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=';
+      await prisma.tenantSettings.update({ where: { id: ts.id }, data: { rustdeskRelayHost: 'relay.example.com', rustdeskPublicKey: RELAY_KEY } });
+      const i = (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
+      check(i.windowsRelayPin === true && i.relayHost === 'relay.example.com' && i.relayKey === RELAY_KEY,
+        'info: the published bootstrap takes the relay, and the relay the command passes is given', JSON.stringify(i));
+      const r = await boot({ relay: ['-RelayHost', i.relayHost, '-RelayKey', i.relayKey] });
+      check(r.code === 0 && /verified: windows\/rem0te-agent\.exe/.test(r.out), 'the bootstrap verifies with -RelayHost and -RelayKey', r.out);
+      const bad = await boot({ relay: ['-RelayHost', 'relay.example.com:21117', '-RelayKey', i.relayKey] });
+      check(refused(bad, /-RelayHost/), 'a relay host with a port is refused by the bootstrap', bad.out);
+      const wp = (await (await fetch(`${API}/public/install/windows-params.json`)).json()).data;
+      check(wp?.schema === 'rem0te-install-params/1' && wp.host === 'relay.example.com' && wp.key === RELAY_KEY && /^\d+\.\d+\.\d+$/.test(wp.rustdeskVersion ?? ''),
+        'windows-params.json is unchanged for agents run without the flags (relay and RustDesk version)', JSON.stringify(wp));
+      // A release whose bootstrap predates the parameters: not offered them.
+      const oldBoot = path.join(work, 'bootstrap-0.216.ps1');
+      writeFileSync(oldBoot, bootBytes.toString('latin1').replace("    [string]$RelayHost = '',\n    [string]$RelayKey = '',\n", ''), 'latin1');
+      const relAdd = (f) => rel('release', '-repo', repo, '-targets-key', K('targets'), '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'),
+        '-add', `windows/bootstrap.ps1=${f}`, '-custom', `windows/bootstrap.ps1=${custom}`);
+      relAdd(oldBoot);
+      const o = (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
+      check(o.windowsRelayPin === false && o.windowsVerified === true && o.windowsBootstrapSha256 === sha(readFileSync(oldBoot)),
+        'info: a published bootstrap without -RelayHost/-RelayKey is reported as not taking them (the console then leaves them out)', JSON.stringify(o));
+      relAdd(path.join(files, 'windows-bootstrap.ps1'));
+      const back = (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
+      check(back.windowsRelayPin === true && back.windowsBootstrapSha256 === sha(bootBytes), 'and the current one again', JSON.stringify(back));
+    }
   }
 
   section('Refused before anything runs');
@@ -187,6 +226,7 @@ try { await main(); } catch (e) { crashed = e; console.error(e); }
 finally {
   try {
     if (saved?.platform) await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: saved.platform.updateTrustMode } });
+    if (saved?.relay) await prisma.tenantSettings.update({ where: { id: saved.relay.id }, data: { rustdeskRelayHost: saved.relay.rustdeskRelayHost, rustdeskPublicKey: saved.relay.rustdeskPublicKey } });
   } catch (e) { console.error('restore failed', e); }
   api.kill('SIGTERM');
   await prisma.$disconnect();
