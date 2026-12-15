@@ -12,6 +12,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { parseCenterQuery, parseFormat } from './security-compliance.service';
 import { SecurityVulnerabilitiesService, parseKevChangesQuery, parseVulnQuery, type VulnReport } from './security-vulnerabilities.service';
 import { VulnFeedService } from './feeds/vuln-feed.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Vulnerabilities in the Security & Compliance Center (0.125,
@@ -21,6 +22,9 @@ import { VulnFeedService } from './feeds/vuln-feed.service';
  * security:view). Another business's id is a 404. The two exports are
  * audited (REPORT_EXPORTED, ids and counts) before they leave.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('security/compliance/vulnerabilities')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityVulnerabilitiesController {
@@ -41,6 +45,7 @@ export class SecurityVulnerabilitiesController {
   }
 
   /** One CVE and the computers it is reported on. */
+  @ObjectScope('filtered', 'owner')
   @Get('cve/:cve')
   @RequireCapability(CAP.SECURITY_VIEW)
   async cve(@Actor() actor: ActorContext, @Param('cve') cve: string, @Query() q: Record<string, unknown>) {
@@ -85,6 +90,9 @@ export class SecurityVulnerabilitiesController {
  * same guard and scope as its findings and score: computers:view, then the
  * service's assertEndpointInScope and endpointVisibilityWhere. No write twin.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner')
 @Controller('endpoints/:id/security-vulnerabilities')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DeviceVulnerabilitiesController {
@@ -103,6 +111,9 @@ export class DeviceVulnerabilitiesController {
  * switched on here. Switching one on asks to confirm it is you
  * (security.feeds); switching it off never does. Both are audited.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('security/vulnerability-feeds')
 @UseGuards(PlatformAdminGuard)
 export class VulnFeedSettingsController {
@@ -118,6 +129,7 @@ export class VulnFeedSettingsController {
     return { success: true, data: await this.feeds.settings(actor) };
   }
 
+  @StepUp('security.appfeed', 'security.feeds', 'security.osvfeed')
   @Put(':feed')
   @RateLimit(20)
   async put(@Actor() actor: ActorContext, @Param('feed') feed: string, @Body() body: unknown, @Req() req: Request) {

@@ -18,6 +18,7 @@ import {
 } from '../auth/cookies';
 import { PublicUrlService } from '../platform/public-url.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 export class ProviderDto {
   @IsOptional() @IsString() @MaxLength(80) name?: string;
@@ -57,11 +58,15 @@ class StepUpStartDto {
 }
 
 /** Provider configuration. Platform Admin only; every change needs step-up. */
+@StepUp('sso.configure')
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('sso/providers')
 @AuthorizedInHandler('service')
 export class SsoAdminController {
   constructor(private readonly svc: SsoService, private readonly stepUp: StepUpService) {}
 
+  @NoStepUp()
   @Get()
   async list(@Actor() actor: ActorContext) {
     return { success: true, data: await this.svc.listProviders(actor) };
@@ -96,6 +101,7 @@ export class SsoAdminController {
     return { success: true, data: await this.svc.generateClientKey(actor, id) };
   }
 
+  @NoStepUp()
   @Post(':id/test')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)
@@ -119,6 +125,9 @@ export class SsoAdminController {
 }
 
 /** The browser side of sign-in, and a user's own linked identities. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('own-account')
 @Controller('auth/sso')
 @AuthorizedInHandler('own-account')
 export class SsoAuthController {
@@ -134,6 +143,7 @@ export class SsoAuthController {
     return `${this.urls.web()}${path}`;
   }
 
+  @ObjectScope('none')
   @Public()
   @Get('providers')
   @RateLimit(30)
@@ -141,6 +151,7 @@ export class SsoAuthController {
     return { success: true, data: await this.svc.enabledProviders() };
   }
 
+  @ObjectScope('credential')
   @Public()
   @Get(':id/start')
   @RateLimit(20)
@@ -154,6 +165,7 @@ export class SsoAuthController {
     }
   }
 
+  @ObjectScope('credential')
   @Public()
   @Get('callback')
   @RateLimit(20)
@@ -193,6 +205,7 @@ export class SsoAuthController {
   }
 
   /** Start linking a provider identity to the signed-in account. */
+  @StepUp('sso.configure')
   @Post(':id/link')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)
@@ -230,6 +243,7 @@ export class SsoAuthController {
    * logout_token (form-encoded). 200 when it verified, 400 otherwise; the
    * reason is never sent back.
    */
+  @ObjectScope('credential')
   @Public()
   @Post('backchannel-logout')
   @RateLimit(60)
@@ -241,6 +255,7 @@ export class SsoAuthController {
   }
 
   /** 0.59: the public half of the provider's private_key_jwt key, for the provider to fetch. */
+  @ObjectScope('none')
   @Public()
   @Get(':id/jwks.json')
   @RateLimit(30)
@@ -259,6 +274,7 @@ export class SsoAuthController {
     return { success: true, data: await this.svc.myIdentities(user.sub) };
   }
 
+  @StepUp('sso.configure')
   @Delete('identities/:id')
   async unlink(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Req() req: Request) {
     await this.stepUp.assert(req, 'sso.configure');

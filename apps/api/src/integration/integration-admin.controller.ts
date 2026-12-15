@@ -13,6 +13,7 @@ import { Header } from '@nestjs/common';
 import { RateLimit } from '../common/throttling';
 import { activePause } from '../containment/pause';
 import { peerCapabilities } from './timeline.client';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 const EXT = /^[A-Za-z0-9._:@-]+$/;
 /** Settings → Integrations lists at most this many mappings of each kind (then says there are more). */
@@ -40,6 +41,9 @@ class TechMappingDto {
  * Peers themselves (keys, URLs) are not editable here; they live in the
  * root-owned INTEGRATION_PEERS_FILE.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/integration')
 @UseGuards(PlatformAdminGuard)
 export class IntegrationAdminController {
@@ -133,6 +137,8 @@ export class IntegrationAdminController {
     return { success: true, data: { organizations: orgs, technicians: techs } };
   }
 
+  @StepUp('technicians.manage')
+  @ObjectScope('owner', 'platform')
   @Post('mappings/organizations')
   async mapOrg(@Req() req: Request, @Actor() actor: ActorContext, @Body() dto: OrgMappingDto) {
     // Mapping decides who acts in which business: same step-up as technician access.
@@ -147,6 +153,8 @@ export class IntegrationAdminController {
     return { success: true, data: row };
   }
 
+  @StepUp('technicians.manage')
+  @ObjectScope('owner', 'platform')
   @Post('mappings/technicians')
   async mapTech(@Req() req: Request, @Actor() actor: ActorContext, @Body() dto: TechMappingDto) {
     // Mapping decides who acts in which business: same step-up as technician access.
@@ -163,6 +171,7 @@ export class IntegrationAdminController {
     return { success: true, data: row };
   }
 
+  @StepUp('technicians.manage')
   @Delete('mappings/organizations/:id')
   async unmapOrg(@Req() req: Request, @Actor() actor: ActorContext, @Param('id') id: string) {
     // Mapping decides who acts in which business: same step-up as technician access.
@@ -177,6 +186,7 @@ export class IntegrationAdminController {
     return { success: true };
   }
 
+  @StepUp('technicians.manage')
   @Delete('mappings/technicians/:id')
   async unmapTech(@Req() req: Request, @Actor() actor: ActorContext, @Param('id') id: string) {
     // Mapping decides who acts in which business: same step-up as technician access.

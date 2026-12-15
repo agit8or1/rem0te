@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { SecurityExceptionsService } from './security-exceptions.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Security finding exceptions (0.124, sec.exceptions, §117;
@@ -19,6 +20,9 @@ import { SecurityExceptionsService } from './security-exceptions.service';
  * Granting may ask to confirm it is you (security.exception); ending never
  * does.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('security/exceptions')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityExceptionsController {
@@ -37,6 +41,8 @@ export class SecurityExceptionsController {
   }
 
   /** Grant one: a failing finding, a scope (endpoint, group or customer), a reason and an expiry in days (default 90, at most 365). */
+  @StepUp('security.exception')
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)

@@ -4342,10 +4342,24 @@
       "area": "security",
       "title": "Each route declares its step-up, signed approval and object-level check as metadata the code is checked against",
       "docs": "docs/access-control.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-route-controls.mjs",
+        "apps/api/scripts/e2e-route-access.mjs"
+      ],
+      "note": "Found while building sec.route-inventory (0.176), which listed step-up and signed approval only as found statically, two calls deep, and derived object-level authorization from the access form. Built in 0.203 (§196, directive R02–R04): every one of the 842 routes declares @StepUp('key', …) or @NoStepUp(), @SignedApproval('plan' | 'policy') or @NoSignedApproval(), and @ObjectScope(kind, …) (endpoint, customer, user, filtered, owner, peer, platform; own-account and credential exactly where the §166 access gives them; 'none' alone, and on a parameterised route only on the reviewed OBJECT_SCOPE_NONE_ROUTES, ten public routes), on the handler or as the class default (880 decorator lines, common/route-controls.ts and decorators/route-controls.decorator.ts). Two halves: RouteControlsInventory refuses to start the API when a declaration is missing, malformed, a structural kind disagrees with the access form or a reviewed entry is stale, and logs counts per control (184 step-up routes over 70 keys, 15 signed approval; 226 endpoint, 51 customer, 12 user, 312 filtered, 309 owner, 22 peer, 234 platform, 31 own-account, 55 credential, 47 none). The check against the code is at build time, not bootstrap: scripts/lib/route-controls-analysis.mjs, run by gen-route-inventory.mjs --check and unit-route-controls.mjs in CI, follows each compiled handler through its services and the API's own functions to the fixed point and requires the declarations to equal what it finds, apart from three reviewed STATIC_REVIEWED 'unreachable' entries (ClientSt0r proposal and fix refused in direct mode before actions.direct; the public API enrolment never asks enrollment.create). Limits, stated in §196: no calls through variables, callbacks, tokens or forwardRef; a found call is reachable, not proven to constrain the lookup ('owner' is a pattern). The declarations were seeded from the analysis's own findings, so on day one they agree by construction; the differences and every parameterised route with no recognised check were read by hand. Against the 0.198 columns: 44 routes gained a step-up key, one lost one by review, four gained signed approval. Evidence: unit-route-controls.mjs (CI) 32/32, including mutations of the real build (a step-up removed or faked, a signed approval dropped or faked, an endpoint scope undeclared, a declaration deleted, a reviewed-unreachable key declared); e2e-route-access.mjs (run-e2e.sh) 34/34 against a scratch database: the real API starts and logs the control counts, and a build with @NoStepUp() removed exits before listening. Readiness none: not deployed. Proving each object-scope declaration by request is sec.route-object-scope-requests."
+    },
+    {
+      "id": "sec.route-object-scope-requests",
+      "area": "security",
+      "title": "Each route's declared object scope is proven by a request for another customer's record",
+      "docs": "docs/access-control.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.route-inventory (0.176). The inventory reads guard, principal, capability, API scope and tenant boundary from metadata, but step-up keys and signed approval only statically, two calls deep, so a deeper step-up is not listed, and object-level authorization is derived from the declaration rather than declared. Directive R02–R04 asks for all three per route. Doing it means a per-route declaration (for example @StepUp('key'), @SignedApproval(), @ObjectScope('endpoint')) checked at bootstrap against the code's own assertFresh, createPlan and scope calls, across 833 routes. Not started."
+      "note": "Found while building sec.route-inventory-declared-controls (0.203): the static check proves a scope call or comparison is reachable from a route, not that it constrains the record the route looks up (a resolveScope computed and ignored still counts as filtered, and owner is a pattern). Doing it means a suite that, for every parameterised session route, asks for a record of another business as a Business Owner and a Business User and expects 404 or 403, driven by docs/route-inventory.json's objectScope column. Not started."
     },
     {
       "id": "sec.disclosure-timelines",

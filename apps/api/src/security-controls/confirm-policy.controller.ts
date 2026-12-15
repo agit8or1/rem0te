@@ -7,11 +7,15 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { ConfirmPolicyService } from './confirm-policy.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * 0.49: Settings → Confirm it is you (confirm-policy.service.ts). Replaces
  * 0.47's everyday-changes route, which is gone.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @AuthorizedInHandler('service')
 @Controller('security/confirm-policy')
 @UseGuards(JwtAuthGuard)
@@ -23,6 +27,8 @@ export class ConfirmPolicyController {
     return { success: true, data: this.svc.view(await this.svc.load(), actor) };
   }
 
+  @StepUp('confirm.relax')
+  @ObjectScope('platform')
   @Put()
   @RateLimit(20)
   async put(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {

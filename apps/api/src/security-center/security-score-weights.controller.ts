@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { SecurityScoreWeightsService } from './security-score-weights.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * A customer's security score weights (0.141, sec.score-weights, §133;
@@ -17,6 +18,9 @@ import { SecurityScoreWeightsService } from './security-score-weights.service';
  * customer, may ask to confirm it is you (security.weights), and is audited.
  * There is no delete: putting the defaults back is a new revision.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('security/score-weights')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityScoreWeightsController {
@@ -35,6 +39,7 @@ export class SecurityScoreWeightsController {
   }
 
   /** Save a new revision: `{ customerId?, categories, criticalCap, expectedRevision }`, or `{ customerId?, default: true, expectedRevision }`. */
+  @StepUp('security.weights')
   @Put()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(10)

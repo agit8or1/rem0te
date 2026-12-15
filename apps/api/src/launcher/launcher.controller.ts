@@ -14,7 +14,11 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { RateLimit } from '../common/throttling';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('launcher')
 @AuthorizedInHandler('service')
 export class LauncherController {
@@ -22,6 +26,7 @@ export class LauncherController {
 
   // Decided in the service: a preset-backed technician holds no
   // computers:connect, and members are still required to.
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('token')
   @UseGuards(JwtAuthGuard)
   async issueToken(@Actor() actor: ActorContext, @Body() dto: IssueLauncherTokenDto) {
@@ -29,6 +34,7 @@ export class LauncherController {
     return { success: true, data: result };
   }
 
+  @ObjectScope('credential', 'endpoint', 'owner')
   @Get('validate')
   @Public()
   @HttpCode(HttpStatus.OK)
@@ -55,6 +61,8 @@ export class LauncherController {
    * launcher has no session. The credential is the bearer header only, never
    * a query string, and it is accepted nowhere else.
    */
+  // §196: the report credential is the scope: its row names the one session.
+  @ObjectScope('credential')
   @Post('report')
   @Public()
   @HttpCode(HttpStatus.OK)

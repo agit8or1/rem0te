@@ -12,6 +12,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { RateLimit } from '../common/throttling';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 export class OffboardDto {
   @IsString() @MaxLength(64) userId!: string;
@@ -26,6 +27,9 @@ export class RotateDisclosedDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(64, { each: true }) endpointIds?: string[];
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
@@ -37,12 +41,14 @@ export class OffboardingController {
   ) {}
 
   /** Who can reach this computer, and why. */
+  @ObjectScope('endpoint')
   @Get('endpoints/:id/access-review')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async accessReview(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.review.review(actor, id) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Get('offboarding/preview')
   async preview(@Actor() actor: ActorContext, @Query('userId') userId: string, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.svc.preview(actor, userId, businessId || undefined) };
@@ -71,6 +77,8 @@ export class OffboardingController {
    * this person can see and edit, audited, and (credential.rotate) asking to
    * confirm it is you.
    */
+  @StepUp('credential.rotate')
+  @ObjectScope('endpoint', 'filtered')
   @Post('offboarding/rotate-disclosed')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(5)
@@ -89,11 +97,14 @@ export class OffboardingController {
     return { success: true, data: await this.svc.list(actor, businessId) };
   }
 
+  @ObjectScope('owner')
   @Get('offboarding/:id')
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.get(actor, id) };
   }
 
+  @StepUp('permissions.change')
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('offboarding')
   @HttpCode(HttpStatus.OK)
   async execute(@Actor() actor: ActorContext, @Body() dto: OffboardDto, @Req() req: Request) {

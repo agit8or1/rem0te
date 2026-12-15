@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { VulnExceptionsService } from './vuln-exceptions.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Vulnerability exceptions (0.143, sec.vuln-exceptions, §135;
@@ -19,6 +20,9 @@ import { VulnExceptionsService } from './vuln-exceptions.service';
  * Granting may ask to confirm it is you (vulnerability.exception); ending
  * never does.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('security/vulnerability-exceptions')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class VulnExceptionsController {
@@ -42,6 +46,8 @@ export class VulnExceptionsController {
    * a reason, an expiry in days (default 90, at most 365) and, for a CVE
    * that is or may be known exploited, acknowledgeKev: true.
    */
+  @StepUp('vulnerability.exception')
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)

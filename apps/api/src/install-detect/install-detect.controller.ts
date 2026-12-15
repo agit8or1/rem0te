@@ -8,6 +8,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { InstallDetectService } from './install-detect.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Settings → AI → Install detection (0.172, §162): read and switch the one
@@ -15,6 +16,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * ai.installdetect; off never does). The device route is one GET under
  * computers:view and the per-id scope check; it has no write twin.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -32,6 +36,7 @@ export class InstallDetectController {
     return { success: true, data: await this.svc.settings(actor) };
   }
 
+  @StepUp('ai.installdetect')
   @Put('install-detection/settings')
   @UseGuards(PlatformAdminGuard)
   @RateLimit(10)
@@ -39,6 +44,7 @@ export class InstallDetectController {
     return { success: true, data: await this.svc.setEnabled(actor, body, this.freshMethod(req)) };
   }
 
+  @ObjectScope('endpoint')
   @Get('endpoints/:id/install-observations')
   @RateLimit(60)
   async device(@Actor() actor: ActorContext, @Param('id') id: string) {

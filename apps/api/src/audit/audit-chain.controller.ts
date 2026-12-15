@@ -4,6 +4,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { AuditChainService } from './audit-chain.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Audit chain integrity (v0.28): platform-level, so Platform Admins and
@@ -11,6 +12,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * proves nothing on its own — a compromised portal can answer anything here.
  * The proof is `audit verify --export` against the copy held off the host.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('audit/integrity')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)

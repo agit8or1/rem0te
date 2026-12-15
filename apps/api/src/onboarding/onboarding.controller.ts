@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { OnboardingService } from './onboarding.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 // Typed `unknown` on purpose: with a `boolean` type the global pipe's implicit
 // conversion turns "yes" (or any non-empty string) into true before validation.
@@ -20,12 +21,16 @@ class FlagDto {
  * a Platform Admin's or the Business Owner's. Nothing here changes a setting:
  * each step links to the page that does.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer', 'filtered')
 @Controller('onboarding')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
 
+  @ObjectScope('filtered')
   @Get()
   @RateLimit(60)
   async list(@Actor() actor: ActorContext) {

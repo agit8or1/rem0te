@@ -6,6 +6,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { SecurityScoresService } from './security-scores.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * A computer's Security Posture and Endpoint Health scores (0.122, §115).
@@ -17,6 +18,9 @@ import { SecurityScoresService } from './security-scores.service';
  * left this route on computers:view on purpose: an existing route gets no new
  * restriction (sec.security-device-routes).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/security-score')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityScoresController {

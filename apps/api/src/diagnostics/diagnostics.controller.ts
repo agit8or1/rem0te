@@ -11,6 +11,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { PrismaService } from '../prisma/prisma.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 export class TechnicianReportDto {
   @IsString()
@@ -30,6 +31,9 @@ export class TechnicianReportDto {
  * existing routes (accept device secret, reinstall agent, rotate credential,
  * the RustDesk setup script), each behind its own authorization.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller()
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DiagnosticsController {
@@ -38,6 +42,7 @@ export class DiagnosticsController {
     private readonly prisma: PrismaService,
   ) {}
 
+  @ObjectScope('endpoint')
   @Get('endpoints/:id/diagnostics')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async run(@Actor() actor: ActorContext, @Param('id') id: string) {
@@ -45,6 +50,7 @@ export class DiagnosticsController {
   }
 
   /** Redacted plain-text report to attach to a ticket or send to support. */
+  @ObjectScope('endpoint', 'owner')
   @Get('endpoints/:id/diagnostics/report')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async report(@Actor() actor: ActorContext, @Param('id') id: string, @Res() res: Response) {
@@ -72,6 +78,7 @@ export class DiagnosticsController {
   }
 
   /** Posted by the helper. The token is the only credential; it is single use. */
+  @ObjectScope('credential')
   @Post('diagnostics/technician/report')
   @Public()
   @RateLimit(10)

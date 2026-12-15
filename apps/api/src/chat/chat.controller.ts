@@ -13,6 +13,7 @@ import { CAP } from '../rbac/capabilities';
 import { ChatService, type UploadedChatFile } from './chat.service';
 import { ChatInboxService } from './chat-inbox.service';
 import { MAX_ATTACHMENT_BYTES, attachmentHeaders } from './chat-attachment';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * One file per request, held in memory (never written to disk), at most
@@ -52,6 +53,9 @@ export class ChatAckDto {
  * and ending need `support:chat` on that computer. Every route checks scope
  * and visibility in the service: another business's computer is a 404.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/chat')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class ChatController {
@@ -128,6 +132,9 @@ export class ChatReadDto {
  * computers the caller can see (endpointVisibilityWhere), only with
  * computers:view; read marks are the caller's own.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('chat/inbox')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class ChatInboxController {
@@ -140,6 +147,7 @@ export class ChatInboxController {
     return { success: true, data: await this.inbox.inbox(actor, typeof since === 'string' ? since.slice(0, 64) : undefined) };
   }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('read')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   @RateLimit(120)

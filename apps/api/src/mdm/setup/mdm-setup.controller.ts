@@ -7,6 +7,7 @@ import type { ActorContext } from '../../rbac/access-control.service';
 import { StepUpService } from '../../auth/step-up.service';
 import { assertFresh } from '../../security-controls/review';
 import { MdmSetupService } from './mdm-setup.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../../common/decorators/route-controls.decorator';
 
 /**
  * Settings → Mobile devices (0.83 Beacon, docs/own-mdm.md M1, §92): the own
@@ -16,6 +17,9 @@ import { MdmSetupService } from './mdm-setup.service';
  * called. Deleting a credential never asks, and is audited. Nothing here
  * calls Apple or Google.
  */
+@StepUp('mdm.setup')
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('mdm/setup')
 @UseGuards(PlatformAdminGuard)
 export class MdmSetupController {
@@ -26,10 +30,12 @@ export class MdmSetupController {
     assertFresh(u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null, { action: 'mdm.setup', message });
   }
 
+  @NoStepUp()
   @Get()
   async view() { return { success: true, data: await this.svc.view() }; }
 
   /** The push CSR (public). Never the key. */
+  @NoStepUp()
   @Get('apple/push-csr')
   async csr() { return { success: true, data: await this.svc.pushCsr() }; }
 
@@ -55,6 +61,7 @@ export class MdmSetupController {
     return { success: true, data: await this.svc.generatePushKey(a, body) };
   }
 
+  @NoStepUp()
   @Delete('apple/push-key')
   @HttpCode(HttpStatus.OK)
   async deletePushKey(@Actor() a: ActorContext) { return { success: true, data: await this.svc.deletePushKey(a) }; }
@@ -66,6 +73,7 @@ export class MdmSetupController {
     return { success: true, data: await this.svc.setVendor(a, body) };
   }
 
+  @NoStepUp()
   @Delete('apple/vendor')
   @HttpCode(HttpStatus.OK)
   async deleteVendor(@Actor() a: ActorContext) { return { success: true, data: await this.svc.deleteVendor(a) }; }
@@ -94,6 +102,7 @@ export class MdmSetupController {
     return { success: true, data: await this.svc.installPushCert(a, body, true) };
   }
 
+  @NoStepUp()
   @Delete('apple/push-certificate')
   @HttpCode(HttpStatus.OK)
   async deletePushCert(@Actor() a: ActorContext) { return { success: true, data: await this.svc.deletePushCert(a) }; }
@@ -106,6 +115,7 @@ export class MdmSetupController {
     return { success: true, data: await this.svc.setDeviceCa(a, body) };
   }
 
+  @NoStepUp()
   @Delete('apple/device-ca')
   @HttpCode(HttpStatus.OK)
   async deleteDeviceCa(@Actor() a: ActorContext) { return { success: true, data: await this.svc.deleteDeviceCa(a) }; }
@@ -118,6 +128,7 @@ export class MdmSetupController {
     return { success: true, data: await this.svc.setProfileSigner(a, body) };
   }
 
+  @NoStepUp()
   @Delete('apple/profile-signer')
   @HttpCode(HttpStatus.OK)
   async deleteProfileSigner(@Actor() a: ActorContext) { return { success: true, data: await this.svc.deleteProfileSigner(a) }; }
@@ -129,6 +140,7 @@ export class MdmSetupController {
     return { success: true, data: await this.svc.setAndroidKey(a, body) };
   }
 
+  @NoStepUp()
   @Delete('android/service-account')
   @HttpCode(HttpStatus.OK)
   async deleteAndroidKey(@Actor() a: ActorContext) { return { success: true, data: await this.svc.deleteAndroidKey(a) }; }

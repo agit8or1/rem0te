@@ -5,6 +5,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { RateLimit } from '../common/throttling';
 import { ENROL_TICKET_MINUTES } from './invite-accept';
 import { ENROL_COOKIE, InviteAcceptService } from './invite-accept.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /** The body of POST /auth/invite/accept. Shapes are checked again in invite-accept.ts. */
 export class AcceptInviteDto {
@@ -27,6 +28,9 @@ const secure = () => process.env.NODE_ENV === 'production' || process.env.COOKIE
  *   POST /auth/invite/mfa/setup     only with the enrolment ticket an MFA-required acceptance set
  *   POST /auth/invite/mfa/confirm   the first authenticator code; signs the person in
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('auth/invite')
 export class InviteAcceptController {
   constructor(private readonly invites: InviteAcceptService) {}

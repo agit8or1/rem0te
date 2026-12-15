@@ -6,7 +6,11 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/update')
 @AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
@@ -22,6 +26,7 @@ export class UpdateController {
    * a Business Owner a permanent "..." where the version should be, and the
    * sidebar could not show one at all. This carries no operator detail.
    */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Get('app-version')
   async appVersion() {
@@ -80,6 +85,7 @@ export class UpdateController {
    * row. The panel never upgrades itself now: anything that still asks gets
    * 410 with the documented path, and nothing runs or is written.
    */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Get('progress')
   panelUpdateRemoved(): never {

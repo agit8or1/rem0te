@@ -9,6 +9,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { DiagnosticsCatalogService } from './diagnostics-catalog.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * A catalog key, and parameters only for a key with a closed schema (0.76:
@@ -32,6 +33,9 @@ export class RequestDiagnosticDto {
  * every route; each run additionally needs its catalog entry's capability
  * (recent_system_errors needs `computers:event_logs`), checked in the service.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/diagnostics')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DiagnosticsCatalogController {
@@ -79,6 +83,9 @@ export class DiagnosticsCatalogController {
  * There is no route that makes a computer collect now: that is Refresh, a
  * POST to /endpoints/:id/diagnostics/runs under the person's own access.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/snapshot-schedule')
 @UseGuards(PlatformAdminGuard)
 export class SnapshotScheduleController {

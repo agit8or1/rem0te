@@ -25,6 +25,7 @@ import { PublicUrlService } from '../platform/public-url.service';
 import { EndpointListService, parseListQuery } from './endpoint-list.service';
 import { IntegrationLaunchService } from '../integration/launch.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Computers.
@@ -39,6 +40,9 @@ function parseLaunchMode(raw: string | undefined): LaunchMode {
   throw new BadRequestException('mode must be control, view_only, elevated or unattended');
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller('endpoints')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
@@ -54,6 +58,7 @@ export class EndpointsController {
     private readonly launches: IntegrationLaunchService,
   ) {}
 
+  @ObjectScope('filtered')
   @Get('connected')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async connected(@Actor() actor: ActorContext) {
@@ -65,6 +70,7 @@ export class EndpointsController {
    * capability required beyond `computers:view`, so an ordinary Business User
    * always reaches their own assigned machines.
    */
+  @ObjectScope('filtered')
   @Get('mine')
   async mine(@Actor() actor: ActorContext) {
     return { success: true, data: await this.svc.myComputers(actor) };
@@ -74,6 +80,7 @@ export class EndpointsController {
    * The device list (0.31): server-side search, filters, sort and pages over
    * the computers this caller can see. Scoping lives in EndpointListService.
    */
+  @ObjectScope('filtered', 'owner')
   @Get('list')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async deviceList(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
@@ -81,6 +88,7 @@ export class EndpointsController {
   }
 
   /** The same view as CSV, every page at once. Audited (ENDPOINT_LIST_EXPORTED) before it is sent. */
+  @ObjectScope('filtered', 'owner')
   @Get('list/export.csv')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   @RateLimit(10)
@@ -101,6 +109,8 @@ export class EndpointsController {
   // No @RequireCapability(computers:connect): a preset-backed technician holds
   // no such capability by design, and authorizeConnect decides every actor —
   // members still need computers:connect there, exactly as before.
+  @StepUp('credential.reveal')
+  @ObjectScope('endpoint', 'owner')
   @Post(':id/connect')
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
@@ -153,6 +163,8 @@ export class EndpointsController {
    * through connectInfo, which is what decides whether this actor may see the
    * endpoint's password at all.
    */
+  @StepUp('credential.reveal')
+  @ObjectScope('endpoint', 'owner')
   @Get(':id/connect.cmd')
   @RateLimit(30)
   async connectScript(
@@ -208,6 +220,7 @@ export class EndpointsController {
    * the single-use token is itself the proof, and the service re-runs the
    * full authorization check before handing anything back.
    */
+  @ObjectScope('credential', 'endpoint', 'owner')
   @Post('grants/redeem')
   @Public()
   @HttpCode(HttpStatus.OK)
@@ -272,6 +285,7 @@ export class EndpointsController {
     await this.stepUp.assert(req, 'credential.reveal');
   }
 
+  @StepUp('credential.reveal')
   @Get(':id/password')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(10)
@@ -313,6 +327,7 @@ export class EndpointsController {
    * to what they can already see. No API key travels in the URL, deliberately:
    * a URL Action ends up in browser history, and TRMM's own audit log.
    */
+  @ObjectScope('filtered')
   @Get('trmm/resolve')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   @RateLimit(60)
@@ -326,6 +341,7 @@ export class EndpointsController {
   }
 
   /** Record which computer a TRMM agent is, so the next launch is exact. */
+  @ObjectScope('endpoint', 'filtered')
   @Post('trmm/link')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(30)
@@ -433,6 +449,7 @@ export class EndpointsController {
 
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
+  @ObjectScope('filtered')
   @Get()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(@Actor() actor: ActorContext, @Query() q: Record<string, string>) {
@@ -448,18 +465,21 @@ export class EndpointsController {
     }) };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get(':id')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.findOne(actor, id) };
   }
 
+  @ObjectScope('filtered', 'platform')
   @Post()
   @RequireCapability(CAP.COMPUTERS_ADD)
   async create(@Actor() actor: ActorContext, @Body() dto: CreateEndpointDto) {
     return { success: true, data: await this.svc.create(actor, dto) };
   }
 
+  @ObjectScope('endpoint', 'platform')
   @Patch(':id')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   async update(@Actor() actor: ActorContext, @Param('id') id: string, @Body() dto: UpdateEndpointDto) {

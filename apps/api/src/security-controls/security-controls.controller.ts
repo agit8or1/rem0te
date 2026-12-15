@@ -16,6 +16,7 @@ import { TrustChangeService } from './trust-change.service';
 import { assertFresh } from './review';
 import { SecurityFeaturesService } from './security-features.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class CloneDto { @IsString() @Length(1, 100) name!: string }
 class PresetDto {
@@ -57,6 +58,9 @@ class ManagedDto { @IsBoolean() managed!: boolean }
  * would go for first. Revoking, clearing a request and tightening are the
  * exceptions only where noted.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('security-controls')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -83,6 +87,7 @@ export class SecurityControlsController {
    * platform or any business; a Business Owner sees their own business; every
    * technician context and every Business User is refused (see the service).
    */
+  @ObjectScope('owner')
   @Get('catalog')
   async catalog(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.features.catalog(actor, businessId) };
@@ -93,6 +98,7 @@ export class SecurityControlsController {
   @Get('presets')
   async presets(@Actor() actor: ActorContext) { return { success: true, data: await this.admin.listPresets(actor) }; }
 
+  @StepUp('security.controls')
   @Post('presets/:id/clone')
   async clone(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: CloneDto, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
@@ -105,12 +111,14 @@ export class SecurityControlsController {
     return { success: true, data: await this.admin.previewPreset(a, id, dto.policy) };
   }
 
+  @StepUp('security.controls')
   @Put('presets/:id')
   async updatePreset(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: PresetDto, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
     return { success: true, data: await this.admin.updatePreset(a, id, dto) };
   }
 
+  @StepUp('security.controls')
   @Post('presets/:id/reset')
   @HttpCode(HttpStatus.OK)
   async reset(@Actor() a: ActorContext, @Param('id') id: string, @Req() req: Request) {
@@ -118,6 +126,7 @@ export class SecurityControlsController {
     return { success: true, data: await this.admin.resetPreset(a, id) };
   }
 
+  @StepUp('security.controls')
   @Delete('presets/:id')
   async deletePreset(@Actor() a: ActorContext, @Param('id') id: string, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
@@ -126,11 +135,13 @@ export class SecurityControlsController {
 
   // ── Policy ────────────────────────────────────────────────────────────────
 
+  @ObjectScope('owner', 'platform')
   @Get('policy')
   async getPolicy(@Actor() a: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.admin.getPolicy(a, businessId) };
   }
 
+  @StepUp('security.controls')
   @Put('policy')
   async setPolicy(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
@@ -138,12 +149,15 @@ export class SecurityControlsController {
   }
 
   /** Tighten-only by construction; still needs fresh auth. */
+  @StepUp('security.controls')
+  @ObjectScope('owner')
   @Put('policy/business/:businessId')
   async setBusinessPolicy(@Actor() a: ActorContext, @Param('businessId') id: string, @Body() body: unknown, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
     return { success: true, data: await this.admin.setBusinessPolicy(a, id, body) };
   }
 
+  @ObjectScope('owner', 'platform')
   @Get('inspect')
   async inspect(
     @Actor() a: ActorContext,
@@ -157,6 +171,7 @@ export class SecurityControlsController {
     return { success: true, data: await this.policy.inspect(userId, businessId, endpointId || null, action as (typeof AccessPolicyService.ACTIONS)[number]) };
   }
 
+  @ObjectScope('owner', 'platform')
   @Get('upgrade-preview')
   async upgradePreview(@Actor() a: ActorContext) {
     this.acl.assertPlatformPermission(a, 'technicians:manage');
@@ -171,6 +186,8 @@ export class SecurityControlsController {
     return { success: true, data: await this.trust.list(status) };
   }
 
+  @StepUp('security.trust')
+  @ObjectScope('owner')
   @Post('trust-changes/:id/decision')
   @HttpCode(HttpStatus.OK)
   async decideTrust(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: DecisionDto, @Req() req: Request) {
@@ -180,17 +197,21 @@ export class SecurityControlsController {
 
   // ── Temporary access ──────────────────────────────────────────────────────
 
+  @ObjectScope('endpoint', 'owner')
   @Post('temporary-access')
   async requestTemporary(@Actor() a: ActorContext, @Body() dto: TemporaryDto) {
     return { success: true, data: await this.temporary.request(a, dto) };
   }
 
+  @ObjectScope('none')
   @Get('temporary-access')
   async listTemporary(@Actor() a: ActorContext, @Query('status') status?: string, @Query('mine') mine?: string) {
     const reviewer = a.isPlatformAdmin || (a.platformPermissions ?? []).includes('approvals:review');
     return { success: true, data: await this.temporary.list({ status, userId: reviewer && mine !== 'true' ? undefined : a.userId }) };
   }
 
+  @StepUp('temporary.access')
+  @ObjectScope('owner')
   @Post('temporary-access/:id/decision')
   @HttpCode(HttpStatus.OK)
   async decideTemporary(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: DecisionDto, @Req() req: Request) {
@@ -198,6 +219,8 @@ export class SecurityControlsController {
     return { success: true, data: await this.temporary.decide(a, id, dto.decision, dto.note) };
   }
 
+  @StepUp('fresh.auth.passkey', 'temporary.access')
+  @ObjectScope('endpoint', 'owner')
   @Post('temporary-access/:id/activate')
   @HttpCode(HttpStatus.OK)
   async activate(@Actor() a: ActorContext, @Param('id') id: string, @Req() req: Request) {
@@ -205,6 +228,7 @@ export class SecurityControlsController {
   }
 
   /** Ending access never needs step-up. */
+  @ObjectScope('owner')
   @Post('temporary-access/:id/revoke')
   @HttpCode(HttpStatus.OK)
   async revokeTemporary(@Actor() a: ActorContext, @Param('id') id: string) {
@@ -213,12 +237,14 @@ export class SecurityControlsController {
 
   // ── Device class, managed workstations ────────────────────────────────────
 
+  @StepUp('security.controls')
   @Patch('endpoints/:id/device-class')
   async deviceClass(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: DeviceClassDto, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
     return { success: true, data: await this.admin.setDeviceClass(a, id, dto.deviceClass) };
   }
 
+  @StepUp('security.controls')
   @Patch('technician-devices/:id/managed')
   async managed(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: ManagedDto, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
@@ -230,6 +256,8 @@ export class SecurityControlsController {
   @Get('pauses')
   async pauses(@Actor() a: ActorContext) { return { success: true, data: await this.admin.pauses(a) }; }
 
+  @StepUp('containment.lift')
+  @ObjectScope('owner')
   @Post('pauses/:id/clear')
   @HttpCode(HttpStatus.OK)
   async clearPause(@Actor() a: ActorContext, @Param('id') id: string, @Req() req: Request) {
@@ -240,12 +268,16 @@ export class SecurityControlsController {
   @Get('maintenance-exceptions')
   async exceptions(@Actor() a: ActorContext) { return { success: true, data: await this.admin.exceptions(a) }; }
 
+  @StepUp('security.controls')
+  @ObjectScope('endpoint')
   @Post('maintenance-exceptions')
   async requestException(@Actor() a: ActorContext, @Body() dto: ExceptionDto, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');
     return { success: true, data: await this.admin.requestException(a, dto) };
   }
 
+  @StepUp('security.controls')
+  @ObjectScope('owner')
   @Post('maintenance-exceptions/:id/decision')
   @HttpCode(HttpStatus.OK)
   async decideException(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: DecisionDto, @Req() req: Request) {
@@ -262,6 +294,8 @@ export class SecurityControlsController {
   @Get('alerts')
   async alerts(@Actor() a: ActorContext) { return { success: true, data: await this.admin.alerts(a) }; }
 
+  @StepUp('security.controls')
+  @ObjectScope('owner', 'platform')
   @Post('alert-suppressions')
   async suppress(@Actor() a: ActorContext, @Body() dto: SuppressDto, @Req() req: Request) {
     this.requireFresh(req, 'security.controls');

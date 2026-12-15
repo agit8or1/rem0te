@@ -11,6 +11,7 @@ import { AppleEnrollmentService } from './apple-enrollment.service';
 import { AppleMdmService, type DeviceAnswer } from './apple-mdm.service';
 import type { AppleRawRequest } from './apple-raw-body.middleware';
 import { PROFILE_CONTENT_TYPE } from './profile';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../../common/decorators/route-controls.decorator';
 
 function send(res: Response, a: DeviceAnswer) {
   res.setHeader('Cache-Control', 'no-store');
@@ -30,6 +31,9 @@ function send(res: Response, a: DeviceAnswer) {
  *   PUT /mdm/apple/server                  results, and the next command
  *   GET /mdm/apple/enroll/<token>          the one-time signed profile
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('mdm/apple')
 export class AppleDeviceController {
   constructor(private readonly mdm: AppleMdmService, private readonly enrollment: AppleEnrollmentService) {}
@@ -69,6 +73,9 @@ export class AppleDeviceController {
  * fresh authentication naming `mdm.enroll` (§62, default off); revoking
  * never asks.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('mdm/apple')
 @UseGuards(PlatformAdminGuard)
 export class AppleAdminController {
@@ -77,6 +84,8 @@ export class AppleAdminController {
   @Get('links')
   async links(@Query('businessId') businessId?: string) { return { success: true, data: await this.enrollment.list({ businessId: typeof businessId === 'string' ? businessId : undefined }) }; }
 
+  @StepUp('mdm.enroll')
+  @ObjectScope('owner', 'platform')
   @Post('links')
   @RateLimit(20)
   @HttpCode(HttpStatus.OK)

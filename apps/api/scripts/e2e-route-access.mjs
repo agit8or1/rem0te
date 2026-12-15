@@ -17,7 +17,10 @@
  *     another kind than the reviewed one, or which made a session controller
  *     @Public without review, refuses to start and never listens.
  *     Those builds are patched copies of dist in a temporary directory; dist
- *     itself is never written.
+ *     itself is never written;
+ *   - 0.203 (§196): the start-up control inventory finds every route's
+ *     step-up, signed approval and object scope declared and logs the counts,
+ *     and a build with one declaration removed refuses to start.
  *
  * The e2e suites and the browser suite exercise the routes themselves.
  *
@@ -145,6 +148,9 @@ try {
   const m = api.log.match(/Route access inventory: (\d+) routes, every one declared \((\d+) permissions, (\d+) public, (\d+) capability, (\d+) Platform Admin guard, (\d+) reviewed in-handler\)/);
   check(!!m && Number(m[1]) > 800, 'the start-up inventory found every route declared', m ? m[0] : api.log.slice(-500));
   if (m) check(Number(m[2]) + Number(m[3]) + Number(m[4]) + Number(m[5]) + Number(m[6]) === Number(m[1]), '…and the forms add up to the routes');
+  // 0.203 (§196): every route also declares its step-up, signed approval and object scope.
+  const rc = api.log.match(/Route controls: (\d+) routes, every one declared \(step-up on (\d+) routes over (\d+) keys, signed approval on (\d+); object scope: (\d+) endpoint, (\d+) customer, (\d+) user, (\d+) filtered, (\d+) owner, (\d+) peer, (\d+) platform, (\d+) own account, (\d+) credential, (\d+) none\)/);
+  check(!!rc && m && rc[1] === m[1] && Number(rc[2]) > 100 && Number(rc[4]) > 10, 'the start-up control inventory (§196) found every route declared, with counts per control', rc ? rc[0] : api.log.slice(-500));
 
   const S = { admin: await login(admin.email), owner: await login(owner.email), member: await login(member.email) };
   const anon = undefined;
@@ -236,6 +242,12 @@ try {
     "(0, authorized_in_handler_decorator_1.AuthorizedInHandler)('own-account'),", '(0, public_decorator_1.Public)(),');
   check(c.code !== null && c.code !== 0 && !c.listened, 'AuthController made @Public without review: the API exits before listening', `exit ${c.code}, listened ${c.listened}`);
   check(/AuthController\.me is @Public but neither guarded/.test(c.log), '…and names the unreviewed public route', c.log.slice(-600));
+
+  section('A build with a route control undeclared refuses to start (§196)');
+  const NOSTEP = '(0, route_controls_decorator_1.NoStepUp)(),';
+  const d = await patchedBoot('no step-up declared', path.join('navigation', 'navigation.controller.js'), NOSTEP, '');
+  check(d.code !== null && d.code !== 0 && !d.listened, 'NavigationController without @NoStepUp(): the API exits before listening', `exit ${d.code}, listened ${d.listened}`);
+  check(/Route control declarations \(§196\) refused/.test(d.log) && /NavigationController\.view declares no step-up/.test(d.log), '…and names the route', d.log.slice(-600));
 } catch (e) {
   fail++; failures.push(`suite crashed — ${e?.stack ?? e}`);
   console.log(`  \x1b[31m✗\x1b[0m suite crashed\n      ${e?.stack ?? e}`);

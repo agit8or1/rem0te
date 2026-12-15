@@ -7,6 +7,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { ReportSchedulesService } from './report-schedules.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Scheduled reports (0.34). Who may set one up is decided in the service: a
@@ -15,6 +16,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * one decides where a business's data is mailed, so both need fresh
  * authentication; deleting one only stops mail and does not.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner', 'platform')
 @Controller('reports/schedules')
 @AuthorizedInHandler('service')
 export class ReportSchedulesController {
@@ -31,12 +35,14 @@ export class ReportSchedulesController {
   }
 
   /** 0.174 (rep.delivery-diagnostics, §164): the last runs of one schedule, read-only; addresses only for those who may set it up. */
+  @ObjectScope('owner')
   @Get(':id/deliveries')
   @RateLimit(60)
   async deliveries(@Actor() a: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.diagnostics(a, id) };
   }
 
+  @StepUp('reports.schedule')
   @Post()
   @RateLimit(20)
   async create(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -44,6 +50,7 @@ export class ReportSchedulesController {
     return { success: true, data: await this.svc.create(a, body) };
   }
 
+  @StepUp('reports.schedule')
   @Patch(':id')
   @RateLimit(30)
   async update(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
@@ -51,6 +58,7 @@ export class ReportSchedulesController {
     return { success: true, data: await this.svc.update(a, id, body) };
   }
 
+  @ObjectScope('owner')
   @Delete(':id')
   async remove(@Actor() a: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.remove(a, id) };

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.202.0",
+  "version": "0.203.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 380,
+    "items": 381,
     "development": 92,
     "testing": 52,
     "readiness": 14
   },
-  "tracked": 422,
+  "tracked": 423,
   "futureItems": 42,
-  "grades": 394,
+  "grades": 395,
   "levels": {
     "implementation": {
-      "complete": 366,
+      "complete": 367,
       "substantial": 0,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 284,
+      "automated": 285,
       "none": 43
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 327
+      "none": 328
     }
   },
   "builtUntested": [
@@ -231,6 +231,7 @@
     "sec.audit-release-apikey",
     "sec.permissions-guard-deny-default",
     "sec.route-inventory",
+    "sec.route-inventory-declared-controls",
     "sec.disclosure-timelines",
     "auto.template-preview",
     "auto.per-device-outcomes",
@@ -350,7 +351,7 @@
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
     "sec.programdata-acl-windows",
-    "sec.route-inventory-declared-controls",
+    "sec.route-object-scope-requests",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "sec.rustdesk-real-proof",
@@ -659,7 +660,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 152,
+      "items": 153,
       "development": 89,
       "testing": 48,
       "readiness": 8
@@ -2925,6 +2926,14 @@
     },
     {
       "id": "sec.route-inventory-declared-controls",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.route-object-scope-requests",
       "area": "security",
       "scope": "current",
       "development": 0,

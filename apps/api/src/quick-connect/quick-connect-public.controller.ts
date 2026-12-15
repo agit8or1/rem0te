@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../common/decorators/public.decorator';
 import { PlatformSettingsService } from '../platform/platform-settings.service';
 import { RustdeskService } from '../common/rustdesk.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Characters Windows will not accept in a filename.
@@ -28,6 +29,9 @@ const WINDOWS_ILLEGAL_RE = /[<>:"/\\|?*\x00-\x1f]/;
  * identities or any enrolled computer. It answers exactly two questions:
  * "is Quick Connect on" and "give me the client".
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('public/quick-connect')
 export class QuickConnectPublicController {
   private readonly logger = new Logger(QuickConnectPublicController.name);

@@ -10,6 +10,7 @@ import { StepUpService } from '../auth/step-up.service';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { setAccessCookie, setPartialCookie } from '../auth/cookies';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class RegisterDto {
   @IsObject() response!: RegistrationResponseJSON;
@@ -19,6 +20,9 @@ class AssertDto {
   @IsObject() response!: AuthenticationResponseJSON;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('own-account')
 @Controller('auth')
 @AuthorizedInHandler('own-account')
 export class PasskeysController {
@@ -29,6 +33,7 @@ export class PasskeysController {
     return { success: true, data: await this.svc.list(user.sub) };
   }
 
+  @StepUp('passkey.manage')
   @Post('passkeys/register/options')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)
@@ -37,6 +42,7 @@ export class PasskeysController {
     return { success: true, data: await this.svc.registrationOptions(user.sub) };
   }
 
+  @StepUp('passkey.manage')
   @Post('passkeys/register')
   @RateLimit(10)
   async register(@CurrentUser() user: JwtPayload, @Body() dto: RegisterDto, @Req() req: Request) {
@@ -44,12 +50,14 @@ export class PasskeysController {
     return { success: true, data: await this.svc.register(user.sub, dto.response, dto.name, req.ip) };
   }
 
+  @StepUp('passkey.manage')
   @Delete('passkeys/:id')
   async remove(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Req() req: Request) {
     await this.stepUp.assert(req, 'passkey.manage');
     return { success: true, data: await this.svc.remove(user.sub, id, req.ip) };
   }
 
+  @ObjectScope('credential')
   @Public()
   @Post('passkeys/login/options')
   @HttpCode(HttpStatus.OK)
@@ -58,6 +66,7 @@ export class PasskeysController {
     return { success: true, data: await this.svc.loginOptions() };
   }
 
+  @ObjectScope('credential')
   @Public()
   @Post('passkeys/login')
   @HttpCode(HttpStatus.OK)

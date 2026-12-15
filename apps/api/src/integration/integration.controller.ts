@@ -15,6 +15,7 @@ import { loadTrust } from './peers';
 import { PrismaService } from '../prisma/prisma.service';
 import { KINDS, activePause } from '../containment/pause';
 import { AlertEventsService } from '../monitoring/alert-events.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval } from '../common/decorators/route-controls.decorator';
 
 export const DELEGATION_HEADER = 'rem0te-delegation';
 
@@ -34,6 +35,9 @@ function version(): string {
  * `rk_` inventory API key is not a signature and gets 401 here — it cannot
  * submit, read, approve, launch or execute anything through this surface.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('peer')
 @Controller('api/integration/v1')
 @Public()
 @UseGuards(IntegrationAuthGuard)
@@ -96,6 +100,7 @@ export class IntegrationController {
     };
   }
 
+  @ObjectScope('endpoint', 'owner', 'peer')
   @Post('jobs')
   @HttpCode(202)
   async submit(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
@@ -117,6 +122,9 @@ export class IntegrationController {
   }
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'peer')
 @Controller('api/integration/v1')
 @Public()
 @UseGuards(IntegrationAuthGuard)
@@ -125,6 +133,8 @@ export class IntegrationController {
 export class IntegrationActionsController {
   constructor(private readonly proposals: ActionProposalsService) {}
 
+  @SignedApproval('plan')
+  @ObjectScope('endpoint', 'owner', 'peer')
   @Post('action-proposals')
   @HttpCode(201)
   async propose(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
@@ -147,6 +157,9 @@ export class IntegrationActionsController {
  * sent an `alert.raised` for. Linking a ticket is the only write, and it
  * grants nothing.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('peer')
 @Controller('api/integration/v1/alerts')
 @Public()
 @UseGuards(IntegrationAuthGuard)

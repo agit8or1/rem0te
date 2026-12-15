@@ -8,6 +8,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { AdoptionService } from './adoption.service';
 import { DeploymentKeysService } from './deployment-keys.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Discovery and adoption (0.57). Every route is a Platform Admin's: the
@@ -15,6 +16,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * service after every input check (devices.adopt, deployment.keys,
  * adoption.mappings).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('adoption')
 @AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
@@ -37,6 +41,7 @@ export class AdoptionController {
     return { success: true, data: await this.adoption.list(actor) };
   }
 
+  @StepUp('devices.adopt')
   @Post('devices/assign')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)
@@ -44,6 +49,7 @@ export class AdoptionController {
     return { success: true, data: await this.adoption.adopt(actor, body, this.fresh(req)) };
   }
 
+  @StepUp('devices.adopt')
   @Post('devices/forget')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)
@@ -58,6 +64,8 @@ export class AdoptionController {
     return { success: true, data: await this.adoption.listMappings(actor) };
   }
 
+  @StepUp('adoption.mappings')
+  @ObjectScope('owner', 'platform')
   @Post('mappings')
   @RateLimit(20)
   async createMapping(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -77,6 +85,8 @@ export class AdoptionController {
     return { success: true, data: await this.keys.list(actor) };
   }
 
+  @StepUp('deployment.keys')
+  @ObjectScope('owner', 'platform')
   @Post('deployment-keys')
   @RateLimit(10)
   async createKey(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {

@@ -5,6 +5,7 @@ import { AuditChainService } from '../audit/audit-chain.service';
 import { SignerClient } from '../actions/signer.client';
 import { Public } from '../common/decorators/public.decorator';
 import { readVersion } from './version';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Health for a monitor OUTSIDE the platform (v0.28; deploy/scripts/
@@ -17,6 +18,9 @@ import { readVersion } from './version';
  * that are not an attack (a stuck sealer, a dead export, a stopped signer),
  * and for noticing that the portal stopped answering at all.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Public()
 @Controller('healthz')
 export class HealthController {

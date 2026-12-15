@@ -9,6 +9,7 @@ import { assertFresh } from '../security-controls/review';
 import { FalsePositiveService } from './false-positive.service';
 import { QualityRulesService } from './quality-rules.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Alert quality (0.67): false-positive reports, recommendations, the quality
@@ -19,6 +20,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * before the write. Rejecting and rolling back never ask: they only ever
  * bring alerts back.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner', 'platform')
 @Controller('monitoring')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -30,35 +34,44 @@ export class AlertQualityController {
     return () => assertFresh(u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null, { action: 'monitoring.qualityrule' });
   }
 
+  @ObjectScope('filtered')
   @Get('alerts/:id/false-positive')
   async fpContext(@Actor() a: ActorContext, @Param('id') id: string) { return { success: true, data: await this.fp.context(a, id) }; }
 
+  @ObjectScope('filtered')
   @Post('alerts/:id/false-positive')
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
   async fpReport(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown) { return { success: true, data: await this.fp.report(a, id, body) }; }
 
+  @ObjectScope('filtered')
   @Get('quality/summary')
   async summary(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.fp.summary(a, q) }; }
 
+  @ObjectScope('filtered')
   @Get('quality/reports')
   async reports(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.fp.reports(a, q) }; }
 
+  @ObjectScope('filtered')
   @Get('quality/recommendations')
   async recommendations(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.fp.recommendations(a, q) }; }
 
+  @ObjectScope('filtered', 'platform')
   @Post('quality/recommendations/:id/dismiss')
   @HttpCode(HttpStatus.OK)
   async dismiss(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown) { return { success: true, data: await this.fp.dismiss(a, id, body) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'platform')
   @Get('quality/recommendations/:id/preview')
   @RateLimit(20)
   async preview(@Actor() a: ActorContext, @Param('id') id: string) { return { success: true, data: await this.fp.preview(a, id) }; }
 
+  @ObjectScope('filtered')
   @Get('quality/checks')
   @RateLimit(20)
   async checks(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.fp.checks(a, q) }; }
 
+  @ObjectScope('filtered', 'owner')
   @Get('quality/rules')
   async list(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.rules.list(a, q) }; }
 
@@ -77,6 +90,7 @@ export class AlertQualityController {
   @RateLimit(20)
   async simulate(@Actor() a: ActorContext, @Param('id') id: string) { return { success: true, data: await this.rules.simulate(a, id) }; }
 
+  @StepUp('monitoring.qualityrule')
   @Post('quality/rules/:id/approve')
   @HttpCode(HttpStatus.OK)
   async approve(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {

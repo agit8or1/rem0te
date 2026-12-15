@@ -16,7 +16,11 @@ import { CAP } from '../rbac/capabilities';
 import { RateLimit } from '../common/throttling';
 import { DiagnosticResultDto } from '../diagnostics-catalog/diagnostic-result.dto';
 import { StepUpService } from '../auth/step-up.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('enrollment')
 export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EnrollmentController.name);
@@ -51,6 +55,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
     if (this.cleanupInterval) clearInterval(this.cleanupInterval);
   }
 
+  @ObjectScope('filtered')
   @Get('tokens')
   @UseGuards(JwtAuthGuard, CapabilitiesGuard)
   @RequireCapability(CAP.COMPUTERS_VIEW)
@@ -62,6 +67,8 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   // Minting needs a fresh re-authentication (0.33), for every role: see
   // EnrollmentService.createClaimToken. The service checks it after scope,
   // so this only reads what the request carries.
+  @StepUp('enrollment.create')
+  @ObjectScope('endpoint', 'filtered')
   @Post('tokens')
   @UseGuards(JwtAuthGuard, CapabilitiesGuard)
   @RequireCapability(CAP.COMPUTERS_ADD)
@@ -75,6 +82,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   // Add device, steps 4–5: has the device this token was made for enrolled,
   // and what has it reported so far? Polled by the page. Scoped by business
   // (token) and by endpoint visibility (device); see the service.
+  @ObjectScope('filtered')
   @Get('tokens/:id/status')
   @UseGuards(JwtAuthGuard, CapabilitiesGuard)
   @RequireCapability(CAP.COMPUTERS_VIEW)
@@ -83,6 +91,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
     return { success: true, data };
   }
 
+  @ObjectScope('filtered')
   @Delete('tokens/:id')
   @UseGuards(JwtAuthGuard, CapabilitiesGuard)
   @RequireCapability(CAP.COMPUTERS_REMOVE)
@@ -104,6 +113,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   }
 
   // Public endpoint — called periodically by the agent to indicate online status
+  @ObjectScope('credential', 'endpoint', 'filtered', 'owner')
   @Post('heartbeat')
   @Public()
   @RateLimit(60)
@@ -129,6 +139,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   // Public endpoint — the agent's monitor report (v0.29), sent after a
   // heartbeat whose response carried a `monitor` block. Device secret
   // required, like command-result.
+  @ObjectScope('credential', 'filtered')
   @Post('monitor-report')
   @Public()
   @RateLimit(30)
@@ -140,6 +151,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
 
   // Public endpoint — the agent reporting on a diagnostic run (v0.31): once
   // when it starts, once with the result. Device secret required.
+  @ObjectScope('credential', 'filtered')
   @Post('diagnostic-result')
   @Public()
   @RateLimit(60)

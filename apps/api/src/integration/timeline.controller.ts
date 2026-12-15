@@ -7,12 +7,16 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AiTimelineService } from './timeline.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * The device page's AI summary (0.34), requested through ClientSt0r's
  * inference gateway. The service resolves scope first: another business's
  * computer is a 404 here as everywhere else.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'peer')
 @Controller('endpoints')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class AiTimelineController {

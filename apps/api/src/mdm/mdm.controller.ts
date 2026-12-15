@@ -10,6 +10,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { MdmActionService } from './mdm-action.service';
 import { MdmService } from './mdm.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Mobile devices (0.80 Tablet). Four GETs, each needing `mobile:view`; the
@@ -21,6 +22,9 @@ import { MdmService } from './mdm.service';
  * confirmation (mdm.act), the device's refusals and the `actions` pause
  * before anything is sent. No erase, wipe or retire route exists (M5).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('mobile-devices')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class MdmController {
@@ -53,6 +57,7 @@ export class MdmController {
   }
 
   /** Send one lost-device command (0.86): `{ kind, message?, phoneNumber? }`. */
+  @StepUp('mdm.act')
   @Post(':id/commands')
   @RequireCapability(CAP.MOBILE_ACT)
   @RateLimit(10)

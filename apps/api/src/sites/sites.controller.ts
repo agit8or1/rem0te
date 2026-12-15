@@ -17,6 +17,7 @@ import { RequireCapability } from '../common/decorators/require-capability.decor
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 // class-validator decorators are REQUIRED — see businesses.controller.ts.
 class CreateSiteDto {
@@ -48,23 +49,29 @@ class UpdateSiteDto {
 
 // Sites nested under a business. `customers/...` is kept as an alias so
 // existing links keep resolving through the rename.
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller(['businesses/:businessId/sites', 'customers/:businessId/sites'])
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class BusinessSitesController {
   constructor(private readonly sites: SitesService) {}
 
+  @ObjectScope('filtered')
   @Get()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(@Actor() actor: ActorContext, @Param('businessId') businessId: string) {
     return { success: true, data: await this.sites.findAll(actor, businessId) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Get(':id')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.sites.findOne(actor, id) };
   }
 
+  @ObjectScope('filtered')
   @Post()
   @RequireCapability(CAP.COMPUTERS_EDIT)
   async create(
@@ -89,17 +96,22 @@ export class BusinessSitesController {
 }
 
 // Flat route for cross-business listing (Platform Admin) and direct lookups.
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('sites')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SitesController {
   constructor(private readonly sites: SitesService) {}
 
+  @ObjectScope('filtered')
   @Get()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.sites.findAll(actor, businessId) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Get(':id')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {

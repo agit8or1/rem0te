@@ -18,6 +18,7 @@ import { StepUpService } from './step-up.service';
 import { IsOptional, IsString, Length } from 'class-validator';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 import { ENROL_COOKIE } from './mfa-enrolment';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /** The first authenticator code at sign-in (0.178, §168). */
 class EnrolConfirmDto {
@@ -29,6 +30,9 @@ class StepUpDto {
   @IsOptional() @IsString() @Length(6, 8) totpCode?: string;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('own-account')
 @Controller('auth')
 @AuthorizedInHandler('own-account')
 export class AuthController {
@@ -38,6 +42,7 @@ export class AuthController {
     private readonly stepUp: StepUpService,
   ) {}
 
+  @ObjectScope('credential')
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -82,6 +87,7 @@ export class AuthController {
    *   POST /auth/mfa/enrol/setup     a new secret and QR code
    *   POST /auth/mfa/enrol/confirm   the first code; the session
    */
+  @ObjectScope('credential')
   @Public()
   @Get('mfa/enrol')
   @RateLimit(10)
@@ -90,6 +96,7 @@ export class AuthController {
     return { success: true, data: { pending: await this.authService.enrolmentPending(token) } };
   }
 
+  @ObjectScope('credential')
   @Public()
   @Post('mfa/enrol/setup')
   @HttpCode(HttpStatus.OK)
@@ -99,6 +106,7 @@ export class AuthController {
     return { success: true, data: await this.authService.enrolSetup(token) };
   }
 
+  @ObjectScope('credential')
   @Public()
   @Post('mfa/enrol/confirm')
   @HttpCode(HttpStatus.OK)
@@ -111,6 +119,7 @@ export class AuthController {
     return { success: true, data: { recoveryCodes: r.recoveryCodes, signedIn: true } };
   }
 
+  @ObjectScope('credential')
   @Public()
   @Post('mfa/verify')
   @HttpCode(HttpStatus.OK)
@@ -143,6 +152,7 @@ export class AuthController {
    * single thing to check and never has to re-derive the role rules. It is
    * for rendering only; the server re-checks everything on every request.
    */
+  @ObjectScope('own-account', 'owner')
   @Get('me')
   async me(@Actor() actor: ActorContext) {
     const business = actor.businessId

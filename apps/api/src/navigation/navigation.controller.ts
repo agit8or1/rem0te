@@ -5,6 +5,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { NavigationService } from './navigation.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * The signed-in person's navigation state (0.87): GET /me/navigation, and
@@ -13,6 +14,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * signed-in person has a menu. What each item points to is resolved through
  * that record's own visibility rule on every read (NavigationService).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'own-account', 'owner')
 @AuthorizedInHandler('own-account')
 @Controller('me/navigation')
 @UseGuards(JwtAuthGuard)

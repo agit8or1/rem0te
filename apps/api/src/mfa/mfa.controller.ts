@@ -6,10 +6,14 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { RateLimit } from '../common/throttling';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 class ConfirmTotpDto { @IsString() @Length(6, 6) code!: string; }
 class VerifyRecoveryDto { @IsString() @Length(4, 32) code!: string; }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('own-account')
 @Controller('mfa')
 @AuthorizedInHandler('own-account')
 @UseGuards(JwtAuthGuard)

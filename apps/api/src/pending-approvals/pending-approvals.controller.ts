@@ -5,6 +5,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { PendingApprovalsService } from './pending-approvals.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * GET /approvals/pending (0.112, UX P0-4): the header indicator's one route.
@@ -12,6 +13,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * rule in the service, and a group the caller may not see is left out, so a
  * person with none of them gets an empty list. There is no write route here.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer', 'endpoint', 'filtered', 'owner')
 @Controller('approvals')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)

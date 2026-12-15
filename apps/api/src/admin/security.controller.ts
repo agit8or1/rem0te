@@ -9,6 +9,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class LockoutDto {
   // 0 turns the lockout off (auth.service.ts recordLoginFailure).
@@ -45,6 +46,9 @@ class JailConfigDto {
  * (re-posting Caddy's own config to its admin API, which Caddy ignores when
  * nothing changed, so the button never renewed anything).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/security')
 @AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
@@ -82,6 +86,7 @@ export class SecurityController {
     return this.ok(await this.security.acceptanceHistory());
   }
 
+  @StepUp('server.security')
   @Post('findings/:id/accept')
   @HttpCode(HttpStatus.OK)
   @RateLimit(20)
@@ -106,6 +111,7 @@ export class SecurityController {
     return this.ok(await this.security.getConfig());
   }
 
+  @StepUp('login.lockout')
   @Patch('config')
   async updateConfig(@Actor() a: ActorContext, @Body() dto: LockoutDto, @Req() req: Request) {
     this.acl.assertPlatformAdmin(a);
@@ -122,6 +128,7 @@ export class SecurityController {
     return this.ok(await this.security.getFail2ban(refresh === '1'));
   }
 
+  @StepUp('server.security')
   @Post('fail2ban/ban')
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
@@ -131,6 +138,7 @@ export class SecurityController {
     return this.ok(await this.security.banIp(a, dto.jail, dto.ip));
   }
 
+  @StepUp('server.security')
   @Post('fail2ban/unban')
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
@@ -146,6 +154,7 @@ export class SecurityController {
     return this.ok(await this.security.getIgnoreList());
   }
 
+  @StepUp('server.security')
   @Post('fail2ban/ignore')
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
@@ -155,6 +164,7 @@ export class SecurityController {
     return this.ok(await this.security.addIgnoreIp(a, dto.ip));
   }
 
+  @StepUp('server.security')
   @Delete('fail2ban/ignore/:ip')
   @RateLimit(30)
   async removeIgnoreIp(@Actor() a: ActorContext, @Param('ip') ip: string, @Req() req: Request) {
@@ -169,6 +179,7 @@ export class SecurityController {
     return this.ok(await this.security.getJailConfig(jail));
   }
 
+  @StepUp('server.security')
   @Patch('fail2ban/jail/:jail/config')
   @RateLimit(20)
   async updateJailConfig(@Actor() a: ActorContext, @Param('jail') jail: string, @Body() dto: JailConfigDto, @Req() req: Request) {
@@ -177,6 +188,7 @@ export class SecurityController {
     return this.ok(await this.security.updateJailConfig(a, jail, dto));
   }
 
+  @StepUp('server.security')
   @Post('fail2ban/install')
   @HttpCode(HttpStatus.OK)
   @RateLimit(3)
@@ -194,6 +206,7 @@ export class SecurityController {
     return this.ok(await this.security.getOsUpdates(refresh === '1'));
   }
 
+  @StepUp('server.security')
   @Post('os-updates/run')
   @HttpCode(HttpStatus.OK)
   @RateLimit(3)

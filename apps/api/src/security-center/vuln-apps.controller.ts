@@ -9,6 +9,7 @@ import { CAP } from '../rbac/capabilities';
 import { RateLimit } from '../common/throttling';
 import { parseFormat } from './security-compliance.service';
 import { VulnAppsService, parseAppsQuery, type AppExport } from './vuln-apps.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Possible CVEs for third-party applications in the Security & Compliance
@@ -22,6 +23,9 @@ import { VulnAppsService, parseAppsQuery, type AppExport } from './vuln-apps.ser
  * labelled "possible", refused above EXPORT_MAX_ROWS and audited
  * (REPORT_EXPORTED with logOrFail) before they leave.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('security/compliance/third-party-vulnerabilities')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class VulnAppsController {
@@ -66,6 +70,9 @@ export class VulnAppsController {
  * assertEndpointInScope and endpointVisibilityWhere AND the id, as the
  * device's vulnerabilities route. Read-only, with no write twin.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/security-vulnerabilities/third-party')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DeviceVulnAppsController {

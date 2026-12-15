@@ -7,6 +7,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { SecurityShareService } from './security-share.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * A device's security summary sent to ClientSt0r (0.154, cs.security;
@@ -14,6 +15,9 @@ import { SecurityShareService } from './security-share.service';
  * security-findings and security-score routes are unchanged. The service
  * resolves scope first: another business's device is a 404.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'peer')
 @Controller('endpoints')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityShareController {

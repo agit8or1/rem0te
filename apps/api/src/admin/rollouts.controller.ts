@@ -12,6 +12,7 @@ import { UpdateRolloutService } from './update-rollout.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { latestRustdeskVersion } from '../common/rustdesk-release';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 class RolloutDto {
   @IsString() @Length(1, 120) name!: string;
@@ -48,6 +49,9 @@ class PinDto {
  * scheduled here — they have their own routes under admin/update and are
  * updated on the server, not by rolling out to endpoints.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/rollouts')
 @UseGuards(JwtAuthGuard, PlatformAdminGuard)
 export class RolloutsController {
@@ -62,6 +66,7 @@ export class RolloutsController {
     return { success: true, data: await this.rollouts.list() };
   }
 
+  @ObjectScope('owner', 'platform')
   @Post()
   async create(@Actor() actor: ActorContext, @Body() dto: RolloutDto) {
     return { success: true, data: await this.rollouts.create(actor, dto) };

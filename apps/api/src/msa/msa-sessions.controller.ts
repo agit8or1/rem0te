@@ -10,6 +10,7 @@ import { CAP } from '../rbac/capabilities';
 import { RustdeskService } from '../common/rustdesk.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { MsaSessionService } from './msa-sessions.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Managed Secure Access sessions (0.73, build step 5), console side. Behind
@@ -25,6 +26,9 @@ import { MsaSessionService } from './msa-sessions.service';
  *     technician;
  *   - revoking never asks: it only reduces.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner')
 @Controller('msa/sessions')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class MsaSessionsController {
@@ -82,6 +86,7 @@ export class MsaSessionsController {
   }
 
   /** Live managed sessions on every computer this person can see. */
+  @ObjectScope('filtered', 'owner')
   @Get('active')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async active(@Actor() a: ActorContext, @Query('businessId') businessId?: string) {

@@ -7,6 +7,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { MonitoringAdminService } from './monitoring-admin.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -15,6 +16,9 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * Changing who is notified needs fresh authentication; setting monitors and
  * maintenance windows does not, but both are audited.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('monitoring')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -51,43 +55,55 @@ export class MonitoringController {
   @Get('rules')
   async rules(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.listRules(a, biz(q)) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('rules')
   async createRule(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.createRule(a, body) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('rules/recommended')
   async recommended(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.addRecommended(a, body) }; }
 
   /** 0.81: a backup agent's monitor template (opt-in; each rule through createRule). */
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('rules/templates')
   async template(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.addTemplate(a, body) }; }
 
   /** 0.109: a monitoring profile — preview (a read), then add exactly what was previewed. */
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('rules/profiles/preview')
   @HttpCode(HttpStatus.OK)
   async previewProfile(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.previewProfile(a, body) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('rules/profiles')
   async addProfile(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.addProfile(a, body) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Patch('rules/:id')
   async updateRule(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown) { return { success: true, data: await this.svc.updateRule(a, id, body) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Delete('rules/:id')
   async deleteRule(@Actor() a: ActorContext, @Param('id') id: string) { return { success: true, data: await this.svc.deleteRule(a, id) }; }
 
   @Get('suppressions')
   async suppressions(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.listSuppressions(a, biz(q)) }; }
 
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('suppressions')
   async suppress(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.createSuppression(a, body) }; }
 
+  @ObjectScope('filtered', 'owner')
   @Post('suppressions/:id/revoke')
   @HttpCode(HttpStatus.OK)
   async revoke(@Actor() a: ActorContext, @Param('id') id: string) { return { success: true, data: await this.svc.revokeSuppression(a, id) }; }
 
+  @ObjectScope('filtered', 'owner')
   @Get('notify-policy')
   async policy(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.getPolicy(a, biz(q)) }; }
 
+  @StepUp('monitoring.notify')
+  @ObjectScope('filtered', 'owner')
   @Put('notify-policy')
   async putPolicy(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
     this.fresh(req);
@@ -102,21 +118,27 @@ export class MonitoringController {
     assertFresh(u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null, { action: 'monitoring.autoticket' });
   }
 
+  @ObjectScope('filtered', 'owner')
   @Get('ticket-policy')
   async ticketPolicy(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.getTicketPolicy(a, biz(q)) }; }
 
+  @StepUp('monitoring.autoticket')
+  @ObjectScope('filtered', 'owner')
   @Put('ticket-policy')
   async putTicketPolicy(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
     this.freshTicket(req);
     return { success: true, data: await this.svc.putTicketPolicy(a, body) };
   }
 
+  @StepUp('monitoring.autoticket')
+  @ObjectScope('owner')
   @Delete('ticket-policy')
   async removeTicketPolicy(@Actor() a: ActorContext, @Query() q: Record<string, unknown>, @Req() req: Request) {
     this.freshTicket(req);
     return { success: true, data: await this.svc.removeTicketPolicy(a, q.scope === 'global' ? 'global' : 'business', biz(q)) };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get('endpoints/:id')
   async endpoint(@Actor() a: ActorContext, @Param('id') id: string) { return { success: true, data: await this.svc.endpointView(a, id) }; }
 }

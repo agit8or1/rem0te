@@ -6,6 +6,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { SearchService } from './search.service';
 import { parseSearchQuery } from './query';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /** Per client address per minute. A debounced palette sends a few per word. */
 export const SEARCH_RATE_LIMIT = 120;
@@ -22,6 +23,9 @@ export const SEARCH_RATE_LIMIT = 120;
  * Not audited and not logged: a keystroke is not an event, and the query is
  * what someone was looking for. `no-store` keeps it out of shared caches.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer', 'endpoint', 'filtered', 'owner')
 @AuthorizedInHandler('service')
 @Controller('search')
 @UseGuards(JwtAuthGuard)

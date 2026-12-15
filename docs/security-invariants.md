@@ -5272,8 +5272,10 @@ route now declares how it is authorized, or it is refused.**
   lists every route: method and paths, guards, principal, access form with
   its permissions, capabilities, kind or public kind, API-key scopes,
   tenant boundary and where object-level authorization happens. Step-up
-  keys and signed approval are found statically, two calls deep, and say
-  so: an empty list is not evidence of none (§62's `SITE_KEYS` is exact).
+  keys and signed approval were found statically, two calls deep, and said
+  so: an empty list was not evidence of none (§62's `SITE_KEYS` is exact).
+  From 0.203 those columns, and object scope, are each route's own
+  declarations, checked against the code (§196).
   A route reviewed as `platform-admin` must show `assertPlatformAdmin` or
   `isPlatformAdmin` within those two calls, or the generator refuses.
 - **Nothing lost access.** Every route that passed in 0.175 passes, by the
@@ -6460,5 +6462,98 @@ agent still rotated; the migration offered and handed out by nonce. Unit:
 `unit-update-trust-default.mjs`, `unit-agent-migration.mjs`,
 `unit-auto-migration.mjs` (in CI).
 **No real Windows computer has run a standard or signed agent against this release.**
+
+§196 (0.203) is the per-route control declarations
+(`sec.route-inventory-declared-controls`, `docs/access-control.md`,
+`docs/route-inventory.json`). §166 made every route declare how it is
+authorized. **Every route now also declares its step-up, its signed approval
+and its object-level scope, and the declarations are checked against the
+compiled code.**
+
+- **Three declarations, each required**, on the handler or (as a default
+  for every route of the class that declares none) on the class; a
+  handler's replaces the class's. `@StepUp('key', …)` or `@NoStepUp()`: the
+  confirm catalog keys the route may ask for, conditionally or not.
+  `@SignedApproval('plan' | 'policy')` or `@NoSignedApproval()`: the route
+  submits a job plan (`createPlan`, the signer's `submit` / `submitRetry`)
+  or a patch policy (`submitPolicy`) for the approval signer.
+  `@ObjectScope(kind, …)`: `endpoint`, `customer`, `user`, `filtered`,
+  `owner`, `peer` and `platform` are what the code does;
+  `own-account` and `credential` are declared exactly where the route's
+  §166 access gives them, and `platform` must be declared wherever it does;
+  `none` stands alone, and on a route with a path parameter only on
+  `OBJECT_SCOPE_NONE_ROUTES` with its reason (ten public routes whose
+  parameter names a script, a download, a nonce, a slug or a signed file).
+  The rule is `common/route-controls.ts`; only
+  `decorators/route-controls.decorator.ts` sets the three metadata keys.
+  The decorators change no behaviour.
+- **The bootstrap half.** `RouteControlsInventory` walks Nest's controller
+  table and the API refuses to start when a route lacks a declaration,
+  names a key outside the catalog or an unknown kind, declares a
+  structural kind its access does not give (or omits one it does), declares
+  an unreviewed `none` on a parameterised route, or a reviewed entry names
+  no route. It logs the count per control. It cannot read the code, only
+  what the code says about itself.
+- **The static half** (`scripts/lib/route-controls-analysis.mjs`, run by
+  `gen-route-inventory.mjs` in CI and by `unit-route-controls.mjs`). It
+  reads `dist` and follows each handler's calls up to twelve hops (past the
+  fixed point; findings stop changing at five): `this.<svc>.<m>(` to the
+  injected service by its constructor parameter type, `this.<m>(` to the
+  class's own or inherited method, a bare call to a function at the top of
+  the same compiled file, and `(0, mod_1.fn)(` to a function another file of
+  the API exports. It does not descend into AccessControlService, whose
+  calls are what it looks for. In what it reaches it finds the step-up
+  keys (`assertFresh(… { action })`, `stepUp.assert(req, '…')`,
+  `FreshAuthNeeded('…')`, a catalog key handed to a wrapper whose own body
+  asserts with a variable action, and `fresh.auth.passkey` where
+  `phishingResistant` is set), the signer calls and the scope calls and
+  comparisons. **What it finds must equal what the route declares**, apart
+  from `STATIC_REVIEWED`: `unseen` (a control the route has that the
+  reading cannot see; the route must declare it) and `unreachable` (a
+  control on the route's path that this route can never trigger; the route
+  must not declare it). Each entry has its reason. 0.203 has three, all
+  `unreachable`: a ClientSt0r proposal and fix are refused in direct mode
+  before `actions.direct` would be asked, and the public API's enrolment
+  passes `via: 'api-key'`, so `enrollment.create` is never asked.
+- **What the static half cannot see, and so never claims.** A call through
+  a variable, a callback or an object other than `this`; a provider
+  injected by token or `forwardRef` (its parameter type is not a class); a
+  module outside `dist`; code reached only by an event, a queue or the
+  worker. A found call is *reachable*, not proof that it runs on every
+  path or that its result constrains the lookup the route makes: a
+  `resolveScope` computed and then ignored still counts as `filtered`, and
+  `owner` is a pattern (a record compared with, or looked up by, the
+  caller's business or user id), not a proof of ownership. An empty
+  finding on a route is not proof of no check, only of none the reading
+  recognises. The bootstrap half and the static half disagree only when a
+  build is checked by one and not the other; CI runs both on the same
+  `dist`.
+- **Seeded from the reading.** 0.203's 880 decorator lines were written
+  from the static half's own findings (majority value on the class, the
+  rest on the handler), so on the day they were written the two agree by
+  construction; what was read by hand is every difference the reading
+  could not settle (`STATIC_REVIEWED`), every parameterised route with no
+  scope call or comparison it recognises, and samples of the rest. The
+  check earns its keep from here on: a route added, or a step-up, signer
+  call or scope check added or removed, fails CI until the declaration
+  moves with it. Against 0.198's two-calls-deep columns, 44 routes
+  gained a step-up key; one lost one, by review (`enrollment.create` on the
+  public API's enrolment, which can never ask it); and four gained signed approval:
+  `SoftwareController.quickInstall` and `DeviceBulkController.run`
+  (`plan`), `PatchingController.createPolicy` and `createSeries`
+  (`policy`). Every confirm catalog key is declared by at least one route.
+  Every parameterised route with no scope call or comparison the reading
+  recognises was read: the ten on the reviewed list are public by design,
+  and none was a missing check.
+
+Proof: `unit-route-controls.mjs` (CI, the same step as the route
+inventory): the rule, the bootstrap refusal, every route of the build
+declared and equal to what its handler reaches, every catalog key
+declared, and mutations of the real build caught (a step-up declaration
+removed, a fake one added, a signed approval dropped or faked, an endpoint
+scope undeclared, a declaration deleted outright, a reviewed-unreachable key
+declared anyway). The API started against a scratch database with the
+count line logged. **A declaration is a reading of the code, not a test of
+it: no route's declared controls have been exercised on a real server.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -10,6 +10,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { AgentAutoMigrationService } from './agent-auto-migration.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 const ID = /^[a-z0-9]{20,40}$/;
 
@@ -18,6 +19,9 @@ const ID = /^[a-z0-9]{20,40}$/;
  * page, read live. computers:view; the counts are only of computers this
  * person can see (acl.endpointVisibilityWhere), the rest is platform facts.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('agent-signing')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class AgentSigningController {
@@ -38,6 +42,9 @@ export class AgentSigningController {
  * no route that migrates a computer: that stays Upgrade to full agent,
  * POST /endpoints/:id/agent/migrate, under the person's own access.
  */
+@StepUp('agent.automigrate')
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/agent-auto-migration')
 @UseGuards(PlatformAdminGuard)
 export class AgentAutoMigrationController {
@@ -48,6 +55,7 @@ export class AgentAutoMigrationController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @NoStepUp()
   @Get()
   async get(@Actor() actor: ActorContext) {
     return { success: true, data: await this.svc.getSettings(actor) };

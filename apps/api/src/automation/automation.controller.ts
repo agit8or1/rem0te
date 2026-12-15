@@ -8,6 +8,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { AutomationService } from './automation.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Automation schedules (0.58). Proposing, reading, pausing, resuming and
@@ -16,6 +17,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * Creating, resuming and revoking need a fresh sign-in (catalog key
  * automation.policy); pausing never does, because it only narrows.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer', 'endpoint', 'owner')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -32,11 +36,14 @@ export class AutomationController {
     assertFresh(this.freshMethod(req), { action: 'automation.policy' });
   }
 
+  @ObjectScope('customer', 'endpoint', 'filtered')
   @Get('automation/schedules')
   async list(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: { readiness: await this.svc.readiness(), schedules: await this.svc.list(actor, businessId) } };
   }
 
+  @StepUp('actions.direct', 'automation.policy', 'policy.neverexpire')
+  @ObjectScope('customer', 'endpoint', 'filtered', 'owner')
   @Post('automation/schedules')
   @RateLimit(10)
   async create(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -45,6 +52,7 @@ export class AutomationController {
   }
 
   /** A schedule's description and next runs, by the signer's own functions. Pure: reads and writes nothing. */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Post('automation/schedules/preview')
   @HttpCode(HttpStatus.OK)
@@ -64,6 +72,7 @@ export class AutomationController {
     return { success: true, data: await this.svc.pause(actor, id, body) };
   }
 
+  @StepUp('automation.policy')
   @Post('automation/schedules/:id/resume')
   @HttpCode(HttpStatus.OK)
   async resume(@Actor() actor: ActorContext, @Param('id') id: string, @Req() req: Request) {
@@ -71,6 +80,7 @@ export class AutomationController {
     return { success: true, data: await this.svc.resume(actor, id) };
   }
 
+  @StepUp('automation.policy')
   @Post('automation/schedules/:id/revoke')
   @HttpCode(HttpStatus.OK)
   async revoke(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {

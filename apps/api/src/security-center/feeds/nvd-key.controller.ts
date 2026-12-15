@@ -6,6 +6,7 @@ import { RateLimit } from '../../common/throttling';
 import type { ActorContext } from '../../rbac/access-control.service';
 import { StepUpService } from '../../auth/step-up.service';
 import { NvdKeyService } from './nvd-key.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../../common/decorators/route-controls.decorator';
 
 /**
  * Settings → Vulnerability feeds → NVD API key (0.147,
@@ -15,6 +16,9 @@ import { NvdKeyService } from './nvd-key.service';
  * last four characters, are read with the feed settings
  * (GET security/vulnerability-feeds); there is no route that returns the key.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('security/vulnerability-feeds/nvd/key')
 @UseGuards(PlatformAdminGuard)
 export class NvdKeyController {
@@ -25,6 +29,7 @@ export class NvdKeyController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @StepUp('security.nvdkey')
   @Put()
   @RateLimit(10)
   async put(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {

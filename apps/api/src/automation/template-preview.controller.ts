@@ -6,6 +6,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { AutomationService } from './automation.service';
 import { TemplatePreviewService } from './template-preview.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * 0.172 (§162): previews, never requests. Its own controller, so §71's exact
@@ -13,6 +14,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * the signer to sign anything or writes anything (no audit row either): a
  * preview is a read.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer', 'endpoint', 'filtered', 'owner')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)

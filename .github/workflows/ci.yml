@@ -196,10 +196,14 @@ jobs:
 
       # 0.176 (§166): every route declares how it is authorized (deny by
       # default; @Public and @AuthorizedInHandler only as reviewed), and the
-      # generated route inventory is current. Either failing fails here.
-      - name: Route access, deny by default, and the route inventory
+      # generated route inventory is current. 0.203 (§196): every route also
+      # declares its step-up, signed approval and object scope, and each
+      # declaration equals what the compiled handler reaches. Any failing
+      # fails here.
+      - name: Route access, deny by default, declared controls, and the route inventory
         run: |
           node apps/api/scripts/unit-route-access.mjs
+          node apps/api/scripts/unit-route-controls.mjs
           node scripts/gen-route-inventory.mjs --check
 
       # 0.156 (§148): the remediation.closed webhook event and its close

@@ -13,6 +13,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 export class IntakeDto {
   @IsBoolean() enabled!: boolean;
@@ -43,23 +44,29 @@ export class PublicRequestDto {
   @IsOptional() @IsNumber() elapsedMs?: number;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner')
 @Controller('support-requests')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SupportRequestsController {
   constructor(private readonly svc: SupportRequestsService) {}
 
+  @ObjectScope('filtered', 'owner')
   @Get('intake')
   async getIntake(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.svc.getIntake(actor, businessId) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Patch('intake')
   async setIntake(@Actor() actor: ActorContext, @Body() dto: IntakeDto, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.svc.setIntake(actor, businessId, dto.enabled, dto.regenerate === true) };
   }
 
   /** A signed-in business user asking for help (no capability needed). */
+  @ObjectScope('filtered', 'owner')
   @Post()
   @RateLimit(10)
   async submit(@Actor() actor: ActorContext, @Body() dto: PortalRequestDto) {
@@ -75,6 +82,7 @@ export class SupportRequestsController {
     return { success: true, data: await this.svc.list(actor, { businessId, status, mine: mine === '1' || mine === 'true' }) };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get(':id')
   @RequireCapability(CAP.SUPPORT_REQUESTS)
   async detail(@Actor() actor: ActorContext, @Param('id') id: string) {
@@ -86,6 +94,7 @@ export class SupportRequestsController {
    * AND the computer's visibility; served inert: nosniff, a sandboxing CSP,
    * never cached, never as anything but its own type.
    */
+  @ObjectScope('endpoint', 'filtered')
   @Get(':id/attachments/:aid')
   @RequireCapability(CAP.SUPPORT_REQUESTS)
   async attachment(@Actor() actor: ActorContext, @Param('id') id: string, @Param('aid') aid: string, @Res() res: Response) {
@@ -103,6 +112,7 @@ export class SupportRequestsController {
     res.send(a.bytes);
   }
 
+  @ObjectScope('filtered')
   @Get(':id/handoff-candidates')
   @RequireCapability(CAP.SUPPORT_REQUESTS)
   async candidates(@Actor() actor: ActorContext, @Param('id') id: string) {
@@ -150,6 +160,9 @@ export class SupportRequestsController {
  * alone, every route is rate-limited, and nothing returned names a computer,
  * an email address or another request.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('public/support')
 export class PublicSupportController {
   constructor(private readonly svc: SupportRequestsService) {}
@@ -168,6 +181,7 @@ export class PublicSupportController {
     return { success: true, data: await this.svc.publicSubmit(slug, dto, req.ip) };
   }
 
+  @ObjectScope('credential')
   @Get('status/:token')
   @Public()
   @RateLimit(30)
@@ -175,6 +189,7 @@ export class PublicSupportController {
     return { success: true, data: await this.svc.publicStatus(token) };
   }
 
+  @ObjectScope('credential')
   @Post('status/:token/cancel')
   @Public()
   @RateLimit(5)

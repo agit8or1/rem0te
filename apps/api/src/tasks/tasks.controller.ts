@@ -4,18 +4,23 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { TasksService } from './tasks.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Task progress (0.52): three reads, no writes. Cancelling a scheduled task
  * is the existing POST /actions/:id/cancel, which touches only a plan that
  * has reached no computer.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class TasksController {
   constructor(private readonly tasks: TasksService) {}
 
+  @ObjectScope('filtered', 'owner')
   @Get('tasks')
   async list(@Actor() actor: ActorContext, @Query('state') state?: string, @Query('type') type?: string, @Query('businessId') businessId?: string,
     @Query('siteId') siteId?: string, @Query('mine') mine?: string) {
@@ -29,6 +34,7 @@ export class TasksController {
     return { success: true, data: await this.tasks.mine(actor, since) };
   }
 
+  @ObjectScope('endpoint')
   @Get('endpoints/:id/tasks')
   async endpoint(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.tasks.forEndpoint(actor, id) };

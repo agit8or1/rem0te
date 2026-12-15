@@ -15,6 +15,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP, CAPABILITY_GROUPS } from '../rbac/capabilities';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 // class-validator decorators are REQUIRED — the global ValidationPipe runs with
 // { whitelist: true, forbidNonWhitelisted: true }, so an undecorated property
@@ -70,6 +71,9 @@ class SetActiveDto {
  * consumers keep working through the rename; both paths hit the same
  * business-scoped handlers.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer')
 @Controller(['businesses', 'customers'])
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, PermissionsGuard, CapabilitiesGuard)
@@ -80,6 +84,7 @@ export class BusinessesController {
   ) {}
 
   /** The capability vocabulary, so the UI never hard-codes it. */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Get('capability-catalog')
   capabilityCatalog() {
@@ -89,18 +94,21 @@ export class BusinessesController {
   // No capability gate: the scope filter already limits a business member to
   // their own business, and knowing your own business exists is not a
   // privilege worth withholding.
+  @ObjectScope('filtered')
   @Get()
   async list(@Actor() actor: ActorContext, @Query('search') search?: string) {
     const data = await this.businesses.findAll(actor, search);
     return { success: true, data };
   }
 
+  @ObjectScope('customer', 'filtered')
   @Get(':id')
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     const data = await this.businesses.findOne(actor, id);
     return { success: true, data };
   }
 
+  @ObjectScope('platform')
   @Post()
   async create(@Actor() actor: ActorContext, @Body() dto: CreateBusinessDto) {
     const data = await this.businesses.create(actor, dto);
@@ -113,12 +121,14 @@ export class BusinessesController {
     return { success: true, data };
   }
 
+  @ObjectScope('customer', 'platform')
   @Patch(':id/archive')
   async archive(@Actor() actor: ActorContext, @Param('id') id: string) {
     const data = await this.businesses.archive(actor, id);
     return { success: true, data };
   }
 
+  @ObjectScope('customer', 'platform')
   @Delete(':id')
   async remove(@Actor() actor: ActorContext, @Param('id') id: string) {
     const data = await this.businesses.remove(actor, id);
@@ -141,6 +151,7 @@ export class BusinessesController {
     return { success: true, data };
   }
 
+  @ObjectScope('customer', 'owner', 'user')
   @Patch(':id/users/:userId/capabilities')
   @RequireCapability(CAP.USERS_MANAGE)
   async setCapabilities(
@@ -153,6 +164,7 @@ export class BusinessesController {
     return { success: true, data };
   }
 
+  @ObjectScope('customer', 'owner', 'user')
   @Patch(':id/users/:userId/active')
   @RequireCapability(CAP.USERS_MANAGE)
   async setActive(
@@ -165,6 +177,8 @@ export class BusinessesController {
     return { success: true, data };
   }
 
+  @StepUp('permissions.change')
+  @ObjectScope('customer', 'user')
   @Post(':id/users/:userId/reset-access')
   @RequireCapability(CAP.USERS_MANAGE)
   async resetAccess(
@@ -180,6 +194,7 @@ export class BusinessesController {
     return { success: true, data };
   }
 
+  @ObjectScope('customer', 'owner', 'user')
   @Delete(':id/users/:userId')
   @RequireCapability(CAP.USERS_MANAGE)
   async removeUser(

@@ -7,12 +7,16 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { BlackoutService } from './blackout.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Patch blackout windows (0.117, §111). Reading needs the customer in scope;
  * who may set or end one is decided in the service. There is no edit route:
  * a blackout is set, and may be ended early, never changed.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('customer', 'owner', 'platform')
 @Controller('patching/blackouts')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -29,12 +33,14 @@ export class BlackoutController {
     return { success: true, data: await this.svc.list(actor, businessId || null) };
   }
 
+  @ObjectScope('customer', 'owner')
   @Post()
   @RateLimit(10)
   async create(@Actor() actor: ActorContext, @Body() body: unknown) {
     return { success: true, data: await this.svc.create(actor, body) };
   }
 
+  @StepUp('patching.blackout')
   @Post(':id/end')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)

@@ -21,6 +21,7 @@ import { COMPUTERS_PAGE } from './openapi-meta';
 import { PublicUrlService } from '../platform/public-url.service';
 import { SecurityReadService } from './security-read.service';
 import { SecurityRequestsService } from './security-requests.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 // ── Public API v1 ────────────────────────────────────────────────────────────
 
@@ -34,6 +35,9 @@ import { SecurityRequestsService } from './security-requests.service';
 // and stops the API from starting (ApiKeyRouteInventory). Every handler runs
 // inside the machine context, so assertFresh refuses it and every audit row
 // it writes names the key.
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @UseInterceptors(MachineContextInterceptor)
 @Controller('pub/v1')
 @Public()
@@ -81,6 +85,7 @@ export class PublicApiController {
 
   // ── System ────────────────────────────────────────────────────────────────
   // The one reviewed identity-only route (route-policy.ts IDENTITY_ONLY_ROUTES).
+  @ObjectScope('owner')
   @Get('whoami')
   @IdentityOnly('Answers only the key\'s own id, business and scopes; reads and writes nothing else.')
   async whoami(@Req() req: Request) {
@@ -104,6 +109,7 @@ export class PublicApiController {
     return { success: true, data: await this.businesses.findAll(this.actor(req), search) };
   }
 
+  @ObjectScope('customer', 'filtered')
   @Get(['businesses/:id', 'companies/:id'])
   @RequireScopes('companies:read')
   async getBusiness(@Req() req: Request, @Param('id') id: string) {
@@ -113,6 +119,7 @@ export class PublicApiController {
   // Creating a business is a platform-operator action; BusinessesService
   // asserts Platform Admin, which an API key never is. Kept so the route
   // returns a clear 403 instead of a 404.
+  @ObjectScope('platform')
   @Post(['businesses', 'companies'])
   @RequireScopes('companies:write')
   @HttpCode(HttpStatus.CREATED)
@@ -121,6 +128,7 @@ export class PublicApiController {
   }
 
   // ── Users ─────────────────────────────────────────────────────────────────
+  @ObjectScope('customer')
   @Get('users')
   @RequireScopes('users:read')
   async listUsers(@Req() req: Request) {
@@ -131,6 +139,7 @@ export class PublicApiController {
   // 0.161 (§152, the owner's decision of 2026-12-09): a key adds Business
   // Users only, with at most the Business User defaults. The invitation goes
   // by email to the person; no invite token is ever returned to the key.
+  @ObjectScope('customer', 'filtered')
   @Post('users/invite')
   @RequireScopes('users:write')
   @HttpCode(HttpStatus.CREATED)
@@ -155,6 +164,7 @@ export class PublicApiController {
     };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get('computers/:id')
   @RequireScopes('computers:read')
   async getComputer(@Req() req: Request, @Param('id') id: string) {
@@ -162,6 +172,7 @@ export class PublicApiController {
   }
 
   // ── Managed enrollment ───────────────────────────────────────────────────
+  @ObjectScope('endpoint', 'filtered')
   @Post('enrollment/tokens')
   @RequireScopes('enrollment:write')
   @HttpCode(HttpStatus.CREATED)

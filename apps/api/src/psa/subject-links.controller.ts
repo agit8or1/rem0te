@@ -4,6 +4,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { TicketSubjectLinksService } from './subject-links.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Ticket links for a computer's security findings and state (0.173,
@@ -11,6 +12,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * the device's tickets routes (0.48) are unchanged. The service resolves
  * scope first: another business's computer is a 404.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller('endpoints/:id/ticket-links')
 @AuthorizedInHandler('service')
 export class TicketSubjectLinksController {

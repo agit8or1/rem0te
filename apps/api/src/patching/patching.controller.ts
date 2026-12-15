@@ -10,6 +10,7 @@ import { PatchingService } from './patching.service';
 import { PatchPolicyService } from './policies.service';
 import { PatchSeriesService } from './series.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Staged Windows patching (v0.27). Reading posture, building deployments and
@@ -21,6 +22,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * is approved on the signer too; creating or revoking one here needs a fresh
  * sign-in, and nothing here can approve one or sign under one.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'owner')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -43,6 +47,8 @@ export class PatchingController {
   }
 
   /** Two approvals, like any ring: this only builds the one-computer deployment and requests its canary. */
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
   @Post('endpoints/:id/patches/install')
   @HttpCode(HttpStatus.CREATED)
   @RateLimit(10)
@@ -50,16 +56,20 @@ export class PatchingController {
     return { success: true, data: await this.patching.installOnEndpoint(actor, id, body, this.freshMethod(req)) };
   }
 
+  @ObjectScope('platform')
   @Get('patching/preflight')
   async preflight(@Actor() actor: ActorContext) {
     return { success: true, data: await this.policies.preflight(actor) };
   }
 
+  @ObjectScope('endpoint')
   @Get('patching/policies')
   async listPolicies(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.policies.list(actor, businessId) };
   }
 
+  @StepUp('patching.policy', 'policy.neverexpire')
+  @SignedApproval('policy')
   @Post('patching/policies')
   @RateLimit(10)
   async createPolicy(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -68,6 +78,7 @@ export class PatchingController {
   }
 
   /** 0.53: a window's description and next openings, by the signer's own functions. Pure: reads and writes nothing. */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Post('patching/window-preview')
   @HttpCode(HttpStatus.OK)
@@ -81,6 +92,7 @@ export class PatchingController {
     return { success: true, data: await this.policies.detail(actor, id) };
   }
 
+  @StepUp('patching.policy')
   @Post('patching/policies/:id/revoke')
   @HttpCode(HttpStatus.OK)
   async revokePolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
@@ -90,6 +102,7 @@ export class PatchingController {
 
   // ── 0.50: company-wide and assignable policies, and each computer's setting ──
 
+  @ObjectScope('endpoint')
   @Get('endpoints/:id/patch-policy')
   async endpointPolicy(@Actor() actor: ActorContext, @Param('id') id: string) {
     const eff = await this.series.effective(actor, id);
@@ -100,6 +113,8 @@ export class PatchingController {
   }
 
   /** computers:edit on that computer; the step-up is checked inside, after the change is known (setOverride). */
+  @StepUp('patching.override')
+  @ObjectScope('endpoint')
   @Put('endpoints/:id/patch-policy')
   @RateLimit(20)
   async setEndpointPolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
@@ -107,11 +122,14 @@ export class PatchingController {
     return { success: true, data: { ...out, ...(await this.series.effective(actor, id, 'computers:edit')) } };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Get('patching/series')
   async listSeries(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.series.list(actor, businessId) };
   }
 
+  @StepUp('patching.policy', 'policy.neverexpire')
+  @SignedApproval('policy')
   @Post('patching/series')
   @RateLimit(10)
   async createSeries(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -119,6 +137,8 @@ export class PatchingController {
     return { success: true, data: await this.series.create(actor, body, this.freshMethod(req)) };
   }
 
+  @StepUp('patching.policy')
+  @ObjectScope('owner')
   @Post('patching/series/:id/retire')
   @HttpCode(HttpStatus.OK)
   async retireSeries(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
@@ -127,17 +147,20 @@ export class PatchingController {
   }
 
   /** 0.118: which of the caller's computers are still offered a KB or CVE. Read only, computers:view (§112). */
+  @ObjectScope('filtered')
   @Get('patching/references')
   @RateLimit(30)
   async references(@Actor() actor: ActorContext, @Query('q') q: string, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.patching.references(actor, q, businessId) };
   }
 
+  @ObjectScope('filtered')
   @Get('patching/candidates')
   async candidates(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.patching.candidates(actor, businessId) };
   }
 
+  @ObjectScope('endpoint')
   @Get('patching/deployments')
   async list(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.patching.list(actor, businessId) };
@@ -149,11 +172,14 @@ export class PatchingController {
     return { success: true, data: await this.patching.create(actor, body) };
   }
 
+  @ObjectScope('endpoint')
   @Get('patching/deployments/:id')
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.patching.detail(actor, id) };
   }
 
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
   @Post('patching/deployments/:id/rings/:ring/request')
   @HttpCode(HttpStatus.CREATED)
   @RateLimit(10)
