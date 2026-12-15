@@ -232,8 +232,22 @@ one up):
   *Settings → Remote access* counts what is pending, overdue, retrying,
   failed and held by a pause, and when the last pass ran. Overdue and failed
   devices are on the dashboard's work queue (*Password rotation overdue*,
-  for anyone who may edit the device). No email or webhook is sent for them
-  yet.
+  for anyone who may edit the device).
+- **Being told (0.211).** The work queue is read only when someone opens it.
+  To be emailed or sent a webhook, add the **Credential rotation** monitor
+  (*Settings → Monitoring → New monitor*; it is not in *Add recommended*). It
+  raises one alert per device when a staged rotation (from rotate after use,
+  from someone losing access, or by hand) has waited more than `hours` for the
+  device's acknowledgement (default 24, never less, at most 720), or when
+  rotate after use gave up on the password in force (`failed`, on by
+  default). The alert then follows the notification policy, maintenance
+  windows and automatic tickets like any other. It clears **only** when the
+  device acknowledges a new password, or when nothing is pending or given up
+  any more, and the resolve note says which: staging the rotation again keeps
+  it open, saying a new rotation is staged and not acknowledged. The alert
+  names the device, the cause, the times and the attempt count, never a
+  password, the RustDesk ID or the staging error. See
+  [Monitoring](monitoring.md#credential-rotation-0211).
 - `ROTATE_AFTER_USE_SWEEP=off` stops it. It is a test switch: never set it in
   production. Admin → Security flags it.
 

@@ -3658,6 +3658,7 @@ enum MonitorKind {
   DRILL_FAILED // 0.81: the newest non-simulated restore drill within N days failed (opt-in)
   RPO_EXCEEDED // 0.81: the newest recovery point is older than the RPO target (opt-in)
   SECURITY_POLICY_DRIFT // 0.133: a computer out of a security policy's compliance, from the drift history (opt-in, §125)
+  CREDENTIAL_ROTATION // 0.211: a staged password rotation not acknowledged in time, or rotate after use given up (opt-in, §206)
 }
 
 enum AlertSeverity {

@@ -242,6 +242,34 @@ still drifting or unknown, and releases the rest to be told about on their own. 
 automatically, and a Business User does not see it but still sees each device's alert
 ([security-policies.md](security-policies.md#grouping-a-mass-drift-0142)).
 
+### Credential rotation (0.211)
+
+**Credential rotation** alerts when a device's RustDesk password should have been replaced and has not
+been ([connecting.md](connecting.md#rotate-after-use-0194)). Two causes, one alert per device, keyed
+`<monitor>:<computer>`:
+
+- **overdue**: a rotation was staged (by rotate after use, by someone losing access, or with *Rotate
+  credential*) and the device has not acknowledged it for `hours` (default 24, at least 24 — the console's
+  own overdue window — and at most 720);
+- **failed**: rotate after use gave up on the password in force after five failed stagings, and the device
+  has not acknowledged a rotation since the password was handed out (`failed`, default on).
+
+It is not in *Add recommended* and has its own kind set; it runs on the same cadence as the kinds above and
+reads only what the server already stores (the rotation columns and the rotate-after-use job), so nothing
+is asked of the agent. **Staged is not done**: while an open alert's device has a rotation staged again,
+the alert stays open and its title says a new rotation is staged and not acknowledged. It clears when the
+device acknowledges a new password (*Cleared: the device acknowledged a new password*), or when nothing is
+pending or given up any more (*Cleared: no rotation is overdue or given up …*, which says no acknowledgement
+was recorded). Its evidence is the server's stored record, never fresh telemetry.
+
+The alert carries the device's name, the cause, when the rotation was staged or the password handed out,
+whether it reached the device, the last acknowledgement and the attempt count. **Never a password, its
+ciphertext, the device secret, the RustDesk ID or the staging error** (an exception's text is not under
+the monitor's control; it is on the device's audit history). The same holds for the email and webhook it
+sends. **No real device or mail server has been through it**: the proof is `unit-rotation-alerts.mjs` and
+`e2e-rotation-alerts.mjs` (a scratch API, synthetic rotation rows, the real confirm-rotation route, a
+loopback mail sink and webhook receiver).
+
 ### Automatic tickets (0.55)
 
 **Monitoring → Monitoring policies → Automatic tickets** opens a ticket in the PSA when

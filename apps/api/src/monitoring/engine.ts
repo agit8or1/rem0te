@@ -15,6 +15,7 @@ import { Posture } from '../patching/posture';
 import { STALE_AFTER_MS } from '../patching/summary';
 import { drillVerdict, failedVerdict, rpoVerdict, staleVerdict, type AssetFacts, type BackupVerdict } from '../backups/state';
 import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, driftGrouping, type DriftAlertVerdict } from './drift-alerts';
+import { ROTATION_ALERT_HOURS, rotationAlertVerdict, type RotationAlertInput, type RotationAlertVerdict } from './rotation-alerts';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -26,6 +27,8 @@ export const MONITOR_KINDS = [
   'BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED',
   // 0.133: security policy drift (security-center/, drift-alerts.ts), opt-in, never recommended. See SECURITY_KINDS.
   'SECURITY_POLICY_DRIFT',
+  // 0.211: a credential rotation overdue or given up (rotation-alerts.ts), opt-in, never recommended. See ROTATION_KINDS.
+  'CREDENTIAL_ROTATION',
 ] as const;
 export type MonitorKind = (typeof MONITOR_KINDS)[number];
 export const SEVERITIES = ['INFO', 'WARNING', 'CRITICAL'] as const;
@@ -129,6 +132,13 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
     hours: ints(DRIFT_HOURS.min, DRIFT_HOURS.max).default(DRIFT_HOURS.def), conflicts: z.boolean().default(true),
     group: ints(0, DRIFT_GROUP.max).refine((g) => g === 0 || g >= DRIFT_GROUP.min, `group is 0 (off) or ${DRIFT_GROUP.min}-${DRIFT_GROUP.max}`).optional(),
     groupMinutes: ints(DRIFT_GROUP_MINUTES.min, DRIFT_GROUP_MINUTES.max).optional(),
+  }).strict(),
+  // 0.211 (sec.rotation-overdue-notify, §206): opt-in, never in RECOMMENDED.
+  // See evaluateRotation. `hours` is how long a staged rotation may wait for
+  // the device's acknowledgement (never under the console's 24-hour overdue
+  // window); `failed` whether a rotation after use given up raises too.
+  CREDENTIAL_ROTATION: z.object({
+    hours: ints(ROTATION_ALERT_HOURS.min, ROTATION_ALERT_HOURS.max).default(ROTATION_ALERT_HOURS.def), failed: z.boolean().default(true),
   }).strict(),
 };
 
@@ -590,6 +600,29 @@ export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId:
     name: i.name, policyId: i.policyId, state: i.state, since: i.since.getTime(), revision: i.revision,
     visitedAt: i.visitedAt ? i.visitedAt.getTime() : null, now: now.getTime(), hours: P.hours, conflicts: P.conflicts,
   });
+}
+
+/**
+ * 0.211 (sec.rotation-overdue-notify, §206): the rotation kind. Read from what
+ * the server already stores about each computer's permanent password
+ * (RustdeskNode's rotation columns, 0.162 §153, and RotateAfterUseJob, 0.205
+ * §199) by the monitoring sweep, on the inventory cadence. Nothing is asked
+ * of the agent and nothing is written but the alert. Opt-in: not in
+ * RECOMMENDED. Its own set, as SECURITY_KINDS is.
+ *
+ * One alert per computer (dedupKeyOf), raised on the computer, so the alert
+ * list's visibility rule (alertWhere), notification policies, maintenance
+ * windows, alert quality rules and PSA tickets apply unchanged.
+ * rotation-alerts.ts (pure) decides; this only parses the parameters.
+ */
+export const ROTATION_KINDS: ReadonlySet<MonitorKind> = new Set(['CREDENTIAL_ROTATION']);
+
+export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'hours' | 'failed'>): RotationAlertVerdict | { verdict: 'skip'; reason: string } {
+  if (rule.kind !== 'CREDENTIAL_ROTATION') return { verdict: 'skip', reason: 'not a rotation rule' };
+  const p = parseParams(rule.kind, rule.params);
+  if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
+  const P = p.params as { hours: number; failed: boolean };
+  return rotationAlertVerdict({ ...i, hours: P.hours, failed: P.failed });
 }
 
 /**

@@ -570,10 +570,26 @@
       "area": "security",
       "title": "Notify (email, webhook) when a credential rotation is overdue or an automatic rotation failed",
       "docs": "docs/connecting.md",
+      "release": "0.211",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-rotation-alerts.mjs",
+        "apps/api/scripts/e2e-rotation-alerts.mjs"
+      ],
+      "blockedBy": "Proved against a scratch database with synthetic rotation rows, the real confirm-rotation route, a loopback SMTP sink and a loopback webhook receiver only; not deployed, and no real device, mail server or webhook receiver has been through it.",
+      "note": "Found building sec.rotation-queue-fairness (0.205, §199). Built in 0.211 (§206): an opt-in monitor kind, CREDENTIAL_ROTATION (Settings → Monitoring; never in Add recommended, created by no code or migration), evaluated by the monitoring sweep on the inventory cadence from RustdeskNode's rotation columns and RotateAfterUseJob (one findMany, no secret column selected). One alert per computer: overdue (a staged rotation from rotate after use, revocation or by hand not acknowledged for `hours`, 24–720, never under the console's ROTATION_OVERDUE_HOURS) or failed (rotate after use gave up for the release in force, `failed` default on). Staged again holds an open alert; it clears only on the device's acknowledgement (named as such) or when nothing is pending or given up (which says no acknowledgement was recorded). It goes through the ordinary alert lifecycle, so notification policies (email, webhook), maintenance windows, alert quality rules and automatic tickets apply unchanged (0176 adds the kind to the auto-ticket CHECK). The alert carries the device name, cause, times and attempts, never a password, ciphertext, device secret, RustDesk ID or the staging error. Proof: unit-rotation-alerts.mjs (CI) and e2e-rotation-alerts.mjs (run-e2e.sh): opt-in, configure permission, the 24-hour floor, raise for overdue and failed, none for a fresh staging or a customer without the monitor, mail to a confirmed recipient, the global webhook, a maintenance-window hold, no secret in any alert, API view, mail or webhook, staged-again holds, a refused confirmation clears nothing, the acknowledgement resolves with the resolved mail, removing the monitor closes the rest. A refused confirmation (digest mismatch) or a revocation staging that was refused raises nothing until the rotation is overdue (sec.rotation-notify-refusals)."
+    },
+    {
+      "id": "sec.rotation-notify-refusals",
+      "area": "security",
+      "title": "Alert at once when a device refuses a rotation or a revocation staging is refused",
+      "docs": "docs/monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.rotation-queue-fairness (0.205, §199). Overdue and failed rotations are counted on Settings → Remote access and listed on the dashboard's work queue, but nothing is sent: the work queue is read when someone opens it. The existing route for a notification is a monitor kind (like SECURITY_POLICY_DRIFT, opt-in), which would bring notification policies, maintenance-window holds and the alert lifecycle; not built."
+      "note": "Found building sec.rotation-overdue-notify (0.211, §206). The CREDENTIAL_ROTATION monitor raises when a staged rotation is overdue (24 hours at least) or rotate after use gave up. A confirmation the device sent with the wrong digest (ENDPOINT_CREDENTIAL_ROTATION_FAILED, §201) leaves the rotation staged, and a rotation after access was revoked that could not be staged is recorded only on the automatic offboarding case: neither raises anything until the 24-hour overdue window passes, or at all for one never staged. Not built."
     },
     {
       "id": "ra.rotation-evidence",

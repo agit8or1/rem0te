@@ -46,7 +46,8 @@ const v = (o) => D.driftAlertVerdict(inp(o));
 
 // ── The kind ────────────────────────────────────────────────────────────────
 {
-  check('kind: SECURITY_POLICY_DRIFT is the last monitor kind, after the backup kinds', E.MONITOR_KINDS.at(-1) === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 18 && E.MONITOR_KINDS[16] === 'RPO_EXCEEDED');
+  // 0.211: CREDENTIAL_ROTATION (§206) follows it; SECURITY_POLICY_DRIFT stays at index 17, right after the backup kinds.
+  check('kind: SECURITY_POLICY_DRIFT comes right after the backup kinds, and only 0.211\'s CREDENTIAL_ROTATION after it', E.MONITOR_KINDS[17] === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 19 && E.MONITOR_KINDS[16] === 'RPO_EXCEEDED' && E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION');
   check('kind: opt-in — no RECOMMENDED monitor has it, and no recommended key names it', !E.RECOMMENDED.some((r) => r.kind === 'SECURITY_POLICY_DRIFT') && !E.RECOMMENDED_KEYS.some((k) => /drift|security/.test(k)));
   check('kind: its own set, exactly it; the backup set is unchanged', j([...E.SECURITY_KINDS]) === j(['SECURITY_POLICY_DRIFT']) && j([...E.BACKUP_KINDS]) === j(['BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED']));
   const svc = readFileSync(join(here, '..', 'src', 'monitoring', 'monitoring.service.ts'), 'utf8');
@@ -147,7 +148,8 @@ const v = (o) => D.driftAlertVerdict(inp(o));
       && /x\."endedAt" IS NULL AND x\."expiresAt" > NEW\."createdAt"/.test(sql));
   check('0122: SecurityException\'s end-only trigger is not touched, and no reminder column holds text', !/security_exception_end_only/.test(sql.replace(/^--.*$/gm, '')) && !/"reason"|"text"|"subject"/.test(sql));
   const kinds = /"MonitorTicketPolicy_kinds" CHECK \(\s*"kinds" IS NULL OR "kinds" <@ ARRAY\[([^\]]*)\]/.exec(sql)?.[1];
-  check('0122: the automatic-ticket kinds CHECK is MONITOR_KINDS, in order', kinds && j(kinds.split(',').map((x) => x.trim().replace(/'/g, ''))) === j(E.MONITOR_KINDS), kinds);
+  // 0.211: 0122's CHECK is MONITOR_KINDS as it stood then (the first 18), in order; 0176 re-makes it with CREDENTIAL_ROTATION (unit-rotation-alerts.mjs).
+  check('0122: the automatic-ticket kinds CHECK is MONITOR_KINDS up to SECURITY_POLICY_DRIFT, in order', kinds && j(kinds.split(',').map((x) => x.trim().replace(/'/g, ''))) === j(E.MONITOR_KINDS.slice(0, 18)), kinds);
 }
 
 if (failures.length) {

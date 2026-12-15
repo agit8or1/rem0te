@@ -7057,4 +7057,51 @@ runs with. A rollout job skipped this way is not re-created when the computer
 is migrated: include it in a new rollout.
 **No real Windows computer has run against this release.**
 
+§206 (0.211) is notification when a credential rotation is overdue or an
+automatic rotation failed (`sec.rotation-overdue-notify`, docs/monitoring.md
+"Credential rotation", docs/connecting.md "Rotate after use"). Until 0.211 an
+overdue or given-up rotation was counted on *Settings → Remote access* and
+listed on the work queue, which are read only when someone opens them; a
+handed-out password could keep working for days with nobody told. Now an
+opt-in monitor kind, `CREDENTIAL_ROTATION`, raises one alert per computer
+from what the server already stores, through the ordinary alert lifecycle,
+so notification policies, maintenance windows, alert quality rules and
+automatic tickets apply unchanged. The checks hold:
+- **Opt-in.** It is never in `RECOMMENDED`, no code or migration creates one,
+  and it is in `ROTATION_KINDS` alone (`SECURITY_KINDS` is unchanged).
+- **Never earlier than the console says overdue.** `hours` is 24 to 720
+  (default 24, the console's `ROTATION_OVERDUE_HOURS`), and the verdict
+  clamps to the same bounds whatever is stored.
+- **Staged is not done.** `rotation-alerts.ts` (pure) raises on an overdue
+  staging or on a rotate-after-use job given up for the release in force
+  (not one about an earlier release, not one acknowledged since). An open
+  alert whose computer has a rotation staged again holds, and is never
+  cleared by it. A clear says *the device acknowledged a new password* only
+  when the device's acknowledgement is at or after the release; otherwise
+  it says that no acknowledgement was recorded.
+- **Nothing secret.** The sweep's read (`evaluateRotationRules`, one
+  `findMany`, written nowhere but through `raise` and `resolveOpen`) selects
+  no password, ciphertext, device secret, RustDesk ID or staging error, and
+  `rotation-alerts.ts` names none of them, so none can reach the alert, the
+  email or the webhook. The staging error stays out on purpose: its text is
+  an exception's, not under the monitor's control.
+- 0176 adds the enum value and re-makes the automatic-ticket kinds CHECK with
+  it, and creates no monitor, column or table.
+
+Proof: `unit-rotation-alerts.mjs` (CI) and `e2e-rotation-alerts.mjs` (port
+4906, its SMTP sink 4907, in `run-e2e.sh` before `device-secret-rotation`):
+no alert without the monitor; a Business User without monitoring:configure
+and a threshold under 24 hours refused; an overdue staging and a given-up
+rotation after use raise, a fresh staging and another customer's (no
+monitor) do not; the customer's policy mails a loopback SMTP sink, the
+global policy posts to a loopback webhook, and a maintenance window holds
+one computer's alert; no password, ciphertext, device secret, RustDesk ID
+or staging error is in any alert, API view, mail or webhook body; staging
+again keeps an alert open; a refused confirmation clears nothing; the
+device's acknowledgement through the real confirm-rotation route resolves
+both alerts with the acknowledged note and the NOC is told; removing the
+monitor closes the rest. **No real device, mail server or webhook receiver has been
+through it.** The rotation rows are synthetic, written the way the services
+write them.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

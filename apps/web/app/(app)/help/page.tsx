@@ -174,6 +174,12 @@ const SECTIONS: Section[] = [
           more than a day is overdue. Settings → Remote access counts what is pending, overdue, failed and held.
         </p>
         <p>
+          <strong className="text-foreground">Being told (0.211).</strong> To get an email or a webhook for an overdue or
+          failed rotation, add the Credential rotation monitor in Monitoring → Monitoring policies (it is off until you do). It follows
+          your notification policy and maintenance windows, stays open while a new rotation waits for the device, and clears
+          only when the device acknowledges. It never carries a password. Tested against a simulated device only.
+        </p>
+        <p>
           <strong className="text-foreground">Rotating disclosed passwords.</strong> Offboarding lists every device you can see
           whose password was handed out since its last acknowledged rotation, and rotates them in one request. A rotation is
           done only when the device acknowledges it: handed to the device is still pending, an offline device stays pending,
