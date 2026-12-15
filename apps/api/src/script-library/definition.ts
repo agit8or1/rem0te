@@ -72,10 +72,11 @@ export function reviewContributors(ids: string[], base: { status: string; contri
 }
 
 /** 0.206 (§200): why a version needs an independent review, or null. */
-export type ReviewReason = 'high_risk' | 'high_risk_content' | 'risk_lowered';
+export type ReviewReason = 'high_risk' | 'high_risk_content' | 'high_risk_patterns' | 'risk_lowered';
 export const REVIEW_REASON_TEXT: Record<ReviewReason, string> = {
   high_risk: 'It is high risk, so someone who did not write or edit it must approve it.',
   high_risk_content: 'This exact content was declared high risk in another version, so someone who did not write or edit it must approve it.',
+  high_risk_patterns: 'The library\'s checks found high-risk patterns in this content (danger findings), so someone who did not write or edit it must approve it, whatever risk it was declared.',
   risk_lowered: 'It lowers the script\'s risk from high, so someone who did not write or edit it must approve it once.',
 };
 
@@ -86,6 +87,13 @@ export const REVIEW_REASON_TEXT: Record<ReviewReason, string> = {
  *   - the version is high risk; or
  *   - its content (SHA-256) was declared high risk in any other version, so
  *     saving the same bytes as low does not dodge the review; or
+ *   - 0.216 (§211, sec.script-risk-relabel-signer): the content has a
+ *     danger finding (actions/script-run.ts classifyContentRisk, the static
+ *     checks' own rules), whatever risk it was declared. The approval signer
+ *     runs the same rules and treats such a proposal as high risk, so the
+ *     library asks for the review (and the reviewer's passkey attestation)
+ *     the signer will ask for. 0172's SQL cannot run these rules; the
+ *     service sets the flag, and 0180 lets it be raised, never lowered;
  *   - an earlier version of the script is high risk and no version after the
  *     newest of those was independently approved: lowering a script's risk
  *     from high needs a second person, once.
@@ -93,9 +101,10 @@ export const REVIEW_REASON_TEXT: Record<ReviewReason, string> = {
  * `prior` is every other version of the script with its own independence.
  * Pure: the caller reads the rows.
  */
-export function reviewReason(v: { risk: string; version: number }, prior: { version: number; risk: string; independent: boolean }[], contentDeclaredHigh: boolean): ReviewReason | null {
+export function reviewReason(v: { risk: string; version: number }, prior: { version: number; risk: string; independent: boolean }[], contentDeclaredHigh: boolean, contentPatternsHigh = false): ReviewReason | null {
   if (v.risk === 'high') return 'high_risk';
   if (contentDeclaredHigh) return 'high_risk_content';
+  if (contentPatternsHigh) return 'high_risk_patterns';
   const highs = prior.filter((p) => p.version < v.version && p.risk === 'high').map((p) => p.version);
   if (highs.length) {
     const newest = Math.max(...highs);

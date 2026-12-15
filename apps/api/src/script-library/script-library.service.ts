@@ -9,6 +9,7 @@ import { assertFresh } from '../security-controls/review';
 import { ApprovalModeProbe } from '../actions/approval-mode';
 import { REVIEW_REASON_TEXT, VersionFields, contentProblem, contributorsOf, hashVersion, lineDiff, reviewContributors, reviewReason, type ParameterDecl, type ReviewReason } from './definition';
 import { staticCheck } from './static-checks';
+import { classifyContentRisk } from '../actions/script-run';
 import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, anyRight, catalogEnabler, hasBusinessCap, independentlyApproved, libraryWhere, listScope, mayEnable, platformReviewer, proposable, viewOf, type ScriptView } from './access';
 import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './starter-catalog';
 
@@ -34,7 +35,8 @@ import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './start
  *
  * 0.206 (§200, the owner's decision of 2026-12-15, partly reversing
  * 2026-12-13): a version that needs an independent review — high risk,
- * content once declared high risk, or a risk lowered from high
+ * content once declared high risk, (0.216, §211) content the static checks'
+ * danger rules flag, or a risk lowered from high
  * (definition.ts reviewReason; `reviewRequired`, migration 0172) — is NOT
  * approved on save. It waits In review for someone who contributed none of
  * it, whose approval binds the hash they saw; direct mode does not let its
@@ -98,7 +100,10 @@ export class ScriptLibraryService implements OnModuleInit {
 
   onModuleInit() {
     // Never blocks start-up, and a failure only means no starter scripts yet.
-    void this.seedStarterCatalog()
+    // 0.216 (§211): versions written before the content rule are raised first,
+    // so the backlog below never approves one the approval signer would refuse.
+    void this.raisePatternReviews()
+      .then(() => this.seedStarterCatalog())
       .then(() => this.approveWaiting())
       .catch((e) => this.log.warn(`starter catalog not seeded or backlog not approved: ${(e as Error).message}`));
   }
@@ -120,7 +125,7 @@ export class ScriptLibraryService implements OnModuleInit {
       try {
         await this.prisma.$transaction(async (tx) => {
           const s = await tx.script.create({ data: { scope: 'GLOBAL', customerId: null, tenantId: null, name: st.name, createdById: STARTER_AUTHOR_ID } });
-          const why = await this.reviewNeed(tx, s.id, 1, d.risk, h.contentSha256);
+          const why = await this.reviewNeed(tx, s.id, 1, d.risk, h.contentSha256, d.content);
           const v = await tx.scriptVersion.create({
             data: {
               scriptId: s.id, version: 1, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
@@ -148,14 +153,14 @@ export class ScriptLibraryService implements OnModuleInit {
    * review, read inside the writer's transaction (definition.ts reviewReason;
    * 0172's trigger refuses a version written with less).
    */
-  private async reviewNeed(tx: Prisma.TransactionClient, scriptId: string, version: number, risk: string, contentSha256: string): Promise<ReviewReason | null> {
+  private async reviewNeed(tx: Prisma.TransactionClient, scriptId: string, version: number, risk: string, contentSha256: string, content: string): Promise<ReviewReason | null> {
     if (risk === 'high') return 'high_risk';
     const highContent = await tx.scriptVersion.count({ where: { contentSha256, risk: 'high' } });
     const prior = await tx.scriptVersion.findMany({
       where: { scriptId, version: { lt: version } },
       select: { version: true, risk: true, status: true, autoApproved: true, selfReviewed: true, countersign: { select: { reviewerId: true } } },
     });
-    return reviewReason({ risk, version }, prior.map((p) => ({ version: p.version, risk: p.risk, independent: independentlyApproved({ ...p, countersigned: !!p.countersign }) })), highContent > 0);
+    return reviewReason({ risk, version }, prior.map((p) => ({ version: p.version, risk: p.risk, independent: independentlyApproved({ ...p, countersigned: !!p.countersign }) })), highContent > 0, classifyContentRisk(content).high);
   }
 
   /**
@@ -193,6 +198,46 @@ export class ScriptLibraryService implements OnModuleInit {
       meta: { ...this.versionMeta(s, v), approvedSha256: v.contentSha256, automatic: true, ...(actor ? {} : { by: from === 'IN_REVIEW' ? 'backlog' : 'starter-catalog' }) },
     }) });
     return 'APPROVED';
+  }
+
+  /**
+   * 0.216 (§211, sec.script-risk-relabel-signer): a version written before
+   * the content rule (reviewReason 'high_risk_patterns') whose content the
+   * static checks' danger rules flag gets `reviewRequired`, as 0172's
+   * backfill did for 0.206's rule. 0180 lets the flag be raised and never
+   * lowered. Nothing is revoked: an approved version keeps its status and any
+   * live allowlist entry, so its runs and schedules keep going; it is shown as
+   * not independently reviewed, is not proposed again until someone who
+   * contributed none of it countersigns it with their passkey attestation,
+   * and the approval signer would refuse it without one anyway. Each raise is
+   * audited. Runs at start-up, before the backlog is approved; idempotent.
+   */
+  async raisePatternReviews(): Promise<number> {
+    let n = 0, after = '';
+    for (;;) {
+      const page = await this.prisma.scriptVersion.findMany({
+        where: { reviewRequired: false, status: { in: ['DRAFT', 'IN_REVIEW', 'APPROVED'] }, id: { gt: after } },
+        orderBy: { id: 'asc' }, take: 200, include: { script: true },
+      });
+      if (!page.length) break;
+      after = page[page.length - 1].id;
+      for (const v of page) {
+        const c = classifyContentRisk(v.content);
+        if (!c.high) continue;
+        await this.prisma.$transaction(async (tx) => {
+          const r = await tx.scriptVersion.updateMany({ where: { id: v.id, reviewRequired: false }, data: { reviewRequired: true } });
+          if (r.count !== 1) return;
+          await tx.activityLog.create({ data: this.audit.entry({
+            tenantId: v.script.tenantId ?? undefined, customerId: v.script.customerId ?? undefined,
+            action: 'SCRIPT_VERSION_REVIEW_RAISED', resource: 'script_version', resourceId: v.id,
+            meta: { ...this.versionMeta(v.script, v), status: v.status, reason: 'high_risk_patterns', rules: c.rules, by: 'start-up' },
+          }) });
+          n++;
+        });
+      }
+    }
+    if (n) this.log.warn(`${n} script version(s) whose content has high-risk patterns now need an independent review (0.216); nothing was revoked`);
+    return n;
   }
 
   /**
@@ -400,7 +445,7 @@ export class ScriptLibraryService implements OnModuleInit {
     const open = v.status === 'IN_REVIEW' || unreviewed;
     // 0.40: asked only when it matters (a contributor looking at a version in review). 0.206: never for one that needs an independent review.
     const solo = contributor && reviewer && v.status === 'IN_REVIEW' && !v.reviewRequired ? await this.approvalMode.allowlistDirect() : false;
-    const why = v.reviewRequired ? await this.reviewNeed(this.prisma, s.id, v.version, v.risk, v.contentSha256) : null;
+    const why = v.reviewRequired ? await this.reviewNeed(this.prisma, s.id, v.version, v.risk, v.contentSha256, v.content) : null;
     const author = view === 'full' && this.canAuthor(actor, s) && v.authorId === actor.userId;
     // 0.213 (§208): the reviewer's passkey attestation — yours, and the recorded reviewer's.
     const reviewerId = cs ? cs.reviewerId : independent ? v.decidedById : null;
@@ -504,7 +549,7 @@ export class ScriptLibraryService implements OnModuleInit {
         const s = await tx.script.create({
           data: { scope: d.scope === 'global' ? 'GLOBAL' : 'BUSINESS', customerId: customer?.id ?? null, tenantId: customer?.tenantId ?? actor.tenantId ?? null, name: d.name, createdById: actor.userId },
         });
-        const why = await this.reviewNeed(tx, s.id, 1, d.risk, h.contentSha256);
+        const why = await this.reviewNeed(tx, s.id, 1, d.risk, h.contentSha256, d.content);
         const v = await tx.scriptVersion.create({
           data: {
             scriptId: s.id, version: 1, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
@@ -542,7 +587,7 @@ export class ScriptLibraryService implements OnModuleInit {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const version = (last?.version ?? 0) + 1;
-          const why = await this.reviewNeed(tx, s.id, version, d.risk, h.contentSha256);
+          const why = await this.reviewNeed(tx, s.id, version, d.risk, h.contentSha256, d.content);
           // 0.206: for a version that needs review, the authors of an unreviewed base count as contributors too.
           const ids = reviewContributors(contributorIds, { ...base, countersigned: baseReviewed }, !!why);
           const v = await tx.scriptVersion.create({

@@ -572,6 +572,14 @@ approvals, the agent's checks, the journal, the dispatch rechecks, containment, 
   and `GET /internal/v1/script-reviews/:id` (ask for one, read it back; nothing over HTTP signs), and the
   read-only `GET /internal/v1/scripts` listing (no content), which the portal reconciles against its own
   records. See [Script library → The review is signed](script-library.md#the-review-is-signed-with-the-reviewers-passkey-0213).
+- **The signer judges a script's risk itself (0.216).** It does not take the portal's risk label on trust. A
+  proposal is high risk if its label says so, if the signer's own run of the library's static-check danger rules
+  over the bytes matches (`classifyContentRisk`, the same code the library runs), or if the signer has ever seen
+  the same content hash declared or classified high: it writes each such hash once to `high-risk-content/` in its
+  state directory, before deciding anything else about the proposal, and never removes it. A high-risk proposal
+  needs an independent library review in every mode and, in direct mode, the reviewer's passkey attestation,
+  whatever its label. `script high-risk` lists the remembered hashes. See
+  [Script library → The signer judges the risk itself](script-library.md#the-signer-judges-the-risk-itself-0216).
 - **Revocation reaches signed runs (0.36).** The signer publishes a signed revocation statement (every revoked script
   hash and archived software entry), the portal relays it at `GET /api/v1/public/approval/revocations.json`, and a
   0.36 signed agent refuses a revoked run before journaling it, and runs nothing signed after the newest statement it

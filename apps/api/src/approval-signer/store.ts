@@ -34,6 +34,10 @@
  *                               attests with their passkey on this signer's page, and the assertion
  *   <dir>/review-attestations/<challengeId>.json  which allowlist entry each attestation was
  *                               admitted with: one entry per attestation (a replay is refused)
+ *   <dir>/high-risk-content/<sha256>.json  (0.216, §211) script CONTENT hashes this process has
+ *                               seen declared high risk (a proposal or a review request) or
+ *                               classified high itself: write-once, never removed, so the same
+ *                               bytes proposed later under a lower label are still high risk
  *
  * The serving process never writes roster.json or policy.json: those belong
  * to the operator CLI. Counters live apart so that saving one can never
@@ -46,14 +50,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import type { AutomationRecord, Challenge, DevicePin, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptReviewRecord } from './core';
+import type { AutomationRecord, Challenge, DevicePin, HighRiskMark, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptReviewRecord } from './core';
 
 const ID = /^[a-f0-9]{32}$/;
 
 export class SignerStore {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {
-    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
+    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations', 'high-risk-content']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   }
 
   /** Run fn with every other mutation waiting. */
@@ -197,6 +201,23 @@ export class SignerStore {
       throw e;
     }
   }
+
+  // ── High-risk content (0.216, §211) ───────────────────────────────────────
+  // What this process has seen declared, or classified, high risk, by content
+  // hash. Written once with 'wx' (the first sighting stands) and never removed:
+  // nothing over HTTP and no CLI command forgets one.
+  highRiskContent(contentSha256: string): HighRiskMark | null {
+    return /^[a-f0-9]{64}$/.test(contentSha256) ? this.read<HighRiskMark>(path.join(this.dir, 'high-risk-content', `${contentSha256}.json`)) : null;
+  }
+  /** Remember it. Returns false if it already was. */
+  rememberHighRisk(contentSha256: string, mark: HighRiskMark): boolean {
+    if (!/^[a-f0-9]{64}$/.test(contentSha256)) throw new Error('bad content hash');
+    try { writeFileSync(path.join(this.dir, 'high-risk-content', `${contentSha256}.json`), JSON.stringify(mark, null, 2), { mode: 0o600, flag: 'wx' }); return true; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+  }
+  highRiskContents(): string[] { return readdirSync(path.join(this.dir, 'high-risk-content')).filter((f) => /^[a-f0-9]{64}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
 
   // ── Review attestations (0.213, §208) ─────────────────────────────────────
   scriptReview(id: string): ScriptReviewRecord | null { return ID.test(id) ? this.read<ScriptReviewRecord>(path.join(this.dir, 'script-reviews', `${id}.json`)) : null; }

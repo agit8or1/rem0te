@@ -7236,8 +7236,9 @@ What it does not cover: the signer asks for the attestation on a proposal
 declared high risk. The library's wider rule (content once declared high,
 a risk lowered from high) is the portal's, so a portal that relabels
 high-risk bytes as low could still have them added in direct mode without
-one (`sec.script-risk-relabel-signer`). The internal listener's only
-authentication is its loopback binding, as for every internal route.
+one (`sec.script-risk-relabel-signer`; closed for content by §211, 0.216).
+The internal listener's only authentication is its loopback binding, as for
+every internal route.
 
 Proof: `unit-approval-signer.mjs` (a signer in direct mode with synthetic
 passkeys through the real WebAuthn verification: a forged signature,
@@ -7391,5 +7392,67 @@ old agent is held and then left out as re-enrolled, another computer and a
 pre-0.215 agent refuse, and a re-enrolment is left out and refused.
 **It has never run on a real computer.** The heartbeat blocks have run
 under pwsh on Linux and the verifier in the simulator, not on Windows.
+
+§211 (0.216) is the approval signer judging a script's risk itself
+(`sec.script-risk-relabel-signer`). It closes the gap §208 named: the
+signer asked for the reviewer's passkey attestation only on a proposal
+whose label said high, and the label is the portal's word. A portal under
+an attacker's control could propose high-risk bytes labelled low, and in
+direct mode the signer would add them with no attestation. The checks hold:
+- one copy of the rules. The library's static checks (`RULES`, the hidden
+  characters) moved unchanged to `actions/script-run.ts`, which the signer
+  already loads, and `static-checks.ts` imports them. `classifyContentRisk`
+  reads every line (no cap on findings) and is high on any `danger` rule or
+  hidden character. No rule has a global or sticky flag, so `.test()` keeps
+  no state and the same bytes always classify the same way, in the portal
+  and in the signer;
+- the signer remembers. Before anything else is decided about a proposal or
+  a review request, `rememberHighRisk` writes each content hash it sees
+  declared high, or classifies high, to `high-risk-content/<sha256>.json`,
+  with `wx` (the first sighting stands). Nothing rewrites or removes one;
+  the CLI only lists them (`script high-risk`). A refused proposal still
+  counts, and a restart keeps them;
+- a proposal is high risk by its label, by the signer's classification of
+  its bytes, or by that memory (`contentRiskOf`). Labelled below high but
+  high by the signer, it needs what a high-risk one needs
+  (`assertContentRisk`): a review by someone other than the automatic
+  approver and its contributors, in every mode
+  (`independent_review_required`), and in direct mode that reviewer's
+  verified passkey attestation (`review_attestation_required`).
+  `admitScriptProposal` applies the classification, and the server applies
+  the memory right after it, before the entry is saved. The label checks of
+  §200 and §208 are unchanged. The entry records `signerHighRisk`;
+- the library asks for the same review, so its own proposals are not
+  refused. `reviewReason` gives `high_risk_patterns` to content with a
+  danger finding whatever its declared risk, so such a version is saved In
+  review and needs a non-contributor's passkey-signed approval, as a
+  high-risk one does. Versions written before 0.216 are raised at start-up
+  (`raisePatternReviews`, before the backlog is approved, audited as
+  `SCRIPT_VERSION_REVIEW_RAISED`). 0180 replaces 0172's guard so that
+  `reviewRequired` may be raised and never lowered; every other refusal is
+  the same. Nothing is revoked: a raised version keeps its status and any
+  live entry, and its runs and schedules keep going (the signer checks risk
+  when it adds an entry, never when it signs a run).
+
+What it does not cover: content the signer has never seen declared high
+and that no rule matches (obfuscated code, a destructive command the rules
+do not list) is still judged by its label; the library's per-script rule,
+a risk lowered from high, needs the script's history, which the signer does
+not keep; and the memory starts with the first proposal or review request
+the upgraded signer sees.
+
+Proof: `unit-approval-signer.mjs` (a signer in direct mode, then signed:
+content it classifies high labelled low is refused without a review and
+without an attestation and admitted with one; high-risk bytes relabelled
+low or medium are refused, also when seen only in a review request; a
+genuinely low script is still added at once; all of it again after a
+restart; the classifier is the static checks' own, deterministic, and has
+no cap) and `e2e-script-high-risk.mjs` (port 4896; the portal holds a low
+script with `Invoke-Expression` for a passkey-signed review and the signer
+admits it with that review; relabelled and classified-high bytes sent
+straight to the signer are refused; versions written before the rule are
+raised at start-up and audited, keep their live entries and runs, are
+countersigned and proposed, and are raised once). **No real authenticator
+or real portal has run it; not deployed.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

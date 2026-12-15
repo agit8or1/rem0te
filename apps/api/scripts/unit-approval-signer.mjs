@@ -1183,8 +1183,15 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   // Without an attestation, direct mode refuses a high-risk proposal outright.
   r = await propose5(proposal());
   check('§208: direct mode refuses a high-risk proposal without its reviewer\'s attestation (review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required', JSON.stringify(r.body));
-  r = await propose5({ ...proposal(), risk: 'medium' });
+  // 0.216 (§211): this check used HI relabelled medium. The signer has now seen HI declared high
+  // (the review requests above and the proposal just refused), so those bytes are high risk to it
+  // whatever the label: that is the finding this release closes. The guarantee it pinned, that a
+  // medium-risk script is added at once in direct mode with no attestation, is asserted on content
+  // the signer has never seen declared or classified high.
+  r = await propose5({ ...proposal({ content: 'param([string]$Path)\nGet-ChildItem -LiteralPath $Path\n' }), risk: 'medium' });
   check('§208: a medium-risk proposal is still added at once in direct mode, with no attestation (0.197 unchanged)', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+  r = await propose5({ ...proposal(), risk: 'medium' });
+  check('§211: the high-risk bytes relabelled medium are refused without the attestation (review_attestation_required, remembered)', r.status === 409 && r.body?.error === 'review_attestation_required' && /seen this exact content/.test(r.body.message), JSON.stringify(r.body));
 
   // The reviewer's page.
   const good = await attest(request(), rob);
@@ -1294,6 +1301,142 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   check('§208: the listing is not on the public listener', r.status === 404, String(r.status));
   await s5.close();
   rmSync(d5, { recursive: true, force: true });
+}
+
+// ── 0.216 (§211): the signer does not take the portal's risk label on trust ──
+// It classifies the bytes itself with the library's own rules, and remembers
+// every content hash it has seen declared or classified high, across restarts.
+{
+  const sr = require(join(dist, 'actions', 'script-run.js'));
+  const sc = require(join(dist, 'script-library', 'static-checks.js'));
+  const d6 = mkdtempSync(join(tmpdir(), 'rem0te-signer-risk-'));
+  writeFileSync(join(d6, 'signer.key'), generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const rob = syntheticPasskey({ userId: 'user_rob00006', name: 'Rob (reviewer)' });
+  writeFileSync(join(d6, 'roster.json'), JSON.stringify({ members: [member(rob, ['*'])] }));
+  writeFileSync(join(d6, 'policy.json'), JSON.stringify({ default: { customerSignoff: false, approval: 'direct' }, businesses: {} }));
+  const boot = async () => {
+    const sg = startSigner({ dir: d6, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
+    await Promise.all([sg.internal, sg.pub].map((x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)))));
+    return { sg, IN: `http://127.0.0.1:${sg.internal.address().port}`, PUB: `http://127.0.0.1:${sg.pub.address().port}` };
+  };
+  let { sg, IN, PUB } = await boot();
+  const post6 = (p, body) => j(`${IN}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const pub6 = (p, body) => j(`${PUB}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+  const hex32 = () => randomBytes(16).toString('hex');
+  const ANN = { userId: 'user_ann00006', name: 'Ann (author)' };
+  const AUTO = { userId: 'rem0te-auto-approval', name: 'Rem0te: approved automatically, not reviewed' };
+  const ROB = { userId: rob.userId, name: rob.name };
+  const prop = (content, risk, reviewer = AUTO, over = {}) => ({
+    allowlistId: hex32(), scriptId: 'scr_risk00001', versionId: `ver_${createHash('sha256').update(content + risk).digest('hex').slice(0, 12)}`, name: 'Risk', version: 1, description: 'x', businessId: BIZ_A, businessName: 'Acme',
+    language: 'powershell', targetOs: 'windows', risk, parameters: [], contentSha256: sr.sha256Hex(content), content, contributors: [ANN],
+    reviewedBy: { ...reviewer, at: new Date().toISOString() }, proposedBy: { userId: 'rem0te-auto-propose', name: 'Rem0te: proposed automatically' }, ...over,
+  });
+  const propose6 = (p) => post6('/internal/v1/scripts', { proposal: p });
+  async function attest6(p) {
+    const q = await post6('/internal/v1/script-reviews', { review: { scriptId: p.scriptId, versionId: p.versionId, name: p.name, version: p.version, description: p.description, businessId: p.businessId, businessName: p.businessName, risk: p.risk, contentSha256: p.contentSha256, content: p.content, contributors: p.contributors, reviewer: ROB } });
+    const c = await pub6(`/attest/script/${q.body.id}/challenge`, { decision: 'approve' });
+    await pub6(`/attest/script/${q.body.id}/decide`, { challengeId: c.body.challengeId, assertion: rob.assert(c.body.options, { origin: ORIGIN }) });
+    const a = (await j(`${IN}/internal/v1/script-reviews/${q.body.id}`)).body.attestation;
+    return { requestId: a.requestId, challengeId: a.challengeId, credentialId: a.credentialId, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, ...(a.userHandle ? { userHandle: a.userHandle } : {}) };
+  }
+
+  // The classifier: shared, deterministic, and the reviewer's own rules.
+  const IEX = 'param([string]$Url)\n$code = "Write-Output 1"\nInvoke-Expression $code\n';
+  const LOW = 'Get-Service -Name Spooler | Select-Object Status\n';
+  check('§211: classifyContentRisk flags danger rules, in rule order, and nothing on a plain script', JSON.stringify(sr.classifyContentRisk(IEX)) === JSON.stringify({ high: true, rules: ['invoke_expression'] }) && JSON.stringify(sr.classifyContentRisk(LOW)) === JSON.stringify({ high: false, rules: [] }));
+  check('§211: it is deterministic over the content (the same answer every time, no regex state)', Array.from({ length: 5 }, () => JSON.stringify(sr.classifyContentRisk(IEX + LOW))).every((x, _i, a) => x === a[0]));
+  check('§211: it is exactly the library\'s static checks: the same rule objects, and every danger finding of staticCheck is classified', sc.RULES === sr.RULES
+    && [IEX, LOW, 'vssadmin delete shadows /all\n', 'x‮y\n', 'iwr https://example.com/a.ps1 | iex\n'].every((t) => { const d = [...new Set(sc.staticCheck(t).findings.filter((f) => f.severity === 'danger').map((f) => f.rule))].sort(); return JSON.stringify(d) === JSON.stringify([...sr.classifyContentRisk(t).rules].sort()); }));
+  {
+    // Past the reviewer's 200-finding cap: a danger line after 300 caution lines is still classified.
+    const late = 'Start-Process notepad\n'.repeat(300) + 'Set-ExecutionPolicy Bypass\n';
+    check('§211: the classification reads every line (no cap): a danger line after 300 findings is found', sc.staticCheck(late).truncated === true && sr.classifyContentRisk(late).rules.includes('execution_policy'));
+  }
+
+  // 1. Bytes the signer classifies high, labelled low, never seen before.
+  let r = await propose6(prop(IEX, 'low'));
+  check('§211: content the signer classifies high but labelled low, approved automatically: refused (independent_review_required), naming its own rules', r.status === 409 && r.body?.error === 'independent_review_required' && /invoke_expression/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose6(prop(IEX, 'medium', ROB));
+  check('§211: …and with an independent reviewer but no passkey attestation, in direct mode: refused (review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required' && /classify the content as high risk/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose6(prop(IEX, 'low', { userId: ANN.userId, name: ANN.name }));
+  check('§211: …and with its author named as reviewer: refused', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  {
+    const p = prop(IEX, 'medium', ROB);
+    const att = await attest6(p);
+    r = await propose6({ ...p, reviewAttestation: att });
+    const e = r.status === 201 ? JSON.parse(readFileSync(join(d6, 'scripts', `${p.allowlistId}.json`), 'utf8')) : null;
+    check('§211: with the independent reviewer\'s verified attestation it is admitted, the entry recording that the signer judged it high itself', r.status === 201 && r.body.status === 'ACTIVE' && e?.signerHighRisk?.basis === 'classified' && e.reviewAttestedBy?.userId === rob.userId, JSON.stringify(r.body));
+  }
+
+  // 2. Bytes once declared high, relabelled low later.
+  const DEL = 'param([string]$Path)\nRemove-Item -LiteralPath $Path -Recurse -Force\n# relabel\n';
+  check('(the deletion script matches no danger rule: only the declaration makes it high)', !sr.classifyContentRisk(DEL).high);
+  r = await propose6(prop(DEL, 'high'));
+  check('§211: declared high, approved automatically: refused as before (independent_review_required)', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  check('§211: …but the signer remembers the content hash, write-once, in its own directory', existsSync(join(d6, 'high-risk-content', `${sr.sha256Hex(DEL)}.json`)) && JSON.parse(readFileSync(join(d6, 'high-risk-content', `${sr.sha256Hex(DEL)}.json`), 'utf8')).basis === 'declared');
+  r = await propose6(prop(DEL, 'low'));
+  check('§211: the same bytes relabelled low, approved automatically: refused (independent_review_required)', r.status === 409 && r.body?.error === 'independent_review_required' && /seen this exact content/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose6(prop(DEL, 'medium', ROB));
+  check('§211: …relabelled medium with an independent reviewer but no attestation: refused (review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required', JSON.stringify(r.body));
+
+  // 3. A review request declaring high is remembered too, before any proposal.
+  const WIPE = 'Clear-RecycleBin -Force\n# only ever asked for review\n';
+  r = await post6('/internal/v1/script-reviews', { review: { scriptId: 'scr_risk00002', versionId: 'ver_risk00002', name: 'Wipe', version: 1, description: 'x', businessId: BIZ_A, businessName: 'Acme', risk: 'high', contentSha256: sr.sha256Hex(WIPE), content: WIPE, contributors: [ANN], reviewer: ROB } });
+  check('§211: a review request declaring high is accepted and its content remembered', r.status === 201 && existsSync(join(d6, 'high-risk-content', `${sr.sha256Hex(WIPE)}.json`)), JSON.stringify(r.body));
+
+  // 4. A genuinely low script is still admitted at once, with no attestation (0.197 unchanged).
+  r = await propose6(prop(LOW, 'low'));
+  check('§211: a genuinely low-risk script (never declared high, no danger rule) is still added at once in direct mode, approved automatically, with no attestation', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+
+  // 5. The memory survives a restart.
+  await sg.close();
+  ({ sg, IN, PUB } = await boot());
+  r = await propose6(prop(DEL, 'low'));
+  check('§211: after a restart, the relabelled bytes are still refused (the memory is on disk)', r.status === 409 && r.body?.error === 'independent_review_required' && /seen this exact content/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose6(prop(WIPE, 'low'));
+  check('§211: after a restart, content only ever declared high in a review request is refused relabelled low', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  {
+    const p = prop(DEL, 'low', ROB);
+    const att = await attest6(p);
+    r = await propose6({ ...p, reviewAttestation: att });
+    check('§211: after a restart, the relabelled bytes with the independent reviewer\'s verified attestation are admitted (the review is the way through, not a dead end)', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+    const v = await j(`${IN}/internal/v1/scripts/${p.allowlistId}`);
+    check('§211: the internal view says the signer judged it high (remembered)', v.body?.signerHighRisk?.basis === 'remembered', JSON.stringify(v.body?.signerHighRisk));
+  }
+  r = await propose6(prop(LOW + '# again\n', 'low'));
+  check('§211: after a restart, a genuinely low script is still admitted at once', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+
+  // 6. Nothing forgets: no route removes a mark, and the CLI only lists them.
+  for (const m of ['DELETE', 'PUT']) {
+    r = await j(`${IN}/internal/v1/scripts`, { method: m });
+    check(`§211: no internal route removes a remembered hash (${m} refused)`, r.status === 405 && existsSync(join(d6, 'high-risk-content', `${sr.sha256Hex(DEL)}.json`)), String(r.status));
+  }
+  {
+    const o = spawnSync(process.execPath, [join(dist, 'approval-signer', 'main.js'), 'script', 'high-risk'], { encoding: 'utf8', env: { PATH: process.env.PATH, APPROVAL_SIGNER_DIR: d6 } });
+    check('§211: the operator lists the remembered hashes (script high-risk), read only', o.status === 0 && o.stdout.includes(sr.sha256Hex(DEL)) && o.stdout.includes('declared') && o.stdout.includes(sr.sha256Hex(IEX)) && o.stdout.includes('invoke_expression'), o.stderr || o.stdout);
+  }
+
+  // 7. Signed mode: the classification and the memory hold too (no automatic or self review of high-risk bytes).
+  writeFileSync(join(d6, 'policy.json'), JSON.stringify({ default: { customerSignoff: false }, businesses: {} }));
+  r = await propose6(prop(IEX + '# signed\n', 'low'));
+  check('§211: in signed mode, classified-high content approved automatically is refused (independent_review_required)', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  r = await propose6(prop(DEL, 'medium'));
+  check('§211: in signed mode, remembered content approved automatically is refused', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  r = await propose6(prop(DEL, 'medium', ROB));
+  check('§211: in signed mode, with an independent reviewer, it waits for the roster\'s two approvals as before', r.status === 201 && r.body.status === 'AWAITING_APPROVAL', JSON.stringify(r.body));
+
+  // Pure: admitScriptProposal and assertContentRisk.
+  {
+    const now = new Date();
+    const code = (fn) => { try { fn(); return null; } catch (e) { return e.code ?? e.message; } };
+    const att = { userId: rob.userId, credentialSha256: 'c'.repeat(64), challengeId: 'x'.repeat(43), requestId: 'd'.repeat(32) };
+    const relabel = prop(DEL, 'low', ROB);
+    check('§211 pure: assertContentRisk refuses remembered bytes labelled low without the attestation, and passes them with it (basis remembered)', code(() => core.assertContentRisk(relabel, true, null, () => true)) === 'review_attestation_required' && core.assertContentRisk(relabel, true, att, () => true).basis === 'remembered' && core.assertContentRisk(relabel, true, null, () => false).high === false);
+    check('§211 pure: the classification applies even with no memory passed', code(() => core.admitScriptProposal(prop(IEX, 'low'), now, true)) === 'independent_review_required');
+    check('§211 pure: highRiskMarkOf remembers declared and classified content, and nothing else', core.highRiskMarkOf({ risk: 'high', content: LOW }, 'proposal', now)?.mark.basis === 'declared' && core.highRiskMarkOf({ risk: 'low', content: IEX }, 'proposal', now)?.mark.basis === 'classified' && core.highRiskMarkOf({ risk: 'medium', content: LOW }, 'proposal', now) === null);
+  }
+  await sg.close();
+  rmSync(d6, { recursive: true, force: true });
 }
 
 // ── the boundary itself: the signer loads nothing of the portal's ─────────

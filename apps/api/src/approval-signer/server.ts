@@ -50,9 +50,10 @@ import {
   assertSoftwareAllowed, mergeRevocations, revocationStatement, signRevocations, SOFTWARE_ENTRY_ID,
   admitAutomation, automationApprovalsOf, automationRolesFor, effectiveAutomationStatus, recordAutomationDecision, signAutomation, signUnderAutomation,
   admitReviewRequest, proposalIdentity, recordReviewAttestation, reviewAttestationDigest, reviewStatus, verifyReviewAttestation,
+  assertContentRisk, highRiskMarkOf,
   type AttestedReview, type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord, type ScriptReviewRecord,
 } from './core';
-import { SCRIPT_RUN_ACTION, ScriptProposal } from '../actions/script-run';
+import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest } from '../actions/script-run';
 import { SignerStore } from './store';
 import { renderApprovalPage, renderAutomationApprovalPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
 
@@ -121,6 +122,8 @@ function scriptView(r: ScriptAllowRecord, withContent: boolean) {
     id: r.id, status: effectiveScriptStatus(r), contentSha256: r.contentSha256, definitionSha256: r.definitionSha256,
     proposal: withContent ? { ...proposal, content } : proposal,
     reviewAttested: r.reviewAttestedBy ? { name: r.reviewAttestedBy.name, credential: r.reviewAttestedBy.credentialSha256.slice(0, 16) } : null,
+    // 0.216 (§211): high risk by this signer's own judgement, when the portal's label said less.
+    signerHighRisk: r.signerHighRisk ?? null,
     decisions: r.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
     revokedAt: r.revokedAt, revokedBy: r.revokedBy, revokeReason: r.revokeReason, createdAt: r.createdAt,
   };
@@ -315,6 +318,12 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
   //   GET  /internal/v1/scripts/:id           status, for the portal to mirror
   //   POST /internal/v1/scripts/:id/revoke    one-way: the content hash is never allowed again
   // There is no route that approves, activates or rewrites an entry.
+  /** 0.216 (§211): remember content declared or classified high, write-once, before it is admitted or refused. */
+  function rememberHighRisk(p: { risk: string; content: string }, via: 'proposal' | 'review_request') {
+    const m = highRiskMarkOf(p, via, now());
+    if (m && store.rememberHighRisk(m.contentSha256, m.mark)) console.log(`[approval-signer] script content ${m.contentSha256} remembered as high risk (${m.mark.basis}, from a ${via.replace('_', ' ')})`);
+  }
+
   async function internalScript(req: IncomingMessage, res: ServerResponse, [id, sub]: [string | undefined, string | undefined], url: URL) {
     if (!id) {
       // 0.213 (§208, sec.script-proposal-orphans): the entries, read only,
@@ -332,6 +341,10 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       // 0.213 (§208): an attestation is verified before anything is admitted,
       // from the assertion and this process's own roster and review record.
       const pre = ScriptProposal.safeParse(b.proposal);
+      // 0.216 (§211): content declared high here, or classified high by this
+      // process, is remembered before anything else is decided about it, so a
+      // proposal refused now still counts against the same bytes relabelled later.
+      if (pre.success) await store.exclusive(() => rememberHighRisk(pre.data, 'proposal'));
       let attested: AttestedReview | null = null;
       if (pre.success && pre.data.reviewAttestation) {
         attested = await verifyReviewAttestation(pre.data, store.scriptReview(pre.data.reviewAttestation.requestId), store.roster(), cfg);
@@ -339,6 +352,9 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       const out = await store.exclusive(() => {
         const direct = allowlistDirect(store.policy());
         const r = admitScriptProposal(b.proposal, now(), direct, attested);
+        // 0.216 (§211): and as high risk when this process has seen the same bytes declared or classified high, whatever the label says now.
+        const own = assertContentRisk(r.proposal, direct, attested, (sha) => !!store.highRiskContent(sha));
+        if (own.basis === 'remembered' || own.basis === 'classified') r.signerHighRisk = { basis: own.basis, rules: own.rules };
         assertNotPaused(r.proposal.businessId ?? '-');
         if (store.scriptRevocation(r.contentSha256)) throw new Refused('script_revoked', 'this script content was revoked; it can never be allowlisted again');
         const existing = store.scriptEntry(r.id);
@@ -395,6 +411,9 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
     if (!id) {
       if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
       const b = await body(req, MAX_SCRIPT_BODY) as { review?: unknown };
+      // 0.216 (§211): a review request declares the version's risk too.
+      const pre = ScriptReviewRequest.safeParse(b.review);
+      if (pre.success) await store.exclusive(() => rememberHighRisk(pre.data, 'review_request'));
       const r = admitReviewRequest(b.review, now());
       await store.exclusive(() => store.saveScriptReview(r));
       return send(res, 201, { id: r.id, status: reviewStatus(r, now()), contentSha256: r.contentSha256, expiresAt: r.expiresAt, attestUrl: `${cfg.origin}/attest/script/${r.id}` });

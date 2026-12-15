@@ -28,6 +28,11 @@
  *     reviewer not enrolled on its roster cannot sign; the portal lists the
  *     signer's entries it never recorded, for a Platform Admin, and revokes
  *     one through the one-way revocation;
+ *   - 0.216 (§211): content with a danger finding needs an independent
+ *     review (and its passkey attestation) whatever its label; older such
+ *     versions are raised at start-up, nothing revoked, their runs kept;
+ *     the signer refuses high-risk bytes relabelled low (it remembers them)
+ *     and bytes it classifies high itself, without the review;
  *   - 600+ superseded, backing-off and ineligible versions ahead of an
  *     eligible one do not starve it; two sweeps at once make one entry; a
  *     proposal the signer stored before the portal recorded it is recovered,
@@ -668,6 +673,93 @@ async function all() {
   check(JSON.parse(Buffer.from(st2.statement, 'base64').toString('utf8')).scripts.includes(sha(ORPH)), 'its content is in the signed revocation statement agents check');
   r = await req('POST', `/script-runs/allowlist/orphans/${orphan.allowlistId}/revoke`, { s: S.admin1, body: { reason: 'again' } });
   check(r.status === 409 && code(r) === 'NOT_LIVE', 'revoking it again: NOT_LIVE', msg(r));
+
+  section('0.216 (§211): the library asks for a review of content with high-risk patterns, whatever its label');
+  const IEXC = `$cmd = "Get-Date"\r\nInvoke-Expression $cmd # ${sfx}\r\n`;
+  r = await req('POST', '/scripts', { s: F.abe, body: { scope: 'business', name: `Patterns low ${sfx}`, description: 'Declared low, but runs a string as code.', risk: 'low', parameters: [], content: IEXC } });
+  const sP = r.data?.id; if (sP) created.scripts.push(sP);
+  const p1 = sP ? await vRow(sP, 1) : null;
+  check(r.status === 201 && r.data.status === 'IN_REVIEW' && p1?.reviewRequired === true && !p1.autoApproved && /high-risk patterns/.test(r.data.reason ?? ''), 'a script declared low whose content has a danger finding (Invoke-Expression) waits for a second person, and says why', msg(r));
+  await svcA.autoPropose();
+  check(!!p1 && (await entryOf(p1.id)).length === 0 && !signerEntries().some((e) => e.proposal.versionId === p1.id), 'the sweep does not propose it while it waits');
+  r = await req('POST', `/scripts/${sP}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(IEXC), note: 'Read it: the string is a constant.' } });
+  check(r.status === 409 && code(r) === 'REVIEW_ATTESTATION_REQUIRED', 'its reviewer must sign with her passkey first, as for a high-risk version', msg(r));
+  x = await signReview(S.rae, p1.id, K.rae);
+  r = await req('POST', `/scripts/${sP}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(IEXC), note: 'Read it: the string is a constant.' } });
+  check(x.recorded?.status === 200 && r.status === 200, 'Rae signs her review on the signer\'s page and approves it', msg(r));
+  await svcA.autoPropose();
+  const pe = (await entryOf(p1.id))[0];
+  const pse = pe ? store.scriptEntry(pe.id) : null;
+  check(!!pe && pe.status === 'ACTIVE' && pse?.proposal.risk === 'low' && pse.signerHighRisk?.basis === 'classified' && pse.signerHighRisk.rules.includes('invoke_expression') && pse.reviewAttestedBy?.userId === rae.id,
+    'the sweep proposes it with her attestation; the signer classifies it high itself, verifies the attestation, admits it and records why', JSON.stringify({ pe, risk: pse?.signerHighRisk }));
+  const LOWC = `Get-Date # genuinely low ${sfx}\r\n`;
+  r = await req('POST', '/scripts', { s: F.abe, body: { scope: 'business', name: `Genuinely low ${sfx}`, description: 'Shows the date.', risk: 'low', parameters: [], content: LOWC } });
+  if (r.data?.id) created.scripts.push(r.data.id);
+  const lowV = r.data?.id ? await vRow(r.data.id, 1) : null;
+  await svcA.autoPropose();
+  const lowE = lowV ? (await entryOf(lowV.id))[0] : null;
+  check(r.status === 201 && r.data.status === 'APPROVED' && lowV?.autoApproved === true && !!lowE && lowE.status === 'ACTIVE' && !store.scriptEntry(lowE.id)?.signerHighRisk && !store.scriptEntry(lowE.id)?.reviewAttestedBy,
+    'a genuinely low-risk script is still approved on save and added by the sweep in direct mode with no attestation (0.197 unchanged)', JSON.stringify({ r: r.data?.status, lowE }));
+
+  section('0.216 (§211): a portal that relabels gets nothing from the signer');
+  const at = new Date().toISOString();
+  const autoRev = { userId: AUTO, name: 'Rem0te: approved automatically, not reviewed', at }, raeRev = { userId: rae.id, name: 'HR rae-reviewer', at };
+  const forged = (content, risk, reviewedBy) => ({ allowlistId: randomBytes(16).toString('hex'), scriptId: sH, versionId: `vlie${randomBytes(6).toString('hex')}`, name: 'Relabelled', version: 1, description: 'x', businessId: acme.id, businessName: 'Acme', language: 'powershell', targetOs: 'windows', risk, parameters: [], content, contentSha256: sha(content), contributors: [{ userId: abe.id, name: 'Abe' }], reviewedBy, proposedBy: { userId: PROPOSER, name: 'Rem0te: proposed automatically' } });
+  check(!!store.highRiskContent(sha(HIGH)) && store.highRiskContent(sha(HIGH)).basis === 'declared', '(the signer remembers the high-risk bytes: it was asked to have them reviewed as high risk)');
+  r = await signerPost('/internal/v1/scripts', { proposal: forged(HIGH, 'low', autoRev) });
+  check(r.status === 409 && r.body?.error === 'independent_review_required' && /seen this exact content/.test(r.body.message ?? ''), 'the high-risk bytes relabelled low and approved automatically, sent straight to the signer: refused (it remembers them)', JSON.stringify(r));
+  r = await signerPost('/internal/v1/scripts', { proposal: forged(HIGH, 'medium', raeRev) });
+  check(r.status === 409 && r.body?.error === 'review_attestation_required', '…relabelled medium naming an independent reviewer, without her attestation: refused (review_attestation_required)', JSON.stringify(r));
+  const NEVER = `Set-ExecutionPolicy Bypass -Scope Process -Force # never declared ${sfx}\r\n`;
+  r = await signerPost('/internal/v1/scripts', { proposal: forged(NEVER, 'low', autoRev) });
+  check(r.status === 409 && r.body?.error === 'independent_review_required' && /execution_policy/.test(r.body.message ?? ''), 'bytes never declared high that the signer classifies high, labelled low: refused, naming the rule', JSON.stringify(r));
+  r = await signerPost('/internal/v1/scripts', { proposal: forged(NEVER, 'low', raeRev) });
+  check(r.status === 409 && r.body?.error === 'review_attestation_required', '…and with an independent reviewer but no attestation: refused', JSON.stringify(r));
+  check(!signerEntries().some((e) => [sha(HIGH), sha(NEVER)].includes(e.contentSha256) && e.proposal.risk !== 'high'), 'none of them reached the allowlist');
+
+  section('0.216 (§211): versions written before the rule are raised at start-up, nothing revoked');
+  const sR = (await prisma.script.create({ data: { scope: 'BUSINESS', tenantId: tenant.id, customerId: acme.id, name: `Legacy patterns ${sfx}`, createdById: abe.id } })).id;
+  const sR2 = (await prisma.script.create({ data: { scope: 'BUSINESS', tenantId: tenant.id, customerId: acme.id, name: `Legacy patterns live ${sfx}`, createdById: abe.id } })).id;
+  created.scripts.push(sR, sR2);
+  const RAISE = `Set-MpPreference -DisableRealtimeMonitoring $true # ${sfx}\n`;
+  const RAISE2 = `vssadmin delete shadows /all /quiet # ${sfx}\n`;
+  const lr = await legacyAutoApproved(sR, 1, 'medium', RAISE, abe.id);
+  const lr2 = await legacyAutoApproved(sR2, 1, 'low', RAISE2, abe.id);
+  check(!lr.reviewRequired && lr.autoApproved && !lr2.reviewRequired, '(two versions approved automatically before 0.216 as medium and low; their content has danger findings; 0172\'s rule did not mark them)');
+  // lr2's entry, as a pre-0.216 signer admitted it in direct mode (built from harmless bytes, then given its real content: this signer would refuse it now, which is the point).
+  const liveId = randomBytes(16).toString('hex');
+  const liveRec = core.admitScriptProposal({ ...direct, allowlistId: liveId, scriptId: sR2, versionId: lr2.id, name: `Legacy patterns live ${sfx}`, risk: 'low', content: 'Get-Date\n', contentSha256: sha('Get-Date\n') }, new Date(), true);
+  liveRec.proposal.content = RAISE2; liveRec.proposal.contentSha256 = sha(RAISE2); liveRec.contentSha256 = sha(RAISE2);
+  liveRec.definitionSha256 = scriptBlockOf(liveRec.proposal).definitionSha256;
+  store.saveScriptEntry(liveRec);
+  await prisma.scriptAllowlistEntry.create({ data: { id: liveId, scriptVersionId: lr2.id, customerId: acme.id, contentSha256: sha(RAISE2), status: 'ACTIVE', approvalUrl: `http://127.0.0.1:1/approve/script/${liveId}`, proposedById: PROPOSER } });
+  await stopApi(); startApi(); await waitUp();
+  let lrA = await vRow(sR, 1), lr2A = await vRow(sR2, 1);
+  for (let i = 0; i < 50 && !(lrA.reviewRequired && lr2A.reviewRequired); i++) { await sleep(200); lrA = await vRow(sR, 1); lr2A = await vRow(sR2, 1); }
+  check(lrA.reviewRequired && lr2A.reviewRequired && lrA.status === 'APPROVED' && lr2A.status === 'APPROVED' && lrA.decidedById === AUTO, 'at start-up both are raised to need an independent review; neither is unapproved', JSON.stringify({ a: lrA.reviewRequired, b: lr2A.reviewRequired }));
+  const raised = await prisma.activityLog.findMany({ where: { action: 'SCRIPT_VERSION_REVIEW_RAISED', resourceId: { in: [lrA.id, lr2A.id] } } });
+  check(raised.length === 2 && raised.some((a) => a.resourceId === lrA.id && a.metadata?.rules?.includes('defender_disabled') && a.metadata?.contentSha256 === sha(RAISE) && a.customerId === acme.id), 'each raise is audited (SCRIPT_VERSION_REVIEW_RAISED, the rules, the hash, the business)', JSON.stringify(raised.map((a) => a.metadata)));
+  r = await req('GET', `/scripts/${sR}/versions/1`, { s: S.rae });
+  check(r.status === 200 && r.data.review?.notIndependentlyReviewed === true && /high-risk patterns/.test(r.data.review?.reason ?? '') && r.data.you.canReview === true, 'its page says approved without an independent review, why, and offers Rae a countersignature', JSON.stringify(r.data?.review));
+  await svcA.autoPropose();
+  check((await entryOf(lrA.id)).length === 0 && !signerEntries().some((e) => e.proposal.versionId === lrA.id), 'the sweep does not propose the raised version');
+  check((await prisma.scriptAllowlistEntry.findUnique({ where: { id: liveId } })).status === 'ACTIVE' && !store.scriptEntry(liveId).revokedAt && (await svcA.automationScriptProblem(liveId)) === null, 'the raised version with a live entry keeps it, here and on the signer, and a schedule still finds it allowlisted');
+  {
+    const t = await svcA.automationTask(adminActor, lr2A.id, {}, 5, acme.id);
+    let ok;
+    try { core.assertScriptAllowed({ script: t.block, params: t.params }, (id) => store.scriptEntry(id)); ok = true; } catch (e) { ok = e.code ?? e.message; }
+    check(t.block.allowlistId === liveId && ok === true, 'and a run of it is still admitted by the signer\'s own check (runs are unchanged)', String(ok));
+  }
+  await refused('the database still refuses lowering it again', () => prisma.scriptVersion.update({ where: { id: lrA.id }, data: { reviewRequired: false } }), /fixed when it is written/);
+  x = await signReview(S.rae, lrA.id, K.rae);
+  r = await req('POST', `/scripts/${sR}/versions/1/review`, { s: F.rae, body: { decision: 'approve', expectedSha256: sha(RAISE), note: 'Read it: a lab machine only.' } });
+  await svcA.autoPropose();
+  const lrE = (await entryOf(lrA.id))[0];
+  check(x.recorded?.status === 200 && r.status === 200 && r.data.countersigned === true && !!lrE && lrE.status === 'ACTIVE' && store.scriptEntry(lrE.id)?.reviewAttestedBy?.userId === rae.id && store.scriptEntry(lrE.id)?.signerHighRisk?.basis === 'classified',
+    'Rae countersigns it with her passkey attestation; the next sweep proposes it and the signer admits it', JSON.stringify({ rec: x.recorded?.body, r: r.body, lrE }));
+  await stopApi(); startApi(); await waitUp();
+  await sleep(1500);
+  check((await prisma.activityLog.count({ where: { action: 'SCRIPT_VERSION_REVIEW_RAISED', resourceId: { in: [lrA.id, lr2A.id] } } })) === 2, 'a second start-up raises nothing again (idempotent)');
 }
 
 async function cleanup() {

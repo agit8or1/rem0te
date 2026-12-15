@@ -928,7 +928,8 @@ const SECTIONS: Section[] = [
           (written, reviewed, on the signer&apos;s allowlist, run; 0.206: a high-risk version says{' '}
           <em>Waiting for a second person</em>, and one approved before that without a review says{' '}
           <em>Not independently reviewed</em>; 0.213: that second person signs with a passkey on the approval
-          signer&apos;s page first, <em>Sign with passkey</em>) and how it runs on a device: as SYSTEM, in
+          signer&apos;s page first, <em>Sign with passkey</em>; 0.216: so does a version whose content has a danger
+          static-check finding, whatever its declared risk) and how it runs on a device: as SYSTEM, in
           Windows PowerShell, with a timeout and 64 KB of redacted output. Before you propose a schedule, a summary
           says what it runs, where, when and in which time zone, what happens to an offline device, who must
           approve it, and how to stop it. None of this changes who may deploy, run or approve. More in{' '}
@@ -1737,7 +1738,10 @@ const SECTIONS: Section[] = [
           write it to approve it in the script library before it can reach the signer, and its author can&apos;t
           approve it, direct mode or not. From 0.213 that reviewer signs the approval with their own passkey on the
           approval signer&apos;s page (their passkey enrolled on its roster), and the signer checks the signature
-          itself before it adds the script: a reviewer with no passkey can&apos;t review it. What still holds: signing in, permissions, the
+          itself before it adds the script: a reviewer with no passkey can&apos;t review it. From 0.216 the same applies to a
+          script whose content has a <em>danger</em> static-check finding, whatever risk it is labelled, and the signer
+          checks the content itself: it runs the same rules, and remembers content it has seen declared high risk, so a
+          relabelled script still needs that signed review. What still holds: signing in, permissions, the
           audit log, containment pauses, revocations, maintenance windows and session rules, and the device checking
           the signer&apos;s signature. Whether a request also asks you to confirm it is you is set under{' '}
           <Link href="/settings?tab=confirm" className="underline text-foreground">Settings → Confirm it is you</Link>{' '}
