@@ -5,6 +5,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.217.0] — 2026-12-15 · *Fiducial*
+
+The verified Windows command now carries the RustDesk relay host and key, as the Linux and macOS one does, and the signed agent pins those rather than the relay the portal names, so a portal that is not the real one can no longer choose which relay a new Windows computer registers with.
+
+### Security — the relay is the command's, not the portal's (§212, `sec.windows-install-relay-pin`)
+
+**What was wrong.** 0.209's verified Windows command (§204) runs only the signed agent, checked from the pinned root. But `rem0te-agent.exe install` then pinned the relay host and key that `GET /public/install/windows-params.json` named (`resolvePin` took the portal's values on a computer with no pin). Whoever could serve the portal's address and TLS could no longer run code, but could still point every new Windows computer's RustDesk at their own relay, with their own key. Linux and macOS have passed the relay as arguments since 0.204 (§197).
+
+**What changed.**
+
+- **Agent** (a new signed build): `rem0te-agent.exe install --relay-host <h> --relay-key <k>`. Install only (`update` and `migrate` refuse them), both or neither, the host as the portal stores it (a host name: no port, scheme, path, leading dot or `..`) and the key as base64 (16–512 characters, the pattern the signed script checks again). Stage 1 passes them to stage 2. With them the agent pins those values (`agent-pin.json`, `"source": "command"`) and writes them for the signed install script; the portal's relay fields are compared, never used and no longer even validated. `windows-params.json` still supplies the RustDesk version, which the agent already refuses unless the release signed that build. Without the flags nothing changes.
+- **A mismatch is reported, not applied.** If the portal's relay differs from the pin, `relayChangeRequested` is set and the last result reads `installer exit <n>; relay pin kept: the portal's relay host or key differs from it` (directly after the exit code, which `rollout.ts` reads as a prefix), so the heartbeat carries it to the device page's *Agent* card. The bootstrap prints a warning after a successful install. An existing pin wins over every install, including one with flags (reported the same way).
+- **Later re-reads of the relay.** The heartbeat-triggered `update` fetches `windows-params.json` again and, as since 0.24, keeps the pin and reports a difference. Nothing else in the signed agent's heartbeat reads the relay from the portal; the `RustDesk2.toml` rewrite in `rustdesk.service.ts` is for the technician's own client.
+- **Bootstrap**: `-RelayHost`/`-RelayKey`, checked (`\z`-anchored) before anything is fetched, and passed on the one `& $exe` line (`@relayArgs`).
+- **Console**: `GET /public/install/posix/info` adds `windowsRelayPin`, true when the published `windows/bootstrap.ps1` (the bytes the command pins) declares the two parameters. Only then does `windowsVerifiedCommand` add `-RelayHost '…' -RelayKey '…'`, inside the branch that runs the pinned bytes. A bootstrap from 0.209–0.216 binds its parameters strictly and would refuse them, so a server still publishing an older release keeps its current command. Add device says which case applies.
+- **Docs**: `docs/update-signing.md` said a deliberate relay move is re-pinned with `migrate`. It is not: every mode keeps an existing pin. The line now gives the step that works (delete `agent-pin.json` as an administrator, run the verified command again), and `sec.windows-relay-repin` records the missing re-pin command.
+
+**Not covered.** The relay in the command reaches the operator over the same TLS as the page, as on Linux and macOS. The agent half needs a signed agent built from 0.217: until `sudo rem0te-signed-publish` publishes one, the server's bootstrap is not offered the flags and the agent pins the portal's relay as before. None of it has run on a real Windows endpoint.
+
+### Tests
+
+- `internal/agent/agent_test.go`: the command's relay pinned over a hostile portal's, the flags handed to stage 2, a later update keeping it, the mismatch in the status and the last result, a hostile portal relay ignored (a hostile RustDesk version still refused), an existing pin kept, twelve malformed or misplaced flag sets refused before anything runs, and no flags unchanged. `go test ./...` and `GOOS=windows go vet ./...`.
+- `unit-windows-verify.mjs` (PowerShell 7): the flags accepted; eleven malformed forms (quote, port, scheme, `..`, leading dot, trailing newline, bad or short key, either one alone) refused before any request; a bootstrap without the parameters refusing them; the console's command carrying them through to the bootstrap.
+- `unit-posix-verified.mjs`: the Windows command with and without `windowsRelayPin`, hostile relay values never written, and `bootstrapTakesRelay` on the tree's bootstrap (LF and CRLF) and on one without the parameters.
+- `e2e-windows-verified-install.mjs`: `windowsRelayPin` and the relay from the scratch API, the bootstrap verifying with them, a port refused, `windows-params.json` unchanged for flagless agents, and a bootstrap re-signed without the parameters reported as not taking them.
+- `check-security-invariants.mjs` §212 (new).
+
+### Upgrading
+
+No migration. Publish a signed release afterwards (`sudo rem0te-signed-publish`): the console passes the relay only once the published Windows bootstrap takes it, and the published agent must be a 0.217 build to pin it.
+
+**Pull request #376 (the stack's first full CI run).** In the PowerShell 5.1 lab job, *a bootstrap without the parameters refuses -RelayHost* failed. To build a 0.209–0.216 bootstrap, the suite removed the two parameter lines by matching `\n`. The Windows runner checks the file out with CRLF line ends, so nothing was removed and the bootstrap accepted `-RelayHost`. The removal now matches either line end, and a new check asserts that the lines are really gone, so the test can never again pass or fail on an unchanged copy.
+
+Roadmap: `sec.windows-install-relay-pin` (complete, automated), `sec.windows-relay-repin` (new, not started)
+
+---
+
 ## [0.216.0] — 2026-12-15 · *Palimpsest*
 
 The approval signer no longer takes the portal's word for a script's risk. It runs the library's own static-check rules over the bytes it is asked to add and remembers every content hash it has ever seen declared or classified high, so high-risk content relabelled low still needs its independent, passkey-signed review.

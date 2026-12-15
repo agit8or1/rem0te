@@ -5,6 +5,13 @@
 # the one written into the command, and runs it with these arguments:
 #
 #   -Portal https://rem0te.example.com -RootSha256 <64 hex> -Token <hex>
+#   -RelayHost <relay host> -RelayKey <relay public key>
+#
+# -RelayHost and -RelayKey (0.217, section 212) are the RustDesk relay the
+# console's command names, passed to the agent as --relay-host/--relay-key:
+# the agent pins them and only compares the portal's relay with them, so a
+# portal that is not the real one cannot choose the relay. Without them (a
+# command from before 0.217) the agent pins the portal's relay, as before.
 #
 # It can also be saved and run as a file, by an administrator or as SYSTEM:
 #
@@ -30,7 +37,7 @@
 #      and SHA-256 are the ones signed targets metadata gives;
 #   5. only then does it run it, from a new folder only SYSTEM and
 #      Administrators can write: `rem0te-agent.exe install --portal <host>
-#      --token <token>`. The agent then verifies the installer, RustDesk and
+#      --token <token> [--relay-host <h> --relay-key <k>]`. The agent then verifies the installer, RustDesk and
 #      the tray against the root compiled into it.
 #
 # The portal is only a mirror: it serves the metadata, the canonical bytes
@@ -47,6 +54,8 @@ param(
     [string]$Portal = '',
     [string]$RootSha256 = '',
     [string]$Token = '',
+    [string]$RelayHost = '',
+    [string]$RelayKey = '',
     [string]$StateFile = '',
     [switch]$VerifyOnly
 )
@@ -191,6 +200,14 @@ function Invoke-Rem0teVerifiedInstall {
     if ($portalHost -match '\.\.') { Stop-Rem0te '-Portal is not a host name' }
     $api = $Portal.TrimEnd('/') + '/api/v1'
     if ($RootSha256 -cnotmatch '^[0-9a-f]{64}$') { Stop-Rem0te '-RootSha256 must be 64 lower-case hex characters' }
+    # 0.217 (section 212): both or neither, in the form the portal stores
+    # them and the agent and the signed script check again.
+    $relayArgs = @()
+    if ($RelayHost -or $RelayKey) {
+        if ($RelayHost -cnotmatch '^[A-Za-z0-9._-]{1,253}\z' -or $RelayHost -match '\.\.' -or $RelayHost.StartsWith('.')) { Stop-Rem0te '-RelayHost must be a host name with no scheme, port or path' }
+        if ($RelayKey -cnotmatch '^[A-Za-z0-9+/]{16,512}={0,2}\z') { Stop-Rem0te '-RelayKey must be the relay public key as the console shows it (base64)' }
+        $relayArgs = @('--relay-host', $RelayHost, '--relay-key', $RelayKey)
+    }
     if (-not $VerifyOnly) {
         if ($Token -notmatch '^[A-Fa-f0-9]{16,128}$') { Stop-Rem0te '-Token is not an enrolment token or deployment key' }
         if (-not $onWindows) { Stop-Rem0te 'this is not Windows (use -VerifyOnly to check a release from here)' }
@@ -398,9 +415,18 @@ function Invoke-Rem0teVerifiedInstall {
     $exe = Join-Path $dir 'rem0te-agent.exe'
     [IO.File]::WriteAllBytes($exe, $agent)
     if ((Get-Rem0teSha256 ([IO.File]::ReadAllBytes($exe))) -cne $tSha) { Remove-Item -LiteralPath $exe -Force; Stop-Rem0te ('the agent written to ' + $exe + ' changed after it was verified') }
-    Say ('running ' + $name + ' install --portal ' + $portalHost)
-    & $exe install --portal $portalHost --token $Token | Out-Host
+    $relayNote = ''; if ($relayArgs.Count) { $relayNote = ' --relay-host ' + $RelayHost }
+    Say ('running ' + $name + ' install --portal ' + $portalHost + $relayNote)
+    & $exe install --portal $portalHost --token $Token @relayArgs | Out-Host
     $code = $LASTEXITCODE
+    # 0.217 (section 212): the agent records a portal relay that differs from
+    # the one it pinned; say so here, where the person running it is looking.
+    if ($relayArgs.Count -and $code -eq 0) {
+        try {
+            $ast = [IO.File]::ReadAllText((Join-Path $env:ProgramData 'Rem0te\agent-status.json')) | ConvertFrom-Json
+            if ($ast.relayChangeRequested -eq $true) { Write-Host ('rem0te: WARNING: the relay this computer pinned differs from the one this portal names, or (installed before) from -RelayHost ' + $RelayHost + '. The pinned relay is kept (C:\ProgramData\Rem0te\agent-pin.json); check the relay in the real portal''s settings.') -ForegroundColor Yellow }
+        } catch { }
+    }
     if ($code -eq 0) { Write-Host 'rem0te: installed. The computer appears in Rem0te within a minute.' -ForegroundColor Green }
     else { Write-Host ('rem0te: the agent exited with ' + $code + '. C:\ProgramData\Rem0te\Logs\install.log says why.') -ForegroundColor Red }
     return $code

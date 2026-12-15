@@ -717,7 +717,7 @@ update pause can't be narrowed to a customer: the update command runs before the
 | `RustDesk X is not a signed release` | The pin or rollout names a build that isn't in targets | Sign that build, or change the pin |
 | `… older than installed … not signed as a permitted rollback` | A downgrade was requested | Sign the build with `allowDowngrade`, or don't downgrade |
 | `no relay pin on this machine` | `update` ran on a machine that never migrated | Run `migrate` locally or through GPO/Intune |
-| Agent `status` shows `relayChangeRequested: true` | The portal's relay settings differ from the machine's pin | Expected after a deliberate relay move: re-pin with `migrate` locally. Otherwise investigate |
+| Agent `status` shows `relayChangeRequested: true` (and, from 0.217, the last result says `relay pin kept`) | The portal's relay settings differ from the machine's pin, or (0.217) an install's `--relay-host`/`--relay-key` differ from a pin the computer already had | Expected after a deliberate relay move; otherwise investigate. `migrate` does **not** re-pin a computer that has a pin (every mode keeps an existing `agent-pin.json`, `sec.windows-relay-repin`): as an administrator, delete `C:\ProgramData\Rem0te\agent-pin.json` and run the verified Windows command again (or `rem0te-agent.exe install --portal … --token … --relay-host … --relay-key …`) |
 
 After restoring the **portal** from backup, re-sync the repository from the release machine. Repository state is
 never restored from a portal backup.

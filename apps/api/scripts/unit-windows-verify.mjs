@@ -175,6 +175,8 @@ const rootSigned = (v, rootKeys, tsKey) => ({
 // (whoami.exe), elsewhere bytes that are never run.
 const AGENT = ON_WINDOWS ? readFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe')) : Buffer.from('MZ stand-in agent: never run off Windows\n'.repeat(50));
 const TOKEN = 'abcdef0123456789abcdef0123456789';
+const RELAY_HOST = 'relay.example.com';
+const RELAY_KEY = 'OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=';
 
 function world({ agent = AGENT, tsExpires = 7 * DAY, tsVersion = 5, snapVersion = 4, tgVersion = 3, tsKey = K.timestamp, tsSigner, rootV2 = null, noAgent = false } = {}) {
   const m = {};
@@ -211,9 +213,10 @@ const PORTAL = `http://127.0.0.1:${server.address().port}`;
 const PIN = () => sha(W.meta['1.root.json']);
 
 let stateN = 0;
-async function boot({ pin = PIN(), portal = PORTAL, token = TOKEN, state = path.join(work, `state-${++stateN}`), verifyOnly = true, noState = false } = {}) {
+async function boot({ pin = PIN(), portal = PORTAL, token = TOKEN, state = path.join(work, `state-${++stateN}`), verifyOnly = true, noState = false, relayHost, relayKey } = {}) {
   requests.length = 0;
-  const r = await ps(['-File', BOOT, '-Portal', portal, '-RootSha256', pin, '-Token', token, ...(noState ? [] : ['-StateFile', state]), ...(verifyOnly ? ['-VerifyOnly'] : [])]);
+  const relay = [...(relayHost !== undefined ? ['-RelayHost', relayHost] : []), ...(relayKey !== undefined ? ['-RelayKey', relayKey] : [])];
+  const r = await ps(['-File', BOOT, '-Portal', portal, '-RootSha256', pin, '-Token', token, ...relay, ...(noState ? [] : ['-StateFile', state]), ...(verifyOnly ? ['-VerifyOnly'] : [])]);
   return { ...r, state };
 }
 const refused = (r, re) => r.code !== 0 && /rem0te: refused:/.test(r.out) && /nothing was installed/.test(r.out) && !/running windows\/rem0te-agent\.exe/.test(r.out) && (!re || re.test(r.out));
@@ -277,6 +280,42 @@ console.log('\nRefused before anything runs');
   check(refused(await boot({ state: 'relative.state' }), /absolute path/), 'a relative state file');
 }
 
+console.log('\nThe relay on the command line (0.217, section 212)');
+{
+  W = world();
+  const r = await boot({ relayHost: RELAY_HOST, relayKey: RELAY_KEY });
+  check(r.code === 0 && VERIFIED().test(r.out), 'a relay host and key in the form the portal stores them are accepted', r.out);
+  for (const [name, h, k] of [
+    ['a relay host with a quote', "relay.example.com'; whoami; '", RELAY_KEY],
+    ['a relay host with a port', 'relay.example.com:21117', RELAY_KEY],
+    ['a relay host with a scheme', 'https://relay.example.com', RELAY_KEY],
+    ['a relay host with ..', 'relay..example.com', RELAY_KEY],
+    ['a relay host with a leading dot', '.relay.example.com', RELAY_KEY],
+    ['a relay host with a trailing newline', 'relay.example.com\n', RELAY_KEY],
+    ['a relay key that is not base64', RELAY_HOST, 'not base64 at all!!'],
+    ['a relay key that is too short', RELAY_HOST, 'c2hvcnQ='],
+    ['a relay key with a trailing newline', RELAY_HOST, `${RELAY_KEY}\n`],
+    ['a relay host with no key', RELAY_HOST, undefined],
+    ['a relay key with no host', undefined, RELAY_KEY],
+  ]) {
+    const x = await boot({ relayHost: h, relayKey: k });
+    check(refused(x, /-Relay(Host|Key)/) && requests.length === 0, `${name}: refused before anything is fetched`, x.out);
+  }
+}
+
+{
+  // Why the console passes the relay only to a bootstrap that takes it
+  // (windowsRelayPin): one from 0.209-0.216 binds its parameters strictly.
+  const old = path.join(work, 'bootstrap-0.216.ps1');
+  // A Windows checkout has CRLF line ends; the two lines must really be gone or the test proves nothing.
+  const cur = readFileSync(BOOT, 'utf8');
+  const pre217 = cur.replace(/ {4}\[string\]\$RelayHost = '',\r?\n {4}\[string\]\$RelayKey = '',\r?\n/, '');
+  check(pre217 !== cur && !pre217.includes('$RelayHost = '), '(the 0.209-0.216 form: the two parameters removed)');
+  writeFileSync(old, pre217);
+  const o = await ps(['-File', old, '-Portal', PORTAL, '-RootSha256', PIN(), '-Token', TOKEN, '-RelayHost', RELAY_HOST, '-RelayKey', RELAY_KEY, '-VerifyOnly']);
+  check(o.code !== 0 && /RelayHost/.test(o.out) && !/verified: windows/.test(o.out), 'a bootstrap without the parameters refuses -RelayHost (so the console leaves it out for one)', o.out);
+}
+
 console.log('\nRoot rotation');
 {
   const v2 = rootSigned(2, [K.r2, K.r3, K.r4], K.timestamp2);
@@ -296,19 +335,20 @@ console.log('\nRoot rotation');
 console.log("\nThe console's command");
 {
   W = world();
-  const info = { verified: false, legacyOffered: true, rootSha256: PIN(), bootstrapSha256: null, release: null, platforms: { linux: false, macos: false }, relayHost: null, relayKey: null,
-    windowsSignedAgent: true, windowsVerified: true, windowsBootstrapSha256: sha(bootBytes), windowsLegacyOffered: false };
+  const info = { verified: false, legacyOffered: true, rootSha256: PIN(), bootstrapSha256: null, release: null, platforms: { linux: false, macos: false }, relayHost: RELAY_HOST, relayKey: RELAY_KEY,
+    windowsSignedAgent: true, windowsVerified: true, windowsBootstrapSha256: sha(bootBytes), windowsLegacyOffered: false, windowsRelayPin: true };
   check(windowsVerifiedAvailable(info) && !windowsLegacyOffered(info) && windowsLegacyOffered(null) && !windowsVerifiedAvailable({ ...info, windowsBootstrapSha256: 'x' }),
     'the command is offered only with both pins; signed_only offers nothing else');
   const cmd = windowsVerifiedCommand(PORTAL, info, TOKEN);
   check(!cmd.includes('"') && !/\birm\b|\biex\b|Invoke-Expression|-OutFile/.test(cmd) && cmd.includes(`-RootSha256 '${PIN()}'`) && cmd.includes(sha(bootBytes)),
     'one line, no double quote, no irm | iex, no file between the check and the run; both pins in it', cmd);
+  check(cmd.endsWith(` -RelayHost '${RELAY_HOST}' -RelayKey '${RELAY_KEY}' }`), 'the relay host and key are arguments of the pinned bootstrap (0.217, section 212)', cmd);
   let threw = 0;
   for (const [o, tk] of [["https://x'; whoami", TOKEN], [PORTAL, "x'; whoami; '"], ['https://a.example/path', TOKEN]]) { try { windowsVerifiedCommand(o, info, tk); } catch { threw++; } }
   check(threw === 3, 'a hostile origin, token or path is refused when the command is built');
   const r = await ps(['-Command', `${cmd}; Write-Output ('code=' + $LASTEXITCODE)`]);
   if (ON_WINDOWS) {
-    check(VERIFIED().test(r.out) && /running windows\/rem0te-agent\.exe install --portal 127\.0\.0\.1:\d+/.test(r.out) && /the agent exited with [1-9]/.test(r.out) && /code=[1-9]/.test(r.out),
+    check(VERIFIED().test(r.out) && /running windows\/rem0te-agent\.exe install --portal 127\.0\.0\.1:\d+ --relay-host relay\.example\.com/.test(r.out) && /the agent exited with [1-9]/.test(r.out) && /code=[1-9]/.test(r.out),
       'the command ran the pinned bootstrap, which verified the agent, ran it from its locked folder and reported its exit code', r.out);
     const reg = await ps(['-Command', "$p = Get-ItemProperty 'HKLM:\\SOFTWARE\\Rem0te\\InstallTrust'; 'ts=' + $p.timestamp"]);
     check(/ts=5/.test(reg.out), 'the verified versions are recorded in HKLM\\SOFTWARE\\Rem0te\\InstallTrust', reg.out);
@@ -321,7 +361,7 @@ console.log("\nThe console's command");
     await ps(['-Command', "Remove-Item -Path 'HKLM:\\SOFTWARE\\Rem0te\\InstallTrust' -Recurse -Force; Get-ChildItem $env:ProgramData -Directory -Filter 'Rem0te-install-*' | Remove-Item -Recurse -Force"]);
     W = world();
   } else {
-    check(/rem0te: refused: this is not Windows/.test(r.out) && /code=1/.test(r.out), 'the command ran the pinned bootstrap with its arguments (here it stops: this is not Windows)', r.out);
+    check(/rem0te: refused: this is not Windows/.test(r.out) && /code=1/.test(r.out), 'the command ran the pinned bootstrap with its arguments, the relay accepted (here it stops: this is not Windows)', r.out);
   }
   W.serveBootstrap = Buffer.concat([bootBytes, Buffer.from('\nWrite-Output CHANGED\n')]);
   const c2 = await ps(['-Command', `${cmd}; Write-Output ('code=' + $LASTEXITCODE)`]);

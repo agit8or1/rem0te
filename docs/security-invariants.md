@@ -7455,4 +7455,80 @@ raised at start-up and audited, keep their live entries and runs, are
 countersigned and proposed, and are raised once). **No real authenticator
 or real portal has run it; not deployed.**
 
+§212 (0.217) is the relay in the verified Windows command
+(`sec.windows-install-relay-pin`). **The finding was real.** 0.209's
+verified command (§204) ran only the signed agent, but `rem0te-agent.exe
+install` then pinned the relay host and key `GET
+/public/install/windows-params.json` named (`resolvePin` in
+`tools/windows-installer/internal/agent/agent.go` took `prm.Host`/`prm.Key`
+when the computer had no pin). Whoever could serve the portal's address and
+TLS could not run code any more, but could choose the relay every new
+Windows computer's RustDesk registered with, and its key. The Linux and
+macOS command has passed them as arguments since 0.204 (§197).
+
+Now:
+
+- **the agent** (a new signed build) takes `install --relay-host <h>
+  --relay-key <k>`. Both or neither, install only (`update` and `migrate`
+  refuse them: an installed agent keeps its pin), the host as the portal
+  stores it (`[A-Za-z0-9._-]`, 1 to 253, no leading dot, no `..`: no port,
+  scheme or path) and the key as base64, 16 to 512 characters (`keyRE`, the
+  same pattern the signed script checks again). Stage 1 passes them to stage
+  2, which is the same signed build. Given them, the agent pins those values
+  (`agent-pin.json`, `"source": "command"`) and writes them for the signed
+  script; the relay fields of `windows-params.json` are not used, not even
+  validated, only compared. The RustDesk version still comes from there, and
+  the agent already refuses any build the release did not sign (and an older
+  one not signed as a permitted rollback). Without the flags nothing
+  changes: an older bootstrap, the `.exe`, the `.msi` and a GPO command line
+  pin the portal's relay at first install, as before;
+- **a mismatch is reported, never applied.** When the portal's relay differs
+  from the pin, `relayChangeRequested` is set in `agent-status.json` and the
+  last result reads `installer exit <n>; relay pin kept: the portal's relay
+  host or key differs from it`, directly after the exit code the portal reads
+  as a prefix (`rollout.ts`), so the heartbeat carries it to the device page's
+  *Agent* card; the bootstrap prints a warning after a successful install.
+  An existing pin always wins, also over an install's own flags (reported the
+  same way). **What re-reads the relay later**: the heartbeat's `update`
+  (stage 2 fetches `windows-params.json` again) keeps the pin and reports a
+  difference, as since 0.24; the signed agent's heartbeat reads nothing else
+  about the relay from the portal; the RustDesk2.toml rewrite in
+  `rustdesk.service.ts` is the technician's own client, not an endpoint.
+  The signed install script also claims and heartbeats to the pinned host
+  (`$REM0TE_HOST`, kept as `host` in `heartbeat.dat`: Windows assumes the
+  portal and the relay share a host name, as `portalHostFor` does), so the
+  command's value also fixes where the computer reports;
+- **the bootstrap** takes `-RelayHost`/`-RelayKey`, checks both before
+  anything is fetched (`\z`-anchored, so a trailing newline is refused too),
+  and passes them with `@relayArgs` on the one `& $exe` line;
+- **the console** passes them only when the published bootstrap declares
+  them: `GET /public/install/posix/info` adds `windowsRelayPin`, read from
+  the bytes of the signed `windows/bootstrap.ps1` the command pins
+  (`bootstrapTakesRelay`). A bootstrap from 0.209 to 0.216 binds its
+  parameters strictly (`[CmdletBinding()]`) and would refuse them, so for one
+  the command leaves them out. `windowsVerifiedCommand` writes them inside the
+  branch that runs only the pinned bytes, and only values that match the
+  bootstrap's own patterns.
+
+What this does not do: the relay in the command arrives over the same TLS
+as the page, as on Linux and macOS: it is worth what the operator's look at
+it is worth (it is the relay *Settings → General → RustDesk* shows). It
+reaches a computer only once a signed agent built from 0.217 is published
+(`sudo rem0te-signed-publish`): an older published agent pins the portal's
+relay whatever the command says, and its bootstrap is not offered the flags.
+Changing a pinned computer's relay on purpose still needs a local step (the
+pin file), as before. **It has never run on a real Windows endpoint**: the
+proof is the agent's Go tests (`internal/agent/agent_test.go`: the
+command's relay pinned over a hostile portal's, a later update keeping it,
+the mismatch in the status and the last result, an existing pin kept, every
+malformed flag refused before anything runs, no flags as before),
+`unit-windows-verify.mjs` (the bootstrap under PowerShell 7: the flags
+accepted, eleven malformed forms refused before any request, a bootstrap
+without the parameters refusing them, the console's command carrying them),
+`unit-posix-verified.mjs` (the web command with and without
+`windowsRelayPin`, hostile relay values never written) and
+`e2e-windows-verified-install.mjs` (the scratch API's `windowsRelayPin` for
+the current bootstrap and for one re-signed without the parameters, the
+bootstrap verifying with the relay from the info route).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

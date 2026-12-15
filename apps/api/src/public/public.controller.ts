@@ -367,6 +367,10 @@ export class PublicController {
         windowsVerified: v.windowsAvailable,
         windowsBootstrapSha256: v.windowsBootstrap?.sha256 ?? null,
         windowsLegacyOffered: !(v.windowsAvailable && trust.mode === 'signed_only'),
+        // 0.217 (§212): the published bootstrap takes -RelayHost/-RelayKey,
+        // so the command passes the relay below and the agent pins it rather
+        // than the relay windows-params.json names.
+        windowsRelayPin: v.windowsRelayPin,
         rootSha256: v.rootSha256,
         bootstrapSha256: v.bootstrap?.sha256 ?? null,
         release: v.bootstrap?.version ?? null,

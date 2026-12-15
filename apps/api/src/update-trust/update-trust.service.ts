@@ -60,6 +60,15 @@ export const POSIX_INSTALL_TARGETS = {
  */
 export const WINDOWS_BOOTSTRAP_TARGET = 'windows/bootstrap.ps1';
 
+/**
+ * 0.217 (§212): whether a Windows bootstrap's param() block declares
+ * -RelayHost and -RelayKey (tools/windows-bootstrap/rem0te-install-verified.ps1).
+ */
+export function bootstrapTakesRelay(src: string): boolean {
+  const head = src.slice(0, src.search(/^\$ErrorActionPreference/m) >>> 0);
+  return /^\s*\[string\]\$RelayHost = '',\r?$/m.test(head) && /^\s*\[string\]\$RelayKey = '',\r?$/m.test(head);
+}
+
 export interface PosixTargetView { name: string; sha256: string; length: number; version: string | null; commit: string | null }
 export interface PosixInstallView {
   /** True when the bootstrap and at least one platform's installer are published. */
@@ -74,6 +83,13 @@ export interface PosixInstallView {
   windowsAgent: boolean;
   /** True when the root, the Windows bootstrap and the signed agent are all published. */
   windowsAvailable: boolean;
+  /**
+   * 0.217 (§212, sec.windows-install-relay-pin): the published Windows
+   * bootstrap takes -RelayHost/-RelayKey (read from its bytes, the ones the
+   * command pins). A bootstrap from 0.209–0.216 binds its parameters
+   * strictly and would refuse them, so the console passes them only then.
+   */
+  windowsRelayPin: boolean;
   /**
    * 0.212 (§207): the RustDesk version the published posix/rustdesk.txt
    * names, read as served (display only: the bootstrap verifies the file
@@ -254,7 +270,7 @@ export class UpdateTrustService implements OnApplicationBootstrap {
    * the same file without the portal's TLS in between.
    */
   posixInstall(): PosixInstallView {
-    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null, windowsBootstrap: null, windowsAgent: false, windowsAvailable: false, rustdeskVersion: null };
+    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null, windowsBootstrap: null, windowsAgent: false, windowsAvailable: false, windowsRelayPin: false, rustdeskVersion: null };
     if (!this.isConfigured()) return none;
     let rootSha256: string | null;
     try { rootSha256 = createHash('sha256').update(fs.readFileSync(this.metadataPath('1.root.json'))).digest('hex'); } catch { rootSha256 = null; }
@@ -277,9 +293,14 @@ export class UpdateTrustService implements OnApplicationBootstrap {
     }
     const windowsBootstrap = view(WINDOWS_BOOTSTRAP_TARGET);
     const windowsAgent = !!this.agentTarget();
+    let windowsRelayPin = false;
+    const wb = windowsBootstrap ? this.targetFile(WINDOWS_BOOTSTRAP_TARGET) : null;
+    if (wb && wb.length <= 1 << 20) {
+      try { windowsRelayPin = bootstrapTakesRelay(fs.readFileSync(wb.path, 'latin1')); } catch { windowsRelayPin = false; }
+    }
     return {
       available: !!(rootSha256 && bootstrap && (linux || macos)), rootSha256, bootstrap, linux, macos,
-      windowsBootstrap, windowsAgent, windowsAvailable: !!(rootSha256 && windowsBootstrap && windowsAgent), rustdeskVersion,
+      windowsBootstrap, windowsAgent, windowsAvailable: !!(rootSha256 && windowsBootstrap && windowsAgent), windowsRelayPin, rustdeskVersion,
     };
   }
 

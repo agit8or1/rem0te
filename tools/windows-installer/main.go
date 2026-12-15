@@ -18,6 +18,7 @@
 // Subcommands (run elevated; the heartbeat runs `update` as SYSTEM):
 //
 //	rem0te-agent.exe install --portal HOST --token HEX   GPO/Intune/local install
+//	    [--relay-host HOST --relay-key KEY]              pin this relay, not the portal's (0.217, §212)
 //	rem0te-agent.exe migrate [--portal HOST]             legacy agent → signed chain, keeps enrolment
 //	rem0te-agent.exe update  [--portal HOST] [--nonce N] signed update (heartbeat)
 //	rem0te-agent.exe status                              trust state as JSON
@@ -233,13 +234,17 @@ func subcommand(args []string) int {
 	token := fs.String("token", "", "claim token (install)")
 	nonce := fs.String("nonce", "", "staged-update nonce (update)")
 	stage2 := fs.Bool("stage2", false, "internal: running as the installed, verified binary")
+	// 0.217 (§212, sec.windows-install-relay-pin): the relay this install
+	// pins, from the operator's command. agent.Options.validate checks both.
+	relayHost := fs.String("relay-host", "", "install: the RustDesk relay host to pin (with --relay-key); the portal's is then only compared")
+	relayKey := fs.String("relay-key", "", "install: the relay's public key to pin (base64, as the portal stores it)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
 	switch mode {
 	case agent.ModeInstall, agent.ModeUpdate, agent.ModeMigrate:
 	default:
-		fmt.Fprintln(os.Stderr, "usage: rem0te-agent.exe install|migrate|update|status [--portal HOST] [--token HEX] [--nonce N]")
+		fmt.Fprintln(os.Stderr, "usage: rem0te-agent.exe install|migrate|update|status [--portal HOST] [--token HEX] [--relay-host HOST --relay-key KEY] [--nonce N]")
 		return 2
 	}
 	if !trust.HasRoot(embeddedRoot) {
@@ -249,7 +254,7 @@ func subcommand(args []string) int {
 	if *portal == "" {
 		*portal = pinnedPortal()
 	}
-	return runAgent(agent.Options{Mode: mode, PortalHost: *portal, ClaimToken: *token, Nonce: *nonce, Stage2: *stage2})
+	return runAgent(agent.Options{Mode: mode, PortalHost: *portal, ClaimToken: *token, Nonce: *nonce, Stage2: *stage2, RelayHost: *relayHost, RelayKey: *relayKey})
 }
 
 func runAgent(o agent.Options) int {

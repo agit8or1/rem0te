@@ -107,8 +107,15 @@ type Options struct {
 	ClaimToken string
 	Nonce      string
 	Stage2     bool
-	Root       []byte
-	Paths      Paths
+	// RelayHost and RelayKey (0.217, §212, sec.windows-install-relay-pin):
+	// the relay an install pins, from the operator's command rather than from
+	// the portal. Install only, both or neither. When given, the relay fields
+	// of windows-params.json are ignored (compared, never used), so a portal
+	// that is not the real one cannot choose the relay of a new computer.
+	RelayHost string
+	RelayKey  string
+	Root      []byte
+	Paths     Paths
 	// Test hooks.
 	Scheme     string // "https" unless a test sets "http"
 	HTTPClient *http.Client
@@ -169,8 +176,31 @@ func (o *Options) validate() error {
 	default:
 		return fmt.Errorf("%w: unknown mode %q", ErrRefuse, o.Mode)
 	}
+	if o.RelayHost != "" || o.RelayKey != "" {
+		if o.Mode != ModeInstall {
+			return fmt.Errorf("%w: --relay-host and --relay-key are for install only (an installed agent keeps the relay it pinned)", ErrRefuse)
+		}
+		if !ValidRelayHost(o.RelayHost) {
+			return fmt.Errorf("%w: --relay-host must be a host name with no scheme, port or path", ErrRefuse)
+		}
+		if !ValidRelayKey(o.RelayKey) {
+			return fmt.Errorf("%w: --relay-key must be the relay's public key as the portal stores it (base64, 16 to 512 characters)", ErrRefuse)
+		}
+	}
 	return nil
 }
+
+// ValidRelayHost is the relay host as the portal stores it (a host name; the
+// tenant settings refuse a port, and RustDesk takes the ports from its own
+// config) and as the signed installer script checks it again.
+func ValidRelayHost(h string) bool { return ValidHost(h) }
+
+// ValidRelayKey is the relay's public key as the portal stores it: base64 of
+// hbbs's id_ed25519.pub, the same pattern the signed script checks.
+func ValidRelayKey(k string) bool { return keyRE.MatchString(k) }
+
+// RelayPinned reports whether this run was given the relay on its command line.
+func (o *Options) RelayPinned() bool { return o.RelayHost != "" }
 
 func (o *Options) trustClient(p Platform) (*trust.Client, error) {
 	if err := p.SecureDir(o.Paths.StateDir); err != nil {
@@ -238,6 +268,10 @@ func stage1(o Options, p Platform, c *trust.Client) (int, error) {
 	if o.Nonce != "" {
 		args = append(args, "--nonce", o.Nonce)
 	}
+	// 0.217 (§212): stage 2 is this same signed build, so it knows the flags.
+	if o.RelayPinned() {
+		args = append(args, "--relay-host", o.RelayHost, "--relay-key", o.RelayKey)
+	}
 	return p.RunAgent(o.Paths.AgentExe(), args)
 }
 
@@ -257,7 +291,14 @@ type Pin struct {
 	Key        string    `json:"key"`
 	PortalHost string    `json:"portalHost"`
 	PinnedAt   time.Time `json:"pinnedAt"`
+	// Source (0.217, §212) is "command" when the install's command line
+	// gave the relay; empty when it came from the portal (or, on migrate,
+	// from the legacy install), as every pin before 0.217.
+	Source string `json:"source,omitempty"`
 }
+
+// PinSourceCommand marks a pin taken from --relay-host/--relay-key.
+const PinSourceCommand = "command"
 
 // ScriptParams is written for the signed installer script.
 type ScriptParams struct {
@@ -389,6 +430,13 @@ func stage2(o Options, p Platform, c *trust.Client) (int, error) {
 	if err != nil {
 		res = "installer failed: " + err.Error()
 	}
+	// 0.217 (§212): a portal whose relay differs from the pin is reported
+	// here too, not only in relayChangeRequested: lastResult is what the
+	// heartbeat sends (agentUpdateResult), so the console sees it. First after
+	// the exit code, which the portal reads as a prefix.
+	if relayChange {
+		res += "; relay pin kept: the portal's relay host or key differs from it"
+	}
 	res += trayNote
 	// 0.51: after a successful install, the standard agent's leftovers go
 	// (retire.go: exact names, never the shared heartbeat task).
@@ -443,7 +491,10 @@ func fetchParams(o Options) (*Params, error) {
 	if prm.Schema != ParamsSchema {
 		return nil, fmt.Errorf("%w: install parameters schema %q", ErrRefuse, prm.Schema)
 	}
-	if !ValidHost(prm.Host) || !keyRE.MatchString(prm.Key) {
+	// With the relay on the command line (0.217, §212) the portal's relay
+	// fields are not used at all: they are only compared with the pin, so
+	// they need not even be valid.
+	if !o.RelayPinned() && (!ValidHost(prm.Host) || !keyRE.MatchString(prm.Key)) {
 		return nil, fmt.Errorf("%w: install parameters carry an invalid relay host or key", ErrRefuse)
 	}
 	if !trust.ValidVersion(prm.RustdeskVersion) {
@@ -459,21 +510,31 @@ func fetchParams(o Options) (*Params, error) {
 }
 
 // resolvePin decides which relay this machine talks to.
-//   - install: the portal's values are pinned (trust on first install, the
-//     same moment the operator trusts the portal with a claim token).
+//   - install with --relay-host/--relay-key (0.217, §212): those are pinned,
+//     and the portal's are only compared with them. The bool is then true
+//     when the portal's differ, and the install goes on with the command's.
+//   - install without them: the portal's values are pinned (trust on first
+//     install, the same moment the operator trusts the portal with a claim
+//     token), as before 0.217 — an older bootstrap or a GPO command line.
 //   - migrate: the values the legacy install already uses are pinned when
 //     known, so migration cannot be used to repoint a machine.
 //   - update: the pin wins. A differing portal value is reported, not applied.
+//
+// An existing pin always wins, whatever an install's command line says: no
+// install, update or migrate rewrites agent-pin.json once it is there. A
+// command line that differs from it is reported as a portal value would be.
 func resolvePin(o Options, p Platform, prm *Params) (Pin, bool, error) {
 	existing, haveExisting := readPin(o.Paths.PinFile())
 	switch {
 	case haveExisting:
-		changed := existing.Host != prm.Host || existing.Key != prm.Key
-		return existing, changed, nil
+		return existing, existing.Host != prm.Host || existing.Key != prm.Key || commandDiffers(o, existing), nil
 	case o.Mode == ModeUpdate:
 		return Pin{}, false, fmt.Errorf("%w: no relay pin on this machine; run `rem0te-agent.exe migrate` locally or via GPO/Intune", ErrRefuse)
 	}
 	pin := Pin{Host: prm.Host, Key: prm.Key, PortalHost: o.PortalHost, PinnedAt: o.now().UTC()}
+	if o.RelayPinned() {
+		pin.Host, pin.Key, pin.Source = o.RelayHost, o.RelayKey, PinSourceCommand
+	}
 	if o.Mode == ModeMigrate {
 		if h, k := p.PriorRelay(); h != "" {
 			pin.Host = h
@@ -487,6 +548,12 @@ func resolvePin(o Options, p Platform, prm *Params) (Pin, bool, error) {
 		return Pin{}, false, err
 	}
 	return pin, pin.Host != prm.Host || pin.Key != prm.Key, nil
+}
+
+// commandDiffers: an install's --relay-host/--relay-key name another relay
+// than the pin this computer already has (0.217, §212). Reported, not applied.
+func commandDiffers(o Options, pin Pin) bool {
+	return o.RelayPinned() && (pin.Host != o.RelayHost || pin.Key != o.RelayKey)
 }
 
 func readPin(path string) (Pin, bool) {

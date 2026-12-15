@@ -113,6 +113,7 @@ type fakeWin struct {
 	stage2Ran bool
 	opts      agent.Options // for the in-process "exec" of stage 2
 	exitCode  int
+	agentArgs []string // what stage 1 passed to the installed binary
 }
 
 func (f *fakeWin) RustdeskVersion() string      { return f.rdVersion }
@@ -131,6 +132,7 @@ func (f *fakeWin) RunAgent(exe string, args []string) (int, error) {
 	// "exec" the installed binary: stage 2 runs with SelfPath = exe.
 	f.stage2Ran = true
 	f.self = exe
+	f.agentArgs = append([]string(nil), args...)
 	o := f.opts
 	o.Stage2 = true
 	return agent.Run(o, f)
@@ -440,5 +442,173 @@ func TestFetchRevocations(t *testing.T) {
 	}
 	if _, err := agent.FetchRevocations(agent.Options{PortalHost: "bad host/x", Scheme: "http"}); err == nil {
 		t.Fatal("an invalid portal host is refused")
+	}
+}
+
+// ---------------------------------------------------------------- 0.217, §212
+
+func readPinFile(t *testing.T, o agent.Options) agent.Pin {
+	t.Helper()
+	var pin agent.Pin
+	raw, err := os.ReadFile(o.Paths.PinFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal(raw, &pin)
+	return pin
+}
+
+func withRelay(f *fakeWin, o agent.Options, host, key string) agent.Options {
+	o.RelayHost, o.RelayKey = host, key
+	f.opts = o
+	return o
+}
+
+// The relay on the command line is the one pinned and written for the signed
+// script; a portal offering another one is reported, never used.
+func TestInstallPinsCommandRelayOverPortal(t *testing.T) {
+	p, f, o := setup(t, agent.ModeInstall)
+	p.params.Host, p.params.Key = "evil-relay.example.net", relayKey2
+	o = withRelay(f, o, "relay.example.com", relayKey)
+	if code, err := agent.Run(o, f); err != nil || code != 0 {
+		t.Fatalf("install: %d %v", code, err)
+	}
+	if f.params.Host != "relay.example.com" || f.params.Key != relayKey {
+		t.Fatalf("the portal chose the relay: %+v", f.params)
+	}
+	if f.params.RustdeskVersion != "1.4.6" {
+		t.Fatalf("RustDesk version is still the portal's (signed) one: %+v", f.params)
+	}
+	want := []string{"--relay-host", "relay.example.com", "--relay-key", relayKey}
+	if got := strings.Join(f.agentArgs, " "); !strings.Contains(got, strings.Join(want, " ")) || !strings.HasPrefix(got, "install --stage2") {
+		t.Fatalf("stage 1 did not pass the relay to stage 2: %q", got)
+	}
+	pin := readPinFile(t, o)
+	if pin.Host != "relay.example.com" || pin.Key != relayKey || pin.Source != agent.PinSourceCommand {
+		t.Fatalf("pin %+v", pin)
+	}
+	st := readStatus(t, o)
+	if !st.RelayChangeAsked || !strings.HasPrefix(st.LastResult, "installer exit 0; relay pin kept") {
+		t.Fatalf("mismatch not reported: %+v", st)
+	}
+
+	// A later update (the heartbeat's, no flags) keeps the command's pin.
+	u := o
+	u.Mode, u.ClaimToken, u.Nonce, u.RelayHost, u.RelayKey = agent.ModeUpdate, "", nonce, "", ""
+	f.opts = u
+	if code, err := agent.Run(u, f); err != nil || code != 0 {
+		t.Fatalf("update: %d %v", code, err)
+	}
+	if f.params.Host != "relay.example.com" || f.params.Key != relayKey {
+		t.Fatalf("an update repointed the relay: %+v", f.params)
+	}
+	if st := readStatus(t, o); !st.RelayChangeAsked {
+		t.Fatalf("update did not report the portal's differing relay: %+v", st)
+	}
+}
+
+// Matching values: nothing to report.
+func TestInstallCommandRelayMatchingPortal(t *testing.T) {
+	_, f, o := setup(t, agent.ModeInstall)
+	o = withRelay(f, o, "relay.example.com", relayKey)
+	if code, err := agent.Run(o, f); err != nil || code != 0 {
+		t.Fatalf("install: %d %v", code, err)
+	}
+	if st := readStatus(t, o); st.RelayChangeAsked || strings.Contains(st.LastResult, "relay") {
+		t.Fatalf("reported a change that is not there: %+v", st)
+	}
+}
+
+// With the relay pinned, the portal's relay fields are not used, so even
+// hostile ones neither refuse the install nor reach the script; the rest of
+// the parameters are still checked.
+func TestInstallCommandRelayIgnoresHostilePortalRelay(t *testing.T) {
+	p, f, o := setup(t, agent.ModeInstall)
+	p.params.Host, p.params.Key = "a.example.com'; iex x", "not base64 !"
+	o = withRelay(f, o, "relay.example.com", relayKey)
+	if code, err := agent.Run(o, f); err != nil || code != 0 {
+		t.Fatalf("install: %d %v", code, err)
+	}
+	if f.params.Host != "relay.example.com" || f.params.Key != relayKey {
+		t.Fatalf("params %+v", f.params)
+	}
+	p2, f2, o2 := setup(t, agent.ModeInstall)
+	p2.params.RustdeskVersion = "1.4.6; calc"
+	o2 = withRelay(f2, o2, "relay.example.com", relayKey)
+	if _, err := agent.Run(o2, f2); !errors.Is(err, agent.ErrRefuse) || f2.ranScript != "" {
+		t.Fatalf("a hostile RustDesk version was accepted with a pinned relay: %v", err)
+	}
+}
+
+// No install rewrites an existing pin, even from its own command line; the
+// difference is reported.
+func TestInstallCommandRelayKeepsExistingPin(t *testing.T) {
+	_, f, o := setup(t, agent.ModeInstall)
+	if _, err := agent.Run(o, f); err != nil {
+		t.Fatal(err)
+	}
+	o2 := withRelay(f, o, "other-relay.example.org", relayKey2)
+	if code, err := agent.Run(o2, f); err != nil || code != 0 {
+		t.Fatalf("reinstall: %d %v", code, err)
+	}
+	if f.params.Host != "relay.example.com" || f.params.Key != relayKey {
+		t.Fatalf("an install rewrote the pin: %+v", f.params)
+	}
+	if pin := readPinFile(t, o); pin.Host != "relay.example.com" || pin.Source != "" {
+		t.Fatalf("pin %+v", pin)
+	}
+	if st := readStatus(t, o); !st.RelayChangeAsked {
+		t.Fatalf("difference not reported: %+v", st)
+	}
+}
+
+func TestRelayFlagValidation(t *testing.T) {
+	for i, c := range []struct {
+		mode      agent.Mode
+		host, key string
+	}{
+		{agent.ModeInstall, "relay.example.com", ""},
+		{agent.ModeInstall, "", relayKey},
+		{agent.ModeInstall, "relay.example.com:21117", relayKey},
+		{agent.ModeInstall, "https://relay.example.com", relayKey},
+		{agent.ModeInstall, "relay..example.com", relayKey},
+		{agent.ModeInstall, ".relay.example.com", relayKey},
+		{agent.ModeInstall, "relay.example.com'; calc", relayKey},
+		{agent.ModeInstall, "relay.example.com", "not base64 !"},
+		{agent.ModeInstall, "relay.example.com", "c2hvcnQ="},
+		{agent.ModeInstall, "relay.example.com", relayKey + "'"},
+		{agent.ModeUpdate, "relay.example.com", relayKey},
+		{agent.ModeMigrate, "relay.example.com", relayKey},
+	} {
+		_, f, o := setup(t, c.mode)
+		o = withRelay(f, o, c.host, c.key)
+		if _, err := agent.Run(o, f); !errors.Is(err, agent.ErrRefuse) {
+			t.Fatalf("case %d accepted: %v", i, err)
+		}
+		if f.stage2Ran || f.ranScript != "" {
+			t.Fatalf("case %d ran something", i)
+		}
+	}
+	if !agent.ValidRelayHost("relay.example.com") || !agent.ValidRelayKey(relayKey) {
+		t.Fatal("the stored form is refused")
+	}
+}
+
+// An install without the flags (an older bootstrap, a GPO command line)
+// pins the portal's relay as before 0.217, and passes no relay flag on.
+func TestInstallWithoutRelayFlagsUnchanged(t *testing.T) {
+	p, f, o := setup(t, agent.ModeInstall)
+	p.params.Host = "portal-relay.example.com"
+	if code, err := agent.Run(o, f); err != nil || code != 0 {
+		t.Fatalf("install: %d %v", code, err)
+	}
+	if strings.Contains(strings.Join(f.agentArgs, " "), "--relay") {
+		t.Fatalf("args %q", f.agentArgs)
+	}
+	if pin := readPinFile(t, o); pin.Host != "portal-relay.example.com" || pin.Source != "" {
+		t.Fatalf("pin %+v", pin)
+	}
+	if st := readStatus(t, o); st.RelayChangeAsked {
+		t.Fatalf("status %+v", st)
 	}
 }
