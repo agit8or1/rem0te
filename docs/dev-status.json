@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.213.0",
+  "version": "0.214.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 403,
+    "items": 404,
     "development": 92,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 445,
+  "tracked": 446,
   "futureItems": 42,
-  "grades": 417,
+  "grades": 418,
   "levels": {
     "implementation": {
-      "complete": 386,
+      "complete": 388,
       "substantial": 0,
       "partial": 0,
-      "early": 2,
+      "early": 1,
       "not_started": 29
     },
     "testing": {
       "validated": 67,
-      "automated": 305,
+      "automated": 306,
       "none": 45
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 350
+      "none": 351
     }
   },
   "builtUntested": [
@@ -243,6 +243,8 @@
     "sec.permissions-guard-deny-default",
     "sec.route-inventory",
     "sec.route-inventory-declared-controls",
+    "sec.route-object-scope-requests",
+    "sec.scope-record-customer-first",
     "sec.disclosure-timelines",
     "auto.template-preview",
     "auto.per-device-outcomes",
@@ -373,7 +375,6 @@
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
     "sec.programdata-acl-windows",
-    "sec.route-object-scope-requests",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "sec.rustdesk-real-proof",
@@ -682,8 +683,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 174,
-      "development": 88,
+      "items": 175,
+      "development": 89,
       "testing": 47,
       "readiness": 7
     },
@@ -3070,7 +3071,15 @@
       "id": "sec.route-object-scope-requests",
       "area": "security",
       "scope": "current",
-      "development": 25,
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scope-record-customer-first",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },

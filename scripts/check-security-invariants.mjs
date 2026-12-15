@@ -18562,6 +18562,43 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'docs / ci.yml / run-e2e.sh / tests');
 }
 
+{
+  // §209 (0.214): every parameterised session route declared object-scoped is asked for another business's record.
+  const suite = read('apps/api/scripts/e2e-route-object-scope.mjs');
+  check('§209: the suite is driven by docs/route-inventory.json: every session route with a path parameter whose objectScope names endpoint, customer, user, filtered or owner',
+    /readFileSync\(resolve\(here, '\.\.', '\.\.', '\.\.', 'docs', 'route-inventory\.json'\), 'utf8'\)\)\.inventory/.test(suite)
+      && /const SCOPED_KINDS = new Set\(\['endpoint', 'customer', 'user', 'filtered', 'owner'\]\);/.test(suite)
+      && /const PARAMETERISED = INVENTORY\.filter\(\(r\) => r\.principal === 'session' && r\.paths\.some\(\(p\) => p\.includes\('\/:'\)\)\);/.test(suite)
+      && /const SCOPED = PARAMETERISED\.filter\(\(r\) => r\.objectScope\.some\(\(k\) => SCOPED_KINDS\.has\(k\)\)\);/.test(suite), 'e2e-route-object-scope.mjs');
+  check('§209: a route it cannot fill fails unless listed with a reason, a stale table entry fails, and asked + listed must equal the inventory\'s scoped total',
+    /check\(unfilled\.length === 0, /.test(suite) && /check\(stale\.length === 0, /.test(suite)
+      && /check\(asked \+ Object\.keys\(UNASKED\)\.length === SCOPED\.length, /.test(suite)
+      && /check\(Object\.values\(UNASKED\)\.every\(\(v\) => typeof v === 'string' && v\.length > 20\)/.test(suite), 'e2e-route-object-scope.mjs');
+  check('§209: three principals of another business ask every path; only 404 or 403 with nothing of B\'s passes (a filtered-list route a 2xx with nothing of B\'s); no B row changes',
+    /for \(const who of \['ownerA', 'userA', 'tech'\]\) \{/.test(suite)
+      && /else good = \(x\.status === 404 \|\| x\.status === 403\) && !leak;/.test(suite)
+      && /const leak = x\.text\.includes\(MARK\) \|\| SECRETS\.some\(\(s\) => x\.text\.includes\(s\)\);/.test(suite)
+      && /check\(changed\.length === 0, /.test(suite) && /check\(J\(counts\) === before\.__counts, /.test(suite), 'e2e-route-object-scope.mjs');
+  check('§209: it refuses any database but a scratch or test one and any production port',
+    /if \(!\/scratch\|test\/\.test\(dbName\)\)/.test(suite) && /\[3000, 3001, 443, 4000, 4001\]\.includes\(PORT\)/.test(suite), 'e2e-route-object-scope.mjs');
+  // The defect it found: a record naming no computer passed a scope check that was only a loop over its computers.
+  const own = [
+    ['apps/api/src/actions/actions.service.ts', "if (!actor.isPlatformAdmin && actor.businessId !== j.customerId) throw new NotFoundException('Action not found');", 'for (const t of j.targets) await this.acl.assertEndpointInScope(actor, t.endpointId)'],
+    ['apps/api/src/patching/patching.service.ts', "if (!actor.isPlatformAdmin && actor.businessId !== d.customerId) throw new NotFoundException('Deployment not found');", 'for (const r of d.rings as unknown as Ring[]) for (const e of r.endpointIds) await this.acl.assertEndpointInScope(actor, e)'],
+    ['apps/api/src/software/software.service.ts', "if (!actor.isPlatformAdmin && actor.businessId !== d.customerId) throw new NotFoundException('Deployment not found');", 'for (const r of d.rings as unknown as Ring[]) for (const e of r.endpointIds) await this.acl.assertEndpointInScope(actor, e, CAP.COMPUTERS_VIEW)'],
+    ['apps/api/src/patching/policies.service.ts', "if (!actor.isPlatformAdmin && actor.businessId !== r.customerId) throw new NotFoundException('Policy not found');", 'for (const c of doc.rings.flat()) await this.acl.assertEndpointInScope(actor, c.endpointId)'],
+  ];
+  const bad209 = own.filter(([f, guard, loop]) => { const src = read(f); const g = src.indexOf(guard); const l = src.indexOf(loop); return g < 0 || l < 0 || g > l; }).map(([f]) => f);
+  check('§209: actions, patch and software deployments and patch policies refuse another customer\'s record before the per-computer loop',
+    bad209.length === 0, bad209.join(', '));
+  check('§209: run-e2e.sh runs e2e-route-object-scope in the main loop, before device-secret-rotation',
+    /^for t in credentials [^;\n]* route-object-scope [^;\n]*device-secret-rotation; do run/m.test(read('scripts/run-e2e.sh')), 'scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  const p209 = md.indexOf('§209 (0.214)');
+  check('§209: docs/security-invariants.md has the paragraph, and it says no route was asked on a real server',
+    p209 > 0 && md.slice(p209, p209 + 7000).includes('**No route was asked on a real\n  server.**'), 'docs/security-invariants.md');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

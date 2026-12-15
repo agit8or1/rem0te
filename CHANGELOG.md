@@ -5,6 +5,83 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.214.0] — 2026-12-15 · *Crosscheck*
+
+Every route that takes a record id and is declared scoped to the caller is now asked, from the route inventory, for another customer's record by three kinds of user, and must refuse it. Asking found one gap, which is fixed here: an action job, patch deployment, software deployment or patch policy that named no computer could be read by anyone signed in.
+
+### Fixed — a record that names no computer was readable by anyone (§209, `sec.scope-record-customer-first`)
+
+**What was wrong.** `ActionsService`, `PatchingService` (deployments),
+`SoftwareService` (deployments) and `PatchPolicyService` each decided whether
+a caller may read or act on a record by asserting that every computer the
+record names is in the caller's scope, and checked nothing else. For a record
+naming no computer that loop ran zero times and passed, for any signed-in
+caller of any business. The symptom, found by the new suite against an
+action job with no `ActionTarget` row: `GET /api/v1/actions/:id` answered
+200 with another business's job (its business id, computer id, action and
+reason) to that business's outsiders, a Business Owner, a Business User and
+a technician alike, and `cancel` and `reconcile` reached it. The deployment
+and policy routes passed the check and then failed further on (500).
+
+**How likely it was.** The API never writes such a record: a plan is created
+with its targets, a deployment's rings are at least one computer, a series
+refuses an empty plan, and the 0026 migration back-filled targets. It took a
+row written outside the API, or a future bug, so no data is known to have
+been exposed; but the check failed open, which is the wrong way round.
+
+**The fix.** Each `scoped()` now refuses a record whose `customerId` is not
+the caller's business (404, the same as a computer they cannot see; a
+Platform Admin passes) *before* the per-computer loop. Nobody loses access:
+a record's computers are always its own customer's, so anyone who passed the
+loop for a non-empty record is in that customer already. The affected routes
+now declare `owner` alongside `endpoint` (`GET /actions/:id`,
+`GET /patching/deployments` and `/:id`, `GET /patching/policies`,
+`GET /software/deployments` and `/:id`, and the peer's
+`GET /api/integration/v1/action-proposals/:job_id`, which reaches
+`ActionsService.get`), so `docs/route-inventory.json` is regenerated.
+
+### Added — every scoped parameterised route asked for another customer's record (§209, `sec.route-object-scope-requests`)
+
+§196 (0.203) proves a scope check is *reachable* from each route; it could
+not prove the check constrains the record looked up, and 0.208's isolation
+review asked a chosen sample. `e2e-route-object-scope.mjs` (port 4912, in
+`run-e2e.sh` before `device-secret-rotation`) is driven by
+`docs/route-inventory.json`: every session route with a path parameter whose
+`objectScope` names `endpoint`, `customer`, `user`, `filtered` or `owner` —
+297 of the 357 parameterised session routes. Each path parameter is filled
+from a fixture of business B (about fifty record types, every name carrying a
+marker), and each path is asked by a Business Owner of A, a Business User of
+A with every business capability given one computer, and a technician
+assigned one computer of A, all stepped up first. Mutating routes carry a
+body that passes validation so the request reaches the lookup; a 400 fails
+the suite as "not asked".
+
+Result: 297 routes, 312 paths, 936 requests. Every one is 404 or 403 with
+nothing of B's in the answer, except three routes on `FILTERED_LIST` whose
+parameter is not a business's record or whose answer is filtered to the
+caller (a CVE id; removing a favourite from the caller's own list; clearing
+the alerts the caller's filter reaches on a computer), which answer 200 with
+nothing of B's. Every B fixture row and B's child-row counts read back
+unchanged. Positive controls: B's own owner reaches B's record on every
+scoped GET route but six, each listed with its reason. A new scoped route the
+suite cannot fill, a 2xx, a 400, or a table entry naming no route fails it;
+`UNASKED` is empty. It prints the count asked against the inventory's total.
+
+Limits: a 403 from a capability or role check answers before the lookup, so
+for those principal-route pairs (192 of the 936 answers were 403 FORBIDDEN)
+the object scope itself did not answer; the fixtures are synthetic rows; the
+suite runs with Managed Secure Access grants on in its own scratch API only;
+API keys and peers are covered by §202 and §5, not here. No route was asked
+on a real server. The new §209 check in `check-security-invariants.mjs` pins
+the suite's inventory reading, its refusal rule, its no-change check, the
+four customer guards ahead of their loops, and its place in `run-e2e.sh`.
+
+**Pull request #376 (the stack's first full CI run).** ESLint `no-regex-spaces`: the suite's error filter wrote four literal spaces in a regex; it is now ` {4}`.
+
+Roadmap: `sec.route-object-scope-requests` (early → complete, automated), `sec.scope-record-customer-first` (new, complete, automated)
+
+---
+
 ## [0.213.0] — 2026-12-15 · *Signet*
 
 The independent reviewer of a high-risk script signs the approval with their own passkey, on the approval signer's page, and the signer checks that signature itself before it adds the script. A Platform Admin can see, and revoke, signer allowlist entries the portal never recorded.
