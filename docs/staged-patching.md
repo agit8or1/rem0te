@@ -413,7 +413,7 @@ itself**, not the portal, signs each ring plan, but only if the plan falls insid
 
 | Bound | Checked against |
 |---|---|
-| The customer and its devices, by enrolled identity (device, RustDesk ID, device-secret hash) | Every target in every plan. A re-enrolled device is a different device and is refused |
+| The customer and its devices, by enrolled identity (device, RustDesk ID, enrolment digest) | Every target in every plan. A re-enrolled device is a different device and is refused. The enrolment digest is the device-secret hash, kept across a secret rotation by a 0.215+ signed agent (§210, `docs/rustdesk-security.md`), so a rotation does not end a policy's hold on the device |
 | 0.34: each device's **result key**, the key its agent signs its results with | Every result and scan that opens a later ring ([Signed results](#signed-results-034)) |
 | The rings, in order. Ring 0 is one canary; later rings hold at most 25 | The signer's own ledger of what it signed. Ring *n* needs ring *n − 1* of the same deployment signed first |
 | Classes, severities, excluded KBs | Each update shown in the plan. The plan also carries the filter as `params.allow`, and **each device applies it** to Windows Update's own answer, so a mislabelled update can't slip past |

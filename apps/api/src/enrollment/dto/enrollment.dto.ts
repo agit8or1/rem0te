@@ -162,6 +162,11 @@ export class HeartbeatDto {
   // Device-secret rotation (0.201, §198): the protocol this agent's heartbeat
   // supports (1), so the console asks only an agent that can. Absent: none.
   @IsOptional() @IsInt() @Min(0) @Max(99) agentSecretRotation?: number;
+
+  // The enrolment identity (0.215, §210): the protocol the signed agent says
+  // it honours (agent-status.json `enrolmentIdentity`), so a rotation keeps
+  // the digest its approvals name. Absent: a rotation carries nothing.
+  @IsOptional() @IsInt() @Min(0) @Max(99) agentEnrolmentIdentity?: number;
 }
 
 /**
@@ -307,6 +312,10 @@ export class RotateSecretConfirmDto {
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{32,128}$/, { message: 'agentSecret must be 32 to 128 URL-safe base64 characters' })
   agentSecret!: string;
+
+  // 0.215 (§210): this heartbeat keeps the enrolment identity if the answer
+  // says so (`keepEnrolment`). A flag: the identity itself never travels.
+  @IsOptional() @IsInt() @Min(0) @Max(99) enrolmentIdentity?: number;
 }
 
 // ── Chat (0.34): the signed agent's chat host, device secret required ───────

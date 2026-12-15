@@ -29,6 +29,7 @@ import { targetTally } from '../actions/target-tally';
 import { EXPIRY_NEVER, expiryMsOf, type PolicyWindow } from '../actions/patch-policy';
 import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
 import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
+import { bindingDigest, identityDigest } from '../enrollment/enrolment-identity';
 
 /**
  * Automation schedules (0.58, docs/automation.md).
@@ -358,7 +359,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     if (!ep || ep.status === 'ARCHIVED' || ep.customerId !== doc.businessId) return 'it is no longer enrolled in this business';
     if (doc.targets.kind === 'computers') {
       const c = doc.targets.computers.find((x) => x.endpointId === endpointId);
-      if (!c || ep.rustdeskNode?.rustdeskId !== c.rustdeskId || ep.rustdeskNode?.agentSecretHash !== c.deviceSecretSha256) return 'it was re-enrolled since the schedule was approved, so it is not the computer that was approved';
+      if (!c || ep.rustdeskNode?.rustdeskId !== c.rustdeskId || bindingDigest(ep.rustdeskNode) !== c.deviceSecretSha256) return 'it was re-enrolled since the schedule was approved, so it is not the computer that was approved';
     }
     try { await this.acl.assertEndpointInScope(actor, endpointId); } catch { return 'the author no longer reaches it'; }
     if (!(await this.acl.canReachEndpoint(actor, ep))) return 'the author no longer reaches it';
@@ -454,7 +455,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       if (!dec.ok) throw new ForbiddenException({ code: dec.reason.toUpperCase(), message: `${name}: ${dec.message}`, endpointId: id });
       if (!ep.rustdeskNode?.rustdeskId || !ep.rustdeskNode.agentSecretHash) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: this device has no enrolled device identity.`, endpointId: id });
       if (ep.updateChannel !== 'signed') throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: runs the standard agent. Move it to the signed agent first.`, endpointId: id });
-      return { endpointId: id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: ep.rustdeskNode.agentSecretHash };
+      return { endpointId: id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256) };
     };
     if (dto.targets.kind === 'computers') {
       if (new Set(dto.targets.endpointIds).size !== dto.targets.endpointIds.length) this.bad('BAD_TARGETS', 'A computer is named twice.');

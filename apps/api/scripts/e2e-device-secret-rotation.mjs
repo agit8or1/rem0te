@@ -26,6 +26,12 @@
  *     run under pwsh with heartbeat.dat in a temporary directory) rotate,
  *     finish a rotation whose confirm answer was lost, and drop an unknown
  *     pending secret. Needs pwsh (PWSH, or pwsh on PATH; the CI image has it).
+ *   - 0.215 (§210, sec.agent-secret-rotation-approvals): the same blocks keep
+ *     the enrolment identity across a rotation only when told to, and, with
+ *     RELEASE_BIN and ACTION_SIM, a standing approval (a direct-mode
+ *     automation schedule, the real signer and sweep, rem0te-action-sim
+ *     reading heartbeat.dat) survives a rotation, a re-enrolment does not, and
+ *     another computer never runs a plan. Signer ports 4914 and 4915.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-device-secret-rotation.mjs
@@ -36,7 +42,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,15 +62,23 @@ const sfx = randomBytes(3).toString('hex');
 const PW = 'rotation-e2e-password-123';
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'rem0te-rotation-e2e-'));
 const PWSH = process.env.PWSH || (spawnSync('pwsh', ['-v']).status === 0 ? 'pwsh' : null);
+// 0.215 (§210): the signed-plan proof needs the release tool and the agent's
+// real verifier (rem0te-action-sim); CI sets both for every suite.
+const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
+const SIGNER_PUBLIC = Number(process.env.ROTATION_SIGNER_PUBLIC_PORT ?? 4914);
+const SIGNER_INTERNAL = Number(process.env.ROTATION_SIGNER_INTERNAL_PORT ?? 4915);
+if ([SIGNER_PUBLIC, SIGNER_INTERNAL].some((p) => [3000, 3001, 3201, 3202, 4000, 4001, 443].includes(p))) { console.error('refusing a production port'); process.exit(2); }
+// The Windows heartbeat's rotation blocks under pwsh, set where pwsh is available.
+let runHarness = null;
 
 let pass = 0, fail = 0;
 const failures = [];
 const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
+const ip = () => `10.${randomInt(250)}.${randomInt(250)}.${1 + randomInt(250)}`;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const rid = () => String(100000000 + ((Math.random() * 899999999) | 0));
+const rid = () => String(100000000 + randomInt(899999999));
 const newSecret = () => randomBytes(32).toString('base64url');
 
 // Every secret this suite makes or an agent made, for the leak check at the end.
@@ -74,6 +88,8 @@ const remember = (s) => { if (s) secrets.add(s); return s; };
 const answers = [];
 // Every computer this suite enrolled, archived when it ends.
 const enrolled = [];
+// §210's business (Delta): its schedule, plans and 7-Zip catalog entry are removed at the end.
+const fixtureBusinesses = [];
 
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB,
@@ -87,8 +103,8 @@ const apiEnv = {
   SECURITY_SWEEP: 'off', SCORE_SWEEP: 'off', VULN_FEED_SWEEP: 'off', TERMINAL_SWEEP: 'off', MDM_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
 };
 let api;
-function startApi() {
-  api = spawn(process.execPath, [path.join(dist, 'main.js')], { env: apiEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+function startApi(env = apiEnv) {
+  api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
 }
 async function stopApi() { if (!api || api.exitCode !== null) return; await new Promise((r) => { api.once('exit', r); api.kill('SIGTERM'); }); }
@@ -407,7 +423,7 @@ exec '${realCurl}' "$@"
     const apiLine = "$R0_API = 'https://' + $state.host + '/api/v1'";
     check(bl.finish.includes(apiLine), 'the blocks call the pinned https portal (the harness points that one line at this API)');
     const harness = path.join(dir, 'harness.ps1');
-    fs.writeFileSync(harness, `param([string]$StateFile, [string]$Api, [string]$Rid)
+    fs.writeFileSync(harness, `param([string]$StateFile, [string]$Api, [string]$Rid, [string]$Extra = '')
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $STATE_FILE = $StateFile
 $state = Get-Content $STATE_FILE -Raw | ConvertFrom-Json
@@ -416,13 +432,15 @@ ${bl.finish.replace(apiLine, '$R0_API = $Api')}
 $body = @{ rustdeskId = $id; hostname = 'ROT-PS'; platform = 'Windows'; loggedOnUser = ''; uptimeSeconds = 100 }
 if ($state.agentSecret) { $body['agentSecret'] = $state.agentSecret }
 $body['agentSecretRotation'] = 1
+if ($Extra) { foreach ($xp in ($Extra | ConvertFrom-Json).PSObject.Properties) { $body[$xp.Name] = $xp.Value } }
 $resp = $null
 try { $resp = Invoke-RestMethod -Uri ($Api + '/enrollment/heartbeat') -Method Post -Body ($body | ConvertTo-Json -Compress) -ContentType 'application/json' -TimeoutSec 15 -ErrorAction Stop } catch { 'HEARTBEAT ' + [int]$_.Exception.Response.StatusCode; exit 3 }
 'HEARTBEAT 200'
 ${bl.asked}
 'DONE'
 `);
-    const runPs = () => { const p = spawnSync(PWSH, ['-NoProfile', '-NonInteractive', '-File', harness, stateFile, API, W3.rid], { encoding: 'utf8', timeout: 120_000 }); return { code: p.status, out: (p.stdout ?? '') + (p.stderr ?? '') }; };
+    runHarness = (file, rid, extra = null) => { const p = spawnSync(PWSH, ['-NoProfile', '-NonInteractive', '-File', harness, file, API, rid, ...(extra ? [JSON.stringify(extra)] : [])], { encoding: 'utf8', timeout: 120_000 }); return { code: p.status, out: (p.stdout ?? '') + (p.stderr ?? '') }; };
+    const runPs = () => runHarness(stateFile, W3.rid);
     writeState({ host: 'relay.example.com', password: 'Perm2Pass9x', agentSecret: W3.secret, agentVersion: VERSION });
     let p = runPs();
     check(p.code === 0 && /HEARTBEAT 200/.test(p.out) && (await node(W3.rid)).secretRotationProtocol === 1, 'the heartbeat runs and reports that it can rotate', p.out.slice(-400));
@@ -449,6 +467,44 @@ ${bl.asked}
     st = readState();
     check(p.code === 0 && /HEARTBEAT 200/.test(p.out) && st.agentSecret === P2 && st.pendingAgentSecret === undefined, 'a pending secret the server does not know is dropped (401), the current one kept', p.out.slice(-400));
     check([...secrets].every((s) => !p.out.includes(s)), 'no secret in the heartbeat\'s output');
+
+    // 0.215 (§210): the enrolment identity, written by the same blocks.
+    const P3 = st.agentSecret;
+    p = runHarness(stateFile, W3.rid, { agentEnrolmentIdentity: 1 });
+    check(p.code === 0 && (await node(W3.rid)).enrolmentIdentityProtocol === 1, '§210: a heartbeat that reports agentEnrolmentIdentity records it', p.out.slice(-300));
+    await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: { ...S.owen, ip: ip() } });
+    p = runHarness(stateFile, W3.rid, { agentEnrolmentIdentity: 1 });
+    st = readState(); remember(st.agentSecret);
+    n = await node(W3.rid);
+    check(p.code === 0 && st.agentSecret !== P3 && st.enrolmentSecretSha256 === sha(P3) && n.agentSecretHash === sha(st.agentSecret) && n.enrolmentSecretSha256 === sha(P3),
+      '§210: rotated with the identity kept: heartbeat.dat and the server both hold the digest of the secret it replaced, in the same write as the new secret', JSON.stringify({ kept: st.enrolmentSecretSha256 === sha(P3), server: n.enrolmentSecretSha256 === sha(P3) }));
+    const P4 = st.agentSecret;
+    r = await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: { ...S.owen, ip: ip() } });
+    p = runHarness(stateFile, W3.rid, { agentEnrolmentIdentity: 1 });
+    st = readState(); remember(st.agentSecret);
+    n = await node(W3.rid);
+    check(p.code === 0 && st.agentSecret !== P4 && st.enrolmentSecretSha256 === sha(P3) && n.enrolmentSecretSha256 === sha(P3) && n.agentSecretHash === sha(st.agentSecret),
+      '§210: a second rotation keeps the same identity, never the digest of the secret it just replaced',
+      `${msg(r)} | ${p.out.slice(-300)} | ${JSON.stringify({ rotated: st.agentSecret !== P4, local: st.enrolmentSecretSha256 === sha(P3), server: n.enrolmentSecretSha256 === sha(P3), bound: n.agentSecretHash === sha(st.agentSecret), requested: !!n.secretRotationRequestedAt, pending: !!n.pendingSecretHash })}`);
+    // The confirm's answer lost after the server swapped: the next run's confirm is answered again, with the same flag.
+    await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: { ...S.owen, ip: ip() } });
+    const P5 = remember(newSecret());
+    await beat(W3, st.agentSecret, { agentEnrolmentIdentity: 1 });
+    await propose(W3, st.agentSecret, P5);
+    r = await req('POST', '/enrollment/rotate-secret/confirm', { body: { rustdeskId: W3.rid, agentSecret: P5, enrolmentIdentity: 1 } });
+    check(r.status === 200 && r.data?.confirmed === true && r.data?.keepEnrolment === true && Object.keys(r.data).sort().join() === 'confirmed,keepEnrolment', '§210: the confirm answers two flags and no value', msg(r));
+    writeState({ ...st, pendingAgentSecret: P5 });
+    p = runHarness(stateFile, W3.rid, { agentEnrolmentIdentity: 1 });
+    st = readState();
+    check(p.code === 0 && /HEARTBEAT 200/.test(p.out) && st.agentSecret === P5 && st.enrolmentSecretSha256 === sha(P3), '§210: a lost confirm answer is finished with the identity kept', p.out.slice(-300));
+    // An agent that stops reporting the protocol: the next rotation carries nothing, and the record goes.
+    await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: { ...S.owen, ip: ip() } });
+    p = runHarness(stateFile, W3.rid);
+    st = readState(); remember(st.agentSecret);
+    n = await node(W3.rid);
+    check(p.code === 0 && st.agentSecret !== P5 && st.enrolmentSecretSha256 === undefined && n.enrolmentSecretSha256 === null && n.agentSecretHash === sha(st.agentSecret),
+      '§210: without the protocol a rotation carries nothing (0.201\'s behaviour): the identity is the new secret\'s digest on both sides', JSON.stringify({ local: st.enrolmentSecretSha256 ?? null, server: n.enrolmentSecretSha256 }));
+    check([...secrets].every((x) => !p.out.includes(x)), '§210: no secret in the heartbeat\'s output');
   }
 
   // ── Nothing leaks ─────────────────────────────────────────────────────────
@@ -461,6 +517,272 @@ ${bl.asked}
   const consoleAnswers = answers.join('\n');
   check([...secrets, ...digests].every((x) => !consoleAnswers.includes(x)), `${answers.length} API answers carry no secret and no digest`);
   check([...secrets, ...digests].every((x) => !api.log.includes(x)), 'the API log carries no secret and no digest');
+
+  await identityProof({ tenant, roleOwner, hash });
+}
+
+// ── §210 (0.215): standing approvals across a rotation ─────────────────────
+// A real approval signer, the compiled API with its automation sweep, a
+// signed release repository, and rem0te-action-sim: the agent's real plan
+// verifier, reading its identity from heartbeat.dat as the Windows agent does.
+// One standing approval (a direct-mode automation schedule naming three
+// computers) across: a rotation that carries the identity (NEW), one by an
+// agent that does not report it (OLD), and a re-enrolment of NEW.
+async function identityProof({ tenant, roleOwner, hash }) {
+  section('§210: a standing approval survives a rotation; a re-enrolment and another computer do not');
+  if (!BIN || !SIM) {
+    check(!process.env.CI, 'RELEASE_BIN / ACTION_SIM are not set here: the signed-plan proof was not run (CI runs it)', 'required in CI');
+    return;
+  }
+  const work = path.join(ROOT, 'identity'); fs.mkdirSync(work);
+  const keys = path.join(work, 'keys'); fs.mkdirSync(keys);
+  const repo = path.join(work, 'repo');
+  const files = path.join(work, 'files'); fs.mkdirSync(files);
+  const signerDir = path.join(work, 'signer'); fs.mkdirSync(signerDir, { mode: 0o700 });
+  const rel = (...a) => execFileSync(BIN, a, { encoding: 'utf8' });
+  const signerCli = (args) => spawnSync(process.execPath, [path.join(dist, 'approval-signer', 'main.js'), ...args], { encoding: 'utf8', env: { ...process.env, APPROVAL_SIGNER_DIR: signerDir } });
+  for (const k of ['r1', 'r2', 'r3', 'targets', 'snapshot', 'timestamp']) rel('keygen', '-out', path.join(keys, `${k}.pem`));
+  rel('init', '-repo', repo, '-root-key', path.join(keys, 'r1.pem'), '-root-key', path.join(keys, 'r2.pem'), '-root-key', path.join(keys, 'r3.pem'),
+    '-root-threshold', '2', '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'));
+  const agentBin = Buffer.concat([Buffer.from('MZ stand-in signed agent 0.215 '), randomBytes(64), Buffer.from('REM0TE_INST_URL:'), Buffer.alloc(240)]);
+  fs.writeFileSync(path.join(files, 'agent.exe'), agentBin);
+  const AGENT_SHA = sha(agentBin);
+  const kg = signerCli(['keygen']);
+  if (kg.status !== 0) throw new Error(`signer keygen: ${kg.stderr}`);
+  fs.writeFileSync(path.join(files, 'approval-keys.json'), kg.stdout);
+  rel('release', '-repo', repo, '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'),
+    '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${path.join(files, 'approval-keys.json')}`);
+
+  const ORIGIN = `http://127.0.0.1:${SIGNER_PUBLIC}`;
+  const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORIGIN: ORIGIN, APPROVAL_RP_ID: '127.0.0.1', APPROVAL_PUBLIC_PORT: String(SIGNER_PUBLIC), APPROVAL_INTERNAL_PORT: String(SIGNER_INTERNAL) };
+  delete signerEnv.DATABASE_URL;
+  const signer = spawn(process.execPath, [path.join(dist, 'approval-signer', 'main.js'), 'serve'], { env: signerEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  signer.log = ''; signer.stdout.on('data', (d) => { signer.log += d; }); signer.stderr.on('data', (d) => { signer.log += d; });
+  try {
+    for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${SIGNER_INTERNAL}/internal/v1/keys`)).status < 500) break; } catch { /* not yet */ } if (i > 120) throw new Error(`signer did not come up: ${signer.log.slice(-2000)}`); await sleep(300); }
+
+    section('§210 fixtures (synthetic): Delta in direct mode; NEW (reports the identity), OLD (does not), OTHER; a 7-Zip schedule naming all three');
+    const delta = await prisma.customer.create({ data: { tenantId: tenant.id, name: `ROT Delta ${sfx}` } });
+    fixtureBusinesses.push(delta.id);
+    const pol = signerCli(['policy', 'set', '--business', delta.id, '--approval', 'direct']);
+    check(pol.status === 0, 'the signer CLI puts Delta in direct mode (a standing approval with no passkeys in this suite)', pol.stderr);
+    const mkUser = (tag) => prisma.user.create({ data: { email: `rot-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'ROT', lastName: tag, status: 'ACTIVE' } });
+    const sam = await mkUser('sam-tech'), dora = await mkUser('dora-owner');
+    await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: delta.id, userId: sam.id, capabilities: ['computers:view', 'actions:request', 'scripts:author'] } });
+    await prisma.membership.create({ data: { userId: dora.id, tenantId: tenant.id, customerId: delta.id, roleId: roleOwner.id } });
+    const SEVEN = { id: '7zip.7zip', version: '24.08', bytes: '7-Zip 24.08 x64 installer (synthetic)' };
+    const entry = await prisma.softwareCatalogEntry.create({ data: {
+      scope: 'BUSINESS', tenantId: tenant.id, customerId: delta.id, packageId: SEVEN.id, name: '7-Zip', publisher: 'Igor Pavlov', version: SEVEN.version,
+      installerSha256: sha(SEVEN.bytes), hashSource: 'ADMIN_PASTED', architecture: 'x64',
+      detection: { kind: 'display_name', name: '7-Zip', match: 'prefix', compare: 'gte', version: '24.08' }, createdById: dora.id, updatedById: dora.id,
+    } });
+    // The simulated winget: 7-Zip offered, not installed.
+    const freshWinget = (dir) => fs.writeFileSync(path.join(dir, 'winget.json'), JSON.stringify({ version: 'v1.9.25200', packages: { [`${SEVEN.id}@${SEVEN.version}`]: { installer: SEVEN.bytes, displayName: '7-Zip 24.08 (x64)', displayVersion: '24.08', uninstallKey: '7-Zip' } } }));
+    const ACTIONS = ['windows.service.start@1', 'windows.software.install@1', 'windows.software.uninstall@1'];
+    const mkEp = async (hostname, reportsIdentity) => {
+      const e = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: delta.id, name: hostname, hostname, platform: 'Windows', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION' } });
+      const d = { id: e.id, rid: rid(), host: hostname, secret: remember(newSecret()), reportsIdentity, state: path.join(work, `agent-${hostname}`) };
+      await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: e.id, rustdeskId: d.rid, agentSecretHash: sha(d.secret) } });
+      fs.mkdirSync(d.state);
+      d.hb = path.join(d.state, 'heartbeat.dat');
+      // As the installer writes it: the relay, the password, the secret.
+      fs.writeFileSync(d.hb, JSON.stringify({ host: 'relay.example.com', password: 'Perm2Pass9x', agentSecret: d.secret, agentVersion: VERSION }));
+      freshWinget(d.state);
+      return d;
+    };
+    const NEW = await mkEp(`ROT-NEW-${sfx}`, true), OLD = await mkEp(`ROT-OLD-${sfx}`, false), OTHER = await mkEp(`ROT-OTHER-${sfx}`, true);
+    const original = { NEW: sha(NEW.secret), OLD: sha(OLD.secret) };
+    const hbState = (d) => JSON.parse(fs.readFileSync(d.hb, 'utf8').replace(/^\uFEFF/, ''));
+    // A signed agent's heartbeat as heartbeat.ps1 sends it; NEW also reports agent-status.json's enrolmentIdentity.
+    const signedBeat = (d, extra = {}) => req('POST', '/enrollment/heartbeat', { body: {
+      rustdeskId: d.rid, agentSecret: hbState(d).agentSecret, platform: 'Windows', hostname: d.host, loggedOnUser: '', uptimeSeconds: 1000, agentSecretRotation: 1,
+      updateChannel: 'signed', agentActions: ACTIONS, agentSha256: AGENT_SHA, ...(d.reportsIdentity ? { agentEnrolmentIdentity: 1 } : {}), ...extra,
+    } });
+    const results = (d) => { const dir = path.join(d.state, 'actions', 'results'); return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) : []; };
+    const report = async (d) => { const h = await signedBeat(d, { actionResults: results(d) }); for (const a of h.data?.actionAcks ?? []) fs.rmSync(path.join(d.state, 'actions', 'results', `${a}.json`), { force: true }); return h; };
+    const deliver = async (d, jobId) => ((await signedBeat(d)).data?.actions ?? []).find((x) => x.jobId === jobId);
+    let keysFile = null;
+    // The agent's real verifier: identity from heartbeat.dat (or, for an agent before 0.215, the secret alone).
+    // `fresh`: an agent state directory with no journal (a reinstalled computer, or another build), so the
+    // verdict is the verifier's and not the journal's answer for a job this directory already ran.
+    const runAgent = (d, jobId, item, { asRid = d.rid, hb = d.hb, legacySecret = null, fresh = false } = {}) => {
+      let state = d.state;
+      if (fresh) { state = path.join(work, `fresh-${randomBytes(3).toString('hex')}`); fs.mkdirSync(state); freshWinget(state); }
+      const envFile = path.join(work, `env-${jobId}-${randomBytes(3).toString('hex')}.json`);
+      fs.writeFileSync(envFile, JSON.stringify(item.envelope));
+      const who = legacySecret ? ['-secret', legacySecret] : ['-heartbeat-dat', hb];
+      const out = execFileSync(SIM, ['-state', state, '-keys', keysFile, '-job', jobId, '-envelope', envFile, '-rustdesk-id', asRid, ...who, '-product-type', '1', '-self-sha', AGENT_SHA,
+        '-winget', path.join(state, 'winget.json'), '-portal', `127.0.0.1:${PORT}`], { encoding: 'utf8', timeout: 120_000 });
+      return JSON.parse(out.trim());
+    };
+    const otherState = (d, extra) => { const f = path.join(work, `hb-${randomBytes(3).toString('hex')}.dat`); fs.writeFileSync(f, JSON.stringify({ ...hbState(d), ...extra })); return f; };
+
+    await stopApi();
+    startApi({ ...apiEnv, UPDATE_REPO_DIR: repo, APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`, AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2', SCRIPT_AUTO_PROPOSE: 'off', GEOIP_DB_PATH: path.join(work, 'no-geoip.mmdb') });
+    await waitUp();
+    {
+      const metas = fs.readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
+      const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
+      const t = targets.signed.targets['approval/keys.json'];
+      keysFile = path.join(work, 'keys.json');
+      fs.writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+    }
+    const S = { sam: await login(sam.email, { stepUp: true }), dora: await login(dora.email, { stepUp: true }) };
+    for (const d of [NEW, OLD, OTHER]) await signedBeat(d);
+    let n = await node(NEW.rid);
+    check(n.enrolmentIdentityProtocol === 1 && n.enrolmentSecretSha256 === null && (await node(OLD.rid)).enrolmentIdentityProtocol === null,
+      'NEW\'s signed agent reports the enrolment identity; OLD\'s does not; neither has rotated');
+    const occRows = (policyId) => prisma.automationOccurrence.findMany({ where: { policyId }, orderBy: [{ occurrenceKey: 'asc' }, { attempt: 'asc' }] });
+    const plansOf = async (policyId) => (await occRows(policyId)).filter((o) => o.jobId);
+    const waitFor = async (fn, ms = 30_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(500); } };
+    // "The next occurrence", simulated: this occurrence's records become last
+    // hour's and its plans' windows are closed, on the portal and in the
+    // signer's own ledger (the suite's scratch signer directory), as an hour
+    // passing would leave them. Nothing about identity is touched.
+    const nextOccurrence = async (policyId) => {
+      // The sweep runs every 2 s. A tick in flight while these records move
+      // can write this occurrence's note (computed from the plans it read
+      // before they moved) and a refused lastProposal after it is cleared,
+      // and the 10-minute retry pause then holds every later tick: the next
+      // occurrence never comes. So the schedule is held (pausedAt, which the
+      // sweep skips) until any tick in flight has finished, and released once
+      // everything has moved.
+      await prisma.automationPolicy.update({ where: { id: policyId }, data: { pausedAt: new Date() } });
+      await sleep(5000);
+      const closed = new Date(Date.now() - 1000);
+      for (const o of await occRows(policyId)) {
+        await prisma.automationOccurrence.update({ where: { id: o.id }, data: { occurrenceKey: new Date(Date.parse(o.occurrenceKey) - 3_600_000).toISOString() } });
+        if (o.jobId) await prisma.actionJob.updateMany({ where: { id: o.jobId, notBefore: { lt: closed } }, data: { notAfter: closed } });
+      }
+      await prisma.automationPolicy.update({ where: { id: policyId }, data: { lastProposal: null } });
+      const f = path.join(signerDir, 'automations', `${policyId}.json`);
+      const rec = JSON.parse(fs.readFileSync(f, 'utf8'));
+      rec.ledger = (rec.ledger ?? []).map((e) => ({ ...e, notAfter: closed.toISOString(), occurrence: new Date(Date.parse(e.occurrence) - 3_600_000).toISOString() }));
+      fs.writeFileSync(f, JSON.stringify(rec, null, 2), { mode: 0o600 });
+      await prisma.automationPolicy.update({ where: { id: policyId }, data: { pausedAt: null } });
+    };
+    const consoleReq = (method, p, s, body) => {
+      const h = { 'content-type': 'application/json', 'x-forwarded-for': s.ip, cookie: s.minting ?? s.cookie, 'x-rem0te-business': delta.id };
+      return fetch(`${API}${p}`, { method, headers: h, body: body ? JSON.stringify(body) : undefined }).then(async (x) => { const t = await x.text(); let j; try { j = JSON.parse(t); } catch { j = t; } return { status: x.status, body: j, data: j?.data }; });
+    };
+    const minute = (new Date().getUTCMinutes() + 59) % 60;
+    let r = await consoleReq('POST', '/automation/schedules', S.sam, {
+      businessId: delta.id, name: `Delta 7-Zip ${sfx}`, task: { kind: 'software', entryId: entry.id, operation: 'install' },
+      targets: { kind: 'computers', endpointIds: [NEW.id, OLD.id, OTHER.id] }, recurrence: { kind: 'hourly', everyHours: 1, minute, windowMinutes: 60, timezone: 'UTC' },
+      offline: { mode: 'skip_if_offline' }, expiresInDays: 3, reason: 'Delta keeps 7-Zip',
+    });
+    const sched = r.data;
+    check(r.status === 201 && sched?.status === 'ACTIVE' && sched.direct === true && sched.document.targets.computers.length === 3, 'the schedule is approved once (direct mode) and names three computers by their identity', msg(r));
+    const named = Object.fromEntries((sched?.document?.targets?.computers ?? []).map((c) => [c.endpointId, c.deviceSecretSha256]));
+    check(named[NEW.id] === original.NEW && named[OLD.id] === original.OLD, 'before any rotation the identity each names is its secret\'s digest, as before 0.215');
+
+    section('§210: plan 1 is delivered; NEW rotates while it is in flight, OLD is held');
+    const p1 = await waitFor(async () => { const p = await plansOf(sched.id); return p.length ? p : null; });
+    const job1 = p1?.[0]?.jobId;
+    check(!!job1 && p1[0].targets === 3, 'the sweep has the signer sign this occurrence\'s plan for all three', JSON.stringify(p1));
+    const items = {};
+    for (const d of [NEW, OLD, OTHER]) items[d.host] = await deliver(d, job1);
+    check(!!items[NEW.host] && !!items[OLD.host] && !!items[OTHER.host], 'the plan is delivered to all three (in flight)');
+    for (const d of [NEW, OLD]) {
+      r = await consoleReq('POST', `/endpoints/${d.id}/rotate-device-secret`, S.dora);
+      check(r.status === 200, `the owner asks ${d === NEW ? 'NEW' : 'OLD'} to rotate`, `HTTP ${r.status}`);
+    }
+    r = await signedBeat(OLD);
+    check(r.status === 200 && !r.data?.rotateSecret, 'OLD (no identity reported) is held while the plan is in flight, exactly as in 0.201', msg(r));
+    // NEW rotates, by the Windows heartbeat's own blocks under pwsh where there is one.
+    const n0 = NEW.secret;
+    if (runHarness) {
+      const p = runHarness(NEW.hb, NEW.rid, { updateChannel: 'signed', agentActions: ACTIONS, agentSha256: AGENT_SHA, agentEnrolmentIdentity: 1 });
+      check(p.code === 0 && /HEARTBEAT 200/.test(p.out), 'NEW\'s heartbeat (pwsh, the served blocks) is told to rotate with the plan in flight, and rotates', p.out.slice(-300));
+    } else {
+      check(!process.env.CI, 'pwsh is not available here: NEW\'s rotation is driven over HTTP and heartbeat.dat written as the blocks write it (CI runs the blocks)', 'pwsh is required in CI');
+      r = await signedBeat(NEW);
+      check(r.data?.rotateSecret === true, 'NEW (reports the identity) is told to rotate although a plan is in flight', msg(r));
+      const next = newSecret();
+      await req('POST', '/enrollment/rotate-secret', { body: { rustdeskId: NEW.rid, agentSecret: n0, newSecretSha256: sha(next) } });
+      r = await req('POST', '/enrollment/rotate-secret/confirm', { body: { rustdeskId: NEW.rid, agentSecret: next, enrolmentIdentity: 1 } });
+      if (r.data?.keepEnrolment === true) fs.writeFileSync(NEW.hb, JSON.stringify({ ...hbState(NEW), agentSecret: next, enrolmentSecretSha256: sha(n0) }));
+    }
+    const nst = hbState(NEW); remember(nst.agentSecret);
+    n = await node(NEW.rid);
+    check(nst.agentSecret !== n0 && nst.enrolmentSecretSha256 === original.NEW && n.agentSecretHash === sha(nst.agentSecret) && n.enrolmentSecretSha256 === original.NEW && n.retiredSecretHash === original.NEW,
+      'NEW rotated: a new secret on both sides, and both keep the identity the approval names', JSON.stringify({ local: nst.enrolmentSecretSha256 === original.NEW, server: n.enrolmentSecretSha256 === original.NEW }));
+
+    section('§210: the plan approved before the rotation runs after it');
+    let res = runAgent(NEW, job1, items[NEW.host]);
+    check(res.outcome === 'succeeded', 'NEW\'s agent verifies plan 1 (signed before the rotation) against its identity and installs', JSON.stringify(res).slice(0, 300));
+    res = runAgent(OLD, job1, items[OLD.host]);
+    check(res.outcome === 'succeeded', 'OLD runs plan 1 too (it has not rotated)', JSON.stringify(res).slice(0, 300));
+    res = runAgent(OTHER, job1, items[OTHER.host]);
+    check(res.outcome === 'succeeded', 'and OTHER', JSON.stringify(res).slice(0, 300));
+    for (const d of [NEW, OLD, OTHER]) await report(d);
+    const t1 = await prisma.actionTarget.findMany({ where: { jobId: job1 } });
+    const byEp = Object.fromEntries(t1.map((t) => [t.endpointId, t.status]));
+    check(byEp[NEW.id] === 'SUCCEEDED' && byEp[OLD.id] === 'SUCCEEDED', 'both results are accepted: NEW\'s, sent under its new secret, is not "device identity changed"', JSON.stringify(byEp));
+
+    section('§210: OLD rotates once nothing is in flight, and keeps 0.201\'s behaviour');
+    r = await signedBeat(OLD);
+    check(r.data?.rotateSecret === true, 'OLD is told to rotate now', msg(r));
+    const o1 = remember(newSecret());
+    await req('POST', '/enrollment/rotate-secret', { body: { rustdeskId: OLD.rid, agentSecret: OLD.secret, newSecretSha256: sha(o1) } });
+    // An agent before 0.215 sends the new secret alone.
+    r = await req('POST', '/enrollment/rotate-secret/confirm', { body: { rustdeskId: OLD.rid, agentSecret: o1 } });
+    check(r.status === 200 && r.data?.confirmed === true && r.data?.keepEnrolment === false, 'its confirm is answered keepEnrolment false', msg(r));
+    // Even asked for, it is not kept for an agent whose heartbeat did not report it.
+    fs.writeFileSync(OLD.hb, JSON.stringify({ ...hbState(OLD), agentSecret: o1 }));
+    n = await node(OLD.rid);
+    check(n.agentSecretHash === sha(o1) && n.enrolmentSecretSha256 === null, 'OLD\'s identity is its new secret\'s digest, as in 0.201');
+
+    section('§210: the next occurrence: the approval still covers NEW, not OLD');
+    await nextOccurrence(sched.id);
+    const p2 = await waitFor(async () => { const p = await plansOf(sched.id); return p.length > 1 ? p : null; });
+    const job2 = p2?.[p2.length - 1]?.jobId;
+    const j2 = job2 ? await prisma.actionJob.findUnique({ where: { id: job2 } }) : null;
+    const t2 = (j2?.plan?.targets ?? []);
+    if (!job2) console.log('      lastProposal:', JSON.stringify((await prisma.automationPolicy.findUnique({ where: { id: sched.id } }))?.lastProposal), JSON.stringify(await occRows(sched.id)).slice(0, 800));
+    check(!!job2 && t2.some((t) => t.endpointId === NEW.id && t.deviceSecretSha256 === original.NEW) && !t2.some((t) => t.endpointId === OLD.id),
+      'plan 2 names NEW by the identity approved before its rotation; OLD is left out', JSON.stringify(t2.map((t) => [t.hostname, t.deviceSecretSha256 === original.NEW])));
+    const skipped2 = (await occRows(sched.id)).filter((o) => o.jobId === job2).flatMap((o) => o.skipped ?? []);
+    check(skipped2.some((k) => k.endpointId === OLD.id && /re-enrolled since the schedule was approved/.test(k.why)), 'OLD is left out as re-enrolled since the schedule was approved (0.201\'s cost, unchanged for an agent that does not report the identity)', JSON.stringify(skipped2));
+    freshWinget(NEW.state); // 7-Zip was removed since plan 1, so plan 2 has something to do
+    const item2 = job2 ? await deliver(NEW, job2) : null;
+    if (!item2) throw new Error('plan 2 was not delivered to NEW');
+    res = runAgent(NEW, job2, item2);
+    check(res.outcome === 'succeeded', 'NEW runs plan 2, signed after its rotation, under the same standing approval', JSON.stringify(res).slice(0, 300));
+    await report(NEW);
+
+    section('§210: never another computer');
+    res = runAgent(OTHER, job2, item2, { asRid: NEW.rid });
+    check(res.outcome === 'refused' && res.reason === 'wrong_target', 'OTHER\'s agent, even claiming NEW\'s RustDesk ID, refuses NEW\'s plan (its identity differs)', JSON.stringify(res));
+    res = runAgent(OTHER, job2, item2, { asRid: NEW.rid, hb: otherState(OTHER, { enrolmentSecretSha256: sha(nst.agentSecret) }) });
+    check(res.outcome === 'refused' && res.reason === 'wrong_target', '… nor with an identity that is NEW\'s current secret\'s digest: the plan names the enrolment identity, one value', JSON.stringify(res));
+    res = runAgent(NEW, job2, item2, { legacySecret: nst.agentSecret, fresh: true });
+    check(res.outcome === 'refused' && res.reason === 'wrong_target', 'an agent before 0.215 on NEW (identity = its current secret\'s digest) refuses it: the server carries only for an agent that reports it', JSON.stringify(res));
+
+    section('§210: a re-enrolment is a new identity and needs approving again');
+    // An installer re-run with the same secret is the same enrolment: the identity it carried stays.
+    const sameClaim = await consoleReq('POST', '/enrollment/tokens', S.dora, { businessId: delta.id, endpointId: NEW.id });
+    r = await req('POST', '/enrollment/claim', { body: { token: sameClaim.data?.token, rustdeskId: NEW.rid, hostname: NEW.host, platform: 'Windows', password: 'Perm2Pass9x', agentSecret: nst.agentSecret } });
+    n = await node(NEW.rid);
+    check(r.status === 200 && n.agentSecretHash === sha(nst.agentSecret) && n.enrolmentSecretSha256 === original.NEW, 'an installer re-run with the same secret keeps the carried identity (the same enrolment)', `${msg(r)} ${n.enrolmentSecretSha256 === original.NEW}`);
+    const tok = await consoleReq('POST', '/enrollment/tokens', S.dora, { businessId: delta.id, endpointId: NEW.id });
+    const reSecret = remember(newSecret());
+    r = await req('POST', '/enrollment/claim', { body: { token: tok.data?.token, rustdeskId: NEW.rid, hostname: NEW.host, platform: 'Windows', password: 'Perm2Pass9x', agentSecret: reSecret } });
+    // The installer writes heartbeat.dat afresh with a new secret: no carried identity.
+    fs.writeFileSync(NEW.hb, JSON.stringify({ host: 'relay.example.com', password: 'Perm2Pass9x', agentSecret: reSecret, agentVersion: VERSION }));
+    n = await node(NEW.rid);
+    check(r.status === 200 && n.agentSecretHash === sha(reSecret) && n.enrolmentSecretSha256 === null, 'NEW re-enrolled with a new secret: the server clears the identity it carried', `${msg(r)} ${n.enrolmentSecretSha256}`);
+    res = runAgent(NEW, job2, item2, { fresh: true });
+    check(res.outcome === 'refused' && res.reason === 'wrong_target', 'the re-enrolled computer refuses the plan approved for its old identity', JSON.stringify(res));
+    await signedBeat(NEW);
+    await nextOccurrence(sched.id);
+    const p3 = await waitFor(async () => { const rows = await occRows(sched.id); return rows.find((o) => Date.parse(o.occurrenceKey) > Date.now() - 3_600_000 && (o.skipped ?? []).some((k) => k.endpointId === NEW.id)) ?? null; });
+    if (!p3) console.log('      lastProposal:', JSON.stringify((await prisma.automationPolicy.findUnique({ where: { id: sched.id } }))?.lastProposal), JSON.stringify(await occRows(sched.id)).slice(0, 1500));
+    check(!!p3 && (p3.skipped ?? []).some((k) => k.endpointId === NEW.id && /re-enrolled since the schedule was approved/.test(k.why)), 'the next occurrence leaves NEW out as re-enrolled: approve it again', JSON.stringify(p3?.skipped ?? null));
+    await consoleReq('POST', `/automation/schedules/${sched.id}/revoke`, S.sam, { reason: 'end of test' });
+  } finally {
+    await new Promise((res) => { if (signer.exitCode !== null) return res(); signer.once('exit', res); signer.kill('SIGTERM'); });
+  }
 }
 
 let crashed = null;
@@ -470,6 +792,16 @@ await stopApi();
 // that heartbeat): e2e-auto-migration, later in run-e2e.sh on the same
 // database, refuses to run while standard Windows computers are checking in.
 await prisma.endpoint.updateMany({ where: { id: { in: enrolled } }, data: { status: 'ARCHIVED', isOnline: false } }).catch((e) => console.error('cleanup:', e.message));
+// §210's schedule, plans and catalog entry go too: later suites on the same
+// database (software-deploy counts every 7-Zip entry; the browser suite expects
+// an empty schedule list) must not find them.
+if (fixtureBusinesses.length) {
+  try {
+    await prisma.automationPolicy.deleteMany({ where: { customerId: { in: fixtureBusinesses } } });
+    await prisma.actionJob.deleteMany({ where: { customerId: { in: fixtureBusinesses } } });
+    await prisma.softwareCatalogEntry.deleteMany({ where: { customerId: { in: fixtureBusinesses } } });
+  } catch (e) { console.error('cleanup:', e.message); }
+}
 await prisma.$disconnect();
 try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* best-effort */ }
 if (crashed) { console.error(`\nCRASHED after ${pass} passed, ${fail} failed`); if (api?.log) console.error(api.log.slice(-2000)); process.exit(1); }

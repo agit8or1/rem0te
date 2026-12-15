@@ -295,6 +295,11 @@ type Status struct {
 	// install placed. The tray host starts only a file with that hash.
 	Tray       int    `json:"tray,omitempty"`
 	TraySHA256 string `json:"traySha256,omitempty"`
+	// The enrolment identity (0.215, §210): this build names itself in plans
+	// and signed statements by heartbeat.dat's carried identity, so the
+	// portal may keep it across a secret rotation. Reported as
+	// agentEnrolmentIdentity.
+	EnrolmentIdentity int `json:"enrolmentIdentity,omitempty"`
 }
 
 func stage2(o Options, p Platform, c *trust.Client) (int, error) {
@@ -500,6 +505,7 @@ func writeStatus(o Options, s Status) {
 	s.LastCheck = o.now().UTC()
 	if s.AgentSHA256 != "" {
 		s.Actions = action.Supported()
+		s.EnrolmentIdentity = action.EnrolmentIdentityProtocol
 		if s.TraySHA256 != "" {
 			s.Tray = TrayProtocol
 			s.Chat = chat.ProtocolVersion

@@ -1484,6 +1484,21 @@ model RustdeskNode {
   retiredSecretSeenAt         DateTime?
   secretRotationProtocol      Int?
 
+  // The computer's enrolment identity (0.215, §210,
+  // sec.agent-secret-rotation-approvals). Signed plans, standing approvals and
+  // the agent's signed statements name a computer by a digest; until 0.215 it
+  // was always agentSecretHash, so a rotation looked like a re-enrolment.
+  // enrolmentSecretSha256 is set only by a rotation that carried the identity
+  // over: the digest of the secret the computer held before its first such
+  // rotation (the one every approval already named). Null means the identity
+  // is agentSecretHash, exactly as before. Binding any other secret
+  // (enrolment, an accepted candidate) clears it, so a re-enrolled computer
+  // is a new identity. enrolmentIdentityProtocol is what the signed agent
+  // said it honours (agent-status.json, from its heartbeat); without it a
+  // rotation carries nothing. enrolment-identity.ts holds the rules.
+  enrolmentSecretSha256       String?
+  enrolmentIdentityProtocol   Int?
+
   // Credential rotation staging. When the server issues a rotation:
   //   pendingPassword   = AES-GCM(new candidate)
   //   pendingPasswordAt = time it was staged

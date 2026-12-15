@@ -9,7 +9,7 @@
 //	    [-service stopped|running|disabled] [-stops-after N] \
 //	    [-wua wua.json] [-registry registry.json]
 //	    [-sessions N] [-stop-fails] [-events-dir DIR] [-rustdesk-logs DIR]
-//	    [-script FILE -pwsh PATH] [-scm scm.json]
+//	    [-script FILE -pwsh PATH] [-scm scm.json] [-heartbeat-dat FILE]
 //
 //	rem0te-action-sim -scan -wua wua.json [-registry registry.json]     posture, as patch-scan writes it
 //	    [-state DIR -rustdesk-id ID -secret S]                          ...signed with DIR's device key (v0.34)
@@ -27,7 +27,10 @@
 // the agent cannot tell); -stop-fails makes a service stop fail as Windows
 // does when dependents are running; -events-dir holds System.txt and
 // Application.txt (wevtutil /f:text output) and -rustdesk-logs a RustDesk log
-// directory. A scheduled restart is kept in DIR/sim-restart (seconds, then the
+// directory. -heartbeat-dat (0.215, §210) reads the identity from a
+// heartbeat.dat as the Windows agent does (action.IdentityFromState), in
+// place of -secret: a carried enrolment identity, or the secret's digest.
+// A scheduled restart is kept in DIR/sim-restart (seconds, then the
 // message), so a second schedule finds it and a cancel removes it.
 //
 // Restarts after updates (0.34): -fire-restart is the scheduled restart's
@@ -250,6 +253,7 @@ type sim struct {
 	reads     int
 	product   int
 	rid, sec  string
+	hbDat     string
 	self      string
 	started   bool
 }
@@ -323,10 +327,20 @@ func (m *simMaint) RustdeskLogDirs() []string {
 	return []string{m.rustdeskLD}
 }
 
-func (s *sim) ProductType() (int, error)               { return s.product, nil }
-func (s *sim) DeviceIdentity() (string, string, error) { return s.rid, action.SecretSHA256(s.sec), nil }
-func (s *sim) SelfSHA256() (string, error)             { return s.self, nil }
-func (s *sim) Sleep(time.Duration)                     {}
+func (s *sim) ProductType() (int, error) { return s.product, nil }
+func (s *sim) DeviceIdentity() (string, string, error) {
+	if s.hbDat != "" {
+		raw, err := os.ReadFile(s.hbDat)
+		if err != nil {
+			return "", "", err
+		}
+		id, err := action.IdentityFromState(raw)
+		return s.rid, id, err
+	}
+	return s.rid, action.SecretSHA256(s.sec), nil
+}
+func (s *sim) SelfSHA256() (string, error) { return s.self, nil }
+func (s *sim) Sleep(time.Duration)         {}
 
 func main() {
 	// Re-executed as the stub winget (see -winget).
@@ -340,6 +354,7 @@ func main() {
 	envPath := flag.String("envelope", "", "envelope JSON file")
 	rid := flag.String("rustdesk-id", "", "this machine's RustDesk ID")
 	secret := flag.String("secret", "", "this machine's device secret")
+	hbDat := flag.String("heartbeat-dat", "", "heartbeat.dat to read the identity from, as the Windows agent does (in place of -secret)")
 	pt := flag.Int("product-type", 1, "1 workstation, 2 domain controller, 3 server")
 	self := flag.String("self-sha", "", "sha256 of 'this' agent build")
 	svc := flag.String("service", "stopped", "Spooler state before the action: stopped, running, disabled")
@@ -437,12 +452,16 @@ func main() {
 		p := patch.Scan(wua, reg, time.Now())
 		// v0.34: with -state and an identity, the scan is signed by the
 		// computer's own key (kept in -state), as patch-scan signs it.
-		if *state != "" && *rid != "" && *secret != "" {
+		if *state != "" && *rid != "" && (*secret != "" || *hbDat != "") {
 			k, err := devsig.Load(*state)
 			if err != nil {
 				fail(err)
 			}
-			if err := patch.SignScan(&p, k, *rid, action.SecretSHA256(*secret)); err != nil {
+			_, id, err := (&sim{rid: *rid, sec: *secret, hbDat: *hbDat}).DeviceIdentity()
+			if err != nil {
+				fail(err)
+			}
+			if err := patch.SignScan(&p, k, *rid, id); err != nil {
 				fail(err)
 			}
 		}
@@ -471,7 +490,7 @@ func main() {
 	if b, err := os.ReadFile(sf); err == nil && *svc == "stopped" {
 		cur = string(b)
 	}
-	p := &sim{state: cur, stopAfter: *stops, product: *pt, rid: *rid, sec: *secret, self: *self}
+	p := &sim{state: cur, stopAfter: *stops, product: *pt, rid: *rid, sec: *secret, hbDat: *hbDat, self: *self}
 	clock := func() time.Time { return time.Now().Add(*offset) }
 	o := action.Options{StateDir: *state, Keys: keys, Platform: p, Now: clock,
 		Checks: []time.Duration{time.Millisecond, time.Millisecond}, WUAWait: time.Second,

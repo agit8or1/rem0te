@@ -6381,10 +6381,12 @@ the one thing besides their temporary directory these read-only agents
 write, and only their own secret. Their installers fold it back into the
 installed secret from a root-owned 0600 copy, and `--uninstall` removes
 it. §24 and §32 now name `rotateSecret` as the one read added to the
-response's command ids. Approvals are a known cost: signed plans, patch
-policies, automation schedules and restart windows name a computer by its
-secret's SHA-256, so after a rotation they skip it until approved again
-(`sec.agent-secret-rotation-approvals`). That is why there is no bulk or
+response's command ids. Approvals were a known cost: signed plans, patch
+policies, automation schedules and restart windows named a computer by its
+secret's SHA-256, so after a rotation they skipped it until approved again.
+From 0.215 (§210, `sec.agent-secret-rotation-approvals`) they name its
+enrolment identity, which a signed agent that reports it carries across a
+rotation; every other agent still pays the cost. There is no bulk or
 scheduled rotation (`sec.agent-secret-rotation-bulk`). The behavioural
 proof is `apps/api/scripts/e2e-device-secret-rotation.mjs`, in
 `scripts/run-e2e.sh`. It runs the real Linux agent and, under pwsh, the
@@ -7308,5 +7310,86 @@ Proof: `e2e-route-object-scope.mjs` (port 4912, 4913 reserved, `MSA_GRANTS=on`
 in its own scratch API only, in `run-e2e.sh` before `device-secret-rotation`):
 297 routes, 312 paths, 936 requests (927 refused, 9 filtered to nothing of B's), the four target-less records
 refused, nothing of B's changed.
+
+§210 (0.215) is a computer's enrolment identity, separate from its device
+secret (`sec.agent-secret-rotation-approvals`, `docs/rustdesk-security.md`
+"The agents"). Signed plans, patch policies, automation schedules, restart
+windows and the signed agent's scan and result statements name a computer
+by its RustDesk ID and a digest (`deviceSecretSha256` in every signed
+document, unchanged on the wire). Until now that digest was always the
+current secret's, so a §198 rotation looked like a re-enrolment.
+
+- **The digest is the enrolment identity.** The SHA-256 of the secret the
+  computer was enrolled with, until a rotation carries it over; after one,
+  the digest it held before (the one every approval already names).
+  `enrolment-identity.ts` (pure) holds the rules. The server keeps it as
+  `RustdeskNode.enrolmentSecretSha256` (0179: null means `agentSecretHash`,
+  so every computer that never rotated this way is exactly as before; a
+  CHECK holds it to 64 hex, never without a bound secret and never equal to
+  it), and every place that binds or checks a computer reads
+  `bindingDigest` / `identityDigest`, never `agentSecretHash` alone.
+- **A rotation carries it only when both ends hold it.** The signed agent
+  says it honours it (`agent-status.json` `enrolmentIdentity`, reported by
+  heartbeat.ps1 as `agentEnrolmentIdentity` and recorded only from an
+  authenticated live heartbeat that may act), and the confirm asks
+  (`enrolmentIdentity: 1`). `confirmSecretRotation` answers `keepEnrolment`
+  as a flag, never a value, and writes the identity in the same conditional
+  update that binds the new secret. The heartbeat, told to keep it, records
+  the SHA-256 of **its own** current secret (unless it already holds one)
+  in the same write that replaces the secret, and removes it when told not
+  to (`assertSecretRotationBlockSafe` refuses any other assignment and any
+  other read of an answer). So no server, honest or not, can give one
+  computer another's identity: the most a server chooses is which of the
+  computer's own two digests it keeps.
+- **One value on the computer.** The signed agent's `DeviceIdentity` is
+  `IdentityFromState` (`internal/action/identity.go`): the carried digest
+  if present, else the secret's digest; a malformed one is an error
+  (`no_identity`), never a fallback; a plan naming any other digest is
+  `wrong_target`, as before. Never "either".
+- **A re-enrolment is a new identity.** A claim with a different secret
+  (`enrolmentAfterBind`) and an accepted candidate clear it on the server;
+  the installer keeps the record only with the same secret, so a new secret
+  drops it on the computer. A re-enrolled computer is skipped by every
+  standing approval and refuses every plan for its old identity, exactly as
+  before. The same secret again (an installer re-run) keeps it.
+- **Old agents and old approvals are unchanged.** An agent that does not
+  report the protocol (the standard agent, a signed agent before 0.215,
+  Linux and macOS, which run no signed plans) never carries: its identity
+  is its current secret's digest, as in 0.201. Approvals made before 0.215
+  already name the enrolment digest, so a 0.215 agent's first carried
+  rotation keeps them too.
+- **The hold, relaxed only where it is safe.** §198's heartbeat held a
+  rotation while a plan was in flight because the plan named the digest the
+  rotation would change. For a heartbeat that reports the enrolment identity
+  it does not change (it is the carried value on both sides), so
+  `rotationHeldByPlans` lets the rotation through; every other heartbeat is
+  still held, through the unchanged `rotationSignal`. The plan in flight is
+  verified after the rotation against the same identity, and its result,
+  sent under the new secret, is accepted (dispatch and result checks compare
+  the same `bindingDigest`).
+- **The signer is unchanged and still decides.** It never saw a secret: it
+  compares each plan's target and each signed statement with the identity
+  the approved document names, and pins result keys to
+  `deviceIdentity(endpoint, RustDesk ID, digest)`. A carried rotation is
+  invisible to it; an uncarried one, a re-enrolment or another computer is
+  refused as before (`computer_not_in_policy`, `result_wrong_device`).
+
+Proof: Go `internal/action/identity_test.go` (the identity from
+heartbeat.dat; a plan approved before a rotation runs after a carried one,
+and is refused after an uncarried one, a re-enrolment, another computer's
+identity or a malformed record) and `GOOS=windows go vet`;
+`unit-approval-signer.mjs` (§210 checks: a carried rotation verified, the
+new secret's digest, another computer and a re-enrolled target refused, the
+pin found under the same identity); `e2e-device-secret-rotation.mjs` (still
+the last suite of its loop): the served heartbeat blocks under pwsh write
+and keep the identity, drop it without the protocol, and finish a lost
+confirm with it; with RELEASE_BIN and ACTION_SIM, a direct-mode automation
+schedule (a standing approval, real signer and sweep, rem0te-action-sim
+reading heartbeat.dat) survives a rotation made while its plan was in
+flight, the next occurrence's plan names the same identity and runs, the
+old agent is held and then left out as re-enrolled, another computer and a
+pre-0.215 agent refuse, and a re-enrolment is left out and refused.
+**It has never run on a real computer.** The heartbeat blocks have run
+under pwsh on Linux and the verifier in the simulator, not on Windows.
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

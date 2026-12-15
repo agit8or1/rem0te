@@ -961,6 +961,13 @@ the job; request it again), `bad_window` (from 0.32 also a restart plan whose wi
 `bad_plan` is also what an agent older than 0.40 answers to a direct-mode plan, and what a 0.40 agent answers to a
 direct plan that asks for customer sign-off.
 
+`wrong_target` is a plan that names another computer: another RustDesk ID, or another **enrolment identity**. From
+0.215 (§210) a target's `deviceSecretSha256` is the computer's enrolment digest: the SHA-256 of its device secret,
+or, after a rotation that carried it over, the digest it held before. The agent reads it from `heartbeat.dat`
+(`internal/action/identity.go`) and compares the one value; a malformed one is `no_identity`. A secret rotation
+by a 0.215+ signed agent therefore leaves every plan and approval valid, and a re-enrolment (a new secret from an
+installer) still makes them `wrong_target` ([Device secret](rustdesk-security.md#the-agents)).
+
 Signer codes added in 0.40: `policy_mismatch` (a plan that says direct for a customer in signed mode, or the other
 way), `direct_with_customer_signoff`, and `policy_not_approved` for a ring under a patch policy that was activated in
 direct mode after the customer left it.

@@ -18,7 +18,7 @@ PowerShell 7 and a simulated winget on Linux). **None of it has run on a real Wi
 | Part | What it is |
 |---|---|
 | Task | One approved library script version, by its exact SHA-256, with typed arguments and a timeout. Or one software catalog entry at its current revision, to install or uninstall. |
-| Where | Up to 25 named devices, each bound to its enrolled identity (RustDesk ID and device-secret hash). Or a device group with a cap of at most 25 devices per run. |
+| Where | Up to 25 named devices, each bound to its enrolled identity (RustDesk ID and enrolment digest: the device-secret hash, carried across a secret rotation by a 0.215+ signed agent, §210). Or a device group with a cap of at most 25 devices per run. |
 | When | **Every N hours** (1, 2, 3, 4, 6, 8 or 12), at a minute past, open for 15 minutes up to the gap between runs, counted from local midnight in a time zone. Or a **daily, weekly or monthly window**, the same shapes as a patch policy's maintenance window. For daily, tick every day. |
 | If offline | *Run it when it comes online* while the window is open. Or *skip it*: only devices online at the start are named, and the plan expires after 15 minutes. Or *run it for up to N hours* (1–24) from the start of the window, even after the window closes. |
 | Plans per window | 1 to 3. Runs never overlap: a new plan is not signed while an earlier plan of the schedule is still open. A later plan in the same window names only devices no earlier plan named. More than one only helps when a plan closes before the window does. |

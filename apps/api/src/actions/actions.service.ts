@@ -32,6 +32,7 @@ import { heldPlan } from '../blackouts/blackout';
 import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
+import { bindingDigest } from '../enrollment/enrolment-identity';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -269,7 +270,7 @@ export class ActionsService {
         id: true, name: true, hostname: true, tenantId: true, customerId: true, accessMode: true, deviceClass: true, status: true,
         updateChannel: true, agentActions: true, agentSha256: true, agentVersion: true,
         customer: { select: { id: true, name: true, isActive: true, isArchived: true } },
-        rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true } },
+        rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true, enrolmentSecretSha256: true } },
       },
     });
   }
@@ -288,7 +289,7 @@ export class ActionsService {
   private targetOf(ep: Ep): PlanTarget {
     return {
       endpointId: ep.id, businessId: ep.customerId!, businessName: ep.customer!.name.slice(0, 120), hostname: (ep.hostname ?? ep.name).slice(0, 64),
-      deviceClass: ep.deviceClass, rustdeskId: ep.rustdeskNode?.rustdeskId ?? '', deviceSecretSha256: ep.rustdeskNode?.agentSecretHash ?? '',
+      deviceClass: ep.deviceClass, rustdeskId: ep.rustdeskNode?.rustdeskId ?? '', deviceSecretSha256: bindingDigest(ep.rustdeskNode) ?? '',
     };
   }
 
@@ -1002,7 +1003,7 @@ export class ActionsService {
     const plan = j.plan as unknown as Plan;
     const t = plan.targets.find((x) => x.endpointId === endpointId);
     if (!t) return 'computer_not_in_plan';
-    if (ep.rustdeskNode?.agentSecretHash !== t.deviceSecretSha256 || ep.rustdeskNode?.rustdeskId !== t.rustdeskId) return 'device_identity_changed';
+    if (bindingDigest(ep.rustdeskNode) !== t.deviceSecretSha256 || ep.rustdeskNode?.rustdeskId !== t.rustdeskId) return 'device_identity_changed';
     if (ep.deviceClass !== t.deviceClass) return 'device_class_changed';
     const live = await this.actors.contextFor(j.requestedById, ep.tenantId ?? '', j.customerId);
     if (!live || (live.businessId !== j.customerId && !live.isPlatformAdmin)) return 'requester_no_longer_authorized';

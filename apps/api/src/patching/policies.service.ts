@@ -28,6 +28,7 @@ import { MANAGER_LABEL, eligibility, type Posture } from './posture';
 import { PatchingService } from './patching.service';
 import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
 import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
+import { bindingDigest, identityDigest } from '../enrollment/enrolment-identity';
 
 /**
  * Automatic patch policies (v0.32).
@@ -502,10 +503,10 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   async restartSkip(r: PatchPolicy, rule: RestartRule, c: PolicyDoc['rings'][number][number]): Promise<string | null> {
     const member = await this.prisma.patchPolicyComputer.findUnique({ where: { policyId_endpointId: { policyId: r.id, endpointId: c.endpointId } }, select: { live: true } });
     if (!member?.live) return 'another active policy patches it';
-    const ep = await this.prisma.endpoint.findUnique({ where: { id: c.endpointId }, select: { status: true, patchPolicyMode: true, rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true } } } });
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: c.endpointId }, select: { status: true, patchPolicyMode: true, rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true, enrolmentSecretSha256: true } } } });
     if (!ep || ep.status === 'ARCHIVED') return 'it is no longer enrolled';
     if (ep.patchPolicyMode === 'exclude') return 'its Patch policy is set to Exclude';
-    if (ep.rustdeskNode?.rustdeskId !== c.rustdeskId || ep.rustdeskNode?.agentSecretHash !== c.deviceSecretSha256) return 'it was re-enrolled since the policy was approved';
+    if (ep.rustdeskNode?.rustdeskId !== c.rustdeskId || bindingDigest(ep.rustdeskNode) !== c.deviceSecretSha256) return 'it was re-enrolled since the policy was approved';
     if (rule === 'if_required' && !(await this.restartRequired(c.endpointId))) return 'no restart required';
     // Never under an install still running, and never beside another open restart request.
     if (await this.actions.blocking(c.endpointId, UPDATE_INSTALL.id)) return 'an update install is still open on it';
@@ -614,7 +615,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     }
     const mode = await this.prisma.endpoint.findUnique({ where: { id: c.endpointId }, select: { patchPolicyMode: true } });
     if (mode?.patchPolicyMode === 'exclude') return 'its Patch policy is set to Exclude (no automatic patching).';
-    if (ep.rustdeskNode?.rustdeskId !== c.rustdeskId || ep.rustdeskNode?.agentSecretHash !== c.deviceSecretSha256) return 'it was re-enrolled since the policy was approved, so it is not the computer that was approved.';
+    if (ep.rustdeskNode?.rustdeskId !== c.rustdeskId || bindingDigest(ep.rustdeskNode) !== c.deviceSecretSha256) return 'it was re-enrolled since the policy was approved, so it is not the computer that was approved.';
     const d = await this.access.evaluateAction(actor, ep, 'high');
     if (!d.ok) return d.message;
     const nr = this.actions.readiness(ep, `${UPDATE_INSTALL.id}@${UPDATE_INSTALL.version}`);
@@ -689,7 +690,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
         // policy on the signer is what makes it trusted — but a wrong one here
         // can only stop the policy, never open a ring.
         const posture = (await this.patching.postures([id])).get(id) ?? null;
-        const resultKey = this.resultKeyOf(posture, ep.rustdeskNode.rustdeskId, ep.rustdeskNode.agentSecretHash);
+        const resultKey = this.resultKeyOf(posture, ep.rustdeskNode.rustdeskId, identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256));
         if (canary && !resultKey && dto.rings.length > 1 && i < dto.rings.length - 1) {
           throw new ConflictException({ code: 'RESULT_KEY_MISSING', message: `${name}${i === 0 ? ' (the canary)' : ''}: no signed scan from a 0.34+ agent, so its results cannot be verified, and they would open ring ${i + 1}. Update its agent and let it scan, or put it in the last ring.`, endpointId: id });
         }
@@ -700,7 +701,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
         if (held) throw new ConflictException({ code: 'COMPUTER_IN_POLICY', message: `${name}: ${held}`, endpointId: id });
         businessName = ep.customer.name.slice(0, 120);
         tenantId = ep.tenantId;
-        out.push({ endpointId: id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: ep.rustdeskNode.agentSecretHash, ...(resultKey ? { resultKey } : {}) });
+        out.push({ endpointId: id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256), ...(resultKey ? { resultKey } : {}) });
       }
       rings.push(out);
     }
