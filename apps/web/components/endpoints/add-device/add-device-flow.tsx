@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, Circle, Copy, Download, Loader2, Terminal, XCircle } from 'lucide-react';
 import { businessesApi, endpointsApi, enrollmentApi, posixInstallApi, sitesApi, usersApi } from '@/lib/api-client';
-import { legacyOffered, verifiedAvailable, verifiedCommand, BOOTSTRAP_FILE, type PosixInstallInfo } from '@/lib/posix-verified';
+import { legacyOffered, verifiedAvailable, windowsInstallable, verifiedCommand, BOOTSTRAP_FILE, type PosixInstallInfo } from '@/lib/posix-verified';
 import { CAP, usePermissions } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -115,7 +115,7 @@ const OS: Record<Os, {
     label: 'Windows', shell: 'PowerShell, as Administrator',
     file: 'install-reboot-remote.exe', runFile: 'Run it on the device and accept the administrator prompt. Nothing else to type.',
     path: (t) => `/api/v1/public/install/win/${t}`, cmd: (u) => `irm ${u} | iex`,
-    agent: 'Installs RustDesk and the full Rem0te agent: heartbeat, inventory, monitoring, update scans, and installs, restarts and scripts from the dashboard. (Before this server publishes a signed agent, the standard agent, which can be upgraded later.)',
+    agent: 'Installs RustDesk and the signed Rem0te agent: heartbeat, inventory, monitoring, update scans, and installs, restarts and scripts from the dashboard. New devices never get the standard (legacy) agent: this server must publish the signed agent first.',
   },
   linux: {
     label: 'Linux', shell: 'a root shell',
@@ -528,6 +528,13 @@ export function AddDeviceFlow() {
         description={os && !enrolled ? `Download the installer, or copy the command, and run it once on the device. Single-use; expires ${status ? formatDate(status.token.expiresAt) : 'in 24 hours'}.` : undefined}>
         {enrolled ? (
           <p className="text-sm text-muted-foreground">The link has been used and cannot enrol another device.</p>
+        ) : commands && os === 'windows' && !windowsInstallable(posix) ? (
+          // 0.208 (§202, sec.legacy-enrollment-closed): nothing that cannot work is drawn.
+          <p className="text-sm text-status-warning" role="note" data-testid="windows-needs-signed-agent">
+            This server does not publish the signed Windows agent, and new devices are no longer given the standard (legacy) agent,
+            which cannot verify what this portal sends. A Platform Admin sets up signed releases (Security → Update signing,
+            and <span className="font-mono">docs/update-signing.md</span>); then make a new install link. This link stays unused until it expires or is revoked.
+          </p>
         ) : commands && os ? (
           <>
             <Tabs defaultValue={commands.verified ? 'command' : 'download'} className="space-y-3" data-testid="install-choices">

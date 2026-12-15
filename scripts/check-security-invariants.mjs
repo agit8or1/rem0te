@@ -15,6 +15,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
+import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -18144,6 +18145,62 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && p201.includes('**Nothing says a rotation is done before the\nagent\'s confirmation, and nothing says a session ended unless the agent\nreported it**'), 'docs/security-invariants.md');
   check('§201: CI runs the unit suite and the e2e',
     /run: node apps\/api\/scripts\/unit-revocation-rotation\.mjs/.test(read('.github/workflows/ci.yml')) && /\brevocation-rotation\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+}
+
+{
+  // §202 (0.208): the 2026-12-15 audit, findings 4 and 6.
+  // Finding 4 (sec.legacy-enrollment-closed): no new computer gets the standard (legacy) agent.
+  const pc = read('apps/api/src/public/public.controller.ts');
+  const win = pc.slice(pc.indexOf("if (platform === 'windows.ps1') {"), pc.indexOf("} else if (platform === 'linux.sh') {"));
+  const gateAt = win.indexOf("if (!standardAgentMayRunCode(await this.updateTrust.gateForHeartbeat('legacy'))) {");
+  const buildAt = win.indexOf('script = this.buildWindowsScript(');
+  check('§202: windows.ps1 builds the standard installer only after the gate passes (never outside the test switch), and refuses with STANDARD_INSTALL_CLOSED otherwise',
+    gateAt > 0 && buildAt > gateAt && (pc.match(/this\.buildWindowsScript\(/g) ?? []).length === 1
+      && /res\.send\(STANDARD_INSTALL_CLOSED\);\s*return;/.test(win.slice(gateAt, buildAt))
+      && /const STANDARD_INSTALL_CLOSED = `[\s\S]*?exit 1\n`;/.test(pc) && !/Invoke-|Start-Process|iex|irm /.test((pc.match(/const STANDARD_INSTALL_CLOSED = `([\s\S]*?)`;/) ?? ['', 'x'])[1].replace(/^#.*$/gm, '')),
+    'public.controller.ts getInstallScript');
+  const sa = read('apps/api/src/update-trust/standard-agent.ts');
+  check('§202: the gate passes a standard agent only under the test switch (unchanged from §194)',
+    /export const standardAgentMayRunCode = \(gate: HeartbeatGate\): boolean => gate === 'pass';/.test(sa)
+      && /if \(f\.testSwitch && f\.mode === 'legacy_allowed'\) return 'pass';/.test(sa) && (sa.match(/return 'pass'/g) ?? []).length === 1
+      && /return env\.NODE_ENV === 'test' && env\.LEGACY_AGENT_CODE_TEST === 'on';/.test(sa), 'update-trust/standard-agent.ts');
+  check('§202: install/posix/info says whether a signed Windows agent is published, and Add device draws no Windows command without one',
+    /windowsSignedAgent: !!this\.updateTrust\.agentTarget\(\),/.test(pc)
+      && /commands && os === 'windows' && !windowsInstallable\(posix\) \?/.test(read('apps/web/components/endpoints/add-device/add-device-flow.tsx'))
+      && /return !info \|\| info\.windowsSignedAgent !== false;/.test(read('apps/web/lib/posix-verified.ts')), 'public.controller.ts / add-device-flow.tsx / posix-verified.ts');
+  check('§202: the console marks a standard Windows agent as reduced security on the device list, the device page and the dashboard',
+    /data-testid="agent-needs-migration"/.test(read('apps/web/components/endpoints/list/columns.tsx'))
+      && /tone: agent\.kind === 'standard' && !agent\.readOnlyOs \? 'warning' : 'info'/.test(read('apps/web/components/endpoints/workspace/device-header.tsx'))
+      && /label: 'Standard agent \(read-only\)'/.test(read('apps/web/components/endpoints/workspace/device-model.ts'))
+      && /<StandardAgentNotice compact \/>/.test(read('apps/web/app/(app)/dashboard/page.tsx')), 'columns.tsx / device-header.tsx / device-model.ts / dashboard/page.tsx');
+
+  // Finding 6 (sec.isolation-review-1215): no secret in a log line or an audit record's meta.
+  const files = walk('apps/api/src');
+  const found = files.flatMap((f) => secretLoggingFindings(f, read(f)));
+  check(`§202: no Logger or console call and no ActivityLog meta in apps/api/src carries a password, token, key or secret (${files.length} files)`, found.length === 0, found.join('\n      '));
+  // The reading catches what it is for: synthetic sources, never written anywhere.
+  const probe = (src) => secretLoggingFindings('apps/api/src/__probe__.ts', src).length;
+  check('§202: the secret-logging reading flags a password in a log line and in meta, a whole unreviewed meta object, and passes a yes/no',
+    probe('this.logger.warn(`login failed for ${dto.email} with ${dto.password}`);') === 1
+      && probe("this.log.error('rotated', node.candidatePassword);") === 1
+      && probe('await this.audit.log({ action: "X", meta: { token: rawToken } });') === 1
+      && probe('await this.audit.log({ action: "X", meta: { webhook: { secret: p.secret } } });') === 1
+      && probe('await this.audit.log({ action: "X", meta: body });') === 1
+      && probe('console.log(apiKey);') === 1
+      && probe('await this.audit.log({ action: "X", meta: { credentialReleased: !!password, secret: p.secret !== undefined ? "replaced" : "kept", tokenId: t.id } });') === 0
+      && probe("this.logger.log(`token ${tokenId} used`); // a token's password is never logged") === 0
+      && secretValues(exprsOnly('{ a: x.apiKey }')).length === 1,
+    'scripts/lib/secret-logging.mjs');
+  check('§202: every reviewed entry still names a real expression in its file (no stale review)',
+    [...REVIEWED_VALUES.keys(), ...WHOLE_META_REVIEWED.keys()].every((k) => { const [f, e] = k.split('|'); return existsSync(join(ROOT, f)) && read(f).includes(e); }),
+    [...REVIEWED_VALUES.keys(), ...WHOLE_META_REVIEWED.keys()].filter((k) => { const [f, e] = k.split('|'); return !existsSync(join(ROOT, f)) || !read(f).includes(e); }).join(', '));
+  const re = read('scripts/run-e2e.sh');
+  check('§202: run-e2e.sh runs e2e-isolation-review in the main loop, before device-secret-rotation',
+    /^for t in credentials [^;\n]* isolation-review [^;\n]*device-secret-rotation; do run/m.test(re), 'scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  const p202 = md.indexOf('§202 (0.208)');
+  check('§202: docs/security-invariants.md has the paragraph, and it says nothing has run on a real Windows computer',
+    p202 > 0 && md.slice(p202, p202 + 9000).includes('**No real Windows computer has run against this release.**'), 'docs/security-invariants.md');
 }
 
 if (failures.length > 0) {

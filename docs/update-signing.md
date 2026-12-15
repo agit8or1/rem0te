@@ -349,9 +349,15 @@ superseded, and that is audited too. On such a server the per-computer migration
 allowed stays open: *Upgrade to full agent* on a device's page and the automatic migration (canary first)
 keep working, and the page shows *Legacy allowed retired*.
 
-**A server with no signed repository** (*Unsigned: no signing configured*) still serves its legacy
-installer to a person who runs it, but no heartbeat asks a standard agent to fetch it, and no password
-rotation reaches it. Set up signed releases to update or migrate anything.
+**A server with no signed repository** (*Unsigned: no signing configured*) installs no Windows agent at all
+from 0.208 (§202, `sec.legacy-enrollment-closed`): `windows.ps1`, with an enrolment token or without one,
+serves a refusal that runs nothing (`STANDARD_INSTALL_CLOSED`), as the `.exe` and `.msi` already did
+(`503`). Until 0.208 it served the standard installer to whoever ran it, so a new computer could still be
+enrolled as a standard agent, read-only from its first heartbeat and with no signed agent to migrate to.
+No heartbeat asks a standard agent to fetch it, and no password rotation reaches it. *Add device* says
+that signed releases must be set up instead of showing a command (`GET /public/install/posix/info`
+carries `windowsSignedAgent`). There is no override: the test switch below is the only exception, and
+production never honours it. Set up signed releases to add, update or migrate anything.
 
 Test databases may still hold `legacy_allowed`: an API started with `NODE_ENV=test` and
 `LEGACY_AGENT_CODE_TEST=on` exactly keeps 0.193's behaviour for the suites that drive standard agents.

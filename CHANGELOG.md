@@ -5,6 +5,130 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.208.0] — 2026-12-15 · *Bulwark*
+
+No new computer is enrolled as the standard (legacy) agent any more, the console marks the standard agents that remain as reduced security, and customer and computer isolation is proven on every route family.
+
+### Changed — no new standard-agent enrolments (§202, `sec.legacy-enrollment-closed`; the 2026-12-15 audit, finding 4)
+
+**What was wrong.** 0.202 (§194) made the standard Windows agent read-only
+and retired *Legacy allowed*, but one door stayed open: a server with no
+signed repository (*Unsigned: no signing configured*) still served the
+standard installer from `GET /public/install/windows.ps1` (and
+`/install/win/<token>`), with a valid enrolment token or with none. Whoever
+ran Add device's PowerShell command on such a server got a new computer
+running an agent that cannot verify anything the portal sends — read-only
+from its first heartbeat, and with no signed agent to migrate it to. The
+`.exe` and `.msi` already refused without a signed agent (503); the command
+did not.
+
+**What changed.** `windows.ps1` builds the standard installer only when the
+standard-agent gate passes (`standardAgentMayRunCode(gateForHeartbeat('legacy'))`),
+which `standard-agent.ts` allows only under the `NODE_ENV=test` switch
+(§194). Anywhere else it serves `STANDARD_INSTALL_CLOSED`, a script that
+writes the refusal and exits 1 without running anything. A token on a
+server that publishes the signed agent installs the signed agent, as since
+0.39; the one-time and per-computer migrations are unchanged. There is no
+override, audited or not: the owner refused `legacy_allowed`, and a switch
+to reopen this would be the same thing under another name.
+`GET /public/install/posix/info` now carries `windowsSignedAgent`, and Add
+device shows, instead of a command that would be refused, that signed
+releases must be set up first. Settings → Security → Update signing says the
+same on an Unsigned server.
+
+**Reduced-security endpoints are marked.** The device list's Agent column
+reads *Standard · read-only, needs migration* for a standard Windows agent;
+the device page's agent chip is a warning, *Standard agent (read-only)*,
+whose explanation says it cannot verify what the portal sends; and a
+Platform Admin's dashboard header shows *N standard agents, read-only until
+migrated*, linking to the filtered device list (the §194 notice in one line,
+so the fitted 1366 × 768 layout keeps its rows).
+
+**Verified as already holding** (nothing changed): the signed agent trusts
+only its embedded root, with metadata persisted so rollback and freeze fail
+across restarts (`tools/windows-installer/internal/trust/client.go`, `New`
+and `Fetch`); a RustDesk downgrade needs the signed target's
+`allowDowngrade` (`internal/agent/agent.go`, stage2, and
+`trust/client.go` `DowngradeAllowed`); an approved action runs at most once
+per job (`internal/action/action.go`, `Run`'s journal), only inside its
+signed window, only for this computer's device-secret hash and only for this
+agent build's SHA-256 (`verify`); revocations are sequenced and a lower one
+refused (`internal/action/revocation.go`); the portal, the approval signer
+and the release signer hold separate keys. No path falls back to unsigned
+execution: `trust.New` returns every failure, the unsigned bootstrap stub
+was removed in 0.193, and every heartbeat answer to a standard agent passes
+`standardAgentHandout` (§194). Still open, now on the roadmap: a Windows
+first install trusts the portal's TLS for the script that fetches the signed
+agent and the digest it checks (`sec.windows-install-pinned-bootstrap`);
+Linux and macOS have a pinned bootstrap from 0.204.
+
+### Added — the customer and endpoint isolation review (§202, `sec.isolation-review-1215`, `sec.no-secrets-in-logs`; finding 6)
+
+`apps/api/scripts/e2e-isolation-review.mjs` (in `run-e2e.sh`, port 4900,
+before `device-secret-rotation`; its API runs without the test switch and
+with no signed repository, and it puts the stored trust mode back as it
+found it). Three principals of customer A — a Business User given computer
+X, a technician with no membership whose one assignment names X with every
+business capability, and an API key of A with every scope — and A's
+Business Owner:
+
+- on 23 per-computer routes (Connect and its script, password reveal and
+  rotation, approved actions and diagnostics, script runs, file transfers,
+  the terminal, monitoring, the device record and an edit, inventory, the
+  agent card and update, the event log, and four policy reads), the Business
+  User and the technician get 404 for A's other computer Y and for B's
+  computer, and the owner for B's. Starting a file transfer or a terminal is
+  a Platform Admin capability (0.77, 0.78), so it is 403 for any id;
+- another computer's file transfer addressed through X, B's alert (read and
+  acknowledge), B's security policy and B's script by id are refused and in
+  no list; running B's script, or A's script on B's computer or (for the
+  restricted two) on Y, is 404; the owner cannot move X into B or onto B's
+  site, and nothing moved;
+- the API key is refused every console route (it is not a session) and, on
+  the public API, B's computer by id, in the list and for reassessment. A
+  key has no per-computer scope by design: it reads Y through
+  `/pub/v1/computers`, never its password;
+- no response to anyone carries a RustDesk password, or the RustDesk ID of
+  a computer they may not see; no activity-log row written during the run
+  carries a password, and the API's own output carries no password, API key
+  or sign-in password;
+- positive controls on X for each, so a 404 is a refusal and not a broken
+  fixture;
+- finding 4: on the Unsigned server, `windows.ps1` with a token, the path
+  token and none serves the refusal; the `.exe` and `.msi` are 503;
+  `posix/info` says `windowsSignedAgent: false`; the token is unused.
+
+**No gap was found in the routes exercised**, so no access code changed.
+ClientSt0r peers keep their proof in `e2e-integration.mjs` (§5, §150).
+
+**No secret in a log line or an audit record** (`scripts/lib/secret-logging.mjs`,
+run by `check-security-invariants.mjs`). It reads every `this.log`,
+`this.logger`, `log`, `logger`, `Logger` and `console` call and every
+`meta: { … }` under `apps/api/src`, comments removed and string text dropped,
+and fails on an identifier named like a secret (password, token, secret,
+key, passphrase, OTP, cookie, credential and their forms) used as a value;
+used as a yes/no (`credentialReleased: !!password`) it passes. A `meta` that
+is a whole object (`meta: dto`) must be on `WHOLE_META_REVIEWED` with what it
+holds (six sites, each read: three tenant DTOs carry names, branding text,
+password-policy switches and the relay's public key; a site's, a note's,
+PSA ids, a support request's state change, a script version's summary). No
+file is excluded. It found nothing in 703 files. It cannot see a secret
+behind an innocent name, inside an `Error`'s message, or in a shorthand
+`{ meta }` built elsewhere.
+
+`docs/security-invariants.md` §202, `docs/rustdesk-security.md` (*Customer
+and endpoint isolation*), `docs/update-signing.md`, `docs/updates.md` and
+`.github/SECURITY.md` say so. Nothing here has run on a real Windows
+computer or a real server.
+
+`e2e-ui.mjs`'s Add device checks run with the suite's signed release switched on, because Windows is now offered only when the server publishes the signed agent. 0.65's check that "the .msi needs the signed agent" is replaced by this release's: with the signed agent withdrawn, a Windows link offers no `.exe`, `.msi` or command and says why. Without `RELEASE_BIN`, the download checks are reported as not run, and under CI they fail.
+
+**Pull request #376 (the stack's first full CI run).** CodeQL `js/biased-cryptographic-random`: `e2e-isolation-review.mjs` chose its test address block with `randomBytes(1)[0] % 200`, which is biased. It now uses `randomInt(200)`.
+
+Roadmap: `sec.legacy-enrollment-closed` (new, complete, automated), `sec.isolation-review-1215` (new, complete, automated), `sec.no-secrets-in-logs` (new, complete, automated), `sec.windows-install-pinned-bootstrap` (new, not started), `sec.route-object-scope-requests` (early, automated)
+
+---
+
 ## [0.207.0] — 2026-12-15 · *Sunset*
 
 When someone loses access, every device whose permanent RustDesk password they were shown gets a rotation staged automatically, and the console says what happened from the device's own records — never "terminated" without confirmation.

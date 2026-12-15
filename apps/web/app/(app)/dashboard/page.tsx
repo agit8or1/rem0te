@@ -30,6 +30,7 @@ import {
   type AttentionInput, type Issue, type Preview, type RowFacts, type WorkRow,
 } from '@/lib/dashboard-layout';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { StandardAgentNotice } from '@/components/endpoints/standard-agent-notice';
 
 /**
  * The technician dashboard (0.31; redesigned in 0.129, *Lookout*).
@@ -415,6 +416,7 @@ function Dashboard() {
           )}
           <PanelPicker layout={prefs.dashboardLayout} role={role} shown={shown}
             onLayout={(l) => setPrefs({ dashboardLayout: l, ...(l === 'custom' ? { dashboardPanels: shown } : {}) })} onPanel={setPicker} />
+          {isPlatformAdmin && <StandardAgentNotice compact />}
           {isPlatformAdmin && (
             <Link href="/admin/status" className="inline-flex items-center gap-1 hover:text-foreground" title="Server health (CPU, memory, disk, relay) is on System status">
               Server health <ArrowRight className="h-3 w-3" aria-hidden="true" />

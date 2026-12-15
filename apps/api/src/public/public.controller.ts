@@ -17,6 +17,7 @@ import { POSIX_INSTALL_TARGETS, UpdateTrustService } from '../update-trust/updat
 import { AgentMigrationService } from '../update-trust/agent-migration.service';
 import { buildMigrationScript, buildSignedInstallScript, validPortalHost } from '../update-trust/agent-migration';
 import { keyState } from '../adoption/deployment-key';
+import { standardAgentMayRunCode } from '../update-trust/standard-agent';
 import { RateLimit } from '../common/throttling';
 import { buildWindowsMsi, MSI_CONTENT_TYPE, MSI_FILENAME, MSI_TOKEN_RE, MsiError } from './windows-msi';
 import { installerBase } from './installer-base';
@@ -39,6 +40,21 @@ const SIGNED_ONLY_REFUSAL = `# Rem0te: this portal installs and updates only thr
 # Migrate this machine with rem0te-agent.exe (docs/update-signing.md), or
 # download the installer from the portal again.
 Write-Output 'Refused: signed-only update policy. Nothing was changed.'
+exit 1
+`;
+
+// 0.208 (§202, sec.legacy-enrollment-closed): what windows.ps1 serves where
+// it used to serve the standard (legacy) installer — a server that publishes
+// no signed agent. No new computer gets the standard agent: it cannot verify
+// anything the portal sends, and since 0.202 (§194) it would be read-only
+// from its first heartbeat with no signed agent to migrate to. There is no
+// override; the test switch (legacyCodeForTests) is the one exception, and it
+// is honoured only under NODE_ENV=test. Runs nothing.
+const STANDARD_INSTALL_CLOSED = `# Rem0te: this portal no longer installs the standard (legacy) agent.
+# New Windows computers get the signed agent, and this server does not publish
+# one yet. Set up signed releases on the server (docs/update-signing.md), then
+# make a new install link from Add device.
+Write-Output 'Refused: new standard-agent installs are closed (STANDARD_INSTALL_CLOSED). Nothing was changed.'
 exit 1
 `;
 
@@ -310,6 +326,10 @@ export class PublicController {
       data: {
         verified,
         legacyOffered: !(verified && trust.mode === 'signed_only'),
+        // 0.208 (§202): whether Windows can be installed at all. New Windows
+        // computers get only the signed agent; without one published, Add
+        // device says so instead of showing a command that is refused.
+        windowsSignedAgent: !!this.updateTrust.agentTarget(),
         rootSha256: v.rootSha256,
         bootstrapSha256: v.bootstrap?.sha256 ?? null,
         release: v.bootstrap?.version ?? null,
@@ -474,6 +494,17 @@ export class PublicController {
         res.setHeader('Content-Disposition', 'inline; filename="install-rustdesk.ps1"');
         res.setHeader('Cache-Control', 'no-store');
         res.send(script);
+        return;
+      }
+      // 0.208 (§202): the standard installer is served only where a standard
+      // agent may run portal code, which is never outside the test switch
+      // (standard-agent.ts). A server with no signed repository used to serve
+      // it to every new enrolment, tokenless or not.
+      if (!standardAgentMayRunCode(await this.updateTrust.gateForHeartbeat('legacy'))) {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Content-Disposition', 'inline; filename="install-rustdesk.ps1"');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(STANDARD_INSTALL_CLOSED);
         return;
       }
       const sha = pinnedSha !== undefined ? pinnedSha : await rustdeskAssetSha256(version, `rustdesk-${version}-x86_64.exe`);

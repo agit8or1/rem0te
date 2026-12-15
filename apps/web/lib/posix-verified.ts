@@ -26,6 +26,13 @@ export interface PosixInstallInfo {
   platforms: { linux: boolean; macos: boolean };
   relayHost: string | null;
   relayKey: string | null;
+  /** 0.208 (§202): whether this server publishes the signed Windows agent, the only thing a new Windows computer is given. */
+  windowsSignedAgent?: boolean;
+}
+
+/** 0.208 (§202): false only when the server said it publishes no signed Windows agent, so no Windows install can work. */
+export function windowsInstallable(info: PosixInstallInfo | null | undefined): boolean {
+  return !info || info.windowsSignedAgent !== false;
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;

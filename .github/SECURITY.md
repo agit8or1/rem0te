@@ -63,8 +63,12 @@ Some findings can be proven only on a real endpoint: endpoint consent, ending a
 live session, and rotating passwords disclosed before a fix. The page says which,
 and none of those has been verified yet.
 
-Business isolation is covered by an automated suite
-(`apps/api/scripts/e2e-business-access.mjs`) and by static invariant checks
+Business isolation is covered by automated suites
+(`apps/api/scripts/e2e-business-access.mjs`; from 0.208
+`apps/api/scripts/e2e-isolation-review.mjs`, which refuses a Business User, a
+technician named on one computer and an API key another computer's and another
+customer's objects on every route family, and checks that no response or audit
+record carries a password) and by static invariant checks
 (`scripts/check-security-invariants.mjs`). CI runs the invariants in its `check`
 job, and every end-to-end suite — business isolation among them — in its `e2e`
 job against a disposable Postgres (`scripts/run-e2e.sh`), on every push and pull

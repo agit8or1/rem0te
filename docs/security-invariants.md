@@ -6806,4 +6806,75 @@ on a real Windows computer or a real RustDesk session**: the proof is
 `unit-revocation-rotation.mjs` and `e2e-revocation-rotation.mjs` (a scratch
 API and a simulated device).
 
+§202 (0.208) is the 2026-12-15 audit's findings 4 and 6: no new legacy
+enrolment, and the customer and endpoint isolation review
+(`sec.legacy-enrollment-closed`, `sec.isolation-review-1215`,
+`docs/rustdesk-security.md` "Customer and endpoint isolation").
+
+- **No new computer gets the standard agent.** §194 left one door: a server
+  with no signed repository (*Unsigned*) still served the standard installer
+  from `windows.ps1`, with a token or without, so a new Windows computer
+  could be enrolled as an agent that verifies nothing, read-only from its
+  first heartbeat with no signed agent to migrate to. Now `windows.ps1`
+  builds the standard installer only when `gateForHeartbeat('legacy')`
+  passes, which `standard-agent.ts` allows only under the NODE_ENV=test
+  switch; otherwise it serves `STANDARD_INSTALL_CLOSED`, which runs nothing.
+  A token with a published signed agent installs the signed agent (0.39), and
+  the `.exe` and `.msi` were already signed-agent only. There is no override,
+  explicit or not: the owner refused `legacy_allowed`, and an override would
+  be that by another name. `GET /public/install/posix/info` carries
+  `windowsSignedAgent`, and Add device draws no Windows command without it.
+- **Reduced-security endpoints are marked.** A standard Windows agent reads
+  *read-only, needs migration* in the device list's Agent column, its device
+  page chip is a warning (*Standard agent (read-only)*, saying it cannot
+  verify what the portal sends), and a Platform Admin's dashboard header
+  counts them (the §194 notice, in one line), beside the Devices and Full
+  agent notices.
+- **What already held, read for finding 4.** The signed agent trusts only
+  its embedded root (`internal/trust/client.go`: go-tuf, metadata persisted,
+  so rollback and freeze fail across restarts; a RustDesk downgrade needs the
+  signer's `allowDowngrade`, `agent.go` stage2); an approved action is run at
+  most once per job (`internal/action/action.go`, the journal), inside its
+  signed window, for this computer's device-secret hash and this agent's own
+  SHA-256; revocations are sequenced (`revocation.go`); the portal, the
+  approval signer and the release signer hold separate keys. No path falls
+  back to unsigned execution: a verification failure is returned as an error
+  (`trust.New`), the unsigned bootstrap stub is gone (0.193), the `.exe` and
+  `.msi` refuse without a signed agent, and every code-running heartbeat
+  answer to a standard agent passes `standardAgentHandout`.
+- **No secret in a log line or an audit record.**
+  `scripts/lib/secret-logging.mjs` reads every `this.log`, `this.logger`,
+  `log`, `logger`, `Logger` and `console` call and every `meta: { … }` under
+  `apps/api/src`, comments removed and string text dropped, and fails on an
+  identifier whose last name is a secret's (password, token, secret, key,
+  passphrase, OTP, cookie, credential and their forms) used as a value. Used
+  as a yes/no (`!!x`, `!x`, `x ?`, `x === …`, `x && …`) it passes. A `meta`
+  that is a whole object is a finding unless it is on `WHOLE_META_REVIEWED`
+  with what it holds (six sites: three tenant DTOs, a site's, a note's, PSA
+  ids, a support request's detail and a script version's summary); a name
+  that matches but is not a secret is on `REVIEWED_VALUES` (one: a count of
+  routes). No file or directory is excluded. The check proves itself on
+  synthetic sources (a password in a log line and in meta, an unreviewed
+  whole object, a yes/no that must pass) and fails on a stale review entry.
+  On 0.208 it found nothing in 703 files. It cannot see a secret behind a
+  variable with an innocent name, an `Error` whose message carries one, or a
+  shorthand `{ meta }` built elsewhere.
+
+Proof: `e2e-isolation-review.mjs` (port 4900, 4901 reserved, in `run-e2e.sh`
+before `device-secret-rotation`, without the test switch and with no signed
+repository): positive controls on the granted computer; a Business User
+given one computer and a technician assigned one computer are refused the
+other computer of their customer and another customer's on every route
+family (23 routes each), a Business Owner another customer's; a transfer of
+another computer addressed through a permitted one, another customer's
+alerts, scripts and policies by id are 404s and in no list; moving a
+computer across customers or sites is refused; an API key is refused every
+console route and, on the public API, another customer's computers; no
+response carries a password or a hidden computer's RustDesk ID, and no
+audit row or API output a password; and `windows.ps1` on an Unsigned server
+serves the refusal with a token, with the path token and without one.
+**No real Windows computer has run against this release.** The isolation
+suite runs against a scratch database; no route was refused on a real
+server.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

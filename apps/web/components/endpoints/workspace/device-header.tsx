@@ -141,7 +141,8 @@ function attentionItems(
   const shown = shownAgentVersion(view, typeof ep.agentVersion === 'string' ? ep.agentVersion : null);
   const version = shown ? `v${shown}` : undefined;
   items.push({
-    key: 'agent', tone: 'info', icon: agent.kind === 'signed' ? ShieldCheck : agent.kind === 'rustdesk-only' ? PowerOff : Cpu,
+    // 0.208 (§202): the standard Windows agent is marked as reduced security, not as information.
+    key: 'agent', tone: agent.kind === 'standard' && !agent.readOnlyOs ? 'warning' : 'info', icon: agent.kind === 'signed' ? ShieldCheck : agent.kind === 'rustdesk-only' ? PowerOff : Cpu,
     label: agent.label, detail: agent.kind === 'rustdesk-only' ? undefined : version, href: '/docs/capabilities',
     title: view?.detail ? `${agent.explanation} ${view.detail}` : agent.explanation,
   });

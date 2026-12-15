@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.207.0",
+  "version": "0.208.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 395,
+    "items": 399,
     "development": 91,
     "testing": 51,
     "readiness": 13
   },
-  "tracked": 437,
+  "tracked": 441,
   "futureItems": 42,
-  "grades": 409,
+  "grades": 413,
   "levels": {
     "implementation": {
-      "complete": 375,
+      "complete": 378,
       "substantial": 0,
       "partial": 0,
-      "early": 1,
+      "early": 2,
       "not_started": 33
     },
     "testing": {
       "validated": 67,
-      "automated": 293,
+      "automated": 297,
       "none": 49
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 342
+      "none": 346
     }
   },
   "builtUntested": [
@@ -272,6 +272,9 @@
     "sec.agent-device-secret-rotation",
     "sec.posix-install-trust",
     "sec.standard-agent-portal-trust",
+    "sec.legacy-enrollment-closed",
+    "sec.isolation-review-1215",
+    "sec.no-secrets-in-logs",
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
@@ -372,6 +375,7 @@
     "sec.posix-install-macos-verifier",
     "sec.posix-verified-everywhere",
     "sec.standard-agent-undeliverable-staging",
+    "sec.windows-install-pinned-bootstrap",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -674,10 +678,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 166,
+      "items": 170,
       "development": 86,
       "testing": 46,
-      "readiness": 8
+      "readiness": 7
     },
     {
       "id": "integrations",
@@ -3038,8 +3042,8 @@
       "id": "sec.route-object-scope-requests",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 25,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3391,6 +3395,38 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.legacy-enrollment-closed",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.windows-install-pinned-bootstrap",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.isolation-review-1215",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.no-secrets-in-logs",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
