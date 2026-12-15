@@ -1,6 +1,7 @@
 import {
   Controller, Get, Logger, NotFoundException, Param, Res, ServiceUnavailableException,
 } from '@nestjs/common';
+import { publicBranding } from '../tenants/logo-url';
 import { quickConnectPlatform } from './platform';
 import { Response } from 'express';
 import * as fs from 'fs';
@@ -61,7 +62,8 @@ export class QuickConnectPublicController {
         enabled: true,
         configured: !!configured,
         downloads,
-        branding: branding ?? null,
+        // 0.199 (§193): the logo only if it is an upload to this server.
+        branding: publicBranding(branding ?? null),
       },
     };
   }

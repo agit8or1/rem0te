@@ -6247,4 +6247,24 @@ nothing was called. Then the same copy ran with the filter enforced, with no
 error. In production the unit rates 4.5 (OK). The check holds both lines in
 the repository's unit, which the installer copies.
 
+§193 (0.199.0) is the console's closed image origins (`sec.csp-image-origins`;
+the owner's decision of 2026-12-14). The console's `img-src` was `'self'
+data: blob: https:` only because Settings → Branding took a logo at any
+address: the create DTO checked `@IsUrl`, and the update DTO only
+`@IsString`. Now the portal logo is an upload to this server. Both DTOs
+accept only the path the upload route returns (`UPLOADED_LOGO_RE` in
+`tenants/logo-url.ts`, which covers both file names the handler has ever
+given, production's own logo included), or nothing.
+- `img-src` is `'self' data: blob:`.
+- A link stored before 0.199 is kept in the database but never handed to a
+  page. The platform read, the branding save, the public login branding and
+  Quick Connect all pass through `publicBranding()`, which returns null in
+  its place and `logoNeedsUpload: true`.
+- Both branding forms say the logo must be uploaded again, and send
+  `logoUrl` only when it was changed on the page. Saving the rest of the form
+  never clears the stored link.
+
+The checks hold the policy, the pattern, both DTOs, every reader and both
+forms.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

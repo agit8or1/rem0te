@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { inkOn } from '@/lib/contrast';
 import { ReportBrandingCard } from '@/components/reports/report-branding-card';
+import { LogoField } from '@/components/settings/logo-field';
 
 export default function BrandingPage() {
   const { toast } = useToast();
@@ -42,10 +43,16 @@ export default function BrandingPage() {
   // Refilled from each new read of the platform. 0.198.2: during render, from
   // the last read seen, rather than in an effect.
   const [seenTenant, setSeenTenant] = useState<typeof tenant>(undefined);
+  // 0.199 (§193): the logo is sent only when changed here, so saving the rest
+  // never clears a stored pre-0.199 link the read no longer shows.
+  const [logoChanged, setLogoChanged] = useState(false);
+  const [logoNeedsUpload, setLogoNeedsUpload] = useState(false);
   if (seenTenant !== tenant) {
     setSeenTenant(tenant);
     if (tenant) {
       const branding = (tenant as Record<string, unknown>).branding as Record<string, unknown> | null;
+      setLogoChanged(false);
+      setLogoNeedsUpload(branding?.logoNeedsUpload === true);
       if (branding) {
         setForm({
           portalTitle: (branding.portalTitle as string) ?? '',
@@ -63,7 +70,7 @@ export default function BrandingPage() {
     mutationFn: () =>
       platformApi.updateBranding(tenantId, {
         portalTitle: form.portalTitle || undefined,
-        logoUrl: form.logoUrl || null,
+        ...(logoChanged ? { logoUrl: form.logoUrl || null } : {}),
         accentColor: form.accentColor || undefined,
         supportEmail: form.supportEmail || null,
         supportPhone: form.supportPhone || null,
@@ -100,16 +107,8 @@ export default function BrandingPage() {
                   placeholder="My Support Portal"
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="logo-url">Logo URL</Label>
-                <Input
-                  id="logo-url"
-                  type="url"
-                  value={form.logoUrl}
-                  onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
-                  placeholder="https://example.com/logo.png"
-                />
-              </div>
+              <LogoField tenantId={tenantId} value={form.logoUrl} needsUpload={logoNeedsUpload}
+                onChange={(url) => { setForm((f) => ({ ...f, logoUrl: url })); setLogoChanged(true); }} />
               <div className="space-y-2">
                 <Label htmlFor="accent-color">Accent color</Label>
                 <div className="flex gap-2">

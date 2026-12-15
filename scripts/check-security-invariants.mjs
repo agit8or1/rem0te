@@ -17471,6 +17471,46 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/^SystemCallFilter=.*@(privileged|mount|raw-io|reboot|swap|module|setuid)/m.test(web), 'deploy/systemd/reboot-remote-web.service');
 }
 
+{
+  // §193 (0.199.0): the console loads images from this server only; the logo is an upload.
+  const csp = read('apps/web/lib/csp.ts');
+  const logo = read('apps/api/src/tenants/logo-url.ts');
+  const dto = read('apps/api/src/tenants/dto/create-tenant.dto.ts');
+  const tc = read('apps/api/src/tenants/tenants.controller.ts');
+  const pub = read('apps/api/src/public/public.controller.ts');
+  const qc = read('apps/api/src/quick-connect/quick-connect-public.controller.ts');
+  const settings = read('apps/web/app/(app)/settings/page.tsx');
+  const brandingPage = read('apps/web/app/(app)/settings/branding/page.tsx');
+  const field = read('apps/web/components/settings/logo-field.tsx');
+  const imgSrc = (csp.match(/"img-src ([^"]*)",/) ?? [])[1];
+  check('§193: the console\'s img-src is self, data: and blob: only, never https: or another origin',
+    imgSrc === "'self' data: blob:" && (csp.match(/img-src/g) ?? []).length >= 1 && !/"img-src[^"]*https?:/.test(csp), `img-src ${imgSrc}`);
+  check('§193: an uploaded logo is a path under /uploads/logos/ with a closed file name, and readers show nothing else',
+    logo.includes(String.raw`export const UPLOADED_LOGO_RE = /^\/uploads\/logos\/\d{10,16}-[0-9a-z]{6,64}\.(?:png|jpg|gif|webp)$/;`)
+      && /return isUploadedLogo\(url\) \? url : null;/.test(logo)
+      && /return \{ \.\.\.b, logoUrl: shownLogoUrl\(b\.logoUrl\), logoNeedsUpload: logoNeedsUpload\(b\.logoUrl\) \};/.test(logo), 'tenants/logo-url.ts');
+  check('§193: both branding DTOs accept only an uploaded logo\'s path (or nothing), and nothing in them checks a logo as a URL',
+    (dto.match(/@Matches\(UPLOADED_LOGO_RE, \{ message: LOGO_UPLOAD_ONLY \}\)\n  logoUrl\?:/g) ?? []).length === 2
+      && (dto.match(/^  logoUrl\?:/gm) ?? []).length === 2 && !/@IsUrl\(\)\s*\n\s*logoUrl/.test(dto), 'tenants/dto/create-tenant.dto.ts');
+  check('§193: the platform read, update and branding save, the public login branding and Quick Connect pass branding through publicBranding()',
+    (tc.match(/branding: publicBranding\(t\.branding\)/g) ?? []).length === 2
+      && /data: publicBranding\(await this\.tenantsService\.updateBranding\(/.test(tc)
+      && /return publicBranding\(await this\.prisma\.tenantBranding\.findFirst\(\{/.test(pub) && (pub.match(/tenantBranding\./g) ?? []).length === 1
+      && /branding: publicBranding\(branding \?\? null\),/.test(qc) && (qc.match(/tenantBranding\./g) ?? []).length === 1,
+    'tenants.controller.ts, public.controller.ts, quick-connect-public.controller.ts');
+  check('§193: both branding forms upload the logo through LogoField, take no logo address, and send logoUrl only when it was changed',
+    [settings, brandingPage].every((f) => /<LogoField tenantId=\{tenantId\}/.test(f) && /\.\.\.\(logoChanged \? \{ logoUrl: /.test(f) && !/placeholder="https:\/\/example\.com\/logo/.test(f))
+      && /platformApi\.uploadLogo\(tenantId, file\)/.test(field) && !/type="url"/.test(field) && /data-testid="logo-needs-upload"/.test(field),
+    'settings/page.tsx, settings/branding/page.tsx, components/settings/logo-field.tsx');
+  const md = read('docs/security-invariants.md');
+  // sec.disclosure-timelines (0.199): the owner's commitment of 2026-12-14, held so it is not quietly dropped.
+  const policy = read('.github/SECURITY.md');
+  check('sec.disclosure-timelines (0.199): SECURITY.md promises an acknowledgement in 3 business days, an assessment in 10, and a fix or coordinated disclosure in 90 days',
+    /\| An acknowledgement that the report arrived \| 3 business days \|/.test(policy) && /\| An assessment: reproduced or not, and how severe \| 10 business days \|/.test(policy)
+      && /\| A fix released, or a coordinated disclosure agreed with you \| 90 days \|/.test(policy), '.github/SECURITY.md');
+  check('§193: docs/security-invariants.md has the paragraph', md.includes('§193 (0.199.0) is the console\'s closed image origins'), 'docs/security-invariants.md');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

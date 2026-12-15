@@ -12,9 +12,9 @@
  * Kept, with their reasons:
  * - style-src 'unsafe-inline': React's style attributes and the toaster's
  *   injected styles are inline styles. A style cannot run code.
- * - img-src https:: Settings → Branding accepts a logo at any https address
- *   (TenantBranding.logoUrl). A closed list of image origins would break such
- *   a logo; that is sec.csp-image-origins.
+ * - img-src is this server, data: (QR codes) and blob: (previews) only, from
+ *   0.199 (sec.csp-image-origins, §193): the portal logo is an upload, never
+ *   a link to another site, so no image origin beyond 'self' is needed.
  * - connect-src https://api.github.com: the one client-side release lookup on
  *   /download.
  */
@@ -26,7 +26,7 @@ export function consoleCsp(nonce: string): string {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
+    "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "connect-src 'self' https://api.github.com",
     "object-src 'none'",

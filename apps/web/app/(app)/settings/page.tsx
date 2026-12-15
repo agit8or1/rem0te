@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useRef, FormEvent } from 'react';
+import { LogoField } from '@/components/settings/logo-field';
+import { useState, FormEvent } from 'react';
 import { useBrowserValue, useLocationSearch } from '@/lib/client-hooks';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -100,8 +101,10 @@ export default function SettingsPage() {
     supportPhone: '',
     footerText: '',
   });
-  const [logoUploading, setLogoUploading] = useState(false);
-  const logoInputRef = useRef<HTMLInputElement>(null);
+  // 0.199 (§193): the logo is sent only when changed here, so saving the rest
+  // never clears a stored pre-0.199 link the read no longer shows.
+  const [logoChanged, setLogoChanged] = useState(false);
+  const [logoNeedsUpload, setLogoNeedsUpload] = useState(false);
 
   // The form follows each read of the tenant, set during render rather than in an effect (0.198.2).
   const [seenTenant, setSeenTenant] = useState<typeof tenant>(undefined);
@@ -123,6 +126,8 @@ export default function SettingsPage() {
 
       }
       const b = t.branding as Record<string, unknown> | null;
+      setLogoChanged(false);
+      setLogoNeedsUpload(b?.logoNeedsUpload === true);
       if (b) {
         setBranding({
           portalTitle: (b.portalTitle as string) ?? '',
@@ -196,28 +201,11 @@ export default function SettingsPage() {
     onError: () => toast({ title: 'Error', variant: 'destructive' }),
   });
 
-  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !tenantId) return;
-    setLogoUploading(true);
-    try {
-      const res = await platformApi.uploadLogo(tenantId, file);
-      const url: string = res.data?.data?.url;
-      if (url) setBranding((b) => ({ ...b, logoUrl: url }));
-      toast({ title: 'Logo uploaded' });
-    } catch {
-      toast({ title: 'Upload failed', variant: 'destructive' });
-    } finally {
-      setLogoUploading(false);
-      if (logoInputRef.current) logoInputRef.current.value = '';
-    }
-  }
-
   const updateBrandingMutation = useMutation({
     mutationFn: () =>
       platformApi.updateBranding(tenantId, {
         portalTitle: branding.portalTitle || undefined,
-        logoUrl: branding.logoUrl || null,
+        ...(logoChanged ? { logoUrl: branding.logoUrl || null } : {}),
         accentColor: branding.accentColor || undefined,
         supportEmail: branding.supportEmail || null,
         supportPhone: branding.supportPhone || null,
@@ -641,47 +629,8 @@ export default function SettingsPage() {
                         placeholder="My Support Portal"
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label>Logo</Label>
-                      <div className="flex items-center gap-3">
-                        {branding.logoUrl && (
-                          <img
-                            src={branding.logoUrl}
-                            alt="Current logo"
-                            className="h-10 w-auto max-w-[80px] object-contain rounded border bg-muted p-1"
-                            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                          />
-                        )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={logoUploading}
-                          onClick={() => logoInputRef.current?.click()}
-                        >
-                          {logoUploading ? 'Uploading…' : branding.logoUrl ? 'Replace logo' : 'Upload logo'}
-                        </Button>
-                        {branding.logoUrl && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-muted-foreground"
-                            onClick={() => setBranding((b) => ({ ...b, logoUrl: '' }))}
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </div>
-                      <input
-                        ref={logoInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
-                        className="hidden"
-                        onChange={handleLogoUpload}
-                      />
-                      <p className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP or SVG — max 2 MB. Will be resized as needed.</p>
-                    </div>
+                    <LogoField tenantId={tenantId} value={branding.logoUrl} needsUpload={logoNeedsUpload}
+                      onChange={(url) => { setBranding((b) => ({ ...b, logoUrl: url })); setLogoChanged(true); }} />
                     <div className="space-y-2">
                       <Label htmlFor="accent-color">Accent color</Label>
                       <div className="flex gap-2">

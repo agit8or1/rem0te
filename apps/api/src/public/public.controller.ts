@@ -12,6 +12,7 @@
  * scripts/security-regression.mjs, which fetches every generated installer and
  * fails if a Windows path lost its separator.
  */
+import { publicBranding } from '../tenants/logo-url';
 import { RUSTDESK_PERMISSION_TOML } from './rustdesk-permissions';
 import { BadRequestException, Controller, Get, Param, Query, Res, Req } from '@nestjs/common';
 import { Response, Request } from 'express';
@@ -134,8 +135,9 @@ export class PublicController {
     return settings;
   }
 
+  // 0.199 (§193): the logo only if it is an upload to this server.
   private async getBranding() {
-    return this.prisma.tenantBranding.findFirst({
+    return publicBranding(await this.prisma.tenantBranding.findFirst({
       select: {
         portalTitle: true,
         logoUrl: true,
@@ -145,7 +147,7 @@ export class PublicController {
         footerText: true,
       },
       orderBy: { createdAt: 'asc' },
-    });
+    }));
   }
 
   private buildConfigString(host: string, key: string | null): string {

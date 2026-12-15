@@ -20,9 +20,17 @@ Please include, as far as you can:
 - steps to reproduce, or a proof of concept;
 - what an attacker gains, and what access they need to start.
 
-You will get an acknowledgement, and an assessment once the report has been
-reproduced. If a report turns out to be a duplicate or not a vulnerability, you will
-be told why rather than left waiting.
+What to expect, and by when (from 0.199, the owner's commitment of 2026-12-14):
+
+| Step | Within |
+|---|---|
+| An acknowledgement that the report arrived | 3 business days |
+| An assessment: reproduced or not, and how severe | 10 business days |
+| A fix released, or a coordinated disclosure agreed with you | 90 days |
+
+If a fix needs longer, for example because it depends on a third party, you will be
+told why and given a new date before the 90 days run out. If a report turns out to
+be a duplicate or not a vulnerability, you will be told why rather than left waiting.
 
 ## Scope
 

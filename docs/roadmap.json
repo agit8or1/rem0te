@@ -4325,10 +4325,12 @@
       "area": "security",
       "title": "Response timelines in the vulnerability disclosure policy",
       "docs": ".github/SECURITY.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.199.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["scripts/check-security-invariants.mjs"],
       "readiness": "none",
-      "note": "Found in 0.164's review of .github/SECURITY.md: the policy promises an acknowledgement and an assessment but names no time for either, or for a fix or disclosure. Committing to times is the owner's decision; 0.164 changed only what was stale."
+      "note": "Found in 0.164's review of .github/SECURITY.md: the policy promises an acknowledgement and an assessment but names no time for either, or for a fix or disclosure. Committing to times is the owner's decision; 0.164 changed only what was stale. 0.199.0: the owner chose 3 business days to acknowledge, 10 to assess and 90 days to a fix or coordinated disclosure (2026-12-14); SECURITY.md says so in a table, with a new date given before 90 days run out, and check-security-invariants holds the three lines."
     },
     {
       "id": "sec.geoip-policy",
@@ -6041,11 +6043,12 @@
       "area": "security",
       "title": "Close the console's img-src to this server: tenant logos uploaded, never linked from another host",
       "docs": "docs/security-scans.md",
-      "release": "0.192",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.199.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-logo-upload-only.mjs", "scripts/check-security-invariants.mjs"],
       "readiness": "none",
-      "note": "Split from sec.csp-nonce on 2026-12-12. The console's img-src allows any https: origin only because Settings → Branding accepts a logo URL on any host (TenantBranding.logoUrl, @IsUrl). Production's logo is an upload (/uploads/logos/…). Closing img-src to 'self' data: blob: means the branding form accepting uploads only, and existing external URLs migrated or shown as missing: a visible change for the owner to agree."
+      "note": "Split from sec.csp-nonce on 2026-12-12. The console's img-src allows any https: origin only because Settings → Branding accepts a logo URL on any host (TenantBranding.logoUrl, @IsUrl). Production's logo is an upload (/uploads/logos/…). Closing img-src to 'self' data: blob: means the branding form accepting uploads only, and existing external URLs migrated or shown as missing: a visible change for the owner to agree. 0.199.0 (§193, the owner's decision of 2026-12-14: upload-only): img-src is 'self' data: blob:; both branding DTOs accept only an uploaded logo's path (UPLOADED_LOGO_RE, both file-name shapes the upload handler has ever used, production's own logo included); a pre-0.199 link stays in the database but every reader returns null with logoNeedsUpload, and both branding forms upload through LogoField and send logoUrl only when changed. e2e-logo-upload-only.mjs (21 checks, scratch API) in CI. Readiness none until it is deployed and the header read from production."
     },
     {
       "id": "security.semgrep-gate",

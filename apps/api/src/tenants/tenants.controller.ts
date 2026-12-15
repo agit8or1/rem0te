@@ -9,6 +9,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { publicBranding } from './logo-url';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import * as fs from 'fs';
@@ -59,7 +60,9 @@ export class TenantsController {
   @Get(':id')
   async findOne(@Actor() actor: ActorContext, @Param('id') id: string) {
     this.acl.assertPlatformAdmin(actor);
-    return { success: true, data: await this.tenantsService.findOne(id) };
+    // 0.199 (§193): a pre-0.199 logo link is never handed to the page; logoNeedsUpload says one is stored.
+    const t = await this.tenantsService.findOne(id);
+    return { success: true, data: { ...t, branding: publicBranding(t.branding) } };
   }
 
   @Patch(':id')
@@ -69,7 +72,8 @@ export class TenantsController {
     @Body() dto: UpdateTenantDto,
   ) {
     this.acl.assertPlatformAdmin(actor);
-    return { success: true, data: await this.tenantsService.update(id, actor.userId, dto) };
+    const t = await this.tenantsService.update(id, actor.userId, dto);
+    return { success: true, data: { ...t, branding: publicBranding(t.branding) } };
   }
 
   @Patch(':id/branding')
@@ -79,7 +83,7 @@ export class TenantsController {
     @Body() dto: UpdateBrandingDto,
   ) {
     this.acl.assertPlatformAdmin(actor);
-    return { success: true, data: await this.tenantsService.updateBranding(id, actor.userId, dto) };
+    return { success: true, data: publicBranding(await this.tenantsService.updateBranding(id, actor.userId, dto)) };
   }
 
   @Patch(':id/settings')
