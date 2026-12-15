@@ -585,17 +585,22 @@ agents. Sizing: [Server sizing](docs/server-sizing.md).
   [Discussions](https://github.com/agit8or1/rem0te/discussions)
 - Contributing: every change bumps the version and the changelog, and moves the roadmap. See [CLAUDE.md](CLAUDE.md).
 
-### More from MSPReboot
+### MSP Zero ecosystem
 
-Rem0te is published by **[MSPReboot](https://mspreboot.com)**, an MSP consultancy that also releases free,
-self-hostable tools:
+Rem0te is one of six independent tools in [MSP Zero](https://mspzero.com/), a collection of free, self-hosted tools built from 24 years of MSP operations. Each product stands on its own; integrations between products are optional.
 
-| Project | What it is |
+This project is part of [MSP Zero](https://mspzero.com/), an independent collection of six free, self-hosted tools built from 24 years of MSP operations. Each product stands on its own; integrations between products are optional. See [all products, current status and installation guides](https://mspzero.com/).
+
+| Project | What it does |
 |---|---|
-| [ClientSt0r](https://github.com/agit8or1/clientst0r) | Customer documentation, assets and knowledge base |
-| [OPNMGR](https://github.com/agit8or1/OpnMgr) | OPNsense firewall fleet management |
+| [Clientst0r](https://github.com/agit8or1/clientst0r) | MSP operations, PSA, service desk and customer documentation |
+| [Rem0te](https://github.com/agit8or1/rem0te) | Self-hosted RMM and remote support |
+| [OPNMGR](https://github.com/agit8or1/OPNMGR) | OPNsense firewall fleet management |
 | [Depl0y](https://github.com/agit8or1/Depl0y) | Proxmox infrastructure and VM deployment |
-| [St0r](https://github.com/agit8or1/St0r) | UrBackup backup visibility and administration |
+| [St0r](https://github.com/agit8or1/St0r) | UrBackup administration and recovery verification |
+| [m0nitor](https://github.com/agit8or1/m0nitor) | Network traffic visibility and security monitoring |
+
+Directory: [Open Source Alternative](https://opensourcealternative.dev/).
 
 ## License
 
