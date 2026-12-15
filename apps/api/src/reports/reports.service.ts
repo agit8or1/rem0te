@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
-import { effectiveRules, scopesFor, type RuleLike } from '../monitoring/engine';
+import { kindApplies, type RuleLike } from '../monitoring/engine';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { STALE_AFTER_MS } from '../patching/summary';
@@ -19,7 +19,7 @@ import {
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
-  agentCoverageFigures, type AgentListKey, healthCounts, healthDrillIds, healthFacts, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
+  agentCoverageFigures, type AgentListKey, healthCounts, healthDrillIds, healthFacts, offlineAlertsByDevice, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
   HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
 } from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
@@ -653,41 +653,50 @@ export class ReportsService {
     const offline: Prisma.MonitorAlertWhereInput[] = [{ kind: 'OFFLINE', endpointId: { not: null }, firstSeenAt: { lte: now } }, { OR: [{ resolvedAt: null }, { resolvedAt: { gte: from } }] }];
     // 0.179 (perf.refusal-cost): counted first, as the alert rows are.
     if ((await this.prisma.monitorAlert.count({ where: { AND: [base, ...offline] } })) > ALERT_ROWS_MAX) throw offlineTooLarge();
-    const rows = await this.prisma.monitorAlert.findMany({
-      where: { AND: [base, ...offline] },
-      select: {
-        id: true, state: true, firstSeenAt: true, resolvedAt: true, resolvedById: true, resolveNote: true, detail: true,
-        customerId: true, siteId: true, endpointId: true,
-      },
+    // 0.199 (perf.reports-large): the alerts are chosen here, ids only, under
+    // the same where and order; what the loop below reads of them comes back
+    // per computer in one statement (fleet-sql.ts offlineAlertsByDevice), in
+    // the order this loop met them. Before, one Prisma read of every column
+    // (`detail` whole) and three more by id: about 1.4 s of this report at
+    // 16,000 alerts, nearly all of it Prisma building objects.
+    const ids = (await this.prisma.monitorAlert.findMany({
+      where: { AND: [base, ...offline] }, select: { id: true },
       orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
       take: ALERT_ROWS_MAX + 1,
-    }).then(async (r) => withDevice(this.prisma, await withBusinessAndSite(this.prisma, r)));
-    if (rows.length > ALERT_ROWS_MAX) throw offlineTooLarge();
-    const earliest = await this.prisma.monitorAlert.aggregate({ where: { AND: [base, { kind: 'OFFLINE' }] }, _min: { firstSeenAt: true } });
+    })).map((r) => r.id);
+    if (ids.length > ALERT_ROWS_MAX) throw offlineTooLarge();
+    const [devices, earliest] = await Promise.all([
+      ids.length ? offlineAlertsByDevice(this.prisma, ids).then((d) => withBusinessAndSite(this.prisma, d)) : [],
+      this.prisma.monitorAlert.aggregate({ where: { AND: [base, { kind: 'OFFLINE' }] }, _min: { firstSeenAt: true } }),
+    ]);
 
     type Comp = {
       device: Ref; business: Ref | null; site: Ref | null;
       spans: [number, number][]; alerts: number; stillOffline: boolean; endedByPerson: number; closedWithoutReconnect: number; lastOfflineAt: number;
     };
-    const comps = new Map<string, Comp>();
+    const comps: Comp[] = [];
+    // localeCompare with no locale is this collator's compare (ECMA-402), made once instead of per comparison.
+    const byName = new Intl.Collator().compare;
     const lo = from.getTime(), hi = now.getTime();
-    for (const r of rows) {
-      const e = r.endpoint!;
-      // The last heartbeat before the silence, as the monitor recorded it; else when it noticed.
-      const seen = typeof (r.detail as { lastSeenAt?: unknown } | null)?.lastSeenAt === 'string' ? Date.parse((r.detail as { lastSeenAt: string }).lastSeenAt) : NaN;
-      const start = Number.isFinite(seen) && seen <= r.firstSeenAt.getTime() ? seen : r.firstSeenAt.getTime();
-      const end = r.state === 'RESOLVED' && r.resolvedAt ? r.resolvedAt.getTime() : hi;
-      let c = comps.get(e.id);
-      if (!c) { c = { device: { id: e.id, name: label(e) }, business: r.customer, site: r.site, spans: [], alerts: 0, stillOffline: false, endedByPerson: 0, closedWithoutReconnect: 0, lastOfflineAt: 0 }; comps.set(e.id, c); }
-      c.alerts++;
-      if (r.state !== 'RESOLVED') c.stillOffline = true;
-      else if (r.resolvedById) c.endedByPerson++;
-      else if (!/^Cleared/.test(r.resolveNote ?? '')) c.closedWithoutReconnect++;
-      c.lastOfflineAt = Math.max(c.lastOfflineAt, start);
-      const s = Math.max(start, lo), t = Math.min(end, hi);
-      if (t > s) c.spans.push([s, t]);
+    for (const d of devices) {
+      // The customer and site are the first alert's, as they always were.
+      const c: Comp = { device: { id: d.endpointId, name: label(d) }, business: d.customer, site: d.site, spans: [], alerts: 0, stillOffline: false, endedByPerson: 0, closedWithoutReconnect: 0, lastOfflineAt: 0 };
+      comps.push(c);
+      for (const r of d.alerts) {
+        // The last heartbeat before the silence, as the monitor recorded it; else when it noticed.
+        const seen = typeof r.lastSeenAt === 'string' ? Date.parse(r.lastSeenAt) : NaN;
+        const start = Number.isFinite(seen) && seen <= r.firstSeenMs ? seen : r.firstSeenMs;
+        const end = r.resolvedMs !== null ? r.resolvedMs : hi;
+        c.alerts++;
+        if (r.open) c.stillOffline = true;
+        else if (r.byPerson) c.endedByPerson++;
+        else if (!r.cleared) c.closedWithoutReconnect++;
+        c.lastOfflineAt = Math.max(c.lastOfflineAt, start);
+        const s = Math.max(start, lo), t = Math.min(end, hi);
+        if (t > s) c.spans.push([s, t]);
+      }
     }
-    const out = [...comps.values()].map((c) => {
+    const out = comps.map((c) => {
       // A person resolving an alert while the computer is still silent makes
       // the monitor raise a new one: the two overlap, so spans are merged.
       const merged: [number, number][] = [];
@@ -703,24 +712,29 @@ export class ReportsService {
         stillOffline: c.stillOffline, endedByPerson: c.endedByPerson, closedWithoutReconnect: c.closedWithoutReconnect,
         lastOfflineAt: new Date(c.lastOfflineAt).toISOString(),
       };
-    }).sort((a, b) => b.offlineMinutes - a.offlineMinutes || a.device.name.localeCompare(b.device.name));
+    }).sort((a, b) => b.offlineMinutes - a.offlineMinutes || byName(a.device.name, b.device.name));
     return { computers: out, recordsBeginAt: earliest._min.firstSeenAt };
   }
 
   async offlineTime(actor: ActorContext, q: ReportQuery) {
     const now = new Date();
     const head = this.head(actor, q, now);
+    // 0.199 (perf.reports-large): the coverage does not depend on the
+    // episodes, so it is started beside them; it is still awaited after them,
+    // so a refusal there is still the one reported.
+    const covRead = this.acl.can(actor, CAP.COMPUTERS_VIEW) ? this.offlineCoverage(actor, q) : null;
+    void covRead?.catch(() => undefined);
     const [{ computers, recordsBeginAt }, facets] = await Promise.all([this.offlineEpisodes(actor, q, now), this.facets(actor, 'alerts')]);
     // Which visible computers have an enabled OFFLINE monitor right now. Only
     // "now": rules keep no history, so this is said as current coverage.
     let coverage: { computers: number; monitored: number; notMonitored: { total: number; rows: { device: Ref; business: Ref | null; site: Ref | null }[] } } | null = null;
     let drills: Record<string, number> | null = null;
-    if (this.acl.can(actor, CAP.COMPUTERS_VIEW)) {
-      const cov = await this.offlineCoverage(actor, q);
+    if (covRead) {
+      const cov = await covRead;
       const { computers: n, not } = cov;
       coverage = { computers: n, monitored: n - not.length, notMonitored: { total: not.length, rows: not.slice(0, PAGE_LIST_MAX) } };
       // 0.182 (rep.drilldowns-health): the links' device counts, from the same sets the list resolves.
-      drills = counted(await this.inReport(actor, q, offlineSets(computers, cov)));
+      drills = counted(await this.offlineInReport(actor, q, computers, cov));
     }
     const sum = (l: typeof computers) => ({
       computers: l.length,
@@ -755,17 +769,37 @@ export class ReportsService {
    * 0.182: the report's and the offline.not_monitored drill's one rule.
    */
   private async offlineCoverage(actor: ActorContext, q: ReportQuery) {
+    // 0.199 (perf.reports-large): the computers without their customer and
+    // site (Prisma read those two per row: about 2 s of 2.6 at 25,000), each
+    // distinct case decided once (kindApplies), and only the computers listed
+    // as not monitored named, by id. The rule and the answer are unchanged.
     const [eps, rules] = await Promise.all([
-      this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true, name: true, hostname: true, customerId: true, siteId: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } }),
+      this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true, name: true, hostname: true, customerId: true, siteId: true } }),
       this.prisma.monitorRule.findMany({ select: { id: true, scopeKey: true, key: true, kind: true, enabled: true, severity: true, params: true, name: true, priority: true, groupId: true } }),
     ]);
     const rl = rules as unknown as RuleLike[];
     // 0.35: device-group monitors count, by the groups each computer is in now.
     const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!), eps.map((e) => e.id));
-    const not = eps.filter((e) => !effectiveRules(rl, scopesFor(e, membership.groupsOf(e.id))).some((r) => r.kind === 'OFFLINE'))
+    const offline = kindApplies(rl, 'OFFLINE');
+    // localeCompare with no locale is this collator's compare (ECMA-402), made once instead of per comparison.
+    const byName = new Intl.Collator().compare;
+    const not = (await withBusinessAndSite(this.prisma, eps.filter((e) => !offline(e, membership.groupsOf(e.id)))))
       .map((e) => ({ device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null }))
-      .sort((a, b) => a.device.name.localeCompare(b.device.name));
+      .sort((a, b) => byName(a.device.name, b.device.name));
     return { computers: eps.length, ids: eps.map((e) => e.id), not };
+  }
+
+  /**
+   * 0.199 (perf.reports-large): the offline drills' sets inside the report.
+   * The episodes' computers come from alerts, so they are checked against
+   * devicesWhere (inReport); the coverage's are devicesWhere's own ids
+   * (offlineCoverage), which inReport would only read again: 25,000 ids, about
+   * 0.5 s, to keep every one.
+   */
+  private async offlineInReport(actor: ActorContext, q: ReportQuery, computers: { device: { id: string }; stillOffline: boolean }[], cov: { ids: string[]; not: { device: { id: string } }[] }) {
+    const sets = offlineSets(computers, cov);
+    const episodes = await this.inReport(actor, q, { 'offline.recorded': sets['offline.recorded'], 'offline.still_offline': sets['offline.still_offline'] });
+    return { ...sets, ...episodes };
   }
 
   // ── Software compliance (0.34) ────────────────────────────────────────────
@@ -963,7 +997,7 @@ export class ReportsService {
       const coverageDrill = d.drill === 'offline.monitored' || d.drill === 'offline.not_monitored';
       const cov = coverageDrill ? await this.offlineCoverage(actor, q) : { ids: [], not: [] };
       const computers = coverageDrill ? [] : (await this.offlineEpisodes(actor, q, now)).computers;
-      const sets = await this.inReport(actor, q, offlineSets(computers, cov));
+      const sets = await this.offlineInReport(actor, q, computers, cov);
       return sets[d.drill as OfflineDrill] ?? new Set();
     }
     if (family === 'software') {

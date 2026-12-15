@@ -227,7 +227,9 @@ const sameRef = <T extends { id: string } | null>(xs: T[]): T | null => {
  */
 export function groupQueue(items: readonly QueueItem[]): QueueItem[] {
   const groups = new Map<string, QueueItem[]>();
-  for (const i of items) if (i.group) groups.set(i.group, [...(groups.get(i.group) ?? []), i]);
+  // 0.199 (perf.dashboard-large): appended in place. Copying the group's list
+  // for every item was quadratic in a group's size: one site's 16,000 rows.
+  for (const i of items) if (i.group) { const g = groups.get(i.group); if (g) g.push(i); else groups.set(i.group, [i]); }
   const out: QueueItem[] = [];
   const done = new Set<string>();
   for (const i of items) {

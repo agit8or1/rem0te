@@ -186,6 +186,63 @@ async function reused() {
   return { customers, sites: await prisma.site.findMany({ where: { customerId: { in: customers.map((c) => c.id) } } }), admin, open: all - resolved, resolved };
 }
 
+/**
+ * 0.199 (perf.reports-large): BENCH_OFFLINE_EPISODES=1 adds OFFLINE monitor
+ * alerts, so the offline time report has episodes to read (the generator above
+ * writes none, and until 0.199 that report was timed over an empty period).
+ * Written the way MonitoringService raises and clears them: detail.lastSeenAt
+ * the heartbeat before the silence, a reconnect resolves with "Cleared…".
+ * One device in four has two episodes in the last 30 days (one ended by a
+ * reconnect, one by a person, overlapping a third for one device in twelve);
+ * every agent-silent device (one in 17) has one still open; one in eight has
+ * one that ended before the period. Idempotent: a tag that already has OFFLINE
+ * alerts gets none. Off by default, so the figures of earlier runs still compare.
+ */
+async function offlineEpisodes(customers, personId) {
+  if (process.env.BENCH_OFFLINE_EPISODES !== '1') return 0;
+  const ids = customers.map((c) => c.id);
+  if (await prisma.monitorAlert.count({ where: { customerId: { in: ids }, kind: 'OFFLINE' } })) return 0;
+  const eps = await prisma.endpoint.findMany({ where: { customerId: { in: ids } }, select: { id: true, tenantId: true, customerId: true, siteId: true, name: true }, orderBy: { id: 'asc' } });
+  const now = Date.now(), H = 3_600_000, D = 24 * H;
+  const rows = [];
+  eps.forEach((e, n) => {
+    const base = { tenantId: e.tenantId, customerId: e.customerId, endpointId: e.id, siteId: e.siteId, ruleKey: 'offline', kind: 'OFFLINE', severity: 'CRITICAL', title: `${e.name} is offline` };
+    const ep = (k, start, end, how) => ({
+      ...base, dedupKey: `cb:off:${e.id}:${k}`, detail: { lastSeenAt: new Date(start - 15 * 60_000).toISOString() },
+      firstSeenAt: new Date(start), lastSeenAt: new Date(end ?? now - 60_000),
+      ...(end ? { state: 'RESOLVED', resolvedAt: new Date(end), ...(how === 'person' ? { resolvedById: personId, resolveNote: 'Resolved by a technician.' } : { resolveNote: 'Cleared: the computer is reporting again.' }) } : {}),
+    });
+    if (n % 4 === 0) {
+      const a = now - (1 + (n % 27)) * D - (n % 13) * H;
+      rows.push(ep('a', a, a + (1 + (n % 9)) * H, 'reconnect'));
+      const b = now - (2 + (n % 23)) * D;
+      rows.push(ep('b', b, b + (2 + (n % 5)) * H, 'person'));
+      if (n % 12 === 0) rows.push(ep('c', b + H, b + 9 * H, 'reconnect'));
+    }
+    if (n % 17 === 0) rows.push(ep('open', now - (8 + (n % 20)) * D, null));
+    if (n % 8 === 0) { const o = now - (35 + (n % 20)) * D; rows.push(ep('old', o, o + 4 * H, 'reconnect')); }
+  });
+  for (let i = 0; i < rows.length; i += 1000) await prisma.monitorAlert.createMany({ data: rows.slice(i, i + 1000) });
+  // The monitors those alerts came from, so the report's coverage has something
+  // to decide: an Offline monitor for three customers in four, switched off at
+  // every fifth customer's Branch site, and on a device of its own for one
+  // device in fifty (one in a hundred and fifty a CPU monitor that takes the
+  // same key, which replaces it). All scoped to the fixtures' customers, so the
+  // clean-up's customer delete removes them.
+  const sites = await prisma.site.findMany({ where: { customerId: { in: ids } }, select: { id: true, customerId: true, name: true }, orderBy: { id: 'asc' } });
+  const rule = (scopeKey, scope, kind, enabled) => ({
+    scopeKey, ...scope, key: 'offline', kind, name: kind === 'OFFLINE' ? 'Computer offline' : 'CPU in place of offline', enabled, severity: 'WARNING',
+    params: kind === 'OFFLINE' ? { minutes: 15 } : { percent: 95, samples: 5 }, createdById: personId,
+  });
+  const rules = [];
+  customers.forEach((c, k) => { if (k % 4 !== 3) rules.push(rule(`b:${c.id}`, { customerId: c.id }, 'OFFLINE', true)); });
+  const fifth = new Set(customers.filter((_, k) => k % 5 === 0).map((c) => c.id));
+  for (const s of sites) if (fifth.has(s.customerId) && s.name.startsWith('Branch')) rules.push(rule(`s:${s.id}`, { customerId: s.customerId, siteId: s.id }, 'OFFLINE', false));
+  eps.forEach((e, n) => { if (n % 50 === 0) rules.push(rule(`e:${e.id}`, { customerId: e.customerId, endpointId: e.id }, n % 150 === 0 ? 'CPU_HIGH' : 'OFFLINE', true)); });
+  for (let i = 0; i < rules.length; i += 1000) await prisma.monitorRule.createMany({ data: rules.slice(i, i + 1000) });
+  return rows.length;
+}
+
 /** A read's answer as compared: JSON with every generatedAt left out, or the text as sent. */
 function snapshotText(buf, type) {
   const text = Buffer.from(buf).toString('utf8');
@@ -268,6 +325,8 @@ async function main() {
   if (SNAPSHOT) mkdirSync(SNAPSHOT, { recursive: true });
   f.seconds = Math.round((performance.now() - t0) / 1000);
   console.log(`fixtures: ${N} devices, ${f.customers.length} customers, ${f.sites.length} sites, ${f.open} open and ${f.resolved} resolved alerts (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+  const offline = await offlineEpisodes(f.customers, f.admin.id);
+  if (offline) console.log(`offline episodes: ${offline} OFFLINE alerts added (BENCH_OFFLINE_EPISODES)`);
   startApi();
   await waitUp();
   const cookie = await login(f.admin.email);

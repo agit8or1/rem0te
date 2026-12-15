@@ -185,8 +185,25 @@ export class DashboardOverviewService {
       : null;
     // Started before the device figures are awaited: a failure there must not leave this one unhandled; the await below still sees its own.
     void alertReads?.catch(() => undefined);
+    // 0.199 (perf.dashboard-large): the work queue's causes need only the
+    // patch deployments (with `seen`) and their own reads, not the figures, so
+    // they start here and run beside everything below; they are awaited where
+    // they always were, so the queue's items keep their order. A deployment's
+    // computers are in a JSON column, so its "every computer visible" check
+    // happens here against the visible set.
+    const deploymentsRead = when(visible, () => this.prisma.patchDeployment.findMany({ where: { ...bizWhere, status: { in: ['ACTIVE', 'PAUSED'] } }, include: { customer: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }));
+    const visibleDeploymentsRead = deploymentsRead.then((deployments) => deployments.filter((d) => (d.rings as unknown as { endpointIds: string[] }[]).every((r) => r.endpointIds.every((id) => seen.has(id)))));
+    const ctx = { actor, scope, now };
+    // The 0.165 causes and every approval queue, each through its own rule and only for someone who can act.
+    const causesRead = visibleDeploymentsRead.then(async (visibleDeployments) => this.causes.all(ctx, await this.causes.securityWhere(ctx), visibleDeployments));
+    void causesRead.catch(() => undefined);
     // 0.179 (perf.dashboard-large): one statement classifies the computers once for every figure.
     const counts = visible ? await overviewCounts(this.prisma, ids, now) : null;
+    // The sites this person can see in the scope, for the site filter (named below), read beside everything after the figures.
+    const sitesRead = (baseVisible
+      ? this.prisma.endpoint.groupBy({ by: ['siteId', 'customerId'], where: { AND: [baseVisible, { siteId: { not: null } }] }, orderBy: [{ siteId: 'asc' }, { customerId: 'asc' }], take: 500 })
+      : Promise.resolve([])).then((rows) => withBusinessAndSite(this.prisma, rows));
+    void sitesRead.catch(() => undefined);
     const flagged = counts ? await withBusinessAndSite(this.prisma, counts.flagged) : [];
     const offlineByBiz = counts?.offlineByCustomer ?? new Map<string, number>();
     const label = (e: { name: string; hostname: string | null }) => e.hostname || e.name;
@@ -286,7 +303,7 @@ export class DashboardOverviewService {
       endpoint: { select: { id: true, name: true, hostname: true } },
       _count: { select: { targets: true } },
     } as const;
-    const [awaiting, inFlight, badTargets, deployments, rollFails] = await Promise.all([
+    const [awaiting, inFlight, badTargets, visibleDeployments, rollFails] = await Promise.all([
       when(jobVisible, () => this.prisma.actionJob.findMany({ where: { AND: [jobVisible!, { status: 'AWAITING_APPROVAL', notAfter: { gt: now } }] }, select: jobSelect, orderBy: { createdAt: 'asc' }, take: 20 })),
       when(jobVisible, () => this.prisma.actionJob.findMany({ where: { AND: [jobVisible!, { status: { in: ['APPROVED', 'DISPATCHED'] } }] }, select: jobSelect, orderBy: { createdAt: 'desc' }, take: 10 })),
       when(jobVisible, () => this.prisma.actionTarget.findMany({
@@ -300,17 +317,14 @@ export class DashboardOverviewService {
             },
             orderBy: { updatedAt: 'asc' }, take: 50,
           })),
-      // 0.165: whole rows, so the work queue can ask PatchingService.blockedRings (read-only) about them.
-      when(visible, () => this.prisma.patchDeployment.findMany({ where: { ...bizWhere, status: { in: ['ACTIVE', 'PAUSED'] } }, include: { customer: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 })),
+      // 0.165: whole rows, so the work queue can ask PatchingService.blockedRings (read-only) about them (read above, beside the figures).
+      visibleDeploymentsRead,
       // Client (RustDesk / agent) rollouts are a Platform Admin's: the
       // rollouts API is admin-only, so their failures are too.
       actor.isPlatformAdmin
         ? this.prisma.updateJob.findMany({ where: { ...bizWhere, status: 'FAILED', updatedAt: { gte: new Date(now.getTime() - RECENT_MS) } }, select: { rolloutId: true, updatedAt: true, rollout: { select: { name: true, status: true } } }, take: 200 })
         : null,
     ]);
-    // A deployment's computers are in a JSON column, so its "every computer
-    // visible" check happens here against the visible set.
-    const visibleDeployments = deployments.filter((d) => (d.rings as unknown as { endpointIds: string[] }[]).every((r) => r.endpointIds.every((id) => seen.has(id))));
 
     // ── Sessions ────────────────────────────────────────────────────────────
     const seeOthers = owner || this.acl.can(actor, CAP.HISTORY_VIEW);
@@ -518,10 +532,12 @@ export class DashboardOverviewService {
     }
     // 0.165 (ux.queue-reboot-overdue): the last boot of each device with a pending restart, to tell overdue from pending.
     const restartScan = restart.filter((r) => r.source === 'scan' && !r.stale && !rebootAlertIds.has(r.device.id));
-    const boots = new Map(restartScan.length
-      ? (await this.prisma.endpointInventory.findMany({ where: { endpointId: { in: restartScan.map((r) => r.device.id) } }, select: { endpointId: true, lastBootAt: true } })).map((b) => [b.endpointId, b.lastBootAt])
-      : []);
-    const canRestart = await this.causes.requestable(actor, restartScan.map((r) => r.device.id));
+    // 0.199 (perf.dashboard-large): the two reads are independent, so side by side.
+    const [bootRows, canRestart] = await Promise.all([
+      restartScan.length ? this.prisma.endpointInventory.findMany({ where: { endpointId: { in: restartScan.map((r) => r.device.id) } }, select: { endpointId: true, lastBootAt: true } }) : [],
+      this.causes.requestable(actor, restartScan.map((r) => r.device.id)),
+    ]);
+    const boots = new Map(bootRows.map((b) => [b.endpointId, b.lastBootAt]));
     for (const r of restartScan) {
       // A REBOOT_PENDING alert is already an item; stale evidence is not a reason to act.
       const boot = boots.get(r.device.id) ?? null;
@@ -543,9 +559,8 @@ export class DashboardOverviewService {
         groupNext: { label: 'Open the devices', href: listHref },
       });
     }
-    // The 0.165 causes and every approval queue, each through its own rule and only for someone who can act.
-    const ctx = { actor, scope, now };
-    items.push(...await this.causes.all(ctx, await this.causes.securityWhere(ctx), visibleDeployments));
+    // The 0.165 causes and every approval queue (started above, beside the figures).
+    items.push(...await causesRead);
     // 0.167 (§158): a site or My devices narrows the queue to the devices left in `visible` (queue.ts narrowQueue).
     const queue = rankQueue(narrowQueue(items, { siteId, deviceIds: narrowed ? seen : null }), QUEUE_LIMIT);
     // The sites this person can see in the scope, for the site filter: named only through baseVisible.
@@ -554,10 +569,8 @@ export class DashboardOverviewService {
     // removed duplicates in JavaScript; a site belongs to one customer, so the
     // pairs are the sites. Past 500 sites the 500 are now the first by id, not
     // whichever 500 the read happened to return.
-    const siteRows = baseVisible
-      ? await this.prisma.endpoint.groupBy({ by: ['siteId', 'customerId'], where: { AND: [baseVisible, { siteId: { not: null } }] }, orderBy: [{ siteId: 'asc' }, { customerId: 'asc' }], take: 500 })
-      : [];
-    const sites = (await withBusinessAndSite(this.prisma, siteRows))
+    // 0.199: started after the figures, beside everything since; awaited here.
+    const sites = (await sitesRead)
       .filter((r) => r.site)
       .map((r) => ({ id: r.site!.id, name: r.site!.name, business: r.customer }))
       .sort((a, b) => (a.business?.name ?? '').localeCompare(b.business?.name ?? '') || a.name.localeCompare(b.name));

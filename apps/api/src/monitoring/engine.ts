@@ -267,6 +267,40 @@ export function effectiveRules<R extends RuleLike>(rules: R[], scopes: ScopeKey[
   return out.sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/**
+ * 0.199 (perf.reports-large): `effectiveRules(rules, scopesFor(ep, groups))
+ * .some((r) => r.kind === kind)` for many computers, deciding each distinct
+ * case once. The offline time report asked it of every visible computer, each
+ * time over every rule: at 25,000 computers that was most of its coverage.
+ *
+ * The answer is the same, for two reasons that follow from effectiveRules:
+ *   - it decides each key on its own, so a key no rule of this kind carries
+ *     can never give a winner of this kind; only the keys some rule of the
+ *     kind carries are kept (with every rule of those keys, whatever its kind,
+ *     since a rule of another kind with the same key still replaces it);
+ *   - it reads `scopes` only as a set the rules' scope keys are looked up in.
+ *     The computer's own scope (`e:<id>`) is the only part unique to it, so a
+ *     computer no kept rule names by its own scope is decided exactly as any
+ *     other with the same customer, site and groups, and the answer is reused.
+ * A computer a kept rule names by its own scope is decided on its own.
+ */
+export function kindApplies(rules: RuleLike[], kind: MonitorKind): (ep: { id: string; customerId: string | null; siteId: string | null }, groupIds?: Iterable<string>) => boolean {
+  const keys = new Set(rules.filter((r) => r.kind === kind).map((r) => r.key));
+  const kept = rules.filter((r) => keys.has(r.key));
+  const own = new Set(kept.map((r) => r.scopeKey).filter((k) => k.startsWith('e:')));
+  const seen = new Map<string, boolean>();
+  return (ep, groupIds = []) => {
+    const scopes = scopesFor(ep, groupIds);
+    const self = `e:${ep.id}`;
+    const decide = () => effectiveRules(kept, scopes).some((r) => r.kind === kind);
+    if (own.has(self)) return decide();
+    const k = JSON.stringify(scopes.filter((s) => s !== self));
+    let v = seen.get(k);
+    if (v === undefined) { v = decide(); seen.set(k, v); }
+    return v;
+  };
+}
+
 /** What the heartbeat hands the agent: the services to read and the event queries to run. */
 export function agentMonitorConfig(rules: RuleLike[], since: Record<string, string | null | undefined>) {
   const services = new Set<string>();

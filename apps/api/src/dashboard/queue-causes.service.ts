@@ -311,34 +311,47 @@ export class QueueCausesService {
     // of it Prisma turning rows into objects (the database took 0.15 s).
     const secIds = (await this.prisma.endpoint.findMany({ where: sec, select: { id: true } })).map((e) => e.id);
     if (!secIds.length) return [];
-    const findings = await criticalFindings(this.prisma, secIds, CRITICAL_IDS, CAUSE_READ_MAX * 10);
-    if (!findings.length) return [];
-    const first = new Map<string, (typeof findings)[number]>();
-    for (const f of findings) if (!first.has(f.endpointId)) first.set(f.endpointId, f);
-    const devs = new Map((await withBusinessAndSite(this.prisma, [...first.values()].map((f) => ({
-      id: f.endpointId, name: f.name, hostname: f.hostname, customerId: f.customerId, siteId: f.siteId, platform: f.platform,
+    // 0.199 (perf.dashboard-large): the findings come back grouped by computer
+    // (one text value instead of 16,668 rows at 25,000 devices), and what is
+    // the same for many rows is worked out once: the platform's critical
+    // controls, a site's link, the words of an evidence time. Every row, and
+    // every word of it, is as before.
+    const found = await criticalFindings(this.prisma, secIds, CRITICAL_IDS, CAUSE_READ_MAX * 10);
+    if (!found.length) return [];
+    const devs = new Map((await withBusinessAndSite(this.prisma, found.map((d) => ({
+      id: d.endpointId, name: d.name, hostname: d.hostname, customerId: d.customerId, siteId: d.siteId, platform: d.platform,
     })))).map((e) => [e.id, e]));
-    const by = new Map<string, typeof findings>();
-    for (const f of findings) { const l = by.get(f.endpointId); if (l) l.push(f); else by.set(f.endpointId, [f]); }
+    const controlsOf = new Map<string, typeof CRITICAL>();
+    const hrefOf = new Map<string, string>();
+    const evidenceAt = new Map<number, QueueItem['evidence']>();
     const out: QueueItem[] = [];
-    for (const [id, fs] of by) {
+    for (const { endpointId: id, findings: fs } of found) {
       const e = devs.get(id);
       const platform = e ? assessedPlatform(e.platform) : null;
       if (!e || !platform) continue;
-      const mine = CRITICAL.filter((x) => x.platform === platform);
+      let mine = controlsOf.get(platform);
+      if (!mine) { mine = CRITICAL.filter((x) => x.platform === platform); controlsOf.set(platform, mine); }
       const gaps = mine.filter((ctl) => {
         const f = fs.find((x) => x.controlId === ctl.id);
         return !f || effectiveStatus(ctl, f.status, f.checkedAt, now) === 'unknown';
       });
       if (!gaps.length) continue;
       const newest = fs.reduce<Date | null>((m, f) => (!m || f.checkedAt > m ? f.checkedAt : m), null);
-      const href = scopedHref('/security/compliance/findings', null, { customerId: e.customer?.id, siteId: e.site?.id, severity: 'critical', status: 'unknown' });
+      const where = `${e.customer?.id ?? ''}\n${e.site?.id ?? ''}`;
+      let href = hrefOf.get(where);
+      if (href === undefined) {
+        href = scopedHref('/security/compliance/findings', null, { customerId: e.customer?.id, siteId: e.site?.id, severity: 'critical', status: 'unknown' });
+        hrefOf.set(where, href);
+      }
+      const t = newest ? newest.getTime() : NaN;
+      let evidence = Number.isFinite(t) ? evidenceAt.get(t) : undefined;
+      if (!evidence) { evidence = evidenceOf(newest, FINDING_FRESH_MS, c.now); if (Number.isFinite(t)) evidenceAt.set(t, evidence); }
       out.push({
         key: `coverage:${e.id}`, kind: 'coverage_stale', severity: 'info',
         title: `${label(e)}: ${plural(gaps.length, 'critical security check')} unknown`,
         reason: `${gaps.map((g) => g.title).slice(0, 2).join('; ')}${gaps.length > 2 ? ` and ${gaps.length - 2} more` : ''}: no current result (older than ${FINDING_FRESH_MS / DAY_MS} days, or never read). Unknown is never a pass; run the security checks again.`,
         business: e.customer, site: e.site, device: { id: e.id, name: label(e) }, affected: 1,
-        since: (newest ?? c.now).toISOString(), evidence: evidenceOf(newest, FINDING_FRESH_MS, c.now), owner: UNASSIGNED,
+        since: (newest ?? c.now).toISOString(), evidence, owner: UNASSIGNED,
         next: { label: 'Run the security checks', href: `/endpoints/${e.id}?tab=security` }, href: `/endpoints/${e.id}?tab=security`,
         group: `coverage:${e.customer?.id ?? '-'}:${e.site?.id ?? '-'}`, groupHref: href, groupNext: { label: 'Open the findings', href },
       });
