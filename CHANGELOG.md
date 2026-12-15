@@ -5,6 +5,111 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.215.0] — 2026-12-15 · *Lineage*
+
+A device-secret rotation no longer looks like a re-enrolment: a signed Windows agent keeps its standing approvals, and the plans already in flight to it, across a rotation, while a computer that is genuinely re-enrolled still has to be approved again.
+
+### Changed — a computer's enrolment identity, separate from its device secret (§210, `sec.agent-secret-rotation-approvals`)
+
+**What was wrong.** 0.201 (§198) let an agent rotate its device secret
+without re-enrolling, but every signed thing named the computer by the
+SHA-256 of its *current* secret: signed plans (`targets[].deviceSecretSha256`),
+patch policies and their series, automation schedules, restart windows, the
+dispatch check (`device_identity_changed`) and the signed agent's own scan
+and result statements. So after a rotation every standing approval skipped
+the computer as "re-enrolled since … approved", a ring gate could not use its
+results, the signed agent refused any plan approved before
+(`wrong_target`), and the heartbeat held a requested rotation for as long as
+any plan was in flight to the computer.
+
+**What changed.** The digest is now the computer's *enrolment identity*: the
+SHA-256 of the secret it was enrolled with, until a rotation carries it
+over, and after one the digest it held before (the one every approval
+already names). The wire field keeps its name, so the signer, old approvals
+and old agents read the same documents.
+
+- **Server.** `RustdeskNode.enrolmentSecretSha256` (migration 0179; null means
+  "the bound secret's digest", so nothing that never rotated this way
+  changes; CHECKs hold it to 64 hex, a bound secret, and never the bound
+  secret's own digest) and `enrolmentIdentityProtocol`.
+  `enrollment/enrolment-identity.ts` (pure) holds the rules, and every
+  binder (`actions.service`, `policies.service`, `series.service`,
+  `automation.service`, `restart-windows.service`) reads `bindingDigest` /
+  `identityDigest` instead of `agentSecretHash`.
+- **When it is carried.** Only when both ends hold it: the signed agent says
+  it honours it (`agent-status.json` `enrolmentIdentity`, which heartbeat.ps1
+  reports as `agentEnrolmentIdentity`, recorded only from an authenticated
+  live heartbeat that may act), and the confirm asks for it
+  (`enrolmentIdentity: 1`). `/enrollment/rotate-secret/confirm` answers
+  `keepEnrolment` as a flag — never a value — and the identity is written in
+  the same conditional update that binds the new secret. The heartbeat,
+  told to keep it, records the SHA-256 of **its own** secret being replaced
+  (unless it already holds one) in the same `heartbeat.dat` write as the new
+  secret, and removes it when told not to. `assertSecretRotationBlockSafe`
+  refuses any other assignment and any other read of an answer, so no
+  server can hand one computer another's identity.
+- **The signed agent.** `DeviceIdentity` is now
+  `internal/action/identity.go`'s `IdentityFromState`: the carried digest if
+  `heartbeat.dat` holds one, otherwise the secret's digest — one value, never
+  "either"; a malformed record is `no_identity`, never a fallback. Plans and
+  the signed scan and result statements use it. The build reports
+  `enrolmentIdentity: 1` in `agent-status.json`. `rem0te-action-sim` gained
+  `-heartbeat-dat` to read the identity the same way.
+- **Re-enrolment is still a new identity.** A claim with a different secret
+  and an accepted candidate clear it; the installer keeps the record only
+  with the same secret (a re-run), so a new secret drops it on the computer
+  too. Standing approvals skip a re-enrolled computer and its agent refuses
+  every plan for the old identity, as before.
+- **Old agents unchanged.** The standard agent, a signed agent before 0.215,
+  and the Linux and macOS agents (which run no signed plans) never carry it:
+  their identity stays the current secret's digest, exactly as in 0.201.
+  Approvals made before 0.215 already name the enrolment digest, so a 0.215
+  agent's first carried rotation keeps them as well.
+- **The in-flight hold.** §198's heartbeat held a rotation while a signed
+  plan was in flight because the plan named the digest the rotation would
+  change. For a heartbeat that reports the enrolment identity it no longer
+  changes, so `rotationHeldByPlans` lets it through; every other heartbeat is
+  still held by the unchanged `rotationSignal`. The e2e shows the plan in
+  flight verified and run after the rotation, and its result (sent under the
+  new secret) accepted.
+- **The approval signer is unchanged.** It never saw a secret; it compares
+  plan targets and signed statements with the identity the approved
+  document names, and pins result keys under it. A carried rotation is
+  invisible to it; an uncarried one, a re-enrolment or another computer is
+  refused as before.
+
+`assertSecretRotationBlockSafe`'s confirm check now expects the confirm to
+carry `enrolmentIdentity = 1` beside the new secret (the same guarantee: the
+new secret leaves only as the confirm's authenticator). The §198 paragraph
+in `docs/security-invariants.md` says approvals *were* a known cost.
+
+**Proof.** Go: `internal/action/identity_test.go` (the identity from
+`heartbeat.dat`, and through the agent's real `Run`: a plan approved before
+a rotation runs after a carried one, and is refused after an uncarried one,
+a re-enrolment, another computer's identity or a malformed record), with
+`GOOS=windows go vet ./...`. `unit-approval-signer.mjs`: six §210 checks
+(carried rotation verified; the new secret's digest, another computer and a
+re-enrolled target refused; the pin found under the same identity).
+`e2e-device-secret-rotation.mjs`, still the last suite of its loop: the
+served heartbeat blocks under pwsh write, keep and drop the identity and
+finish a lost confirm with it; and, with `RELEASE_BIN` and `ACTION_SIM`, a
+direct-mode automation schedule through the real signer and sweep, with
+rem0te-action-sim reading `heartbeat.dat`: the plan in flight survives a
+rotation and runs, the next occurrence names the same identity and runs, the
+old agent is held and then left out as re-enrolled, another computer and a
+pre-0.215 agent refuse, and a re-enrolment is left out and refused.
+**It has never run on a real computer**: the heartbeat blocks ran under pwsh
+on Linux and the verifier in the simulator, not on Windows or in a signed
+release.
+
+**Pull request #376 (the stack's first full CI run).** CodeQL `js/insecure-randomness` (high): `e2e-device-secret-rotation.mjs` made its test addresses and RustDesk IDs with `Math.random()`, and from this release one of them reaches the device-secret path. Both now use `crypto.randomInt`.
+
+**Pull request #376 (the stack's first full e2e run).** `e2e-device-secret-rotation.mjs` left §210's fixtures behind: Delta's 7-Zip catalog entry, its schedule and its plans. Later suites on the same database failed. `e2e-software-deploy` found a 7-Zip entry where its refused step-up had written nothing (*…and nothing was written*). The browser suite's *Schedules without a signer* found a schedule in a list it expects empty. The suite now deletes Delta's schedules, plans and catalog entries at the end, as `e2e-automation-schedule` does. No check changed.
+
+The same run failed *the next occurrence leaves NEW out as re-enrolled: approve it again* (`null`) once. Locally it failed once in about twenty runs. The suite simulates the next occurrence by moving the occurrence's records back an hour, closing its plans and clearing `lastProposal`, while the API's automation sweep runs every 2 s. A tick in flight during those writes can record the occurrence's note from plans it read before they moved, and a refused `lastProposal` after the clear. The sweep's 10-minute retry pause then holds every later tick, so no occurrence row for NEW ever appears. The suite now holds its schedule (`pausedAt`, which the sweep skips) and waits 5 s before moving anything, then releases it. It prints `lastProposal` and the occurrence rows if the check still fails. No check and no product code changed.
+
+Roadmap: `sec.agent-secret-rotation-approvals` (complete, automated), `sec.agent-device-secret-rotation` (note only)
+
 ## [0.214.0] — 2026-12-15 · *Crosscheck*
 
 Every route that takes a record id and is declared scoped to the caller is now asked, from the route inventory, for another customer's record by three kinds of user, and must refuse it. Asking found one gap, which is fixed here: an action job, patch deployment, software deployment or patch policy that named no computer could be read by anyone signed in.

@@ -30,6 +30,7 @@ import { ClientUpdatesService } from '../client-updates/client-updates.service';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
 import { CANDIDATE_LIVE_MS, CANDIDATE_SETTLE_MS } from './device-secret';
 import { rotationSignal } from './secret-rotation';
+import { enrolmentAfterBind, enrolmentAfterRotation, rotationCarriesIdentity, rotationHeldByPlans } from './enrolment-identity';
 import { deviceText, withDeviceText } from './device-text';
 import { queryHbbsOnline } from './hbbs-presence';
 import { RemoteHealthService } from '../remote-health/remote-health.service';
@@ -547,9 +548,17 @@ export class EnrollmentService {
     // is checked against. Re-running the installer therefore re-establishes a
     // machine's identity, which is exactly the recovery path for one enrolled
     // before secrets existed.
+    // 0.215 (§210): the same secret again is the same enrolment and keeps its
+    // identity; any other secret is a new enrolment and clears it.
+    const priorBinding = dto.agentSecret
+      ? await this.prisma.rustdeskNode.findUnique({ where: { endpointId: endpoint.id }, select: { agentSecretHash: true, enrolmentSecretSha256: true } })
+      : null;
     const secretBinding = dto.agentSecret
       // 0.201.0 (§198): a proposal made under the secret this replaces is moot.
-      ? { agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date(), pendingSecretHash: null, pendingSecretAt: null }
+      ? {
+        agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date(), pendingSecretHash: null, pendingSecretAt: null,
+        enrolmentSecretSha256: enrolmentAfterBind(priorBinding, this.hashSecret(dto.agentSecret)),
+      }
       : {};
     await this.prisma.rustdeskNode.upsert({
       where: { endpointId: endpoint.id },
@@ -773,7 +782,7 @@ export class EnrollmentService {
     patchPosture?: Record<string, unknown>; agentChat?: number;
     agentTray?: number; trayKeyId?: string;
     agentUpdateCheckedAt?: string; agentUpdateResult?: string;
-    rustdeskPreflight?: unknown; agentSecretRotation?: number;
+    rustdeskPreflight?: unknown; agentSecretRotation?: number; agentEnrolmentIdentity?: number;
   }, remoteIp?: string) {
     // Names and versions as text, never control codes (0.32) — see device-text.ts.
     dto = withDeviceText(dto);
@@ -931,6 +940,8 @@ export class EnrollmentService {
         // secret, from its own heartbeat (never an installer's check-in).
         ...(authenticated && mayAct && carriesLiveSample(dto) && {
           secretRotationProtocol: dto.agentSecretRotation ?? null,
+          // 0.215 (§210): whether its signed agent keeps the enrolment identity across a rotation.
+          enrolmentIdentityProtocol: dto.agentEnrolmentIdentity ?? null,
         }),
         ...(encryptedPassword ? { permanentPassword: encryptedPassword } : {}),
         // A staged update clears once the endpoint reports the target version
@@ -1131,11 +1142,15 @@ export class EnrollmentService {
 
     // 0.201.0 (§198): a device-secret rotation someone asked for. A flag only:
     // the agent makes the new secret itself. Held while a signed plan is in
-    // flight to this computer, because the plan names the current secret's
-    // digest and the agent would refuse it under a new one.
+    // flight to this computer, because the plan names the computer's digest
+    // and the agent would refuse it under a new one. 0.215 (§210): not held
+    // for an agent that keeps its enrolment identity across the rotation
+    // (enrolment-identity.ts): the digest the plan names does not change.
     let rotateSecret = false;
     if (authenticated && node.secretRotationRequestedAt && node.endpointId) {
-      const inFlight = await this.prisma.actionTarget.count({ where: { endpointId: node.endpointId, status: 'DISPATCHED' } });
+      const inFlight = !rotationHeldByPlans(dto.agentEnrolmentIdentity)
+        ? 0
+        : await this.prisma.actionTarget.count({ where: { endpointId: node.endpointId, status: 'DISPATCHED' } });
       rotateSecret = rotationSignal({
         authenticated, mayAct, live: carriesLiveSample(dto), requested: true,
         protocol: dto.agentSecretRotation, inFlight,
@@ -1800,27 +1815,35 @@ export class EnrollmentService {
    * is told so again. Anything else is refused (401): the agent drops that
    * secret and keeps the one it has.
    */
-  async confirmSecretRotation(dto: { rustdeskId: string; agentSecret: string }) {
+  async confirmSecretRotation(dto: { rustdeskId: string; agentSecret: string; enrolmentIdentity?: number }) {
     const node = await this.prisma.rustdeskNode.findUnique({
       where: { rustdeskId: dto.rustdeskId },
       select: {
         id: true, tenantId: true, endpointId: true, agentSecretHash: true, pendingSecretHash: true,
         secretRotationRequestedAt: true, secretRotationRequestedById: true,
+        enrolmentSecretSha256: true, enrolmentIdentityProtocol: true,
       },
     });
     if (node?.agentSecretHash && this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
-      return { confirmed: true };
+      // The answer that was lost, again: whether the identity was kept is
+      // whether one is held apart from the bound secret (§210).
+      return { confirmed: true, keepEnrolment: node.enrolmentSecretSha256 !== null };
     }
     if (!node?.agentSecretHash || !node.pendingSecretHash || !node.endpointId || !this.secretMatches(node.pendingSecretHash, dto.agentSecret)) {
       await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'rotate_secret_confirm_unknown');
       throw new UnauthorizedException('This device is not recognised');
     }
+    // 0.215 (§210): the identity is carried only when the signed agent said it
+    // honours it and this confirm asks for it. The answer says which, as a
+    // flag: the agent records the digest of its own secret, never ours.
+    const keepEnrolment = rotationCarriesIdentity({ nodeProtocol: node.enrolmentIdentityProtocol, confirmAsked: dto.enrolmentIdentity });
     const r = await this.prisma.rustdeskNode.updateMany({
       where: { id: node.id, agentSecretHash: node.agentSecretHash, pendingSecretHash: node.pendingSecretHash },
       data: {
         agentSecretHash: node.pendingSecretHash,
         agentSecretSetAt: new Date(),
         retiredSecretHash: node.agentSecretHash,
+        enrolmentSecretSha256: enrolmentAfterRotation({ agentSecretHash: node.agentSecretHash, enrolmentSecretSha256: node.enrolmentSecretSha256 }, keepEnrolment),
         retiredSecretSeenAt: null,
         pendingSecretHash: null, pendingSecretAt: null,
         secretRotationRequestedAt: null, secretRotationRequestedById: null,
@@ -1838,9 +1861,10 @@ export class EnrollmentService {
         rustdeskId: dto.rustdeskId,
         requestedAt: node.secretRotationRequestedAt?.toISOString() ?? null,
         requestedById: node.secretRotationRequestedById ?? null,
+        identityKept: keepEnrolment,
       },
     });
-    return { confirmed: true };
+    return { confirmed: true, keepEnrolment };
   }
 
 

@@ -291,7 +291,14 @@ export function assertSecretRotationBlockSafe(script: string): string {
   if (!/\$nrnd = New-Object byte\[\] 32\n\s*\[Security\.Cryptography\.RandomNumberGenerator\]::Create\(\)\.GetBytes\(\$nrnd\)/.test(code)) fail('the new secret is 32 bytes from RandomNumberGenerator');
   if ((code.match(/New-Object/g) ?? []).length !== 1) fail('New-Object once, for the random bytes');
   // The new secret leaves only as the confirm's authenticator; the proposal carries its digest.
-  if (!/@\{ rustdeskId = \$id; agentSecret = \$state\.agentSecret; newSecretSha256 = \$nsha \}/.test(code) || !/@\{ rustdeskId = \$id; agentSecret = \$next \}/.test(code)) fail('the proposal sends the digest under the current secret; the confirm sends the new secret alone');
+  if (!/@\{ rustdeskId = \$id; agentSecret = \$state\.agentSecret; newSecretSha256 = \$nsha \}/.test(code) || !/@\{ rustdeskId = \$id; agentSecret = \$next; enrolmentIdentity = 1 \}/.test(code)) fail('the proposal sends the digest under the current secret; the confirm sends the new secret alone, and the enrolment-identity flag');
+  // 0.215 (§210): the enrolment identity is the digest of this computer's own
+  // current secret, set in one place, and the confirm's answer is read only
+  // as flags (confirmed, keepEnrolment); the proposal's only as accepted.
+  const sets = [...code.matchAll(/enrolmentSecretSha256 -NotePropertyValue (\S+)/g)].map((m) => m[1]);
+  if (sets.join() !== '$esha' || !/\$ob = \[Text\.Encoding\]::UTF8\.GetBytes\(\$prev\)\n\s*\$esha = \[BitConverter\]::ToString\(\[Security\.Cryptography\.SHA256\]::Create\(\)\.ComputeHash\(\$ob\)\)/.test(code)
+    || (code.match(/\$prev = /g) ?? []).length !== 2 || !/\$prev = \[string\]\$state\.agentSecret\n\s*\$r = Send-Rem0teSecretCall '\/enrollment\/rotate-secret\/confirm'/.test(code) || !/\$prev = \$null/.test(code)) fail('the enrolment identity is set once, from the digest of the secret being replaced (read before the confirm)');
+  if (/enrolmentSecretSha256\s*=/.test(code) || /\$(?:r|p)\.data\.(?!confirmed -eq \$true|keepEnrolment -eq \$true|accepted -eq \$true)/.test(code.replace(/\$(?:r|p)\.data -and/g, ''))) fail('nothing is read from an answer but the flags, and the enrolment identity is never assigned from one');
   return script;
 }
 
@@ -534,6 +541,9 @@ try {
     if ([int]$ast.chat -ge 1 -and [int]$ast.chat -le 99) { $body['agentChat'] = [int]$ast.chat }
     # The tray (0.36): the tray protocol this signed build speaks.
     if ([int]$ast.tray -ge 1 -and [int]$ast.tray -le 99) { $body['agentTray'] = [int]$ast.tray }
+    # The enrolment identity (0.215, §210): this signed build names itself in
+    # plans by the identity heartbeat.dat keeps across a secret rotation.
+    if ([int]$ast.enrolmentIdentity -ge 1 -and [int]$ast.enrolmentIdentity -le 99) { $body['agentEnrolmentIdentity'] = [int]$ast.enrolmentIdentity }
 } catch {}
 # Results the agent wrote for approved actions, until the portal acknowledges them.
 $ACT_RESULTS = 'C:\\ProgramData\\Rem0te\\actions\\results'
@@ -876,6 +886,10 @@ $PRIOR_SECRET = ''
 # server has already switched to. Never with a claim token (the claim binds
 # the current secret, and the server forgets the proposal).
 $PRIOR_PENDING = ''
+# 0.215 (§210): the enrolment identity a rotation carried over. Kept only with
+# the same secret (a re-run on the same enrolment); a new secret is a new
+# enrolment, so it is dropped and the identity is the new secret's digest.
+$PRIOR_ENROLMENT = ''
 try {
     $hbPrior = Get-Item -LiteralPath (Join-Path $STATEDIR 'heartbeat.dat') -Force -ErrorAction Stop
     $hbUntrusted = ($planted -contains '*') -or ($planted -contains $hbPrior.FullName)
@@ -885,6 +899,8 @@ try {
         if ($c -match '^[A-Za-z0-9_-]{20,128}$') { $PRIOR_SECRET = $c }
         $c = [string]$hbPriorState.pendingAgentSecret
         if ($PRIOR_SECRET -and -not $CLAIM_TOKEN -and -not $hbUntrusted -and $c -cmatch '^[A-Za-z0-9_-]{32,128}$') { $PRIOR_PENDING = $c }
+        $c = [string]$hbPriorState.enrolmentSecretSha256
+        if ($PRIOR_SECRET -and -not $hbUntrusted -and $c -cmatch '^[0-9a-f]{64}$') { $PRIOR_ENROLMENT = $c }
         $hbPriorState = $null
     }
 } catch {}
@@ -1330,6 +1346,7 @@ $hbState = [ordered]@{ host = $REM0TE_HOST; password = $PERM_PW; agentSecret = $
 # Set only when this install was run for a staged update (see UPDATE_NONCE).
 if ($UPDATE_NONCE) { $hbState['updateNonce'] = $UPDATE_NONCE }
 if ($PRIOR_PENDING -and $AGENT_SECRET -eq $PRIOR_SECRET) { $hbState['pendingAgentSecret'] = $PRIOR_PENDING }
+if ($PRIOR_ENROLMENT -and $AGENT_SECRET -eq $PRIOR_SECRET) { $hbState['enrolmentSecretSha256'] = $PRIOR_ENROLMENT }
 $hbPayload = [PSCustomObject]$hbState | ConvertTo-Json -Compress
 try { Set-Content -Path $hbFile -Value $hbPayload -Encoding UTF8; icacls $hbFile /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>$null } catch {}
 
@@ -1382,9 +1399,26 @@ function Complete-Rem0teSecretRotation {
         [void](Save-Rem0teState)
         return
     }
-    \$r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = \$id; agentSecret = \$next }
+    \$prev = [string]\$state.agentSecret
+    \$r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = \$id; agentSecret = \$next; enrolmentIdentity = 1 }
     if (\$r.code -eq 200 -and \$r.data -and \$r.data.confirmed -eq \$true) {
         \$state.agentSecret = \$next
+        # 0.215 (§210): this computer's enrolment identity, which its signed
+        # plans and approvals name. Kept: the digest of the secret being
+        # replaced, made here, unless one is held already. Not kept: none is
+        # held, so it is the new secret's digest. The answer is a flag; no
+        # digest is ever taken from it. Saved with the new secret, in one write.
+        if (\$r.data.keepEnrolment -eq \$true) {
+            if ([string]\$state.enrolmentSecretSha256 -cnotmatch '^[0-9a-f]{64}\$') {
+                \$ob = [Text.Encoding]::UTF8.GetBytes(\$prev)
+                \$esha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(\$ob)).Replace('-','').ToLower()
+                \$state | Add-Member -NotePropertyName enrolmentSecretSha256 -NotePropertyValue \$esha -Force
+                \$ob = \$null
+            }
+        } else {
+            \$state.PSObject.Properties.Remove('enrolmentSecretSha256')
+        }
+        \$prev = \$null
         \$state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
     } elseif (\$r.code -eq 401) {

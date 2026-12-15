@@ -20,6 +20,7 @@ import {
   type Candidate, type LeftOut, type RevisionDecision, type SeriesScope,
 } from './assignment';
 import { neverExpireView } from '../policy-expiry/policy-expiry';
+import { identityDigest } from '../enrollment/enrolment-identity';
 
 /**
  * Company-wide and assignable patch policies (0.50), and each computer's
@@ -123,9 +124,9 @@ export class PatchSeriesService implements OnModuleInit {
       const dec = await this.access.evaluateAction(actor, ep, 'high');
       if (!dec.ok) { out('not_allowed', dec.message); continue; }
       const p = postures.get(e.id) ?? null;
-      const resultKey = p?.signed ? selfSignedScanKey(p.signed, { rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: ep.rustdeskNode.agentSecretHash }) : null;
+      const resultKey = p?.signed ? selfSignedScanKey(p.signed, { rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256) }) : null;
       cands.push({
-        endpointId: e.id, hostname, createdAt: e.createdAt.getTime(), rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: ep.rustdeskNode.agentSecretHash,
+        endpointId: e.id, hostname, createdAt: e.createdAt.getTime(), rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256),
         resultKey, canaryReady: !this.actions.readiness(ep, key), reliability: reliability.get(e.id) ?? 0,
       });
     }

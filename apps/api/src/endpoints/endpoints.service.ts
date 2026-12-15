@@ -553,6 +553,9 @@ export class EndpointsService {
       data: {
         agentSecretHash: node.candidateSecretHash,
         agentSecretSetAt: new Date(),
+        // 0.215 (§210): another secret is another enrolment; approvals naming
+        // the old identity no longer cover this computer.
+        enrolmentSecretSha256: null,
         // 0.201.0 (§198): a rotation proposed under the secret this replaces is moot.
         pendingSecretHash: null, pendingSecretAt: null,
         candidateSecretHash: null, candidateSecretSeenAt: null, candidateSecretFirstAt: null,

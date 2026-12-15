@@ -25,6 +25,7 @@ import { connectivityOf } from '../common/connectivity';
 import { compareVersions } from '../common/agent-contract';
 import { effectiveSetting, inForce, mayRetry, sourceInWords, type RestartScope, type SettingLike } from './resolve';
 import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
+import { bindingDigest, identityDigest } from '../enrollment/enrolment-identity';
 
 /**
  * The simple restart window (0.60, docs/restart-windows.md).
@@ -231,7 +232,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     }
     const eps = await this.prisma.endpoint.findMany({
       where: { customerId, status: { not: 'ARCHIVED' } },
-      select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, updateChannel: true, agentVersion: true, rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true } } },
+      select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, updateChannel: true, agentVersion: true, rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true, enrolmentSecretSha256: true } } },
       orderBy: { id: 'asc' },
     });
     const groupIds = settings.filter((s) => s.scope === 'group' && s.groupId).map((s) => s.groupId!);
@@ -271,13 +272,13 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Why this computer is not asked to restart now, or null. Only reads. */
-  private async skipReason(doc: AutomationDoc, ep: { id: string; isOnline: boolean; lastSeenAt: Date | null; updateChannel: string | null; agentVersion: string | null; rustdeskNode: { rustdeskId: string; agentSecretHash: string | null } | null }, now: Date): Promise<string | null> {
+  private async skipReason(doc: AutomationDoc, ep: { id: string; isOnline: boolean; lastSeenAt: Date | null; updateChannel: string | null; agentVersion: string | null; rustdeskNode: { rustdeskId: string; agentSecretHash: string | null; enrolmentSecretSha256: string | null } | null }, now: Date): Promise<string | null> {
     const task = doc.task as RestartTask;
     if (connectivityOf(ep.isOnline, ep.lastSeenAt, now.getTime()) !== 'online') return 'offline';
     if (ep.updateChannel !== 'signed' || !ep.rustdeskNode?.agentSecretHash) return 'not_signed_agent';
     if (doc.targets.kind === 'computers') {
       const c = doc.targets.computers.find((x) => x.endpointId === ep.id);
-      if (!c || c.rustdeskId !== ep.rustdeskNode.rustdeskId || c.deviceSecretSha256 !== ep.rustdeskNode.agentSecretHash) return 're_enrolled';
+      if (!c || c.rustdeskId !== ep.rustdeskNode.rustdeskId || c.deviceSecretSha256 !== bindingDigest(ep.rustdeskNode)) return 're_enrolled';
     }
     const flags = Object.keys(restartParamsFor(task)).length > 1;
     if (flags && (!ep.agentVersion || compareVersions(ep.agentVersion, RESTART_FLAGS_MIN_AGENT) < 0)) return 'agent_too_old';
@@ -721,7 +722,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     const dec = await this.access.evaluateAction(actor, ep, 'high');
     if (!dec.ok) throw new ForbiddenException({ code: dec.reason.toUpperCase(), message: `${name}: ${dec.message}` });
     if (!ep.rustdeskNode?.rustdeskId || !ep.rustdeskNode.agentSecretHash) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: this device has no enrolled device identity.` });
-    return { ep, name, computers: { kind: 'computers' as const, computers: [{ endpointId: ep.id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: ep.rustdeskNode.agentSecretHash }] } };
+    return { ep, name, computers: { kind: 'computers' as const, computers: [{ endpointId: ep.id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256) }] } };
   }
 
   async setComputer(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null, now = new Date()) {

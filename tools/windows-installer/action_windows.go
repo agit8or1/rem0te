@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -212,20 +211,18 @@ func (w *winActions) ProductType() (int, error) {
 
 var ridRE = regexp.MustCompile(`([0-9]{6,15})`)
 
-// DeviceIdentity: the RustDesk ID as the heartbeat reads it, and the sha256
-// of the device secret in heartbeat.dat — the same two things the portal
-// pinned this computer's enrolment to.
+// DeviceIdentity: the RustDesk ID as the heartbeat reads it, and this
+// computer's enrolment identity from heartbeat.dat (0.215, §210): the digest
+// a secret rotation carried over, or else the sha256 of the device secret —
+// the same two things the portal pinned this computer's enrolment to.
 func (w *winActions) DeviceIdentity() (string, string, error) {
 	raw, err := os.ReadFile(filepath.Join(w.paths.StateDir, "heartbeat.dat"))
 	if err != nil {
 		return "", "", err
 	}
-	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
-	var st struct {
-		AgentSecret string `json:"agentSecret"`
-	}
-	if err := json.Unmarshal(raw, &st); err != nil || st.AgentSecret == "" {
-		return "", "", errors.New("heartbeat.dat carries no device secret")
+	identity, err := action.IdentityFromState(raw)
+	if err != nil {
+		return "", "", err
 	}
 	exe := installedRustdeskExe()
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
@@ -237,7 +234,7 @@ func (w *winActions) DeviceIdentity() (string, string, error) {
 	if m == nil {
 		return "", "", errors.New("rustdesk reported no ID")
 	}
-	return m[1], action.SecretSHA256(st.AgentSecret), nil
+	return m[1], identity, nil
 }
 
 func (w *winActions) SelfSHA256() (string, error) {

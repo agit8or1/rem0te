@@ -66,7 +66,9 @@ type Platform interface {
 	StartService(name string) error
 	// ProductType: 1 workstation, 2 domain controller, 3 server.
 	ProductType() (int, error)
-	// DeviceIdentity: this machine's RustDesk ID and sha256(device secret), hex.
+	// DeviceIdentity: this machine's RustDesk ID and its enrolment identity,
+	// hex: sha256(device secret), or the digest a rotation carried over
+	// (identity.go, 0.215).
 	DeviceIdentity() (rustdeskID, secretSHA256 string, err error)
 	SelfSHA256() (string, error)
 	Sleep(time.Duration)

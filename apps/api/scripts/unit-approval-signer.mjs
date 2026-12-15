@@ -874,6 +874,34 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   check('ring 1 on the canary\'s genuine result about another job → 409 result_wrong_plan', r.status === 409 && r.body?.error === 'result_wrong_plan', JSON.stringify(r.body));
   r = await underPolicy(doc1.policyId, { plan: ringPlan(doc1, digest1, 1, [R1], dep), policyDigest: digest1, evidence: ev(target(genuine, scan(dev.canary))) });
   check('ring 1 on the canary\'s genuine signed success and scan → signed', r.status === 201, JSON.stringify(r.body));
+  // 0.215 (§210, sec.agent-secret-rotation-approvals): the digest a policy
+  // names is the computer's enrolment identity. A rotation that carried it
+  // changes nothing the signer sees: the canary still signs with the digest
+  // the policy approved (the genuine statement above, accepted), and its pin
+  // is still found under the same identity. What the signer refuses is what
+  // it refused before: a statement or plan naming any other digest (an
+  // uncarried rotation, a re-enrolment, another computer).
+  {
+    const prevEntry = JSON.parse(readFileSync(join(dir, 'policies', `${doc1.policyId}.json`), 'utf8')).ledger.find((e) => e.ring === 0);
+    const gate = (res) => P.verifiedGateTargets(doc1.rings[0], prevEntry, ev(target(res, scan(dev.canary))), new Date());
+    const carried = gate(genuine);
+    check('§210: a carried rotation is invisible to the signer: the canary\'s result names the identity the policy approved, and is verified', carried.ok === true, JSON.stringify(carried));
+    const newDigest = signStatement(dev.canary, 'result', resultStatement({ ...JSON.parse(Buffer.from(genuine.statement, 'base64').toString('utf8')), deviceSecretSha256: sha('canary-rotated-secret') }));
+    let g = gate(newDigest);
+    check('§210: a result naming the new secret\'s digest (a rotation that did not carry the identity) is refused → result_wrong_device', g.ok === false && g.code === 'result_wrong_device', JSON.stringify(g));
+    const otherComputer = signStatement(dev.canary, 'result', resultStatement({ ...JSON.parse(Buffer.from(genuine.statement, 'base64').toString('utf8')), rustdeskId: R1.rustdeskId, deviceSecretSha256: R1.deviceSecretSha256 }));
+    g = gate(otherComputer);
+    check('§210: a result naming another computer\'s identity is refused → result_wrong_device', g.ok === false && g.code === 'result_wrong_device', JSON.stringify(g));
+    const reenrolled = ringPlan(doc1, digest1, 1, [{ ...R1, deviceSecretSha256: sha('ringone-reenrolled') }], dep);
+    r = await underPolicy(doc1.policyId, { plan: reenrolled, policyDigest: digest1, evidence: ev(target(genuine, scan(dev.canary))) });
+    check('§210: a plan naming a re-enrolled computer (another digest) is refused → computer_not_in_policy', r.status === 409 && r.body?.error === 'computer_not_in_policy', JSON.stringify(r.body));
+    const crossed = ringPlan(doc1, digest1, 1, [{ ...R1, rustdeskId: CANARY.rustdeskId, deviceSecretSha256: CANARY.deviceSecretSha256 }], dep);
+    r = await underPolicy(doc1.policyId, { plan: crossed, policyDigest: digest1, evidence: ev(target(genuine, scan(dev.canary))) });
+    check('§210: a plan naming ring 1\'s computer with the canary\'s identity is refused → computer_not_in_policy', r.status === 409 && r.body?.error === 'computer_not_in_policy', JSON.stringify(r.body));
+    check('§210: the canary\'s pinned key is found under the same identity after a carried rotation, and not under the new secret\'s digest',
+      existsSync(join(dir, 'device-keys', `${core.deviceIdentity(CANARY)}.json`)) && !existsSync(join(dir, 'device-keys', `${core.deviceIdentity({ ...CANARY, deviceSecretSha256: sha('canary-rotated-secret') })}.json`)));
+  }
+
   const st = await j(`${INTERNAL}/internal/v1/policies/${doc1.policyId}`);
   check('each refusal is kept with the policy, by code', ['result_signature_missing', 'result_wrong_device', 'result_wrong_plan'].every((c) => st.body.refusals.some((x) => x.code === c)), JSON.stringify(st.body.refusals.map((x) => x.code)));
 

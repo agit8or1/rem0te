@@ -203,9 +203,22 @@ mode off, §82), and its rollback restores what it saved.
   everywhere after it; offered again it is audited (`secret_retired`) and
   never offered to an operator to accept. A lost answer does not lock the
   computer out. Signed plans, patch policies, automation schedules and
-  restart windows name a computer by its secret's SHA-256, so after a
-  rotation they skip it until approved again; there is no bulk or scheduled
-  rotation for that reason. Linux and macOS agents rotate the same way and
+  restart windows name a computer by its **enrolment identity**. From 0.215
+  (§210) a rotation by a signed Windows agent that reports it
+  (`agentEnrolmentIdentity`) carries that identity over: the computer keeps
+  the SHA-256 of the secret it held before its first such rotation in
+  `heartbeat.dat` (written by the heartbeat itself, from its own secret, in
+  the same write as the new secret; the server only answers whether to
+  keep it), the server keeps the same digest, and every standing approval,
+  plan in flight and pinned result key still names the computer. A heartbeat
+  from such an agent is not held while a plan is in flight. A re-enrolment
+  (a new secret from an installer or an accepted candidate) is a new
+  identity, as before, and needs approving again; a plan for one computer
+  never names another. Any other agent (the standard agent, a signed agent
+  before 0.215, Linux and macOS) keeps 0.201's behaviour: its identity is
+  its current secret's digest, so after a rotation its approvals skip it
+  until approved again, and its rotation waits for plans in flight. There is
+  no bulk or scheduled rotation (`sec.agent-secret-rotation-bulk`). Linux and macOS agents rotate the same way and
   keep the rotated secret root-only in `/var/lib/rem0te-agent` or
   `/Library/Rem0te/rotation`; their installers fold it back on a re-run.
   It has not yet run on a real computer. `heartbeat.dat` also holds the

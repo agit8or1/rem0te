@@ -18599,6 +18599,71 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     p209 > 0 && md.slice(p209, p209 + 7000).includes('**No route was asked on a real\n  server.**'), 'docs/security-invariants.md');
 }
 
+{
+  // §210 (0.215): a computer's enrolment identity, separate from its device
+  // secret (sec.agent-secret-rotation-approvals).
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const fnOf = (src, start, end) => { const i = src.indexOf(start); return i < 0 ? '' : src.slice(i, src.indexOf(end, i + start.length)); };
+  const rules = strip(read('apps/api/src/enrollment/enrolment-identity.ts'));
+  check('§210: enrolment-identity.ts is pure: the identity is the carried digest or the bound one; carried only when the agent reported it and the confirm asked; a new secret clears it',
+    !/^import /m.test(rules)
+      && /return n\.enrolmentSecretSha256 \?\? n\.agentSecretHash;/.test(rules)
+      && /return honoursEnrolmentIdentity\(f\.nodeProtocol\) && honoursEnrolmentIdentity\(f\.confirmAsked\);/.test(rules)
+      && /return carries \? \(n\.enrolmentSecretSha256 \?\? n\.agentSecretHash\) : null;/.test(rules)
+      && /return n && n\.agentSecretHash === newHash \? n\.enrolmentSecretSha256 : null;/.test(rules)
+      && /return !honoursEnrolmentIdentity\(heartbeatProtocol\);/.test(rules), 'enrollment/enrolment-identity.ts');
+  // Every place that binds a signed statement to a computer reads the identity, never the secret's hash alone.
+  const binders = ['restart-windows/restart-windows.service.ts', 'patching/policies.service.ts', 'patching/series.service.ts', 'actions/actions.service.ts', 'automation/automation.service.ts'];
+  const raw = binders.filter((f) => /deviceSecretSha256: (?!identityDigest\()[^,}\n]*agentSecretHash|agentSecretHash !== [a-z]+\.deviceSecretSha256|deviceSecretSha256 !== [^\n]*rustdeskNode\??\.agentSecretHash|resultKeyOf\([^)]*agentSecretHash\)/.test(strip(read(`apps/api/src/${f}`))));
+  const uses = binders.filter((f) => /bindingDigest\(|identityDigest\(/.test(read(`apps/api/src/${f}`)));
+  check('§210: signed plans, patch policies and series, automation schedules, restart windows and dispatch name and check a computer by bindingDigest/identityDigest, never agentSecretHash alone',
+    raw.length === 0 && uses.length === binders.length
+      && /rustdeskNode: \{ select: \{ rustdeskId: true, agentSecretHash: true, enrolmentSecretSha256: true \} \}/.test(read('apps/api/src/actions/actions.service.ts')), raw.concat(binders.filter((f) => !uses.includes(f))).join(', '));
+  // Every write of a new secret sets the identity: a rotation by the rule, a bind by enrolmentAfterBind, a candidate to null.
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const conf = fnOf(enr, 'async confirmSecretRotation(', '\n  async ');
+  check('§210: the confirm carries the identity only by rotationCarriesIdentity, in the same conditional update, and answers flags only',
+    /const keepEnrolment = rotationCarriesIdentity\(\{ nodeProtocol: node\.enrolmentIdentityProtocol, confirmAsked: dto\.enrolmentIdentity \}\);/.test(conf)
+      && /retiredSecretHash: node\.agentSecretHash,\s*enrolmentSecretSha256: enrolmentAfterRotation\(\{ agentSecretHash: node\.agentSecretHash, enrolmentSecretSha256: node\.enrolmentSecretSha256 \}, keepEnrolment\),/.test(conf)
+      && /return \{ confirmed: true, keepEnrolment: node\.enrolmentSecretSha256 !== null \};/.test(conf) && /return \{ confirmed: true, keepEnrolment \};/.test(conf)
+      && !/keepEnrolment: node\.[a-zA-Z]+(Hash|Sha256)\b(?! !== null)/.test(conf), 'EnrollmentService.confirmSecretRotation');
+  check('§210: the claim keeps the identity only for the same secret; an accepted candidate clears it; only an authenticated live heartbeat that may act records the protocol',
+    /enrolmentSecretSha256: enrolmentAfterBind\(priorBinding, this\.hashSecret\(dto\.agentSecret\)\),/.test(enr)
+      && /agentSecretHash: node\.candidateSecretHash,\s*agentSecretSetAt: new Date\(\),\s*enrolmentSecretSha256: null,/.test(strip(read('apps/api/src/endpoints/endpoints.service.ts')))
+      && /\.\.\.\(authenticated && mayAct && carriesLiveSample\(dto\) && \{\s*secretRotationProtocol: dto\.agentSecretRotation \?\? null,\s*enrolmentIdentityProtocol: dto\.agentEnrolmentIdentity \?\? null,/.test(enr)
+      && (enr.match(/enrolmentSecretSha256: (?!true\b|node\.enrolmentSecretSha256 \})/g) ?? []).length === 2 && (enr.match(/enrolmentIdentityProtocol: (?!true)/g) ?? []).length === 1, 'enrollment.service.ts / endpoints.service.ts');
+  const hb = fnOf(enr, 'async heartbeat(', '\n  async ');
+  check('§210: the hold on a rotation is lifted only for a heartbeat that reports the identity; every other is still counted (§198 unchanged)',
+    /const inFlight = !rotationHeldByPlans\(dto\.agentEnrolmentIdentity\)\s*\? 0\s*: await this\.prisma\.actionTarget\.count\(\{ where: \{ endpointId: node\.endpointId, status: 'DISPATCHED' \} \}\);/.test(hb), 'EnrollmentService.heartbeat');
+  const m = read('apps/api/prisma/migrations/0179_enrolment_identity/migration.sql');
+  check('§210: 0179 adds a digest and a protocol, empty, with CHECKs (64 hex, a bound secret, never the bound secret\'s own digest)',
+    JSON.stringify([...m.matchAll(/ADD COLUMN "([A-Za-z0-9]+)"/g)].map((x) => x[1])) === JSON.stringify(['enrolmentSecretSha256', 'enrolmentIdentityProtocol'])
+      && !/UPDATE /.test(m) && /CHECK \("enrolmentSecretSha256" IS NULL OR "enrolmentSecretSha256" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(m)
+      && /CHECK \("enrolmentSecretSha256" IS NULL OR \("agentSecretHash" IS NOT NULL AND "enrolmentSecretSha256" <> "agentSecretHash"\)\)/.test(m), '0179');
+  const ws = read('apps/api/src/public/windows-script.ts');
+  check('§210: the heartbeat records the identity only as the digest of its own secret, told by a flag; the guard refuses anything else; the installer keeps it only with the same secret',
+    /if \(sets\.join\(\) !== '\$esha'/.test(ws) && /nothing is read from an answer but the flags/.test(ws)
+      && /\\\$ob = \[Text\.Encoding\]::UTF8\.GetBytes\(\\\$prev\)/.test(ws)
+      && /if \(\$PRIOR_ENROLMENT -and \$AGENT_SECRET -eq \$PRIOR_SECRET\) \{ \$hbState\['enrolmentSecretSha256'\] = \$PRIOR_ENROLMENT \}/.test(ws)
+      && /if \(\[int\]\$ast\.enrolmentIdentity -ge 1 -and \[int\]\$ast\.enrolmentIdentity -le 99\) \{ \$body\['agentEnrolmentIdentity'\] = \[int\]\$ast\.enrolmentIdentity \}/.test(ws), 'windows-script.ts');
+  const id = read('tools/windows-installer/internal/action/identity.go');
+  const aw = read('tools/windows-installer/action_windows.go');
+  check('§210: the signed agent names itself by one identity from heartbeat.dat: the carried digest (64 hex, else an error) or the secret\'s digest',
+    /if st\.EnrolmentSecretSHA256 == nil \{\s*return SecretSHA256\(st\.AgentSecret\), nil\s*\}\s*if !digestRE\.MatchString\(\*st\.EnrolmentSecretSHA256\) \{\s*return "", errors\.New/.test(id)
+      && /identity, err := action\.IdentityFromState\(raw\)/.test(aw) && /return m\[1\], identity, nil/.test(aw)
+      && /if t\.RustdeskID == rid && strings\.EqualFold\(t\.DeviceSecretSHA256, sec\) \{/.test(read('tools/windows-installer/internal/action/action.go'))
+      && /s\.EnrolmentIdentity = action\.EnrolmentIdentityProtocol/.test(read('tools/windows-installer/internal/agent/agent.go')), 'identity.go / action_windows.go / agent.go');
+  check('§210: the proofs run in CI: the Go test, the signer unit and the e2e (device-secret-rotation still last of its loop)',
+    existsSync(join(ROOT, 'tools/windows-installer/internal/action/identity_test.go'))
+      && /§210: a carried rotation is invisible to the signer/.test(read('apps/api/scripts/unit-approval-signer.mjs'))
+      && /async function identityProof\(/.test(read('apps/api/scripts/e2e-device-secret-rotation.mjs'))
+      && /for t in [^\n]* device-secret-rotation; do run/.test(read('scripts/run-e2e.sh')), 'identity_test.go / unit-approval-signer.mjs / e2e-device-secret-rotation.mjs');
+  const md = read('docs/security-invariants.md');
+  const p210 = md.indexOf('§210 (0.215)');
+  check('§210: docs/security-invariants.md has the paragraph, and it says it has never run on a real computer',
+    p210 > 0 && md.slice(p210, p210 + 8000).includes('**It has never run on a real computer.**'), 'docs/security-invariants.md');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
