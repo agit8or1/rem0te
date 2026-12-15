@@ -6,6 +6,7 @@
 //   linux/install.sh   buildLinuxInstaller(version, { mode: 'signed' })
 //   macos/install.sh   buildMacosInstaller(version, { mode: 'signed' })
 //   posix/bootstrap.sh tools/posix-installer/rem0te-install-verified.sh, byte for byte
+//   windows/bootstrap.ps1 tools/windows-bootstrap/rem0te-install-verified.ps1, byte for byte (0.209, §204)
 //
 //   cd apps/api && npx nest build
 //   node scripts/build-signed-posix-installers.mjs --out-dir DIR
@@ -79,6 +80,9 @@ const files = {
   'linux-install.sh': Buffer.from(buildLinuxInstaller(version, { mode: 'signed' }), 'utf8'),
   'macos-install.sh': Buffer.from(buildMacosInstaller(version, { mode: 'signed' }), 'utf8'),
   'bootstrap.sh': readFileSync(join(REPO, 'tools', 'posix-installer', 'rem0te-install-verified.sh')),
+  // 0.209 (§204, sec.windows-install-pinned-bootstrap): the verified Windows
+  // bootstrap, byte for byte. Signed as windows/bootstrap.ps1.
+  'windows-bootstrap.ps1': readFileSync(join(REPO, 'tools', 'windows-bootstrap', 'rem0te-install-verified.ps1')),
 };
 mkdirSync(outDir, { recursive: true });
 const lines = [`agent version ${version}`];

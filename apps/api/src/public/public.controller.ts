@@ -13,7 +13,7 @@ import { RustdeskService } from '../common/rustdesk.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { buildLegacyWindowsScript } from './windows-script';
-import { POSIX_INSTALL_TARGETS, UpdateTrustService } from '../update-trust/update-trust.service';
+import { POSIX_INSTALL_TARGETS, UpdateTrustService, WINDOWS_BOOTSTRAP_TARGET } from '../update-trust/update-trust.service';
 import { AgentMigrationService } from '../update-trust/agent-migration.service';
 import { buildMigrationScript, buildSignedInstallScript, validPortalHost } from '../update-trust/agent-migration';
 import { keyState } from '../adoption/deployment-key';
@@ -277,6 +277,29 @@ export class PublicController {
   }
 
   /**
+   * GET /public/install/windows/bootstrap.ps1 (0.209, §204,
+   * sec.windows-install-pinned-bootstrap) — the verifying Windows bootstrap,
+   * as the signed target `windows/bootstrap.ps1` holds it. The console's
+   * command pins this file's SHA-256 and runs it only if the bytes match, so
+   * a portal serving other bytes is refused before anything runs; the
+   * bootstrap then checks the signed agent from the pinned root. 404 until a
+   * release that includes it is published. Before install/:platform.
+   */
+  @Get('install/windows/bootstrap.ps1')
+  @Public()
+  async windowsBootstrap(@Res() res: Response) {
+    const t = this.updateTrust.targetFile(WINDOWS_BOOTSTRAP_TARGET);
+    if (!t) { res.status(404).json({ success: false, code: 'WINDOWS_VERIFIED_NOT_PUBLISHED', message: 'This server has not published the verified Windows installer.' }); return; }
+    const bytes = await fs.promises.readFile(t.path);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="rem0te-install-verified.ps1"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Content-SHA256', t.sha256);
+    res.send(bytes);
+  }
+
+  /**
    * GET /public/install/posix/params/linux|macos — data for the signed
    * installer, never code: the RustDesk version (the platform pin, else the
    * latest) and GitHub's published SHA-256 for each architecture's package.
@@ -330,6 +353,13 @@ export class PublicController {
         // computers get only the signed agent; without one published, Add
         // device says so instead of showing a command that is refused.
         windowsSignedAgent: !!this.updateTrust.agentTarget(),
+        // 0.209 (§204): the verified Windows command — the same root pin, its
+        // own bootstrap pin. In signed_only with it published, it is the only
+        // Windows install the console offers (no irm | iex, .exe or .msi,
+        // each of which trusts this portal's address and TLS).
+        windowsVerified: v.windowsAvailable,
+        windowsBootstrapSha256: v.windowsBootstrap?.sha256 ?? null,
+        windowsLegacyOffered: !(v.windowsAvailable && trust.mode === 'signed_only'),
         rootSha256: v.rootSha256,
         bootstrapSha256: v.bootstrap?.sha256 ?? null,
         release: v.bootstrap?.version ?? null,

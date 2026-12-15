@@ -5,6 +5,100 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.209.0] — 2026-12-15 · *Anchorage*
+
+A new Windows computer can now be installed without trusting the portal: a
+pinned PowerShell bootstrap checks the signed release from the root of trust
+before it runs the agent, as Linux and macOS have since 0.204.
+
+### Added — the verified Windows first install (§204, `sec.windows-install-pinned-bootstrap`; the 2026-12-15 audit review, finding 4)
+
+**What was wrong.** Every way to install a new Windows computer came from the
+portal over TLS. Add device's `irm … | iex` served a short script that
+downloads the signed agent and checks its SHA-256 — but the portal wrote that
+SHA-256 into the script, and the `.exe` and `.msi` are downloads from the
+same address. Whoever could serve the portal's address and TLS (a stolen
+certificate, a hijacked DNS name, a compromised reverse proxy) could hand
+every new Windows computer their own program to run as an administrator.
+Once installed, the signed agent trusts only the root compiled into it; the
+first step was the gap. Linux and macOS closed theirs in 0.204 (§197).
+
+**What changed.** Every `sudo rem0te-signed-publish` from this release signs
+`windows/bootstrap.ps1` (`tools/windows-bootstrap/rem0te-install-verified.ps1`,
+byte for byte, with `{version, commit}`). When it is published, Add device
+and Deploy agents show a **verified command** for Windows: one line for an
+elevated PowerShell that downloads the bootstrap into memory, refuses it
+unless its SHA-256 is the pinned one, and runs those same bytes with
+`-Portal`, `-RootSha256` and `-Token`. The bootstrap:
+
+1. checks its own Ed25519 verifier against RFC 8032 test vectors and two
+   damaged signatures (Windows PowerShell 5.1 on .NET Framework has no
+   Ed25519, so it carries one: RFC 8032 verification in PowerShell with
+   `System.Numerics.BigInteger`, cofactorless like Go's, S below L, keys
+   decoded strictly);
+2. refuses `1.root.json` unless its SHA-256 is the pin — the value `sudo
+   rem0te-signed-status` prints, now also under *Windows*, and the same root
+   the Linux and macOS command pins;
+3. walks newer roots and timestamp → snapshot → targets over the canonical
+   bytes `GET /public/updates/posix/<stem>.signed` already serves (§197),
+   with thresholds, expiry, version links and a rollback floor kept in
+   `HKLM\SOFTWARE\Rem0te\InstallTrust`;
+4. downloads `windows/rem0te-agent.exe` and refuses it unless its length and
+   SHA-256 are the signed ones;
+5. only then writes it into a new folder locked to SYSTEM and Administrators,
+   re-hashes it, and runs `rem0te-agent.exe install --portal <host> --token
+   <token>`.
+
+Any failure prints *refused … nothing was installed*; there is no fallback to
+an unverified download. Run as a file (`-File`, from Group Policy, Intune or
+an RMM) the exit code is the result; from the command it sets
+`$LASTEXITCODE` and never calls `exit`. `-VerifyOnly` checks a release and
+runs nothing. In **signed only** the console offers only the verified command
+for Windows: Add device drops the download tab (`.exe`, `.msi`) and the
+`irm … | iex` line, and Deploy agents drops the `.msi` tab and the unverified
+lines; otherwise they stay, labelled *unverified*. The deploy page's Group
+Policy and Intune startup scripts run the verified command when it is
+published.
+
+`GET /public/install/windows/bootstrap.ps1` serves the signed target;
+`GET /public/install/posix/info` adds `windowsVerified`,
+`windowsBootstrapSha256` and `windowsLegacyOffered`. Add device now fetches
+that info for Windows too — which also makes 0.208's "this server does not
+publish the signed Windows agent" note appear: the query was enabled only for
+Linux and macOS, so on Windows the note could never show.
+
+**What it does not do yet.** The relay host and key the agent pins at first
+install still come from the portal's `windows-params.json`
+(`sec.windows-install-relay-pin`, new). With no record on the computer — the
+first install — a replay of older signed metadata is bounded by the
+timestamp's 7-day lifetime. The pins on the page arrive over the TLS the
+command guards against: compare them once with `rem0te-signed-status`.
+
+**Tests.** `unit-windows-verify.mjs` (CI, under the runner's pwsh): the
+verifier on RFC 8032 tests 1–3 (derived from the RFC's secret keys, so the
+bootstrap's constants are checked), 40 Node signatures and 45 forgeries
+(flipped bits in R, S, key and message, S + L, a non-canonical key, wrong
+lengths); the bootstrap against a Node-signed repository with every refusal
+and root rotation; the console command, and a changed bootstrap refused by
+it. `lab-windows.yml` runs the same suite under **Windows PowerShell 5.1** on
+a Windows runner, where the genuine run also writes and runs a stand-in agent
+from the locked folder and refuses a rollback from the registry record (not a
+required check, and not yet run). `e2e-windows-verified-install.mjs` (port
+4902): a scratch API serving a repository the Go release tool signed, the
+PowerShell verifier accepting go-tuf's signatures, a changed agent, wrong pin,
+expired and rolled-back timestamps refused, root rotation followed. It has
+not run on a real Windows endpoint. `e2e-signed-release.mjs` now expects eight
+signed targets (in `verify`, `verify -mirror` and release-evidence), copies
+`tools/windows-bootstrap` into its source checkout, and checks the Windows
+bootstrap built from the archive and the status lines (same guarantees, one
+more target).
+
+**Pull request #376 (the stack's first full CI run).** ESLint: `unit-windows-verify.mjs` used `clearTimeout` without importing it; it now comes from `node:timers`. In the PowerShell 5.1 lab job, the check *the folder the agent ran from grants only SYSTEM and Administrators* failed with `Get-Acl … CouldNotAutoloadMatchingModule`. The job's step runs PowerShell 7, and the `powershell.exe` the suite started inherited 7's `PSModulePath`, so 5.1 could not load its own `Microsoft.PowerShell.Security`. The suite now starts Windows PowerShell without the inherited `PSModulePath`, as a stock session runs. The bootstrap is not affected: it locks the folder with `icacls.exe`. The check itself is unchanged.
+
+Roadmap: `sec.windows-install-pinned-bootstrap` (complete, automated), `sec.windows-install-relay-pin` (new, not started)
+
+---
+
 ## [0.208.1] — 2026-12-15 · *Bulwark*
 
 A test fix: CI's e2e job no longer downloads the real winget index, and a leftover index no longer fails e2e-software-catalog at random.

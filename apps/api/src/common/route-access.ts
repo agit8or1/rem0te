@@ -953,6 +953,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       posixBootstrap: 'anonymous',
       posixParams: 'anonymous',
       posixInfo: 'anonymous',
+      // 0.209 (§204): the verified Windows first install — the signed bootstrap the console's command pins.
+      windowsBootstrap: 'anonymous',
     },
   },
   PublicSupportController: {

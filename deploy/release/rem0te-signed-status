@@ -63,6 +63,15 @@ if [[ ${P[CONFIGURED]} == 1 ]]; then
   else
     line "  Linux/macOS" "no verified install yet (publish a release that includes it: sudo rem0te-signed-publish --republish)"
   fi
+  # 0.209 (§204): the two values the verified Windows command pins. The root
+  # is the same one the Linux and macOS command pins.
+  if [[ -n ${P[WINDOWS_BOOTSTRAP_SHA256]} && -n ${P[AGENT_SHA256]} ]]; then
+    line "  Windows" "verified first install published (windows/bootstrap.ps1)"
+    line "    root pin" "-RootSha256 ${P[POSIX_ROOT_SHA256]}"
+    line "    bootstrap" "rem0te-install-verified.ps1 sha256 ${P[WINDOWS_BOOTSTRAP_SHA256]}"
+  else
+    line "  Windows" "no verified first install yet (publish a release that includes it: sudo rem0te-signed-publish --republish)"
+  fi
   if [[ -n ${P[APPROVAL_KEYS_SHA256]} ]]; then line "  approval keys" "approval/keys.json ${P[APPROVAL_KEYS_SHA256]:0:12}"
   else line "  approval keys" "none (approved actions are off: rem0te-signed-publish --approval-keys FILE)"; fi
   if [[ -n ${P[MSA_GRANT_KEYS_SHA256]} ]]; then line "  grant keys" "msa/grant-keys.json ${P[MSA_GRANT_KEYS_SHA256]:0:12}; rem0te-signed-grant-key list shows the keys"

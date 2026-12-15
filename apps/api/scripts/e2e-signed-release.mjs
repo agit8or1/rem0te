@@ -192,7 +192,7 @@ async function main() {
       'apps/api/scripts/build-signed-installer.mjs', 'version.json', 'deploy/release',
       // 0.204 (§197): the Linux and macOS installers' modules, their build script and the bootstrap.
       ...['posix-installers', 'posix-download', 'posix-agent', 'linux-agent', 'macos-agent', 'rustdesk-permissions'].map((m) => `apps/api/src/public/${m}.ts`),
-      'apps/api/scripts/build-signed-posix-installers.mjs', 'tools/posix-installer'], { encoding: 'utf8' }).split('\n').filter((f) => f && existsSync(path.join(ROOT, f)));
+      'apps/api/scripts/build-signed-posix-installers.mjs', 'tools/posix-installer', 'tools/windows-bootstrap'], { encoding: 'utf8' }).split('\n').filter((f) => f && existsSync(path.join(ROOT, f)));
     for (const f of files) { mkdirSync(path.dirname(path.join(SRC, f)), { recursive: true }); writeFileSync(path.join(SRC, f), readFileSync(path.join(ROOT, f))); }
     execFileSync('chmod', ['+x', ...readdirSync(path.join(SRC, 'deploy/release')).filter((f) => /^rem0te-signed-|\.sh$/.test(f)).map((f) => path.join(SRC, 'deploy/release', f))]);
     git('init', '-q'); commit('initial');
@@ -285,14 +285,14 @@ async function main() {
       console.log('  (psql is not on PATH: the portal pin cannot be read, so publish takes the latest release; the pin check is not run)');
     }
     const v = execFileSync(TOOL, ['verify', '-repo', PUB, '-trusted-root', path.join(STATE, 'repo/metadata/1.root.json')], { encoding: 'utf8' });
-    check(/verified: root v1, targets v\d+, 7 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk, and the Linux and macOS installers and bootstrap', v);
+    check(/verified: root v1, targets v\d+, 8 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk, the Linux and macOS installers and bootstrap, and (0.209) the Windows bootstrap', v);
     // 0.163 (§154): release-evidence.mjs's own verifier, read only, against what go-tuf signed.
     {
       const { verifyRepo } = await import(path.join(ROOT, 'scripts', 'release-evidence.mjs'));
       const readMeta = (f, raw = false) => { try { const b = readFileSync(path.join(PUB, 'metadata', f), 'utf8'); return raw ? b : JSON.parse(b); } catch { return null; } };
       const ev = verifyRepo(readMeta, JSON.parse(readFileSync(path.join(STATE, 'repo/metadata/1.root.json'), 'utf8')));
       const evAgent = ev.targets?.find((x) => x.name === 'windows/rem0te-agent.exe');
-      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 7, 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
+      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 8, 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
     }
     const t = servedTargets();
     check(t['windows/rem0te-agent.exe']?.custom?.version === v1 && t['windows/rem0te-agent.exe']?.custom?.commit === c1
@@ -314,9 +314,9 @@ async function main() {
     // 0.204 (§197): the verified Linux and macOS install, built from the archive the same way.
     const posixDir = path.join(work, 'dist-posix');
     execFileSync(process.execPath, [path.join(here, 'build-signed-posix-installers.mjs'), '--out-dir', posixDir], { stdio: ['ignore', 'ignore', 'ignore'] });
-    const posixPairs = [['linux/install.sh', 'linux-install.sh'], ['macos/install.sh', 'macos-install.sh'], ['posix/bootstrap.sh', 'bootstrap.sh']];
+    const posixPairs = [['linux/install.sh', 'linux-install.sh'], ['macos/install.sh', 'macos-install.sh'], ['posix/bootstrap.sh', 'bootstrap.sh'], ['windows/bootstrap.ps1', 'windows-bootstrap.ps1']];
     check(posixPairs.every(([n, f]) => t[n]?.hashes?.sha256 === sha(readFileSync(path.join(posixDir, f))) && t[n]?.custom?.version === v1 && t[n]?.custom?.commit === c1),
-      'linux/install.sh, macos/install.sh and posix/bootstrap.sh built from the archive equal the ones built from dist, and carry {version, commit}',
+      'linux/install.sh, macos/install.sh, posix/bootstrap.sh and (0.209) windows/bootstrap.ps1 built from the archive equal the ones built from dist, and carry {version, commit}',
       JSON.stringify(posixPairs.map(([n]) => [n, t[n]?.custom])));
     const log = readFileSync(path.join(STATE, 'publish.log'), 'utf8');
     check(/published \d+ new file/.test(log) || /Published /.test(log), 'the publish is logged under the state directory', log.slice(-500));
@@ -325,7 +325,7 @@ async function main() {
   section('The portal serves it, and the migration preconditions now see a published signed agent');
   {
     const v = verifyMirror();
-    check(/verified: root v1, targets v\d+, 7 target\(s\)/.test(v), 'the agents\' client accepts what the API serves (verify -mirror)', v);
+    check(/verified: root v1, targets v\d+, 8 target\(s\)/.test(v), 'the agents\' client accepts what the API serves (verify -mirror)', v);
     const st = await req('GET', '/admin/update-trust', { s: S.admin });
     const tg = st.data?.mirror?.targets ?? [];
     const ag = tg.find((x) => x.name === 'windows/rem0te-agent.exe');
@@ -471,6 +471,9 @@ async function main() {
     const bootPin = servedTargets()['posix/bootstrap.sh']?.hashes?.sha256 ?? 'none';
     check(r.out.includes(`--root-sha256 ${rootPin}`) && r.out.includes(`rem0te-install-verified.sh sha256 ${bootPin}`),
       '0.204 (§197): status prints the two values the verified Linux and macOS command pins, read from the published directory', r.out.slice(-1500));
+    const winBootPin = servedTargets()['windows/bootstrap.ps1']?.hashes?.sha256 ?? 'none';
+    check(r.out.includes(`-RootSha256 ${rootPin}`) && r.out.includes(`rem0te-install-verified.ps1 sha256 ${winBootPin}`),
+      '0.209 (§204): status prints the two values the verified Windows command pins (the same root)', r.out.slice(-1500));
   }
 
   section('Export the root keys');

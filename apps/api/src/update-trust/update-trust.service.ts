@@ -46,6 +46,12 @@ const INSTALLER_TARGET = 'windows/install.ps1';
  * the release signer's publish from the release commit.
  */
 export const POSIX_INSTALL_TARGETS = { linux: 'linux/install.sh', macos: 'macos/install.sh', bootstrap: 'posix/bootstrap.sh' } as const;
+/**
+ * The verified Windows first install (0.209, sec.windows-install-pinned-bootstrap,
+ * §204): the PowerShell bootstrap that walks the same chain from the same
+ * pinned root and runs windows/rem0te-agent.exe only by its signed digest.
+ */
+export const WINDOWS_BOOTSTRAP_TARGET = 'windows/bootstrap.ps1';
 
 export interface PosixTargetView { name: string; sha256: string; length: number; version: string | null; commit: string | null }
 export interface PosixInstallView {
@@ -56,6 +62,11 @@ export interface PosixInstallView {
   bootstrap: PosixTargetView | null;
   linux: PosixTargetView | null;
   macos: PosixTargetView | null;
+  /** 0.209 (§204): the Windows bootstrap, and whether the signed agent it installs is published. */
+  windowsBootstrap: PosixTargetView | null;
+  windowsAgent: boolean;
+  /** True when the root, the Windows bootstrap and the signed agent are all published. */
+  windowsAvailable: boolean;
 }
 
 interface Role { version: number; expires: string }
@@ -226,7 +237,7 @@ export class UpdateTrustService implements OnApplicationBootstrap {
    * the same file without the portal's TLS in between.
    */
   posixInstall(): PosixInstallView {
-    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null };
+    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null, windowsBootstrap: null, windowsAgent: false, windowsAvailable: false };
     if (!this.isConfigured()) return none;
     let rootSha256: string | null;
     try { rootSha256 = createHash('sha256').update(fs.readFileSync(this.metadataPath('1.root.json'))).digest('hex'); } catch { rootSha256 = null; }
@@ -242,7 +253,12 @@ export class UpdateTrustService implements OnApplicationBootstrap {
     const bootstrap = view(POSIX_INSTALL_TARGETS.bootstrap);
     const linux = view(POSIX_INSTALL_TARGETS.linux);
     const macos = view(POSIX_INSTALL_TARGETS.macos);
-    return { available: !!(rootSha256 && bootstrap && (linux || macos)), rootSha256, bootstrap, linux, macos };
+    const windowsBootstrap = view(WINDOWS_BOOTSTRAP_TARGET);
+    const windowsAgent = !!this.agentTarget();
+    return {
+      available: !!(rootSha256 && bootstrap && (linux || macos)), rootSha256, bootstrap, linux, macos,
+      windowsBootstrap, windowsAgent, windowsAvailable: !!(rootSha256 && windowsBootstrap && windowsAgent),
+    };
   }
 
   /**

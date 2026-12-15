@@ -222,6 +222,51 @@ signatures, and the bootstrap stops before installing anything without it.
 the signed installer's uninstall. It has not yet run on a real Linux or macOS
 endpoint; see `docs/security-invariants.md` §197.
 
+**Verified Windows installs (0.209).** The Windows command (`irm … | iex`)
+and the `.exe` and `.msi` downloads come from this portal: the short script
+checks the signed agent's SHA-256, but the portal supplies both, so they
+trust the portal's address and TLS. When the server's signed release
+includes the Windows bootstrap (any `sudo rem0te-signed-publish` from 0.209
+on), Add device and Deploy agents show a **verified command** for Windows, one
+line for an elevated PowerShell (Windows PowerShell 5.1 or PowerShell 7):
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $b = (New-Object Net.WebClient).DownloadData('https://<portal>/api/v1/public/install/windows/bootstrap.ps1'); $h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('x2') }); if ($h -ne '<bootstrap sha256>') { Write-Host ('Refused: …') -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) -Portal 'https://<portal>' -RootSha256 '<root sha256>' -Token '<token>' }
+```
+
+It downloads the bootstrap into memory, refuses it unless its SHA-256 is the
+pinned one, and runs those same bytes; nothing is written to disk between the
+check and the run, and the execution policy is not changed. The bootstrap
+(`rem0te-install-verified.ps1`, signed as `windows/bootstrap.ps1`) first
+checks its own Ed25519 verifier against RFC 8032 test vectors — Windows
+PowerShell 5.1 has no Ed25519, so it carries a small one written in
+PowerShell — then checks the signed release from the root of trust whose
+SHA-256 you pinned (the same root the Linux and macOS command pins and the
+signed agent embeds), through timestamp, snapshot and targets, downloads
+`windows/rem0te-agent.exe`, refuses it unless its length and SHA-256 are the
+signed ones, writes it into a new folder only SYSTEM and Administrators can
+write, and only then runs `rem0te-agent.exe install --portal <host> --token
+<token>`. From there the agent verifies everything else against its embedded
+root, as before. It remembers the versions it verified in
+`HKLM\SOFTWARE\Rem0te\InstallTrust` and refuses older ones next time. Any
+failure prints *refused* and installs nothing; there is no fallback to an
+unverified download.
+
+The two pinned values are printed under *Windows* by `sudo
+rem0te-signed-status` (the root pin is the same as under *Linux/macOS*):
+compare them once and keep them, as for Linux and macOS. On a **signed only**
+server the console offers only the verified command for Windows — not the
+`irm … | iex` line, the `.exe` or the `.msi`, each of which trusts this
+portal's TLS; otherwise those are still shown, labelled *unverified*. Saved
+as a file, the bootstrap also runs from Group Policy, Intune or an RMM
+(`powershell -NoProfile -ExecutionPolicy Bypass -File
+rem0te-install-verified.ps1 -Portal … -RootSha256 … -Token …`; its exit code
+is the result), and `-VerifyOnly` checks a release and runs nothing. The
+relay host and key are still the ones the portal gives the agent at first
+install (`sec.windows-install-relay-pin`). It has not yet run on a real
+Windows endpoint: CI runs it under PowerShell 7 on Linux, and the Windows lab
+under Windows PowerShell 5.1; see `docs/security-invariants.md` §204.
+
 > **Installs from before v0.8.2 need to be re-run.** They wrote the RustDesk
 > service config to a path the service never reads, so the service ran on
 > defaults pointing at the public `rustdesk.com` rendezvous while every check

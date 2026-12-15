@@ -14,7 +14,9 @@
 #      and (0.204, §197) linux/install.sh, macos/install.sh and
 #      posix/bootstrap.sh with build-signed-posix-installers.mjs — the
 #      fleet-wide Linux and macOS installers and the bootstrap that verifies
-#      them against this chain before running one;
+#      them against this chain before running one; and (0.209, §204)
+#      windows/bootstrap.ps1, the verified Windows first install, from the
+#      same script;
 #   4. fetch the RustDesk build the portal pins (else the latest), checked
 #      against the SHA-256 GitHub publishes, cached;
 #   5. sign a copy of the signing repository with rem0te-release, adding
@@ -153,7 +155,7 @@ say "building the Linux and macOS installers and their verifying bootstrap (as $
 POSIX_TMP=$(as_owner mktemp -d)
 as_owner env -i PATH="$SAFE_PATH" "$NODE" "$BUILD/src/apps/api/scripts/build-signed-posix-installers.mjs" \
     --from-source --typescript "$TYPESCRIPT_DIR" --out-dir "$POSIX_TMP" >> "$LOG_FILE" 2>&1 || die "the Linux and macOS installers were not built (see $LOG_FILE)"
-for f in linux-install.sh macos-install.sh bootstrap.sh; do
+for f in linux-install.sh macos-install.sh bootstrap.sh windows-bootstrap.ps1; do
   as_release 022 /bin/sh -c 'cat > "$0"' "$BUILD/out/posix-$f" < "$POSIX_TMP/$f"
   [[ -s $BUILD/out/posix-$f ]] || die "$f was not built"
 done
@@ -206,7 +208,8 @@ args=(release -repo "$BUILD/repo"
   -add "windows/install.ps1=$BUILD/out/install.ps1"
   -add "linux/install.sh=$BUILD/out/posix-linux-install.sh" -custom "linux/install.sh=$custom"
   -add "macos/install.sh=$BUILD/out/posix-macos-install.sh" -custom "macos/install.sh=$custom"
-  -add "posix/bootstrap.sh=$BUILD/out/posix-bootstrap.sh" -custom "posix/bootstrap.sh=$custom")
+  -add "posix/bootstrap.sh=$BUILD/out/posix-bootstrap.sh" -custom "posix/bootstrap.sh=$custom"
+  -add "windows/bootstrap.ps1=$BUILD/out/posix-windows-bootstrap.ps1" -custom "windows/bootstrap.ps1=$custom")
 [[ -n $approval_build ]] && args+=(-add "approval/keys.json=$approval_build")
 [[ -n $msa_build ]] && args+=(-add "msa/grant-keys.json=$msa_build")
 if [[ $(repo_info "$WORK_REPO" target "windows/rustdesk/$rd_name") != "${A[SHA256]}" ]]; then

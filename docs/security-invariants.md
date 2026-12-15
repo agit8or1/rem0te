@@ -6897,4 +6897,103 @@ index URL can still be replaced only by a loopback address. The proof is
 CI's own e2e job: e2e-software-catalog runs after e2e-credential-release on
 the same database and refuses a leftover index.
 
+§204 (0.209) is the verified Windows first install
+(`sec.windows-install-pinned-bootstrap`; the 2026-12-15 audit review,
+finding 4: an independently trusted bootstrap). Until 0.209 a new Windows
+computer's install came from the portal over TLS: `irm … | iex` served a
+short script that downloads the signed agent and checks it against a
+SHA-256, but the portal wrote that SHA-256 into the script, and the `.exe`
+and `.msi` are downloads from the same address. Whoever could serve the
+portal's address and TLS ran their own program as an administrator on
+every Windows computer added. Once installed, the signed agent trusts only
+its embedded root; the first step was the gap. Linux and macOS closed it in
+0.204 (§197); this is the same for Windows.
+
+The release signer now signs a fourth file from the release commit, with
+`{version, commit}`: `windows/bootstrap.ps1`, which is
+`tools/windows-bootstrap/rem0te-install-verified.ps1` byte for byte (built
+by `build-signed-posix-installers.mjs` into `windows-bootstrap.ps1` and
+added by `rem0te-signed-publish`). Nothing about one server or one computer
+is in it. `GET /public/install/windows/bootstrap.ps1` serves the signed
+target, and `GET /public/install/posix/info` adds `windowsVerified`,
+`windowsBootstrapSha256` and `windowsLegacyOffered`. `sudo
+rem0te-signed-status` prints, under *Windows*, the root pin (the same
+`1.root.json` SHA-256 the POSIX command pins) and the bootstrap's SHA-256,
+read from the published directory with no portal TLS in between.
+
+The console's command is one line for an elevated PowerShell (Windows
+PowerShell 5.1 or PowerShell 7; `windowsVerifiedCommand` in
+`apps/web/lib/posix-verified.ts`). It downloads the bootstrap into memory,
+compares its SHA-256 with the pinned one, and only if they match runs those
+same bytes as a script block, with `-Portal`, `-RootSha256` and `-Token`:
+nothing is written to disk between the check and the run, there is no `irm
+| iex` and no execution-policy change, and a mismatch prints *Refused* and
+runs nothing. The bootstrap then, in this order:
+
+- **proves its verifier.** Windows PowerShell 5.1 (.NET Framework) has no
+  Ed25519, so the bootstrap carries one: RFC 8032 verification in
+  PowerShell with `System.Numerics.BigInteger`, cofactorless as Go's
+  `crypto/ed25519` verifies (`[S]B - [k]A` must encode to exactly R), with
+  S below L and A decoded strictly (y below p). Before it trusts it, it
+  checks RFC 8032 tests 1 to 3 and two damaged signatures; any wrong answer
+  stops the install. It is not constant-time, which verification of public
+  data does not need;
+- **refuses a root whose SHA-256 is not the pin** before it reads anything
+  else, then walks newer roots (each signed by a threshold of the previous
+  root's keys and of its own) and verifies timestamp, snapshot and targets
+  each by a threshold of the keys the root names for that role, over the
+  canonical bytes `GET /public/updates/posix/<stem>.signed` serves (§197's
+  view, unchanged), each unexpired, of its own type, the version its parent
+  names, and never older than the versions it recorded last time
+  (`HKLM\SOFTWARE\Rem0te\InstallTrust`, which only administrators can
+  write);
+- **downloads `windows/rem0te-agent.exe` by its signed digest**, refusing it
+  above the signed length and unless its length and SHA-256 are the signed
+  ones;
+- **only then runs it**, from a new folder under ProgramData whose ACL is set
+  to SYSTEM and Administrators (inheritance removed) before the file is
+  written, re-hashing the written file first: `rem0te-agent.exe install
+  --portal <host> --token <token>`. The agent verifies everything after
+  that against its embedded root, as since 0.24.
+
+Every failure is a refusal that names its cause and ends with *nothing was
+installed*; there is no fallback to an unverified download, and the script
+evaluates nothing it fetched except, in the command, the pinned bootstrap
+itself. Run as a file (`-File`, for Group Policy, Intune or an RMM) its exit
+code is the result; run from the command it sets `$LASTEXITCODE` and never
+calls `exit`, which would close the person's window. Add device and Deploy
+agents show the verified command whenever it is published and label the
+others *unverified*; in `signed_only` they offer only the verified command
+for Windows (`windowsLegacyOffered`): no `irm | iex`, `.exe` or `.msi`, each
+of which trusts the portal's TLS. As for §197, refusing those routes
+server-side would add nothing against this threat (whoever serves the
+portal's TLS serves them too), so the control is the command.
+
+What the portal still chooses: the relay host and key the agent pins at
+first install come from `windows-params.json`, from the portal
+(`sec.windows-install-relay-pin`); the agent's own checks on the installer,
+RustDesk and the tray are unchanged. With no record on the computer — the
+first install — a replay of older signed metadata is bounded by the
+timestamp's lifetime (7 days). The pins on the page arrive over the TLS the
+command guards against: they are worth what comparing them once with
+`rem0te-signed-status` makes them worth. **It has never run on a real
+Windows endpoint**: the proof is `unit-windows-verify.mjs` (CI, under
+PowerShell 7 on Linux: the RFC 8032 vectors, derived from the RFC's secret
+keys, 40 Node signatures and 45 forgeries including S + L; the bootstrap
+against a Node-signed repository through `posix-meta.ts` with every
+refusal and a root rotation; the console's command, and a changed bootstrap
+refused by it), the same suite in `lab-windows.yml` under Windows
+PowerShell 5.1 on a GitHub Windows Server runner, where it also runs a
+stand-in agent from the locked folder and refuses a rollback from the
+registry record (that job is not a required check, and its first run is
+the first time Windows PowerShell 5.1 has run this code), and
+`e2e-windows-verified-install.mjs` (a scratch API serving a repository the
+Go release tool signed: the route, the info pins and `signed_only`, the
+PowerShell verifier accepting go-tuf's signatures, a changed agent, a wrong
+pin, an expired and a rolled-back timestamp refused, a root rotation
+followed). The checks hold the order of the bootstrap's steps, its
+known-answer table, that it evaluates nothing it fetched, the command's
+shape, `windowsLegacyOffered`, the signed target, and that CI runs both
+suites.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

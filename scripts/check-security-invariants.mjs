@@ -18229,6 +18229,74 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§203: docs/security-invariants.md has the paragraph', md.indexOf('§203 (0.208.1)') > 0, 'docs/security-invariants.md');
 }
 
+{
+  // §204 (0.209): the verified Windows first install — a pinned bootstrap, a pinned root, the signed chain, then the signed agent.
+  const boot = read('tools/windows-bootstrap/rem0te-install-verified.ps1');
+  const code = boot.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const order = [
+    'foreach ($t in $kat) {',                                               // 1. the verifier, against RFC 8032
+    "Get-Rem0teBytes 'public/updates/metadata/1.root.json' 262144",          // 2. the pinned root, by SHA-256, before it is read
+    'if ($got -cne $RootSha256) { Stop-Rem0te',
+    "$root = (ConvertFrom-Rem0teJson $root1 'the pinned root').signed",
+    "if (-not (Test-Rem0teRole 'root' $nextSigned $nextSigs $root))",        // 3. newer roots: old keys, then their own
+    "if (-not (Test-Rem0teRole 'root' $nextSigned $nextSigs $next))",
+    "$ts = Get-Rem0teRole 'timestamp' 'timestamp'", "$snap = Get-Rem0teRole 'snapshot'", "$targets = Get-Rem0teRole 'targets'",
+    "$agent = Get-Rem0teBytes ('public/updates/targets/windows/' + $tSha + '.rem0te-agent.exe') $tLen", // 4. the agent, by its signed digest
+    'if ($agent.Length -ne $tLen) { Stop-Rem0te',
+    'if ($got -cne $tSha) { Stop-Rem0te',
+    "if ($VerifyOnly) { Say '-VerifyOnly: not running it'; return 0 }",
+    "& icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'", // 5. a locked folder, re-hashed, then run
+    '[IO.File]::WriteAllBytes($exe, $agent)',
+    'if ((Get-Rem0teSha256 ([IO.File]::ReadAllBytes($exe))) -cne $tSha)',
+    '& $exe install --portal $portalHost --token $Token',
+  ];
+  const pos = order.map((t) => code.indexOf(t));
+  check('§204: the Windows bootstrap checks its verifier, the pinned root, every role, then the agent\'s length and digest, and only then runs it from a locked folder',
+    pos.every((p, i) => p > 0 && (i === 0 || p > pos[i - 1])) && (code.match(/& \$exe /g) ?? []).length === 1,
+    `out of order or missing: ${order.filter((t, i) => pos[i] < 0 || (i > 0 && pos[i] < pos[i - 1])).join(' | ')}`);
+  check('§204: each role needs a threshold of distinct keys root names for it, unexpired, of its own type, the version its parent names, and never older than last time',
+    /return \(\$good -ge \$thr\)/.test(code) && /\(\$ids -cnotcontains \$kid\)\) \{ continue \}/.test(code) && /if \(\$seen\.ContainsKey\(\$kid\)/.test(code)
+      && /if \(-not \(Test-Rem0teUnexpired \$doc\)\) \{ Stop-Rem0te/.test(code) && /if \(\[string\]\$doc\._type -cne \$role\) \{ Stop-Rem0te/.test(code)
+      && ['timestamp $tsv $old.timestamp', 'snapshot $snv $old.snapshot', 'targets $tgv $old.targets', 'root $rv $old.root'].every((t) => code.includes(`Assert-NotOlder '${t.split(' ')[0]}' ${t.split(' ').slice(1).join(' ')}`))
+      && /if \(\[string\]\$snap\.version -ne \[string\]\$snv\)/.test(code) && /if \(\[string\]\$targets\.version -ne \[string\]\$tgv\)/.test(code), 'rem0te-install-verified.ps1');
+  check('§204: the Ed25519 verifier refuses S >= L and keys that do not decode, compares the encoding of [S]B - [k]A with R, and is proved on RFC 8032 vectors and damaged signatures first',
+    /if \(\$S -ge \$script:EdL\) \{ return \$false \}/.test(code) && /if \(\$null -eq \$A\) \{ return \$false \}/.test(code) && /if \(\$y -ge \$script:EdP\) \{ return \$null \}/.test(code)
+      && /for \(\$j = 0; \$j -lt 32; \$j\+\+\) \{ if \(\$enc\[\$j\] -ne \$Rb\[\$j\]\) \{ return \$false \} \}/.test(code)
+      && (code.match(/, \$true\),?\n/g) ?? []).length === 3 && (code.match(/, \$false\),?\n/g) ?? []).length === 2
+      && /if \(\$got -ne \$t\[3\]\) \{ Stop-Rem0te/.test(code), 'rem0te-install-verified.ps1 region ed25519');
+  check('§204: the bootstrap evaluates nothing it fetched, compiles nothing, follows no redirect, and allows plain http only to this computer',
+    !/Invoke-Expression|\biex\b|DownloadString|Start-Process|-EncodedCommand|Add-Type\s+-TypeDefinition|\[scriptblock\]::Create/i.test(code)
+      && /\$req\.AllowAutoRedirect = \$false/.test(code) && /elseif \(\$Portal -match '\^http:\/\/\(\(127\\\.0\\\.0\\\.1\|localhost\):/.test(code)
+      && ![...boot].some((c) => c.charCodeAt(0) > 0x7e), 'rem0te-install-verified.ps1');
+  const pv = read('apps/web/lib/posix-verified.ts');
+  const cmdFn = pv.slice(pv.indexOf('export function windowsVerifiedCommand('));
+  check('§204: the console command checks the bootstrap\'s SHA-256 in memory and runs those same bytes only on a match, and is offered with both pins',
+    /if \(\$h -ne '\$\{info\.windowsBootstrapSha256\}'\) \{ Write-Host \('Refused:/.test(cmdFn) && /\} else \{ & \(\[scriptblock\]::Create\(\[Text\.Encoding\]::UTF8\.GetString\(\$b\)\)\)/.test(cmdFn)
+      && !/irm|iex|Invoke-Expression|OutFile|ExecutionPolicy/.test(cmdFn.slice(cmdFn.indexOf('return ['))) && /HEX64\.test\(info\.rootSha256 \?\? ''\) && HEX64\.test\(info\.windowsBootstrapSha256 \?\? ''\)/.test(pv),
+    'apps/web/lib/posix-verified.ts');
+  const pc = read('apps/api/src/public/public.controller.ts');
+  check('§204: in signed_only with the verified Windows command published, the console offers nothing else for Windows',
+    /windowsLegacyOffered: !\(v\.windowsAvailable && trust\.mode === 'signed_only'\)/.test(pc) && /const t = this\.updateTrust\.targetFile\(WINDOWS_BOOTSTRAP_TARGET\);/.test(pc)
+      && /legacy: os === 'windows' \? windowsLegacyOffered\(posix\) : legacyOffered\(posix\)/.test(read('apps/web/components/endpoints/add-device/add-device-flow.tsx'))
+      && /return winLegacy \? recipes : recipes\.filter\(\(r\) => r\.id !== 'msi'\);/.test(read('apps/web/components/adoption/recipes.ts'))
+      && /windowsAvailable: !!\(rootSha256 && windowsBootstrap && windowsAgent\)/.test(read('apps/api/src/update-trust/update-trust.service.ts')), 'public.controller.ts / add-device-flow.tsx / recipes.ts / update-trust.service.ts');
+  const pubSh = read('deploy/release/rem0te-signed-publish');
+  check('§204: every publish signs windows/bootstrap.ps1 with {version, commit}, the bootstrap byte for byte from the archive',
+    pubSh.includes('-add "windows/bootstrap.ps1=$BUILD/out/posix-windows-bootstrap.ps1" -custom "windows/bootstrap.ps1=$custom"')
+      && /for f in linux-install\.sh macos-install\.sh bootstrap\.sh windows-bootstrap\.ps1; do/.test(pubSh)
+      && /'windows-bootstrap\.ps1': readFileSync\(join\(REPO, 'tools', 'windows-bootstrap', 'rem0te-install-verified\.ps1'\)\)/.test(read('apps/api/scripts/build-signed-posix-installers.mjs'))
+      && /\['WINDOWS_BOOTSTRAP', 'windows\/bootstrap\.ps1'\]/.test(read('deploy/release/repo-info.mjs')) && /-RootSha256 \$\{P\[POSIX_ROOT_SHA256\]\}/.test(read('deploy/release/rem0te-signed-status')),
+    'rem0te-signed-publish / build-signed-posix-installers.mjs / repo-info.mjs / rem0te-signed-status');
+  const md = read('docs/security-invariants.md');
+  const p204 = md.indexOf('§204 (0.209)');
+  check('§204: docs/security-invariants.md has the paragraph, and it says it has never run on a real Windows endpoint',
+    p204 > 0 && md.slice(p204, p204 + 9000).includes('**It has never run on a real\nWindows endpoint**'), 'docs/security-invariants.md');
+  check('§204: CI runs the unit suite under pwsh, the Windows lab under Windows PowerShell 5.1, and run-e2e.sh the e2e with the release tool',
+    /node --experimental-strip-types --no-warnings apps\/api\/scripts\/unit-windows-verify\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /apps\/api\/scripts\/unit-windows-verify\.mjs --powershell powershell\.exe/.test(read('.github/workflows/lab-windows.yml'))
+      && /run windows-verified-install node scripts\/e2e-windows-verified-install\.mjs/.test(read('scripts/run-e2e.sh')), 'ci.yml / lab-windows.yml / run-e2e.sh');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
