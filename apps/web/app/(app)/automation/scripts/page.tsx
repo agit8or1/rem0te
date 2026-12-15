@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScriptFilterBar } from '@/components/automation/guide';
 import { EMPTY_SCRIPT_FILTER, filterScripts, type ScriptFilter } from '@/lib/automation-guide';
-import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass } from '@/components/scripts/script-ui';
+import { ReviewBadge, ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass } from '@/components/scripts/script-ui';
 
 /**
  * The script library (docs/script-library.md): scripts for this business and
@@ -29,10 +29,10 @@ import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, sel
 interface Row {
   id: string; name: string; scope: 'global' | 'business'; businessId: string | null; businessName: string | null;
   latest: { version: number; status: string; risk: string; createdAt: string };
-  approved: { version: number; contentSha256: string; automatic?: boolean } | null;
+  approved: { version: number; contentSha256: string; automatic?: boolean; notIndependentlyReviewed?: boolean } | null;
   /** 0.197: flags nobody has resolved yet. */
   openFlags?: number;
-  inReview: number; versions: number; view: 'full' | 'approved_only';
+  inReview: number; versions: number; waitingForSecondPerson?: number; view: 'full' | 'approved_only';
   /** 0.111: shipped by Rem0te in the master catalog's starter set. */
   starter?: boolean;
 }
@@ -57,7 +57,7 @@ export default function ScriptLibraryPage() {
 
   return (
     <div className="p-4 md:p-6">
-      <PageHeader title="Script library" description="PowerShell scripts, versioned and approved automatically when saved. Only Platform Admins edit or delete them; anyone can flag one.">
+      <PageHeader title="Script library" description="PowerShell scripts, versioned and approved automatically when saved, except high-risk ones, which wait for a second person. Only Platform Admins edit or delete them; anyone can flag one.">
         {canCreate && !creating && <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" />New script</Button>}
       </PageHeader>
       <ScriptRunNotice />
@@ -65,7 +65,9 @@ export default function ScriptLibraryPage() {
         <p className="mb-4 text-xs text-muted-foreground max-w-3xl" data-testid="script-catalog-note">
           The <strong className="text-foreground">master catalog</strong> holds scripts for every customer, including a starter set
           Rem0te ships. A script is <strong className="text-foreground">approved automatically</strong> when it is saved and sent to the
-          approval signer within a minute; the signer&apos;s own rule decides when it can run (at once in direct mode). See something
+          approval signer within a minute; the signer&apos;s own rule decides when it can run (at once in direct mode). A
+          <strong className="text-foreground"> high-risk</strong> version, or one that lowers a script&apos;s risk from high, waits for a
+          <strong className="text-foreground"> second person</strong> who did not write it to approve it first, in every mode. See something
           wrong? Open the script and <strong className="text-foreground">flag</strong> it with your reason.
         </p>
       )}
@@ -100,6 +102,8 @@ export default function ScriptLibraryPage() {
                   {s.starter && <Badge variant="secondary" data-testid="script-starter">Starter</Badge>}
                   <StatusBadge status={s.latest.status} />
                   <RiskBadge risk={s.latest.risk} />
+                  {!!s.waitingForSecondPerson && <ReviewBadge review={{ required: true, independent: false, waitingForSecondPerson: true, notIndependentlyReviewed: false }} />}
+                  {s.approved?.notIndependentlyReviewed && <ReviewBadge review={{ required: true, independent: false, waitingForSecondPerson: false, notIndependentlyReviewed: true }} />}
                   {!!s.openFlags && <Badge variant="outline" className="text-status-warning" data-testid="script-flagged"><Flag className="h-3 w-3 mr-1" />{s.openFlags} flag{s.openFlags === 1 ? '' : 's'}</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
@@ -126,14 +130,20 @@ function CreateScript({ you, businesses, onDone }: { you: ListData['you']; busin
   const [businessId, setBusinessId] = useState(you.businessId ?? '');
   const create = useMutation({
     mutationFn: (v: Parameters<typeof scriptsApi.create>[0]) => scriptsApi.create(v),
-    onSuccess: (r) => { toast({ title: 'Script added and approved', description: 'Approved automatically. It goes to the approval signer within a minute.' }); onDone(); router.push(`/automation/scripts/${r.data.data.id}`); },
+    onSuccess: (r) => {
+      const d = r.data.data as { id: string; status: string; reason?: string };
+      toast(d.status === 'IN_REVIEW'
+        ? { title: 'Script added: waiting for a second person', description: `${d.reason ?? 'It needs an independent review.'} Someone who did not write it must approve it before it can be proposed to the approval signer.` }
+        : { title: 'Script added and approved', description: 'Approved automatically. It goes to the approval signer within a minute.' });
+      onDone(); router.push(`/automation/scripts/${d.id}`);
+    },
     onError: (e) => toast({ title: 'Not added', description: apiMessage(e, 'The script was refused.'), variant: 'destructive' }),
   });
   return (
     <Card className="mb-4">
       <CardHeader className="pb-3"><CardTitle className="text-sm">New script</CardTitle></CardHeader>
       <CardContent>
-        <VersionEditor submitLabel="Add (approved automatically)" busy={create.isPending} onCancel={onDone}
+        <VersionEditor submitLabel="Add (approved automatically unless high risk)" busy={create.isPending} onCancel={onDone}
           onSubmit={(v) => create.mutate({ ...v, name: name.trim(), scope, ...(scope === 'business' && isPlatformAdmin ? { businessId } : {}) })}>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
             <div className="space-y-1 sm:col-span-1">

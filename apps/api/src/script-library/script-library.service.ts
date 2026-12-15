@@ -7,9 +7,9 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP, type Capability } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
 import { ApprovalModeProbe } from '../actions/approval-mode';
-import { VersionFields, contentProblem, contributorsOf, hashVersion, lineDiff, type ParameterDecl } from './definition';
+import { REVIEW_REASON_TEXT, VersionFields, contentProblem, contributorsOf, hashVersion, lineDiff, reviewContributors, reviewReason, type ParameterDecl, type ReviewReason } from './definition';
 import { staticCheck } from './static-checks';
-import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, anyRight, catalogEnabler, hasBusinessCap, libraryWhere, listScope, mayEnable, platformReviewer, viewOf, type ScriptView } from './access';
+import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, anyRight, catalogEnabler, hasBusinessCap, independentlyApproved, libraryWhere, listScope, mayEnable, platformReviewer, proposable, viewOf, type ScriptView } from './access';
 import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './starter-catalog';
 
 /**
@@ -31,6 +31,18 @@ import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './start
  * (passkey approvers, or direct mode) still decides whether it may run. Only
  * Platform Admins edit or delete a script; anyone who can see one may flag
  * it with a reason.
+ *
+ * 0.206 (§200, the owner's decision of 2026-12-15, partly reversing
+ * 2026-12-13): a version that needs an independent review — high risk,
+ * content once declared high risk, or a risk lowered from high
+ * (definition.ts reviewReason; `reviewRequired`, migration 0172) — is NOT
+ * approved on save. It waits In review for someone who contributed none of
+ * it, whose approval binds the hash they saw; direct mode does not let its
+ * author review it. Low and medium risk are still approved on save. A
+ * version approved automatically (or self-reviewed) before it needed a
+ * review is never revoked here: it is shown as not independently reviewed,
+ * and an independent reviewer may countersign it through the same review
+ * route (ScriptCountersign).
  *
  * An edit is a new version, starting as a DRAFT. Approval names the content
  * hash the reviewer's page showed, and is refused to anyone who contributed
@@ -54,6 +66,7 @@ export const ResolveFlagDto = z.object({ resolution: z.string().trim().min(3).ma
 export const DeleteDto = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 
 const AUTO_NOTE = 'Approved automatically when saved (owner\'s decision, 2026-12-13). Nobody reviewed it.';
+const FRESH_SAVE = 'Saving a script approves it, or sends a high-risk one for review. Confirm it is you.';
 
 export const ReviewDto = z.object({
   decision: z.enum(['approve', 'reject']),
@@ -104,15 +117,16 @@ export class ScriptLibraryService implements OnModuleInit {
       try {
         await this.prisma.$transaction(async (tx) => {
           const s = await tx.script.create({ data: { scope: 'GLOBAL', customerId: null, tenantId: null, name: st.name, createdById: STARTER_AUTHOR_ID } });
+          const why = await this.reviewNeed(tx, s.id, 1, d.risk, h.contentSha256);
           const v = await tx.scriptVersion.create({
             data: {
               scriptId: s.id, version: 1, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
-              parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: STARTER_AUTHOR_ID, contributorIds: [STARTER_AUTHOR_ID],
+              parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: STARTER_AUTHOR_ID, contributorIds: [STARTER_AUTHOR_ID], reviewRequired: !!why,
             },
           });
           const meta = { ...this.versionMeta(s, v), starter: true };
           await tx.activityLog.create({ data: this.audit.entry({ action: 'SCRIPT_CREATED', resource: 'script', resourceId: s.id, meta }) });
-          // 0.197: approved automatically, like every saved version.
+          // 0.197: approved automatically, like every saved version; 0.206: unless it needs an independent review.
           await this.autoApprove(tx, s, v, null);
         });
         added++;
@@ -122,8 +136,23 @@ export class ScriptLibraryService implements OnModuleInit {
         throw e;
       }
     }
-    if (added) this.log.log(`added ${added} starter script(s) to the master catalog, each approved automatically`);
+    if (added) this.log.log(`added ${added} starter script(s) to the master catalog, approved automatically unless high risk`);
     return added;
+  }
+
+  /**
+   * 0.206 (§200): why a version about to be written needs an independent
+   * review, read inside the writer's transaction (definition.ts reviewReason;
+   * 0172's trigger refuses a version written with less).
+   */
+  private async reviewNeed(tx: Prisma.TransactionClient, scriptId: string, version: number, risk: string, contentSha256: string): Promise<ReviewReason | null> {
+    if (risk === 'high') return 'high_risk';
+    const highContent = await tx.scriptVersion.count({ where: { contentSha256, risk: 'high' } });
+    const prior = await tx.scriptVersion.findMany({
+      where: { scriptId, version: { lt: version } },
+      select: { version: true, risk: true, status: true, autoApproved: true, selfReviewed: true, countersign: { select: { reviewerId: true } } },
+    });
+    return reviewReason({ risk, version }, prior.map((p) => ({ version: p.version, risk: p.risk, independent: independentlyApproved({ ...p, countersigned: !!p.countersign }) })), highContent > 0);
   }
 
   /**
@@ -131,13 +160,25 @@ export class ScriptLibraryService implements OnModuleInit {
    * APPROVED by AUTO_APPROVER_ID with `autoApproved`, inside the caller's
    * transaction. 0166 refuses the flag with any other approver, and the
    * approver id without the flag.
+   *
+   * 0.206 (§200): a version that needs an independent review
+   * (`reviewRequired`) stops at IN_REVIEW, audited as held for review, and
+   * waits for someone who contributed none of it. 0172 refuses the automatic
+   * approval of one in the database too. Returns where it left the version.
    */
-  private async autoApprove(tx: Prisma.TransactionClient, s: Script, v: ScriptVersion, actor: ActorContext | null, from: 'DRAFT' | 'IN_REVIEW' = 'DRAFT') {
+  private async autoApprove(tx: Prisma.TransactionClient, s: Script, v: ScriptVersion, actor: ActorContext | null, from: 'DRAFT' | 'IN_REVIEW' = 'DRAFT'): Promise<'APPROVED' | 'IN_REVIEW'> {
     const now = new Date();
     const hash = v.contentSha256; // the approval binds the hash this version was written with
     if (from === 'DRAFT') {
       const r = await tx.scriptVersion.updateMany({ where: { id: v.id, status: 'DRAFT' }, data: { status: 'IN_REVIEW', submittedAt: now } });
       if (r.count !== 1) throw new ConflictException({ code: 'WRONG_STATE', message: 'This version changed state meanwhile. Reload it.' });
+    }
+    if (v.reviewRequired) {
+      await tx.activityLog.create({ data: this.audit.entry({
+        ...(actor ? this.auditBase(actor, s) : {}), action: 'SCRIPT_VERSION_HELD_FOR_REVIEW', resource: 'script_version', resourceId: v.id,
+        meta: { ...this.versionMeta(s, v), reviewRequired: true, contributors: v.contributorIds.length, ...(actor ? {} : { by: 'starter-catalog' }) },
+      }) });
+      return 'IN_REVIEW';
     }
     const r = await tx.scriptVersion.updateMany({
       where: { id: v.id, status: 'IN_REVIEW', contentSha256: hash },
@@ -148,15 +189,18 @@ export class ScriptLibraryService implements OnModuleInit {
       ...(actor ? this.auditBase(actor, s) : {}), action: 'SCRIPT_VERSION_AUTO_APPROVED', resource: 'script_version', resourceId: v.id,
       meta: { ...this.versionMeta(s, v), approvedSha256: v.contentSha256, automatic: true, ...(actor ? {} : { by: from === 'IN_REVIEW' ? 'backlog' : 'starter-catalog' }) },
     }) });
+    return 'APPROVED';
   }
 
   /**
    * 0.197: versions left In review when approval became automatic are
    * approved the same way, once, at start-up (production had five). Drafts
-   * are left as they are: nobody asked for them to be used.
+   * are left as they are: nobody asked for them to be used. 0.206: a version
+   * that needs an independent review is waiting for exactly that, and is
+   * left where it is.
    */
   async approveWaiting(): Promise<number> {
-    const waiting = await this.prisma.scriptVersion.findMany({ where: { status: 'IN_REVIEW', script: { deletedAt: null } }, include: { script: true } });
+    const waiting = await this.prisma.scriptVersion.findMany({ where: { status: 'IN_REVIEW', reviewRequired: false, script: { deletedAt: null } }, include: { script: true } });
     let n = 0;
     for (const v of waiting) {
       try {
@@ -243,7 +287,7 @@ export class ScriptLibraryService implements OnModuleInit {
       where, orderBy: [{ scope: 'asc' }, { name: 'asc' }], take: 500,
       include: {
         customer: { select: { name: true } },
-        versions: { orderBy: { version: 'desc' }, select: { version: true, status: true, risk: true, createdAt: true, contentSha256: true, authorId: true, autoApproved: true } },
+        versions: { orderBy: { version: 'desc' }, select: { version: true, status: true, risk: true, createdAt: true, contentSha256: true, authorId: true, autoApproved: true, selfReviewed: true, reviewRequired: true, countersign: { select: { reviewerId: true } } } },
         _count: { select: { flags: { where: { resolvedAt: null } } } },
       },
     });
@@ -256,10 +300,16 @@ export class ScriptLibraryService implements OnModuleInit {
       const approved = versions.find((v) => v.status === 'APPROVED') ?? null;
       out.push({
         id: s.id, name: s.name, scope: s.scope.toLowerCase(), businessId: s.customerId, businessName: s.customer?.name ?? null,
-        latest: { version: versions[0].version, status: versions[0].status, risk: versions[0].risk, createdAt: versions[0].createdAt },
-        approved: approved ? { version: approved.version, contentSha256: approved.contentSha256, automatic: approved.autoApproved } : null,
+        latest: { version: versions[0].version, status: versions[0].status, risk: versions[0].risk, createdAt: versions[0].createdAt, reviewRequired: versions[0].reviewRequired },
+        approved: approved ? {
+          version: approved.version, contentSha256: approved.contentSha256, automatic: approved.autoApproved,
+          // 0.206: approved without the independent review it needs (before 0.206): it is not proposed automatically.
+          notIndependentlyReviewed: !proposable({ ...approved, countersigned: !!approved.countersign }),
+        } : null,
         openFlags: s._count.flags,
         inReview: versions.filter((v) => v.status === 'IN_REVIEW').length,
+        // 0.206: versions waiting for a second person (high risk, or lowered from high).
+        waitingForSecondPerson: versions.filter((v) => v.status === 'IN_REVIEW' && v.reviewRequired).length,
         versions: versions.length,
         view,
         starter: s.createdById === STARTER_AUTHOR_ID,
@@ -292,7 +342,10 @@ export class ScriptLibraryService implements OnModuleInit {
     const versions = await this.prisma.scriptVersion.findMany({
       where: { scriptId: s.id, ...(view === 'approved_only' ? { status: 'APPROVED' } : {}) },
       orderBy: { version: 'desc' },
-      select: { id: true, version: true, basedOnId: true, status: true, risk: true, description: true, contentSha256: true, contentBytes: true, authorId: true, createdAt: true, submittedAt: true, decidedById: true, decidedAt: true },
+      select: {
+        id: true, version: true, basedOnId: true, status: true, risk: true, description: true, contentSha256: true, contentBytes: true, authorId: true, createdAt: true, submittedAt: true, decidedById: true, decidedAt: true,
+        autoApproved: true, selfReviewed: true, reviewRequired: true, countersign: { select: { reviewerId: true } },
+      },
     });
     const ppl = await this.people([s.createdById, ...versions.flatMap((v) => [v.authorId, v.decidedById])]);
     const num = new Map(versions.map((v) => [v.id, v.version]));
@@ -303,6 +356,8 @@ export class ScriptLibraryService implements OnModuleInit {
         version: v.version, basedOn: v.basedOnId ? (num.get(v.basedOnId) ?? null) : null, status: v.status, risk: v.risk, description: v.description,
         contentSha256: v.contentSha256, contentBytes: v.contentBytes, author: ppl.get(v.authorId) ?? null, createdAt: v.createdAt, submittedAt: v.submittedAt,
         decidedBy: v.decidedById ? (ppl.get(v.decidedById) ?? null) : null, decidedAt: v.decidedAt,
+        // 0.206 (§200): needs a second person; has one (a review or a countersignature).
+        reviewRequired: v.reviewRequired, independentlyReviewed: independentlyApproved({ ...v, countersigned: !!v.countersign }),
       })),
       starter: s.createdById === STARTER_AUTHOR_ID,
       flags: await this.flagsOf(actor, s.id),
@@ -331,12 +386,18 @@ export class ScriptLibraryService implements OnModuleInit {
   async version(actor: ActorContext, scriptId: string, n: number) {
     const { s, view, v } = await this.loadVersion(actor, scriptId, n);
     const base = v.basedOnId ? await this.prisma.scriptVersion.findUnique({ where: { id: v.basedOnId }, select: { version: true, status: true } }) : null;
-    const ppl = await this.people([v.authorId, v.decidedById, ...v.contributorIds]);
+    const cs = await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
+    const ppl = await this.people([v.authorId, v.decidedById, cs?.reviewerId, ...v.contributorIds]);
     const checks = staticCheck(v.content, v.risk);
-    const contributor = v.contributorIds.includes(actor.userId);
+    const contributor = v.contributorIds.includes(actor.userId) || v.authorId === actor.userId;
     const reviewer = view === 'full' && this.canReview(actor, s);
-    // 0.40: asked only when it matters (a contributor looking at a version in review).
-    const solo = contributor && reviewer && v.status === 'IN_REVIEW' ? await this.approvalMode.allowlistDirect() : false;
+    // 0.206 (§200): an approved version that needs, and lacks, an independent review may be countersigned.
+    const independent = independentlyApproved({ ...v, countersigned: !!cs });
+    const unreviewed = v.status === 'APPROVED' && v.reviewRequired && !independent;
+    const open = v.status === 'IN_REVIEW' || unreviewed;
+    // 0.40: asked only when it matters (a contributor looking at a version in review). 0.206: never for one that needs an independent review.
+    const solo = contributor && reviewer && v.status === 'IN_REVIEW' && !v.reviewRequired ? await this.approvalMode.allowlistDirect() : false;
+    const why = v.reviewRequired ? await this.reviewNeed(this.prisma, s.id, v.version, v.risk, v.contentSha256) : null;
     const author = view === 'full' && this.canAuthor(actor, s) && v.authorId === actor.userId;
     return {
       script: { id: s.id, name: s.name, scope: s.scope.toLowerCase(), businessId: s.customerId, businessName: s.customer?.name ?? null },
@@ -348,16 +409,27 @@ export class ScriptLibraryService implements OnModuleInit {
       author: ppl.get(v.authorId) ?? null, createdAt: v.createdAt, submittedAt: v.submittedAt,
       contributors: view === 'full' ? v.contributorIds.map((id) => ppl.get(id) ?? { id, name: 'a removed user' }) : undefined,
       decision: v.decidedById ? { by: ppl.get(v.decidedById) ?? null, at: v.decidedAt, note: v.decisionNote, approvedSha256: v.approvedSha256, selfReviewed: v.selfReviewed, autoApproved: v.autoApproved } : null,
+      // 0.206 (§200): the owner's rule of 2026-12-15, as it applies to this version.
+      review: {
+        required: v.reviewRequired,
+        reason: v.reviewRequired ? (why ? REVIEW_REASON_TEXT[why] : 'It needed an independent review when it was written.') : null,
+        independent,
+        // In review and waiting for someone who contributed none of it.
+        waitingForSecondPerson: v.status === 'IN_REVIEW' && v.reviewRequired,
+        // Approved automatically or self-reviewed before 0.206, and never independently reviewed. Not revoked; not proposed automatically.
+        notIndependentlyReviewed: unreviewed,
+        countersign: cs ? { by: ppl.get(cs.reviewerId) ?? { id: cs.reviewerId, name: 'a removed user' }, at: cs.createdAt, note: cs.note, reviewedSha256: cs.reviewedSha256 } : null,
+      },
       staticChecks: { ...checks, disclaimer: 'Pattern matches only. A script with no findings is not thereby safe; read it.' },
       you: {
         canSubmit: author && v.status === 'DRAFT',
         canWithdraw: author && v.status === 'IN_REVIEW',
-        canReview: reviewer && v.status === 'IN_REVIEW' && (!contributor || solo),
+        canReview: reviewer && open && (!contributor || solo),
         // 0.40: said plainly when the author may review their own version.
         selfReview: solo,
         cannotReviewBecause: !reviewer ? 'You do not have the review permission for this script.'
-          : contributor && !solo ? 'You wrote or edited this content, so someone else must review it.'
-          : v.status !== 'IN_REVIEW' ? 'Only a version in review can be approved or rejected.' : null,
+          : contributor && !solo ? (v.reviewRequired ? 'You wrote or edited this content and it needs an independent review, so a second person must approve it. Direct mode does not change that.' : 'You wrote or edited this content, so someone else must review it.')
+          : !open ? 'Only a version in review can be approved or rejected.' : null,
         canEdit: view === 'full' && this.canAuthor(actor, s),
         // 0.111: enabling is the Run panel's (script-run); this only says whether you may.
         canEnable: mayEnable(actor, s),
@@ -405,22 +477,23 @@ export class ScriptLibraryService implements OnModuleInit {
       if (!customer) throw new NotFoundException('Business not found');
     }
     // 0.197: saving approves it, so saving asks what approving asked.
-    assertFresh(freshMethod, { action: 'scripts.review', message: 'Saving a script approves it. Confirm it is you.' });
+    assertFresh(freshMethod, { action: 'scripts.review', message: FRESH_SAVE });
     const h = hashVersion(d);
     try {
       return await this.prisma.$transaction(async (tx) => {
         const s = await tx.script.create({
           data: { scope: d.scope === 'global' ? 'GLOBAL' : 'BUSINESS', customerId: customer?.id ?? null, tenantId: customer?.tenantId ?? actor.tenantId ?? null, name: d.name, createdById: actor.userId },
         });
+        const why = await this.reviewNeed(tx, s.id, 1, d.risk, h.contentSha256);
         const v = await tx.scriptVersion.create({
           data: {
             scriptId: s.id, version: 1, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
-            parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: actor.userId, contributorIds: [actor.userId],
+            parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: actor.userId, contributorIds: [actor.userId], reviewRequired: !!why,
           },
         });
         await tx.activityLog.create({ data: this.audit.entry({ ...this.auditBase(actor, s), action: 'SCRIPT_CREATED', resource: 'script', resourceId: s.id, meta: this.versionMeta(s, v) }) });
-        await this.autoApprove(tx, s, v, actor);
-        return { id: s.id, version: v.version, status: 'APPROVED' as const, contentSha256: v.contentSha256 };
+        const status = await this.autoApprove(tx, s, v, actor);
+        return { id: s.id, version: v.version, status, contentSha256: v.contentSha256, ...this.heldFor(why) };
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'NAME_TAKEN', message: 'A script with that name already exists here.' });
@@ -442,23 +515,28 @@ export class ScriptLibraryService implements OnModuleInit {
       throw new ConflictException({ code: 'NO_CHANGE', message: 'Nothing changed from the version this was edited from.' });
     }
     const contributorIds = contributorsOf(actor.userId, base);
-    assertFresh(freshMethod, { action: 'scripts.review', message: 'Saving a script approves it. Confirm it is you.' });
+    assertFresh(freshMethod, { action: 'scripts.review', message: FRESH_SAVE });
+    const baseReviewed = !!(await this.prisma.scriptCountersign.count({ where: { scriptVersionId: base.id } }));
     for (let attempt = 0; ; attempt++) {
       const last = await this.prisma.scriptVersion.findFirst({ where: { scriptId: s.id }, orderBy: { version: 'desc' }, select: { version: true } });
       try {
         return await this.prisma.$transaction(async (tx) => {
+          const version = (last?.version ?? 0) + 1;
+          const why = await this.reviewNeed(tx, s.id, version, d.risk, h.contentSha256);
+          // 0.206: for a version that needs review, the authors of an unreviewed base count as contributors too.
+          const ids = reviewContributors(contributorIds, { ...base, countersigned: baseReviewed }, !!why);
           const v = await tx.scriptVersion.create({
             data: {
-              scriptId: s.id, version: (last?.version ?? 0) + 1, basedOnId: base.id, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
-              parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: actor.userId, contributorIds,
+              scriptId: s.id, version, basedOnId: base.id, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
+              parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: actor.userId, contributorIds: ids, reviewRequired: !!why,
             },
           });
           await tx.activityLog.create({ data: this.audit.entry({
             ...this.auditBase(actor, s), action: 'SCRIPT_VERSION_CREATED', resource: 'script_version', resourceId: v.id,
-            meta: { ...this.versionMeta(s, v), basedOn: base.version, basedOnSha256: base.contentSha256, contributors: contributorIds.length },
+            meta: { ...this.versionMeta(s, v), basedOn: base.version, basedOnSha256: base.contentSha256, contributors: ids.length, reviewRequired: !!why },
           }) });
-          await this.autoApprove(tx, s, v, actor);
-          return { id: s.id, version: v.version, status: 'APPROVED' as const, contentSha256: v.contentSha256 };
+          const status = await this.autoApprove(tx, s, v, actor);
+          return { id: s.id, version: v.version, status, contentSha256: v.contentSha256, ...this.heldFor(why) };
         });
       } catch (e) {
         // Two editors at once: the second takes the next number.
@@ -485,13 +563,18 @@ export class ScriptLibraryService implements OnModuleInit {
     return { version: v.version, status: to };
   }
 
-  /** 0.197: submitting a draft approves it automatically, so it asks for a fresh sign-in like saving. */
+  /** 0.197: submitting a draft approves it automatically, so it asks for a fresh sign-in like saving. 0.206: unless it needs an independent review. */
   async submit(actor: ActorContext, scriptId: string, n: number, freshMethod: string | null = null) {
-    assertFresh(freshMethod, { action: 'scripts.review', message: 'Saving a script approves it. Confirm it is you.' });
+    assertFresh(freshMethod, { action: 'scripts.review', message: FRESH_SAVE });
     await this.move(actor, scriptId, n, 'DRAFT', 'IN_REVIEW', 'SCRIPT_VERSION_SUBMITTED');
     const { s, v } = await this.loadVersion(actor, scriptId, n);
-    await this.prisma.$transaction((tx) => this.autoApprove(tx, s, v, actor, 'IN_REVIEW'));
-    return { version: v.version, status: 'APPROVED' as const };
+    const status = await this.prisma.$transaction((tx) => this.autoApprove(tx, s, v, actor, 'IN_REVIEW'));
+    return { version: v.version, status };
+  }
+
+  /** 0.206: what a save that was held for an independent review says, and why. */
+  private heldFor(why: ReviewReason | null) {
+    return why ? { reviewRequired: true as const, waitingFor: 'a second person' as const, reason: REVIEW_REASON_TEXT[why] } : {};
   }
 
   // ── 0.197: delete and flag ───────────────────────────────────────────────
@@ -586,12 +669,26 @@ export class ScriptLibraryService implements OnModuleInit {
       await refuse('same_person');
       throw new ForbiddenException({ code: 'SAME_PERSON', message: 'You wrote or edited this content. Someone else must review it.' });
     }
-    if (v.status !== 'IN_REVIEW') throw new ConflictException({ code: 'NOT_IN_REVIEW', message: `This version is ${v.status.toLowerCase().replace('_', ' ')}; only a version in review can be decided.` });
+    // 0.206 (§200): a version that needs an independent review is never
+    // self-reviewed, direct mode or not. 0172 refuses it in the database too.
+    if (self && v.reviewRequired) {
+      await refuse('same_person_review_required');
+      throw new ForbiddenException({ code: 'SAME_PERSON', message: 'You wrote or edited this content, and it needs an independent review. Someone else must approve it, even in direct mode.' });
+    }
+    // 0.206: a version approved without the independent review it now needs
+    // (automatically, or self-reviewed, before 0.206) may be countersigned.
+    // APPROVED is final, so this records a ScriptCountersign; it cannot reject.
+    const countersigning = v.status === 'APPROVED' && v.reviewRequired && (v.autoApproved || v.selfReviewed);
+    if (countersigning) {
+      if (d.decision !== 'approve') throw new ConflictException({ code: 'APPROVE_ONLY', message: 'An approved version cannot be rejected. Flag it with your reason, or a Platform Admin can delete the script.' });
+      if (await this.prisma.scriptCountersign.count({ where: { scriptVersionId: v.id } })) throw new ConflictException({ code: 'ALREADY_REVIEWED', message: 'This version has already been independently reviewed.' });
+    } else if (v.status !== 'IN_REVIEW') throw new ConflictException({ code: 'NOT_IN_REVIEW', message: `This version is ${v.status.toLowerCase().replace('_', ' ')}; only a version in review can be decided.` });
     if (d.expectedSha256 !== v.contentSha256) {
       await refuse('hash_mismatch');
       throw new ConflictException({ code: 'HASH_MISMATCH', message: 'The content you reviewed is not this version\'s. Reload it and review again.' });
     }
     if (d.decision === 'approve') assertFresh(freshMethod, { action: 'scripts.review' });
+    if (countersigning) return this.countersign(actor, s, v, d.expectedSha256, d.note, freshMethod);
     const approve = d.decision === 'approve';
     const done = await this.prisma.$transaction(async (tx) => {
       const r = await tx.scriptVersion.updateMany({
@@ -601,11 +698,32 @@ export class ScriptLibraryService implements OnModuleInit {
       if (r.count !== 1) return false;
       await tx.activityLog.create({ data: this.audit.entry({
         ...this.auditBase(actor, s), action: approve ? 'SCRIPT_VERSION_APPROVED' : 'SCRIPT_VERSION_REJECTED', resource: 'script_version', resourceId: v.id,
-        meta: { ...this.versionMeta(s, v), note: d.note, approvedSha256: approve ? d.expectedSha256 : undefined, authorId: v.authorId, freshAuth: approve ? freshMethod : undefined, selfReviewed: selfReviewed || undefined },
+        meta: { ...this.versionMeta(s, v), note: d.note, approvedSha256: approve ? d.expectedSha256 : undefined, authorId: v.authorId, freshAuth: approve ? freshMethod : undefined, selfReviewed: selfReviewed || undefined, reviewRequired: v.reviewRequired || undefined },
       }) });
       return true;
     });
     if (!done) throw new ConflictException({ code: 'NOT_IN_REVIEW', message: 'This version changed state meanwhile. Reload it.' });
     return { version: v.version, status: approve ? 'APPROVED' : 'REJECTED', approvedSha256: approve ? d.expectedSha256 : null };
+  }
+
+  /**
+   * 0.206 (§200): the independent review of a version approved without one.
+   * The caller (review) has checked the reviewer's right, SAME_PERSON, the
+   * hash and the fresh sign-in. 0172's trigger checks them again.
+   */
+  private async countersign(actor: ActorContext, s: Script, v: ScriptVersion, sha: string, note: string, freshMethod: string | null) {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.scriptCountersign.create({ data: { scriptVersionId: v.id, reviewerId: actor.userId, reviewedSha256: sha, note } });
+        await tx.activityLog.create({ data: this.audit.entry({
+          ...this.auditBase(actor, s), action: 'SCRIPT_VERSION_COUNTERSIGNED', resource: 'script_version', resourceId: v.id,
+          meta: { ...this.versionMeta(s, v), note, reviewedSha256: sha, authorId: v.authorId, freshAuth: freshMethod, previously: v.autoApproved ? 'approved automatically' : 'self-reviewed' },
+        }) });
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'ALREADY_REVIEWED', message: 'This version has already been independently reviewed.' });
+      throw e;
+    }
+    return { version: v.version, status: 'APPROVED' as const, approvedSha256: sha, countersigned: true };
   }
 }

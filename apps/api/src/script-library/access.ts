@@ -102,3 +102,23 @@ export function libraryWhere(actor: ActorContext, scope: string | null): Prisma.
 export function listScope(actor: ActorContext, businessId?: string): string | null {
   return actor.isPlatformAdmin ? (businessId?.trim() || null) : (actor.businessId ?? null);
 }
+
+/**
+ * 0.206 (§200, the owner's decision of 2026-12-15): a version is
+ * independently approved when someone who contributed none of its content
+ * approved it over its hash — a review that was neither automatic nor a
+ * direct-mode self-review — or when such a person countersigned it later.
+ */
+export function independentlyApproved(v: { status: string; autoApproved: boolean; selfReviewed: boolean; countersigned?: boolean }): boolean {
+  return v.status === 'APPROVED' && ((!v.autoApproved && !v.selfReviewed) || v.countersigned === true);
+}
+
+/**
+ * 0.206: may this approved version be proposed to the approval signer? Low
+ * and medium risk approved automatically: yes, as 0.197 decided. A version
+ * that needs an independent review (high risk, high-risk content, or a risk
+ * lowered from high): only once it has one. Direct mode changes nothing.
+ */
+export function proposable(v: { status: string; reviewRequired: boolean; autoApproved: boolean; selfReviewed: boolean; countersigned?: boolean }): boolean {
+  return v.status === 'APPROVED' && (!v.reviewRequired || independentlyApproved(v));
+}

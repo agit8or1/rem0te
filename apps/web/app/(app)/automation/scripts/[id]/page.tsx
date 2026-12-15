@@ -18,7 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { FactList, ScriptSteps } from '@/components/automation/guide';
 import { scriptRunFacts } from '@/lib/automation-guide';
 import { ScriptRunPanel } from '@/components/scripts/script-run-panel';
-import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass, shortHash } from '@/components/scripts/script-ui';
+import { ReviewBadge, ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass, shortHash } from '@/components/scripts/script-ui';
 import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
@@ -32,7 +32,7 @@ import { ScrollRegion } from '@/components/common/scroll-region';
 type Person = { id: string; name: string } | null;
 interface ScriptData {
   id: string; name: string; scope: 'global' | 'business'; businessName: string | null; createdAt: string; createdBy: Person; view: 'full' | 'approved_only';
-  versions: { version: number; basedOn: number | null; status: string; risk: string; description: string; contentSha256: string; author: Person; createdAt: string; decidedBy: Person; decidedAt: string | null }[];
+  versions: { version: number; basedOn: number | null; status: string; risk: string; description: string; contentSha256: string; author: Person; createdAt: string; decidedBy: Person; decidedAt: string | null; reviewRequired?: boolean; independentlyReviewed?: boolean }[];
   you: { canAuthor: boolean; canReview: boolean; canEdit?: boolean; canDelete?: boolean; canFlag?: boolean; canResolveFlags?: boolean };
   /** 0.197: open flags. A Platform Admin reads every one; anyone else, how many and their own. */
   flags?: { open: number; items: { id: string; version: number | null; reason: string; by: Person; mine: boolean; createdAt: string }[] };
@@ -43,6 +43,11 @@ interface VersionData {
   content: string; contentBytes: number; contentSha256: string; definitionSha256: string; author: Person; createdAt: string; submittedAt: string | null;
   contributors?: Person[];
   decision: { by: Person; at: string; note: string; approvedSha256: string | null; selfReviewed?: boolean; autoApproved?: boolean } | null;
+  /** 0.206 (§200): the independent-review rule as it applies to this version. */
+  review?: {
+    required: boolean; reason: string | null; independent: boolean; waitingForSecondPerson: boolean; notIndependentlyReviewed: boolean;
+    countersign: { by: Person; at: string; note: string; reviewedSha256: string } | null;
+  };
   staticChecks: { checkerVersion: number; findings: Finding[]; truncated: boolean; disclaimer: string };
   you: { canSubmit: boolean; canWithdraw: boolean; canReview: boolean; cannotReviewBecause: string | null; canEdit: boolean; selfReview?: boolean };
 }
@@ -68,7 +73,14 @@ export default function ScriptPage() {
 
   const edit = useMutation({
     mutationFn: (body: Parameters<typeof scriptsApi.newVersion>[1]) => scriptsApi.newVersion(id, body),
-    onSuccess: (r) => { toast({ title: `Version ${r.data.data.version} saved and approved`, description: 'Approved automatically. It goes to the approval signer within a minute.' }); setEditing(false); setSelected(r.data.data.version); refresh(); },
+    onSuccess: (r) => {
+      const d = r.data.data as { version: number; status: string; reason?: string };
+      // 0.206: a high-risk version (or one lowering the risk from high) waits for a second person.
+      toast(d.status === 'IN_REVIEW'
+        ? { title: `Version ${d.version} saved: waiting for a second person`, description: `${d.reason ?? 'It needs an independent review.'} Someone who did not write or edit it must approve it before it can be proposed to the approval signer.` }
+        : { title: `Version ${d.version} saved and approved`, description: 'Approved automatically. It goes to the approval signer within a minute.' });
+      setEditing(false); setSelected(d.version); refresh();
+    },
     onError: (e) => toast({ title: 'Not saved', description: apiMessage(e, 'The new version was refused.'), variant: 'destructive' }),
   });
 
@@ -93,7 +105,7 @@ export default function ScriptPage() {
         <Card className="mb-4">
           <CardHeader className="pb-3"><CardTitle className="text-sm">New version, edited from version {v.version}</CardTitle></CardHeader>
           <CardContent>
-            <VersionEditor initial={v} submitLabel="Save (approved automatically)" busy={edit.isPending} onCancel={() => setEditing(false)}
+            <VersionEditor initial={v} submitLabel="Save (approved automatically unless high risk)" busy={edit.isPending} onCancel={() => setEditing(false)}
               onSubmit={(x) => edit.mutate({ ...x, basedOnVersion: v.version })} />
           </CardContent>
         </Card>
@@ -106,7 +118,10 @@ export default function ScriptPage() {
             {s.versions.map((x) => (
               <button key={x.version} type="button" onClick={() => { setSelected(x.version); setDiff(null); }} data-version={x.version}
                 className={`w-full text-left rounded-md border p-2 ${x.version === n ? 'border-primary bg-muted/50' : 'hover:bg-muted/30'}`}>
-                <div className="flex flex-wrap items-center gap-2"><strong>v{x.version}</strong><StatusBadge status={x.status} /></div>
+                <div className="flex flex-wrap items-center gap-2"><strong>v{x.version}</strong><StatusBadge status={x.status} />
+                  {x.reviewRequired && x.status === 'IN_REVIEW' && <ReviewBadge review={{ required: true, independent: false, waitingForSecondPerson: true, notIndependentlyReviewed: false }} />}
+                  {x.reviewRequired && x.status === 'APPROVED' && !x.independentlyReviewed && <ReviewBadge review={{ required: true, independent: false, waitingForSecondPerson: false, notIndependentlyReviewed: true }} />}
+                </div>
                 <p className="text-xs text-muted-foreground mt-0.5">{x.author?.name ?? 'unknown'} · {formatDate(x.createdAt)}{x.basedOn ? ` · from v${x.basedOn}` : ''}</p>
               </button>
             ))}
@@ -275,9 +290,10 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
   const fail = (title: string) => (e: unknown) => toast({ title, description: apiMessage(e, 'Refused.'), variant: 'destructive' });
   const submit = useMutation({ mutationFn: () => scriptsApi.submit(id, v.version), onSuccess: () => { toast({ title: 'Approved automatically', description: 'It goes to the approval signer within a minute.' }); onChanged(); }, onError: fail('Not submitted') });
   const withdraw = useMutation({ mutationFn: () => scriptsApi.withdraw(id, v.version), onSuccess: () => { toast({ title: 'Withdrawn to draft' }); onChanged(); }, onError: fail('Not withdrawn') });
+  const countersigning = !!v.review?.notIndependentlyReviewed;
   const review = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => scriptsApi.review(id, v.version, { decision, expectedSha256: v.contentSha256, note: note.trim() }),
-    onSuccess: (r) => { toast({ title: r.data.data.status === 'APPROVED' ? 'Approved' : 'Rejected', description: r.data.data.status === 'APPROVED' ? 'Recorded against this exact content hash. Nothing has been run.' : undefined }); onChanged(); },
+    onSuccess: (r) => { toast({ title: countersigning ? 'Independently reviewed' : r.data.data.status === 'APPROVED' ? 'Approved' : 'Rejected', description: r.data.data.status === 'APPROVED' ? 'Recorded against this exact content hash. Nothing has been run.' : undefined }); onChanged(); },
     onError: fail('Not recorded'),
   });
   const danger = v.staticChecks.findings.filter((f) => f.severity === 'danger').length;
@@ -288,10 +304,20 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
     <>
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm flex flex-wrap items-center gap-2">Version {v.version}<StatusBadge status={v.status} /><RiskBadge risk={v.risk} /></CardTitle>
+          <CardTitle className="text-sm flex flex-wrap items-center gap-2">Version {v.version}<StatusBadge status={v.status} /><RiskBadge risk={v.risk} /><ReviewBadge review={v.review} /></CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="whitespace-pre-wrap">{v.description}</p>
+          {v.review?.waitingForSecondPerson && (
+            <p className="text-xs rounded-md border border-status-pending-base/40 bg-status-pending-soft p-2" data-testid="script-second-person">
+              <strong>Waiting for a second person.</strong> {v.review.reason} It is not approved automatically, it is not sent to the approval signer, and its author cannot approve it, even when the signer is in direct mode.
+            </p>
+          )}
+          {v.review?.notIndependentlyReviewed && (
+            <p className="text-xs rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2" data-testid="script-not-independent">
+              <strong>Approved without an independent review.</strong> {v.review.reason} It was approved {v.decision?.autoApproved ? 'automatically' : 'by its own author in direct mode'} before that was required. It was not revoked, so anything already on the approval signer&apos;s allowlist keeps running, but it is not proposed automatically until someone who did not write it reviews it here.
+            </p>
+          )}
           <ScriptSteps status={v.status} />
           <dl className="grid grid-cols-1 sm:grid-cols-[10rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             <dt className="text-muted-foreground">Written by</dt><dd>{v.author?.name ?? 'unknown'}, {formatDate(v.createdAt)}{v.basedOn ? ` (edited from v${v.basedOn})` : ''}</dd>
@@ -303,6 +329,8 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
             {v.submittedAt && (<><dt className="text-muted-foreground">Submitted</dt><dd>{formatDate(v.submittedAt)}</dd></>)}
             {v.decision && (<><dt className="text-muted-foreground">{v.status === 'APPROVED' ? 'Approved' : 'Rejected'}</dt>
               <dd>by {v.decision.by?.name ?? 'unknown'}, {formatDate(v.decision.at)}: &ldquo;{v.decision.note}&rdquo;{v.decision.approvedSha256 ? ` · over ${shortHash(v.decision.approvedSha256)}` : ''}{v.decision.selfReviewed ? ' · self-reviewed (direct mode)' : ''}{v.decision.autoApproved ? ' · approved automatically when saved; nobody reviewed it' : ''}</dd></>)}
+            {v.review?.countersign && (<><dt className="text-muted-foreground">Independently reviewed</dt>
+              <dd>by {v.review.countersign.by?.name ?? 'unknown'}, {formatDate(v.review.countersign.at)}: &ldquo;{v.review.countersign.note}&rdquo; · over {shortHash(v.review.countersign.reviewedSha256)}</dd></>)}
           </dl>
           <details className="text-xs" data-testid="script-run-facts">
             <summary className="cursor-pointer font-medium">How it runs on a device</summary>
@@ -349,7 +377,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
         </CardContent>
       </Card>
 
-      {(v.you.canSubmit || v.you.canWithdraw || v.you.canReview || (v.status === 'IN_REVIEW' && v.you.cannotReviewBecause)) && (
+      {(v.you.canSubmit || v.you.canWithdraw || v.you.canReview || ((v.status === 'IN_REVIEW' || countersigning) && v.you.cannotReviewBecause)) && (
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-sm">Review</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
@@ -362,12 +390,13 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
             {v.you.canWithdraw && (
               <Button size="sm" variant="outline" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}><Undo2 className="h-4 w-4 mr-1" />Withdraw to draft</Button>
             )}
-            {v.status === 'IN_REVIEW' && !v.you.canReview && v.you.cannotReviewBecause && !v.you.canWithdraw && <p className="text-xs text-muted-foreground">{v.you.cannotReviewBecause}</p>}
+            {(v.status === 'IN_REVIEW' || countersigning) && !v.you.canReview && v.you.cannotReviewBecause && !v.you.canWithdraw && <p className="text-xs text-muted-foreground" data-testid="script-cannot-review">{v.you.cannotReviewBecause}</p>}
             {v.status === 'IN_REVIEW' && !v.you.canReview && v.you.canWithdraw && <p className="text-xs text-muted-foreground">You wrote this version, so someone else must review it.</p>}
             {v.you.canReview && (
               <div className="space-y-2" data-review>
                 {v.you.selfReview && <p className="text-xs" data-self-review>The approval signer is in direct mode (its default policy), so you may review a version you wrote. It is recorded as a self-review, not an independent one.</p>}
                 <p className="text-xs">You are reviewing content <code className="font-mono">{shortHash(v.contentSha256)}</code>. An approval records that exact hash; any later edit is a new version that needs its own review. {askReview ? 'Approving asks you to confirm it is you, and runs nothing.' : 'Approving runs nothing.'}</p>
+                {countersigning && <p className="text-xs" data-testid="script-countersign">This version is already approved, without an independent review. Approving here records yours, as the second person; it can then be proposed to the approval signer. An approved version cannot be rejected: flag it with your reason instead.</p>}
                 <div className="space-y-1">
                   <Label htmlFor="rv-note" className="text-xs">Note (what you checked, or why not)</Label>
                   <Textarea id="rv-note" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -378,7 +407,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" disabled={note.trim().length < 3 || (danger > 0 && !ack) || review.isPending} onClick={() => review.mutate('approve')}><Check className="h-4 w-4 mr-1" />Approve</Button>
-                  <Button size="sm" variant="destructive" disabled={note.trim().length < 3 || review.isPending} onClick={() => review.mutate('reject')}><X className="h-4 w-4 mr-1" />Reject</Button>
+                  {!countersigning && <Button size="sm" variant="destructive" disabled={note.trim().length < 3 || review.isPending} onClick={() => review.mutate('reject')}><X className="h-4 w-4 mr-1" />Reject</Button>}
                 </div>
               </div>
             )}

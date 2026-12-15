@@ -1076,6 +1076,16 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
       check('pure: allowlistDirect reads only the default policy', core.allowlistDirect(direct) === false && core.allowlistDirect({ default: { customerSignoff: false, approval: 'direct' }, businesses: {} }) === true);
       const raw = { allowlistId: randomBytes(16).toString('hex'), scriptId: 'scr_x00000001', versionId: 'ver_x00000001', name: 'x', version: 1, description: 'x', businessId: BIZ_A, businessName: 'Acme', language: 'powershell', targetOs: 'windows', risk: 'medium', parameters: [], content: 'Write-Output 1\n', contentSha256: sr.sha256Hex('Write-Output 1\n'), contributors: [{ userId: 'user_a0000001', name: 'A' }], reviewedBy: { userId: 'user_a0000001', name: 'A', at: now.toISOString() }, proposedBy: { userId: 'user_a0000001', name: 'A' } };
       check('pure: admitScriptProposal — a self-reviewed entry only in direct, and then ACTIVE', code(() => core.admitScriptProposal(raw, now)) === 'invalid_script' && core.admitScriptProposal(raw, now, true).status === 'ACTIVE');
+      // 0.206 (§200): a high-risk script needs an independent library review, in every mode.
+      const hi = { ...raw, risk: 'high', allowlistId: randomBytes(16).toString('hex') };
+      check('§200 pure: a high-risk self-reviewed proposal is refused, direct mode included', code(() => core.admitScriptProposal(hi, now, true)) === 'independent_review_required' && code(() => core.admitScriptProposal(hi, now, false)) === 'invalid_script');
+      const auto = { ...hi, reviewedBy: { userId: 'rem0te-auto-approval', name: 'Rem0te: approved automatically, not reviewed', at: now.toISOString() } };
+      check('§200 pure: a high-risk proposal reviewed only by the automatic approver is refused, direct or not', code(() => core.admitScriptProposal(auto, now, true)) === 'independent_review_required' && code(() => core.admitScriptProposal(auto, now, false)) === 'independent_review_required');
+      const indep = { ...hi, reviewedBy: { userId: 'user_b0000002', name: 'B', at: now.toISOString() } };
+      check('§200 pure: a high-risk proposal reviewed by someone who wrote none of it is admitted (ACTIVE in direct, awaiting otherwise)', core.admitScriptProposal(indep, now, true).status === 'ACTIVE' && core.admitScriptProposal(indep, now, false).status === 'AWAITING_APPROVAL');
+      check('§200 pure: low and medium approved automatically are still admitted, as 0.197 decided', core.admitScriptProposal({ ...auto, risk: 'medium' }, now, true).status === 'ACTIVE' && core.admitScriptProposal({ ...auto, risk: 'low' }, now, false).status === 'AWAITING_APPROVAL');
+      check('§200: the signer\'s automatic-approver id is the library\'s', core.LIBRARY_AUTO_APPROVER_ID === 'rem0te-auto-approval'
+        && readFileSync(join(here, '..', 'src', 'script-library', 'access.ts'), 'utf8').includes(`export const AUTO_APPROVER_ID = '${core.LIBRARY_AUTO_APPROVER_ID}';`));
     }
     await s4.close();
     rmSync(d4, { recursive: true, force: true });

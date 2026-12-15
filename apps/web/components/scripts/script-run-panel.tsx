@@ -44,6 +44,10 @@ interface Readiness {
   allowlistDirect?: boolean;
   allowlist: { id: string; status: string; approvalUrl: string; contentSha256: string; createdAt: string; revokedAt: string | null; revokeReason: string | null } | null;
   revoked: boolean;
+  /** 0.206 (§200): whether it needs, and has, an independent review; without one it is never proposed. */
+  review?: { required: boolean; independent: boolean; proposable: boolean; why: string | null };
+  /** 0.206: the automatic proposal queue's state for it (attempts, next attempt, last error). */
+  proposal?: { status: 'PENDING' | 'FAILED'; attempts: number; nextAttemptAt: string | null; lastError: string | null; lastErrorAt: string | null } | null;
   timeouts: number[]; maxTargets: number; maxOutputBytes: number; retentionDays: number;
   you: { canPropose: boolean; canRevoke: boolean; canRun: boolean };
   warnings: string[]; acknowledge: string; proven: string;
@@ -131,8 +135,19 @@ export function ScriptRunPanel({ versionId }: { versionId: string }) {
           {!e && !r.revoked && <p className="text-xs text-muted-foreground">{r.allowlistDirect
             ? `Not proposed yet. The approval signer is in direct mode: proposing it adds its SHA-256 to the signer\u2019s allowlist at once${askPropose ? ', after you confirm it is you' : ''}.`
             : <>Not enabled yet. Someone at L3 or above enables it by proposing it here; two approvers on the approval roster who did not write it then read it on the signer&apos;s page and add its SHA-256.</>}</p>}
-          {!e && !r.revoked && !r.you.canPropose && r.version.status === 'APPROVED' && (
+          {!e && !r.revoked && r.review && !r.review.proposable && r.review.why && (
+            <p className="text-xs" data-testid="script-needs-second-person">{r.review.why}</p>
+          )}
+          {!e && !r.revoked && !r.you.canPropose && r.version.status === 'APPROVED' && r.review?.proposable !== false && (
             <p className="text-xs" data-testid="script-enable-needs-l3">Enabling a script needs the Enable scripts permission (L3 and above).</p>
+          )}
+          {!e && r.proposal && (r.proposal.attempts > 0 || r.proposal.status === 'FAILED') && (
+            <p className="text-xs" data-testid="script-proposal-state">
+              {r.proposal.status === 'FAILED'
+                ? `The automatic proposal gave up after ${r.proposal.attempts} attempt${r.proposal.attempts === 1 ? '' : 's'}`
+                : `The automatic proposal has failed ${r.proposal.attempts} time${r.proposal.attempts === 1 ? '' : 's'}${r.proposal.nextAttemptAt ? `; next attempt ${formatDate(r.proposal.nextAttemptAt)}` : ''}`}
+              {r.proposal.lastError ? `. Last error: ${r.proposal.lastError}` : ''}.{r.proposal.status === 'FAILED' && r.you.canPropose ? ' Proposing it here tries again.' : ''}
+            </p>
           )}
           {e && <p className="text-xs text-muted-foreground">Entry for content <code className="font-mono">{shortHash(e.contentSha256)}</code>, proposed {formatDate(e.createdAt)}.{e.revokedAt ? ` Revoked ${formatDate(e.revokedAt)}${e.revokeReason ? `: ${e.revokeReason}` : ''}.` : ''}</p>}
           {r.revoked && <p className="text-xs">This content was revoked. Revocation is permanent: the approval signer will never allow these exact bytes again. Edit it into a new version and have that reviewed.</p>}

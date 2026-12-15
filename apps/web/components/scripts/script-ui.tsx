@@ -68,6 +68,20 @@ export function StatusBadge({ status }: { status: string }) {
   return <Shared tone={SCRIPT_TONE[status] ?? 'neutral'} label={s.label} />;
 }
 
+/**
+ * 0.206 (§200): where a version stands against the owner's rule of
+ * 2026-12-15 — a high-risk version (or one lowering a script's risk from
+ * high) needs a second person who wrote none of it. Nothing when the rule
+ * does not apply.
+ */
+export function ReviewBadge({ review }: { review?: { required: boolean; independent: boolean; waitingForSecondPerson: boolean; notIndependentlyReviewed: boolean } | null }) {
+  if (!review?.required) return null;
+  if (review.waitingForSecondPerson) return <Shared tone="pending" label="Waiting for a second person" />;
+  if (review.notIndependentlyReviewed) return <Shared tone="warning" label="Not independently reviewed" />;
+  if (review.independent) return <Shared tone="success" label="Independently reviewed" />;
+  return null;
+}
+
 export function RiskBadge({ risk }: { risk: string }) {
   return <Shared tone={risk === 'high' ? 'critical' : risk === 'medium' ? 'warning' : 'neutral'} label={`${risk} risk`} />;
 }

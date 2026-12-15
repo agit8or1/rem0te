@@ -6690,4 +6690,76 @@ stopping at five, the overview's counts, the work queue's overdue and failed
 rows, and the lease holding both instances off until it runs out).
 **No rotation has been staged by this queue on a real server or acknowledged by a real device.**
 
+§200 (0.206) is independent review for high-risk scripts
+(`sec.script-high-risk-review`) and the automatic proposal queue
+(`sec.script-proposal-queue`). It **partly reverses §187** on the owner's
+decision of 2026-12-15. A version that needs an independent review is no
+longer approved when it is saved. That is a high-risk version, a version
+whose exact content (SHA-256) was declared high risk in any version, or one
+that lowers a script's risk from high (`reviewRequired`, migration 0172,
+`definition.ts reviewReason`). It waits In review until someone who
+contributed none of it approves it, over the hash their page showed. Direct
+mode does not let its author review it. Any change is a new version that
+needs its own approval. Low and medium risk are still approved on save, as
+§187 decided. The checks hold:
+- 0172 fixes `reviewRequired` when a version is written. Its trigger computes
+  the same rule in SQL and refuses a version written with less, any change
+  to the flag, and an automatic or self-reviewed approval of a version that
+  has it. `autoApprove` stops such a version at IN_REVIEW, audited as
+  `SCRIPT_VERSION_HELD_FOR_REVIEW`, and `approveWaiting` never touches one.
+  `review()` refuses its contributors after the direct-mode probe
+  (`same_person_review_required`). For such a version, the authors of an
+  unreviewed base count as contributors (`reviewContributors`);
+- the risk is in `definitionSha256`, and the approval binds `contentSha256`.
+  Relabelling high-risk bytes as low, editing a high-risk version down to
+  low, or editing from an older low version all need a second person;
+- nothing already approved is revoked. A version approved automatically or
+  self-reviewed before 0.206 that now needs review keeps its status and any
+  live entry, so its runs and schedules keep going. It is shown as *not
+  independently reviewed* (version page, list, pending approvals, the Run
+  panel, `/healthz`) and is never proposed automatically. An independent
+  reviewer may countersign it through the same review route: a
+  `ScriptCountersign` row, written once by a non-contributor over its own
+  hash (0172 trigger) and audited as `SCRIPT_VERSION_COUNTERSIGNED`. That
+  makes it proposable, naming the countersigner to the signer;
+- `proposable()` (access.ts) gates every proposal: the sweep's SQL
+  (`proposal-sql.ts ELIGIBLE`), its re-read, `propose()` (409
+  `INDEPENDENT_REVIEW_REQUIRED`, asked before the signer), and
+  `sendProposal` itself;
+- the approval signer refuses a high-risk proposal whose `reviewedBy` is the
+  automatic approver or a contributor, in every mode
+  (`independent_review_required`, `admitScriptProposal`). It holds even if
+  the portal does not. The signer cannot verify the library's record: a
+  portal that lies about the reviewer gets past this, as it could before,
+  and in direct mode nothing else stops it. The agent verifies the signed
+  plan's script block, the content hash, the arguments and SAME_PERSON
+  against the plan's approvers (`internal/action/script.go scriptPrecheck`).
+  It does not look at risk or review, by design, because older approvals
+  must keep running;
+- the queue: eligibility is decided in the database (the newest approved
+  version of an undeleted script, no entry, proposable, not leased, not
+  backing off, not given up). The sweep walks it from a persistent cursor
+  (`ScriptSweepCursor`) in batches of 50, and the revocation of deleted
+  scripts walks its own cursor. Nothing ahead in order can starve a version
+  any more. Each proposal is a `ScriptProposalState` row, claimed by a
+  conditional write under a lease. Its allowlist id and its exact bytes are
+  chosen once and resent verbatim, so a proposal the signer stored but the
+  portal never recorded is recognised (`recovered`), never duplicated. The
+  entry's id is its primary key, so two instances record one entry.
+  Refusals back off (1 minute doubling to 6 hours) and give up after 8
+  attempts, or at once for a refusal that cannot change. Each attempt keeps
+  its last error, and giving up is audited
+  (`SCRIPT_ALLOWLIST_PROPOSAL_FAILED`). `/healthz` (with its token) and
+  `rem0te-external-check.py` report waiting, retrying, failed, not
+  independently reviewed and pending revocations.
+
+`e2e-script-high-risk.mjs` proves each of these against a scratch database
+and a loopback signer in direct mode: 630 superseded, backing-off and
+unreviewed versions ahead of an eligible one, two sweeps at once, and an
+interrupted proposal. A signer entry orphaned by the old bug before 0.206
+cannot be found from the portal, because the signer's internal API has no
+listing route. Its operator sees it with `script list`. No plan names it,
+because the portal names only entries it recorded
+(`sec.script-proposal-orphans`).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

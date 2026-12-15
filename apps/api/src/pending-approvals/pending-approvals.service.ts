@@ -33,7 +33,9 @@ type Read = PendingItem & { by: string | null };
  *   script_enable   a version proposed to the signer's allowlist, on a script
  *                   this person sees in full (script-library/access.ts viewOf).
  *   script_review   a version in review that this person may review (the
- *                   library's canReview rule), not one they wrote or edited.
+ *                   library's canReview rule), not one they wrote or edited;
+ *                   0.206: and one approved without the independent review
+ *                   it needs, until it is countersigned.
  *   technician_access  TechniciansService.pendingApprovals: the Business
  *                   Owner of the customer, or a Platform Admin.
  *
@@ -188,9 +190,15 @@ export class PendingApprovalsService {
 
   private async scriptReview(actor: ActorContext) {
     const rows = await this.prisma.scriptVersion.findMany({
-      where: { status: 'IN_REVIEW', NOT: { contributorIds: { has: actor.userId } }, script: this.scriptCandidates(actor) },
+      where: {
+        // 0.206 (§200): and a version approved, before 0.206, without the
+        // independent review it needs (automatically or self-reviewed), until
+        // someone countersigns it. Neither is ever shown to a contributor.
+        OR: [{ status: 'IN_REVIEW' }, { status: 'APPROVED', reviewRequired: true, OR: [{ autoApproved: true }, { selfReviewed: true }], countersign: null }],
+        NOT: { contributorIds: { has: actor.userId } }, script: { ...this.scriptCandidates(actor), deletedAt: null },
+      },
       select: {
-        id: true, version: true, submittedAt: true, createdAt: true,
+        id: true, version: true, submittedAt: true, createdAt: true, status: true, reviewRequired: true,
         script: { select: { id: true, name: true, scope: true, customerId: true, customer: { select: { id: true, name: true } } } },
       },
       orderBy: { createdAt: 'asc' }, take: 200,
@@ -200,7 +208,8 @@ export class PendingApprovalsService {
     return {
       more: c.more,
       items: c.rows.map((v) => ({
-        id: v.id, title: v.script.name, detail: `version ${v.version}${v.script.scope === 'GLOBAL' ? ' · master catalog' : ''}`, business: v.script.customer ?? null,
+        id: v.id, title: v.script.name, business: v.script.customer ?? null,
+        detail: `version ${v.version}${v.script.scope === 'GLOBAL' ? ' · master catalog' : ''}${v.status === 'APPROVED' ? ' · approved automatically, not independently reviewed' : v.reviewRequired ? ' · waiting for a second person' : ''}`,
         since: (v.submittedAt ?? v.createdAt).toISOString(), href: `/automation/scripts/${v.script.id}`, by: null,
       })),
     };

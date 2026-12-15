@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Parameters, sha256Hex, definitionSha256 } from '../actions/script-run';
+import { independentlyApproved } from './access';
 
 /**
  * Script library: what a version IS, and how it is hashed.
@@ -57,6 +58,50 @@ export function contributorsOf(authorId: string, base: { status: string; contrib
   const out = new Set<string>([authorId]);
   if (base && base.status !== 'APPROVED') for (const c of base.contributorIds) out.add(c);
   return [...out];
+}
+
+/**
+ * 0.206 (§200): for a version that needs an independent review, its base's
+ * contributors count too unless the base was independently approved. Without
+ * this, A's high-risk version approved automatically before 0.206, given a
+ * one-character edit by B, could be approved by A: A's unreviewed code.
+ */
+export function reviewContributors(ids: string[], base: { status: string; contributorIds: string[]; autoApproved: boolean; selfReviewed: boolean; countersigned?: boolean } | null, reviewRequired: boolean): string[] {
+  if (!reviewRequired || !base || independentlyApproved(base)) return ids;
+  return [...new Set([...ids, ...base.contributorIds])];
+}
+
+/** 0.206 (§200): why a version needs an independent review, or null. */
+export type ReviewReason = 'high_risk' | 'high_risk_content' | 'risk_lowered';
+export const REVIEW_REASON_TEXT: Record<ReviewReason, string> = {
+  high_risk: 'It is high risk, so someone who did not write or edit it must approve it.',
+  high_risk_content: 'This exact content was declared high risk in another version, so someone who did not write or edit it must approve it.',
+  risk_lowered: 'It lowers the script\'s risk from high, so someone who did not write or edit it must approve it once.',
+};
+
+/**
+ * The owner's rule of 2026-12-15, as 0172's rem0te_script_review_required
+ * computes it in the database (which refuses a version written with less):
+ *
+ *   - the version is high risk; or
+ *   - its content (SHA-256) was declared high risk in any other version, so
+ *     saving the same bytes as low does not dodge the review; or
+ *   - an earlier version of the script is high risk and no version after the
+ *     newest of those was independently approved: lowering a script's risk
+ *     from high needs a second person, once.
+ *
+ * `prior` is every other version of the script with its own independence.
+ * Pure: the caller reads the rows.
+ */
+export function reviewReason(v: { risk: string; version: number }, prior: { version: number; risk: string; independent: boolean }[], contentDeclaredHigh: boolean): ReviewReason | null {
+  if (v.risk === 'high') return 'high_risk';
+  if (contentDeclaredHigh) return 'high_risk_content';
+  const highs = prior.filter((p) => p.version < v.version && p.risk === 'high').map((p) => p.version);
+  if (highs.length) {
+    const newest = Math.max(...highs);
+    if (!prior.some((p) => p.version > newest && p.version < v.version && p.independent)) return 'risk_lowered';
+  }
+  return null;
 }
 
 // ── Line diff (Myers, O((N+M)·D)) ────────────────────────────────────────────

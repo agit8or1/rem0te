@@ -1,6 +1,6 @@
-import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, AUTO_PROPOSER_ID, AUTO_PROPOSER_NAME } from '../script-library/access';
+import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, AUTO_PROPOSER_ID, AUTO_PROPOSER_NAME, independentlyApproved, proposable } from '../script-library/access';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { Script, ScriptAllowlistEntry, ScriptVersion } from '@prisma/client';
+import { Prisma, type Script, type ScriptAllowlistEntry, type ScriptCountersign, type ScriptProposalState, type ScriptVersion } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -14,6 +14,8 @@ import { RevocationRelay } from '../actions/revocations.controller';
 import { MAX_RING_TARGETS, MAX_WINDOW_HOURS, SCRIPT_RUN } from '../actions/catalog';
 import { assertFresh } from '../security-controls/review';
 import { Schedule, scheduledPlanWindow } from '../common/schedule';
+import { PROPOSE_BATCH, PROPOSE_LEASE_MS, REVOKE_BATCH, nextCursor, proposalOutcome } from './proposal-queue';
+import { ELIGIBLE } from './proposal-sql';
 import {
   MAX_SCRIPT_OUTPUT_BYTES, SCRIPT_OUTPUT_RETENTION_DAYS, TIMEOUT_MINUTES, ScriptRunParams, argumentsProblem, type ParameterDecl, type ScriptBlock, type ScriptProposal,
 } from '../actions/script-run';
@@ -64,8 +66,7 @@ const LIVE: string[] = ['AWAITING_APPROVAL', 'ACTIVE'];
 const SWEEP_EVERY_MS = 6 * 3600_000;
 /** 0.197: how often approved versions are proposed and deleted scripts' entries revoked. */
 const AUTO_PROPOSE_EVERY_MS = 60_000;
-/** After the signer refuses a proposal, wait this long before asking again. */
-const AUTO_PROPOSE_BACKOFF_MS = 30 * 60_000;
+const INDEPENDENT_REVIEW_REQUIRED = 'This version needs an independent review (high risk, high-risk content, or a risk lowered from high) and has none: someone who did not write or edit it must approve it in the library first. Direct mode does not change that.';
 
 function bad(e: z.ZodError) {
   return new BadRequestException({ code: 'INVALID_REQUEST', message: e.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -78,7 +79,8 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
   private first: ReturnType<typeof setTimeout> | null = null;
   private autoTimer: ReturnType<typeof setInterval> | null = null;
   private autoBusy = false;
-  private readonly refusedUntil = new Map<string, number>();
+  /** 0.206: this process's name on a proposal lease (ScriptProposalState). */
+  private readonly instance = randomBytes(8).toString('hex');
 
   constructor(
     private readonly prisma: PrismaService,
@@ -110,17 +112,29 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
    * newest approved version of a script that is not deleted, and only one
    * with no entry yet (a revoked one is never proposed again). A deleted
    * script's live entries are revoked on the signer, and agents told.
-   * Returns what it did.
+   *
+   * 0.206 (§200): never a version that needs an independent review and has
+   * none (access.ts proposable), whatever the signer's mode. Eligibility is
+   * decided in the database and walked from a persistent cursor, so versions
+   * that are superseded, refused or backing off can never starve one behind
+   * them; each proposal is a ScriptProposalState row (lease, bounded retries
+   * with exponential backoff, last error), so two instances or two passes
+   * never send it twice and an interrupted one is resent verbatim and
+   * recognised by the signer. Returns what it did.
    */
-  async autoPropose(now = Date.now()): Promise<{ proposed: number; revoked: number }> {
-    if (this.autoBusy || !this.signer.configured()) return { proposed: 0, revoked: 0 };
+  async autoPropose(now = Date.now()): Promise<{ proposed: number; revoked: number; failed: number }> {
+    if (this.autoBusy || !this.signer.configured()) return { proposed: 0, revoked: 0, failed: 0 };
     this.autoBusy = true;
-    let proposed = 0, revoked = 0;
+    let proposed = 0, revoked = 0, failed = 0;
     try {
+      const ids = await this.proposalCandidates(new Date(now));
+      // Read again through the model with the same rules: a version that
+      // changed since the query (approved anew, proposed by hand, its script
+      // deleted) is left for the next pass.
       const candidates = await this.prisma.scriptVersion.findMany({
-        where: { status: 'APPROVED', allowlistEntries: { none: {} }, script: { deletedAt: null } },
-        include: { script: { include: { customer: { select: { name: true } } } } },
-        orderBy: [{ scriptId: 'asc' }, { version: 'desc' }], take: 200,
+        where: { id: { in: ids }, status: 'APPROVED', allowlistEntries: { none: {} }, script: { deletedAt: null } },
+        include: { script: { include: { customer: { select: { name: true } } } }, countersign: true },
+        orderBy: [{ scriptId: 'asc' }, { version: 'desc' }],
       });
       const newest = new Map<string, number>();
       for (const v of await this.prisma.scriptVersion.groupBy({ by: ['scriptId'], where: { status: 'APPROVED', scriptId: { in: [...new Set(candidates.map((c) => c.scriptId))] } }, _max: { version: true } })) {
@@ -128,20 +142,27 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       }
       for (const v of candidates) {
         if (newest.get(v.scriptId) !== v.version) continue;
-        if ((this.refusedUntil.get(v.id) ?? 0) > now) continue;
+        if (!proposable({ ...v, countersigned: !!v.countersign })) continue;
         try {
           await this.sendProposal(v, { userId: AUTO_PROPOSER_ID });
-          this.refusedUntil.delete(v.id);
           proposed++;
         } catch (e) {
-          this.refusedUntil.set(v.id, now + AUTO_PROPOSE_BACKOFF_MS);
-          this.log.warn(`automatic proposal of ${v.script.name} v${v.version} refused: ${(e as Error).message}`);
+          failed++;
+          this.log.warn(`automatic proposal of ${v.script.name} v${v.version} not made: ${(e as Error).message}`);
         }
       }
+      // 0.206: the revocation sweep walks from its own cursor too, so entries
+      // the signer will not revoke cannot hold back the ones behind them.
+      const from = await this.cursor('revoke');
+      const doomedWhere = (id: Prisma.StringFilter) => ({ status: { in: LIVE }, id, scriptVersion: { script: { deletedAt: { not: null } } } });
       const doomed = await this.prisma.scriptAllowlistEntry.findMany({
-        where: { status: { in: LIVE }, scriptVersion: { script: { deletedAt: { not: null } } } },
-        include: { scriptVersion: { include: { script: true } } }, take: 200,
+        where: doomedWhere({ gt: from }), include: { scriptVersion: { include: { script: true } } }, orderBy: { id: 'asc' }, take: REVOKE_BATCH,
       });
+      if (doomed.length < REVOKE_BATCH && from) {
+        doomed.push(...await this.prisma.scriptAllowlistEntry.findMany({
+          where: doomedWhere({ lte: from }), include: { scriptVersion: { include: { script: true } } }, orderBy: { id: 'asc' }, take: REVOKE_BATCH - doomed.length,
+        }));
+      }
       for (const e of doomed) {
         const reason = `Script deleted: ${e.scriptVersion.script.deleteReason ?? 'no reason given'}`.slice(0, 300);
         const r = await this.signer.revokeScript(e.id, reason).catch((err: Error) => ({ status: 0, body: { error: err.message } as { status?: string; revokedAt?: string; error?: string } }));
@@ -155,13 +176,41 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
         });
         revoked++;
       }
-      if (proposed || revoked) this.log.log(`automatic: proposed ${proposed} script version(s), revoked ${revoked} entr${revoked === 1 ? 'y' : 'ies'} of deleted scripts`);
+      await this.saveCursor('revoke', nextCursor(doomed.map((e) => e.id)));
+      if (proposed || revoked || failed) this.log.log(`automatic: proposed ${proposed} script version(s), ${failed} not proposed this pass, revoked ${revoked} entr${revoked === 1 ? 'y' : 'ies'} of deleted scripts`);
     } catch (e) {
       this.log.warn(`automatic script proposal sweep failed: ${(e as Error).message}`);
     } finally {
       this.autoBusy = false;
     }
-    return { proposed, revoked };
+    return { proposed, revoked, failed };
+  }
+
+  /**
+   * 0.206: the versions the sweep may propose now, decided in the database:
+   * the newest approved version of a script that is not deleted, with no
+   * allowlist entry, proposable (no independent review lacking), and not
+   * leased by another instance, backing off or given up. At most
+   * PROPOSE_BATCH, walking in script id order from where the last pass
+   * stopped and wrapping round, so each gets its turn.
+   */
+  private async proposalCandidates(now: Date): Promise<string[]> {
+    const from = await this.cursor('propose');
+    const page = (range: Prisma.Sql, limit: number) => this.prisma.$queryRaw<{ id: string; scriptId: string }[]>`
+      SELECT v."id", v."scriptId" FROM "ScriptVersion" v JOIN "Script" s ON s."id" = v."scriptId"
+       WHERE ${range} AND ${ELIGIBLE(now)}
+       ORDER BY v."scriptId" ASC LIMIT ${limit}`;
+    const rows = await page(Prisma.sql`v."scriptId" > ${from}`, PROPOSE_BATCH);
+    if (rows.length < PROPOSE_BATCH && from) rows.push(...await page(Prisma.sql`v."scriptId" <= ${from}`, PROPOSE_BATCH - rows.length));
+    await this.saveCursor('propose', nextCursor(rows.map((r) => r.scriptId)));
+    return rows.map((r) => r.id);
+  }
+
+  private async cursor(name: 'propose' | 'revoke'): Promise<string> {
+    return (await this.prisma.scriptSweepCursor.findUnique({ where: { name } }))?.cursor ?? '';
+  }
+  private async saveCursor(name: 'propose' | 'revoke', cursor: string) {
+    await this.prisma.scriptSweepCursor.upsert({ where: { name }, create: { name, cursor }, update: { cursor } });
   }
 
   /** Delete run output older than the retention period. The run's summary on its ActionTarget stays. */
@@ -244,6 +293,9 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
   async readiness(actor: ActorContext, versionId: string) {
     const v = await this.load(actor, versionId);
     const s = v.script;
+    const cs = await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
+    const st = await this.prisma.scriptProposalState.findUnique({ where: { scriptVersionId: v.id } });
+    const mayBeProposed = proposable({ ...v, countersigned: !!cs });
     const all = await this.entries(v.id);
     const current = all.find((e) => LIVE.includes(e.status)) ?? all[0];
     const revoked = all.some((e) => e.status === 'REVOKED');
@@ -259,9 +311,13 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       allowlistDirect: signerConfigured ? await this.allowlistDirect() : false,
       allowlist: this.entryView(current),
       revoked,
+      // 0.206 (§200): whether this version needs, and has, an independent review; without one it is never proposed.
+      review: { required: v.reviewRequired, independent: independentlyApproved({ ...v, countersigned: !!cs }), proposable: mayBeProposed, why: mayBeProposed ? null : v.status === 'APPROVED' ? INDEPENDENT_REVIEW_REQUIRED : null },
+      // 0.206: the proposal queue's state for it, if any (attempts, next attempt, last error).
+      proposal: st && st.status !== 'RECORDED' ? { status: st.status, attempts: st.attempts, nextAttemptAt: st.nextAttemptAt, lastError: st.lastError, lastErrorAt: st.lastErrorAt } : null,
       timeouts: TIMEOUT_MINUTES, maxTargets: SCRIPT_RUN.maxTargets, maxOutputBytes: MAX_SCRIPT_OUTPUT_BYTES, retentionDays: SCRIPT_OUTPUT_RETENTION_DAYS,
       you: {
-        canPropose: v.status === 'APPROVED' && this.mayPropose(actor, s) && !revoked && !current?.status.match(/^(AWAITING_APPROVAL|ACTIVE)$/),
+        canPropose: v.status === 'APPROVED' && mayBeProposed && this.mayPropose(actor, s) && !revoked && !current?.status.match(/^(AWAITING_APPROVAL|ACTIVE)$/),
         canRevoke: signerConfigured && this.mayPropose(actor, s) && !!current && LIVE.includes(current.status),
         canRun: signerConfigured && v.status === 'APPROVED' && current?.status === 'ACTIVE',
       },
@@ -278,6 +334,10 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const s = v.script;
     if (!this.mayPropose(actor, s)) throw new ForbiddenException({ code: 'SCRIPTS_ENABLE_REQUIRED', message: s.scope === 'GLOBAL' ? 'Enabling a master catalog script needs a Platform Admin or the Enable master catalog scripts permission (L3 and above).' : 'Enabling a script needs the Enable scripts permission for this customer (L3 and above).' });
     if (v.status !== 'APPROVED' || !v.decidedById || !v.decidedAt || v.approvedSha256 !== v.contentSha256) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be proposed to the approval signer.' });
+    // 0.206 (§200): before the signer is asked anything, direct mode or not.
+    if (!proposable({ ...v, countersigned: !!(await this.prisma.scriptCountersign.count({ where: { scriptVersionId: v.id } })) })) {
+      throw new ConflictException({ code: 'INDEPENDENT_REVIEW_REQUIRED', message: INDEPENDENT_REVIEW_REQUIRED });
+    }
     const all = await this.entries(v.id);
     if (all.some((e) => e.status === 'REVOKED')) throw new ConflictException({ code: 'SCRIPT_REVOKED', message: 'This version was removed from the approval signer\'s allowlist. Revocation is permanent: edit it into a new version and have that reviewed.' });
     const live = all.find((e) => LIVE.includes(e.status));
@@ -294,38 +354,144 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
    * The caller has decided it may be proposed: a person through propose()
    * (permission, fresh sign-in in direct mode), or the 0.197 sweep
    * (autoPropose) as AUTO_PROPOSER_ID.
+   *
+   * 0.206: never a version that needs an independent review and lacks one
+   * (checked again here, whoever calls). The proposal goes through its
+   * ScriptProposalState row: claimed under a lease, sent with the allowlist id
+   * and bytes chosen the first time (so the signer, which keeps one entry per
+   * id and refuses other bytes under it, answers a resend with the entry it
+   * already holds), then recorded with the entry in one transaction. A
+   * refusal or an unreachable signer is recorded on the row with its backoff.
    */
-  private async sendProposal(v: VersionRow, by: { userId: string; ip?: string; tenantId?: string | null }) {
+  private async sendProposal(v: VersionRow & { countersign?: ScriptCountersign | null }, by: { userId: string; ip?: string; tenantId?: string | null }) {
     const s = v.script;
     if (v.status !== 'APPROVED' || !v.decidedById || !v.decidedAt || v.approvedSha256 !== v.contentSha256) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be proposed to the approval signer.' });
-    const ppl = new Map((await this.prisma.user.findMany({ where: { id: { in: [...v.contributorIds, v.decidedById, by.userId] } }, select: { id: true, email: true, firstName: true, lastName: true } }))
+    const cs = v.countersign !== undefined ? v.countersign : await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
+    if (!proposable({ ...v, countersigned: !!cs })) throw new ConflictException({ code: 'INDEPENDENT_REVIEW_REQUIRED', message: INDEPENDENT_REVIEW_REQUIRED });
+    // The review the signer is told of: the countersignature, if there is one, else the approval.
+    const reviewer = cs ? { userId: cs.reviewerId, at: cs.createdAt } : { userId: v.decidedById, at: v.decidedAt };
+    const st = await this.claim(v, by, reviewer);
+    const proposal = st.proposal as unknown as ScriptProposal;
+    let r: Awaited<ReturnType<SignerClient['proposeScript']>>;
+    try {
+      r = await this.signer.proposeScript(proposal);
+    } catch (e) {
+      await this.attemptFailed(v, st, null, `the approval signer did not answer: ${(e as Error).message}`);
+      throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', signerCode: null, message: 'The approval signer did not answer. The proposal is kept and tried again.' });
+    }
+    if (r.status !== 201 || r.body.id !== st.allowlistId || r.body.contentSha256 !== v.contentSha256 || !r.body.approvalUrl) {
+      const why = r.body.message ?? r.body.error ?? `HTTP ${r.status}`;
+      await this.attemptFailed(v, st, r.body.error ?? null, why);
+      throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', signerCode: r.body.error ?? null, message: r.body.message ?? r.body.error ?? 'The approval signer refused the proposal.' });
+    }
+    let e: ScriptAllowlistEntry;
+    try {
+      e = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.scriptAllowlistEntry.create({
+          data: { id: r.body.id!, scriptVersionId: v.id, customerId: s.customerId, contentSha256: v.contentSha256, status: r.body.status ?? 'AWAITING_APPROVAL', approvalUrl: r.body.approvalUrl!, proposedById: st.proposedById, reviewedById: proposal.reviewedBy.userId },
+        });
+        await tx.scriptProposalState.update({ where: { scriptVersionId: v.id }, data: { status: 'RECORDED', leaseOwner: null, leaseUntil: null, nextAttemptAt: null } });
+        return row;
+      });
+    } catch (err) {
+      // Another instance recorded the same entry first: the one entry stands.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const had = await this.prisma.scriptAllowlistEntry.findUnique({ where: { id: r.body.id! } });
+        if (had) return this.entryView(had);
+      }
+      throw err;
+    }
+    const automatic = by.userId === AUTO_PROPOSER_ID;
+    await this.audit.log({
+      tenantId: s.tenantId ?? by.tenantId ?? undefined, customerId: s.customerId ?? undefined, actorId: automatic ? undefined : by.userId, actorIp: by.ip,
+      action: 'SCRIPT_ALLOWLIST_PROPOSED', resource: 'script_version', resourceId: v.id,
+      meta: {
+        scriptId: s.id, version: v.version, allowlistId: e.id, contentSha256: v.contentSha256, definitionSha256: v.definitionSha256, direct: r.body.direct === true,
+        risk: v.risk, reviewRequired: v.reviewRequired, reviewedBy: proposal.reviewedBy.userId, countersigned: !!cs || undefined,
+        // 0.206: sent before and recorded only now (an interrupted proposal, or one retried after a refusal).
+        attempt: st.attempts + 1, ...(st.attempts > 0 || st.resumed ? { recovered: true } : {}),
+        ...(automatic ? { automatic: true, proposedBy: AUTO_PROPOSER_ID } : {}),
+      },
+    });
+    return this.entryView(e);
+  }
+
+  /**
+   * 0.206: take this version's proposal row under a lease, creating it the
+   * first time with a fresh allowlist id and the exact proposal. A row left
+   * PENDING (a send interrupted, or refused and due again) is resent as it
+   * was stored; a FAILED one is resumed when a person proposes it. After an
+   * entry was rejected on the signer, a person's proposal is a new one. Two
+   * instances never hold the same row: the claim is a conditional write.
+   */
+  private async claim(v: VersionRow, by: { userId: string }, reviewer: { userId: string; at: Date }): Promise<ScriptProposalState & { resumed: boolean }> {
+    const now = new Date();
+    const lease = { leaseOwner: this.instance, leaseUntil: new Date(now.getTime() + PROPOSE_LEASE_MS) };
+    const busy = () => new ConflictException({ code: 'PROPOSAL_IN_PROGRESS', message: 'This version is being proposed to the approval signer right now. Reload in a minute.' });
+    const fresh = async () => {
+      const allowlistId = randomBytes(16).toString('hex');
+      return { allowlistId, proposal: (await this.buildProposal(v, by.userId, reviewer, allowlistId)) as unknown as Prisma.InputJsonValue, proposedById: by.userId };
+    };
+    const had = await this.prisma.scriptProposalState.findUnique({ where: { scriptVersionId: v.id } });
+    if (!had) {
+      try {
+        return { ...(await this.prisma.scriptProposalState.create({ data: { scriptVersionId: v.id, ...(await fresh()), ...lease } })), resumed: false };
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw busy();
+        throw e;
+      }
+    }
+    const free = { OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] };
+    const manual = by.userId !== AUTO_PROPOSER_ID;
+    if (had.status === 'RECORDED') {
+      // Only a person reaches this (the sweep never sees a version with an entry): its entry was rejected, so this is a new proposal.
+      if (!manual) throw busy();
+      const r = await this.prisma.scriptProposalState.updateMany({ where: { scriptVersionId: v.id, status: 'RECORDED', ...free }, data: { ...(await fresh()), status: 'PENDING', attempts: 0, nextAttemptAt: null, lastError: null, lastErrorAt: null, ...lease } });
+      if (r.count !== 1) throw busy();
+    } else {
+      if (had.status === 'FAILED' && !manual) throw busy();
+      const r = await this.prisma.scriptProposalState.updateMany({ where: { scriptVersionId: v.id, status: had.status, ...free }, data: { ...lease, ...(had.status === 'FAILED' ? { status: 'PENDING', attempts: 0 } : {}) } });
+      if (r.count !== 1) throw busy();
+    }
+    const row = await this.prisma.scriptProposalState.findUniqueOrThrow({ where: { scriptVersionId: v.id } });
+    return { ...row, resumed: had.status !== 'RECORDED' };
+  }
+
+  /** 0.206: record a failed attempt on the row this instance holds: its error, its backoff, or giving up (audited). */
+  private async attemptFailed(v: VersionRow, st: ScriptProposalState, signerCode: string | null, error: string) {
+    const attempts = st.attempts + 1;
+    const out = proposalOutcome(attempts, signerCode);
+    const now = new Date();
+    await this.prisma.scriptProposalState.updateMany({
+      where: { scriptVersionId: v.id, leaseOwner: this.instance },
+      data: { attempts, status: out.status, lastError: error.slice(0, 500), lastErrorAt: now, nextAttemptAt: out.retryInMs === null ? null : new Date(now.getTime() + out.retryInMs), leaseOwner: null, leaseUntil: null },
+    });
+    if (out.status === 'FAILED') {
+      await this.audit.log({
+        tenantId: v.script.tenantId ?? undefined, customerId: v.script.customerId ?? undefined,
+        action: 'SCRIPT_ALLOWLIST_PROPOSAL_FAILED', resource: 'script_version', resourceId: v.id,
+        meta: { scriptId: v.script.id, version: v.version, allowlistId: st.allowlistId, contentSha256: v.contentSha256, attempts, signerCode, error: error.slice(0, 300) },
+      });
+    }
+  }
+
+  /** The proposal the signer is sent, built once per allowlist id (claim). */
+  private async buildProposal(v: VersionRow, proposedBy: string, reviewer: { userId: string; at: Date }, allowlistId: string): Promise<ScriptProposal> {
+    const s = v.script;
+    const ppl = new Map((await this.prisma.user.findMany({ where: { id: { in: [...v.contributorIds, reviewer.userId, proposedBy] } }, select: { id: true, email: true, firstName: true, lastName: true } }))
       .map((u) => [u.id, ([u.firstName, u.lastName].filter(Boolean).join(' ') || u.email).slice(0, 120)]));
     // 0.197: the automatic approver and proposer are named as what they are.
     ppl.set(AUTO_APPROVER_ID, AUTO_APPROVER_NAME);
     ppl.set(AUTO_PROPOSER_ID, AUTO_PROPOSER_NAME);
     const name = (id: string) => ppl.get(id) ?? 'a removed user';
-    const proposal: ScriptProposal = {
-      allowlistId: randomBytes(16).toString('hex'), scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, description: v.description.slice(0, 2000),
+    return {
+      allowlistId, scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, description: v.description.slice(0, 2000),
       businessId: s.customerId, businessName: s.customer?.name.slice(0, 120) ?? null, language: 'powershell', targetOs: 'windows', risk: v.risk as ScriptProposal['risk'],
       parameters: v.parameters as unknown as ParameterDecl[], contentSha256: v.contentSha256, content: v.content,
       contributors: v.contributorIds.map((id) => ({ userId: id, name: name(id) })),
-      reviewedBy: { userId: v.decidedById, name: name(v.decidedById), at: v.decidedAt.toISOString() },
-      proposedBy: { userId: by.userId, name: name(by.userId) },
+      reviewedBy: { userId: reviewer.userId, name: name(reviewer.userId), at: reviewer.at.toISOString() },
+      proposedBy: { userId: proposedBy, name: name(proposedBy) },
     };
-    const r = await this.signer.proposeScript(proposal);
-    if (r.status !== 201 || !r.body.id || r.body.contentSha256 !== v.contentSha256 || !r.body.approvalUrl) {
-      throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', signerCode: r.body.error ?? null, message: r.body.message ?? r.body.error ?? 'The approval signer refused the proposal.' });
-    }
-    const e = await this.prisma.scriptAllowlistEntry.create({
-      data: { id: r.body.id, scriptVersionId: v.id, customerId: s.customerId, contentSha256: v.contentSha256, status: r.body.status ?? 'AWAITING_APPROVAL', approvalUrl: r.body.approvalUrl, proposedById: by.userId },
-    });
-    const automatic = by.userId === AUTO_PROPOSER_ID;
-    await this.audit.log({
-      tenantId: s.tenantId ?? by.tenantId ?? undefined, customerId: s.customerId ?? undefined, actorId: automatic ? undefined : by.userId, actorIp: by.ip,
-      action: 'SCRIPT_ALLOWLIST_PROPOSED', resource: 'script_version', resourceId: v.id,
-      meta: { scriptId: s.id, version: v.version, allowlistId: e.id, contentSha256: v.contentSha256, definitionSha256: v.definitionSha256, direct: r.body.direct === true, ...(automatic ? { automatic: true, proposedBy: AUTO_PROPOSER_ID } : {}) },
-    });
-    return this.entryView(e);
   }
 
   async revoke(actor: ActorContext, versionId: string, raw: unknown) {
@@ -377,7 +543,8 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const block: ScriptBlock = {
       allowlistId: entry.id, scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, businessId: s.customerId,
       language: 'powershell', targetOs: 'windows', risk: v.risk as ScriptBlock['risk'], parameters: decls,
-      contentSha256: v.contentSha256, contentBytes: v.contentBytes, definitionSha256: v.definitionSha256, contributors: v.contributorIds, reviewedBy: v.decidedById,
+      // 0.206: the reviewer the allowlist entry names (a countersigner, from 0.206), else the approver.
+      contentSha256: v.contentSha256, contentBytes: v.contentBytes, definitionSha256: v.definitionSha256, contributors: v.contributorIds, reviewedBy: entry.reviewedById ?? v.decidedById,
     };
     if (d.schedule && d.startsInMinutes) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Give a schedule or startsInMinutes, not both.' });
     const job = await this.actions.createPlan(actor, {
@@ -412,7 +579,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const block: ScriptBlock = {
       allowlistId: entry.id, scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, businessId: s.customerId,
       language: 'powershell', targetOs: 'windows', risk: v.risk as ScriptBlock['risk'], parameters: decls,
-      contentSha256: v.contentSha256, contentBytes: v.contentBytes, definitionSha256: v.definitionSha256, contributors: v.contributorIds, reviewedBy: v.decidedById,
+      contentSha256: v.contentSha256, contentBytes: v.contentBytes, definitionSha256: v.definitionSha256, contributors: v.contributorIds, reviewedBy: entry.reviewedById ?? v.decidedById,
     };
     return { params: ok.data, block };
   }

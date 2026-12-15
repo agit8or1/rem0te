@@ -919,7 +919,9 @@ const SECTIONS: Section[] = [
           and the installer&apos;s SHA-256), what a device needs (the signed agent, App Installer 1.7 or later, and
           software not managed by Configuration Manager or Intune) and how success is detected. On a deployment, a
           device&apos;s failure is explained in words, with what to do. A script version shows where it stands
-          (written, reviewed, on the signer&apos;s allowlist, run) and how it runs on a device: as SYSTEM, in
+          (written, reviewed, on the signer&apos;s allowlist, run; 0.206: a high-risk version says{' '}
+          <em>Waiting for a second person</em>, and one approved before that without a review says{' '}
+          <em>Not independently reviewed</em>) and how it runs on a device: as SYSTEM, in
           Windows PowerShell, with a timeout and 64 KB of redacted output. Before you propose a schedule, a summary
           says what it runs, where, when and in which time zone, what happens to an offline device, who must
           approve it, and how to stop it. None of this changes who may deploy, run or approve. More in{' '}
@@ -1723,7 +1725,10 @@ const SECTIONS: Section[] = [
           signed as soon as you make it, and runs when the device next checks in — the
           Actions tab, patching, software and scripts say <em>Approved automatically (direct mode)</em>, and there is no
           approval page. What it gives up: a second person. Anyone who fully takes over this portal can then run
-          catalog actions on those devices, as with most RMMs. What still holds: signing in, permissions, the
+          catalog actions on those devices, as with most RMMs. One exception (0.206): a{' '}
+          <strong className="text-foreground">high-risk script</strong> still waits for a second person who did not
+          write it to approve it in the script library before it can reach the signer, and its author can&apos;t
+          approve it, direct mode or not. What still holds: signing in, permissions, the
           audit log, containment pauses, revocations, maintenance windows and session rules, and the device checking
           the signer&apos;s signature. Whether a request also asks you to confirm it is you is set under{' '}
           <Link href="/settings?tab=confirm" className="underline text-foreground">Settings → Confirm it is you</Link>{' '}

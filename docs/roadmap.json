@@ -1204,7 +1204,59 @@
         "apps/api/scripts/e2e-script-run.mjs"
       ],
       "readiness": "none",
-      "note": "0.197, the owner's decision of 2026-12-13 ('auto approve all'). Saving (create, edit, an old draft) approves the version after a fresh sign-in, recorded as approver rem0te-auto-approval with autoApproved (0166 CHECKs and trigger refuse anything else); versions waiting in review are approved once at start-up; drafts are left. The script-run sweep proposes the newest approved version with no entry every minute as rem0te-auto-propose; the signer's own rule decides (direct mode in production: active at once). §187. e2e-script-library.mjs 133/0 (approval recorded as such, step-up, backlog, database refusals) and e2e-script-run.mjs 90/0 (the sweep proposes within a minute, AWAITING_APPROVAL on a passkey signer whose page says nobody reviewed it; a deleted script's entry revoked on the signer) on scratch databases. Not yet used on the production signer."
+      "note": "0.197, the owner's decision of 2026-12-13 ('auto approve all'). Saving (create, edit, an old draft) approves the version after a fresh sign-in, recorded as approver rem0te-auto-approval with autoApproved (0166 CHECKs and trigger refuse anything else); versions waiting in review are approved once at start-up; drafts are left. The script-run sweep proposes the newest approved version with no entry every minute as rem0te-auto-propose; the signer's own rule decides (direct mode in production: active at once). §187. e2e-script-library.mjs 133/0 (approval recorded as such, step-up, backlog, database refusals) and e2e-script-run.mjs 90/0 (the sweep proposes within a minute, AWAITING_APPROVAL on a passkey signer whose page says nobody reviewed it; a deleted script's entry revoked on the signer) on scratch databases. Not yet used on the production signer. 0.206 (§200, the owner's decision of 2026-12-15) partly reverses it: high-risk versions, high-risk content relabelled lower and risk lowered from high are no longer approved on save but wait for an independent review (sec.script-high-risk-review); low and medium are unchanged."
+    },
+    {
+      "id": "sec.script-high-risk-review",
+      "area": "security",
+      "title": "High-risk script versions need an independent review before they are proposed, in every signer mode",
+      "docs": "docs/script-library.md",
+      "release": "0.206",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-script-library.mjs",
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-script-high-risk.mjs",
+        "apps/api/scripts/e2e-script-library.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.206 (§200, RM-1214-01, the owner's decision of 2026-12-15). A version that is high risk, whose content was declared high anywhere, or that lowers a script from high (reviewRequired, 0172 trigger and definition.ts reviewReason) is held In review; only someone who contributed none of it approves it, over the hash, with a fresh sign-in; direct-mode self-review is refused for it; 0172 refuses an automatic or self-reviewed approval of one. proposable() gates the sweep, propose() (INDEPENDENT_REVIEW_REQUIRED) and sendProposal; the signer refuses a high-risk proposal reviewed by the automatic approver or a contributor in every mode (independent_review_required). Versions approved automatically before 0.206 are not revoked: marked not independently reviewed (page, list, pending approvals, healthz), never proposed automatically, and countersignable (ScriptCountersign). e2e-script-high-risk.mjs 91/0 on a scratch database with a loopback signer in direct mode; unit-script-library, unit-approval-signer pass. Not deployed; never used on the production signer."
+    },
+    {
+      "id": "sec.script-proposal-queue",
+      "area": "security",
+      "title": "The automatic script proposal queue cannot starve, duplicate or forget a proposal",
+      "docs": "docs/script-library.md",
+      "release": "0.206",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-script-run.mjs",
+        "apps/api/scripts/e2e-script-high-risk.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.206 (§200, finding 3 of the 2026-12-15 audit). The 0.197 sweep took the first 200 approved versions without an entry in script order (superseded and refused ones included) and kept its backoff in memory, so 200 of those starved every eligible version behind them; a proposal the signer stored whose answer was lost was re-proposed under a new id. Now: eligibility in SQL (proposal-sql.ts), a persistent cursor (ScriptSweepCursor) for proposals and for revoking deleted scripts' entries, a ScriptProposalState row per version (lease, allowlist id and bytes chosen once and resent verbatim, exponential backoff to 6 h, give up after 8 or on a permanent refusal, last error, audited), /healthz and rem0te-external-check.py report it. e2e-script-high-risk.mjs: 630 ineligible versions ahead do not starve one, 120 eligible are all proposed 50 a pass, two concurrent sweeps make one entry per version, an interrupted proposal is recovered without a duplicate. Not deployed."
+    },
+    {
+      "id": "sec.script-proposal-orphans",
+      "area": "security",
+      "title": "Find signer allowlist entries the pre-0.206 sweep created but never recorded",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found fixing sec.script-proposal-queue (0.206). Before 0.206 a proposal the signer stored but whose answer the portal lost was proposed again under a new allowlist id, leaving an entry on the signer the portal never recorded. No plan names it (the portal names only recorded entries) and revocation is by content hash, but the portal cannot list it: the signer's internal API has no listing route, only the operator's `script list`. A reconciliation would need a read-only listing route on the signer."
+    },
+    {
+      "id": "sec.script-review-attestation",
+      "area": "security",
+      "title": "The approval signer verifies the library's independent review itself (a reviewer's signed attestation)",
+      "docs": "docs/script-library.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.script-high-risk-review (0.206). The signer refuses a high-risk proposal whose reviewedBy is the automatic approver or a contributor, but it cannot verify that the named reviewer really approved it in the library: a portal under an attacker's control can name anyone. With passkey approvers the signer's own two approvals still stand between it and an entry; in direct mode nothing does. Closing it needs the reviewer's passkey to sign the review (as the signer's own approvals are), which the library does not have."
     },
     {
       "id": "sc.flag-edit-delete",
@@ -4395,7 +4447,9 @@
       "release": "0.199.0",
       "implementation": "complete",
       "testing": "automated",
-      "tests": ["scripts/check-security-invariants.mjs"],
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
       "note": "Found in 0.164's review of .github/SECURITY.md: the policy promises an acknowledgement and an assessment but names no time for either, or for a fix or disclosure. Committing to times is the owner's decision; 0.164 changed only what was stale. 0.199.0: the owner chose 3 business days to acknowledge, 10 to assess and 90 days to a fix or coordinated disclosure (2026-12-14); SECURITY.md says so in a table, with a new date given before 90 days run out, and check-security-invariants holds the three lines."
     },
@@ -6188,7 +6242,10 @@
       "release": "0.199.0",
       "implementation": "complete",
       "testing": "automated",
-      "tests": ["apps/api/scripts/e2e-logo-upload-only.mjs", "scripts/check-security-invariants.mjs"],
+      "tests": [
+        "apps/api/scripts/e2e-logo-upload-only.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
       "note": "Split from sec.csp-nonce on 2026-12-12. The console's img-src allows any https: origin only because Settings → Branding accepts a logo URL on any host (TenantBranding.logoUrl, @IsUrl). Production's logo is an upload (/uploads/logos/…). Closing img-src to 'self' data: blob: means the branding form accepting uploads only, and existing external URLs migrated or shown as missing: a visible change for the owner to agree. 0.199.0 (§193, the owner's decision of 2026-12-14: upload-only): img-src is 'self' data: blob:; both branding DTOs accept only an uploaded logo's path (UPLOADED_LOGO_RE, both file-name shapes the upload handler has ever used, production's own logo included); a pre-0.199 link stays in the database but every reader returns null with logoNeedsUpload, and both branding forms upload through LogoField and send logoUrl only when changed. e2e-logo-upload-only.mjs (21 checks, scratch API) in CI. Readiness none until it is deployed and the header read from production."
     },
