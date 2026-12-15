@@ -5429,6 +5429,22 @@ filter's list is a `groupBy` in the database instead of Prisma's in-memory
 `distinct`. The finding-tables writer check exempts `fleet-sql.ts` by name,
 because §142 refuses any write in it.
 
+0.199 is speed only again (`perf.dashboard-large`, `perf.reports-large`). The
+offline time report chooses its OFFLINE alerts through Prisma, ids only,
+under the same where (alertsWhere AND OFFLINE AND the period), after the
+same count and with the same cap, and reads what it uses of them, per
+computer, through `fleet-sql.ts`'s eleventh reader, `offlineAlertsByDevice`.
+§142 counts eleven statements and checks that the report hands that reader
+only those ids, after the count and the cap. The offline drills check the
+episodes' computers against devicesWhere as before (`inReport`); the
+coverage's computers are not read a second time, because `offlineCoverage`
+reads them under devicesWhere itself, and §172 checks both halves. Coverage
+decides each distinct customer, site and group case once (`kindApplies`,
+proved equal to `effectiveRules` on random rule sets in
+`unit-fleet-large.mjs`). The overview's figures are one pass, and
+`criticalFindings` returns the same findings grouped by computer; who sees
+what is unchanged.
+
 §170 (0.180) is every macOS and Linux administrator, counted
 (`docs/security-findings.md`; roadmap `sec.posix-admin-group-complete`).
 §137's counts take in every source, still as a count and never a name, and

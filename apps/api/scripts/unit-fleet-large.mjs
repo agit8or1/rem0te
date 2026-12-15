@@ -151,19 +151,31 @@ const now = new Date('2026-12-10T12:00:00Z');
   const { sqls, prisma } = rawRecorder([{
     total: 5n, online: 2n, silent: 1n, fresh: 3, up: 1, needs: 2, stale: 1, noscan: 1, newest: seen, oldest_fresh: null,
     w_expired: 1, w_30: 0, w_90: 2, w_unknown: 2,
-    flagged: [{ id: 'e1', name: 'PC1', hostname: null, platform: 'Windows 11 Pro', isOnline: false, seen, customerId: 'c1', siteId: null, conn: 'offline', at: null, fresh: 'none', reboot: null }],
-    offline: [{ customerId: 'c1', n: 2 }],
-    gaps: [{ has_inv: true, manufacturer: 'Dell Inc.', model: null, serial_ok: true, result: null, looked: false, n: 2 }],
+    // 0.199 (perf.dashboard-large): the flagged rows and the gaps come back as text (arrays), and offline per customer
+    // is counted from the flagged rows (every offline computer is flagged): two offline at c1, one at c2, one silent at c1.
+    flagged: JSON.stringify([
+      ['e1', 'PC1', null, 'Windows 11 Pro', false, seen, 'c1', null, 'offline', null, 'none', null],
+      ['e2', 'PC2', 'pc2', 'Linux', false, null, 'c1', 's1', 'offline', seen, 'stale', true],
+      ['e3', 'PC3', null, null, false, seen, 'c2', null, 'offline', null, 'none', null],
+      ['e4', 'PC4', null, null, true, seen, 'c1', null, 'agent_silent', null, 'none', null],
+      ['e5', 'PC5', null, null, false, seen, null, null, 'offline', null, 'none', null],
+    ]),
+    gaps: JSON.stringify([[true, 'Dell Inc.', null, true, null, false, 2]]),
   }]);
   const o = await F.overviewCounts(prisma, ['e1', 'e2'], now);
   const sql = sqls[0]?.sql ?? '';
   check('overviewCounts: one statement', sqls.length === 1);
   check('overviewCounts: the computers classified once (a MATERIALIZED classification, read by every figure)', (sql.match(/AS MATERIALIZED/g) ?? []).length >= 1 && (sql.match(/JOIN "Endpoint" e/g) ?? []).length === 1, sql.slice(0, 200));
+  // 0.199: one pass: the classified rows are not materialised a second time, and the flagged list is that pass's own aggregate.
+  check('overviewCounts: one pass (f inlined, the flagged list an aggregate of the same scan, offline per customer not grouped in SQL)',
+    /f AS NOT MATERIALIZED \(SELECT \* FROM k\)/.test(sql) && /FILTER \(WHERE conn <> 'online' OR reboot IS TRUE\)\)::text AS flagged/.test(sql) && !/AS offline/.test(sql), sql.slice(-600));
   check('overviewCounts: counts, the flagged rows, offline per customer and warranty gaps map back',
-    o.total === 5 && o.online === 2 && o.agentSilent === 1 && o.flagged.length === 1 && o.flagged[0].lastSeenAt?.getTime() === seen && o.flagged[0].scanAt === null
-      && o.offlineByCustomer.get('c1') === 2 && o.warrantyGaps[0].count === 2 && o.warrantyGaps[0].serialUsable === true && o.warrantyGaps[0].looked === false,
+    o.total === 5 && o.online === 2 && o.agentSilent === 1 && o.flagged.length === 5 && o.flagged[0].lastSeenAt?.getTime() === seen && o.flagged[0].scanAt === null
+      && o.flagged[1].hostname === 'pc2' && o.flagged[1].siteId === 's1' && o.flagged[1].scanAt?.getTime() === seen && o.flagged[1].freshness === 'stale' && o.flagged[1].rebootRequired === true
+      && o.flagged[1].lastSeenAt === null && o.flagged[3].conn === 'agent_silent'
+      && J([...o.offlineByCustomer]) === J([['c1', 2], ['c2', 1]]) && o.warrantyGaps[0].count === 2 && o.warrantyGaps[0].serialUsable === true && o.warrantyGaps[0].looked === false,
     J(o));
-  const e = rawRecorder([{ total: 0, flagged: null, offline: null, gaps: null }]);
+  const e = rawRecorder([{ total: 0, flagged: null, gaps: null }]);
   const z = await F.overviewCounts(e.prisma, ['x'], now);
   check('overviewCounts: an empty fleet answers empty lists, never null', Array.isArray(z.flagged) && z.flagged.length === 0 && z.offlineByCustomer.size === 0 && z.warrantyGaps.length === 0, J(z));
 }
@@ -205,6 +217,63 @@ const now = new Date('2026-12-10T12:00:00Z');
   const e = await attempt(() => s.exportCsv(actor, { sort: 'name', dir: 'asc' }));
   check('device list export of 10,001: EXPORT_TOO_LARGE on the page ids, before a row is read whole or anything audited',
     codeOf(e) === 'EXPORT_TOO_LARGE' && J(order) === J(['pageOf:10001']), `${codeOf(e)} ${J(order)}`);
+}
+
+// ── 0.199 (perf.reports-large): the offline time report ─────────────────────
+// kindApplies decides each distinct case once; it must answer exactly what
+// effectiveRules(rules, scopesFor(ep, groups)).some(kind) answers, for every
+// computer. Random rule sets over a few customers, sites, groups and computers:
+// global, customer, site, group (with priorities) and own-computer rules,
+// enabled and disabled, of OFFLINE and of another kind under the same key.
+{
+  const E = dist('monitoring', 'engine.js');
+  let seed = 0x199199;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const pick = (xs) => xs[Math.floor(rnd() * xs.length) % xs.length];
+  const custs = ['c1', 'c2', 'c3'], sites = ['s1', 's2', 's3', 's4'], groups = ['g1', 'g2', 'g3'];
+  const eps = Array.from({ length: 120 }, (_, i) => ({ id: `e${i}`, customerId: i % 7 === 0 ? null : pick(custs), siteId: i % 5 === 0 ? null : pick(sites) }));
+  let bad = 0, cases = 0;
+  for (let round = 0; round < 60; round++) {
+    const rules = [];
+    const n = 1 + Math.floor(rnd() * 14);
+    for (let k = 0; k < n; k++) {
+      const where = pick(['global', 'b', 's', 'g', 'e']);
+      const scopeKey = where === 'global' ? 'global' : where === 'b' ? `b:${pick(custs)}` : where === 's' ? `s:${pick(sites)}` : where === 'g' ? `g:${pick(groups)}` : `e:${pick(eps).id}`;
+      const key = pick(['offline', 'offline', 'cpu', 'other']);
+      rules.push({ id: `r${round}-${k}`, scopeKey, key, kind: pick(['OFFLINE', 'OFFLINE', 'CPU_HIGH']), enabled: rnd() > 0.3, severity: 'WARNING', params: {}, name: 'x', priority: where === 'g' ? 1 + Math.floor(rnd() * 3) : null });
+    }
+    const applies = E.kindApplies(rules, 'OFFLINE');
+    for (const ep of eps) {
+      const gs = groups.filter(() => rnd() > 0.6);
+      cases++;
+      if (applies(ep, gs) !== E.effectiveRules(rules, E.scopesFor(ep, gs)).some((r) => r.kind === 'OFFLINE')) bad++;
+    }
+  }
+  check(`kindApplies: the same answer as effectiveRules for every computer (${cases} cases over 60 random rule sets)`, bad === 0 && cases === 7200, `${bad} differ`);
+}
+{
+  // offlineAlertsByDevice: one statement over the bound ids, and its text maps back (epoch ms, flags, the first alert's customer and site).
+  const t = Date.parse('2026-12-01T10:00:00Z');
+  const { sqls, prisma } = rawRecorder([{ rows: JSON.stringify([
+    ['e1', 'PC1', null, 'c1', 's1', [[t + 3_600_000, false, true, false, t, '2026-12-01T09:45:00.000Z'], [null, true, false, false, t + 7_200_000, null]]],
+    ['e2', 'PC2', 'pc2', null, null, [[t, false, false, true, t - 60_000, null]]],
+  ]) }]);
+  const d = await F.offlineAlertsByDevice(prisma, ['a1', 'a2', 'a3']);
+  const sql = sqls[0]?.sql ?? '';
+  check('offlineAlertsByDevice: one statement, ordered as the report read them, reading only those ids',
+    sqls.length === 1 && /row_number\(\) OVER \(ORDER BY a\."firstSeenAt", a\.id\)/.test(sql) && /ORDER BY d\.first\)::text AS rows/.test(sql)
+      && /COALESCE\(a\."resolveNote" LIKE 'Cleared%', false\)/.test(sql) && /COALESCE\(a\."resolvedById" <> '', false\)/.test(sql), sql.slice(0, 300));
+  check('offlineAlertsByDevice: maps back',
+    d.length === 2 && d[0].endpointId === 'e1' && d[0].customerId === 'c1' && d[0].siteId === 's1' && d[0].alerts.length === 2
+      && d[0].alerts[0].resolvedMs === t + 3_600_000 && d[0].alerts[0].byPerson === true && d[0].alerts[0].open === false && d[0].alerts[0].lastSeenAt === '2026-12-01T09:45:00.000Z'
+      && d[0].alerts[1].open === true && d[0].alerts[1].resolvedMs === null && d[1].hostname === 'pc2' && d[1].alerts[0].cleared === true, J(d));
+  const z = await F.offlineAlertsByDevice(rawRecorder([{ rows: null }]).prisma, ['x']);
+  check('offlineAlertsByDevice: no alerts is an empty list', Array.isArray(z) && z.length === 0);
+  // criticalFindings: grouped per computer as text, the finding time back as a date.
+  const c = rawRecorder([{ rows: JSON.stringify([['e1', 'PC1', null, 'c1', 's1', 'Windows 11 Pro', [['win.uac.enabled', 'pass', t]]]]) }]);
+  const cf = await F.criticalFindings(c.prisma, ['e1'], ['win.uac.enabled'], 20_000);
+  check('criticalFindings: one statement, the limit still on findings, grouped per computer',
+    c.sqls.length === 1 && /LIMIT \$\d+\s*\)/.test(c.sqls[0].text ?? '') && cf.length === 1 && cf[0].platform === 'Windows 11 Pro' && cf[0].findings[0].checkedAt.getTime() === t, J(cf));
 }
 
 if (failures.length) {

@@ -13595,7 +13595,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     // 0.179 (§169): exactly eight statements, one per exported reader (the overview's four and agent coverage's five became one
     // each); a new query changes this number in the same commit. 0.182 adds the ninth, healthDrillIds (rep.drilldowns-health).
     // 0.197.4 adds the tenth, criticalFindings (perf.dashboard-large: the work queue's coverage cause).
-    raws === 10 && (fsq.match(/^export async function \w+/gm) ?? []).length === 10 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.199 adds the eleventh, offlineAlertsByDevice (perf.reports-large: the offline time report's alerts, by the ids
+    // the report chose through Prisma under its own alertsWhere; checked below).
+    raws === 11 && (fsq.match(/^export async function \w+/gm) ?? []).length === 11 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -13631,6 +13633,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && (rs.match(/await this\.visibleIds\(actor, q\)|this\.visibleIds\(actor, q\)/g) ?? []).length >= 3
       && /where: only \? \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: only \} \}\] \} : this\.devicesWhere\(actor, q\),/.test(rs),
     fleetCalls.join(', '));
+  // 0.199 (perf.reports-large): the offline time report hands fleet-sql only the ids of the OFFLINE alerts its own
+  // where chose (alertsWhere AND OFFLINE AND the period), counted and capped first; one call site.
+  const oe = (rs.match(/private async offlineEpisodes\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§142: the offline time report gives fleet-sql only the ids of the alerts its own where chose, after the count and the cap',
+    (rs.match(/offlineAlertsByDevice\(/g) ?? []).length === 1
+      && order(oe, 'const base = this.alertsWhere(actor, q);', '> ALERT_ROWS_MAX) throw offlineTooLarge();',
+        'const ids = (await this.prisma.monitorAlert.findMany({\n      where: { AND: [base, ...offline] }, select: { id: true },',
+        'if (ids.length > ALERT_ROWS_MAX) throw offlineTooLarge();', 'offlineAlertsByDevice(this.prisma, ids)'),
+    'reports.service.ts offlineEpisodes');
   const ov = code(read(`${SRC}/dashboard/overview.service.ts`));
   // 0.179 (§169): one statement, overviewCounts, gives every figure; nothing else in fleet-sql is called from here.
   const ovCalls = [...ov.matchAll(/\b(\w+)\(this\.prisma, ([^,]+),/g)].filter((m) => /^(overviewCounts|patchGroups|patchDevices|healthCounts|healthFacts|openAlertCounts|agentCoverageFigures|drillIds)$/.test(m[1])).map((m) => m[2]);
@@ -16194,7 +16205,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /if \(rows\.length > ALERT_ROWS_MAX\) throw alertsTooLarge\(\);/.test(ar)
       && oe.includes('this.prisma.monitorAlert.count({ where: { AND: [base, ...offline] } })) > ALERT_ROWS_MAX) throw offlineTooLarge();')
       && oe.indexOf('monitorAlert.count(') < oe.indexOf('monitorAlert.findMany(') && oe.includes('where: { AND: [base, ...offline] },')
-      && /if \(rows\.length > ALERT_ROWS_MAX\) throw offlineTooLarge\(\);/.test(oe)
+      // 0.199 (perf.reports-large): offline time reads the alerts' ids under that where, then their rows by those ids.
+      && /if \(ids\.length > ALERT_ROWS_MAX\) throw offlineTooLarge\(\);/.test(oe)
       && /const n = await this\.prisma\.monitorAlert\.count\(\{ where: \{ AND: \[this\.alertsWhere\(actor, q\), this\.raisedIn\(q, now\)\] \} \}\);\s*if \(n > ALERT_ROWS_MAX\) throw alertsTooLarge\(\);\s*if \(n > EXPORT_MAX_ROWS\) throw exportTooLarge\(\);/.test(ex),
     'reports.service.ts alertRows / offlineEpisodes / exportCsv');
   const el = R('endpoints/endpoint-list.service.ts');
@@ -16349,7 +16361,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /const \{ ids, alerts \} = await this\.healthInputs\(actor, q\);\s*return new Set\(await healthDrillIds\(this\.prisma, ids, now, q\.silentDays, alerts, d\.drill\)\);/.test(ds), 'reports.service.ts drillSet');
   check('§172: alert and offline drills assert View alerts first, as the report routes do, and stay inside devicesWhere',
     /family === 'alerts'\) \{\s*this\.acl\.assertCapability\(actor, CAP\.ALERTS_VIEW\);/.test(ds) && /family === 'offline'\) \{\s*this\.acl\.assertCapability\(actor, CAP\.ALERTS_VIEW\);\s*this\.alertsWhere\(actor, q\);/.test(ds)
-      && (ds.match(/await this\.inReport\(actor, q, /g) ?? []).length === 2 && /where: \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: all \} \}\] \}/.test(rs), 'reports.service.ts drillSet / inReport');
+      // 0.199 (perf.reports-large): the offline drill goes through offlineInReport, which checks the episodes' computers
+      // with inReport and takes the coverage's as they are: offlineCoverage reads them under devicesWhere itself.
+      && (ds.match(/await this\.inReport\(actor, q, /g) ?? []).length === 1 && (ds.match(/await this\.offlineInReport\(actor, q, computers, cov\)/g) ?? []).length === 1
+      && /private async offlineInReport\([^)]*\) \{\s*const sets = offlineSets\(computers, cov\);\s*const episodes = await this\.inReport\(actor, q, \{ 'offline\.recorded': sets\['offline\.recorded'\], 'offline\.still_offline': sets\['offline\.still_offline'\] \}\);\s*return \{ \.\.\.sets, \.\.\.episodes \};/.test(rs)
+      && /this\.prisma\.endpoint\.findMany\(\{ where: this\.devicesWhere\(actor, q\), select: \{ id: true, name: true, hostname: true, customerId: true, siteId: true \} \}\)/.test((rs.match(/private async offlineCoverage\([\s\S]*?\n  \}\n/) ?? [''])[0])
+      && /where: \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: all \} \}\] \}/.test(rs), 'reports.service.ts drillSet / inReport');
   const fleet = read('apps/api/src/reports/fleet-sql.ts');
   check('§172: healthDrillIds classifies with the report\'s own health CTE, the drill a bound parameter',
     /export async function healthDrillIds\([\s\S]*?\$\{health\(ids, now\.getTime\(\), silentDays, alerts\)\}[\s\S]*?CASE \$\{drill\}::text[\s\S]*?ELSE false END\) IS TRUE/.test(fleet), 'fleet-sql.ts healthDrillIds');

@@ -553,6 +553,46 @@ milliseconds from the start of the request.
   16,668 rows, about 0.9 s. On this generator every computer has a stale critical finding, which is the worst
   case for that cause.
 
+## The overview and offline time at 25,000 devices (0.199)
+
+*Measured on 2026-12-15* with `bench-console.mjs` against a scratch database with the same generator's 25,000
+devices (833 customers, 1,666 sites, 2,084 open and 50,000 resolved alerts), plus `BENCH_OFFLINE_EPISODES=1`: 19,180
+OFFLINE alerts (16,055 in the last 30 days, on 7,353 computers, 1,471 still open) and the Offline monitors they came
+from (customer, site-override and per-computer rules, about 1,500 in all). Until 0.199 the generator wrote no OFFLINE
+alert, so offline time was timed over an empty period and its cost was misread as the episodes. As a Platform Admin,
+the 0.198.1 build and this one run alternately twice, eight rounds a read, the API's clock fixed at one instant for
+every run (a test preload) and the heartbeats pinned, so that every answer could be compared byte for byte.
+
+| Read | 0.198.1, run 1 | 0.198.1, run 2 | 0.199, run 1 | 0.199, run 2 |
+|---|---|---|---|---|
+| Dashboard overview | 2,902 | 2,778 | 1,690 | 1,903 |
+| Overview, one customer | 233 | 88 | 83 | 80 |
+| Offline time, 30 days | 7,102 | 5,215 | 1,629 | 1,645 |
+| Agent coverage (unchanged) | 2,250 | 1,691 | 1,749 | 1,802 |
+| Map (unchanged) | 76 | 32 | 35 | 37 |
+
+**What changed.**
+
+- **The overview's figures** are one pass over the classified computers. 0.179 materialised them a second time and
+  read them four times; the flagged list is now the same scan's aggregate, offline per customer is counted from it,
+  and the flagged rows come back as arrays in one text value. The statement went from about 965 to 730 ms.
+- **The work queue's coverage cause** gets the same findings grouped by computer, in one text value instead of
+  16,668 rows, and words each site's link and each evidence time once. `groupQueue` appends to a group in place: it
+  copied the group's list for every item, which is quadratic in a group's size (one site's 16,000 rows).
+- **The causes, the site list and the restart reads** start beside the figures instead of after them.
+- **Offline time** read every OFFLINE alert whole through Prisma (`detail` included), then each computer's customer
+  and site through Prisma relations, and decided every computer's monitors over every rule. It now chooses the alerts'
+  ids through Prisma under the same where, count and cap, reads what it uses of them per computer in one statement
+  (`fleet-sql.ts` `offlineAlertsByDevice`), reads the computers without their relations, decides each distinct
+  customer, site and group case once (`kindApplies`), and no longer reads the coverage's 25,000 ids again to keep
+  every one (`inReport`). Coverage starts beside the episodes.
+
+**Every answer is identical** to 0.198.1's across the four runs, the overview, offline time, agent coverage and the
+map included. `e2e-fleet-aggregates`, `e2e-fleet-large`, `e2e-work-queue`, `e2e-reports` and
+`e2e-report-drilldowns-health` prove the same against their references. What remains at 25,000 is the classification
+of every computer (about 0.5 s of SQL), the coverage cause's 16,667 rows of work and offline time's episodes (about
+0.5 s of SQL for 16,055 alerts): proportional to the fleet, and not measured on a real one.
+
 ## Re-measuring
 
 The numbers above come from a script you can run against your own hardware — on a **scratch** database, never
@@ -576,7 +616,7 @@ cd apps/api && npx nest build
 DATABASE_URL=postgresql://…/rem0te_bench_test BENCH_DEVICES=5000 node scripts/bench-console.mjs
 ```
 
-`BENCH_ROUNDS` and `BENCH_EXPORT_ROUNDS` set how often each read and export is timed (0.174), and a read that answers something unexpected is recorded as not measured rather than ending the run. `BENCH_OUT=<file>` also writes the results as JSON. It removes its fixtures at the end; `BENCH_KEEP=1` keeps them
+`BENCH_ROUNDS` and `BENCH_EXPORT_ROUNDS` set how often each read and export is timed (0.174), `BENCH_OFFLINE_EPISODES=1` adds OFFLINE alerts and their monitors (0.199), and a read that answers something unexpected is recorded as not measured rather than ending the run. `BENCH_OUT=<file>` also writes the results as JSON. It removes its fixtures at the end; `BENCH_KEEP=1` keeps them
 for profiling and prints the tag that `BENCH_CLEANUP=<tag>` removes.
 
 The 0.150 comparison (the dashboard and the device reports, the database against the 0.149 path) is the

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.199.0",
+  "version": "0.199.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,9 +15,9 @@
   "grades": 392,
   "levels": {
     "implementation": {
-      "complete": 361,
-      "substantial": 1,
-      "partial": 1,
+      "complete": 363,
+      "substantial": 0,
+      "partial": 0,
       "early": 1,
       "not_started": 28
     },
@@ -249,6 +249,7 @@
     "perf.scale-10k",
     "perf.scale-25k",
     "perf.fleet-list-large",
+    "perf.dashboard-large",
     "perf.reports-large",
     "perf.refusal-cost",
     "sec.audit-0189-connect-clipboard",
@@ -350,8 +351,6 @@
     "sec.route-inventory-declared-controls",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
-    "perf.dashboard-large",
-    "perf.reports-large",
     "sec.rustdesk-real-proof",
     "sec.agent-device-secret-rotation",
     "sec.posix-install-trust",
@@ -675,7 +674,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 79,
-      "development": 99,
+      "development": 100,
       "testing": 62,
       "readiness": 30
     },
@@ -3102,7 +3101,7 @@
       "id": "perf.dashboard-large",
       "area": "console",
       "scope": "current",
-      "development": 50,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -3110,7 +3109,7 @@
       "id": "perf.reports-large",
       "area": "console",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },

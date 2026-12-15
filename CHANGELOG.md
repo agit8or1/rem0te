@@ -5,6 +5,87 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.199.1] — 2026-12-15 · *Palisade*
+
+The dashboard overview at 25,000 devices answers in about 1.7–1.9 s instead of
+2.8–2.9 s, and the offline time report in about 1.6 s instead of 5–7 s. Every
+answer is byte for byte the same. `perf.dashboard-large` and
+`perf.reports-large` are complete.
+
+### Changed
+
+- **The overview's figures are one pass.** 0.179 materialised the classified
+  computers a second time and read them four times: the figures, the flagged
+  list, offline per customer and the warranty gaps. The flagged list is now an
+  aggregate of the same scan, and offline per customer is counted from it,
+  since every offline computer is flagged. The flagged rows come back as
+  arrays in one text value. At 25,000 computers (5,910 flagged) the statement
+  went from about 965 to 730 ms. The predicates are unchanged.
+- **The work queue's stale-coverage cause** gets the same critical findings
+  grouped by computer, in one text value instead of 16,668 rows. Each site's
+  link and each evidence time is worded once. `groupQueue` now appends to a
+  group in place. Before, it copied the group's list for every item, which is
+  quadratic in the group's size: one site's 16,000 rows would have stalled it.
+- **The overview's causes, site list and restart reads** now start beside the
+  figures. Before, they waited for the figures to finish. They are still
+  awaited where they were, so the queue keeps its order and errors are
+  reported in the same order.
+- **Offline time.** Until now this report was benchmarked over an empty
+  period: `bench-console.mjs` wrote no OFFLINE alert. The roadmap blamed its
+  1.8 s on reading the episodes. With episodes added (`BENCH_OFFLINE_EPISODES=1`:
+  16,055 alerts in the period, on 7,353 computers, under about 1,500 Offline
+  monitors), the profile showed where the time went:
+  - Coverage took 3.8 s. Each of the 25,000 computers had its monitors decided
+    over every rule, and its customer and site read through Prisma relations.
+  - The episodes took 1.4 s: every alert read whole, `detail` included, then
+    its computer, customer and site.
+  - The drills spent 0.5 s reading the coverage's 25,000 ids again, only to
+    keep every one.
+
+  The fixes, in the same order:
+  - Coverage reads the computers without their relations and names only the
+    ones it lists. It decides each distinct customer, site and group case once
+    (`monitoring/engine.ts` `kindApplies`). On 7,200 random cases its answer
+    equals `effectiveRules`.
+  - The alerts' ids are chosen through Prisma under the same where, after the
+    same count, with the same cap. What the report uses of them comes back per
+    computer in one statement (`fleet-sql.ts` `offlineAlertsByDevice`), in the
+    order the report's loop always met them.
+  - The drills check only the episodes' computers against the report's
+    devicesWhere. The coverage's computers are already read under it.
+
+  Coverage also runs beside the episodes now.
+- **Checks:** §142 now counts eleven fleet-SQL readers. It also checks that the
+  offline time report hands `offlineAlertsByDevice` only the ids its own where
+  chose, after the count and the cap. §169 checks the cap on those ids. §172
+  checks both halves of the offline drill: `inReport` for the episodes, and
+  `offlineCoverage`'s own devicesWhere for the coverage.
+  `unit-fleet-aggregates.mjs` counts eleven statements. `unit-fleet-large.mjs`
+  proves the one-pass statement's mapping, `kindApplies` against
+  `effectiveRules`, and the two new readers' mappings.
+
+### Verified
+
+- At 25,000 devices, the 0.198.1 and 0.199.1 builds were run alternately twice,
+  eight rounds per read. For these runs the API's clock was fixed at one
+  instant and the heartbeats were pinned, so answers could be compared byte
+  for byte. Overview: 2,902 and 2,778 ms → 1,690 and 1,903 ms. Offline time,
+  30 days: 7,102 and 5,215 ms → 1,629 and 1,645 ms. Agent coverage and the map
+  did not change. Every answer was identical: the overview, one customer, the
+  map, agent coverage and offline time (`docs/server-sizing.md`).
+- On a scratch database: `e2e-fleet-aggregates` 126/0, `fleet-large` 27/0,
+  `work-queue` 50/0, `queue-ring-gate` 32/0, `reports` 125/0,
+  `report-drilldowns-health` 44/0, `dashboard` 58/0 and `security-center`
+  89/0. Units: `unit-fleet-aggregates` 39/0, `unit-fleet-large` 33/0 and
+  `unit-dashboard-queue` 106/0.
+- What remains at 25,000 grows with the fleet: about 0.5 s to classify every
+  computer, the coverage cause's 16,667 rows of work, and about 0.5 s of SQL
+  for 16,055 offline alerts. Not measured on a real fleet.
+
+Roadmap: `perf.dashboard-large` (complete), `perf.reports-large` (complete)
+
+---
+
 ## [0.199.0] — 2026-12-15 · *Palisade*
 
 The console now loads images from this server only. The portal logo is an

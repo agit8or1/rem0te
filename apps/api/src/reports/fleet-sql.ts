@@ -183,13 +183,25 @@ export interface OverviewFigures extends OverviewCounts {
  * Everything the overview counts over the visible computers, in one statement:
  * connectivity, patch compliance and warranty, the flagged computers, offline
  * per customer and the warranty gaps. 0.179 (perf.dashboard-large): until
- * then four statements, each classifying every computer again; now the
- * classification is materialised once (`f`) and each figure reads it. The
- * figures and their predicates are unchanged.
+ * then four statements, each classifying every computer again; the
+ * classification is materialised once (`a`, in `classified`).
+ *
+ * 0.199 (perf.dashboard-large): one pass. 0.179 materialised the classified
+ * rows a second time (`f`) and read them four times: the figures, the flagged
+ * list, offline per customer and the warranty gaps. The figures and the
+ * flagged list are now one aggregate over one scan (the list is that scan's
+ * rows matching its own predicate, aggregated in the same order); offline per
+ * customer is counted from the flagged list, which holds every offline
+ * computer with its customer (conn <> 'online' is the flag), so it is the
+ * same count; and the gaps read `f` again unmaterialised, so only the
+ * warranty and serial columns they group by are computed a second time over
+ * `a`. The flagged rows are arrays, not objects, and come back as one text
+ * value. 965 -> 731 ms for this statement at 25,000 computers, 5,910 of them
+ * flagged; the predicates and every figure are unchanged.
  */
 export async function overviewCounts(prisma: PrismaService, ids: string[], now: Date): Promise<OverviewFigures> {
   const [r] = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())},
-    f AS MATERIALIZED (SELECT * FROM k)
+    f AS NOT MATERIALIZED (SELECT * FROM k)
     SELECT count(*) AS total,
       count(*) FILTER (WHERE conn = 'online') AS online,
       count(*) FILTER (WHERE conn = 'agent_silent') AS silent,
@@ -203,18 +215,17 @@ export async function overviewCounts(prisma: PrismaService, ids: string[], now: 
       count(*) FILTER (WHERE warranty = 'expiring_30') AS w_30,
       count(*) FILTER (WHERE warranty IN ('expiring_30', 'expiring_60', 'expiring_90')) AS w_90,
       count(*) FILTER (WHERE warranty = 'unknown') AS w_unknown,
-      (SELECT json_agg(json_build_object('id', id, 'name', name, 'hostname', hostname, 'platform', platform, 'isOnline', "isOnline", 'seen', seen_ms,
-          'customerId', "customerId", 'siteId', "siteId", 'conn', conn, 'at', at_ms, 'fresh', fresh, 'reboot', reboot) ORDER BY "createdAt", id)
-        FROM f WHERE conn <> 'online' OR reboot IS TRUE) AS flagged,
-      (SELECT json_agg(json_build_object('customerId', "customerId", 'n', n)) FROM (
-        SELECT "customerId", count(*) AS n FROM f WHERE conn = 'offline' AND "customerId" IS NOT NULL GROUP BY "customerId") o) AS offline,
-      (SELECT json_agg(json_build_object('has_inv', has_inv, 'manufacturer', manufacturer, 'model', model, 'serial_ok', serial_ok, 'result', result, 'looked', looked, 'n', n)) FROM (
+      (json_agg(json_build_array(id, name, hostname, platform, "isOnline", seen_ms, "customerId", "siteId", conn, at_ms, fresh, reboot) ORDER BY "createdAt", id)
+        FILTER (WHERE conn <> 'online' OR reboot IS TRUE))::text AS flagged,
+      (SELECT json_agg(json_build_array(has_inv, manufacturer, model, serial_ok, result, looked, n))::text FROM (
         SELECT has_inv, manufacturer, model, serial_ok, "warrantyLookupResult" AS result, ("warrantyLookupAt" IS NOT NULL) AS looked, count(*) AS n
         FROM f WHERE warranty = 'unknown' GROUP BY 1, 2, 3, 4, 5, 6) w) AS gaps
     FROM f`);
-  const flagged = (r.flagged as Record<string, unknown>[] | null) ?? [];
-  const offline = (r.offline as Record<string, unknown>[] | null) ?? [];
-  const gaps = (r.gaps as Record<string, unknown>[] | null) ?? [];
+  type Flag = [string, string, string | null, string | null, boolean, number | null, string | null, string | null, ConnectivitySql, number | null, Freshness, boolean | null];
+  const flagged = (typeof r.flagged === 'string' ? JSON.parse(r.flagged) : []) as Flag[];
+  const gaps = (typeof r.gaps === 'string' ? JSON.parse(r.gaps) : []) as [boolean, string | null, string | null, boolean | null, string | null, boolean, number][];
+  const offlineByCustomer = new Map<string, number>();
+  for (const x of flagged) if (x[8] === 'offline' && x[6] !== null) offlineByCustomer.set(x[6], (offlineByCustomer.get(x[6]) ?? 0) + 1);
   return {
     total: num(r.total), online: num(r.online), agentSilent: num(r.silent),
     patch: {
@@ -222,15 +233,14 @@ export async function overviewCounts(prisma: PrismaService, ids: string[], now: 
       newestScanAt: ms(r.newest), oldestFreshScanAt: ms(r.oldest_fresh),
     },
     warranty: { expired: num(r.w_expired), within30: num(r.w_30), within90: num(r.w_90), unknown: num(r.w_unknown) },
-    flagged: flagged.map((x) => ({
-      id: x.id as string, name: x.name as string, hostname: (x.hostname as string | null) ?? null, platform: (x.platform as string | null) ?? null,
-      isOnline: x.isOnline as boolean, lastSeenAt: ms(x.seen), customerId: (x.customerId as string | null) ?? null, siteId: (x.siteId as string | null) ?? null,
-      conn: x.conn as ConnectivitySql, scanAt: ms(x.at), freshness: x.fresh as Freshness, rebootRequired: (x.reboot as boolean | null) ?? null,
+    flagged: flagged.map(([id, name, hostname, platform, isOnline, seen, customerId, siteId, conn, at, fresh, reboot]) => ({
+      id, name, hostname: hostname ?? null, platform: platform ?? null, isOnline, lastSeenAt: ms(seen), customerId: customerId ?? null, siteId: siteId ?? null,
+      conn, scanAt: ms(at), freshness: fresh, rebootRequired: reboot ?? null,
     })),
-    offlineByCustomer: new Map(offline.map((x) => [x.customerId as string, num(x.n)])),
-    warrantyGaps: gaps.map((x) => ({
-      hasInventory: x.has_inv as boolean, manufacturer: (x.manufacturer as string | null) ?? null, model: (x.model as string | null) ?? null,
-      serialUsable: x.serial_ok === true, lookupResult: (x.result as string | null) ?? null, looked: x.looked === true, count: num(x.n),
+    offlineByCustomer,
+    warrantyGaps: gaps.map(([hasInventory, manufacturer, model, serialOk, lookupResult, looked, n]) => ({
+      hasInventory, manufacturer: manufacturer ?? null, model: model ?? null,
+      serialUsable: serialOk === true, lookupResult: lookupResult ?? null, looked: looked === true, count: num(n),
     })),
   };
 }
@@ -600,27 +610,115 @@ export async function healthDrillIds(prisma: PrismaService, ids: string[], now: 
   return rows.map((x) => x.id);
 }
 
+// ── Offline time ─────────────────────────────────────────────────────────────
+
+/** One OFFLINE alert, reduced to what the offline time report reads of it. */
+export interface OfflineAlertFacts {
+  /** state is RESOLVED and resolvedAt is set: the episode ended then. */
+  resolvedMs: number | null;
+  /** state is not RESOLVED. */
+  open: boolean;
+  /** resolvedById is set (not null, not empty): a person resolved it. */
+  byPerson: boolean;
+  /** resolveNote starts with "Cleared" (the monitor's own clear: the computer reconnected). */
+  cleared: boolean;
+  firstSeenMs: number;
+  /** detail.lastSeenAt when it is a JSON string, else null: the only part of `detail` the report reads. */
+  lastSeenAt: string | null;
+}
+
+/** A computer's OFFLINE alerts, in the order the report reads them, with the customer and site of the first. */
+export interface OfflineDeviceAlerts {
+  endpointId: string; name: string; hostname: string | null;
+  customerId: string | null; siteId: string | null;
+  alerts: OfflineAlertFacts[];
+}
+
+/**
+ * 0.199 (perf.reports-large): the offline time report's OFFLINE alerts, per
+ * computer. The caller chooses the alerts through Prisma, ids only, under the
+ * report's own where (alertsWhere AND OFFLINE AND the period, counted and
+ * capped first); this only reads those. The computers come in the order of
+ * their first alert (first seen, then id), each with its alerts in that order
+ * and the customer and site of that first alert: exactly the order and the
+ * values the report's loop met them in when it read every alert in that order.
+ *
+ * Each alert is reduced here to what the report reads: whether it is open,
+ * when it ended (RESOLVED with a resolvedAt), whether a person resolved it
+ * (a non-empty resolvedById), whether its note starts with "Cleared" (LIKE
+ * 'Cleared%' is /^Cleared/: a plain prefix, case-sensitive), when it was first
+ * seen, and detail.lastSeenAt only when it is a JSON string (the report
+ * parses that itself). Until 0.199 the report read every column of every
+ * alert through Prisma, `detail` whole, then the computers, customers and
+ * sites by id: about 1.4 s at 16,000 alerts, nearly all of it Prisma building
+ * objects. One text value comes back.
+ */
+export async function offlineAlertsByDevice(prisma: PrismaService, ids: string[]): Promise<OfflineDeviceAlerts[]> {
+  const [r] = await prisma.$queryRaw<{ rows: string | null }[]>(Prisma.sql`WITH ${idSet(ids)},
+    x AS (
+      SELECT a."endpointId", a."customerId", a."siteId", row_number() OVER (ORDER BY a."firstSeenAt", a.id) AS rn,
+        json_build_array(
+          CASE WHEN a.state = 'RESOLVED' AND a."resolvedAt" IS NOT NULL THEN (extract(epoch FROM a."resolvedAt") * 1000)::float8 ELSE NULL END,
+          a.state <> 'RESOLVED',
+          COALESCE(a."resolvedById" <> '', false),
+          COALESCE(a."resolveNote" LIKE 'Cleared%', false),
+          (extract(epoch FROM a."firstSeenAt") * 1000)::float8,
+          CASE WHEN jsonb_typeof(a.detail -> 'lastSeenAt') = 'string' THEN a.detail ->> 'lastSeenAt' ELSE NULL END) AS facts
+      FROM v JOIN "MonitorAlert" a ON a.id = v.id
+    ),
+    d AS (
+      SELECT x."endpointId" AS e, min(x.rn) AS first,
+        (array_agg(x."customerId" ORDER BY x.rn))[1] AS c, (array_agg(x."siteId" ORDER BY x.rn))[1] AS s,
+        json_agg(x.facts ORDER BY x.rn) AS alerts
+      FROM x GROUP BY x."endpointId"
+    )
+    SELECT json_agg(json_build_array(d.e, n.name, n.hostname, d.c, d.s, d.alerts) ORDER BY d.first)::text AS rows
+    FROM d JOIN "Endpoint" n ON n.id = d.e`);
+  const rows = (r?.rows ? JSON.parse(r.rows) : []) as [string, string, string | null, string | null, string | null, [number | null, boolean, boolean, boolean, number, string | null][]][];
+  return rows.map(([endpointId, name, hostname, customerId, siteId, alerts]) => ({
+    endpointId, name, hostname, customerId, siteId,
+    alerts: alerts.map(([resolvedMs, open, byPerson, cleared, firstSeenMs, lastSeenAt]) => ({ resolvedMs, open, byPerson, cleared, firstSeenMs, lastSeenAt })),
+  }));
+}
+
+/** A computer the work queue's coverage cause reads, with its critical findings. */
+export interface CriticalFindingsOf {
+  endpointId: string; name: string; hostname: string | null; customerId: string | null; siteId: string | null; platform: string | null;
+  findings: { controlId: string; status: string; checkedAt: Date }[];
+}
+
 /**
  * 0.197.4 (perf.dashboard-large): the work queue's stale-coverage cause
  * (dashboard/queue-causes.service.ts coverage). The critical findings of the
  * given computers (the Security Center's scope, chosen by the caller through
- * Prisma), each with the device columns that cause reads, at most `max` rows.
+ * Prisma), at most `max` findings, with the device columns that cause reads.
  * The rule (which control is critical for which platform, and when a result is
  * unknown) stays in TypeScript; this only reads.
+ *
+ * 0.199 (perf.dashboard-large): grouped per computer and returned as one text
+ * value. 0.197.4 returned one row per finding (16,668 at 25,000 computers,
+ * each repeating its computer's columns), and Prisma turning those rows into
+ * objects was about 0.3 s of the cause's 0.45 s read. The same findings are
+ * read, under the same limit applied to findings as before; only their shape
+ * changes.
  */
-export async function criticalFindings(prisma: PrismaService, ids: string[], controlIds: string[], max: number): Promise<{
-  endpointId: string; controlId: string; status: string; checkedAt: Date;
-  name: string; hostname: string | null; customerId: string | null; siteId: string | null; platform: string | null;
-}[]> {
-  return prisma.$queryRaw<{
-    endpointId: string; controlId: string; status: string; checkedAt: Date;
-    name: string; hostname: string | null; customerId: string | null; siteId: string | null; platform: string | null;
-  }[]>(Prisma.sql`WITH ${idSet(ids)}
-    SELECT f."endpointId", f."controlId", f."status", f."checkedAt",
-           e."name", e."hostname", e."customerId", e."siteId", e."platform"
-      FROM "EndpointSecurityFinding" f
-      JOIN v ON v.id = f."endpointId"
-      JOIN "Endpoint" e ON e.id = f."endpointId"
-     WHERE f."controlId" = ANY(${controlIds}::text[])
-     LIMIT ${max}`);
+export async function criticalFindings(prisma: PrismaService, ids: string[], controlIds: string[], max: number): Promise<CriticalFindingsOf[]> {
+  const [r] = await prisma.$queryRaw<{ rows: string | null }[]>(Prisma.sql`WITH ${idSet(ids)},
+    fd AS (
+      SELECT f."endpointId", f."controlId", f."status", f."checkedAt"
+        FROM "EndpointSecurityFinding" f
+        JOIN v ON v.id = f."endpointId"
+        JOIN "Endpoint" e ON e.id = f."endpointId"
+       WHERE f."controlId" = ANY(${controlIds}::text[])
+       LIMIT ${max}
+    )
+    SELECT json_agg(json_build_array(e.id, e."name", e."hostname", e."customerId", e."siteId", e."platform", d.fs))::text AS rows
+      FROM (SELECT fd."endpointId", json_agg(json_build_array(fd."controlId", fd."status", (extract(epoch FROM fd."checkedAt") * 1000)::float8)) AS fs
+              FROM fd GROUP BY fd."endpointId") d
+      JOIN "Endpoint" e ON e.id = d."endpointId"`);
+  const rows = (r?.rows ? JSON.parse(r.rows) : []) as [string, string, string | null, string | null, string | null, string | null, [string, string, number][]][];
+  return rows.map(([endpointId, name, hostname, customerId, siteId, platform, fs]) => ({
+    endpointId, name, hostname, customerId, siteId, platform,
+    findings: fs.map(([controlId, status, checkedMs]) => ({ controlId, status, checkedAt: new Date(checkedMs) })),
+  }));
 }
