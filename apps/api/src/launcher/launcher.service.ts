@@ -31,6 +31,8 @@ interface LauncherTokenPayload {
   targetRustdeskId?: string;
   /** Business the token was minted in (signed, so not caller-controlled at redemption). */
   businessId?: string;
+  /** 0.207: random, so two tokens minted in the same second for the same target are different tokens (and rows). */
+  jti?: string;
   type: 'launcher';
 }
 
@@ -153,6 +155,10 @@ export class LauncherService {
       sub: userId,
       tenantId,
       type: 'launcher',
+      // 0.207: two tokens for the same person and target within one second
+      // signed to the same JWT, so the second insert hit the unique hash and
+      // the request failed with a 500.
+      jti: randomBytes(16).toString('hex'),
       ...(targetEndpointId ? { targetEndpointId } : {}),
       ...(targetRustdeskId ? { targetRustdeskId } : {}),
       ...(dto.sessionId ? { sessionId: dto.sessionId } : {}),
@@ -310,7 +316,11 @@ export class LauncherService {
       }
     }
 
-    await this.audit.log({
+    // 0.207 (§201): written, or the redemption is refused, BEFORE anything
+    // leaves: the launch coordinates and the session's report credential.
+    // The token is spent either way (the claim above), so a failed write
+    // hands nothing out and leaves nothing to retry with.
+    await this.audit.logOrFail({
       tenantId: record.tenantId,
       actorId: record.userId,
       actorIp: clientIp,

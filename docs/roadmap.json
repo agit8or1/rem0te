@@ -4332,6 +4332,78 @@
       ]
     },
     {
+      "id": "sec.offboarding-rotation",
+      "area": "security",
+      "title": "Rotation staged automatically when a person who was shown a permanent password loses access",
+      "docs": "docs/offboarding.md",
+      "release": "0.207",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "blockedBy": "Proved against a scratch API and a simulated device only; not deployed, and no real Windows computer has applied a revocation rotation (ra.remote-access-real-endpoint).",
+      "note": "0.207 (§201, the owner's audit of 2026-12-15, finding 5). Until 0.207 only an Offboarding page run with the computer ticked rotated a password a person had seen; suspending, removing or moving a person, revoking or letting expire a technician assignment or per-computer grant, or removing a group member staged nothing. Now eleven call sites emit AccessRevokedEvent and RevocationRotationService stages a rotation (EndpointsService.stageRotationAfterRevocation: conditional write, ENDPOINT_CREDENTIAL_ROTATION_STAGED source access_revoked with logOrFail, taken back on failure) on every computer disclosed to the person (their non-denied ENDPOINT_PASSWORD_REVEALED rows) and not acknowledged since, unless they still reach it; MSA, Linux, macOS, read-only standard agents, secretless, unassigned and archived computers are recorded as not staged with the reason; a remote pause holds it. Offboarding stages them without being asked. Each revocation that stages or cannot stage records an automatic offboarding case per customer (ACCESS_REVOCATION_ROTATIONS). Unit (CI) and e2e-revocation-rotation (run-e2e.sh, port 4898).",
+      "tests": [
+        "apps/api/scripts/unit-revocation-rotation.mjs",
+        "apps/api/scripts/e2e-revocation-rotation.mjs"
+      ]
+    },
+    {
+      "id": "sec.credential-release-audit-first",
+      "area": "security",
+      "title": "Every path that hands out a connection credential writes its audit row first and refuses on failure (0.207 review)",
+      "docs": "docs/security-invariants.md",
+      "release": "0.207",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "0.207 (§201): re-verified every release path against the code: reveal, Connect script and launcher grant redemption (logOrFail, then the disclosure, then the decrypted password), grant and launcher token minting, MSA reveal, release and grant issuance (logOrFail before the claim). One gap fixed: the launcher token's redemption wrote LAUNCHER_TOKEN_USED best-effort after the claim and answered with the session's report credential either way; it is now logOrFail before the answer, and a failure spends the token and hands nothing out. The revocation rotation's staging is audited the same way. e2e-revocation-rotation refuses the reveal's and the launcher redemption's audit inserts with a scratch-only trigger and proves nothing is released.",
+      "tests": [
+        "apps/api/scripts/e2e-revocation-rotation.mjs",
+        "apps/api/scripts/e2e-credential-release.mjs",
+        "apps/api/scripts/e2e-credentials.mjs",
+        "apps/api/scripts/unit-revocation-rotation.mjs"
+      ]
+    },
+    {
+      "id": "sec.session-termination-status",
+      "area": "security",
+      "title": "Revocation status from device records: confirmed by the agent, never called ended without confirmation",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.207",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "0.207 (§201): each rotation on a case is staged, handed to the device, confirmed by the agent at a time (rotationAckAt or ENDPOINT_CREDENTIAL_ROTATED), failed (a refused staging, or the device's mismatched confirmation, now recorded as ENDPOINT_CREDENTIAL_ROTATION_FAILED) or not staged with the reason, and overdue after 24 hours; a case stays open until every rotation is confirmed. Sessions are split: Managed Secure Access sessions of the person are revoked by the MSA module's own listener (MSA_GRANTS=on only) and shown as ended only from the agent's endedAt; Legacy sessions are named as impossible for Rem0te to end, with Unlock remote desktop as the only (all-at-once) way. The managed listener is proven by shape checks only (sec.offboarding-msa-revocation-proof); ending a real session is sec.verify-session-termination.",
+      "tests": [
+        "apps/api/scripts/unit-revocation-rotation.mjs",
+        "apps/api/scripts/e2e-revocation-rotation.mjs"
+      ]
+    },
+    {
+      "id": "sec.offboarding-msa-revocation-proof",
+      "area": "security",
+      "title": "Prove end to end, with MSA_GRANTS on, that revoking a person's access revokes their live managed sessions",
+      "docs": "docs/managed-secure-access.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.207 (§201): MsaSessionService.revokeForLostAccess revokes a person's live grants (reason technician) when an AccessRevokedEvent fires, inside the MSA module and only with MSA_GRANTS=on. e2e-revocation-rotation runs with MSA off, so this path has only unit-revocation-rotation's shape checks. Needs an e2e with a signed grant key and a simulated polling agent, as e2e-msa-sessions does."
+    },
+    {
+      "id": "ra.launcher-token-same-second",
+      "area": "remote-access",
+      "title": "Two launcher tokens for the same person and device in the same second no longer fail with a 500",
+      "docs": "docs/connecting.md",
+      "release": "0.207",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.207 by e2e-revocation-rotation: a launcher token is a JWT with no random part, stored as its SHA-256 under a unique index, so two minted within one second for the same person and target were the same token and the second insert failed (Unique constraint failed on token, HTTP 500). The payload now carries a random jti. e2e-revocation-rotation mints two at once and checks they differ.",
+      "tests": [
+        "apps/api/scripts/e2e-revocation-rotation.mjs"
+      ]
+    },
+    {
       "id": "sec.audit-release-apikey",
       "area": "security",
       "title": "API key withheld when its audit record cannot be written",

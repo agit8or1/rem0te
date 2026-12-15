@@ -55,6 +55,11 @@ interface Credential {
   endpointId: string; name: string; businessId: string | null; businessName: string | null;
   lastObtainedAt: string; how: string[]; online: boolean; lastSeenAt: string | null;
   canRotate: boolean; rotationAlreadyPending: boolean;
+  /** 0.207 (§201): the last time the password itself was disclosed to this person. */
+  passwordDisclosedAt?: string | null;
+  /** Staged by the offboarding whatever is ticked: shown the password, not rotated since, none pending. */
+  rotatesAutomatically?: boolean;
+  rotatedSinceDisclosure?: boolean;
 }
 interface Preview {
   subject: { id: string; email: string; name: string; status: string };
@@ -505,7 +510,7 @@ function StartOffboarding({
     onError: (e) => toast({ title: 'Offboarding failed', description: errMsg(e), variant: 'destructive' }),
   });
 
-  const notRotated = preview ? preview.credentialsObtained.filter((c) => !rotateIds.includes(c.endpointId)).length : 0;
+  const notRotated = preview ? preview.credentialsObtained.filter((c) => !rotateIds.includes(c.endpointId) && !c.rotatesAutomatically && !c.rotatedSinceDisclosure).length : 0;
   const knownUser = candidates.some((c) => c.id === userId);
 
   return (
@@ -669,7 +674,7 @@ function PreviewBody({
       <section className="space-y-2">
         <h3 className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4" />Device passwords they obtained ({preview.credentialsObtained.length})</h3>
         <p className="text-xs text-muted-foreground">
-          Removing access does not change these passwords. Tick a device to rotate its credential. Only devices with a Rem0te agent bound to them can be rotated from here.
+          Removing access does not change these passwords. Every device whose password this person was shown, and that has not been rotated since, is rotated automatically. Tick any other device to rotate it too. Only devices with a Rem0te agent bound to them can be rotated from here.
         </p>
         {preview.credentialsObtained.length === 0 ? (
           <p className="text-muted-foreground">No record of this person revealing or being given a device password{preview.scope === 'business' ? ' in this customer' : ''}.</p>
@@ -681,14 +686,15 @@ function PreviewBody({
             </div>
             <div className="divide-y rounded-md border">
               {preview.credentialsObtained.map((c) => {
-                const on = rotate.includes(c.endpointId);
+                const auto = !!c.rotatesAutomatically;
+                const on = auto || rotate.includes(c.endpointId);
                 return (
                   <button
-                    key={c.endpointId} type="button" disabled={!c.canRotate}
+                    key={c.endpointId} type="button" disabled={!c.canRotate || auto}
                     onClick={() => setRotate(on ? rotate.filter((x) => x !== c.endpointId) : [...rotate, c.endpointId])}
                     className={cn('flex w-full items-start gap-3 px-3 py-2 text-left', c.canRotate ? 'hover:bg-muted/40' : 'cursor-not-allowed')}
                   >
-                    <CheckBox on={on} disabled={!c.canRotate} />
+                    <CheckBox on={on} disabled={!c.canRotate || auto} />
                     <span className="min-w-0 flex-1 space-y-0.5">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{c.name}</span>
@@ -699,6 +705,8 @@ function PreviewBody({
                           ? <Badge variant="success" className="font-normal"><Wifi className="mr-1 h-3 w-3" />Online</Badge>
                           : <Badge variant="secondary" className="font-normal"><WifiOff className="mr-1 h-3 w-3" />Offline{c.lastSeenAt ? ` · seen ${formatDate(c.lastSeenAt)}` : ''}</Badge>}
                         {c.rotationAlreadyPending && <Badge variant="warning" className="font-normal">A rotation is already pending</Badge>}
+                        {auto && <Badge variant="outline" className="font-normal">Rotates automatically: they were shown the password</Badge>}
+                        {c.rotatedSinceDisclosure && <Badge variant="secondary" className="font-normal">Already rotated since they saw it</Badge>}
                       </span>
                       <span className="block text-xs text-muted-foreground">
                         {c.how.join(', ')} · last {formatDate(c.lastObtainedAt)}

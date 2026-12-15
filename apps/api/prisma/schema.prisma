@@ -185,6 +185,10 @@ enum ActivityAction {
   ENDPOINT_ACCESS_REVOKED
   ENDPOINT_CREDENTIAL_ROTATION_STAGED
   ENDPOINT_CREDENTIAL_ROTATED
+  // 0.207 (§201): the device sent a confirmation that did not match the staged password.
+  ENDPOINT_CREDENTIAL_ROTATION_FAILED
+  // 0.207 (§201): what was staged, held or not rotatable after a person lost access.
+  ACCESS_REVOCATION_ROTATIONS
   ENDPOINT_HEARTBEAT_REJECTED
   ENDPOINT_INVENTORY_REFRESH_REQUESTED
   ENDPOINT_EVENT_LOG_REQUESTED

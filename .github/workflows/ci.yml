@@ -501,6 +501,14 @@ jobs:
       - name: Rotation queue tests
         run: node apps/api/scripts/unit-rotation-queue.mjs
 
+      # Rotation after access is revoked (0.207, §201): the plan (only what
+      # was disclosed and not rotated since, never what the person still
+      # reaches or the server cannot rotate), the status words (confirmed only
+      # by the agent, nothing ever "terminated"), every emitter and listener,
+      # and audit-before-release on the staging and the launcher's redemption.
+      - name: Revocation rotation tests
+        run: node apps/api/scripts/unit-revocation-rotation.mjs
+
       # Remote support and agent health (0.171, §161): check-in, relay and
       # RustDesk transport as three facts with their ages (Unknown is never
       # fine), the local repair plan from facts with only documented

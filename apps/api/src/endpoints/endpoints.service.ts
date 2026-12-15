@@ -5,8 +5,9 @@ import { assertAssigned, isUnassigned, UNASSIGNED_MESSAGE } from '../common/unas
 import { AbuseGuardService, type AdmitRequest } from '../security-controls/abuse-guard.service';
 import {
   Injectable, NotFoundException, ConflictException,
-  InternalServerErrorException, BadRequestException, ForbiddenException, Logger,
+  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional,
 } from '@nestjs/common';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -89,6 +90,7 @@ export class EndpointsService {
     private readonly remoteHealth: RemoteHealthService,
     private readonly sessionEvents: SessionEventsService,
     private readonly updateTrust: UpdateTrustService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -942,6 +944,50 @@ export class EndpointsService {
     return true;
   }
 
+  /**
+   * 0.207 (§201): a rotation staged because a person who was handed this
+   * computer's permanent password lost access (RevocationRotationService).
+   * The same staging as stageRotationAfterUse, one conditional write: no
+   * rotation staged, a device secret, and no acknowledgement since the last
+   * disclosure to that person (`disclosedToPersonAt`, from their
+   * ENDPOINT_PASSWORD_REVEALED rows). Then ENDPOINT_CREDENTIAL_ROTATION_STAGED
+   * (source access_revoked, the trigger and the person's id) with logOrFail;
+   * if that cannot be written, the staging is taken back (conditional on the
+   * password it staged) and the error is thrown, so nothing is staged that
+   * the audit log does not show. The password is never logged or audited.
+   *
+   * Returns false when the conditional write matched nothing (staged or
+   * acknowledged in between).
+   */
+  async stageRotationAfterRevocation(
+    endpointId: string,
+    f: { nodeId: string; disclosedToPersonAt: Date; requestedBefore: Date | null; subjectUserId: string; trigger: string; actorId: string | null },
+  ): Promise<{ staged: boolean; stagedAt: Date | null }> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { tenantId: true, customerId: true } });
+    if (!ep) return { staged: false, stagedAt: null };
+    const sealed = this.encryptPassword(crypto.randomBytes(24).toString('base64').replace(/[+/=]/g, '').slice(0, 20));
+    const now = new Date();
+    const staged = await this.prisma.rustdeskNode.updateMany({
+      where: {
+        id: f.nodeId, endpointId, pendingPassword: null, agentSecretHash: { not: null },
+        OR: [{ rotationAckAt: null }, { rotationAckAt: { lt: f.disclosedToPersonAt } }],
+      },
+      data: { pendingPassword: sealed, pendingPasswordAt: now, rotationRequestedAt: now, rotationDeliveredAt: null },
+    });
+    if (staged.count !== 1) return { staged: false, stagedAt: null };
+    try {
+      await this.audit.logOrFail({
+        tenantId: ep.tenantId ?? undefined, customerId: ep.customerId ?? undefined, actorId: f.actorId ?? undefined,
+        action: 'ENDPOINT_CREDENTIAL_ROTATION_STAGED', resource: 'endpoint', resourceId: endpointId,
+        meta: { source: 'access_revoked', trigger: f.trigger, subjectUserId: f.subjectUserId, disclosedAt: f.disclosedToPersonAt.toISOString() },
+      });
+    } catch (e) {
+      await this.prisma.rustdeskNode.updateMany({ where: { id: f.nodeId, pendingPassword: sealed, rotationDeliveredAt: null }, data: { pendingPassword: null, pendingPasswordAt: null, rotationRequestedAt: f.requestedBefore } });
+      throw e;
+    }
+    return { staged: true, stagedAt: now };
+  }
+
   // ── Connecting ────────────────────────────────────────────────────────────
 
   /**
@@ -1459,6 +1505,8 @@ export class EndpointsService {
       action: 'ENDPOINT_ACCESS_REVOKED', resource: 'endpoint', resourceId: endpointId,
       meta: { userId },
     });
+    // 0.207 (§201): this one device, unless they still reach it another way.
+    await this.revocations?.emit({ userId, customerId: endpoint.customerId ?? null, endpointIds: [endpointId], trigger: 'computer_access_revoked', actorId: actor.userId, actorIp: actor.ip });
   }
 
   async setAccessMode(actor: ActorContext, endpointId: string, mode: 'ASSIGNED_USERS' | 'COMPANY_WIDE') {

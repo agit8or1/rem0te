@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { type Capability, sanitizeTechnicianCapabilities } from './capabilities';
@@ -77,6 +78,7 @@ export class TechnicianAccessService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   onModuleInit() {
@@ -200,7 +202,7 @@ export class TechnicianAccessService implements OnModuleInit, OnModuleDestroy {
   async auditExpiries(at: Date = new Date()) {
     const lapsed = await this.prisma.technicianAssignment.findMany({
       where: { expiresAt: { lte: at }, expiryAuditedAt: null, revokedAt: null },
-      select: { id: true, tenantId: true, customerId: true, userId: true, groupId: true, expiresAt: true },
+      select: { id: true, tenantId: true, customerId: true, userId: true, groupId: true, expiresAt: true, endpointIds: true, approvalStatus: true },
       take: 200,
     });
     for (const a of lapsed) {
@@ -214,6 +216,14 @@ export class TechnicianAccessService implements OnModuleInit, OnModuleDestroy {
         action: 'TECHNICIAN_ASSIGNMENT_EXPIRED', resource: 'technician_assignment', resourceId: a.id,
         meta: { userId: a.userId, groupId: a.groupId, expiresAt: a.expiresAt },
       });
+      // 0.207 (§201): once, with the claim above. Rotations on the devices
+      // whose password each person was shown, unless they still reach them.
+      if (this.revocations && (a.approvalStatus === 'APPROVED' || a.approvalStatus === 'NOT_REQUIRED')) {
+        const userIds = a.userId ? [a.userId] : (await this.prisma.technicianGroupMember.findMany({ where: { groupId: a.groupId! }, select: { userId: true } })).map((m) => m.userId);
+        for (const userId of userIds) {
+          await this.revocations.emit({ userId, customerId: a.customerId, endpointIds: a.endpointIds.length ? a.endpointIds : null, trigger: 'assignment_expired', actorId: null });
+        }
+      }
     }
 
     const lapsedAccess = await this.prisma.computerAccess.findMany({
@@ -232,6 +242,7 @@ export class TechnicianAccessService implements OnModuleInit, OnModuleDestroy {
         action: 'COMPUTER_ACCESS_EXPIRED', resource: 'endpoint', resourceId: c.endpointId,
         meta: { userId: c.userId, expiresAt: c.expiresAt },
       });
+      await this.revocations?.emit({ userId: c.userId, customerId: c.endpoint.customerId, endpointIds: [c.endpointId], trigger: 'computer_access_expired', actorId: null });
     }
     return { assignments: lapsed.length, computerAccess: lapsedAccess.length };
   }

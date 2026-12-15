@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Prisma, RoleType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { revocationInstant } from '../auth/session-revocation';
 import { policyRefusal } from '../auth/password-policy';
 import { passwordPolicyForUser } from '../auth/password-policy-read';
@@ -33,6 +35,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly acl: AccessControlService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   // ── Read ──────────────────────────────────────────────────────────────────
@@ -219,6 +222,8 @@ export class UsersService {
       action: 'USER_SUSPENDED', resource: 'user', resourceId: userId,
       meta: { email: membership.user.email },
     });
+    // 0.207 (§201): stage rotations on every device whose password they were shown.
+    await this.revocations?.emit({ userId, customerId: null, trigger: 'user_suspended', actorId: actor.userId, actorIp: actor.ip });
     return { success: true };
   }
 
@@ -365,6 +370,10 @@ export class UsersService {
       action: 'USER_UPDATED', resource: 'membership', resourceId: membership.id,
       meta: { userId, movedFrom: membership.customerId, movedTo: businessId },
     });
+    // 0.207 (§201): the old customer's devices are no longer theirs.
+    if (membership.customerId && membership.customerId !== businessId) {
+      await this.revocations?.emit({ userId, customerId: membership.customerId, trigger: 'user_moved', actorId: actor.userId, actorIp: actor.ip });
+    }
     return { success: true, businessId };
   }
 
@@ -397,6 +406,11 @@ export class UsersService {
       actorId: actor.userId, actorIp: actor.ip,
       action: 'USER_DELETED', resource: 'membership', resourceId: membership.id,
       meta: { email: membership.user.email },
+    });
+    // 0.207 (§201): every customer if the account went with it, else this one.
+    await this.revocations?.emit({
+      userId, customerId: remaining === 0 && !membership.user.isPlatformAdmin ? null : membership.customerId,
+      trigger: 'user_removed', actorId: actor.userId, actorIp: actor.ip,
     });
     return { success: true };
   }

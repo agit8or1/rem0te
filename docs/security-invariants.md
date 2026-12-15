@@ -6762,4 +6762,48 @@ listing route. Its operator sees it with `script list`. No plan names it,
 because the portal names only entries it recorded
 (`sec.script-proposal-orphans`).
 
+§201 (0.207) is rotation after access is revoked, the refusal of a revoked
+person's credentials, and status from the device (`sec.offboarding-rotation`,
+`sec.credential-release-audit-first`, `sec.session-termination-status`).
+Until 0.207 a permanent RustDesk password shown to a technician kept working
+after their access went, unless someone running the Offboarding page ticked
+that computer: suspending a person, removing them, revoking or letting expire
+a technician assignment or a per-computer grant, or removing them from a
+technician group staged nothing. Now every one of those paths emits an
+`AccessRevokedEvent` (`offboarding/access-revocation-events.ts`, eleven call
+sites), and `RevocationRotationService` stages a rotation, through
+`EndpointsService.stageRotationAfterRevocation` (one conditional write; the
+`ENDPOINT_CREDENTIAL_ROTATION_STAGED` row, source `access_revoked`, with
+`logOrFail`; the staging taken back if that row cannot be written), on every
+computer whose password was disclosed to that person (their own non-denied
+`ENDPOINT_PASSWORD_REVEALED` rows: a reveal, a Connect script, a launcher
+grant that carried it) and that the device has not acknowledged a rotation
+for since. Never on a computer they still reach another way
+(`planRevocationRotation`, pure), a Managed Secure Access, Linux, macOS,
+read-only standard-agent, unassigned or archived one, or one without a device
+secret: those are recorded as *not staged* with the reason, and a `remote`
+pause holds it. Offboarding stages these without being asked. What was
+staged, failed, held or not rotatable is an automatic offboarding case per
+customer, audited (`ACCESS_REVOCATION_ROTATIONS`). Its status is read from
+the device: *staged*, *handed to the device*, *confirmed by the agent at*
+(the acknowledgement), *failed* (a staging refused, or a confirmation whose
+digest did not match, now recorded as `ENDPOINT_CREDENTIAL_ROTATION_FAILED`),
+*overdue* after 24 hours. **Nothing says a rotation is done before the
+agent's confirmation, and nothing says a session ended unless the agent
+reported it**: a Managed Secure Access session of the person is revoked by
+the MSA module's own listener (with `MSA_GRANTS=on` only; MSA still exports
+nothing) and is shown as ended only from the grant's `endedAt`; a Legacy
+session cannot be ended by Rem0te and the case says so, naming *Unlock remote
+desktop* as the only way (all sessions on the device at once). Credentials are
+refused at once after a revocation because every redemption re-authorizes
+(grants, launcher tokens, MSA release) — proven again here, with a stolen
+grant and launcher token. Audit before release: every path that hands out a
+password, a one-time password or a grant writes its row with `logOrFail`
+first (§155); the launcher's token redemption, which answered with its
+session's report credential after a best-effort row, now writes
+`LAUNCHER_TOKEN_USED` with `logOrFail` before it answers. **None of it has run
+on a real Windows computer or a real RustDesk session**: the proof is
+`unit-revocation-rotation.mjs` and `e2e-revocation-rotation.mjs` (a scratch
+API and a simulated device).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

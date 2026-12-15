@@ -1,6 +1,7 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional,
 } from '@nestjs/common';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -49,6 +50,7 @@ export class TechniciansService {
     private readonly acl: AccessControlService,
     private readonly access: TechnicianAccessService,
     private readonly trust: TrustChangeService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   // ── Self ──────────────────────────────────────────────────────────────────
@@ -309,6 +311,14 @@ export class TechniciansService {
       action: 'TECHNICIAN_ASSIGNMENT_REVOKED', resource: 'technician_assignment', resourceId: id,
       meta: { userId: a.userId, groupId: a.groupId, reason: reason ?? null },
     });
+    // 0.207 (§201): stage rotations on this customer's devices whose password
+    // each affected person was shown, unless they still reach them another way.
+    // A request withdrawn before approval granted nothing.
+    if (a.approvalStatus === 'APPROVED' || a.approvalStatus === 'NOT_REQUIRED') {
+      for (const userId of userIds) {
+        await this.revocations?.emit({ userId, customerId: a.customerId, endpointIds: a.endpointIds.length ? a.endpointIds : null, trigger: 'assignment_revoked', actorId: actor.userId, actorIp: actor.ip });
+      }
+    }
     return updated;
   }
 
@@ -534,6 +544,9 @@ export class TechniciansService {
       actorId: actor.userId, actorIp: actor.ip,
       action: 'TECHNICIAN_GROUP_MEMBER_REMOVED', resource: 'technician_group', resourceId: groupId, meta: { userId },
     });
+    // 0.207 (§201): every customer the group reached; what they still reach
+    // another way is left alone.
+    await this.revocations?.emit({ userId, customerId: null, trigger: 'group_member_removed', actorId: actor.userId, actorIp: actor.ip });
     return { removed: true };
   }
 

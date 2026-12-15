@@ -2324,8 +2324,16 @@ const SECTIONS: Section[] = [
         <p>
           When someone leaves, <strong className="text-foreground">Offboarding</strong> removes their access and lists
           which RustDesk passwords they had. Removing access does <strong className="text-foreground">not</strong>{' '}
-          change a password someone already saw — rotate those devices&apos; credentials. A rotation stays pending until
-          the device checks in and confirms it.
+          change a password someone already saw. From 0.207 Rem0te stages a rotation by itself on every device whose
+          password they were shown and that has not been rotated since — whenever access goes: offboarding, suspension,
+          removal, a technician assignment or device grant revoked or expired. A rotation stays staged until the
+          device&apos;s agent confirms it; until then the old password still works.
+        </p>
+        <p>
+          <strong className="text-foreground">Legacy sessions already open are not ended.</strong> A RustDesk connection
+          made with a permanent password continues until it ends; only Unlock remote desktop (an approved action) ends
+          every session on that device at once. A Managed Secure Access session is revoked and shown as ended only when
+          its agent reports it.
         </p>
         <p>
           More in <Link href="/docs/sign-in" className="underline text-foreground">Sign-in</Link> and{' '}

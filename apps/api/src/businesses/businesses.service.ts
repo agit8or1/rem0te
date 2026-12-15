@@ -4,7 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { randomBytes } from 'crypto';
 import * as argon2 from 'argon2';
 import { Prisma, RoleType } from '@prisma/client';
@@ -60,6 +62,7 @@ export class BusinessesService {
     private readonly acl: AccessControlService,
     private readonly email: EmailService,
     private readonly urls: PublicUrlService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   /** The platform container every business hangs off. */
@@ -603,6 +606,8 @@ export class BusinessesService {
       resource: 'membership', resourceId: membership.id,
       meta: { userId: targetUserId, email: membership.user.email, active },
     });
+    // 0.207 (§201): the account is suspended, so every customer.
+    if (!active) await this.revocations?.emit({ userId: targetUserId, customerId: null, trigger: 'membership_suspended', actorId: actor.userId, actorIp: actor.ip });
     return { success: true };
   }
 
@@ -645,6 +650,11 @@ export class BusinessesService {
       actorId: actor.userId, actorIp: actor.ip,
       action: 'USER_DELETED', resource: 'membership', resourceId: membership.id,
       meta: { userId: targetUserId, email: membership.user.email },
+    });
+    // 0.207 (§201): every customer if the account went with it, else this one.
+    await this.revocations?.emit({
+      userId: targetUserId, customerId: remaining === 0 && !membership.user.isPlatformAdmin ? null : businessId,
+      trigger: 'user_removed', actorId: actor.userId, actorIp: actor.ip,
     });
     return { success: true };
   }
