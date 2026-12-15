@@ -9,7 +9,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP, type Capability } from '../rbac/capabilities';
 import { PLATFORM_PERM } from '../rbac/platform-permissions';
 import { ActionsService } from '../actions/actions.service';
-import { SignerClient } from '../actions/signer.client';
+import { SignerClient, type SignerScriptListing } from '../actions/signer.client';
 import { RevocationRelay } from '../actions/revocations.controller';
 import { MAX_RING_TARGETS, MAX_WINDOW_HOURS, SCRIPT_RUN } from '../actions/catalog';
 import { assertFresh } from '../security-controls/review';
@@ -17,7 +17,7 @@ import { Schedule, scheduledPlanWindow } from '../common/schedule';
 import { PROPOSE_BATCH, PROPOSE_LEASE_MS, REVOKE_BATCH, nextCursor, proposalOutcome } from './proposal-queue';
 import { ELIGIBLE } from './proposal-sql';
 import {
-  MAX_SCRIPT_OUTPUT_BYTES, SCRIPT_OUTPUT_RETENTION_DAYS, TIMEOUT_MINUTES, ScriptRunParams, argumentsProblem, type ParameterDecl, type ScriptBlock, type ScriptProposal,
+  MAX_SCRIPT_OUTPUT_BYTES, SCRIPT_OUTPUT_RETENTION_DAYS, TIMEOUT_MINUTES, ReviewAttestation, ScriptRunParams, argumentsProblem, type ParameterDecl, type ScriptBlock, type ScriptProposal, type ScriptReviewRequest,
 } from '../actions/script-run';
 
 /**
@@ -67,6 +67,10 @@ const SWEEP_EVERY_MS = 6 * 3600_000;
 /** 0.197: how often approved versions are proposed and deleted scripts' entries revoked. */
 const AUTO_PROPOSE_EVERY_MS = 60_000;
 const INDEPENDENT_REVIEW_REQUIRED = 'This version needs an independent review (high risk, high-risk content, or a risk lowered from high) and has none: someone who did not write or edit it must approve it in the library first. Direct mode does not change that.';
+/** 0.213 (§208). */
+const REVIEW_ATTESTATION_REQUIRED = 'This version\'s independent review is not signed with the reviewer\'s passkey. The reviewer signs it on the approval signer\'s page (Sign your review with passkey, on the version page); until then it is not proposed. Direct mode does not change that.';
+const PASSKEY_REQUIRED = 'You have no passkey. An independent review of a version like this is signed with your passkey on the approval signer: add one under Account → Passkeys, and ask the approval signer\'s operator to enrol it on the roster. Until then you cannot review it.';
+export const OrphanRevokeDto = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 
 function bad(e: z.ZodError) {
   return new BadRequestException({ code: 'INVALID_REQUEST', message: e.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -143,6 +147,8 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       for (const v of candidates) {
         if (newest.get(v.scriptId) !== v.version) continue;
         if (!proposable({ ...v, countersigned: !!v.countersign })) continue;
+        // 0.213 (§208): nor one whose independent review is not signed with the reviewer's passkey.
+        if (v.reviewRequired && !(await this.reviewAttestation(v, v.countersign ?? null))) continue;
         try {
           await this.sendProposal(v, { userId: AUTO_PROPOSER_ID });
           proposed++;
@@ -295,7 +301,9 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const s = v.script;
     const cs = await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
     const st = await this.prisma.scriptProposalState.findUnique({ where: { scriptVersionId: v.id } });
-    const mayBeProposed = proposable({ ...v, countersigned: !!cs });
+    // 0.213 (§208): and, for a version that needs an independent review, its reviewer's passkey attestation.
+    const reviewSigned = !v.reviewRequired || !!(await this.reviewAttestation(v, cs));
+    const mayBeProposed = proposable({ ...v, countersigned: !!cs }) && reviewSigned;
     const all = await this.entries(v.id);
     const current = all.find((e) => LIVE.includes(e.status)) ?? all[0];
     const revoked = all.some((e) => e.status === 'REVOKED');
@@ -312,7 +320,10 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       allowlist: this.entryView(current),
       revoked,
       // 0.206 (§200): whether this version needs, and has, an independent review; without one it is never proposed.
-      review: { required: v.reviewRequired, independent: independentlyApproved({ ...v, countersigned: !!cs }), proposable: mayBeProposed, why: mayBeProposed ? null : v.status === 'APPROVED' ? INDEPENDENT_REVIEW_REQUIRED : null },
+      review: {
+        required: v.reviewRequired, independent: independentlyApproved({ ...v, countersigned: !!cs }), attested: v.reviewRequired ? reviewSigned : null, proposable: mayBeProposed,
+        why: mayBeProposed ? null : v.status !== 'APPROVED' ? null : !proposable({ ...v, countersigned: !!cs }) ? INDEPENDENT_REVIEW_REQUIRED : REVIEW_ATTESTATION_REQUIRED,
+      },
       // 0.206: the proposal queue's state for it, if any (attempts, next attempt, last error).
       proposal: st && st.status !== 'RECORDED' ? { status: st.status, attempts: st.attempts, nextAttemptAt: st.nextAttemptAt, lastError: st.lastError, lastErrorAt: st.lastErrorAt } : null,
       timeouts: TIMEOUT_MINUTES, maxTargets: SCRIPT_RUN.maxTargets, maxOutputBytes: MAX_SCRIPT_OUTPUT_BYTES, retentionDays: SCRIPT_OUTPUT_RETENTION_DAYS,
@@ -335,8 +346,13 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     if (!this.mayPropose(actor, s)) throw new ForbiddenException({ code: 'SCRIPTS_ENABLE_REQUIRED', message: s.scope === 'GLOBAL' ? 'Enabling a master catalog script needs a Platform Admin or the Enable master catalog scripts permission (L3 and above).' : 'Enabling a script needs the Enable scripts permission for this customer (L3 and above).' });
     if (v.status !== 'APPROVED' || !v.decidedById || !v.decidedAt || v.approvedSha256 !== v.contentSha256) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be proposed to the approval signer.' });
     // 0.206 (§200): before the signer is asked anything, direct mode or not.
-    if (!proposable({ ...v, countersigned: !!(await this.prisma.scriptCountersign.count({ where: { scriptVersionId: v.id } })) })) {
+    const pcs = await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
+    if (!proposable({ ...v, countersigned: !!pcs })) {
       throw new ConflictException({ code: 'INDEPENDENT_REVIEW_REQUIRED', message: INDEPENDENT_REVIEW_REQUIRED });
+    }
+    // 0.213 (§208): and the review is signed with the reviewer's passkey, before the signer is asked.
+    if (v.reviewRequired && !(await this.reviewAttestation(v, pcs))) {
+      throw new ConflictException({ code: 'REVIEW_ATTESTATION_REQUIRED', message: REVIEW_ATTESTATION_REQUIRED });
     }
     const all = await this.entries(v.id);
     if (all.some((e) => e.status === 'REVOKED')) throw new ConflictException({ code: 'SCRIPT_REVOKED', message: 'This version was removed from the approval signer\'s allowlist. Revocation is permanent: edit it into a new version and have that reviewed.' });
@@ -368,9 +384,12 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     if (v.status !== 'APPROVED' || !v.decidedById || !v.decidedAt || v.approvedSha256 !== v.contentSha256) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be proposed to the approval signer.' });
     const cs = v.countersign !== undefined ? v.countersign : await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
     if (!proposable({ ...v, countersigned: !!cs })) throw new ConflictException({ code: 'INDEPENDENT_REVIEW_REQUIRED', message: INDEPENDENT_REVIEW_REQUIRED });
+    // 0.213 (§208): the reviewer's passkey attestation goes with it; the signer verifies it.
+    const attestation = v.reviewRequired ? await this.reviewAttestation(v, cs ?? null) : null;
+    if (v.reviewRequired && !attestation) throw new ConflictException({ code: 'REVIEW_ATTESTATION_REQUIRED', message: REVIEW_ATTESTATION_REQUIRED });
     // The review the signer is told of: the countersignature, if there is one, else the approval.
     const reviewer = cs ? { userId: cs.reviewerId, at: cs.createdAt } : { userId: v.decidedById, at: v.decidedAt };
-    const st = await this.claim(v, by, reviewer);
+    const st = await this.claim(v, by, reviewer, attestation);
     const proposal = st.proposal as unknown as ScriptProposal;
     let r: Awaited<ReturnType<SignerClient['proposeScript']>>;
     try {
@@ -424,13 +443,13 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
    * entry was rejected on the signer, a person's proposal is a new one. Two
    * instances never hold the same row: the claim is a conditional write.
    */
-  private async claim(v: VersionRow, by: { userId: string }, reviewer: { userId: string; at: Date }): Promise<ScriptProposalState & { resumed: boolean }> {
+  private async claim(v: VersionRow, by: { userId: string }, reviewer: { userId: string; at: Date }, attestation: ReviewAttestation | null = null): Promise<ScriptProposalState & { resumed: boolean }> {
     const now = new Date();
     const lease = { leaseOwner: this.instance, leaseUntil: new Date(now.getTime() + PROPOSE_LEASE_MS) };
     const busy = () => new ConflictException({ code: 'PROPOSAL_IN_PROGRESS', message: 'This version is being proposed to the approval signer right now. Reload in a minute.' });
     const fresh = async () => {
       const allowlistId = randomBytes(16).toString('hex');
-      return { allowlistId, proposal: (await this.buildProposal(v, by.userId, reviewer, allowlistId)) as unknown as Prisma.InputJsonValue, proposedById: by.userId };
+      return { allowlistId, proposal: (await this.buildProposal(v, by.userId, reviewer, allowlistId, attestation)) as unknown as Prisma.InputJsonValue, proposedById: by.userId };
     };
     const had = await this.prisma.scriptProposalState.findUnique({ where: { scriptVersionId: v.id } });
     if (!had) {
@@ -453,7 +472,14 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       const r = await this.prisma.scriptProposalState.updateMany({ where: { scriptVersionId: v.id, status: had.status, ...free }, data: { ...lease, ...(had.status === 'FAILED' ? { status: 'PENDING', attempts: 0 } : {}) } });
       if (r.count !== 1) throw busy();
     }
-    const row = await this.prisma.scriptProposalState.findUniqueOrThrow({ where: { scriptVersionId: v.id } });
+    let row = await this.prisma.scriptProposalState.findUniqueOrThrow({ where: { scriptVersionId: v.id } });
+    // 0.213 (§208): a proposal stored before its review was attested is resent
+    // with the attestation, under the same allowlist id. The signer compares
+    // a resend without it (core.ts proposalIdentity), so it is still one entry.
+    const stored = row.proposal as unknown as ScriptProposal;
+    if (attestation && !stored.reviewAttestation && stored.reviewedBy?.userId === reviewer.userId && row.leaseOwner === this.instance) {
+      row = await this.prisma.scriptProposalState.update({ where: { scriptVersionId: v.id }, data: { proposal: { ...stored, reviewAttestation: attestation } as unknown as Prisma.InputJsonValue } });
+    }
     return { ...row, resumed: had.status !== 'RECORDED' };
   }
 
@@ -476,7 +502,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The proposal the signer is sent, built once per allowlist id (claim). */
-  private async buildProposal(v: VersionRow, proposedBy: string, reviewer: { userId: string; at: Date }, allowlistId: string): Promise<ScriptProposal> {
+  private async buildProposal(v: VersionRow, proposedBy: string, reviewer: { userId: string; at: Date }, allowlistId: string, attestation: ReviewAttestation | null = null): Promise<ScriptProposal> {
     const s = v.script;
     const ppl = new Map((await this.prisma.user.findMany({ where: { id: { in: [...v.contributorIds, reviewer.userId, proposedBy] } }, select: { id: true, email: true, firstName: true, lastName: true } }))
       .map((u) => [u.id, ([u.firstName, u.lastName].filter(Boolean).join(' ') || u.email).slice(0, 120)]));
@@ -491,7 +517,186 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       contributors: v.contributorIds.map((id) => ({ userId: id, name: name(id) })),
       reviewedBy: { userId: reviewer.userId, name: name(reviewer.userId), at: reviewer.at.toISOString() },
       proposedBy: { userId: proposedBy, name: name(proposedBy) },
+      ...(attestation ? { reviewAttestation: attestation } : {}),
     };
+  }
+
+  // ── 0.213 (§208, sec.script-review-attestation): the reviewer's passkey ────
+
+  /** Who reviewed this version independently, as the signer is told: the countersigner, else the approver. */
+  private reviewerOf(v: ScriptVersion, cs: ScriptCountersign | null): string | null { return cs ? cs.reviewerId : v.decidedById; }
+
+  /** The reviewer's attestation, over this version's own hash, as the proposal carries it; or null. */
+  private async reviewAttestation(v: ScriptVersion, cs: ScriptCountersign | null): Promise<ReviewAttestation | null> {
+    const reviewerId = this.reviewerOf(v, cs);
+    if (!reviewerId) return null;
+    const row = await this.prisma.scriptReviewAttestation.findUnique({ where: { scriptVersionId_reviewerId: { scriptVersionId: v.id, reviewerId } } });
+    if (!row || row.status !== 'ATTESTED' || row.contentSha256 !== v.contentSha256) return null;
+    const e = ReviewAttestation.safeParse(row.evidence);
+    return e.success ? e.data : null;
+  }
+
+  /** The library's review rule for one script (script-library.service canReview). */
+  private mayReview(actor: ActorContext, s: Script) {
+    if (s.scope === 'GLOBAL') return this.platformReviewer(actor);
+    return actor.isPlatformAdmin || (s.customerId === actor.businessId && this.hasBusinessCap(actor, CAP.SCRIPTS_REVIEW));
+  }
+
+  private async hasPasskey(userId: string) {
+    return (await this.prisma.userMfaMethod.count({ where: { userId, type: 'WEBAUTHN', isActive: true, credentialId: { not: null } } })) > 0;
+  }
+
+  /**
+   * Ask the approval signer for this reviewer's attestation of a version
+   * that needs an independent review: the signer shows the content on its
+   * own page and the reviewer signs with their passkey there. Only someone
+   * who may review it and wrote none of it, who has a passkey; while it is
+   * in review, or (countersign, or the approver attesting an approval made
+   * before 0.213) approved with them as its reviewer.
+   */
+  async startReviewAttestation(actor: ActorContext, versionId: string) {
+    const v = await this.load(actor, versionId);
+    const s = v.script;
+    if (!this.mayReview(actor, s)) throw new ForbiddenException({ code: 'NOT_A_REVIEWER', message: 'Reviewing this script needs the Review scripts permission (a Platform Admin or independent reviewer for a global script).' });
+    if (!v.reviewRequired) throw new ConflictException({ code: 'NO_ATTESTATION_NEEDED', message: 'This version does not need an independent review, so there is nothing to sign.' });
+    if (v.authorId === actor.userId || v.contributorIds.includes(actor.userId)) throw new ForbiddenException({ code: 'SAME_PERSON', message: 'You wrote or edited this content. Someone else must review it.' });
+    const cs = await this.prisma.scriptCountersign.findUnique({ where: { scriptVersionId: v.id } });
+    const independent = independentlyApproved({ ...v, countersigned: !!cs });
+    const open = v.status === 'IN_REVIEW' || (v.status === 'APPROVED' && (independent ? this.reviewerOf(v, cs) === actor.userId : true));
+    if (!open) throw new ConflictException({ code: 'NOT_IN_REVIEW', message: 'Only a version in review, or one you reviewed, can be signed.' });
+    if (!(await this.hasPasskey(actor.userId))) throw new ConflictException({ code: 'PASSKEY_REQUIRED', message: PASSKEY_REQUIRED });
+    const had = await this.prisma.scriptReviewAttestation.findUnique({ where: { scriptVersionId_reviewerId: { scriptVersionId: v.id, reviewerId: actor.userId } } });
+    if (had?.status === 'ATTESTED') return { status: 'ATTESTED' as const, attestUrl: had.attestUrl };
+    const ppl = new Map((await this.prisma.user.findMany({ where: { id: { in: [...v.contributorIds, actor.userId] } }, select: { id: true, email: true, firstName: true, lastName: true } }))
+      .map((u) => [u.id, ([u.firstName, u.lastName].filter(Boolean).join(' ') || u.email).slice(0, 120)]));
+    ppl.set(AUTO_APPROVER_ID, AUTO_APPROVER_NAME);
+    const request: ScriptReviewRequest = {
+      scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, description: v.description.slice(0, 2000),
+      businessId: s.customerId, businessName: s.customer?.name.slice(0, 120) ?? null, risk: v.risk as ScriptReviewRequest['risk'],
+      contentSha256: v.contentSha256, content: v.content,
+      contributors: v.contributorIds.map((id) => ({ userId: id, name: ppl.get(id) ?? 'a removed user' })),
+      reviewer: { userId: actor.userId, name: ppl.get(actor.userId) ?? actor.userId },
+    };
+    const r = await this.signer.requestScriptReview(request);
+    if (r.status !== 201 || !r.body.id || !/^[a-f0-9]{32}$/.test(r.body.id) || r.body.contentSha256 !== v.contentSha256 || !r.body.attestUrl) {
+      throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', signerCode: r.body.error ?? null, message: r.body.message ?? r.body.error ?? 'The approval signer refused the review request.' });
+    }
+    const data = { requestId: r.body.id, attestUrl: r.body.attestUrl, contentSha256: v.contentSha256 };
+    await this.prisma.scriptReviewAttestation.upsert({
+      where: { scriptVersionId_reviewerId: { scriptVersionId: v.id, reviewerId: actor.userId } },
+      create: { scriptVersionId: v.id, reviewerId: actor.userId, ...data },
+      update: data,
+    });
+    await this.audit.log({
+      tenantId: s.tenantId ?? actor.tenantId ?? undefined, customerId: s.customerId ?? undefined, actorId: actor.userId, actorIp: actor.ip,
+      action: 'SCRIPT_REVIEW_ATTESTATION_REQUESTED', resource: 'script_version', resourceId: v.id,
+      meta: { scriptId: s.id, version: v.version, contentSha256: v.contentSha256, requestId: r.body.id },
+    });
+    return { status: 'PENDING' as const, attestUrl: r.body.attestUrl };
+  }
+
+  /**
+   * Read the reviewer's attestation back from the signer and keep it with the
+   * review. The signer's answer must be for this version, this content and
+   * this person; the signer verifies the assertion itself again when the
+   * version is proposed, so nothing here is what makes it count.
+   */
+  async recordReviewAttestation(actor: ActorContext, versionId: string) {
+    const v = await this.load(actor, versionId);
+    const s = v.script;
+    const row = await this.prisma.scriptReviewAttestation.findUnique({ where: { scriptVersionId_reviewerId: { scriptVersionId: v.id, reviewerId: actor.userId } } });
+    if (!row) throw new NotFoundException({ code: 'NO_ATTESTATION_REQUESTED', message: 'Start by signing your review with your passkey on the approval signer.' });
+    if (row.status === 'ATTESTED') return { status: 'ATTESTED' as const, fingerprint: row.credentialFingerprint, at: row.attestedAt };
+    const r = await this.signer.scriptReview(row.requestId);
+    const a = r.body.attestation;
+    if (r.status !== 200 || r.body.status !== 'ATTESTED' || !a) {
+      throw new ConflictException({ code: 'REVIEW_NOT_SIGNED', message: r.body.status === 'EXPIRED' ? 'The request on the approval signer expired before it was signed. Sign your review again.' : 'The approval signer has no passkey signature for this review yet. Sign it on the approval signer\'s page first.' });
+    }
+    if (r.body.versionId !== v.id || r.body.contentSha256 !== v.contentSha256 || a.userId !== actor.userId || a.requestId !== row.requestId) {
+      throw new ConflictException({ code: 'REVIEW_ATTESTATION_MISMATCH', message: 'The approval signer\'s record is not for this version, this content or you.' });
+    }
+    const evidence = ReviewAttestation.parse({ requestId: a.requestId, challengeId: a.challengeId, credentialId: a.credentialId, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, ...(a.userHandle ? { userHandle: a.userHandle } : {}) });
+    const fingerprint = String(a.credential ?? '').slice(0, 16).replace(/(.{4})(?!$)/g, '$1-');
+    const at = new Date(a.at);
+    const done = await this.prisma.scriptReviewAttestation.updateMany({
+      where: { id: row.id, status: 'PENDING', requestId: row.requestId, contentSha256: v.contentSha256 },
+      data: { status: 'ATTESTED', evidence: evidence as unknown as Prisma.InputJsonValue, credentialFingerprint: fingerprint, attestedAt: at },
+    });
+    if (done.count !== 1) throw new ConflictException({ code: 'REVIEW_ATTESTATION_CHANGED', message: 'This review changed meanwhile. Reload it.' });
+    await this.audit.log({
+      tenantId: s.tenantId ?? actor.tenantId ?? undefined, customerId: s.customerId ?? undefined, actorId: actor.userId, actorIp: actor.ip,
+      action: 'SCRIPT_REVIEW_ATTESTED', resource: 'script_version', resourceId: v.id,
+      meta: { scriptId: s.id, version: v.version, contentSha256: v.contentSha256, requestId: row.requestId, credentialFingerprint: fingerprint },
+    });
+    return { status: 'ATTESTED' as const, fingerprint, at };
+  }
+
+  // ── 0.213 (§208, sec.script-proposal-orphans): signer entries the portal never recorded ──
+
+  /**
+   * The approval signer's allowlist entries that this portal has no record
+   * of: proposals the signer stored and the portal never recorded, as the
+   * bug fixed in 0.206 left behind. Platform Admins only, read only: it
+   * lists, and changes nothing. No plan names an orphan (the portal names
+   * only entries it recorded), but it stays on the signer until revoked.
+   */
+  async orphans(actor: ActorContext) {
+    if (!actor.isPlatformAdmin) throw new ForbiddenException({ code: 'PLATFORM_ADMIN_REQUIRED', message: 'Only a Platform Admin can reconcile the approval signer\'s allowlist.' });
+    if (!this.signer.configured()) return { signerConfigured: false, supported: false, entries: [], checked: 0 };
+    const all: SignerScriptListing[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < 200; page++) {
+      const r = await this.signer.listScripts(after);
+      if (r.status === 405 || r.status === 404) return { signerConfigured: true, supported: false, entries: [], checked: 0 };
+      if (r.status !== 200 || !Array.isArray(r.body.entries)) throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', message: r.body.error ?? `The approval signer did not list its entries (HTTP ${r.status}).` });
+      all.push(...r.body.entries);
+      if (!r.body.next) break;
+      after = r.body.next;
+    }
+    const known = new Set((await this.prisma.scriptAllowlistEntry.findMany({ where: { id: { in: all.map((e) => e.id) } }, select: { id: true } })).map((e) => e.id));
+    const orphans = all.filter((e) => !known.has(e.id));
+    const versions = new Map((await this.prisma.scriptVersion.findMany({ where: { id: { in: orphans.map((e) => e.versionId) } }, select: { id: true, scriptId: true, version: true, contentSha256: true } })).map((v) => [v.id, v]));
+    return {
+      signerConfigured: true, supported: true, checked: all.length,
+      entries: orphans.map((e) => {
+        const v = versions.get(e.versionId);
+        return {
+          id: e.id, status: e.status, direct: e.direct, name: e.name, version: e.version, risk: e.risk, businessId: e.businessId, businessName: e.businessName,
+          contentSha256: e.contentSha256, createdAt: e.createdAt, revokedAt: e.revokedAt, reviewAttested: e.reviewAttested,
+          // Whether the portal still has the version it names, with the same content.
+          portalVersion: v ? { scriptId: v.scriptId, version: v.version, sameContent: v.contentSha256 === e.contentSha256 } : null,
+          revocable: LIVE.includes(e.status),
+        };
+      }),
+    };
+  }
+
+  /**
+   * Revoke an orphaned entry through the existing one-way revocation on the
+   * signer: a Platform Admin, a reason, audited, and agents told. Only an
+   * entry the signer lists and the portal has no record of; a recorded one
+   * is revoked from its version's Run panel as before.
+   */
+  async revokeOrphan(actor: ActorContext, allowlistId: string, raw: unknown) {
+    if (!actor.isPlatformAdmin) throw new ForbiddenException({ code: 'PLATFORM_ADMIN_REQUIRED', message: 'Only a Platform Admin can revoke an orphaned allowlist entry.' });
+    const d = OrphanRevokeDto.safeParse(raw);
+    if (!d.success) throw bad(d.error);
+    if (!/^[a-f0-9]{32}$/.test(allowlistId)) throw new NotFoundException('Allowlist entry not found');
+    if (await this.prisma.scriptAllowlistEntry.count({ where: { id: allowlistId } })) throw new ConflictException({ code: 'NOT_AN_ORPHAN', message: 'The portal has a record of this entry: revoke it from its version\'s Run panel.' });
+    const st = await this.signer.scriptStatus(allowlistId);
+    if (st.status === 404) throw new NotFoundException('The approval signer has no such entry');
+    if (st.status !== 200 || !st.body.status) throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', message: st.body.error ?? 'The approval signer did not answer.' });
+    if (!LIVE.includes(st.body.status)) throw new ConflictException({ code: 'NOT_LIVE', message: `This entry is ${st.body.status.toLowerCase().replace(/_/g, ' ')} on the approval signer already.` });
+    const r = await this.signer.revokeScript(allowlistId, d.data.reason);
+    if (r.status !== 200 || r.body.status !== 'REVOKED') throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', message: r.body.error ?? 'The approval signer did not revoke it.' });
+    // 0.36: the next agent to ask gets a statement naming this hash.
+    this.relay.invalidate();
+    await this.audit.log({
+      tenantId: actor.tenantId ?? undefined, actorId: actor.userId, actorIp: actor.ip,
+      action: 'SCRIPT_ALLOWLIST_ORPHAN_REVOKED', resource: 'script_allowlist_entry', resourceId: allowlistId,
+      meta: { allowlistId, contentSha256: st.body.contentSha256 ?? null, reason: d.data.reason, orphan: true },
+    });
+    return { id: allowlistId, status: 'REVOKED', revokedAt: r.body.revokedAt ?? null };
   }
 
   async revoke(actor: ActorContext, versionId: string, raw: unknown) {

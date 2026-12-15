@@ -205,6 +205,25 @@ export function scriptPlanProblem(p: { action: { id: string; version: number }; 
 
 const Person = z.object({ userId: Id, name: z.string().min(1).max(120) }).strict();
 
+const B64u = (max: number) => z.string().regex(/^[A-Za-z0-9_-]+$/).max(max);
+
+/**
+ * 0.213 (§208): what a review attestation carries: the raw WebAuthn
+ * assertion (public data: a signature, never a secret) and the ids its
+ * challenge was built from. Nothing here is believed; the signer recomputes
+ * the challenge from the proposal and verifies the signature.
+ */
+export const ReviewAttestation = z.object({
+  requestId: Hex32,
+  challengeId: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/),
+  credentialId: B64u(1400),
+  clientDataJSON: B64u(4096),
+  authenticatorData: B64u(4096),
+  signature: B64u(1024),
+  userHandle: B64u(256).optional(),
+}).strict();
+export type ReviewAttestation = z.infer<typeof ReviewAttestation>;
+
 /**
  * What the portal proposes for the signer's allowlist. The signer hashes
  * `content` itself and refuses the proposal if that is not `contentSha256`;
@@ -228,8 +247,37 @@ export const ScriptProposal = z.object({
   contributors: z.array(Person).min(1).max(50),
   reviewedBy: Person.extend({ at: z.string().datetime() }).strict(),
   proposedBy: Person,
+  /**
+   * 0.213 (§208, sec.script-review-attestation): the independent reviewer's
+   * passkey assertion over this version's content hash, version id and the
+   * decision, made on the approval signer's own page. The signer verifies it
+   * against its roster's public key; the portal only carries it.
+   */
+  reviewAttestation: ReviewAttestation.optional(),
 }).strict();
 export type ScriptProposal = z.infer<typeof ScriptProposal>;
+
+
+/**
+ * 0.213 (§208): what the portal asks the signer to have a reviewer attest:
+ * the version as the library holds it. The signer hashes the content itself
+ * and shows it on its own page.
+ */
+export const ScriptReviewRequest = z.object({
+  scriptId: Id,
+  versionId: Id,
+  name: z.string().min(1).max(120),
+  version: z.number().int().min(1).max(1_000_000),
+  description: z.string().max(2000),
+  businessId: Id.nullable(),
+  businessName: z.string().max(120).nullable(),
+  risk: z.enum(['low', 'medium', 'high']),
+  contentSha256: Hex64,
+  content: z.string().max(MAX_CONTENT_BYTES),
+  contributors: z.array(Person).min(1).max(50),
+  reviewer: Person,
+}).strict();
+export type ScriptReviewRequest = z.infer<typeof ScriptReviewRequest>;
 
 /** The block a plan for this proposal must carry, from the signer's own copy. */
 export function scriptBlockOf(p: ScriptProposal): ScriptBlock {

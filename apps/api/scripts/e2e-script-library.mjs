@@ -237,7 +237,7 @@ async function all() {
   check(v1.status === 'APPROVED' && v1.decision?.autoApproved === true && v1.decision?.by?.name === 'Rem0te: approved automatically, not reviewed' && v1.you.canSubmit === false && v1.you.canReview === false,
     'approved automatically, and says so by name; nothing to submit or review', JSON.stringify(v1.decision));
   const keysOf = (o) => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
-  check(!keysOf(r.body).some((k) => /^(run|runs|execute|exec|dispatch|endpoints?|endpointIds|targets|schedule)$/i.test(k)) && Object.keys(v1.you).every((k) => /^(canSubmit|canWithdraw|canReview|selfReview|cannotReviewBecause|canEdit|canEnable)$/.test(k)), 'the response offers nothing to run: no run, target or endpoint field, and only review permissions (and, 0.111, whether you may enable, which is the Run panel\'s)', keysOf(r.body).join(','));
+  check(!keysOf(r.body).some((k) => /^(run|runs|execute|exec|dispatch|endpoints?|endpointIds|targets|schedule)$/i.test(k)) && Object.keys(v1.you).every((k) => /^(canSubmit|canWithdraw|canReview|canSignReview|needsPasskey|selfReview|cannotReviewBecause|canEdit|canEnable)$/.test(k)), 'the response offers nothing to run: no run, target or endpoint field, and only review permissions (and, 0.111, whether you may enable, which is the Run panel\'s; 0.213, whether you may sign a review and whether you need a passkey for it)', keysOf(r.body).join(','));
 
   section('Editing: Platform Admins only, each edit a new version approved automatically');
   for (const k of ['abe', 'owen', 'tess']) {

@@ -124,6 +124,67 @@ it. A reviewer who wrote none of it can approve it from its page. Because an app
 is recorded as a **countersignature** (who, when, the hash, the note). The version can then be proposed, and the
 signer is told who reviewed it. It can't be rejected: flag it, or a Platform Admin deletes the script.
 
+### The review is signed with the reviewer's passkey (0.213)
+
+Until 0.213 the approval signer took the portal's word for who reviewed a high-risk version. It refused the
+automatic approver and the script's contributors, but a portal under an attacker's control could name anyone,
+and in direct mode nothing else stood between that proposal and an active entry. From 0.213 the reviewer's
+approval is **signed with their own passkey, on the approval signer's page**, and the signer checks that
+signature itself.
+
+**What the reviewer does.** On the version page, *Sign with passkey* opens the approval signer's own page for this
+version (`/attest/script/<request>`, on the signer's origin). It shows the content as the signer holds it and the
+SHA-256 the signer computed from it. *Approve with passkey* signs a challenge that binds that request, the
+version's id, that content hash and the decision. Back in the portal, *Check signature* reads the signature back
+and keeps it with the review; then *Approve* (or, for a version approved before 0.206, the countersignature)
+works as before. A reviewer who already approved a version before 0.213 signs it the same way from its page, and
+only they can.
+
+**Who can sign.** Only the reviewer the request names, whose passkey is **enrolled on the signer's roster** (the
+operator's [fingerprint ceremony](approved-actions.md#setting-it-up)) as an approver for the script's customer
+(or every customer, for a master catalog script), and who wrote none of it. A portal passkey the signer's
+operator never enrolled is refused on the signer's page.
+
+**No passkey, no review.** A reviewer with no passkey is told so on the version page, and the version can't be
+independently reviewed by them until they add one (**My account → Passkeys**) and the signer's operator enrols
+it. Approving without a signature is refused (`REVIEW_ATTESTATION_REQUIRED`, or `PASSKEY_REQUIRED`). Nothing
+falls back to an unsigned review. Without an approval signer configured, a version that needs an independent
+review can't be approved, which changes nothing that could run: without a signer nothing runs.
+
+**What the signer checks**, when the version is proposed, whatever the portal says: the request is one it
+issued and recorded as signed, for this version and this content; the passkey is on its roster now (not
+disabled), belongs to the reviewer the proposal names, is an approver for the business and isn't a
+contributor; and the WebAuthn signature verifies against the roster's public key, with the signer's own origin,
+RP ID and user verification. Each signature is good for one allowlist entry
+(`review_attestation_replayed`). In **direct mode** a high-risk proposal without a valid one is refused
+(`review_attestation_required`, `review_attestation_invalid`). In signed mode two roster approvers still decide
+on the signer, and a signature that is sent is checked all the same. The sweep, *Enable* and the proposal itself
+don't send a version whose review isn't signed. The Run panel says so, and `/healthz` counts them
+(`reviewNotAttested`).
+
+**What doesn't change.** Low and medium risk are approved and proposed as before. Entries already on the
+allowlist, their runs and their schedules keep running: the signer checks the signature when it adds an entry,
+never when it signs a run.
+
+**What it doesn't cover.** The signer asks for the signature on a proposal **declared high risk**. The library's
+wider rule (content once declared high, a risk lowered from high) is the portal's. A portal that relabels
+high-risk bytes as low could still have them added in direct mode without one
+(`sec.script-risk-relabel-signer`, planned).
+
+### Signer entries the portal never recorded (0.213)
+
+Before 0.206, when the signer stored a proposal but the portal lost the answer, the next pass proposed the same
+version again under a new id, and the first entry stayed on the signer with no record in the portal. No run the
+portal requests names such an entry, but it stays on the signer until it is revoked.
+
+The script library page shows a Platform Admin **Signer entries the portal has no record of**. It appears only
+when an approval signer is configured and can list its entries (0.213 or later). The list is read only: the
+signer's `GET /internal/v1/scripts` on its loopback-only internal listener, paged, with no script content. Each
+row says whether the portal still has the version it names. **Revoke** takes a reason and goes through the
+signer's existing one-way revocation (`SCRIPT_ALLOWLIST_ORPHAN_REVOKED` in the audit log). Agents are told with
+the next revocation statement, and that content can never be allowlisted again. An entry the portal did record is
+revoked from its version's Run panel, as before (`NOT_AN_ORPHAN`).
+
 ### The proposal queue (0.206)
 
 The automatic proposals are a queue the database keeps, so none is starved, duplicated or forgotten:
@@ -496,6 +557,10 @@ The signer doesn't run its own static checks; its approvers read the content on 
 | Portal | `INDEPENDENT_REVIEW_REQUIRED` | The version needs an independent review and has none, so it isn't proposed to the signer (0.206) |
 | Portal | `APPROVE_ONLY`, `ALREADY_REVIEWED` | A version approved before 0.206 can be countersigned, once, but not rejected (0.206) |
 | Portal | `PROPOSAL_IN_PROGRESS` | Another API instance is proposing this version right now (0.206) |
+| Portal | `REVIEW_ATTESTATION_REQUIRED` | The independent review isn't signed with the reviewer's passkey on the approval signer yet, so it can't be approved or proposed (0.213) |
+| Portal | `PASSKEY_REQUIRED` | You have no passkey, so you can't sign, and so can't make, an independent review (0.213) |
+| Portal | `REVIEW_NOT_SIGNED`, `REVIEW_ATTESTATION_MISMATCH` | The signer has no signature for your request yet, or its record isn't for this version, content or you (0.213) |
+| Portal | `PLATFORM_ADMIN_REQUIRED`, `NOT_AN_ORPHAN`, `NOT_LIVE` | Reconciling the signer's allowlist (0.213) |
 | Portal | `SCRIPTS_ENABLE_REQUIRED` | Enabling (proposing) or revoking needs Enable scripts, L3 and above (master catalog: Platform Admin or the platform permission) (0.111) |
 | Portal | `SCRIPT_NOT_ALLOWLISTED` | The version has no ACTIVE entry on the signer's allowlist |
 | Portal | `SCRIPT_REVOKED` | The version's content was revoked; propose a new version |
@@ -505,6 +570,8 @@ The signer doesn't run its own static checks; its approvers read the content on 
 | Portal | `ENDPOINT_NOT_READY` | The device's agent doesn't report `windows.script.run@1` (a signed agent from 0.34 on) |
 | Signer | `hash_mismatch`, `script_id_reused`, `script_revoked` | On a proposal |
 | Signer | `independent_review_required` | A high-risk proposal whose reviewer is the automatic approver or a contributor, in every mode (0.206) |
+| Signer | `review_attestation_required` | Direct mode: a high-risk proposal without its reviewer's passkey signature (0.213) |
+| Signer | `review_attestation_invalid`, `review_attestation_replayed` | The signature doesn't verify, isn't for this version, content or reviewer, the reviewer isn't enrolled, or it was used for another entry (0.213) |
 | Signer | `contributor_cannot_approve`, `requester_cannot_approve`, `already_decided`, `not_authorized` | On an allowlist or run decision |
 | Signer | `script_not_allowlisted`, `script_revoked`, `script_mismatch`, `arguments_not_allowed` | On a run plan (admission and signing) |
 | Agent | `script_missing`, `script_mismatch`, `bad_declarations`, `arguments_not_allowed`, `contributor_approved`, `no_content`, `content_mismatch` | Refused before anything runs |
@@ -516,6 +583,16 @@ The signer doesn't run its own static checks; its approvers read the content on 
 
 An agent that stops while a script is running reports the run **uncertain** on its next start and never runs it
 again. Reconcile it on the device's Actions tab before requesting another run there.
+
+## Upgrading to 0.213
+
+- Migration `0178_script_review_attestation` adds the review attestations.
+- **Signer first:** rebuild and redeploy the approval signer. It adds `script-reviews/` and
+  `review-attestations/` to its directory, the reviewer's page and the read-only listing. Until it is redeployed
+  the portal can't ask for a signature, so a high-risk version can't be approved.
+- **Reviewers** need a passkey on their account, enrolled on the signer's roster by its operator, as approvers are.
+- A high-risk version independently approved between 0.206 and 0.213 and not yet on the allowlist waits until its
+  reviewer signs it from its page. Entries already on the allowlist are untouched.
 
 ## Upgrading to 0.34
 

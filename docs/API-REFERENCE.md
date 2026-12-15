@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **880** of them across
+integration, under `/api/integration/v1`). There are **884** of them across
 **150** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1281,9 +1281,13 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `POST` | `/api/v1/script-runs` | signed in, throttled | — |
+| `GET` | `/api/v1/script-runs/allowlist/orphans` | signed in, throttled | — |
+| `POST` | `/api/v1/script-runs/allowlist/orphans/:allowlistId/revoke` | signed in, throttled | — |
 | `GET` | `/api/v1/script-runs/versions/:versionId` | signed in | — |
 | `POST` | `/api/v1/script-runs/versions/:versionId/allowlist` | signed in, throttled | — |
 | `POST` | `/api/v1/script-runs/versions/:versionId/allowlist/revoke` | signed in, throttled | — |
+| `POST` | `/api/v1/script-runs/versions/:versionId/review-attestation` | signed in, throttled | — |
+| `POST` | `/api/v1/script-runs/versions/:versionId/review-attestation/record` | signed in, throttled | — |
 
 ## Search
 

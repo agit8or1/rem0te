@@ -35,9 +35,11 @@ export function proposeBackoffMs(attempts: number): number {
 /**
  * The signer's refusals that asking again cannot change: the content was
  * revoked, the proposal is malformed or names no independent review, or the
- * id belongs to other bytes. These give up at once instead of retrying.
+ * id belongs to other bytes, or (0.213, §208) the review attestation it
+ * carries does not verify or was used already. These give up at once
+ * instead of retrying.
  */
-export const PERMANENT_REFUSALS = ['script_revoked', 'invalid_script', 'hash_mismatch', 'script_id_reused', 'independent_review_required'] as const;
+export const PERMANENT_REFUSALS = ['script_revoked', 'invalid_script', 'hash_mismatch', 'script_id_reused', 'independent_review_required', 'review_attestation_invalid', 'review_attestation_replayed'] as const;
 
 export function proposalOutcome(attempts: number, signerCode: string | null): { status: 'PENDING' | 'FAILED'; retryInMs: number | null } {
   if ((signerCode && (PERMANENT_REFUSALS as readonly string[]).includes(signerCode)) || attempts >= PROPOSE_MAX_ATTEMPTS) return { status: 'FAILED', retryInMs: null };

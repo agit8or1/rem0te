@@ -7180,4 +7180,76 @@ line). **It has never run on a real Linux or macOS endpoint, and no real
 GitHub RustDesk release has been signed by it**: the GitHub release
 documents in the tests are loopback stand-ins.
 
+§208 (0.213) is the independent reviewer's passkey attestation of a
+high-risk script (`sec.script-review-attestation`) and the reconciliation
+of the approval signer's allowlist (`sec.script-proposal-orphans`). It
+closes the gap §200 named: the signer took the portal's word for who
+reviewed a high-risk version, and in direct mode nothing else stood
+between a lying portal and an ACTIVE entry. The checks hold:
+- the reviewer signs on the signer's own origin (`/attest/script/<id>`),
+  never the portal's, a WebAuthn assertion over `webauthnChallenge` of a
+  `kind: 'review'` challenge whose digest is `reviewAttestationDigest`
+  (the request id, the version id and the content hash the signer computed
+  from the content it shows), decision `approve`. `recordReviewAttestation`
+  accepts only the reviewer the request names, a roster member (the
+  operator's fingerprint ceremony, the same registry as every approval) who
+  is an approver for the business and no contributor. The portal asks for
+  the request and reads the assertion back (`script-run` routes
+  `review-attestation` and `review-attestation/record`) and stores it in
+  `ScriptReviewAttestation` (0178: one per version and reviewer, over the
+  version's own hash, by a non-contributor, never changed once attested);
+- the signer believes none of it at admission. `verifyReviewAttestation`
+  requires its own record of that request, attested, for this version and
+  this content; the passkey on its roster now, not disabled, the reviewer
+  the proposal names, an approver for the business, not a contributor; and
+  the signature verified again with `@simplewebauthn/server` against the
+  roster's public key, its origin, RP ID and user verification. The counter
+  is not compared again (the passkey has signed other things since); a
+  replay is stopped instead by `bindAttestation`: one entry per assertion,
+  reused only after that entry was rejected (`review_attestation_replayed`).
+  In direct mode `admitScriptProposal` refuses a high-risk proposal without
+  a verified attestation by its named reviewer
+  (`review_attestation_required`); one that is sent is verified in every
+  mode (`review_attestation_invalid`). A resend may add the attestation
+  under the same id (`proposalIdentity` leaves it out);
+- the library refuses an approval or countersignature of a version that
+  needs an independent review without the actor's attested row, after the
+  hash and before the fresh sign-in (`REVIEW_ATTESTATION_REQUIRED`, or
+  `PASSKEY_REQUIRED` with no passkey: no fallback). The sweep
+  (`proposal-sql.ts REVIEW_ATTESTED`), `propose()` and `sendProposal` send
+  no such version without the reviewer's attestation. Low and medium risk,
+  existing entries and their runs are unchanged: the signer checks the
+  attestation when it adds an entry, never when it signs a run;
+- the listing: `GET /internal/v1/scripts` on the internal listener only,
+  read only (every other method 405), paged by id, no content and nothing
+  about the roster. The portal's reconciliation
+  (`GET /script-runs/allowlist/orphans`) is a Platform Admin's and changes
+  nothing; revoking an orphan (`POST
+  /script-runs/allowlist/orphans/:id/revoke`) is a Platform Admin's, with a
+  reason, only for an entry the portal has no record of, through the
+  signer's one-way revocation, audited (`SCRIPT_ALLOWLIST_ORPHAN_REVOKED`),
+  and the revocation statement relayed afresh.
+
+What it does not cover: the signer asks for the attestation on a proposal
+declared high risk. The library's wider rule (content once declared high,
+a risk lowered from high) is the portal's, so a portal that relabels
+high-risk bytes as low could still have them added in direct mode without
+one (`sec.script-risk-relabel-signer`). The internal listener's only
+authentication is its loopback binding, as for every internal route.
+
+Proof: `unit-approval-signer.mjs` (a signer in direct mode with synthetic
+passkeys through the real WebAuthn verification: a forged signature,
+another key over the right challenge, another content hash, another
+version, another reviewer, a request the signer never issued, a reviewer
+not enrolled, enrolled for another business or disabled, another origin,
+no user verification, a cross-origin call, a replay into a second entry;
+the listing read only and absent from the public listener) and
+`e2e-script-high-risk.mjs` (port 4896; the portal, its database and a
+loopback signer in direct mode: no passkey, no signature and a portal
+passkey the signer never enrolled are all refused; a planted attestation
+for another version and a signature altered in the database are refused by
+the signer; a review from before 0.213 waits until its reviewer signs it;
+the orphan listing and revocation). **No real authenticator has signed an
+attestation**; the passkeys are synthetic.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

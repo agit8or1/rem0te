@@ -1082,7 +1082,11 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
       const auto = { ...hi, reviewedBy: { userId: 'rem0te-auto-approval', name: 'Rem0te: approved automatically, not reviewed', at: now.toISOString() } };
       check('§200 pure: a high-risk proposal reviewed only by the automatic approver is refused, direct or not', code(() => core.admitScriptProposal(auto, now, true)) === 'independent_review_required' && code(() => core.admitScriptProposal(auto, now, false)) === 'independent_review_required');
       const indep = { ...hi, reviewedBy: { userId: 'user_b0000002', name: 'B', at: now.toISOString() } };
-      check('§200 pure: a high-risk proposal reviewed by someone who wrote none of it is admitted (ACTIVE in direct, awaiting otherwise)', core.admitScriptProposal(indep, now, true).status === 'ACTIVE' && core.admitScriptProposal(indep, now, false).status === 'AWAITING_APPROVAL');
+      // 0.213 (§208): in direct mode that review must also be attested with the reviewer's passkey (verified by the caller, verifyReviewAttestation).
+      const att = { userId: 'user_b0000002', credentialSha256: 'c'.repeat(64), challengeId: 'x'.repeat(43), requestId: 'd'.repeat(32) };
+      check('§200/§208 pure: a high-risk proposal reviewed by someone who wrote none of it is admitted: in direct mode only with their verified attestation, otherwise awaiting approvals',
+        code(() => core.admitScriptProposal(indep, now, true)) === 'review_attestation_required' && code(() => core.admitScriptProposal(indep, now, true, { ...att, userId: 'user_c0000003' })) === 'review_attestation_required'
+          && core.admitScriptProposal(indep, now, true, att).status === 'ACTIVE' && core.admitScriptProposal(indep, now, false).status === 'AWAITING_APPROVAL');
       check('§200 pure: low and medium approved automatically are still admitted, as 0.197 decided', core.admitScriptProposal({ ...auto, risk: 'medium' }, now, true).status === 'ACTIVE' && core.admitScriptProposal({ ...auto, risk: 'low' }, now, false).status === 'AWAITING_APPROVAL');
       check('§200: the signer\'s automatic-approver id is the library\'s', core.LIBRARY_AUTO_APPROVER_ID === 'rem0te-auto-approval'
         && readFileSync(join(here, '..', 'src', 'script-library', 'access.ts'), 'utf8').includes(`export const AUTO_APPROVER_ID = '${core.LIBRARY_AUTO_APPROVER_ID}';`));
@@ -1090,6 +1094,178 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
     await s4.close();
     rmSync(d4, { recursive: true, force: true });
   }
+}
+
+// ── 0.213 (§208): the reviewer's passkey attestation, and the listing ──────
+// A signer in direct mode (its default policy), where nothing but this stands
+// between a high-risk proposal and an ACTIVE entry. Rob reviews for Acme and
+// is enrolled; Olivia is enrolled for every business; Stella is not enrolled
+// at all; Bea only for Birch; a disabled member; Ann wrote the script.
+{
+  const sr = require(join(dist, 'actions', 'script-run.js'));
+  const d5 = mkdtempSync(join(tmpdir(), 'rem0te-signer-attest-'));
+  writeFileSync(join(d5, 'signer.key'), generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const rob = syntheticPasskey({ userId: 'user_rob00001', name: 'Rob (reviewer)' });
+  const ann = syntheticPasskey({ userId: 'user_ann00001', name: 'Ann (author)' });
+  const stella = syntheticPasskey({ userId: 'user_stella01', name: 'Stella (not enrolled)' });
+  const bea = syntheticPasskey({ userId: 'user_bea00001', name: 'Bea (Birch only)' });
+  const gone = syntheticPasskey({ userId: 'user_gone0005', name: 'Gone' });
+  writeFileSync(join(d5, 'roster.json'), JSON.stringify({ members: [member(rob, [BIZ_A]), member(people.olivia, ['*']), member(ann, ['*']), member(bea, [BIZ_B]), member(gone, ['*'], [], { disabled: true })] }));
+  writeFileSync(join(d5, 'policy.json'), JSON.stringify({ default: { customerSignoff: false, approval: 'direct' }, businesses: {} }));
+  const s5 = startSigner({ dir: d5, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
+  await Promise.all([s5.internal, s5.pub].map((x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)))));
+  const IN5 = `http://127.0.0.1:${s5.internal.address().port}`, PUB5 = `http://127.0.0.1:${s5.pub.address().port}`;
+  const post5 = (p, body) => j(`${IN5}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const pub5 = (p, body, origin = ORIGIN) => j(`${PUB5}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
+  const hex32 = () => randomBytes(16).toString('hex');
+  const HI = 'param([string]$Path)\nRemove-Item -LiteralPath $Path -Recurse -Force\n';
+  const ANN = { userId: ann.userId, name: ann.name };
+  const person = (p) => ({ userId: p.userId, name: p.name });
+  const request = ({ content = HI, reviewer = rob, versionId = 'ver_hi000001', biz = BIZ_A, ...over } = {}) => ({
+    scriptId: 'scr_hi000001', versionId, name: 'Clean folder', version: 1, description: 'Deletes a folder', businessId: biz, businessName: biz ? 'Acme' : null,
+    risk: 'high', contentSha256: sr.sha256Hex(content), content, contributors: [ANN], reviewer: person(reviewer), ...over,
+  });
+  const proposal = ({ content = HI, reviewer = rob, versionId = 'ver_hi000001', biz = BIZ_A, attestation, ...over } = {}) => ({
+    allowlistId: hex32(), scriptId: 'scr_hi000001', versionId, name: 'Clean folder', version: 1, description: 'Deletes a folder', businessId: biz, businessName: biz ? 'Acme' : null,
+    language: 'powershell', targetOs: 'windows', risk: 'high', parameters: [{ name: 'Path', type: 'string', required: true, charset: 'safe_text', maxLength: 200 }],
+    contentSha256: sr.sha256Hex(content), content, contributors: [ANN], reviewedBy: { ...person(reviewer), at: new Date().toISOString() }, proposedBy: { userId: 'rem0te-auto-propose', name: 'Rem0te: proposed automatically' },
+    ...(attestation ? { reviewAttestation: attestation } : {}), ...over,
+  });
+  /** Ask for a review, sign it on the public page with `who`, and read back the attestation as the portal would. */
+  async function attest(req, who, { forge = {} } = {}) {
+    const q = await post5('/internal/v1/script-reviews', { review: req });
+    if (q.status !== 201) return { q };
+    const c = await pub5(`/attest/script/${q.body.id}/challenge`, { decision: 'approve' });
+    if (c.status !== 200) return { q, c };
+    const d = await pub5(`/attest/script/${q.body.id}/decide`, { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN, ...forge }) });
+    const g = await j(`${IN5}/internal/v1/script-reviews/${q.body.id}`);
+    const a = g.body?.attestation;
+    return { q, c, d, g, att: a ? { requestId: a.requestId, challengeId: a.challengeId, credentialId: a.credentialId, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, ...(a.userHandle ? { userHandle: a.userHandle } : {}) } : null };
+  }
+  const propose5 = (p) => post5('/internal/v1/scripts', { proposal: p });
+
+  // Asking for a review: the signer hashes the content itself and refuses a contributor as reviewer.
+  let r = await post5('/internal/v1/script-reviews', { review: { ...request(), contentSha256: sr.sha256Hex('other') } });
+  check('§208: a review request whose content does not hash to the named SHA-256 is refused', r.status === 409 && r.body?.error === 'hash_mismatch', JSON.stringify(r.body));
+  r = await post5('/internal/v1/script-reviews', { review: request({ reviewer: ann }) });
+  check('§208: a review request naming a contributor as the reviewer is refused', r.status === 409 && r.body?.error === 'contributor_cannot_approve', JSON.stringify(r.body));
+  r = await post5('/internal/v1/script-reviews', { review: { ...request(), reviewer: { userId: 'rem0te-auto-approval', name: 'auto' } } });
+  check('§208: …or the automatic approver', r.status === 409 && r.body?.error === 'contributor_cannot_approve', JSON.stringify(r.body));
+
+  // Without an attestation, direct mode refuses a high-risk proposal outright.
+  r = await propose5(proposal());
+  check('§208: direct mode refuses a high-risk proposal without its reviewer\'s attestation (review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required', JSON.stringify(r.body));
+  r = await propose5({ ...proposal(), risk: 'medium' });
+  check('§208: a medium-risk proposal is still added at once in direct mode, with no attestation (0.197 unchanged)', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+
+  // The reviewer's page.
+  const good = await attest(request(), rob);
+  const q0 = await post5('/internal/v1/script-reviews', { review: request() });
+  const pageRes5 = await fetch(`${PUB5}/attest/script/${q0.body.id}`);
+  const pageHtml = await pageRes5.text();
+  check('§208: the review request is accepted with the signer\'s own hash and its page on the signer\'s origin', good.q.status === 201 && good.q.body.contentSha256 === sr.sha256Hex(HI) && good.q.body.attestUrl === `${ORIGIN}/attest/script/${good.q.body.id}`, JSON.stringify(good.q.body));
+  check('§208: the page shows the content and the hash the signer computed, under a nonce CSP with no framing', pageHtml.includes('Remove-Item -LiteralPath $Path') && pageHtml.includes(sr.sha256Hex(HI)) && pageHtml.includes('Approve with passkey')
+    && /script-src 'nonce-/.test(pageRes5.headers.get('content-security-policy') || '') && pageRes5.headers.get('x-frame-options') === 'DENY', pageHtml.slice(0, 200));
+  check('§208: the reviewer signs with their enrolled passkey; the signer records the assertion', good.d.status === 200 && good.d.body.status === 'ATTESTED' && good.g.body.status === 'ATTESTED' && good.att?.credentialId === rob.credentialId, JSON.stringify(good.d.body));
+  r = await pub5(`/attest/script/${good.q.body.id}/challenge`, { decision: 'approve' });
+  check('§208: an attested request cannot be signed again', r.status === 409 && r.body?.error === 'not_awaiting', JSON.stringify(r.body));
+  r = await pub5(`/attest/script/${good.q.body.id}/challenge`, { decision: 'reject' });
+  check('§208: the page attests an approval only (a rejection is the library\'s)', r.status === 409, JSON.stringify(r.body));
+
+  // Who may sign on the page.
+  let x = await attest(request(), stella);
+  check('§208: a reviewer whose passkey is not enrolled on the signer cannot sign (not_authorized), and nothing is recorded', x.d.status === 403 && x.d.body?.error === 'not_authorized' && x.g.body.status === 'AWAITING_ATTESTATION' && !x.att, JSON.stringify(x.d.body));
+  x = await attest(request(), people.olivia);
+  check('§208: an enrolled approver who is not the requested reviewer cannot sign for them', x.d.status === 403 && x.d.body?.error === 'not_authorized' && !x.att, JSON.stringify(x.d.body));
+  x = await attest(request({ reviewer: bea }), bea);
+  check('§208: a reviewer enrolled only for another business cannot sign this one\'s', x.d.status === 403 && x.d.body?.error === 'not_authorized' && !x.att, JSON.stringify(x.d.body));
+  x = await attest(request({ reviewer: gone }), gone);
+  check('§208: a disabled roster member cannot sign', x.d.status === 403 && !x.att, JSON.stringify(x.d.body));
+  x = await attest(request(), rob, { forge: { origin: 'https://portal.example.com' } });
+  check('§208: an assertion made on another origin (the portal\'s) is refused on the page', x.d.status === 403 && !x.att, JSON.stringify(x.d.body));
+  x = await attest(request(), rob, { forge: { uv: false } });
+  check('§208: an assertion without user verification is refused on the page', x.d.status === 403 && !x.att, JSON.stringify(x.d.body));
+  {
+    const q = await post5('/internal/v1/script-reviews', { review: request() });
+    const c = await pub5(`/attest/script/${q.body.id}/challenge`, { decision: 'approve' });
+    const assertion = rob.assert(c.body.options, { origin: ORIGIN });
+    r = await pub5(`/attest/script/${q.body.id}/decide`, { challengeId: c.body.challengeId, assertion }, 'https://portal.example.com');
+    check('§208: a cross-origin call to the page is refused', r.status === 403 && r.body?.error === 'not_authorized', JSON.stringify(r.body));
+    r = await pub5(`/attest/script/${good.q.body.id}/decide`, { challengeId: c.body.challengeId, assertion });
+    check('§208: a challenge for one request cannot sign another', r.status === 409 && r.body?.error === 'bad_challenge', JSON.stringify(r.body));
+  }
+
+  // At admission: the signer verifies the assertion itself.
+  const tamper = (a, field) => { const b = Buffer.from(a[field], 'base64url'); b[b.length - 1] ^= 0x01; return { ...a, [field]: b.toString('base64url') }; };
+  r = await propose5(proposal({ attestation: tamper(good.att, 'signature') }));
+  check('§208: a forged attestation (signature altered) is refused at admission', r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  {
+    // A forged one from scratch: a key the roster does not hold, claiming Rob's credential id.
+    const forger = syntheticPasskey({ userId: rob.userId, name: rob.name });
+    const challenge = core.webauthnChallenge({ id: good.att.challengeId, digest: core.reviewAttestationDigest(good.att.requestId, 'ver_hi000001', sr.sha256Hex(HI)), decision: 'approve', role: 'approver' });
+    const fa = forger.assert({ challenge, rpId: '127.0.0.1' }, { origin: ORIGIN, id: rob.credentialId });
+    r = await propose5(proposal({ attestation: { ...good.att, clientDataJSON: fa.response.clientDataJSON, authenticatorData: fa.response.authenticatorData, signature: fa.response.signature } }));
+    check('§208: an attestation forged with another key over the right challenge is refused (the roster\'s public key decides)', r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  }
+  r = await propose5(proposal({ content: HI + '# changed\n', attestation: good.att }));
+  check('§208: an attestation for another content hash is refused', r.status === 409 && r.body?.error === 'review_attestation_invalid' && /another version or other content/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose5(proposal({ versionId: 'ver_hi000002', attestation: good.att }));
+  check('§208: an attestation for another version is refused', r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  r = await propose5(proposal({ reviewer: people.olivia, attestation: good.att }));
+  check('§208: an attestation by someone other than the reviewer the proposal names is refused', r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  r = await propose5(proposal({ attestation: { ...good.att, requestId: hex32() } }));
+  check('§208: an attestation naming a review request this signer never issued is refused', r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  {
+    // A valid assertion by Stella (not enrolled) over Rob's request, with the request record planted: still not on the roster.
+    const challenge = core.webauthnChallenge({ id: good.att.challengeId, digest: core.reviewAttestationDigest(good.att.requestId, 'ver_hi000001', sr.sha256Hex(HI)), decision: 'approve', role: 'approver' });
+    const sa = stella.assert({ challenge, rpId: '127.0.0.1' }, { origin: ORIGIN });
+    r = await propose5(proposal({ reviewer: stella, attestation: { ...good.att, credentialId: stella.credentialId, clientDataJSON: sa.response.clientDataJSON, authenticatorData: sa.response.authenticatorData, signature: sa.response.signature } }));
+    check('§208: an attestation by a reviewer who is not enrolled on the signer is refused', r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  }
+  check('§208: nothing refused above reached the allowlist', !readdirSync(join(d5, 'scripts')).map((f) => JSON.parse(readFileSync(join(d5, 'scripts', f), 'utf8'))).some((e) => e.proposal.risk === 'high'));
+
+  const first = proposal({ attestation: good.att });
+  r = await propose5(first);
+  const entry = JSON.parse(readFileSync(join(d5, 'scripts', `${first.allowlistId}.json`), 'utf8'));
+  check('§208: with the reviewer\'s verified attestation, the high-risk script is added in direct mode, naming whose passkey it verified', r.status === 201 && r.body.status === 'ACTIVE' && entry.reviewAttestedBy?.userId === rob.userId, JSON.stringify(r.body));
+  r = await propose5(first);
+  check('§208: the same proposal again is the same entry (a resend is not a replay)', r.status === 201 && r.body.id === first.allowlistId, JSON.stringify(r.body));
+  r = await propose5({ ...first, allowlistId: hex32() });
+  check('§208: the same attestation for a second entry is refused (review_attestation_replayed)', r.status === 409 && r.body?.error === 'review_attestation_replayed', JSON.stringify(r.body));
+  r = await j(`${IN5}/internal/v1/scripts/${first.allowlistId}`);
+  check('§208: the internal view says the review was attested, and carries no raw assertion', r.body?.reviewAttested?.name === rob.name && !JSON.stringify(r.body).includes(good.att.signature), JSON.stringify(r.body).slice(0, 300));
+  // The reviewer is disabled later: an attestation already used stays, a new one by them does not count.
+  const later = await attest(request({ versionId: 'ver_hi000003' }), rob);
+  const roster5 = JSON.parse(readFileSync(join(d5, 'roster.json'), 'utf8'));
+  roster5.members.find((m) => m.userId === rob.userId).disabled = true;
+  writeFileSync(join(d5, 'roster.json'), JSON.stringify(roster5));
+  r = await propose5(proposal({ versionId: 'ver_hi000003', attestation: later.att }));
+  check('§208: an attestation by a reviewer disabled on the roster since is refused at admission', later.att && r.status === 409 && r.body?.error === 'review_attestation_invalid', JSON.stringify(r.body));
+  check('§208: an entry admitted before stays ACTIVE (nothing already approved is revoked)', (await j(`${IN5}/internal/v1/scripts/${first.allowlistId}`)).body.status === 'ACTIVE');
+
+  // A run of the attested entry is signed at admission, as any direct-mode entry's.
+  const rp = plan({ deviceClass: 'WORKSTATION', risk: 'high', approvalsRequired: 0, action: { id: 'windows.script.run', version: 1 }, params: { scriptVersionId: first.versionId, sha256: first.contentSha256, parameters: { Path: 'old' }, timeoutMinutes: 5 }, script: sr.scriptBlockOf(first) });
+  rp.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' };
+  writeFileSync(join(d5, 'policy.json'), JSON.stringify({ default: { customerSignoff: false, approval: 'direct' }, businesses: { [BIZ_A]: { customerSignoff: false, approval: 'direct' } } }));
+  r = await post5('/internal/v1/plans', { plan: rp });
+  check('§208: a run of the attested entry is signed (runs are unchanged)', r.status === 201 && r.body.status === 'SIGNED', JSON.stringify(r.body));
+
+  // The read-only listing (sec.script-proposal-orphans).
+  r = await j(`${IN5}/internal/v1/scripts`);
+  const listed = r.body?.entries ?? [];
+  check('§208: GET /internal/v1/scripts lists every entry with its state and hashes, and no content', r.status === 200 && listed.length === readdirSync(join(d5, 'scripts')).length && listed.some((e) => e.id === first.allowlistId && e.status === 'ACTIVE' && e.reviewAttested === true && e.contentSha256 === first.contentSha256) && !JSON.stringify(r.body).includes('Remove-Item'), JSON.stringify(r.body).slice(0, 300));
+  r = await j(`${IN5}/internal/v1/scripts?after=${'0'.repeat(32)}`);
+  check('§208: the listing pages from an id', r.status === 200 && r.body.entries.length === listed.length && r.body.next === null);
+  r = await j(`${IN5}/internal/v1/scripts?after=../../etc`);
+  check('§208: a malformed cursor is refused', r.status >= 400, String(r.status));
+  for (const m of ['PUT', 'DELETE', 'PATCH']) {
+    r = await j(`${IN5}/internal/v1/scripts`, { method: m });
+    check(`§208: the listing route is read only (${m} refused)`, r.status === 405, String(r.status));
+  }
+  r = await j(`${PUB5}/internal/v1/scripts`);
+  check('§208: the listing is not on the public listener', r.status === 404, String(r.status));
+  await s5.close();
+  rmSync(d5, { recursive: true, force: true });
 }
 
 // ── the boundary itself: the signer loads nothing of the portal's ─────────

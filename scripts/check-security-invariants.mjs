@@ -991,7 +991,9 @@ check(
   // module's, and its routes are exactly these (§ 39 checks what they do).
   const RUN_CTL = 'apps/api/src/script-run/script-run.controller.ts';
   const runRoutes = [...read(RUN_CTL).matchAll(/@(Get|Post|Put|Patch|Delete)\(\s*(?:'([^']*)')?\s*\)/g)].map((m) => `${m[1].toUpperCase()} ${m[2] ?? ''}`);
-  const RUN_EXPECT = ['GET versions/:versionId', 'POST versions/:versionId/allowlist', 'POST versions/:versionId/allowlist/revoke', 'POST '];
+  // 0.213 (§208): the reviewer's passkey attestation (ask the signer, read it back) and the Platform Admin's
+  // reconciliation of the signer's allowlist (list, revoke an orphan). None approves, adds or runs anything.
+  const RUN_EXPECT = ['GET versions/:versionId', 'POST versions/:versionId/allowlist', 'POST versions/:versionId/allowlist/revoke', 'POST versions/:versionId/review-attestation', 'POST versions/:versionId/review-attestation/record', 'GET allowlist/orphans', 'POST allowlist/orphans/:allowlistId/revoke', 'POST '];
   const elsewhere = walk('apps/api/src').filter((f) => /controller\.ts$/.test(f) && !f.startsWith(dir))
     // 0.77: a terminal session's `transcript` route is not a script (the word only contains it).
     .filter((f) => /@(?:Get|Post|Put|Patch|Delete)\('[^']*scripts?\b|@Controller\(\s*\[?\s*'[^']*scripts?\b/i.test(read(f).replace(/'sessions\/:sid\/transcript'/g, "''")))
@@ -2191,7 +2193,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const scriptCore = core.slice(core.indexOf('export function admitScriptProposal('), core.indexOf('export function recordScriptDecision(') + decide.slice(1).search(/\nexport |$/) + 1);
   check('the portal cannot write the signer\'s allowlist: propose, read and revoke only; ACTIVE only from two passkey approvals; revocation is write-once by content hash',
     /if \(req\.method !== 'POST' \|\| sub !== 'revoke'\) return send\(res, 405/.test(internal)
-      && /const direct = allowlistDirect\(store\.policy\(\)\);\s*const r = admitScriptProposal\(b\.proposal, now\(\), direct\);/.test(internal) && /if \(store\.scriptRevocation\(r\.contentSha256\)\) throw new Refused\('script_revoked'/.test(internal)
+      // 0.213 (§208): admission also takes the attestation verified beforehand; direct still comes from the default policy alone.
+      && /const direct = allowlistDirect\(store\.policy\(\)\);\s*const r = admitScriptProposal\(b\.proposal, now\(\), direct, attested\);/.test(internal) && /if \(store\.scriptRevocation\(r\.contentSha256\)\) throw new Refused\('script_revoked'/.test(internal)
       && /throw new Refused\('script_id_reused'/.test(internal)
       && /id: p\.allowlistId, status: direct \? 'ACTIVE' : 'AWAITING_APPROVAL'/.test(core) && /if \(sha !== p\.contentSha256\) throw new Refused\('hash_mismatch'/.test(core)
       && (scriptCore.match(/status = 'ACTIVE'|status: 'ACTIVE'/g) ?? []).length === 1 && /\.size >= SCRIPT_ALLOWLIST_APPROVALS\) r\.status = 'ACTIVE';/.test(decide)
@@ -2201,7 +2204,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/this\.write\([^)]*'script-revocations'/.test(store) && !/rmSync|\bunlink\(|\brm\(/.test(store)
       // The store's only deletion is the operator CLI's device-pin removal (§ 38); nothing removes a script entry or revocation.
       && [...store.matchAll(/unlinkSync\(([^;]*)\)/g)].every((m) => /^path\.join\(this\.dir, 'device-keys', /.test(m[1]))
-      && JSON.stringify(clientPaths.sort()) === JSON.stringify(['GET /internal/v1/scripts/:id', 'POST /internal/v1/scripts', 'POST /internal/v1/scripts/:id/revoke']),
+      // 0.213 (§208): the read-only listing (GET /internal/v1/scripts) is a read too.
+      && JSON.stringify(clientPaths.sort()) === JSON.stringify(['GET /internal/v1/scripts', 'GET /internal/v1/scripts/:id', 'POST /internal/v1/scripts', 'POST /internal/v1/scripts/:id/revoke']),
     `signer client script calls: ${clientPaths.join(', ')}`);
 
   const goScript = read('tools/windows-installer/internal/action/script.go');
@@ -4259,9 +4263,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'internalPolicy, policyQuorum, signUnderPolicy');
   check('direct: an allowlist entry activates at admission only under the signer\'s default policy',
     /export function allowlistDirect\(policy: Policy\): boolean \{\s*return policyFor\(\{ default: policy\.default, businesses: \{\} \}, '-'\)\.approval === DIRECT;/.test(core)
-      && /export function admitScriptProposal\(raw: unknown, now: Date, direct = false\): ScriptAllowRecord \{/.test(core)
+      && /export function admitScriptProposal\(raw: unknown, now: Date, direct = false, attested: AttestedReview \| null = null\): ScriptAllowRecord \{/.test(core)
       && /if \(!direct && p\.contributors\.some\(\(c\) => c\.userId === p\.reviewedBy\.userId\)\) throw new Refused\('invalid_script'/.test(core)
-      && (strip(server).match(/admitScriptProposal\(/g) ?? []).length === 1 && /const direct = allowlistDirect\(store\.policy\(\)\);\s*const r = admitScriptProposal\(b\.proposal, now\(\), direct\);/.test(server)
+      && (strip(server).match(/admitScriptProposal\(/g) ?? []).length === 1 && /const direct = allowlistDirect\(store\.policy\(\)\);\s*const r = admitScriptProposal\(b\.proposal, now\(\), direct, attested\);/.test(server)
       && /const approvalMode = /.test(read('apps/api/src/actions/approval-mode.ts')) === false
       && (strip(read('apps/api/src/actions/approval-mode.ts')).match(/this\.signer\.\w+\(/g) ?? []).join() === 'this.signer.configured(,this.signer.policy('
       && /const r = await this\.signer\.policy\('default'\);\s*return r\.status === 200 && r\.body\.approval === 'direct';/.test(read('apps/api/src/actions/approval-mode.ts')),
@@ -18487,6 +18491,75 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /run: node apps\/api\/scripts\/unit-posix-verify\.mjs/.test(read('.github/workflows/ci.yml')) && /run: node apps\/web\/scripts\/unit-posix-verified\.mjs/.test(read('.github/workflows/ci.yml'))
       && /run posix-verified-install node scripts\/e2e-posix-verified-install\.mjs/.test(read('scripts/run-e2e.sh'))
       && /run signed-release node scripts\/e2e-signed-release\.mjs/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+}
+
+{
+  // §208 (0.213): the independent reviewer's passkey attestation, verified by
+  // the approval signer itself, and the read-only reconciliation of its allowlist.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const fnBody = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n}\n', i)); };
+  const core = strip(read('apps/api/src/approval-signer/core.ts'));
+  const srv = strip(read('apps/api/src/approval-signer/server.ts'));
+  const lib = strip(read('apps/api/src/script-library/script-library.service.ts'));
+  const run = strip(read('apps/api/src/script-run/script-run.service.ts'));
+  const sql = strip(read('apps/api/src/script-run/proposal-sql.ts'));
+  const m178 = read('apps/api/prisma/migrations/0178_script_review_attestation/migration.sql');
+  const verify = fnBody(core, 'export async function verifyReviewAttestation(');
+  check('§208: the signer verifies a review attestation itself: its own attested request for this version and content, a live roster passkey of the named reviewer (approver, no contributor), and the WebAuthn signature against the roster key, its origin, RP ID and user verification',
+    /if \(!review \|\| !review\.attestation\) throw invalid\(/.test(verify)
+      && /if \(review\.request\.versionId !== p\.versionId \|\| review\.contentSha256 !== sha\) throw invalid\(/.test(verify)
+      && /const m = roster\.members\.find\(\(x\) => x\.credentialId === a\.credentialId\);\s*if \(!m \|\| m\.disabled\) throw invalid\(/.test(verify)
+      && /assertMayAttest\(m, p, p\.reviewedBy\.userId\)/.test(verify)
+      && /const expectedChallenge = webauthnChallenge\(\{ id: a\.challengeId, digest: reviewAttestationDigest\(a\.requestId, p\.versionId, sha\), decision: 'approve', role: 'approver' \}\);/.test(verify)
+      && /expectedChallenge, expectedOrigin: rp\.origin, expectedRPID: rp\.rpId, requireUserVerification: true,/.test(verify)
+      && /publicKey: new Uint8Array\(Buffer\.from\(m\.publicKey, 'base64url'\)\)/.test(verify)
+      && /if \(m\.userId !== reviewerId\) throw new Refused\('not_authorized'/.test(core) && /if \(!reviewRolesFor\(m, q\.businessId\)\.length\)/.test(core),
+    'approval-signer/core.ts verifyReviewAttestation / assertMayAttest');
+  check('§208: in direct mode a high-risk proposal needs a verified attestation by its named reviewer; one that is sent is verified in every mode; one entry per attestation',
+    /if \(direct && p\.risk === 'high' && \(!attested \|\| attested\.userId !== p\.reviewedBy\.userId\)\) \{\s*throw new Refused\('review_attestation_required'/.test(core)
+      && /if \(p\.reviewAttestation && \(!attested \|\| attested\.challengeId !== p\.reviewAttestation\.challengeId\)\) throw new Refused\('review_attestation_invalid'/.test(core)
+      && /if \(pre\.success && pre\.data\.reviewAttestation\) \{\s*attested = await verifyReviewAttestation\(pre\.data, store\.scriptReview\(pre\.data\.reviewAttestation\.requestId\), store\.roster\(\), cfg\);/.test(srv)
+      && /const r = admitScriptProposal\(b\.proposal, now\(\), direct, attested\);/.test(srv)
+      && /throw new Refused\('review_attestation_replayed'/.test(srv) && /store\.bindAttestation\(attested\.challengeId, r\.id, now\(\)\.toISOString\(\)\);/.test(srv),
+    'approval-signer/core.ts admitScriptProposal / server.ts internalScript');
+  const pubRev = srv.slice(srv.indexOf('async function publicReview('), srv.indexOf('async function publicAutomation('));
+  check('§208: the reviewer signs on the signer\'s own origin: a single-use review challenge, the roster\'s verification (verifiedMember), the request\'s reviewer only; nothing on the internal listener attests',
+    /if \(req\.headers\.origin !== cfg\.origin\) throw new Refused\('not_authorized'/.test(pubRev) && /if \(!c \|\| c\.kind !== 'review' \|\| c\.jobId !== r\.id\) throw new Refused\('bad_challenge'\);/.test(pubRev)
+      && /c\.used = true; store\.saveChallenge\(c\);/.test(pubRev) && /const member = await verifiedMember\(c, b\.assertion\);/.test(pubRev) && /recordReviewAttestation\(cur, member, c, b\.assertion!, now\(\)\);/.test(pubRev)
+      && !/recordReviewAttestation/.test(srv.slice(srv.indexOf('async function internalReview('), srv.indexOf('async function publicReview('))),
+    'approval-signer/server.ts publicReview / internalReview');
+  const rev = lib.slice(lib.indexOf('async review('));
+  const iHash = rev.search(/if \(d\.expectedSha256 !== v\.contentSha256\) \{/), iAtt = rev.indexOf("if (d.decision === 'approve' && v.reviewRequired) {"), iFresh = rev.search(/if \(d\.decision === 'approve'\) assertFresh\(/);
+  check('§208: the library approves or countersigns a version needing independent review only with the actor\'s attestation over its hash (no passkey or no signature: refused, never an unsigned fallback), and the 0178 trigger keeps it',
+    iHash > 0 && iAtt > iHash && iFresh > iAtt && /scriptVersionId_reviewerId: \{ scriptVersionId: v\.id, reviewerId: actor\.userId \}/.test(rev.slice(iAtt, iFresh))
+      && /att\.status !== 'ATTESTED' \|\| att\.contentSha256 !== v\.contentSha256/.test(rev.slice(iAtt, iFresh)) && /code: 'PASSKEY_REQUIRED'/.test(rev.slice(iAtt, iFresh))
+      && /IF TG_OP = 'UPDATE' AND OLD\."status" = 'ATTESTED' THEN/.test(m178) && /IF NEW\."contentSha256" <> v\."contentSha256" THEN/.test(m178) && /IF NEW\."reviewerId" = v\."authorId" OR NEW\."reviewerId" = ANY \(v\."contributorIds"\)/.test(m178),
+    'script-library.service.ts review / 0178');
+  const send = run.slice(run.indexOf('private async sendProposal('), run.indexOf('private async claim('));
+  check('§208: no path proposes such a version without its reviewer\'s attestation: the sweep\'s SQL and loop, propose() and sendProposal (which forwards it)',
+    /AND \(NOT v\."reviewRequired" OR \$\{REVIEW_ATTESTED\}\)/.test(sql) && /a\."reviewerId" = COALESCE\(\(SELECT k\."reviewerId" FROM "ScriptCountersign" k WHERE k\."scriptVersionId" = v\."id"\), v\."decidedById"\)/.test(sql)
+      && /if \(v\.reviewRequired && !\(await this\.reviewAttestation\(v, v\.countersign \?\? null\)\)\) continue;/.test(run)
+      && /if \(v\.reviewRequired && !\(await this\.reviewAttestation\(v, pcs\)\)\) \{\s*throw new ConflictException\(\{ code: 'REVIEW_ATTESTATION_REQUIRED'/.test(run)
+      && send.indexOf("code: 'REVIEW_ATTESTATION_REQUIRED'") > 0 && send.indexOf("code: 'REVIEW_ATTESTATION_REQUIRED'") < send.indexOf('this.claim(') && /this\.claim\(v, by, reviewer, attestation\)/.test(send),
+    'script-run.service.ts / proposal-sql.ts');
+  const internalScript = srv.slice(srv.indexOf('async function internalScript('), srv.indexOf('async function internalReview('));
+  const listedFn = srv.slice(srv.indexOf('function listedScript('), srv.indexOf('const LIST_LIMIT'));
+  const orphans = run.slice(run.indexOf('async orphans('), run.indexOf('async revokeOrphan('));
+  const revokeOrphan = run.slice(run.indexOf('async revokeOrphan('), run.indexOf('// ── Reading'));
+  check('§208: the signer\'s listing is read only, internal only and carries no content; the portal\'s reconciliation is a Platform Admin\'s, lists only, and revokes an orphan only through the one-way revocation, with a reason, audited',
+    /if \(req\.method === 'GET'\) \{/.test(internalScript) && /entries: page\.map\(listedScript\)/.test(internalScript) && !/p\.content\b|publicKey|credential|roster/.test(listedFn)
+      && !/scriptEntries\(|internalScript\(|listedScript\(/.test(srv.slice(srv.indexOf('const pub = createServer('), srv.indexOf('internal.listen(')))
+      && /if \(!actor\.isPlatformAdmin\) throw new ForbiddenException/.test(orphans) && !/revokeScript|\.update\(|\.create\(|\.delete/.test(orphans)
+      && /if \(!actor\.isPlatformAdmin\) throw new ForbiddenException/.test(revokeOrphan) && /OrphanRevokeDto\.safeParse\(raw\)/.test(revokeOrphan)
+      && /code: 'NOT_AN_ORPHAN'/.test(revokeOrphan) && /this\.signer\.revokeScript\(allowlistId, d\.data\.reason\)/.test(revokeOrphan) && /this\.relay\.invalidate\(\);/.test(revokeOrphan) && /action: 'SCRIPT_ALLOWLIST_ORPHAN_REVOKED'/.test(revokeOrphan),
+    'approval-signer/server.ts / script-run.service.ts orphans / revokeOrphan');
+  const md = read('docs/security-invariants.md');
+  check('§208: the paragraph is in docs/security-invariants.md, and CI runs the unit and the e2e',
+    md.includes('§208 (0.213) is the independent reviewer\'s passkey attestation') && md.includes('**No real authenticator has signed an')
+      && /unit-approval-signer\.mjs/.test(read('.github/workflows/ci.yml')) && /\bscript-high-risk\b/.test(read('scripts/run-e2e.sh'))
+      && /section\('0\.213 \(§208\): a database that lies about the attestation/.test(read('apps/api/scripts/e2e-script-high-risk.mjs'))
+      && /review_attestation_replayed/.test(read('apps/api/scripts/unit-approval-signer.mjs')),
+    'docs / ci.yml / run-e2e.sh / tests');
 }
 
 if (failures.length > 0) {

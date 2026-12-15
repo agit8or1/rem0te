@@ -296,6 +296,53 @@ ${v.status === 'AWAITING_APPROVAL' ? `
 ${decideScript(nonce, `/approve/script/${v.id}`, 'script')}</body></html>`;
 }
 
+interface ReviewView {
+  id: string; status: string; contentSha256: string; versionId: string; expiresAt: string;
+  request: { name: string; version: number; description: string; businessId: string | null; businessName: string | null; risk: string; content?: string; contributors: { userId: string; name: string }[]; reviewer: { userId: string; name: string } };
+  attested: { name: string; at: string; credential: string } | null;
+}
+
+/**
+ * The reviewer's page (0.213, §208): the library version as this process
+ * holds it and the SHA-256 it computed, and one button that signs the
+ * reviewer's approval with their passkey. It adds nothing to the allowlist.
+ */
+export function renderReviewAttestationPage(v: ReviewView, nonce: string): string {
+  const q = v.request;
+  const row = (k: string, val: string) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`;
+  const fmt = (iso: string) => `${esc(new Date(iso).toUTCString())}`;
+  const lines = (q.content ?? '').split(/\r?\n/).map((l, i) => `<span class="ln">${i + 1}</span>${esc(l) || ' '}`).join('\n');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign your review: ${esc(q.name)} v${esc(q.version)}</title>
+<style nonce="${nonce}">${STYLE}pre{border:1px solid var(--bd);border-radius:6px;padding:8px;max-height:70vh}
+.ln{display:inline-block;width:3em;color:var(--mut);user-select:none}</style></head><body>
+<p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
+<h1>Sign your review: ${esc(q.name)} <span class="mut">v${esc(q.version)}</span></h1>
+<p>${esc(q.reviewer.name)}, you are reviewing this ${esc(q.risk)}-risk script for the library as the second person. Your passkey signs your approval of exactly the content below. The approval signer checks that signature again before it adds the script to its allowlist; without it, in direct mode, it never does.</p>
+<div class="warn"><strong>Before you sign</strong><ul>
+<li>Read the script below, here. It runs as SYSTEM with full PowerShell on any computer a run names.</li>
+<li>The SHA-256 below was computed by this signer from the content shown. Your signature covers it and this version only: any edit is a new version that needs its own review.</li>
+<li>Signing here does not add the script to the allowlist and runs nothing. Finish the review in the portal afterwards.</li>
+</ul></div>
+<table>
+${row('Business', q.businessId ? esc(q.businessName ?? q.businessId) : '<strong>Global</strong> — any business\'s computers')}
+${row('Description', esc(q.description))}
+${row('Declared risk', esc(q.risk))}
+${row('Written by', `${q.contributors.map((c) => esc(c.name)).join(', ')} <span class="mut">(none of them can sign this)</span>`)}
+${row('Reviewer', `${esc(q.reviewer.name)} <span class="mut">(only this person's enrolled passkey is accepted)</span>`)}
+${row('Content SHA-256', `<code>${esc(v.contentSha256)}</code>`)}
+${row('Status', `<strong id="status">${esc(v.status.replace(/_/g, ' ').toLowerCase())}</strong>${v.attested ? ` — signed by ${esc(v.attested.name)}, ${fmt(v.attested.at)} (passkey ${esc(v.attested.credential)})` : ` — until ${fmt(v.expiresAt)}`}`)}
+</table>
+<h2>The script</h2>
+<pre data-script>${lines}</pre>
+${v.status === 'AWAITING_ATTESTATION' ? `
+<p>Signing asks for your passkey. Your approval is bound to the content hash above, this version and this request.</p>
+<input type="hidden" id="role" value="approver">
+<p><button class="primary" id="approve">Approve with passkey</button></p>` : ''}
+<div id="msg" role="status"></div>
+${decideScript(nonce, `/attest/script/${v.id}`, 'review')}</body></html>`;
+}
+
 interface AutomationView {
   policyId: string; status: string; digest: string; doc: AutomationDoc;
   decisions: { name: string; role: string; decision: string; at: string }[];

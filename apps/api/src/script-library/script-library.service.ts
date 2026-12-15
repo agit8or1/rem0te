@@ -51,6 +51,9 @@ import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './start
  * database.
  */
 
+/** 0.213 (§208). */
+const PASSKEY_REQUIRED = 'You have no passkey. An independent review of a version like this is signed with your passkey on the approval signer: add one under Account → Passkeys, and ask the approval signer\'s operator to enrol it on the roster. Until then you cannot review it.';
+
 const Name = z.string().trim().min(3).max(120).regex(/^[\p{L}\p{N} _.,()'-]+$/u, 'letters, digits, spaces and _ . , ( ) \' - only');
 export const CreateScriptDto = VersionFields.extend({
   scope: z.enum(['global', 'business']),
@@ -399,6 +402,14 @@ export class ScriptLibraryService implements OnModuleInit {
     const solo = contributor && reviewer && v.status === 'IN_REVIEW' && !v.reviewRequired ? await this.approvalMode.allowlistDirect() : false;
     const why = v.reviewRequired ? await this.reviewNeed(this.prisma, s.id, v.version, v.risk, v.contentSha256) : null;
     const author = view === 'full' && this.canAuthor(actor, s) && v.authorId === actor.userId;
+    // 0.213 (§208): the reviewer's passkey attestation — yours, and the recorded reviewer's.
+    const reviewerId = cs ? cs.reviewerId : independent ? v.decidedById : null;
+    const atts = v.reviewRequired ? await this.prisma.scriptReviewAttestation.findMany({ where: { scriptVersionId: v.id, reviewerId: { in: [actor.userId, ...(reviewerId ? [reviewerId] : [])] } } }) : [];
+    const signed = (r?: { status: string; contentSha256: string }) => !!r && r.status === 'ATTESTED' && r.contentSha256 === v.contentSha256;
+    const mine = atts.find((a) => a.reviewerId === actor.userId);
+    const theirs = reviewerId ? atts.find((a) => a.reviewerId === reviewerId) : undefined;
+    const passkey = v.reviewRequired && reviewer && !contributor ? await this.hasPasskey(actor.userId) : false;
+    const needsPasskey = v.reviewRequired && reviewer && !contributor && open && !passkey;
     return {
       script: { id: s.id, name: s.name, scope: s.scope.toLowerCase(), businessId: s.customerId, businessName: s.customer?.name ?? null },
       // The version's id: what the script-run routes (0.34) take.
@@ -419,17 +430,26 @@ export class ScriptLibraryService implements OnModuleInit {
         // Approved automatically or self-reviewed before 0.206, and never independently reviewed. Not revoked; not proposed automatically.
         notIndependentlyReviewed: unreviewed,
         countersign: cs ? { by: ppl.get(cs.reviewerId) ?? { id: cs.reviewerId, name: 'a removed user' }, at: cs.createdAt, note: cs.note, reviewedSha256: cs.reviewedSha256 } : null,
+        // 0.213 (§208): the independent review is signed with the reviewer's passkey on the approval signer.
+        attestation: v.reviewRequired ? {
+          reviewer: reviewerId ? { attested: signed(theirs), fingerprint: signed(theirs) ? theirs!.credentialFingerprint : null, at: signed(theirs) ? theirs!.attestedAt : null } : null,
+          mine: mine ? { status: signed(mine) ? 'ATTESTED' : 'PENDING', attestUrl: mine.attestUrl, fingerprint: mine.credentialFingerprint, at: mine.attestedAt } : null,
+        } : null,
       },
       staticChecks: { ...checks, disclaimer: 'Pattern matches only. A script with no findings is not thereby safe; read it.' },
       you: {
         canSubmit: author && v.status === 'DRAFT',
         canWithdraw: author && v.status === 'IN_REVIEW',
-        canReview: reviewer && open && (!contributor || solo),
+        canReview: reviewer && open && (!contributor || solo) && !needsPasskey,
+        // 0.213 (§208): sign the review with your passkey on the approval signer: before approving, or (as the recorded reviewer) after an approval made before 0.213.
+        canSignReview: v.reviewRequired && reviewer && !contributor && passkey && !signed(mine) && (open || reviewerId === actor.userId),
+        needsPasskey,
         // 0.40: said plainly when the author may review their own version.
         selfReview: solo,
         cannotReviewBecause: !reviewer ? 'You do not have the review permission for this script.'
           : contributor && !solo ? (v.reviewRequired ? 'You wrote or edited this content and it needs an independent review, so a second person must approve it. Direct mode does not change that.' : 'You wrote or edited this content, so someone else must review it.')
-          : !open ? 'Only a version in review can be approved or rejected.' : null,
+          : !open ? 'Only a version in review can be approved or rejected.'
+          : needsPasskey ? PASSKEY_REQUIRED : null,
         canEdit: view === 'full' && this.canAuthor(actor, s),
         // 0.111: enabling is the Run panel's (script-run); this only says whether you may.
         canEnable: mayEnable(actor, s),
@@ -641,6 +661,11 @@ export class ScriptLibraryService implements OnModuleInit {
     if (!done) throw new NotFoundException('Open flag not found');
     return { id: flagId, resolved: true };
   }
+  /** 0.213 (§208): whether this person has a passkey to sign an independent review with. */
+  private async hasPasskey(userId: string) {
+    return (await this.prisma.userMfaMethod.count({ where: { userId, type: 'WEBAUTHN', isActive: true, credentialId: { not: null } } })) > 0;
+  }
+
   withdraw(actor: ActorContext, scriptId: string, n: number) { return this.move(actor, scriptId, n, 'IN_REVIEW', 'DRAFT', 'SCRIPT_VERSION_WITHDRAWN'); }
 
   /**
@@ -686,6 +711,22 @@ export class ScriptLibraryService implements OnModuleInit {
     if (d.expectedSha256 !== v.contentSha256) {
       await refuse('hash_mismatch');
       throw new ConflictException({ code: 'HASH_MISMATCH', message: 'The content you reviewed is not this version\'s. Reload it and review again.' });
+    }
+    // 0.213 (§208, sec.script-review-attestation): the independent approval of
+    // a version that needs one is signed with the reviewer's own passkey on
+    // the approval signer's page first, over this exact hash (the script-run
+    // module asks for and keeps it; the signer verifies it again when the
+    // version is proposed). No passkey, no signer, no signature: no approval,
+    // and nothing falls back to an unsigned one.
+    if (d.decision === 'approve' && v.reviewRequired) {
+      const att = await this.prisma.scriptReviewAttestation.findUnique({ where: { scriptVersionId_reviewerId: { scriptVersionId: v.id, reviewerId: actor.userId } } });
+      if (!att || att.status !== 'ATTESTED' || att.contentSha256 !== v.contentSha256) {
+        const key = await this.hasPasskey(actor.userId);
+        await refuse(key ? 'review_not_attested' : 'no_passkey');
+        throw new ConflictException(key
+          ? { code: 'REVIEW_ATTESTATION_REQUIRED', message: 'Sign your review with your passkey on the approval signer first (Sign with passkey), then approve. The signer checks that signature before this version can be added to its allowlist.' }
+          : { code: 'PASSKEY_REQUIRED', message: PASSKEY_REQUIRED });
+      }
     }
     if (d.decision === 'approve') assertFresh(freshMethod, { action: 'scripts.review' });
     if (countersigning) return this.countersign(actor, s, v, d.expectedSha256, d.note, freshMethod);

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.212.0",
+  "version": "0.213.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 401,
+    "items": 403,
     "development": 92,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 443,
+  "tracked": 445,
   "futureItems": 42,
-  "grades": 415,
+  "grades": 417,
   "levels": {
     "implementation": {
-      "complete": 384,
+      "complete": 386,
       "substantial": 0,
       "partial": 0,
       "early": 2,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 303,
+      "automated": 305,
       "none": 45
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 348
+      "none": 350
     }
   },
   "builtUntested": [
@@ -83,6 +83,8 @@
     "sc.auto-approval",
     "sec.script-high-risk-review",
     "sec.script-proposal-queue",
+    "sec.script-proposal-orphans",
+    "sec.script-review-attestation",
     "sc.flag-edit-delete",
     "au.schedules (windows)",
     "au.maintenance (windows)",
@@ -357,8 +359,8 @@
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
     "patch.pilot-real-windows",
-    "sec.script-proposal-orphans",
-    "sec.script-review-attestation",
+    "sec.approval-rp-id-portal-passkeys",
+    "sec.script-risk-relabel-signer",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
     "sec.posix-admin-count-real-hosts",
@@ -680,7 +682,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 172,
+      "items": 174,
       "development": 88,
       "testing": 47,
       "readiness": 7
@@ -1249,12 +1251,28 @@
       "id": "sec.script-proposal-orphans",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.script-review-attestation",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.approval-rp-id-portal-passkeys",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
     },
     {
-      "id": "sec.script-review-attestation",
+      "id": "sec.script-risk-relabel-signer",
       "area": "security",
       "scope": "current",
       "development": 0,

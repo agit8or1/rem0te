@@ -201,6 +201,9 @@ enum ActivityAction {
   SCRIPT_VERSION_HELD_FOR_REVIEW
   SCRIPT_VERSION_COUNTERSIGNED
   SCRIPT_ALLOWLIST_PROPOSAL_FAILED
+  SCRIPT_REVIEW_ATTESTATION_REQUESTED
+  SCRIPT_REVIEW_ATTESTED
+  SCRIPT_ALLOWLIST_ORPHAN_REVOKED
   SCRIPT_DELETED
   SCRIPT_FLAGGED
   SCRIPT_FLAG_RESOLVED
@@ -4243,6 +4246,8 @@ model ScriptVersion {
   countersign      ScriptCountersign?
   /// 0.206: the automatic proposal queue's row for this version.
   proposalState    ScriptProposalState?
+  /// 0.213 (§208): independent reviewers' passkey attestations of this version.
+  reviewAttestations ScriptReviewAttestation[]
 
   @@unique([scriptId, version])
   @@index([scriptId, status])
@@ -4282,6 +4287,33 @@ model ScriptProposalState {
   updatedAt       DateTime      @default(now()) @updatedAt
 
   @@index([status, nextAttemptAt])
+}
+
+/// 0.213 (§208, sec.script-review-attestation): an independent reviewer's
+/// approval of a version that needs one, signed with their passkey on the
+/// approval signer's page over its content hash, version id and decision.
+/// Stored with the review and forwarded with the proposal; the signer verifies
+/// the assertion itself against its roster. Once ATTESTED it never changes
+/// (0178 trigger).
+model ScriptReviewAttestation {
+  id                    String        @id @default(cuid())
+  scriptVersionId       String
+  scriptVersion         ScriptVersion @relation(fields: [scriptVersionId], references: [id], onDelete: Cascade)
+  reviewerId            String
+  contentSha256         String
+  /// The approval signer's review request (32 hex) and its page.
+  requestId             String        @unique
+  attestUrl             String
+  /// PENDING | ATTESTED
+  status                String        @default("PENDING")
+  /// The raw assertion (actions/script-run.ts ReviewAttestation). Public data, never a secret.
+  evidence              Json?
+  credentialFingerprint String?
+  attestedAt            DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @default(now()) @updatedAt
+
+  @@unique([scriptVersionId, reviewerId])
 }
 
 /// 0.206: where the propose and revoke sweeps stopped.

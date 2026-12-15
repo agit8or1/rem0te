@@ -25,7 +25,8 @@
  * normally allows — and what still bounds it is this process's catalog,
  * pauses, allowlist and revocations, and the agent's own checks.
  */
-import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto';
+import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { canonicalJson } from '../integration/crypto';
 import {
   APPROVALS_REQUIRED, DIRECT, ENVELOPE_SCHEMA, PLAN_SIGNING_PREFIX, Plan, REBOOT_SCHEDULE, catalogEntry, planDigest, validatePlanAction, type Envelope,
@@ -41,7 +42,8 @@ import {
 } from '../actions/automation-policy';
 import { parseAllowance, retryApprovalDigest, retryPlanProblem, retryRefusal, type RetryAllowance } from '../actions/retry';
 import {
-  SCRIPT_ALLOWLIST_APPROVALS, SCRIPT_RUN_ACTION, ScriptProposal, argumentsProblem, canonical, contentProblem, scriptBlockOf, sha256Hex,
+  SCRIPT_ALLOWLIST_APPROVALS, SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, argumentsProblem, canonical, contentProblem, scriptBlockOf, sha256Hex,
+  type ReviewAttestation,
 } from '../actions/script-run';
 
 export type Role = 'approver' | 'customer';
@@ -91,9 +93,10 @@ export interface JobRecord {
  * One single-use WebAuthn challenge. `kind: 'policy'` (0.32) is a policy
  * decision and `kind: 'script'` (0.34) an allowlist decision; `jobId` is then
  * the policy's or the entry's id; `kind: 'automation'` (0.58) an automation
- * policy decision, `jobId` its id.
+ * policy decision, `jobId` its id; `kind: 'review'` (0.213, §208) a
+ * reviewer's attestation of a library version, `jobId` the review request.
  */
-export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
+export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
 
 export class Refused extends Error { constructor(public code: string, msg?: string) { super(msg ?? code); } }
 
@@ -673,6 +676,8 @@ export interface ScriptAllowRecord {
   revokeReason: string | null;
   /** 0.40: made ACTIVE at admission because the signer's default mode was direct. */
   direct?: true;
+  /** 0.213 (§208): the reviewer whose passkey attestation this process verified at admission. */
+  reviewAttestedBy?: { userId: string; name: string; credentialSha256: string; requestId: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -682,7 +687,7 @@ export interface ScriptAllowRecord {
  * `default` policy) it is ACTIVE at once, and a library review by the
  * script's own author is accepted — the portal allows that only in the same
  * mode. Everything about the content is checked the same way. The content is hashed here and must match what the portal claims. */
-export function admitScriptProposal(raw: unknown, now: Date, direct = false): ScriptAllowRecord {
+export function admitScriptProposal(raw: unknown, now: Date, direct = false, attested: AttestedReview | null = null): ScriptAllowRecord {
   const parsed = ScriptProposal.safeParse(raw);
   if (!parsed.success) throw new Refused('invalid_script', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
   const p = parsed.data;
@@ -699,6 +704,17 @@ export function admitScriptProposal(raw: unknown, now: Date, direct = false): Sc
   if (p.risk === 'high' && (p.reviewedBy.userId === LIBRARY_AUTO_APPROVER_ID || p.contributors.some((c) => c.userId === p.reviewedBy.userId))) {
     throw new Refused('independent_review_required', 'a high-risk script is added only after someone who did not write or edit it approved it in the library');
   }
+  // 0.213 (§208, sec.script-review-attestation): in direct mode, where
+  // nothing else stands between a proposal and an ACTIVE entry, a high-risk
+  // script is admitted only with the reviewer's own passkey attestation,
+  // verified by this process against its roster (verifyReviewAttestation,
+  // before this is called). The portal's word for who reviewed it is not
+  // enough. In signed mode two roster approvers still decide here; an
+  // attestation that is sent is verified all the same.
+  if (direct && p.risk === 'high' && (!attested || attested.userId !== p.reviewedBy.userId)) {
+    throw new Refused('review_attestation_required', 'in direct mode a high-risk script is added only with its independent reviewer\'s passkey attestation, made on this signer\'s page');
+  }
+  if (p.reviewAttestation && (!attested || attested.challengeId !== p.reviewAttestation.challengeId)) throw new Refused('review_attestation_invalid', 'the review attestation was not verified');
   const block = scriptBlockOf(p);
   return {
     id: p.allowlistId, status: direct ? 'ACTIVE' : 'AWAITING_APPROVAL', proposal: p, contentSha256: block.contentSha256, definitionSha256: block.definitionSha256,
@@ -707,6 +723,129 @@ export function admitScriptProposal(raw: unknown, now: Date, direct = false): Sc
 }
 
 export const effectiveScriptStatus = (r: ScriptAllowRecord): ScriptStatus => (r.revokedAt ? 'REVOKED' : r.status);
+
+/** 0.213: an entry's proposal as compared for a resend: without the attestation, which a resend may add (§208). */
+export function proposalIdentity(p: ScriptProposal): string {
+  const { reviewAttestation: _ignored, ...rest } = p;
+  return canonical(rest);
+}
+
+// ── Review attestations (0.213, §208, sec.script-review-attestation) ───────
+// The independent reviewer of a high-risk library version signs their
+// approval with their passkey, on this process's origin, over a challenge
+// that binds the request, the version id, the content hash this process
+// computed, and the decision. The portal stores the assertion with the
+// review and forwards it with the proposal; this process verifies it again,
+// against its own roster's public key, before it admits the entry. A portal
+// that lies about who reviewed a script cannot make the reviewer's
+// authenticator sign, and cannot move a signature to other content.
+
+/** How long a review request waits for its reviewer's passkey. */
+export const REVIEW_REQUEST_TTL_MS = 24 * 3_600_000;
+export type ReviewStatus = 'AWAITING_ATTESTATION' | 'ATTESTED' | 'EXPIRED';
+export interface ReviewEvidence extends ReviewAttestation { userId: string; name: string; credentialSha256: string; at: string }
+export interface ScriptReviewRecord {
+  id: string;
+  request: ScriptReviewRequest;
+  /** Computed here from the content. */
+  contentSha256: string;
+  createdAt: string;
+  expiresAt: string;
+  attestation: ReviewEvidence | null;
+}
+/** Who an attestation verified as, for admitScriptProposal. */
+export interface AttestedReview { userId: string; credentialSha256: string; challengeId: string; requestId: string }
+
+/** What the reviewer's passkey signs (with the challenge id, decision and role: webauthnChallenge). */
+export function reviewAttestationDigest(requestId: string, versionId: string, contentSha256: string): string {
+  return createHash('sha256').update(`rem0te-script-review-v1\n${requestId}\n${versionId}\n${contentSha256}`).digest('hex');
+}
+
+export function reviewStatus(r: ScriptReviewRecord, now: Date): ReviewStatus {
+  if (r.attestation) return 'ATTESTED';
+  return Date.parse(r.expiresAt) <= now.getTime() ? 'EXPIRED' : 'AWAITING_ATTESTATION';
+}
+
+/** Accept a request for a reviewer's attestation. The content is hashed here and must match what the portal named. */
+export function admitReviewRequest(raw: unknown, now: Date): ScriptReviewRecord {
+  const parsed = ScriptReviewRequest.safeParse(raw);
+  if (!parsed.success) throw new Refused('invalid_review', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+  const q = parsed.data;
+  const bad = contentProblem(q.content);
+  if (bad) throw new Refused('invalid_review', bad);
+  const sha = sha256Hex(q.content);
+  if (sha !== q.contentSha256) throw new Refused('hash_mismatch', `the content hashes to ${sha}, not the ${q.contentSha256} the portal named`);
+  if (q.reviewer.userId === LIBRARY_AUTO_APPROVER_ID || q.contributors.some((c) => c.userId === q.reviewer.userId)) {
+    throw new Refused('contributor_cannot_approve', 'an independent review is made by someone who did not write or edit the script');
+  }
+  return { id: randomBytes(16).toString('hex'), request: q, contentSha256: sha, createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + REVIEW_REQUEST_TTL_MS).toISOString(), attestation: null };
+}
+
+/** May this roster member attest a review of a script of this business ('*' for a global one)? The same rule as adding it. */
+export function reviewRolesFor(m: RosterMember, businessId: string | null): Role[] {
+  if (m.disabled) return [];
+  return m.approve.includes('*') || (businessId !== null && m.approve.includes(businessId)) ? ['approver'] : [];
+}
+
+/** Who may attest this request: the reviewer it names, enrolled here as an approver for its business, who wrote none of it. */
+function assertMayAttest(m: RosterMember, q: ScriptReviewRequest | ScriptProposal, reviewerId: string) {
+  if (m.userId !== reviewerId) throw new Refused('not_authorized', 'this passkey is not the reviewer\'s: the review was requested for someone else');
+  if (!reviewRolesFor(m, q.businessId).length) throw new Refused('not_authorized', q.businessId ? 'this passkey is not on the roster as an approver for this business' : 'a global script is attested by approvers for every business');
+  if (m.userId === LIBRARY_AUTO_APPROVER_ID || q.contributors.some((c) => c.userId === m.userId)) throw new Refused('contributor_cannot_approve', 'you wrote or edited this script, so someone else must review it');
+}
+
+/** Record a verified attestation (the passkey was verified over this request's challenge by the caller). */
+export function recordReviewAttestation(r: ScriptReviewRecord, m: RosterMember, c: Pick<Challenge, 'id'>, assertion: { response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle?: string } }, now: Date): void {
+  const st = reviewStatus(r, now);
+  if (st !== 'AWAITING_ATTESTATION') throw new Refused('not_awaiting', `this review is ${st.toLowerCase().replace(/_/g, ' ')}`);
+  assertMayAttest(m, r.request, r.request.reviewer.userId);
+  r.attestation = {
+    requestId: r.id, challengeId: c.id, credentialId: m.credentialId,
+    clientDataJSON: assertion.response.clientDataJSON, authenticatorData: assertion.response.authenticatorData, signature: assertion.response.signature,
+    ...(assertion.response.userHandle ? { userHandle: assertion.response.userHandle } : {}),
+    userId: m.userId, name: m.name, credentialSha256: credentialSha256(m), at: now.toISOString(),
+  };
+}
+
+/**
+ * Verify the attestation a proposal carries, from nothing the portal says
+ * but the assertion itself: the review request must be one this process
+ * issued and recorded as attested, for this version and this content; the
+ * passkey must be on the roster now (not disabled), belong to the reviewer
+ * the proposal names, be an approver for its business and not a
+ * contributor; and the signature must verify, with this process's origin,
+ * RP ID and user verification, over the challenge recomputed here. The
+ * signature counter is not compared again (it was when the attestation was
+ * made, and the same passkey has signed other things since); a replay is
+ * stopped by the single use the caller records (store.bindAttestation).
+ */
+export async function verifyReviewAttestation(p: ScriptProposal, review: ScriptReviewRecord | null, roster: Roster, rp: { origin: string; rpId: string }): Promise<AttestedReview> {
+  const a = p.reviewAttestation;
+  const invalid = (why: string) => new Refused('review_attestation_invalid', why);
+  if (!a) throw invalid('the proposal carries no attestation');
+  if (!review || !review.attestation) throw invalid('this signer recorded no attested review with that id');
+  const sha = sha256Hex(p.content);
+  if (review.request.versionId !== p.versionId || review.contentSha256 !== sha) throw invalid('the attestation is for another version or other content');
+  if (review.attestation.challengeId !== a.challengeId || review.attestation.credentialId !== a.credentialId) throw invalid('the attestation is not the one this signer recorded for that review');
+  const m = roster.members.find((x) => x.credentialId === a.credentialId);
+  if (!m || m.disabled) throw invalid('the passkey that made the attestation is not an enrolled approver on this signer');
+  try { assertMayAttest(m, p, p.reviewedBy.userId); } catch (e) { throw invalid((e as Error).message); }
+  const expectedChallenge = webauthnChallenge({ id: a.challengeId, digest: reviewAttestationDigest(a.requestId, p.versionId, sha), decision: 'approve', role: 'approver' });
+  let ok: boolean;
+  try {
+    const v = await verifyAuthenticationResponse({
+      response: {
+        id: a.credentialId, rawId: a.credentialId, type: 'public-key', clientExtensionResults: {},
+        response: { clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, ...(a.userHandle ? { userHandle: a.userHandle } : {}) },
+      },
+      expectedChallenge, expectedOrigin: rp.origin, expectedRPID: rp.rpId, requireUserVerification: true,
+      credential: { id: m.credentialId, publicKey: new Uint8Array(Buffer.from(m.publicKey, 'base64url')), counter: 0 },
+    });
+    ok = v.verified;
+  } catch (e) { throw invalid(`the passkey signature does not verify: ${(e as Error).message.slice(0, 120)}`); }
+  if (!ok) throw invalid('the passkey signature does not verify');
+  return { userId: m.userId, credentialSha256: credentialSha256(m), challengeId: a.challengeId, requestId: a.requestId };
+}
 
 /** Who may decide an entry: an approver for the script's business, or for every business ('*') for a global script. */
 export function scriptRolesFor(m: RosterMember, r: ScriptAllowRecord): Role[] {

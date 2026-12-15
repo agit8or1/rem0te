@@ -92,6 +92,27 @@ export class SignerClient {
     return this.call<{ id?: string; status?: string; direct?: boolean; contentSha256?: string; approvalUrl?: string; decisions?: { name: string; decision: string; at: string }[]; revokedAt?: string | null; revokeReason?: string | null; error?: string }>('GET', `/internal/v1/scripts/${id}`);
   }
   revokeScript(id: string, reason: string) { return this.call<{ status?: string; revokedAt?: string; error?: string }>('POST', `/internal/v1/scripts/${id}/revoke`, { reason }); }
+  /**
+   * 0.213 (§208, sec.script-proposal-orphans): the signer's entries, read
+   * only, a page at a time in id order. No content. A signer before 0.213
+   * answers 405.
+   */
+  listScripts(after?: string) {
+    const page = after ? `?after=${encodeURIComponent(after)}` : '';
+    return this.call<{ entries?: SignerScriptListing[]; next?: string | null; error?: string }>('GET', '/internal/v1/scripts' + page);
+  }
+  /** 0.213 (§208): ask the signer for a reviewer's passkey attestation of a library version, on its own page. */
+  requestScriptReview(review: unknown) {
+    return this.call<{ id?: string; status?: string; contentSha256?: string; expiresAt?: string; attestUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/script-reviews', { review });
+  }
+  /** 0.213: a review request's state and, once made, the attestation (public data: a signature). */
+  scriptReview(id: string) {
+    return this.call<{
+      id?: string; status?: string; versionId?: string; contentSha256?: string; attestUrl?: string; expiresAt?: string;
+      attestation?: { requestId: string; challengeId: string; credentialId: string; clientDataJSON: string; authenticatorData: string; signature: string; userHandle?: string; userId: string; at: string; credential: string } | null;
+      error?: string;
+    }>('GET', `/internal/v1/script-reviews/${id}`);
+  }
 
   // ── Revocation (v0.36) ────────────────────────────────────────────────────
   // The signed statement agents check plans against, which the portal only
@@ -103,4 +124,11 @@ export class SignerClient {
   /** v0.28: ask the signer to hold a pause. It cannot be asked to lift one; its operator does that. */
   pause(p: { scope: 'global' | 'business'; businessId?: string; reason: string; ref: string }) { return this.call<{ id?: string; error?: string }>('POST', '/internal/v1/pauses', p); }
   pauses() { return this.call<{ pauses?: { id: string; scope: string; businessId?: string; reason: string; setBy: string; at: string; ref?: string }[] }>('GET', '/internal/v1/pauses'); }
+}
+
+/** 0.213: one entry of the signer's allowlist listing. */
+export interface SignerScriptListing {
+  id: string; status: string; direct: boolean; contentSha256: string; definitionSha256: string;
+  scriptId: string; versionId: string; name: string; version: number; businessId: string | null; businessName: string | null; risk: string;
+  reviewedBy: string; proposedBy: string; reviewAttested: boolean; createdAt: string; revokedAt: string | null; revokedBy: string | null;
 }

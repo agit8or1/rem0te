@@ -22,13 +22,18 @@
  *             POST /internal/v1/plans/:id/retries (0.116: a retry of a job
  *             whose approvers allowed retries, which this process decides),
  *             GET /internal/v1/approvers/:businessId (0.172: how many people
- *             could approve for that business, counts only, read only)
+ *             could approve for that business, counts only, read only),
+ *             GET /internal/v1/scripts (0.213: the allowlist entries, read
+ *             only, no content), POST /internal/v1/script-reviews and
+ *             GET /internal/v1/script-reviews/:id (0.213: ask for and read a
+ *             reviewer's passkey attestation; nothing here attests)
  *   public   (behind the reverse proxy, on its OWN origin — not the
  *             portal's, so no script the portal serves can reach into it):
  *             GET /approve/:id, GET /approve/:id/state,
  *             POST /approve/:id/challenge, POST /approve/:id/decide,
  *             and the same four under /approve/policy/:id (0.32),
- *             /approve/script/:id (0.34) and /approve/automation/:id (0.58)
+ *             /approve/script/:id (0.34) and /approve/automation/:id (0.58),
+ *             and /attest/script/:id (0.213: a reviewer's attestation)
  *
  * The portal can propose and poll. It cannot decide: a decision is a passkey
  * assertion that this process verifies against its own roster.
@@ -44,11 +49,12 @@ import {
   allowlistDirect, admitScriptProposal, assertScriptAllowed, effectiveScriptStatus, recordScriptDecision, scriptRolesFor,
   assertSoftwareAllowed, mergeRevocations, revocationStatement, signRevocations, SOFTWARE_ENTRY_ID,
   admitAutomation, automationApprovalsOf, automationRolesFor, effectiveAutomationStatus, recordAutomationDecision, signAutomation, signUnderAutomation,
-  type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord,
+  admitReviewRequest, proposalIdentity, recordReviewAttestation, reviewAttestationDigest, reviewStatus, verifyReviewAttestation,
+  type AttestedReview, type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord, type ScriptReviewRecord,
 } from './core';
-import { SCRIPT_RUN_ACTION, canonical } from '../actions/script-run';
+import { SCRIPT_RUN_ACTION, ScriptProposal } from '../actions/script-run';
 import { SignerStore } from './store';
-import { renderApprovalPage, renderAutomationApprovalPage, renderPolicyApprovalPage, renderScriptApprovalPage } from './page';
+import { renderApprovalPage, renderAutomationApprovalPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
 
 export interface SignerConfig {
   dir: string;
@@ -67,7 +73,7 @@ const MAX_BODY = 64 * 1024;
 const MAX_POLICY_PLAN_BODY = 512 * 1024;
 /** A proposed allowlist entry carries the script: up to 64 KiB, JSON-escaped. */
 const MAX_SCRIPT_BODY = 512 * 1024;
-const canonicalOf = (r: ScriptAllowRecord) => canonical(r.proposal);
+const canonicalOf = (r: ScriptAllowRecord) => proposalIdentity(r.proposal);
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -109,14 +115,38 @@ function automationView(r: AutomationRecord, now: Date) {
 
 /** View of an allowlist entry. The content only where asked (the public page, for its approvers). */
 function scriptView(r: ScriptAllowRecord, withContent: boolean) {
-  const { content, ...proposal } = r.proposal;
+  // 0.213: the raw attestation stays on disk; the view says who it verified as.
+  const { content, reviewAttestation: _raw, ...proposal } = r.proposal;
   return {
     id: r.id, status: effectiveScriptStatus(r), contentSha256: r.contentSha256, definitionSha256: r.definitionSha256,
     proposal: withContent ? { ...proposal, content } : proposal,
+    reviewAttested: r.reviewAttestedBy ? { name: r.reviewAttestedBy.name, credential: r.reviewAttestedBy.credentialSha256.slice(0, 16) } : null,
     decisions: r.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
     revokedAt: r.revokedAt, revokedBy: r.revokedBy, revokeReason: r.revokeReason, createdAt: r.createdAt,
   };
 }
+
+/** 0.213 (§208): a review request, as its reviewer's page and the portal see it. The content only where asked. */
+function reviewView(r: ScriptReviewRecord, now: Date, withContent: boolean) {
+  const { content, ...request } = r.request;
+  return {
+    id: r.id, status: reviewStatus(r, now), contentSha256: r.contentSha256, versionId: r.request.versionId, expiresAt: r.expiresAt,
+    request: withContent ? { ...request, content } : request,
+    attested: r.attestation ? { name: r.attestation.name, at: r.attestation.at, credential: r.attestation.credentialSha256.slice(0, 16) } : null,
+  };
+}
+
+/** One allowlist entry in the internal listing (0.213, §208): what it is and its state. No content, nothing about the roster. */
+function listedScript(r: ScriptAllowRecord) {
+  const p = r.proposal;
+  return {
+    id: r.id, status: effectiveScriptStatus(r), direct: r.direct === true, contentSha256: r.contentSha256, definitionSha256: r.definitionSha256,
+    scriptId: p.scriptId, versionId: p.versionId, name: p.name, version: p.version, businessId: p.businessId, businessName: p.businessName, risk: p.risk,
+    reviewedBy: p.reviewedBy.userId, proposedBy: p.proposedBy.userId, reviewAttested: !!r.reviewAttestedBy,
+    createdAt: r.createdAt, revokedAt: r.revokedAt, revokedBy: r.revokedBy,
+  };
+}
+const LIST_LIMIT = 500;
 
 /** Public view of a job: what an approver needs, nothing about the roster. */
 function view(j: JobRecord) {
@@ -285,23 +315,51 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
   //   GET  /internal/v1/scripts/:id           status, for the portal to mirror
   //   POST /internal/v1/scripts/:id/revoke    one-way: the content hash is never allowed again
   // There is no route that approves, activates or rewrites an entry.
-  async function internalScript(req: IncomingMessage, res: ServerResponse, [id, sub]: [string | undefined, string | undefined]) {
+  async function internalScript(req: IncomingMessage, res: ServerResponse, [id, sub]: [string | undefined, string | undefined], url: URL) {
     if (!id) {
+      // 0.213 (§208, sec.script-proposal-orphans): the entries, read only,
+      // in id order from `after`, for the portal's reconciliation. No
+      // content and nothing about the roster; nothing here changes one.
+      if (req.method === 'GET') {
+        const after = url.searchParams.get('after') ?? '';
+        if (after && !/^[a-f0-9]{32}$/.test(after)) throw new Refused('bad_request', 'after is an entry id');
+        const ids = store.scriptEntries().sort().filter((x) => x > after);
+        const page = ids.slice(0, LIST_LIMIT).map((x) => store.scriptEntry(x)).filter((x): x is ScriptAllowRecord => !!x);
+        return send(res, 200, { entries: page.map(listedScript), next: ids.length > LIST_LIMIT ? page[page.length - 1]?.id ?? null : null });
+      }
       if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
       const b = await body(req, MAX_SCRIPT_BODY) as { proposal?: unknown };
+      // 0.213 (§208): an attestation is verified before anything is admitted,
+      // from the assertion and this process's own roster and review record.
+      const pre = ScriptProposal.safeParse(b.proposal);
+      let attested: AttestedReview | null = null;
+      if (pre.success && pre.data.reviewAttestation) {
+        attested = await verifyReviewAttestation(pre.data, store.scriptReview(pre.data.reviewAttestation.requestId), store.roster(), cfg);
+      }
       const out = await store.exclusive(() => {
         const direct = allowlistDirect(store.policy());
-        const r = admitScriptProposal(b.proposal, now(), direct);
+        const r = admitScriptProposal(b.proposal, now(), direct, attested);
         assertNotPaused(r.proposal.businessId ?? '-');
         if (store.scriptRevocation(r.contentSha256)) throw new Refused('script_revoked', 'this script content was revoked; it can never be allowlisted again');
         const existing = store.scriptEntry(r.id);
         if (existing) {
           // The same proposal again: the same entry. Anything else under this id is refused — the portal cannot edit an entry.
+          // 0.213: a resend may add the reviewer's attestation; it changes nothing about the entry.
           if (existing.contentSha256 !== r.contentSha256 || canonicalOf(existing) !== canonicalOf(r)) throw new Refused('script_id_reused', 'a different script already has this allowlist id');
           return existing;
         }
+        if (attested) {
+          // 0.213 (§208): one entry per attestation. Another entry may use it
+          // only after the one it was admitted with was rejected here.
+          const used = store.attestationUse(attested.challengeId);
+          const prior = used ? store.scriptEntry(used) : null;
+          if (used && used !== r.id && (!prior || effectiveScriptStatus(prior) !== 'REJECTED')) throw new Refused('review_attestation_replayed', 'this review attestation was already used for another allowlist entry');
+          const m = store.roster().members.find((x) => credentialSha256(x) === attested!.credentialSha256)!;
+          r.reviewAttestedBy = { userId: attested.userId, name: m.name, credentialSha256: attested.credentialSha256, requestId: attested.requestId };
+          store.bindAttestation(attested.challengeId, r.id, now().toISOString());
+        }
         store.saveScriptEntry(r);
-        if (r.direct) console.log(`[approval-signer] script ${r.contentSha256} added to the allowlist in direct mode (proposed by ${r.proposal.proposedBy.userId})`);
+        if (r.direct) console.log(`[approval-signer] script ${r.contentSha256} added to the allowlist in direct mode (proposed by ${r.proposal.proposedBy.userId}${r.reviewAttestedBy ? `, review attested by ${r.reviewAttestedBy.userId}` : ''})`);
         return r;
       });
       return send(res, 201, { id: out.id, status: effectiveScriptStatus(out), direct: out.direct === true, contentSha256: out.contentSha256, definitionSha256: out.definitionSha256, approvalUrl: `${cfg.origin}/approve/script/${out.id}` });
@@ -318,6 +376,82 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       return store.scriptEntry(id)!;
     });
     return send(res, 200, { id: out.id, status: effectiveScriptStatus(out), revokedAt: out.revokedAt });
+  }
+
+  // ── 0.213 (§208): review attestations ────────────────────────────────────
+  //   POST /internal/v1/script-reviews       ask for a reviewer's attestation of a library version
+  //   GET  /internal/v1/script-reviews/:id   its state and, once made, the assertion (public data)
+  // There is no route that attests: only the reviewer's passkey on the public page does.
+  /** /internal/v1/script-reviews, or /internal/v1/script-reviews/<32 hex>; anything else is not this route. */
+  function reviewRoute(p: string): { id: string | undefined } | null {
+    const base = '/internal/v1/script-reviews';
+    if (p === base) return { id: undefined };
+    if (!p.startsWith(`${base}/`)) return null;
+    const id = p.slice(base.length + 1);
+    return /^[a-f0-9]{32}$/.test(id) ? { id } : null;
+  }
+
+  async function internalReview(req: IncomingMessage, res: ServerResponse, id: string | undefined) {
+    if (!id) {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+      const b = await body(req, MAX_SCRIPT_BODY) as { review?: unknown };
+      const r = admitReviewRequest(b.review, now());
+      await store.exclusive(() => store.saveScriptReview(r));
+      return send(res, 201, { id: r.id, status: reviewStatus(r, now()), contentSha256: r.contentSha256, expiresAt: r.expiresAt, attestUrl: `${cfg.origin}/attest/script/${r.id}` });
+    }
+    const r = store.scriptReview(id);
+    if (!r) return send(res, 404, { error: 'not_found' });
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    const a = r.attestation;
+    return send(res, 200, {
+      ...reviewView(r, now(), false), attestUrl: `${cfg.origin}/attest/script/${r.id}`,
+      attestation: a ? {
+        requestId: a.requestId, challengeId: a.challengeId, credentialId: a.credentialId, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature,
+        ...(a.userHandle ? { userHandle: a.userHandle } : {}), userId: a.userId, at: a.at, credential: a.credentialSha256.slice(0, 16),
+      } : null,
+    });
+  }
+
+  /** The reviewer's page (0.213, §208): the content as this process holds it, its hash, and a passkey attestation. */
+  async function publicReview(req: IncomingMessage, res: ServerResponse, id: string, sub: string | undefined) {
+    const r = store.scriptReview(id);
+    if (!r) return send(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && !sub) {
+      const nonce = randomBytes(16).toString('base64');
+      return send(res, 200, renderReviewAttestationPage(reviewView(r, now(), true), nonce), pageHeaders(nonce));
+    }
+    if (req.method === 'GET' && sub === '/state') return send(res, 200, reviewView(r, now(), true));
+    if (req.method !== 'POST' || (sub !== '/challenge' && sub !== '/decide')) return send(res, 405, { error: 'method_not_allowed' });
+    if (req.headers.origin !== cfg.origin) throw new Refused('not_authorized', 'cross-origin request refused');
+    const b = await body(req) as { decision?: string; challengeId?: string; assertion?: AuthenticationResponseJSON };
+    const held = store.activePause(r.request.businessId);
+    if (held) throw new Refused('paused', `approvals are paused${held.scope === 'business' ? ' for this business' : ''}: ${held.reason}`);
+    if (sub === '/challenge') {
+      // A rejection is made in the library; this page attests an approval only.
+      if (b.decision !== 'approve') throw new Refused('bad_request', 'only an approval is attested here');
+      const st = reviewStatus(r, now());
+      if (st !== 'AWAITING_ATTESTATION') throw new Refused('not_awaiting', `this review is ${st.toLowerCase().replace(/_/g, ' ')}`);
+      const c: Challenge = { id: randomBytes(32).toString('base64url'), kind: 'review', jobId: r.id, digest: reviewAttestationDigest(r.id, r.request.versionId, r.contentSha256), decision: 'approve', role: 'approver', expiresAt: new Date(now().getTime() + CHALLENGE_TTL_MS).toISOString(), used: false };
+      store.saveChallenge(c);
+      return send(res, 200, { challengeId: c.id, options: { challenge: webauthnChallenge(c), rpId: cfg.rpId, timeout: CHALLENGE_TTL_MS, userVerification: 'required', allowCredentials: [] } });
+    }
+    // /decide
+    const out = await store.exclusive(async () => {
+      const c = b.challengeId ? store.challenge(b.challengeId) : null;
+      if (!c || c.kind !== 'review' || c.jobId !== r.id) throw new Refused('bad_challenge');
+      if (c.used) throw new Refused('challenge_used', 'this approval prompt was already used');
+      if (Date.parse(c.expiresAt) <= now().getTime()) throw new Refused('challenge_expired');
+      c.used = true; store.saveChallenge(c);
+      const cur = store.scriptReview(r.id)!;
+      if (reviewAttestationDigest(cur.id, cur.request.versionId, cur.contentSha256) !== c.digest) throw new Refused('plan_changed');
+      const member = await verifiedMember(c, b.assertion);
+      if (store.activePause(cur.request.businessId)) throw new Refused('paused', 'approvals were paused while you decided');
+      recordReviewAttestation(cur, member, c, b.assertion!, now());
+      store.saveScriptReview(cur);
+      console.log(`[approval-signer] review of script version ${cur.request.versionId} (${cur.contentSha256}) attested by ${member.userId}`);
+      return { cur, member };
+    });
+    return send(res, 200, { ...reviewView(out.cur, now(), false), you: { name: out.member.name, credential: credentialSha256(out.member).slice(0, 16) } });
   }
 
   /** The public approval pages for an automation policy (0.58): the same passkeys, roster and origin rules as a patch policy's. */
@@ -582,7 +716,9 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       const pol = policyRoute(url.pathname);
       if (pol) return await internalPolicy(req, res, pol);
       const scr = scriptRoute(url.pathname);
-      if (scr) return await internalScript(req, res, scr);
+      if (scr) return await internalScript(req, res, scr, url);
+      const rv = reviewRoute(url.pathname);
+      if (rv) return await internalReview(req, res, rv.id);
       const aut = automationRoute(url.pathname);
       if (aut) return await internalAutomation(req, res, aut);
       if (!m) return send(res, 404, { error: 'not_found' });
@@ -664,6 +800,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (sm) return await publicScript(req, res, sm[1], sm[2]);
       const am = url.pathname.match(/^\/approve\/automation\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (am) return await publicAutomation(req, res, am[1], am[2]);
+      const rm = url.pathname.match(/^\/attest\/script\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
+      if (rm) return await publicReview(req, res, rm[1], rm[2]);
       const m = url.pathname.match(/^\/approve\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (!m) return send(res, 404, { error: 'not_found' });
       const j = store.job(m[1]);
