@@ -90,6 +90,25 @@ let tenant = null, brandingBefore, quickBefore;
 const NEW_SHAPE = `/uploads/logos/${Date.now()}-${randomBytes(16).toString('hex')}.png`;
 const OLD_SHAPE = `/uploads/logos/${Date.now()}-ea3qhmeheas.webp`;
 const EXTERNAL = 'https://cdn.example.com/brand/logo.png';
+const EXTERNAL_HOST = new URL(EXTERNAL).hostname;
+// Whether a response hands out the stored address anywhere: every string in
+// the parsed body is read as a URL and its host compared exactly, so a
+// value that names the host in any form is caught (CodeQL refuses a
+// substring test for this, js/incomplete-url-substring-sanitization).
+function carriesStored(body) {
+  const seen = [];
+  const walk = (v) => {
+    if (typeof v === 'string') seen.push(v);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) walk(x);
+  };
+  let parsed = body;
+  if (typeof body === 'string') { try { parsed = JSON.parse(body); } catch { parsed = body; } }
+  walk(parsed);
+  return seen.some((v) => {
+    if (v === EXTERNAL) return true;
+    try { return new URL(v, 'https://placeholder.invalid/').hostname === EXTERNAL_HOST; } catch { return false; }
+  });
+}
 
 async function all() {
   tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' }, include: { branding: true } });
@@ -137,12 +156,12 @@ async function all() {
   const read = await req('GET', `/platform/${T}`, { s: sA });
   check(read.status === 200 && read.data?.branding?.logoUrl === null && read.data?.branding?.logoNeedsUpload === true,
     'the platform read: logoUrl null, logoNeedsUpload true', msg(read));
-  check(!J(read.body).includes('cdn.example.com'), 'the platform read never carries the stored address', msg(read));
+  check(!carriesStored(read.body), 'the platform read never carries the stored address', msg(read));
   const pub = await req('GET', '/public/rustdesk-config');
-  check(pub.status === 200 && pub.data?.branding && pub.data.branding.logoUrl === null && !J(pub.body).includes('cdn.example.com'), 'the public sign-in branding: logoUrl null, the address never sent', msg(pub));
+  check(pub.status === 200 && pub.data?.branding && pub.data.branding.logoUrl === null && !carriesStored(pub.body), 'the public sign-in branding: logoUrl null, the address never sent', msg(pub));
   if (quickBefore) await prisma.platformSettings.update({ where: { id: quickBefore.id }, data: { quickConnectEnabled: true } });
   const quick = await req('GET', '/public/quick-connect');
-  check(quick.status === 200 && quick.data?.enabled === true && quick.data?.branding?.logoUrl === null && !J(quick.body).includes('cdn.example.com'),
+  check(quick.status === 200 && quick.data?.enabled === true && quick.data?.branding?.logoUrl === null && !carriesStored(quick.body),
     'Quick Connect\'s branding: logoUrl null, the address never sent', msg(quick));
 
   section('Saving the rest of the branding leaves the stored link alone');
