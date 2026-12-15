@@ -33,8 +33,11 @@ working password, RustDesk alone decides whether a connection is accepted.
   revealed password, an old Connect script on a disk) can connect without
   Rem0te until it is rotated, whatever Rem0te's policy says, as long as they
   can reach the relay. Rem0te records every disclosure
-  (`passwordDisclosedAt`), and offboarding a person rotates every password
-  they were shown. From 0.194 the remote access policy's **rotate after
+  (`passwordDisclosedAt`), and from 0.207 (§201) any loss of access —
+  offboarding, suspension, removal, a technician assignment or per-device
+  grant revoked or expired, leaving a technician group — stages a rotation on
+  every computer whose password that person was shown and that has not been
+  rotated since (see *When someone loses access* below). From 0.194 the remote access policy's **rotate after
   use** stages a rotation automatically some hours after each release (24
   hours with no policy; existing policies were set to off at the upgrade, so
   turn it on), and the old password stops working once the device
@@ -69,11 +72,55 @@ working password, RustDesk alone decides whether a connection is accepted.
 | A network attacker with the portal's TLS broken | Install scripts, Connect scripts and legacy agent scripts it serves | TLS; signed agents verify signed updates and signed plans (TUF, §56) and are not exposed to this |
 | Someone who stole the hbbs private key (`id_ed25519`) | They can impersonate the rendezvous server to clients that pin that key: misdirect or relay connections | Keep the key `0600`, owned by the RustDesk service user; rotating it means re-keying every client |
 | Someone who controls hbbs or hbbr | Who connects to whom and when; they can drop or misroute connections. Not the content of a session, which is encrypted between the peers | Patch RustDesk server; the host's own hardening |
-| A technician who was offboarded | Every legacy password they were ever shown, until rotated | Offboarding rotates disclosed passwords (0.183) |
+| A technician who was offboarded, or whose access was revoked or expired | Every legacy password they were shown, until the device confirms a rotation; any Legacy session they already have open, until it ends | New connections are refused at once (every grant, launcher token and MSA release re-authorizes); a rotation is staged automatically on each device they were shown (0.207, §201); a managed session is revoked by signed revocation. A Legacy session already open is not ended |
 | A local user on a technician's computer | Before 0.189: the clipboard copy of the password; a RustDesk executable in a folder they could write, which the elevated repair ran as administrator | 0.189: no clipboard copy; every downloaded client is checked against GitHub's SHA-256 (or a valid Authenticode signature) before it is run, and the elevated step runs a checked copy in `%SystemRoot%\Temp` |
 | A local user on a Linux or macOS computer being enrolled | Before 0.189: the fixed `/tmp` download name, which root then installed | 0.189: a private `mktemp -d` folder and GitHub's SHA-256, checked before install |
 | A hostile enrolled computer | It reports its own RustDesk ID and name | Both are reduced to an inert charset before they reach a script (0.18.22); from 0.189 an ID must start with a letter or digit, so it can never be read as a rustdesk.exe option |
 | A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard agent trusts what the portal answers on TLS alone. From 0.202 (§194) an honest portal hands a standard agent nothing that runs code or changes the computer (it is read-only until migrated, and *Legacy allowed* is retired), but a compromised one could still answer its heartbeat with a reinstall flag and serve its own script: the standard agent cannot tell. On **signed** agents: only what the signed catalog, the approval signer and TUF allow | Move computers to the signed agent (§57); the console counts the standard agents left |
+
+## When someone loses access (0.207, §201)
+
+**Managed Secure Access and Legacy access are different, and the console
+says which it is talking about.**
+
+- **New connections are refused at once**, on both. Every launcher grant,
+  launcher token and managed password release is re-authorized at the moment
+  it is redeemed, so a grant or token minted before the revocation — or
+  stolen — is refused afterwards.
+- **Legacy (permanent password).** Every computer whose password was shown to
+  the person (a reveal, a Connect script, a launcher grant that carried it)
+  and that has not been rotated since gets a rotation staged automatically:
+  offboarding, suspending or removing the person, moving them to another
+  customer, revoking or the expiry of a technician assignment or a per-device
+  grant, or removing them from a technician group. Not on a computer they
+  still reach another way, and never on a Managed, Linux, macOS, read-only
+  standard-agent, secretless, unassigned or archived computer: those are
+  listed as *not staged*, with the reason, because the password they saw
+  still works there. A `remote` containment pause holds it. Each rotation's
+  state comes from the device: *staged*, *handed to the device*, *confirmed by
+  the agent at* a time, *failed* (the device sent back a password that did
+  not match, or the staging was refused), and *overdue* after 24 hours. **Until
+  the agent confirms, the old password still works**, and an offline device
+  keeps it until it comes back.
+- **A Legacy connection already established with a permanent password
+  continues until it ends.** Rem0te cannot end one Legacy session, and
+  neither revoking access nor rotating ends it. *Unlock remote desktop* (an
+  approved action) restarts RustDesk and ends every session on that device
+  at once, once the agent runs it; nothing else does. The offboarding case
+  says so, and never says a Legacy session was terminated.
+- **Managed Secure Access.** With `MSA_GRANTS=on`, the person's live managed
+  sessions are revoked with a signed revocation. A session is shown as ended
+  only when the agent reports that it ended; until then it is "revoked,
+  waiting for the agent".
+- What was staged or could not be staged after an automatic revocation is an
+  automatic case on the Offboarding page, per customer, audited as
+  `ACCESS_REVOCATION_ROTATIONS`. Each staging is
+  `ENDPOINT_CREDENTIAL_ROTATION_STAGED` with `source: access_revoked`; if that
+  row cannot be written, nothing is staged.
+
+Every path that hands out a RustDesk password, a one-time password or a
+grant writes its audit row first and refuses if it cannot (§155; from 0.207
+the launcher's token redemption too).
 
 ## Connect paths and what each exposes
 

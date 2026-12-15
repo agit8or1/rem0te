@@ -18095,6 +18095,57 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§200: CI runs the units and the e2e', /\bscript-high-risk\b/.test(read('scripts/run-e2e.sh')) && /unit-script-library\.mjs/.test(read('.github/workflows/ci.yml')) && /unit-script-run\.mjs/.test(read('.github/workflows/ci.yml')), 'run-e2e.sh / ci.yml');
 }
 
+{
+  // §201 (0.207): rotation after access is revoked, credentials refused at once, status only from the device.
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const i = eps.indexOf('async stageRotationAfterRevocation(');
+  const body = eps.slice(i, eps.indexOf('\n  }\n', i));
+  check('§201: a revocation rotation is one conditional write, audited with logOrFail, taken back if the row cannot be written',
+    i > 0 && /pendingPassword: null, agentSecretHash: \{ not: null \}/.test(body) && /rotationAckAt: \{ lt: f\.disclosedToPersonAt \}/.test(body)
+      && /audit\.logOrFail\(/.test(body) && /source: 'access_revoked'/.test(body) && /catch \(e\) \{[^]*pendingPassword: sealed[^]*throw e;/.test(body), 'endpoints.service.ts stageRotationAfterRevocation');
+  const rot = read('apps/api/src/offboarding/revocation-rotation.service.ts');
+  check('§201: disclosures are the person\'s own non-denied reveal rows; staging only through the audited path; a remote pause holds it',
+    /actorId: userId, action: 'ENDPOINT_PASSWORD_REVEALED'/.test(rot) && /denied\) continue/.test(rot)
+      && /this\.endpoints\.stageRotationAfterRevocation\(/.test(rot) && !/pendingPassword:/.test(rot) && /containment\.blocking\('remote'/.test(rot), 'revocation-rotation.service.ts');
+  const plan = read('apps/api/src/offboarding/revocation-rotation.ts');
+  check('§201: the plan is pure and never stages on a computer the person still reaches, a managed, read-only or secretless one, or with a rotation pending',
+    !/^\s*import\s/m.test(plan) && ['if (f.stillReaches)', 'if (f.msaManaged)', 'if (f.readOnlyOs)', 'if (!f.hasDeviceSecret)', 'if (f.standardReadOnly)', 'if (f.pendingPasswordAt)', "return { action: 'stage' }"]
+      .map((t) => plan.indexOf(t)).every((p, k, a) => p > 0 && (k === 0 || p > a[k - 1])), 'revocation-rotation.ts');
+  const emits = [
+    ['apps/api/src/users/users.service.ts', ['user_suspended', 'user_removed', 'user_moved']],
+    ['apps/api/src/businesses/businesses.service.ts', ['membership_suspended', 'user_removed']],
+    ['apps/api/src/technicians/technicians.service.ts', ['assignment_revoked', 'group_member_removed']],
+    ['apps/api/src/rbac/technician-access.service.ts', ['assignment_expired', 'computer_access_expired']],
+    ['apps/api/src/endpoints/endpoints.service.ts', ['computer_access_revoked']],
+    ['apps/api/src/offboarding/offboarding.service.ts', ['offboarding']],
+  ];
+  const missing = emits.flatMap(([f, ts]) => ts.filter((t) => !new RegExp(`emit\\(\\{[^}]*trigger: '${t}'`, 's').test(read(f))).map((t) => `${f}:${t}`));
+  check('§201: every path that takes access away says so (eleven emitters)', missing.length === 0, missing.join(', '));
+  const msaMod = read('apps/api/src/msa/msa-grants.module.ts');
+  const ses = read('apps/api/src/msa/msa-sessions.service.ts');
+  const lost = ses.slice(ses.indexOf('async revokeForLostAccess('), ses.indexOf('private async personStillReaches('));
+  check('§201: managed sessions are revoked by MsaSessionService inside the MSA module (which exports nothing), only with MSA_GRANTS on',
+    !/exports:/.test(msaMod) && /this\.revocations\?\.on\('msa', \(e\) => this\.revokeForLostAccess\(e\)\)/.test(ses)
+      && /if \(!msaGrantsEnabled\(\)\) return/.test(lost) && /this\.grants\.revoke\(null, r\.endpointId, \{ technicianId: e\.userId, reason: 'technician' \}\)/.test(lost), 'msa-sessions.service.ts revokeForLostAccess');
+  const off = read('apps/api/src/offboarding/offboarding.service.ts');
+  check('§201: the case says confirmed only from the device, failed from its record, ended only from the agent\'s endedAt, and carries the Legacy warning',
+    /ENDPOINT_CREDENTIAL_ROTATION_FAILED/.test(off) && /const at = staged \? \(conf\.get\(x\.endpointId\) \?\? \(ack && ack >= staged \? ack : undefined\)\) : undefined;/.test(off)
+      && /g\.endedAt \? 'ended_confirmed'/.test(off) && /warning: LEGACY_SESSION_WARNING/.test(off) && /continues until it ends/.test(plan) && !/terminated/i.test(plan + off), 'offboarding.service.ts / revocation-rotation.ts');
+  const lau = read('apps/api/src/launcher/launcher.service.ts');
+  check('§201: the launcher\'s redemption is audited with logOrFail before it answers',
+    /await this\.audit\.logOrFail\(\{\s*tenantId: record\.tenantId,\s*actorId: record\.userId,\s*actorIp: clientIp,\s*action: 'LAUNCHER_TOKEN_USED'/.test(lau), 'launcher.service.ts validateToken');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  check('§201: a device\'s refused rotation confirmation is recorded (the reason only)',
+    /action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED',\s*resource: 'endpoint', resourceId: node\.endpointId, meta: \{ reason \}/.test(enr), 'enrollment.service.ts confirmRotation');
+  const md = read('docs/security-invariants.md');
+  const p201 = md.slice(md.indexOf('§201 (0.207)'), md.indexOf('§201 (0.207)') + 5000);
+  check('§201: docs/security-invariants.md has the paragraph, and it says none of it has run on a real Windows computer or RustDesk session',
+    md.indexOf('§201 (0.207)') > 0 && p201.includes('**None of it has run\non a real Windows computer or a real RustDesk session**')
+      && p201.includes('**Nothing says a rotation is done before the\nagent\'s confirmation, and nothing says a session ended unless the agent\nreported it**'), 'docs/security-invariants.md');
+  check('§201: CI runs the unit suite and the e2e',
+    /run: node apps\/api\/scripts\/unit-revocation-rotation\.mjs/.test(read('.github/workflows/ci.yml')) && /\brevocation-rotation\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

@@ -5,6 +5,122 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.207.0] — 2026-12-15 · *Sunset*
+
+When someone loses access, every device whose permanent RustDesk password they were shown gets a rotation staged automatically, and the console says what happened from the device's own records — never "terminated" without confirmation.
+
+### Added — rotation after access is revoked (§201, `sec.offboarding-rotation`)
+
+**What was wrong.** A Legacy computer's permanent RustDesk password keeps
+working for anyone who has seen it until the device applies a new one. Until
+0.207 the only thing that staged a rotation for a person who lost access was
+the Offboarding page, and only for the devices someone ticked. Suspending a
+person on the People page, removing them, moving them to another customer,
+revoking a technician assignment, letting one (or a per-device grant) expire,
+removing a per-device grant or removing someone from a technician group
+staged nothing: the person kept every password they had been shown, and
+nothing on screen said so. `docs/rustdesk-security.md` claimed offboarding
+"rotates every password they were shown"; it rotated the ones ticked.
+
+**What changed.**
+
+- Every one of those paths (eleven call sites: `users.service`,
+  `businesses.service`, `technicians.service`, the expiry sweep in
+  `technician-access.service`, `endpoints.service` `revokeAccess`, and
+  offboarding) emits an `AccessRevokedEvent`
+  (`offboarding/access-revocation-events.ts`). It never blocks the revocation
+  itself, which has already happened.
+- `RevocationRotationService` hears it and, for each device whose password was
+  disclosed to that person — their own non-denied `ENDPOINT_PASSWORD_REVEALED`
+  rows: a reveal, a Connect script, a launcher grant that carried it — and
+  that the device has not acknowledged a rotation for since, stages one
+  through `EndpointsService.stageRotationAfterRevocation`: the same pattern
+  as rotate after use (a conditional write, then
+  `ENDPOINT_CREDENTIAL_ROTATION_STAGED` with `source: access_revoked`, the
+  trigger and the person's id, with `logOrFail`; taken back if that row
+  cannot be written). The rotate-after-use sweep is not touched.
+- Not staged where the person still reaches the device another way (removing
+  that later stages it), and never on a Managed Secure Access, Linux, macOS,
+  read-only standard-agent (§194), secretless, unassigned or archived device:
+  those are listed as **not staged, with the reason**, because the password
+  they saw still works there. A `remote` containment pause holds it.
+- Offboarding stages these whether ticked or not; ticking still adds devices
+  they only connected to. The preview marks them *Rotates automatically*.
+- A revocation that stages or cannot stage something records an **automatic
+  case** on the Offboarding page, one per customer (so an owner sees only
+  their own devices), audited as `ACCESS_REVOCATION_ROTATIONS` (ids and the
+  trigger only).
+- With `MSA_GRANTS=on`, the person's live Managed Secure Access sessions are
+  revoked by a listener inside the MSA module (`reason: technician`); MSA
+  still exports nothing (§81–§83). The default stays off.
+
+### Changed — status from the device, and the two kinds of access kept apart (`sec.session-termination-status`)
+
+- Each rotation on a case now reads, from real records: *Staged at …*
+  (handed to the device or not), *Confirmed by the agent at …* (the device's
+  acknowledgement), *Failed* (the staging was refused, or the device sent back
+  a password that did not match — now recorded as
+  `ENDPOINT_CREDENTIAL_ROTATION_FAILED`, the reason only, and the rotation
+  stays staged to be offered again), *Not staged* with the reason, and
+  *Overdue* after 24 hours. A device that never confirms stays *staged*. The
+  case stays open until every rotation is confirmed.
+- The case shows **sessions already open** with Managed Secure Access and
+  Legacy separately. A managed session is "ended" only from the agent's own
+  report (`endedAt`); otherwise "revoked, waiting for the agent". For Legacy
+  it says plainly that **a connection already established with a permanent
+  password continues until it ends**, that Rem0te cannot end one, and that
+  *Unlock remote desktop* (an approved action) ends every session on the
+  device at once. Nothing claims a session was terminated.
+
+### Fixed — the launcher's token redemption is audited before it answers (`sec.credential-release-audit-first`)
+
+Every release path was checked again: reveal, Connect script and launcher
+grant redemption, grant and token minting, and the MSA reveal, release and
+issuance all wrote their audit row with `logOrFail` before releasing. One did
+not: `GET /launcher/validate` claimed the token, then wrote
+`LAUNCHER_TOKEN_USED` best-effort, and answered with the launch coordinates
+and the session's report credential either way. It now writes the row with
+`logOrFail` first; if it cannot, the answer is 503 `AUDIT_UNAVAILABLE`,
+nothing is handed out, and the token stays spent.
+
+### Fixed — two launcher tokens in the same second (`ra.launcher-token-same-second`)
+
+Found by the new suite. A launcher token is a JWT with no random part, and
+only its SHA-256 is stored, under a unique index. Two tokens for the same
+person and device minted within one second signed to the same bytes, so the
+second request failed with a 500 (`Unique constraint failed on the fields:
+(token)`) — a double click on Connect could do it. The token now carries a
+random `jti`.
+
+### Tests
+
+- `apps/api/scripts/unit-revocation-rotation.mjs` (CI): the plan, the status
+  words, every emitter and listener, audit-first on the staging and the
+  launcher.
+- `apps/api/scripts/e2e-revocation-rotation.mjs` (run-e2e.sh, port 4898):
+  exactly the disclosed devices staged on a revoked assignment (not one
+  acknowledged since, never shown, a denied reveal, or Managed); a reveal and
+  a launcher redemption whose audit rows are refused release nothing; six
+  concurrent redemptions of one grant succeed once; an expired grant, a
+  stolen grant and a stolen launcher token are refused; a device that never
+  confirms stays staged, a wrong digest is *failed*, the right one
+  *confirmed by the agent at*; a staging whose audit row is refused is taken
+  back and reported failed; still-reachable devices wait for suspension;
+  offboarding stages without being ticked; an expired assignment stages.
+- `scripts/check-security-invariants.mjs` §201.
+
+**Limits.** Proved against a scratch API and a simulated device; no real
+Windows computer or RustDesk session was involved. The managed-session
+listener is proven by shape checks only (`sec.offboarding-msa-revocation-proof`).
+Disclosures are read from the audit log by actor; an audit row whose actor was
+erased no longer names the person.
+
+Migration `0173_access_revocation_rotation` adds the two audit actions.
+
+Roadmap: `sec.offboarding-rotation` (new, complete, automated), `sec.credential-release-audit-first` (new, complete, automated), `sec.session-termination-status` (new, complete, automated), `sec.offboarding-msa-revocation-proof` (new, not started), `ra.launcher-token-same-second` (new, complete, automated)
+
+---
+
 ## [0.206.0] — 2026-12-15 · *Countersign*
 
 A high-risk script now waits for a second person before it can reach the approval signer, in every signer mode. The automatic proposal queue can no longer starve, duplicate or forget a proposal.

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -8,6 +8,13 @@ import { PLATFORM_PERM } from '../rbac/platform-permissions';
 import { CAP } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
 import { BULK_ROTATE_MAX, ROTATION_OVERDUE_HOURS, needsRotation, rotationEvidence } from '../remote-access/rotation-evidence';
+import { OPEN_STATUSES } from '../sessions/session-state';
+import { AccessRevocationEvents } from './access-revocation-events';
+import { RevocationRotationService, type RevocationRotationResult } from './revocation-rotation.service';
+import { LEGACY_SESSION_WARNING, MANAGED_SESSION_NOTE, rotationStatusText, type RotationRowState } from './revocation-rotation';
+
+/** One rotation as recorded on a case: staged (stagedAt), refused (error), or not staged with the reason. */
+interface CaseRotation { endpointId: string; name: string; stagedAt: string | null; error?: string; notStaged?: string; notStagedText?: string }
 
 export type StepState = 'done' | 'pending' | 'skipped' | 'failed';
 export interface OffboardingStep { key: string; label: string; state: StepState; detail?: string; count?: number }
@@ -44,6 +51,8 @@ export class OffboardingService {
     private readonly audit: AuditService,
     private readonly acl: AccessControlService,
     private readonly endpoints: EndpointsService,
+    private readonly revocation: RevocationRotationService,
+    @Optional() private readonly events?: AccessRevocationEvents,
   ) {}
 
   // ── Authorization ────────────────────────────────────────────────────────
@@ -139,15 +148,24 @@ export class OffboardingService {
       select: {
         id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true,
         customer: { select: { name: true } },
-        rustdeskNode: { select: { agentSecretHash: true, pendingPasswordAt: true } },
+        rustdeskNode: { select: { agentSecretHash: true, pendingPasswordAt: true, rotationAckAt: true } },
       },
     });
+    // 0.207 (§201): the last time the password itself was disclosed to this
+    // person (a reveal, a Connect script, a launcher grant that carried it).
+    // Offboarding stages a rotation on every one not rotated since.
+    const disclosed = await this.revocation.disclosuresTo(subjectUserId);
     return eps.map((e) => ({
       endpointId: e.id, name: e.name, businessId: e.customerId, businessName: e.customer?.name ?? null,
       lastObtainedAt: last.get(e.id)!.at.toISOString(), how: [...last.get(e.id)!.how],
       online: e.isOnline, lastSeenAt: e.lastSeenAt?.toISOString() ?? null,
       canRotate: !!e.rustdeskNode?.agentSecretHash,
       rotationAlreadyPending: !!e.rustdeskNode?.pendingPasswordAt,
+      passwordDisclosedAt: disclosed.get(e.id)?.toISOString() ?? null,
+      rotatedSinceDisclosure: !!disclosed.get(e.id) && !!e.rustdeskNode?.rotationAckAt && e.rustdeskNode.rotationAckAt >= disclosed.get(e.id)!,
+      /** Staged by offboarding without being chosen: disclosed to this person, not rotated since, none pending. */
+      rotatesAutomatically: !!disclosed.get(e.id) && !e.rustdeskNode?.pendingPasswordAt
+        && !(e.rustdeskNode?.rotationAckAt && e.rustdeskNode.rotationAckAt >= disclosed.get(e.id)!),
     }));
   }
 
@@ -212,8 +230,11 @@ export class OffboardingService {
       sharedPasswords: await this.sharedPasswordGroups(credentials.map((c) => c.endpointId), scope),
       limits: [
         'Revoking access stops new connections through Rem0te immediately. It does not change any RustDesk password this person already saw.',
+        'Every device whose permanent password this person was shown, and that has not been rotated since, gets a rotation staged automatically (0.207). You may add other devices they connected to.',
         'Rotating a computer\'s credential changes it on the computer at its next check-in. Until the computer acknowledges it, the old password still works. An offline computer stays pending until it comes back.',
         'Neither revoking access nor rotating ends a RustDesk session that is already open.',
+        LEGACY_SESSION_WARNING,
+        MANAGED_SESSION_NOTE,
       ],
     };
   }
@@ -290,9 +311,27 @@ export class OffboardingService {
     });
     steps.push({ key: 'tokens', label: 'Unredeemed launcher tokens and connection grants revoked', state: lt.count + cg.count ? 'done' : 'skipped', count: lt.count + cg.count });
 
-    // 5. Rotations — only computers in scope that the person actually had.
-    const rotations: { endpointId: string; name: string; stagedAt: string | null; error?: string }[] = [];
+    // 5. Rotations. 0.207 (§201): automatic for every computer in scope whose
+    // password was disclosed to this person and not rotated since
+    // (RevocationRotationService, the same staging as rotate after use);
+    // then the ones the actor also chose, through the console's own
+    // rotation, as before.
+    const rotations: CaseRotation[] = [];
+    let auto: RevocationRotationResult[] = [];
+    try {
+      auto = await this.revocation.stageFor({ userId: subject.id, customerId: scope, trigger: 'offboarding', actorId: actor.userId, actorIp: actor.ip });
+    } catch (e) {
+      steps.push({ key: 'auto_rotation', label: 'Automatic rotation of disclosed passwords', state: 'failed', detail: (e as Error).message?.slice(0, 200) });
+    }
+    const handled = new Set<string>();
+    for (const r of auto) {
+      if (r.outcome === 'staged') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: r.stagedAt });
+      else if (r.outcome === 'failed') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: null, error: r.error });
+      else if (r.outcome === 'held' || r.outcome === 'not_rotatable') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: null, notStaged: r.reason, notStagedText: r.text });
+      if (r.outcome !== 'still_has_access') handled.add(r.endpointId);
+    }
     for (const c of eligible) {
+      if (handled.has(c.endpointId)) continue;
       try {
         await this.endpoints.rotateCredential(actor, c.endpointId);
         rotations.push({ endpointId: c.endpointId, name: c.name, stagedAt: new Date().toISOString() });
@@ -300,14 +339,26 @@ export class OffboardingService {
         rotations.push({ endpointId: c.endpointId, name: c.name, stagedAt: null, error: (e as Error).message });
       }
     }
-    const notChosen = pre.credentialsObtained.filter((c) => !wanted.has(c.endpointId)).length;
+    const notChosen = pre.credentialsObtained.filter((c) => !wanted.has(c.endpointId) && !handled.has(c.endpointId)).length;
     steps.push({
       key: 'rotation', label: 'Credential rotation',
       state: rotations.length === 0 ? (notChosen ? 'pending' : 'skipped') : rotations.some((r) => r.error) ? 'failed' : 'pending',
       count: rotations.filter((r) => r.stagedAt).length,
       detail: rotations.length
-        ? 'Staged. Each computer applies its new password at its next check-in; status below is live.'
-        : notChosen ? `${notChosen} computer(s) this person had a credential for were not rotated.` : undefined,
+        ? 'Staged. Each computer applies its new password at its next check-in; status below is live. Only a confirmation from the agent counts as done.'
+        : notChosen ? `${notChosen} computer(s) this person connected to without being shown the password were not rotated.` : undefined,
+    });
+
+    // 6. Sessions already open. Managed Secure Access sessions are revoked by
+    // the MSA module's own listener (only with MSA_GRANTS=on); a Legacy one
+    // cannot be ended by Rem0te, and the case says so rather than claim it.
+    await this.events?.emit({ userId: subject.id, customerId: scope, trigger: 'offboarding', actorId: actor.userId, actorIp: actor.ip });
+    const legacyOpen = await this.prisma.supportSession.count({
+      where: { technicianId: subject.id, status: { in: OPEN_STATUSES }, ...(scope ? { customerId: scope } : {}) },
+    });
+    steps.push({
+      key: 'legacy_sessions', label: 'Legacy sessions already open', state: legacyOpen ? 'pending' : 'skipped', count: legacyOpen,
+      detail: legacyOpen ? `${legacyOpen} Legacy session(s) by this person are recorded as open. ${LEGACY_SESSION_WARNING}` : undefined,
     });
 
     const rec = await this.prisma.offboardingCase.create({
@@ -339,20 +390,43 @@ export class OffboardingService {
     return Promise.all(rows.map(async (r) => ({ id: r.id, subjectEmail: email.get(r.subjectUserId) ?? null, businessId: r.customerId, startedAt: r.startedAt, completedAt: r.completedAt, rotation: (await this.rotationStatus(r)).summary })));
   }
 
+  /**
+   * Each rotation's live state, from real records only (0.207, §201):
+   *
+   *   confirmed   the device's acknowledgement (rotationAckAt, or the
+   *               ENDPOINT_CREDENTIAL_ROTATED row) at or after this staging;
+   *   failed      the staging was refused (error), or the device sent a
+   *               confirmation whose digest did not match the staged password
+   *               (ENDPOINT_CREDENTIAL_ROTATION_FAILED) and has not
+   *               confirmed since;
+   *   not_staged  the server could not stage it (held by a remote pause, a
+   *               Managed, Linux, macOS or read-only device), with the reason;
+   *   pending     staged, perhaps handed to the device, not confirmed;
+   *               overdue past 24 hours.
+   *
+   * `status` is the sentence for it. Nothing says done before the agent's
+   * confirmation.
+   */
   private async rotationStatus(r: { startedAt: Date; steps: Prisma.JsonValue }) {
-    const rotations = ((r.steps as { rotations?: { endpointId: string; name: string; stagedAt: string | null; error?: string }[] })?.rotations ?? []);
+    const rotations = ((r.steps as { rotations?: CaseRotation[] })?.rotations ?? []);
     const ids = rotations.filter((x) => x.stagedAt).map((x) => x.endpointId);
-    const [nodes, confirmed] = await Promise.all([
+    const [nodes, confirmed, refused] = await Promise.all([
       this.prisma.endpoint.findMany({
-        where: { id: { in: ids } },
+        where: { id: { in: rotations.map((x) => x.endpointId) } },
         select: { id: true, isOnline: true, lastSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true } } },
       }),
       this.prisma.activityLog.findMany({
         where: { action: 'ENDPOINT_CREDENTIAL_ROTATED', resourceId: { in: ids }, createdAt: { gte: r.startedAt } },
         select: { resourceId: true, createdAt: true },
       }),
+      this.prisma.activityLog.findMany({
+        where: { action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED', resourceId: { in: ids }, createdAt: { gte: r.startedAt } },
+        select: { resourceId: true, createdAt: true, metadata: true }, orderBy: { createdAt: 'desc' },
+      }),
     ]);
     const conf = new Map(confirmed.map((c) => [c.resourceId, c.createdAt]));
+    const lastRefusal = new Map<string, { at: Date; reason: string | null }>();
+    for (const f of refused) if (f.resourceId && !lastRefusal.has(f.resourceId)) lastRefusal.set(f.resourceId, { at: f.createdAt, reason: ((f.metadata as { reason?: string } | null)?.reason) ?? null });
     const node = new Map(nodes.map((n) => [n.id, n]));
     const items = rotations.map((x) => {
       const n = node.get(x.endpointId);
@@ -361,19 +435,68 @@ export class OffboardingService {
       // staging; the audit row is the record for acknowledgements before 0.162.
       const ack = n?.rustdeskNode?.rotationAckAt ?? null;
       const staged = x.stagedAt ? new Date(x.stagedAt) : null;
-      const at = conf.get(x.endpointId) ?? (ack && staged && ack >= staged ? ack : undefined);
+      const at = staged ? (conf.get(x.endpointId) ?? (ack && ack >= staged ? ack : undefined)) : undefined;
       const ev = rotationEvidence(n?.rustdeskNode ?? { pendingPasswordAt: null }, Date.now());
-      const state = x.error ? 'failed' : at ? 'confirmed' : 'pending';
+      const refusal = staged ? lastRefusal.get(x.endpointId) : undefined;
+      const deviceFailed = !at && !!refusal && refusal.at >= staged!;
+      const state: RotationRowState = x.error ? 'failed' : x.notStaged ? 'not_staged' : at ? 'confirmed' : deviceFailed ? 'failed' : 'pending';
+      const online = n?.isOnline ?? false;
+      const deliveredAt = state === 'pending' || state === 'failed' ? ev.deliveredAt : null;
+      const overdue = (state === 'pending' || deviceFailed) && ev.overdue;
       return {
         ...x, state, confirmedAt: at?.toISOString() ?? null,
-        deliveredAt: state === 'pending' ? ev.deliveredAt : null, lastAcknowledgedAt: ev.acknowledgedAt, overdue: state === 'pending' && ev.overdue,
-        online: n?.isOnline ?? false, lastSeenAt: n?.lastSeenAt?.toISOString() ?? null,
-        note: state === 'pending' ? (n?.isOnline ? 'Waiting for the computer\'s next check-in (every 3 minutes).' : 'The computer is offline. The old password keeps working on it until it comes back and acknowledges the new one.') : undefined,
+        deliveredAt, lastAcknowledgedAt: ev.acknowledgedAt, overdue,
+        failedAt: deviceFailed ? refusal!.at.toISOString() : null, failReason: deviceFailed ? refusal!.reason : null,
+        online, lastSeenAt: n?.lastSeenAt?.toISOString() ?? null,
+        note: state === 'pending' ? (online ? 'Waiting for the computer\'s next check-in (every 3 minutes).' : 'The computer is offline. The old password keeps working on it until it comes back and acknowledges the new one.') : undefined,
+        status: rotationStatusText({
+          state, stagedAt: x.stagedAt, deliveredAt, confirmedAt: at?.toISOString() ?? null,
+          failedAt: deviceFailed ? refusal!.at.toISOString() : null, failReason: deviceFailed ? refusal!.reason : null,
+          error: x.error ?? null, overdue, online, notStagedText: x.notStagedText ?? null,
+        }),
       };
     });
     return {
       items,
-      summary: { total: items.length, confirmed: items.filter((i) => i.state === 'confirmed').length, pending: items.filter((i) => i.state === 'pending').length, failed: items.filter((i) => i.state === 'failed').length, offlinePending: items.filter((i) => i.state === 'pending' && !i.online).length },
+      summary: {
+        total: items.length, confirmed: items.filter((i) => i.state === 'confirmed').length, pending: items.filter((i) => i.state === 'pending').length,
+        failed: items.filter((i) => i.state === 'failed').length, notStaged: items.filter((i) => i.state === 'not_staged').length,
+        overdue: items.filter((i) => i.overdue).length, offlinePending: items.filter((i) => i.state === 'pending' && !i.online).length,
+      },
+    };
+  }
+
+  /**
+   * 0.207 (§201): the sessions side of a case. Managed Secure Access grants
+   * of this person revoked since the case started: each is "ended" only when
+   * the agent reported it ended (endedAt), otherwise "waiting for the agent".
+   * Legacy sessions recorded open: Rem0te cannot end them, and says so.
+   */
+  private async sessionStatus(r: { subjectUserId: string; customerId: string | null; startedAt: Date }) {
+    const [managed, legacyOpen] = await Promise.all([
+      this.prisma.msaGrant.findMany({
+        where: { technicianId: r.subjectUserId, revokedAt: { gte: new Date(r.startedAt.getTime() - 60_000) }, ...(r.customerId ? { businessId: r.customerId } : {}) },
+        select: { id: true, endpointId: true, revokedAt: true, appliedAt: true, endedAt: true, outcome: true },
+        orderBy: { revokedAt: 'asc' }, take: 200,
+      }),
+      this.prisma.supportSession.count({ where: { technicianId: r.subjectUserId, status: { in: OPEN_STATUSES }, ...(r.customerId ? { customerId: r.customerId } : {}) } }),
+    ]);
+    return {
+      managed: managed.map((g) => ({
+        grantId: g.id, endpointId: g.endpointId, revokedAt: g.revokedAt?.toISOString() ?? null,
+        endedConfirmedAt: g.endedAt?.toISOString() ?? null,
+        state: g.endedAt ? 'ended_confirmed' : g.appliedAt ? 'revoked_waiting_for_agent' : 'revoked_before_applied',
+        status: g.endedAt
+          ? `Ended on the device: the agent reported it ended at ${g.endedAt.toISOString()}${g.outcome ? ` (${g.outcome})` : ''}.`
+          : g.appliedAt
+            ? 'Revoked; waiting for the agent to report that it ended. Not ended until it does (offline, it ends at the session limit).'
+            : 'Revoked before the agent applied it: no session was opened with it.',
+      })),
+      legacy: {
+        recordedOpen: legacyOpen,
+        warning: LEGACY_SESSION_WARNING,
+      },
+      managedNote: MANAGED_SESSION_NOTE,
     };
   }
 
@@ -386,14 +509,25 @@ export class OffboardingService {
     if (!allowed) throw new NotFoundException('Offboarding case not found');
     const subject = await this.prisma.user.findUnique({ where: { id: r.subjectUserId }, select: { id: true, email: true, status: true } });
     const rot = await this.rotationStatus(r);
-    const steps = ((r.steps as { steps?: OffboardingStep[] })?.steps ?? []).map((s) =>
-      s.key === 'rotation' && rot.items.length
-        ? { ...s, state: (rot.summary.failed ? 'failed' : rot.summary.pending ? 'pending' : 'done') as StepState }
-        : s);
+    const sessions = await this.sessionStatus(r);
+    const steps = ((r.steps as { steps?: OffboardingStep[] })?.steps ?? []).map((s) => {
+      if (s.key === 'rotation' && rot.items.length) {
+        return { ...s, state: (rot.summary.failed ? 'failed' : rot.summary.pending || rot.summary.notStaged ? 'pending' : 'done') as StepState };
+      }
+      // Live: a Legacy session still recorded open keeps the warning up. A
+      // record that closed is not proof the RustDesk connection ended.
+      if (s.key === 'legacy_sessions') {
+        return sessions.legacy.recordedOpen
+          ? { ...s, state: 'pending' as StepState, count: sessions.legacy.recordedOpen }
+          : { ...s, state: (s.state === 'skipped' ? 'skipped' : 'done') as StepState, count: 0, detail: s.state === 'skipped' ? s.detail : 'No Legacy session by this person is recorded as open now. That is Rem0te\'s record, not proof the RustDesk connection ended.' };
+      }
+      return s;
+    });
     if (!r.completedAt && steps.every((s) => s.state === 'done' || s.state === 'skipped')) {
       await this.prisma.offboardingCase.updateMany({ where: { id, completedAt: null }, data: { completedAt: new Date() } });
     }
-    return { id: r.id, subject, businessId: r.customerId, startedAt: r.startedAt, completedAt: r.completedAt, notes: r.notes, steps, rotations: rot.items, rotationSummary: rot.summary };
+    const automatic = ((r.steps as { automatic?: { trigger?: string } })?.automatic) ?? null;
+    return { id: r.id, subject, businessId: r.customerId, startedAt: r.startedAt, completedAt: r.completedAt, notes: r.notes, automatic, steps, rotations: rot.items, rotationSummary: rot.summary, sessions };
   }
 
   /**

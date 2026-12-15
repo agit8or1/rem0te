@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -13,6 +13,7 @@ import { CONNECT_APPLY_TIMEOUT_MS, LIVE_GRANT_STATES, MIN_SESSION_AGENT, POLLING
 import { compareVersion } from './readiness';
 import { MANAGED_LAUNCH_MODES, managedGrantTerms, type ManagedLaunchMode } from './connect-terms';
 import { sessionTimeline } from './session-timeline';
+import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
 
 /** At most this many grants in one bulk revoke, and this many computers in a scope revoke. */
 export const BULK_REVOKE_MAX = 100;
@@ -54,7 +55,7 @@ type GrantRow = {
  * Revoking never asks for a fresh confirmation: it only reduces.
  */
 @Injectable()
-export class MsaSessionService {
+export class MsaSessionService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -63,7 +64,54 @@ export class MsaSessionService {
     private readonly policy: AccessPolicyService,
     private readonly msa: MsaService,
     private readonly grants: MsaGrantService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
+
+  /**
+   * 0.207 (§201): when a person loses access (AccessRevokedEvent), their
+   * live managed sessions on the computers they lost are revoked here,
+   * reason `technician`, through MsaGrantService.revoke: the grants move to
+   * `revoked` at once (nothing more is delivered or released) and a signed
+   * revocation waits for the agent's next poll. A session counts as ended
+   * only when the agent reports it (endedAt). Inside the MSA module and
+   * listening, because nothing outside it may revoke a grant (§81–§83). Only
+   * with MSA_GRANTS=on. A computer the person still reaches another way is
+   * left alone.
+   */
+  onModuleInit() {
+    this.revocations?.on('msa', (e) => this.revokeForLostAccess(e));
+  }
+
+  async revokeForLostAccess(e: AccessRevokedEvent): Promise<{ revoked: number; computers: number }> {
+    if (!msaGrantsEnabled()) return { revoked: 0, computers: 0 };
+    const rows = await this.prisma.msaGrant.findMany({
+      where: {
+        technicianId: e.userId, state: { in: [...LIVE_GRANT_STATES] },
+        ...(e.customerId ? { businessId: e.customerId } : {}),
+        ...(e.endpointIds?.length ? { endpointId: { in: e.endpointIds } } : {}),
+      },
+      distinct: ['endpointId'], select: { endpointId: true }, take: SCOPE_REVOKE_COMPUTERS_MAX,
+    });
+    let revoked = 0, computers = 0;
+    for (const r of rows) {
+      const ep = await this.prisma.endpoint.findUnique({ where: { id: r.endpointId }, select: { id: true, tenantId: true, customerId: true, accessMode: true } });
+      if (ep && await this.personStillReaches(e.userId, ep)) continue;
+      const n = (await this.grants.revoke(null, r.endpointId, { technicianId: e.userId, reason: 'technician' })).revoked;
+      revoked += n;
+      if (n) computers++;
+    }
+    if (revoked) new Logger('MsaSessions').log(`${e.trigger}: ${revoked} managed session(s) revoked on ${computers} device(s); each ends when its agent reports it`);
+    return { revoked, computers };
+  }
+
+  private async personStillReaches(userId: string, ep: { id: string; tenantId: string | null; customerId: string | null; accessMode: string }) {
+    if (!ep.tenantId) return false;
+    const actor = await this.endpoints.liveActor(userId, ep.tenantId, ep.customerId);
+    if (!actor) return false;
+    if (actor.isPlatformAdmin) return true;
+    if (!ep.customerId || actor.businessId !== ep.customerId) return false;
+    return this.acl.canReachEndpoint(actor, ep, new Date(), CAP.COMPUTERS_VIEW);
+  }
 
   private assertEnabled() {
     if (!msaGrantsEnabled()) throw new NotFoundException({ code: MSA_NOT_ENABLED, message: 'Managed Secure Access grants are not enabled on this server.' });

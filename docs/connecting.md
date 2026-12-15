@@ -196,6 +196,12 @@ one up):
   and every rotation it stages is `ENDPOINT_CREDENTIAL_ROTATION_STAGED` with
   `source: after_use`, the hold and the policy that governed. No record or
   log carries a password.
+- **When someone loses access** (0.207). Separately from the hold above,
+  revoking a person's access (offboarding, suspension, removal, a technician
+  assignment or per-device grant revoked or expired) stages a rotation at once
+  on every device whose password they were shown and that has not been
+  rotated since. See [RustDesk security](rustdesk-security.md), *When someone
+  loses access*.
 - **What it does not do.** It never ends a session that is already open. An
   offline device keeps the old password until it checks in and acknowledges.
   The Offboarding page's *Pending rotations* shows each one as staged, handed

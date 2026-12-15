@@ -11,7 +11,8 @@ This is the most important part of the page.
 - **Removing access stops new connections through Rem0te at once.** Memberships, grants and assignments are re-read on every request and every token redemption.
 - **It does nothing to a RustDesk password the person already saw.** RustDesk accepts the permanent password directly, from any RustDesk client, with no Rem0te involvement. If the person revealed a device's password, or connected in a way that released it, that password keeps working until it is changed.
 - **Rotation is how it is changed.** A new password is staged; the device applies it on its next check-in (every 3 minutes) and confirms. **Until it confirms, the old password still works**, and Rem0te shows the rotation as *pending*, never as done. An offline device stays pending until it comes back.
-- **Neither ends a RustDesk session that is already open.** End it on the device. (A verified [Managed Secure Access](managed-secure-access.md) session is ended by a signed revocation once its agent polls; MSA is off in production.)
+- **Rotation is automatic when access goes (0.207).** Every device whose password the person was shown, and that has not been rotated since, gets a rotation staged when they lose access: offboarding, suspension, removal, moving them to another customer, a technician assignment or per-device grant revoked or expired, or leaving a technician group. Not where they still reach the device another way; never on a Managed, Linux, macOS, read-only standard-agent or secretless device (listed as *not staged*, with the reason: the password they saw still works there).
+- **Neither ends a Legacy RustDesk session that is already open.** A connection already established with a permanent password continues until it ends. Rem0te cannot end one Legacy session; *Unlock remote desktop* (an approved action) restarts RustDesk and ends every session on that device once the agent runs it. The case says so and never says a Legacy session was terminated. (A verified [Managed Secure Access](managed-secure-access.md) session is revoked by a signed revocation and shown as ended only when its agent reports that it ended; MSA is off in production.)
 - **Handed to the device is not done (0.162).** Rem0te records, for each device, when the password was last handed out, when a rotation was requested, when the device was last *handed* the staged password and when it last *acknowledged* one. Only the acknowledgement completes a rotation. A rotation pending for more than a day is marked **overdue**.
 
 ## Access review
@@ -37,7 +38,7 @@ Each entry says whether it works **right now**. If not, it gives the reason: mem
 - **shared passwords**: other devices in the customer that use the same password as one they had, including devices they never touched;
 - whether the account itself can be suspended.
 
-Running it (needs step-up, `permissions.change`) does, in order: disable the membership, optionally suspend the account and end every signed-in session, remove grants, revoke assignments, revoke unredeemed tokens, and stage rotation for each device you ticked. Everything that will be rejected (a suspension not allowed, a device not on the list) is refused **before** anything changes.
+Running it (needs step-up, `permissions.change`) does, in order: disable the membership, optionally suspend the account and end every signed-in session, remove grants, revoke assignments, revoke unredeemed tokens, stage rotation on every device whose password they were shown and that has not been rotated since (0.207, whether ticked or not), stage rotation for any other device you ticked, revoke their live managed sessions (with `MSA_GRANTS=on`), and record any Legacy session still open with the warning above. Everything that will be rejected (a suspension not allowed, a device not on the list) is refused **before** anything changes.
 
 ### Scope
 
@@ -47,7 +48,11 @@ Running it (needs step-up, `permissions.change`) does, in order: disable the mem
 
 ### Afterwards
 
-The case page shows each step and the **live** status of every rotation: pending (online, waiting for a check-in), pending (offline: the old password works there until it returns), confirmed, or failed. The case is marked complete only when every rotation is confirmed. **Offboarding → Pending rotations** lists every device **you can see** whose staged password has not been acknowledged, whoever staged it, with when it was handed to the device, its last acknowledged rotation and whether it is overdue. (Until 0.162 it listed every device in the customer, including ones a Business User cannot see.) `GET /offboarding/pending-rotations?overdue=1` returns only the overdue ones.
+The case page shows each step and the **live** status of every rotation, in words from the device's own records: *staged* (and whether it was handed to the device), *confirmed by the agent at* a time, *failed* (the staging was refused, or the device sent back a password that did not match the staged one — it is offered again), *not staged* with the reason, and *overdue* after a day. Offline: the old password works there until it returns. It also shows **sessions already open**, Managed Secure Access and Legacy separately. The case is marked complete only when every rotation is confirmed.
+
+### Automatic cases (0.207)
+
+When access goes any other way than through this page (a suspension on the People page, a revoked or expired technician assignment, a removed per-device grant, …), the rotations it staged, and any device it could not rotate, are recorded as an **automatic** case for that customer, labelled with what caused it. It reads exactly like a case started here. **Offboarding → Pending rotations** lists every device **you can see** whose staged password has not been acknowledged, whoever staged it, with when it was handed to the device, its last acknowledged rotation and whether it is overdue. (Until 0.162 it listed every device in the customer, including ones a Business User cannot see.) `GET /offboarding/pending-rotations?overdue=1` returns only the overdue ones.
 
 ### Rotating previously disclosed passwords (0.162)
 

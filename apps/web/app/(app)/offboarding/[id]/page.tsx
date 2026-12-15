@@ -24,7 +24,15 @@ interface Rotation {
   name: string;
   stagedAt: string | null;
   error?: string;
-  state: 'pending' | 'confirmed' | 'failed';
+  /** 0.207 (§201): not staged (held by a remote pause, or a device the server cannot rotate), with the reason. */
+  notStaged?: string;
+  notStagedText?: string;
+  state: 'pending' | 'confirmed' | 'failed' | 'not_staged';
+  /** The device's refused confirmation (a digest that did not match), from its audit row. */
+  failedAt?: string | null;
+  failReason?: string | null;
+  /** The sentence for this row, from the server: staged, confirmed by the agent at, failed, overdue. */
+  status?: string;
   confirmedAt: string | null;
   online: boolean;
   lastSeenAt: string | null;
@@ -43,7 +51,14 @@ interface Case {
   notes: string | null;
   steps: Step[];
   rotations: Rotation[];
-  rotationSummary: { total: number; confirmed: number; pending: number; failed: number; offlinePending: number };
+  rotationSummary: { total: number; confirmed: number; pending: number; failed: number; offlinePending: number; notStaged?: number; overdue?: number };
+  /** 0.207 (§201): set when the case was opened by a revocation, not by a person offboarding someone. */
+  automatic?: { trigger?: string } | null;
+  sessions?: {
+    managed: { grantId: string; endpointId: string; revokedAt: string | null; endedConfirmedAt: string | null; state: string; status: string }[];
+    legacy: { recordedOpen: number; warning: string };
+    managedNote: string;
+  };
 }
 
 type ApiErr = { response?: { status?: number; data?: { message?: string | string[] } } };
@@ -108,6 +123,7 @@ export default function OffboardingCasePage() {
             title={`Offboarding: ${c.subject?.email ?? 'unknown person'}`}
             description={`${scopeName} · started ${formatDate(c.startedAt)}${c.subject ? ` · account ${c.subject.status.toLowerCase()}` : ''}`}
           >
+            {c.automatic && <Badge variant="outline" className="text-sm">Automatic · {(c.automatic.trigger ?? 'access revoked').replace(/_/g, ' ')}</Badge>}
             {c.completedAt
               ? <Badge variant="success" className="text-sm">Complete · {formatDate(c.completedAt)}</Badge>
               : <Badge variant="warning" className="text-sm"><Clock className="mr-1 h-3.5 w-3.5" />In progress</Badge>}
@@ -149,9 +165,11 @@ export default function OffboardingCasePage() {
               <CardDescription>
                 {c.rotationSummary.total === 0
                   ? 'No device credentials were rotated in this offboarding.'
-                  : `${c.rotationSummary.confirmed} of ${c.rotationSummary.total} confirmed by the device` +
+                  : `${c.rotationSummary.confirmed} of ${c.rotationSummary.total} confirmed by the agent` +
                     (c.rotationSummary.pending ? `, ${c.rotationSummary.pending} pending${c.rotationSummary.offlinePending ? ` (${c.rotationSummary.offlinePending} offline)` : ''}` : '') +
-                    (c.rotationSummary.failed ? `, ${c.rotationSummary.failed} failed` : '') + '.'}
+                    (c.rotationSummary.failed ? `, ${c.rotationSummary.failed} failed` : '') +
+                    (c.rotationSummary.notStaged ? `, ${c.rotationSummary.notStaged} not staged` : '') +
+                    (c.rotationSummary.overdue ? `, ${c.rotationSummary.overdue} overdue` : '') + '.'}
               </CardDescription>
             </CardHeader>
             {c.rotations.length > 0 && (
@@ -175,6 +193,8 @@ export default function OffboardingCasePage() {
                             {r.state === 'confirmed' && <Badge variant="success">Confirmed{r.confirmedAt ? ` · ${formatDate(r.confirmedAt)}` : ''}</Badge>}
                             {r.state === 'pending' && <Badge variant="warning"><Clock className="mr-1 h-3 w-3" />Pending</Badge>}
                             {r.state === 'failed' && <Badge variant="destructive">Failed</Badge>}
+                            {r.state === 'not_staged' && <Badge variant="secondary">Not staged</Badge>}
+                            {r.overdue && <Badge variant="warning" className="ml-1">Overdue</Badge>}
                           </td>
                           <td className="px-4 py-2">
                             {r.online && connectivityOf(r.online, r.lastSeenAt) === 'agent_silent'
@@ -185,7 +205,8 @@ export default function OffboardingCasePage() {
                           </td>
                           <td className="px-4 py-2 text-xs text-muted-foreground">{formatDate(r.stagedAt)}</td>
                           <td className="max-w-sm px-4 py-2 text-xs">
-                            {r.state === 'failed' && <span className="text-destructive">{r.error ?? 'Could not stage the rotation.'} The old password still works.</span>}
+                            {r.state === 'failed' && <span className="text-destructive">{r.status ?? `${r.error ?? 'Could not stage the rotation.'} The old password still works.`}</span>}
+                            {r.state === 'not_staged' && <span className="text-status-warning">{r.status ?? r.notStagedText ?? 'Not staged.'} The password this person saw still works on this device.</span>}
                             {r.state === 'pending' && <span className="text-muted-foreground">{r.note ?? 'Waiting for the device to confirm. The old password still works until then.'}</span>}
                             {r.state === 'pending' && (
                               <span className="block text-muted-foreground" data-testid="case-rotation-evidence">
@@ -205,6 +226,45 @@ export default function OffboardingCasePage() {
             )}
           </Card>
 
+          {c.sessions && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Sessions already open</CardTitle>
+                <CardDescription>Managed Secure Access and Legacy access are separate: only a managed session can be ended by Rem0te, and only once its agent reports it.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <div>
+                  <h3 className="font-medium">Managed Secure Access (one-time password per session)</h3>
+                  {c.sessions.managed.length === 0
+                    ? <p className="text-xs text-muted-foreground">No managed session of this person was revoked.</p>
+                    : (
+                      <ul className="mt-1 space-y-1 text-xs" data-testid="case-managed-sessions">
+                        {c.sessions.managed.map((g) => (
+                          <li key={g.grantId} className="flex flex-wrap items-center gap-2">
+                            <Link className="hover:underline" href={`/endpoints/${g.endpointId}`}>Device</Link>
+                            {g.state === 'ended_confirmed'
+                              ? <Badge variant="success">Ended · confirmed by the agent</Badge>
+                              : <Badge variant="warning"><Clock className="mr-1 h-3 w-3" />Revoked · not confirmed ended</Badge>}
+                            <span className="text-muted-foreground">{g.status}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  <p className="mt-1 text-xs text-muted-foreground">{c.sessions.managedNote}</p>
+                </div>
+                <div>
+                  <h3 className="font-medium">Legacy access (permanent password)</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {c.sessions.legacy.recordedOpen
+                      ? `${c.sessions.legacy.recordedOpen} Legacy session(s) by this person are recorded as open. `
+                      : 'No Legacy session by this person is recorded as open. That is Rem0te\'s record, not proof a RustDesk connection ended. '}
+                  </p>
+                  <p className="mt-1 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs text-status-warning" data-testid="case-legacy-warning">{c.sessions.legacy.warning}</p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {c.notes && (
             <Card>
               <CardHeader><CardTitle className="text-base">Notes</CardTitle></CardHeader>
@@ -215,8 +275,8 @@ export default function OffboardingCasePage() {
           <div className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Removing access stopped new connections through Rem0te. It did not change any RustDesk password this person already saw; only a confirmed rotation does that.
-              Neither removal nor rotation ends a RustDesk session that is already open.
+              Removing access stopped new connections through Rem0te. It did not change any RustDesk password this person already saw; only a rotation the agent confirmed does that.
+              Neither removal nor rotation ends a Legacy RustDesk session that is already open.
               This case is marked complete only when every step is done or had nothing to do.
             </span>
           </div>

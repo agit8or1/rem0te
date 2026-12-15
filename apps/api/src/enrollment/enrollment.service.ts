@@ -1710,11 +1710,23 @@ export class EnrollmentService {
     if (!node.agentSecretHash || !agentSecret || !this.secretMatches(node.agentSecretHash, agentSecret)) {
       throw new UnauthorizedException('This device is not recognised');
     }
+    // 0.207 (§201): a refused confirmation from the authenticated device is
+    // the one failure the device itself reports. It is recorded
+    // (ENDPOINT_CREDENTIAL_ROTATION_FAILED, the reason, never a password or a
+    // digest) so the Offboarding page can say "failed" from a real record;
+    // the rotation stays staged and is offered again.
+    const refuse = async (reason: 'decrypt_failed' | 'digest_mismatch') => {
+      await this.audit.log({
+        tenantId: node.tenantId ?? undefined, action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED',
+        resource: 'endpoint', resourceId: node.endpointId, meta: { reason },
+      });
+      return { confirmed: false, reason };
+    };
     let plain: string;
     try { plain = this.decryptPassword(node.pendingPassword); }
-    catch { return { confirmed: false, reason: 'decrypt_failed' }; }
+    catch { return refuse('decrypt_failed'); }
     const expected = createHash('sha256').update(plain).digest('hex');
-    if (expected !== passwordSha256) return { confirmed: false, reason: 'digest_mismatch' };
+    if (expected !== passwordSha256) return refuse('digest_mismatch');
 
     // Conditional on the pending password read (0.162): a newer rotation
     // staged in between is not acknowledged by this confirmation.
