@@ -367,6 +367,8 @@ enum ActivityAction {
   UPDATE_ROLLOUT_CANCELED
   UPDATE_JOB_SUCCEEDED
   UPDATE_JOB_FAILED
+  // 0.210 (§205): staged work skipped because the computer runs the read-only standard agent.
+  STAGED_WORK_NOT_DELIVERABLE
   SSO_PROVIDER_CHANGED
   SSO_LOGIN
   SSO_LOGIN_DENIED

@@ -27,7 +27,7 @@ interface Rotation {
   /** 0.207 (§201): not staged (held by a remote pause, or a device the server cannot rotate), with the reason. */
   notStaged?: string;
   notStagedText?: string;
-  state: 'pending' | 'confirmed' | 'failed' | 'not_staged';
+  state: 'pending' | 'confirmed' | 'failed' | 'not_staged' | 'not_delivered';
   /** The device's refused confirmation (a digest that did not match), from its audit row. */
   failedAt?: string | null;
   failReason?: string | null;
@@ -194,6 +194,7 @@ export default function OffboardingCasePage() {
                             {r.state === 'pending' && <Badge variant="warning"><Clock className="mr-1 h-3 w-3" />Pending</Badge>}
                             {r.state === 'failed' && <Badge variant="destructive">Failed</Badge>}
                             {r.state === 'not_staged' && <Badge variant="secondary">Not staged</Badge>}
+                            {r.state === 'not_delivered' && <Badge variant="warning" data-testid="case-rotation-not-delivered">Not delivered: standard agent</Badge>}
                             {r.overdue && <Badge variant="warning" className="ml-1">Overdue</Badge>}
                           </td>
                           <td className="px-4 py-2">
@@ -207,6 +208,7 @@ export default function OffboardingCasePage() {
                           <td className="max-w-sm px-4 py-2 text-xs">
                             {r.state === 'failed' && <span className="text-destructive">{r.status ?? `${r.error ?? 'Could not stage the rotation.'} The old password still works.`}</span>}
                             {r.state === 'not_staged' && <span className="text-status-warning">{r.status ?? r.notStagedText ?? 'Not staged.'} The password this person saw still works on this device.</span>}
+                            {r.state === 'not_delivered' && <span className="text-status-warning">{r.status}</span>}
                             {r.state === 'pending' && <span className="text-muted-foreground">{r.note ?? 'Waiting for the device to confirm. The old password still works until then.'}</span>}
                             {r.state === 'pending' && (
                               <span className="block text-muted-foreground" data-testid="case-rotation-evidence">

@@ -11,6 +11,7 @@ import { cleanVersion, parseInstallRecord, releaseChannel, type ChannelView, typ
 import { latestRustdeskVersion } from '../common/rustdesk-release';
 import { compareVersions } from '../common/agent-contract';
 import { readOnlyAgentOs } from '../common/platform';
+import { NOT_DELIVERED_STANDARD, NOT_DELIVERED_STANDARD_TEXT } from '../update-trust/standard-agent';
 import { connectivityOf } from '../common/connectivity';
 
 /** Root-owned; see deploy/sbin/rem0te-rustdesk-server-upgrade. */
@@ -482,11 +483,14 @@ export class UpdateService {
           rustdeskId: true, version: true, lastSeenAt: true,
           updateRequestedAt: true, updateTargetVersion: true,
           updateRequestSource: true, updateRequestedById: true, updateHoldReason: true,
-          endpoint: { select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, platform: true, customer: { select: { id: true, name: true } } } },
+          endpoint: { select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, platform: true, updateChannel: true, signedSeenAt: true, customer: { select: { id: true, name: true } } } },
         },
         orderBy: { hostname: 'asc' },
       }),
     ]);
+    // 0.210 (§205): an update staged on a read-only standard agent (before
+    // 0.210, or by the policy before it skipped them) is never delivered.
+    const undeliverable = await this.trust.undeliverableTo('rustdesk_update');
     const byIds = [...new Set(nodes.map((n) => n.updateRequestedById).filter((x): x is string => !!x))];
     const users = new Map((await this.prisma.user.findMany({
       where: { id: { in: byIds } }, select: { id: true, firstName: true, lastName: true, email: true },
@@ -505,8 +509,13 @@ export class UpdateService {
       rustdeskId: n.rustdeskId,
       version: n.version ?? null,
       lastSeenAt: n.lastSeenAt,
-      updatePending: !!n.updateRequestedAt,
+      updatePending: !!n.updateRequestedAt && !undeliverable(n.endpoint),
       updateTargetVersion: n.updateTargetVersion,
+      // Standard agent: an update is never handed to it. Staged or not, the
+      // page says "not delivered" and offers the migration instead.
+      standardAgent: undeliverable(n.endpoint),
+      updateNotDelivered: !!n.updateRequestedAt && undeliverable(n.endpoint),
+      notDeliveredText: undeliverable(n.endpoint) ? NOT_DELIVERED_STANDARD_TEXT : null,
       business: n.endpoint?.customer ?? null,
       // Which kind of request this is (0.32): 'manual' goes on the next
       // heartbeat; 'policy' waits for the business's update window.
@@ -555,9 +564,18 @@ export class UpdateService {
         // 0.57 (§70): nor a computer in the unassigned pool, which is handed no work.
         endpoint: { status: { not: 'ARCHIVED' }, customerId: { not: null }, tenantId: { not: null } },
       },
-      select: { id: true, endpointId: true, version: true, tenantId: true, endpoint: { select: { platform: true } } },
+      select: { id: true, endpointId: true, version: true, tenantId: true, endpoint: { select: { platform: true, name: true, updateChannel: true, signedSeenAt: true } } },
     });
     if (!nodes.length) throw new NotFoundException('No matching devices');
+
+    // 0.210 (§205): a read-only standard agent is handed no RustDesk update
+    // (standardAgentHandout), so none is staged for it: it is named in
+    // `notDelivered`, per computer, instead of sitting as "update pending".
+    const undeliverable = await this.trust.undeliverableTo('rustdesk_update');
+    const notDelivered = nodes
+      .filter((n) => !readOnlyAgentOs(n.endpoint?.platform) && undeliverable(n.endpoint))
+      .map((n) => ({ endpointId: n.endpointId, name: n.endpoint?.name ?? null, reason: NOT_DELIVERED_STANDARD, text: NOT_DELIVERED_STANDARD_TEXT }));
+    const notDeliveredIds = new Set(notDelivered.map((n) => n.endpointId));
 
     // Not Linux (0.32) or macOS (0.33): their agents report the RustDesk
     // version but have no update path — they act on nothing the server sends —
@@ -565,7 +583,7 @@ export class UpdateService {
     // forever. (macOS computers were never updated this way either: before
     // 0.33 they had no heartbeat at all.)
     const targets = nodes.filter(
-      (n) => !readOnlyAgentOs(n.endpoint?.platform) && (!n.version || this.compareVersions(n.version, latest) < 0),
+      (n) => !readOnlyAgentOs(n.endpoint?.platform) && !notDeliveredIds.has(n.endpointId) && (!n.version || this.compareVersions(n.version, latest) < 0),
     );
 
     // MANUAL (0.32): someone asked, so it goes on the next heartbeat whatever
@@ -589,7 +607,7 @@ export class UpdateService {
       });
     }
 
-    return { requested: targets.length, skipped: nodes.length - targets.length, targetVersion: latest };
+    return { requested: targets.length, skipped: nodes.length - targets.length, targetVersion: latest, notDelivered };
   }
 
   /** Cancel a staged update. */

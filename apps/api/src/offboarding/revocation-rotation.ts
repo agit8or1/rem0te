@@ -81,7 +81,7 @@ export const NOT_ROTATABLE_TEXT: Record<NotRotatableReason, string> = {
  * confirmations (a wrong digest: ENDPOINT_CREDENTIAL_ROTATION_FAILED).
  * Nothing here says "done" or "rotated" without an acknowledgement.
  */
-export type RotationRowState = 'pending' | 'confirmed' | 'failed' | 'not_staged';
+export type RotationRowState = 'pending' | 'confirmed' | 'failed' | 'not_staged' | 'not_delivered';
 
 export function rotationStatusText(r: {
   state: RotationRowState;
@@ -104,6 +104,10 @@ export function rotationStatusText(r: {
         : `Failed: ${r.error ?? 'the rotation could not be staged'}. The old password still works.`;
     case 'not_staged':
       return `Not staged. ${r.notStagedText ?? ''}`.trim();
+    case 'not_delivered':
+      // 0.210 (§205): staged, but the computer runs the read-only standard
+      // agent, which is handed no rotation. Never "pending", never "done".
+      return `Not delivered: standard agent, migrate to the signed agent. Staged at ${r.stagedAt}, but a standard agent is handed no rotation: the password this person was shown still works on this device until it is migrated or the password is changed on the device.`;
     default: {
       const base = r.deliveredAt
         ? `Staged at ${r.stagedAt}; handed to the device at ${r.deliveredAt}, not yet confirmed by the agent.`

@@ -6996,4 +6996,65 @@ known-answer table, that it evaluates nothing it fetched, the command's
 shape, `windowsLegacyOffered`, the signed target, and that CI runs both
 suites.
 
+§205 (0.210) is work staged for a read-only standard agent that can never be
+delivered (`sec.standard-agent-undeliverable-staging`, `docs/update-signing.md`
+"Containment of the legacy path"). §194 made the standard agent read-only:
+the heartbeat drops any RustDesk update, rotation, rollout nonce or
+operator's reinstall (`standardAgentHandout`). Until 0.210 some of that work
+could still be staged, and then looked pending forever: a staged rollout
+recorded its dispatch before the gate dropped it, the bulk RustDesk update
+and the update policy queued standard computers, a reinstall was recorded as
+dispatched, and a rotation staged before the upgrade stayed "pending".
+
+- **One rule.** `standardWorkUndeliverable(gate, kind)` (pure,
+  `standard-agent.ts`): undeliverable unless the gate passes, except a
+  reinstall under portal migration, which goes out as the migration.
+  `UpdateTrustService.undeliverableTo(kind)` reads the gate once and answers
+  per computer with the sticky signed-agent rule (Windows, not
+  `runsSignedAgent`), the same test `refuseOnStandardAgent` applies. The
+  words are one constant: *Not delivered: standard agent, migrate to the
+  signed agent.*
+- **Not staged.** A rollout skips a standard computer at creation
+  (`SKIPPED`, `standard_agent_read_only`; `UPDATE_ROLLOUT_CREATED` counts
+  them). The bulk RustDesk update stages nothing for one and returns it in
+  `notDelivered`, per computer; the device list's bulk client update refuses
+  it with `STANDARD_AGENT_READ_ONLY` and the reason; the update policy sweep
+  queues nothing for it. Bulk rotation of disclosed passwords stages nothing
+  on one and names it (`notDelivered`, never `staged`). Offboarding lists it
+  as not rotatable and, ticked or automatic, records it as *not staged* with
+  §201's reason, never as an error and never as rotated. The single-computer
+  rotate and reinstall were already refused (§194).
+- **Already staged is cleared or labelled.** A rollout job open on a
+  standard computer and not started on the device (`REQUESTED`, or
+  `DISPATCHED` with no installer fetched) is moved to `SKIPPED` with the
+  reason, by one conditional write, with a `not_delivered` job event and
+  one `STAGED_WORK_NOT_DELIVERABLE` audit row per rollout (0175): on its
+  heartbeat (before anything is dispatched), at Start, and by the minute
+  sweep for an offline one. Until then the rollout view labels it. A
+  RustDesk update, reinstall or rotation staged on the computer itself is
+  kept and labelled *not delivered* on the device page, the Updates page,
+  diagnostics, the pending-rotations list and an offboarding case (a row
+  state `not_delivered`: not pending, not confirmed; the rotation step and
+  the case stay open). The heartbeat records no reinstall as dispatched for
+  it.
+- **Nothing says a standard agent's password was rotated.** A rotation is
+  never staged on one, a staged one is never handed out or counted delivered,
+  and every view says the password that was shown still works there until
+  the computer is migrated or the password is changed on the device. The
+  departed technician's exposure stays listed (Previously disclosed
+  passwords, the case) as exposed.
+- **Signed agents are unchanged.** A signed computer in the same rollout is
+  dispatched and handed its nonce unattended, its bulk update is staged, and
+  its bulk rotation is staged and handed out at its next heartbeat.
+
+Proof: `e2e-standard-agent-undeliverable.mjs` (port 4904, 4905 reserved, in
+`run-e2e.sh` before `device-secret-rotation`, without the test switch and with
+no signed repository): each path above, for standard and signed computers
+side by side, including the minute sweep. `e2e-rollouts.mjs` constructs the
+rollout engine directly and now hands it a stand-in that reports nothing
+undeliverable, which is what the real one answers under the test switch it
+runs with. A rollout job skipped this way is not re-created when the computer
+is migrated: include it in a new rollout.
+**No real Windows computer has run against this release.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

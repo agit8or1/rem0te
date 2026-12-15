@@ -11,7 +11,7 @@
 Every customer kept apart, every technician scoped, every change to an endpoint approved and recorded.
 
 [![CI](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.209.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.210.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/deploy-self--hosted-informational)](#quick-start)
 [![RustDesk OSS](https://img.shields.io/badge/RustDesk-OSS%20server-informational)](#does-it-need-rustdesk-pro)

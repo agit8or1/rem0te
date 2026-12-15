@@ -44,7 +44,7 @@ import { isUnassigned } from '../common/unassigned';
 import { RejectionGate } from '../common/rejection-audit';
 import { POOL_MAX_PENDING, POOL_MAX_PENDING_PER_SOURCE, poolRefusal } from '../common/pool-limits';
 import { remoteWorkWanted } from '../remote-ops/presence';
-import { standardAgentHandout, standardAgentMayRunCode, type HeartbeatGate } from '../update-trust/standard-agent';
+import { standardAgentHandout, standardAgentMayRunCode, standardWorkUndeliverable, type HeartbeatGate } from '../update-trust/standard-agent';
 
 const execFileAsync = promisify(execFile);
 
@@ -1180,7 +1180,10 @@ export class EnrollmentService {
       reinstallAgent = { targetVersion: this.platformVersion() };
       // Recorded before the response goes out, so a request is only ever
       // considered satisfiable after the endpoint has genuinely been told.
-      if (!node.reinstallDispatchedAt) {
+      // 0.210 (§205): never for a standard agent the heartbeat withholds it
+      // from (standardAgentHandout, below): that was a dispatch recorded for
+      // a reinstall that is never delivered.
+      if (!node.reinstallDispatchedAt && !(legacyChannel && standardWorkUndeliverable(trustGate, 'reinstall'))) {
         await this.prisma.rustdeskNode.update({
           where: { id: node.id },
           data: { reinstallDispatchedAt: new Date() },

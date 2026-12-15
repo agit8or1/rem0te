@@ -11,7 +11,9 @@ import { BULK_ROTATE_MAX, ROTATION_OVERDUE_HOURS, needsRotation, rotationEvidenc
 import { OPEN_STATUSES } from '../sessions/session-state';
 import { AccessRevocationEvents } from './access-revocation-events';
 import { RevocationRotationService, type RevocationRotationResult } from './revocation-rotation.service';
-import { LEGACY_SESSION_WARNING, MANAGED_SESSION_NOTE, rotationStatusText, type RotationRowState } from './revocation-rotation';
+import { LEGACY_SESSION_WARNING, MANAGED_SESSION_NOTE, NOT_ROTATABLE_TEXT, rotationStatusText, type RotationRowState } from './revocation-rotation';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { NOT_DELIVERED_STANDARD, NOT_DELIVERED_STANDARD_TEXT } from '../update-trust/standard-agent';
 
 /** One rotation as recorded on a case: staged (stagedAt), refused (error), or not staged with the reason. */
 interface CaseRotation { endpointId: string; name: string; stagedAt: string | null; error?: string; notStaged?: string; notStagedText?: string }
@@ -52,6 +54,7 @@ export class OffboardingService {
     private readonly acl: AccessControlService,
     private readonly endpoints: EndpointsService,
     private readonly revocation: RevocationRotationService,
+    private readonly updateTrust: UpdateTrustService,
     @Optional() private readonly events?: AccessRevocationEvents,
   ) {}
 
@@ -146,11 +149,14 @@ export class OffboardingService {
     const eps = await this.prisma.endpoint.findMany({
       where: { id: { in: [...last.keys()] }, ...epWhere, status: { not: 'ARCHIVED' } },
       select: {
-        id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true,
+        id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true, platform: true, updateChannel: true, signedSeenAt: true,
         customer: { select: { name: true } },
         rustdeskNode: { select: { agentSecretHash: true, pendingPasswordAt: true, rotationAckAt: true } },
       },
     });
+    // 0.210 (§205): a read-only standard agent is handed no rotation. It is
+    // listed, cannot be ticked, and says the password stays valid there.
+    const undeliverable = await this.updateTrust.undeliverableTo('rotation');
     // 0.207 (§201): the last time the password itself was disclosed to this
     // person (a reveal, a Connect script, a launcher grant that carried it).
     // Offboarding stages a rotation on every one not rotated since.
@@ -159,12 +165,14 @@ export class OffboardingService {
       endpointId: e.id, name: e.name, businessId: e.customerId, businessName: e.customer?.name ?? null,
       lastObtainedAt: last.get(e.id)!.at.toISOString(), how: [...last.get(e.id)!.how],
       online: e.isOnline, lastSeenAt: e.lastSeenAt?.toISOString() ?? null,
-      canRotate: !!e.rustdeskNode?.agentSecretHash,
-      rotationAlreadyPending: !!e.rustdeskNode?.pendingPasswordAt,
+      canRotate: !!e.rustdeskNode?.agentSecretHash && !undeliverable(e),
+      standardAgent: undeliverable(e),
+      notDeliveredText: undeliverable(e) ? NOT_DELIVERED_STANDARD_TEXT : null,
+      rotationAlreadyPending: !!e.rustdeskNode?.pendingPasswordAt && !undeliverable(e),
       passwordDisclosedAt: disclosed.get(e.id)?.toISOString() ?? null,
       rotatedSinceDisclosure: !!disclosed.get(e.id) && !!e.rustdeskNode?.rotationAckAt && e.rustdeskNode.rotationAckAt >= disclosed.get(e.id)!,
       /** Staged by offboarding without being chosen: disclosed to this person, not rotated since, none pending. */
-      rotatesAutomatically: !!disclosed.get(e.id) && !e.rustdeskNode?.pendingPasswordAt
+      rotatesAutomatically: !!disclosed.get(e.id) && !e.rustdeskNode?.pendingPasswordAt && !undeliverable(e)
         && !(e.rustdeskNode?.rotationAckAt && e.rustdeskNode.rotationAckAt >= disclosed.get(e.id)!),
     }));
   }
@@ -332,6 +340,13 @@ export class OffboardingService {
     }
     for (const c of eligible) {
       if (handled.has(c.endpointId)) continue;
+      // 0.210 (§205): not staged on a read-only standard agent, and recorded
+      // as such (not as an error, and never as rotated): the password this
+      // person had keeps working there until the computer is migrated.
+      if (c.standardAgent) {
+        rotations.push({ endpointId: c.endpointId, name: c.name, stagedAt: null, notStaged: 'standard_agent_read_only', notStagedText: NOT_ROTATABLE_TEXT.standard_agent_read_only });
+        continue;
+      }
       try {
         await this.endpoints.rotateCredential(actor, c.endpointId);
         rotations.push({ endpointId: c.endpointId, name: c.name, stagedAt: new Date().toISOString() });
@@ -413,7 +428,7 @@ export class OffboardingService {
     const [nodes, confirmed, refused] = await Promise.all([
       this.prisma.endpoint.findMany({
         where: { id: { in: rotations.map((x) => x.endpointId) } },
-        select: { id: true, isOnline: true, lastSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true } } },
+        select: { id: true, isOnline: true, lastSeenAt: true, platform: true, updateChannel: true, signedSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true } } },
       }),
       this.prisma.activityLog.findMany({
         where: { action: 'ENDPOINT_CREDENTIAL_ROTATED', resourceId: { in: ids }, createdAt: { gte: r.startedAt } },
@@ -428,6 +443,10 @@ export class OffboardingService {
     const lastRefusal = new Map<string, { at: Date; reason: string | null }>();
     for (const f of refused) if (f.resourceId && !lastRefusal.has(f.resourceId)) lastRefusal.set(f.resourceId, { at: f.createdAt, reason: ((f.metadata as { reason?: string } | null)?.reason) ?? null });
     const node = new Map(nodes.map((n) => [n.id, n]));
+    // 0.210 (§205): a rotation staged on a computer that runs the read-only
+    // standard agent (staged before 0.202, or before it was found to be one)
+    // is never handed to it: "not delivered", never "pending".
+    const undeliverable = await this.updateTrust.undeliverableTo('rotation');
     const items = rotations.map((x) => {
       const n = node.get(x.endpointId);
       // 0.162 (§153): the device's own acknowledgement, kept on the node
@@ -439,7 +458,8 @@ export class OffboardingService {
       const ev = rotationEvidence(n?.rustdeskNode ?? { pendingPasswordAt: null }, Date.now());
       const refusal = staged ? lastRefusal.get(x.endpointId) : undefined;
       const deviceFailed = !at && !!refusal && refusal.at >= staged!;
-      const state: RotationRowState = x.error ? 'failed' : x.notStaged ? 'not_staged' : at ? 'confirmed' : deviceFailed ? 'failed' : 'pending';
+      const state: RotationRowState = x.error ? 'failed' : x.notStaged ? 'not_staged' : at ? 'confirmed' : deviceFailed ? 'failed'
+        : undeliverable(n) ? 'not_delivered' : 'pending';
       const online = n?.isOnline ?? false;
       const deliveredAt = state === 'pending' || state === 'failed' ? ev.deliveredAt : null;
       const overdue = (state === 'pending' || deviceFailed) && ev.overdue;
@@ -462,6 +482,7 @@ export class OffboardingService {
         total: items.length, confirmed: items.filter((i) => i.state === 'confirmed').length, pending: items.filter((i) => i.state === 'pending').length,
         failed: items.filter((i) => i.state === 'failed').length, notStaged: items.filter((i) => i.state === 'not_staged').length,
         overdue: items.filter((i) => i.overdue).length, offlinePending: items.filter((i) => i.state === 'pending' && !i.online).length,
+        notDelivered: items.filter((i) => i.state === 'not_delivered').length,
       },
     };
   }
@@ -512,7 +533,7 @@ export class OffboardingService {
     const sessions = await this.sessionStatus(r);
     const steps = ((r.steps as { steps?: OffboardingStep[] })?.steps ?? []).map((s) => {
       if (s.key === 'rotation' && rot.items.length) {
-        return { ...s, state: (rot.summary.failed ? 'failed' : rot.summary.pending || rot.summary.notStaged ? 'pending' : 'done') as StepState };
+        return { ...s, state: (rot.summary.failed ? 'failed' : rot.summary.pending || rot.summary.notStaged || rot.summary.notDelivered ? 'pending' : 'done') as StepState };
       }
       // Live: a Legacy session still recorded open keeps the warning up. A
       // record that closed is not proof the RustDesk connection ended.
@@ -553,17 +574,23 @@ export class OffboardingService {
       where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' }, rustdeskNode: { pendingPasswordAt: pendingAt } }] },
       select: {
         id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } },
+        platform: true, updateChannel: true, signedSeenAt: true,
         rustdeskNode: { select: { pendingPasswordAt: true, rotationRequestedAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true } },
       },
       orderBy: opts.overdue ? [{ rustdeskNode: { pendingPasswordAt: 'asc' } }, { id: 'asc' }] : { name: 'asc' },
       take: 1000,
     });
+    // 0.210 (§205): still listed (the old password is still valid there, and
+    // stays overdue), but labelled: it is never handed to a standard agent.
+    const undeliverable = await this.updateTrust.undeliverableTo('rotation');
     return rows.map((e) => {
       const ev = rotationEvidence(e.rustdeskNode!, now);
+      const notDelivered = undeliverable(e);
       return {
         endpointId: e.id, name: e.name, businessId: e.customerId, businessName: e.customer?.name ?? null, online: e.isOnline,
         lastSeenAt: e.lastSeenAt?.toISOString() ?? null, stagedAt: ev.stagedAt!,
-        state: ev.state, deliveredAt: ev.deliveredAt, lastAcknowledgedAt: ev.acknowledgedAt, overdue: ev.overdue, overdueSince: ev.overdueSince, text: ev.text,
+        state: ev.state, deliveredAt: ev.deliveredAt, lastAcknowledgedAt: ev.acknowledgedAt, overdue: ev.overdue, overdueSince: ev.overdueSince,
+        notDelivered, text: notDelivered ? `${NOT_DELIVERED_STANDARD_TEXT} The old password keeps working on it.` : ev.text,
       };
     }).filter((r) => !opts.overdue || r.overdue);
   }
@@ -604,11 +631,13 @@ export class OffboardingService {
       where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' }, rustdeskNode: { passwordDisclosedAt: { not: null } } }] },
       select: {
         id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } },
+        platform: true, updateChannel: true, signedSeenAt: true,
         rustdeskNode: { select: { agentSecretHash: true, pendingPasswordAt: true, rotationRequestedAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true } },
       },
       orderBy: { name: 'asc' },
       take: 1000,
     });
+    const undeliverable = await this.updateTrust.undeliverableTo('rotation');
     const items = rows.map((e) => {
       const n = e.rustdeskNode!;
       const ev = rotationEvidence(n, now);
@@ -616,10 +645,17 @@ export class OffboardingService {
         endpointId: e.id, name: e.name, businessId: e.customerId, businessName: e.customer?.name ?? null,
         online: e.isOnline, lastSeenAt: e.lastSeenAt?.toISOString() ?? null,
         disclosedAt: ev.disclosedAt, lastAcknowledgedAt: ev.acknowledgedAt, state: ev.state, pending: ev.pending, overdue: ev.overdue,
-        needsRotation: needsRotation(n), canRotate: !!n.agentSecretHash,
+        needsRotation: needsRotation(n), canRotate: !!n.agentSecretHash && !undeliverable(e),
+        // 0.210 (§205): exposed, and not rotatable from here until migrated.
+        standardAgent: undeliverable(e), notDeliveredText: undeliverable(e) ? NOT_DELIVERED_STANDARD_TEXT : null,
       };
     }).filter((i) => i.needsRotation || i.pending);
-    return { items, needsRotation: items.filter((i) => i.needsRotation).length, max: BULK_ROTATE_MAX };
+    return {
+      items,
+      needsRotation: items.filter((i) => i.needsRotation && !i.standardAgent).length,
+      notDeliverable: items.filter((i) => i.standardAgent).length,
+      max: BULK_ROTATE_MAX,
+    };
   }
 
   /**
@@ -641,16 +677,24 @@ export class OffboardingService {
     }
     const rows = await this.prisma.endpoint.findMany({
       where: { AND: [this.acl.endpointVisibilityWhere(actor, scope), { status: { not: 'ARCHIVED' }, ...(named ? { id: { in: named } } : {}), rustdeskNode: { passwordDisclosedAt: { not: null }, pendingPasswordAt: null, agentSecretHash: { not: null } } }] },
-      select: { id: true, name: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationAckAt: true, passwordDisclosedAt: true } } },
+      select: { id: true, name: true, platform: true, updateChannel: true, signedSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationAckAt: true, passwordDisclosedAt: true } } },
       orderBy: { name: 'asc' },
       take: 1000,
     });
-    const candidates = rows.filter((r) => needsRotation(r.rustdeskNode!));
-    if (named && candidates.length !== named.length) {
+    const disclosed = rows.filter((r) => needsRotation(r.rustdeskNode!));
+    if (named && disclosed.length !== named.length) {
       throw new BadRequestException({ code: 'NOT_DISCLOSED', message: 'Only devices you can see whose password was handed out since their last acknowledged rotation, with none pending, can be rotated here.' });
     }
+    // 0.210 (§205): a read-only standard agent is handed no rotation, so none
+    // is staged for it. Each is named in the answer as not delivered, and
+    // stays listed as not rotated since: its password is still the one that
+    // was handed out.
+    const undeliverable = await this.updateTrust.undeliverableTo('rotation');
+    const notDelivered = disclosed.filter((r) => undeliverable(r))
+      .map((r) => ({ endpointId: r.id, name: r.name, staged: false, notDelivered: true, reason: NOT_DELIVERED_STANDARD, error: NOT_DELIVERED_STANDARD_TEXT }));
+    const candidates = disclosed.filter((r) => !undeliverable(r));
     const chosen = candidates.slice(0, BULK_ROTATE_MAX);
-    if (!chosen.length) return { requested: 0, staged: 0, remaining: 0, results: [] };
+    if (!chosen.length) return { requested: 0, staged: 0, remaining: 0, notDelivered: notDelivered.length, results: notDelivered };
 
     assertFresh(freshMethod, { action: 'credential.rotate', message: 'This stages a new RustDesk password on every device listed. Confirm it is you.' });
     await this.audit.logOrFail({
@@ -667,6 +711,9 @@ export class OffboardingService {
         results.push({ endpointId: c.id, name: c.name, staged: false, error: (e as Error).message });
       }
     }
-    return { requested: chosen.length, staged: results.filter((r) => r.staged).length, remaining: candidates.length - chosen.length, results };
+    return {
+      requested: chosen.length, staged: results.filter((r) => r.staged).length, remaining: candidates.length - chosen.length,
+      notDelivered: notDelivered.length, results: [...results, ...notDelivered],
+    };
   }
 }

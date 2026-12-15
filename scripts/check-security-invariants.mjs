@@ -18297,6 +18297,65 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /run windows-verified-install node scripts\/e2e-windows-verified-install\.mjs/.test(read('scripts/run-e2e.sh')), 'ci.yml / lab-windows.yml / run-e2e.sh');
 }
 
+{
+  // §205 (0.210): work staged for a read-only standard agent that can never be
+  // delivered (sec.standard-agent-undeliverable-staging).
+  const sa = read('apps/api/src/update-trust/standard-agent.ts');
+  check('§205: standardWorkUndeliverable: everything is undeliverable unless the gate passes, except a reinstall under portal migration (delivered as the migration)',
+    /export function standardWorkUndeliverable\(gate: HeartbeatGate, kind: StagedWorkKind\): boolean \{\s*if \(standardAgentMayRunCode\(gate\)\) return false;\s*return !\(kind === 'reinstall' && gate === 'migrate'\);\s*\}/.test(sa)
+      && /export const NOT_DELIVERED_STANDARD = 'standard_agent_read_only';/.test(sa)
+      && /'Not delivered: standard agent, migrate to the signed agent\./.test(sa), 'update-trust/standard-agent.ts');
+  const ut = read('apps/api/src/update-trust/update-trust.service.ts');
+  check('§205: undeliverableTo reads the gate once and applies the sticky signed-agent rule per computer (Windows, not runsSignedAgent)',
+    /async undeliverableTo\(kind: StagedWorkKind\)[^{]*\{\s*const blocked = standardWorkUndeliverable\(await this\.gateForHeartbeat\('legacy'\), kind\);/.test(ut)
+      && /return \(ep\) => blocked && !!ep && isWindowsPlatform\(ep\.platform\)\s*&& !runsSignedAgent\(/.test(ut), 'update-trust.service.ts');
+  const ro = read('apps/api/src/admin/update-rollout.service.ts');
+  const hbAt = ro.indexOf('async onHeartbeat(');
+  const hb = ro.slice(hbAt, ro.indexOf('private async deferReason'));
+  check('§205: a rollout skips standard computers at creation, at Start, in the minute sweep and on their heartbeat, before any dispatch',
+    /else if \(undeliverable\(e\)\) skip = NOT_DELIVERED_STANDARD;/.test(ro)
+      && /await this\.skipUndeliverable\(\{ rolloutId: id \}, actor\);/.test(ro)
+      && /if \(running\.length\) await this\.skipUndeliverable\(\{ rolloutIds: running\.map\(\(r\) => r\.id\) \}\);/.test(ro)
+      && hb.indexOf('await this.skipUndeliverable({ endpointId: f.endpointId })') > 0
+      && hb.indexOf('await this.skipUndeliverable({ endpointId: f.endpointId })') < hb.indexOf("status: 'DISPATCHED', dispatchNonce: nonce"), 'update-rollout.service.ts');
+  check('§205: skipUndeliverable moves only jobs not started on the device, conditionally, with an event and one STAGED_WORK_NOT_DELIVERABLE audit row per rollout',
+    /OR: \[\{ status: 'REQUESTED' \}, \{ status: 'DISPATCHED', installStartedAt: null \}\]/.test(ro)
+      && /where: \{ id: j\.id, status: j\.status, installStartedAt: null \},\s*data: \{ status: 'SKIPPED', failureReason: NOT_DELIVERED_STANDARD, dispatchNonce: null/.test(ro)
+      && /await this\.event\(j\.id, 'not_delivered', 'SKIPPED'/.test(ro)
+      && /action: 'STAGED_WORK_NOT_DELIVERABLE', resource: 'update_rollout', resourceId: rolloutId/.test(ro)
+      && /ALTER TYPE "ActivityAction" ADD VALUE 'STAGED_WORK_NOT_DELIVERABLE';/.test(read('apps/api/prisma/migrations/0175_staged_work_not_deliverable/migration.sql')), 'update-rollout.service.ts / 0175');
+  const us = read('apps/api/src/admin/update.service.ts');
+  check('§205: the bulk RustDesk update, the device list\'s bulk client update and the update policy stage nothing for a standard computer, and the first two say so per computer',
+    /!notDeliveredIds\.has\(n\.endpointId\) && \(!n\.version/.test(us) && /return \{ requested: targets\.length, skipped: nodes\.length - targets\.length, targetVersion: latest, notDelivered \};/.test(us)
+      && /if \(undeliverable\(t\)\) \{ results\.set\(t\.id, \{ \.\.\.base, ok: false, code: 'STANDARD_AGENT_READ_ONLY', reason: NOT_DELIVERED_STANDARD_TEXT \}\); continue; \}/.test(read('apps/api/src/device-views/device-bulk.service.ts'))
+      && /if \(undeliverable\(e\)\) continue;/.test(read('apps/api/src/client-updates/client-update-sweep.service.ts')), 'update.service.ts / device-bulk.service.ts / client-update-sweep.service.ts');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  check('§205: the heartbeat records no reinstall as dispatched for a standard agent it withholds the reinstall from',
+    /if \(!node\.reinstallDispatchedAt && !\(legacyChannel && standardWorkUndeliverable\(trustGate, 'reinstall'\)\)\) \{/.test(enr), 'enrollment.service.ts');
+  const ob = read('apps/api/src/offboarding/offboarding.service.ts');
+  check('§205: bulk rotation stages nothing on a standard computer, names it as not delivered, and never counts it staged',
+    /const candidates = disclosed\.filter\(\(r\) => !undeliverable\(r\)\);/.test(ob)
+      && /staged: false, notDelivered: true, reason: NOT_DELIVERED_STANDARD/.test(ob), 'offboarding.service.ts rotateDisclosed');
+  check('§205: offboarding records a ticked standard computer as not staged (never rotated), and a rotation staged on one reads not delivered, never pending or confirmed',
+    /if \(c\.standardAgent\) \{\s*rotations\.push\(\{ endpointId: c\.endpointId, name: c\.name, stagedAt: null, notStaged: 'standard_agent_read_only'/.test(ob)
+      && /: deviceFailed \? 'failed'\s*: undeliverable\(n\) \? 'not_delivered' : 'pending';/.test(ob)
+      && /rot\.summary\.pending \|\| rot\.summary\.notStaged \|\| rot\.summary\.notDelivered \? 'pending' : 'done'/.test(ob)
+      && /case 'not_delivered':\s*\/\/[^\n]*\n[^\n]*\n\s*return `Not delivered: standard agent, migrate to the signed agent\. [^`]*still works on this device/.test(read('apps/api/src/offboarding/revocation-rotation.ts')), 'offboarding.service.ts / revocation-rotation.ts');
+  check('§205: the rollout, offboarding, Updates and device views draw "Not delivered: standard agent"',
+    /label="Not delivered: standard agent" data-testid="rollout-job-not-delivered"/.test(read('apps/web/app/(app)/admin/rollouts/[id]/page.tsx'))
+      && /data-testid="offboarding-not-delivered"/.test(read('apps/web/app/(app)/offboarding/page.tsx'))
+      && /data-testid="case-rotation-not-delivered">Not delivered: standard agent</.test(read('apps/web/app/(app)/offboarding/[id]/page.tsx'))
+      && /data-testid="rustdesk-update-not-delivered"/.test(read('apps/web/components/admin/rustdesk-updates.tsx'))
+      && /data-testid="standard-agent-not-delivered"/.test(read('apps/web/components/endpoints/endpoint-specs.tsx')), 'web views');
+  const md = read('docs/security-invariants.md');
+  const p205 = md.indexOf('§205 (0.210)');
+  check('§205: docs/security-invariants.md has the paragraph, says no password is claimed rotated, and that nothing ran on a real Windows computer',
+    p205 > 0 && md.slice(p205, p205 + 7000).includes('**No real Windows computer has run against this release.**')
+      && md.slice(p205, p205 + 7000).includes('**Nothing says a standard agent\'s password was rotated.**'), 'docs/security-invariants.md');
+  check('§205: run-e2e.sh runs e2e-standard-agent-undeliverable in the main loop, before device-secret-rotation',
+    /^for t in credentials [^;\n]* standard-agent-undeliverable [^;\n]*device-secret-rotation; do run/m.test(read('scripts/run-e2e.sh')), 'scripts/run-e2e.sh');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

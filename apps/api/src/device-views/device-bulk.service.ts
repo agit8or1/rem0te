@@ -17,11 +17,14 @@ import { DeviceGroupsService } from './device-groups.service';
 import { AgentUpgradeService } from '../agent-upgrade/agent-upgrade.service';
 import { RestartBulkService } from '../actions/restart-bulk';
 import { ruleFilters } from './group-rule';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { NOT_DELIVERED_STANDARD_TEXT } from '../update-trust/standard-agent';
 import { BULK_MAX, FleetBudget, manageRefusal, membershipStep, parseBulk, parseSelection, refusalOf, type BulkAction, type BulkResult } from './rules';
 
 type Target = {
   id: string; name: string; customerId: string | null; tenantId: string | null; status: string; isOnline: boolean;
   platform: string | null;
+  updateChannel?: string | null; signedSeenAt?: Date | null;
 };
 
 /**
@@ -74,6 +77,7 @@ export class DeviceBulkService {
     private readonly groups: DeviceGroupsService,
     private readonly agentUpgrade: AgentUpgradeService,
     private readonly restarts: RestartBulkService,
+    private readonly updateTrust: UpdateTrustService,
   ) {}
 
   /** The selected computers this caller can see. Everything else is NOT_FOUND. */
@@ -81,7 +85,7 @@ export class DeviceBulkService {
     this.acl.assertCapability(a, CAP.COMPUTERS_VIEW);
     const rows = await this.prisma.endpoint.findMany({
       where: { AND: [this.acl.endpointVisibilityWhere(a), { id: { in: ids } }] },
-      select: { id: true, name: true, customerId: true, tenantId: true, status: true, isOnline: true, platform: true },
+      select: { id: true, name: true, customerId: true, tenantId: true, status: true, isOnline: true, platform: true, updateChannel: true, signedSeenAt: true },
     });
     return new Map(rows.map((r) => [r.id, r]));
   }
@@ -269,6 +273,8 @@ export class DeviceBulkService {
     const node = new Map(nodes.map((n) => [n.endpointId, n]));
     const inRollout = new Set(open.map((j) => j.endpointId));
     const pauses = new Map<string, Awaited<ReturnType<ContainmentService['blocking']>>>();
+    // 0.210 (§205): a read-only standard agent is handed no RustDesk update.
+    const undeliverable = await this.updateTrust.undeliverableTo('rustdesk_update');
     const stage: Target[] = [];
     for (const t of targets) {
       const base = { endpointId: t.id, name: t.name };
@@ -284,6 +290,7 @@ export class DeviceBulkService {
       const b = blocker({ status: t.status, isOnline: true, platform: t.platform, node: n ? { agentSecretHash: n.agentSecretHash, version: n.version, updateRequestedAt: null } : null, inRollout: inRollout.has(t.id) }, target);
       if (b === 'up_to_date') { results.set(t.id, { ...base, ok: true, unchanged: true, reason: BLOCKER[b].text }); continue; }
       if (b) { results.set(t.id, { ...base, ok: false, code: b.toUpperCase(), reason: BLOCKER[b].text }); continue; }
+      if (undeliverable(t)) { results.set(t.id, { ...base, ok: false, code: 'STANDARD_AGENT_READ_ONLY', reason: NOT_DELIVERED_STANDARD_TEXT }); continue; }
       if (n?.updateRequestedAt && n.updateRequestSource !== 'POLICY') { results.set(t.id, { ...base, ok: true, unchanged: true, reason: 'Already queued; it goes on the next heartbeat.' }); continue; }
       stage.push(t);
     }

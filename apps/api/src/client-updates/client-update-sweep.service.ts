@@ -5,6 +5,7 @@ import { ContainmentService } from '../containment/containment.service';
 import { openSessionReason } from '../admin/session-evidence';
 import { ClientUpdatesService } from './client-updates.service';
 import { blocker, effectivePolicy, policyScope, policyWindow, ROLLOUT_OPEN } from './policy';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { describeWindow, isWindowOpen } from './update-window';
 
 /** A live sample older than this does not say who is logged on now. */
@@ -58,6 +59,7 @@ export class ClientUpdateSweepService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly containment: ContainmentService,
     private readonly svc: ClientUpdatesService,
+    private readonly updateTrust: UpdateTrustService,
   ) {}
 
   onModuleInit() {
@@ -130,7 +132,7 @@ export class ClientUpdateSweepService implements OnModuleInit, OnModuleDestroy {
           rustdeskNode: { agentSecretHash: { not: null }, version: { not: null }, updateRequestedAt: null },
         },
         select: {
-          id: true, tenantId: true, name: true, status: true, isOnline: true, platform: true, siteId: true,
+          id: true, tenantId: true, name: true, status: true, isOnline: true, platform: true, siteId: true, updateChannel: true, signedSeenAt: true,
           rustdeskNode: { select: { id: true, version: true, agentSecretHash: true, updateRequestedAt: true, rdSessionsActive: true, rdSessionsObservedAt: true } },
           inventory: { select: { loggedOnUser: true, liveSampledAt: true } },
         },
@@ -144,8 +146,13 @@ export class ClientUpdateSweepService implements OnModuleInit, OnModuleDestroy {
       // the groups that carry a policy, evaluated once over the business.
       const membership = await this.svc.membershipFor(policies);
 
+      // 0.210 (§205): a read-only standard agent is handed no RustDesk
+      // update, so the policy queues none for it (it would read "queued"
+      // forever). The device and Updates pages say why.
+      const undeliverable = await this.updateTrust.undeliverableTo('rustdesk_update');
       for (const e of candidates) {
         if (budget <= 0) break;
+        if (undeliverable(e)) continue;
         const p = effectivePolicy(policies, customerId, e.siteId, membership.groupsOf(e.id));
         if (!p || !open.some((o) => o.id === p.id)) continue;
         const n = e.rustdeskNode!;

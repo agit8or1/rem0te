@@ -92,3 +92,31 @@ export function standardAgentRefusal(what: string): { code: string; message: str
       + 'Migrate it from the device page (Agent → Upgrade to full agent), or locally with rem0te-agent.exe migrate.',
   };
 }
+
+// ── Work that can never reach a standard agent (0.210, §205) ────────────────
+
+/**
+ * 0.210 (§205, sec.standard-agent-undeliverable-staging): staging paths and
+ * the views over staged work ask this before they stage or say "pending".
+ *
+ * Every kind of work below is withheld from a standard agent by
+ * `standardAgentHandout` unless the gate passes, so staging it records a
+ * dispatch that can never be delivered. One exception: an operator's
+ * reinstall under portal migration (`migrate`) is delivered, as the
+ * migration to the signed agent, which is what refuseOnStandardAgent already
+ * allowed.
+ */
+export type StagedWorkKind = 'rotation' | 'rustdesk_update' | 'reinstall' | 'rollout';
+
+export function standardWorkUndeliverable(gate: HeartbeatGate, kind: StagedWorkKind): boolean {
+  if (standardAgentMayRunCode(gate)) return false;
+  return !(kind === 'reinstall' && gate === 'migrate');
+}
+
+/** The reason code recorded on a skipped rollout job and returned per computer. */
+export const NOT_DELIVERED_STANDARD = 'standard_agent_read_only';
+
+/** The words for it, the same on every view. */
+export const NOT_DELIVERED_STANDARD_TEXT =
+  'Not delivered: standard agent, migrate to the signed agent. It cannot verify what the portal sends, so it is read-only '
+  + 'and is handed no update, reinstall or password change until it is moved (Agent → Upgrade to full agent).';
