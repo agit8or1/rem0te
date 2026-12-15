@@ -910,6 +910,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       monitorReport: 'device',
       diagnosticResult: 'device',
       confirmRotation: 'device',
+      rotateSecret: 'device',
+      rotateSecretConfirm: 'device',
       chatPoll: 'device',
       chatReply: 'device',
     },

@@ -29,6 +29,7 @@ import { ContainmentService } from '../containment/containment.service';
 import { ClientUpdatesService } from '../client-updates/client-updates.service';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
 import { CANDIDATE_LIVE_MS, CANDIDATE_SETTLE_MS } from './device-secret';
+import { rotationSignal } from './secret-rotation';
 import { deviceText, withDeviceText } from './device-text';
 import { queryHbbsOnline } from './hbbs-presence';
 import { RemoteHealthService } from '../remote-health/remote-health.service';
@@ -546,7 +547,8 @@ export class EnrollmentService {
     // machine's identity, which is exactly the recovery path for one enrolled
     // before secrets existed.
     const secretBinding = dto.agentSecret
-      ? { agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date() }
+      // 0.201.0 (§198): a proposal made under the secret this replaces is moot.
+      ? { agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date(), pendingSecretHash: null, pendingSecretAt: null }
       : {};
     await this.prisma.rustdeskNode.upsert({
       where: { endpointId: endpoint.id },
@@ -732,7 +734,7 @@ export class EnrollmentService {
         await this.prisma.rustdeskNode.create({
           data: {
             tenantId: placement.tenantId, endpointId, rustdeskId: dto.rustdeskId, hostname: dto.hostname ?? null, platform: dto.platform ?? null,
-            lastSeenAt: new Date(), agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date(),
+            lastSeenAt: new Date(), agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date(), pendingSecretHash: null, pendingSecretAt: null,
             ...(encryptedPassword ? { permanentPassword: encryptedPassword } : {}),
           },
         });
@@ -770,7 +772,7 @@ export class EnrollmentService {
     patchPosture?: Record<string, unknown>; agentChat?: number;
     agentTray?: number; trayKeyId?: string;
     agentUpdateCheckedAt?: string; agentUpdateResult?: string;
-    rustdeskPreflight?: unknown;
+    rustdeskPreflight?: unknown; agentSecretRotation?: number;
   }, remoteIp?: string) {
     // Names and versions as text, never control codes (0.32) — see device-text.ts.
     dto = withDeviceText(dto);
@@ -783,6 +785,16 @@ export class EnrollmentService {
     if (node) {
       if (node.agentSecretHash) {
         if (!dto.agentSecret || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
+          // 0.201.0 (§198): the secret a rotation retired. Refused like any
+          // other, but never recorded as a candidate: accepting it would
+          // undo the rotation for whoever still holds the old secret. When
+          // it was last offered is shown on the device page.
+          if (dto.agentSecret && node.retiredSecretHash && this.secretMatches(node.retiredSecretHash, dto.agentSecret)) {
+            await this.prisma.rustdeskNode.update({ where: { id: node.id }, data: { retiredSecretSeenAt: new Date() } })
+              .catch(() => { /* best-effort: the refusal is what matters */ });
+            await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, dto.rustdeskId, 'secret_retired');
+            throw new UnauthorizedException('This device is not recognised');
+          }
           if (dto.agentSecret) await this.recordCandidateSecret(node.id, node, dto.agentSecret, remoteIp, dto.password);
           await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, dto.rustdeskId, dto.agentSecret ? 'secret_mismatch' : 'secret_missing');
           throw new UnauthorizedException('This device is not recognised');
@@ -913,6 +925,11 @@ export class EnrollmentService {
         ...(authenticated && dto.rustdeskVersion !== undefined && { version: dto.rustdeskVersion }),
         ...(authenticated && dto.rustdeskSessions !== undefined && {
           rdSessionsActive: dto.rustdeskSessions, rdSessionsObservedAt: new Date(),
+        }),
+        // 0.201.0 (§198): whether this computer's agent can rotate its device
+        // secret, from its own heartbeat (never an installer's check-in).
+        ...(authenticated && mayAct && carriesLiveSample(dto) && {
+          secretRotationProtocol: dto.agentSecretRotation ?? null,
         }),
         ...(encryptedPassword ? { permanentPassword: encryptedPassword } : {}),
         // A staged update clears once the endpoint reports the target version
@@ -1098,6 +1115,19 @@ export class EnrollmentService {
           data: { rotationDeliveredAt: new Date() },
         });
       }
+    }
+
+    // 0.201.0 (§198): a device-secret rotation someone asked for. A flag only:
+    // the agent makes the new secret itself. Held while a signed plan is in
+    // flight to this computer, because the plan names the current secret's
+    // digest and the agent would refuse it under a new one.
+    let rotateSecret = false;
+    if (authenticated && node.secretRotationRequestedAt && node.endpointId) {
+      const inFlight = await this.prisma.actionTarget.count({ where: { endpointId: node.endpointId, status: 'DISPATCHED' } });
+      rotateSecret = rotationSignal({
+        authenticated, mayAct, live: carriesLiveSample(dto), requested: true,
+        protocol: dto.agentSecretRotation, inFlight,
+      });
     }
 
     // Tell the endpoint to upgrade its RustDesk client when one is staged and
@@ -1412,6 +1442,7 @@ export class EnrollmentService {
       // says, or hand it a rotation.
       authenticated,
       rotate,
+      ...(rotateSecret ? { rotateSecret: true } : {}),
       updateRustdesk,
       reinstallAgent,
       ...(agentSelfCheck ? { agentSelfCheck: true } : {}),
@@ -1684,6 +1715,96 @@ export class EnrollmentService {
       tenantId: node.tenantId ?? undefined,
       action: 'ENDPOINT_CREDENTIAL_ROTATED',
       resource: 'endpoint', resourceId: node.endpointId,
+    });
+    return { confirmed: true };
+  }
+
+  /**
+   * Device-secret rotation, step 3 (§198; secret-rotation.ts): the agent,
+   * authenticated by its CURRENT secret, names the SHA-256 of the new secret
+   * it has made. Only while someone asked for a rotation. The digest is kept
+   * as pendingSecretHash and nothing else changes: the current secret stays
+   * the only one any route accepts until the agent proves it holds the new
+   * one (confirmSecretRotation). The same digest again (a lost answer) is
+   * accepted again; a different one replaces it, authenticated the same way.
+   */
+  async proposeSecretRotation(dto: { rustdeskId: string; agentSecret: string; newSecretSha256: string }) {
+    const node = await this.prisma.rustdeskNode.findUnique({
+      where: { rustdeskId: dto.rustdeskId },
+      select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true, retiredSecretHash: true, pendingSecretHash: true, secretRotationRequestedAt: true },
+    });
+    if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'rotate_secret_unauthenticated');
+      throw new UnauthorizedException('This device is not recognised');
+    }
+    if (!node.endpointId) throw new NotFoundException('This device is not attached to a computer');
+    if (!node.secretRotationRequestedAt) return { accepted: false, reason: 'not_requested' };
+    const digest = dto.newSecretSha256;
+    if (digest === node.agentSecretHash || digest === node.retiredSecretHash) return { accepted: false, reason: 'not_new' };
+    if (node.pendingSecretHash === digest) return { accepted: true };
+    // Conditional on the secret that authenticated this call still being the
+    // bound one, and the request still standing.
+    const r = await this.prisma.rustdeskNode.updateMany({
+      where: { id: node.id, agentSecretHash: node.agentSecretHash, secretRotationRequestedAt: { not: null } },
+      data: { pendingSecretHash: digest, pendingSecretAt: new Date() },
+    });
+    if (r.count !== 1) return { accepted: false, reason: 'superseded' };
+    await this.audit.log({
+      tenantId: node.tenantId ?? undefined,
+      action: 'ENDPOINT_DEVICE_SECRET_ROTATION_PROPOSED',
+      resource: 'endpoint', resourceId: node.endpointId,
+      meta: { rustdeskId: dto.rustdeskId, replacedEarlierProposal: !!node.pendingSecretHash },
+    });
+    return { accepted: true };
+  }
+
+  /**
+   * Device-secret rotation, step 4 (§198): the agent presents the new secret.
+   * If it is the pending one, it becomes the bound secret and the old one is
+   * retired, in one update conditional on both. If it is already the bound
+   * secret, the agent is retrying after an answer it never received, and it
+   * is told so again. Anything else is refused (401): the agent drops that
+   * secret and keeps the one it has.
+   */
+  async confirmSecretRotation(dto: { rustdeskId: string; agentSecret: string }) {
+    const node = await this.prisma.rustdeskNode.findUnique({
+      where: { rustdeskId: dto.rustdeskId },
+      select: {
+        id: true, tenantId: true, endpointId: true, agentSecretHash: true, pendingSecretHash: true,
+        secretRotationRequestedAt: true, secretRotationRequestedById: true,
+      },
+    });
+    if (node?.agentSecretHash && this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
+      return { confirmed: true };
+    }
+    if (!node?.agentSecretHash || !node.pendingSecretHash || !node.endpointId || !this.secretMatches(node.pendingSecretHash, dto.agentSecret)) {
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'rotate_secret_confirm_unknown');
+      throw new UnauthorizedException('This device is not recognised');
+    }
+    const r = await this.prisma.rustdeskNode.updateMany({
+      where: { id: node.id, agentSecretHash: node.agentSecretHash, pendingSecretHash: node.pendingSecretHash },
+      data: {
+        agentSecretHash: node.pendingSecretHash,
+        agentSecretSetAt: new Date(),
+        retiredSecretHash: node.agentSecretHash,
+        retiredSecretSeenAt: null,
+        pendingSecretHash: null, pendingSecretAt: null,
+        secretRotationRequestedAt: null, secretRotationRequestedById: null,
+        // A candidate recorded under the old binding means nothing now.
+        candidateSecretHash: null, candidateSecretSeenAt: null, candidateSecretFirstAt: null,
+        candidateSecretIp: null, candidateSecretConflict: false, candidatePassword: null,
+      },
+    });
+    if (r.count !== 1) return { confirmed: false, reason: 'superseded' };
+    await this.audit.log({
+      tenantId: node.tenantId ?? undefined,
+      action: 'ENDPOINT_DEVICE_SECRET_ROTATED',
+      resource: 'endpoint', resourceId: node.endpointId,
+      meta: {
+        rustdeskId: dto.rustdeskId,
+        requestedAt: node.secretRotationRequestedAt?.toISOString() ?? null,
+        requestedById: node.secretRotationRequestedById ?? null,
+      },
     });
     return { confirmed: true };
   }

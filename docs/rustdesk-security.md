@@ -146,9 +146,22 @@ mode off, §82), and its rollback restores what it saved.
 
 - **The device secret** is generated on the computer, stored in
   `heartbeat.dat` (standard agent) or the signed agent's state folder, both
-  readable only by SYSTEM and Administrators, and sent only over HTTPS. It is
-  **not rotated**; a computer that leaks it must be re-enrolled. `heartbeat.dat`
-  also holds the RustDesk password in clear under the same ACL.
+  readable only by SYSTEM and Administrators, and sent only over HTTPS.
+  From 0.201.0 (§198) it can be **rotated without re-enrolling**: on the
+  device page, *Rotate device secret* (anyone who may edit the computer)
+  asks the agent, at its next heartbeat, to make a new secret itself and
+  send only its SHA-256, authenticated by the current one, then to prove it
+  holds it. The old secret keeps working until that proof and is refused
+  everywhere after it; offered again it is audited (`secret_retired`) and
+  never offered to an operator to accept. A lost answer does not lock the
+  computer out. Signed plans, patch policies, automation schedules and
+  restart windows name a computer by its secret's SHA-256, so after a
+  rotation they skip it until approved again; there is no bulk or scheduled
+  rotation for that reason. Linux and macOS agents rotate the same way and
+  keep the rotated secret root-only in `/var/lib/rem0te-agent` or
+  `/Library/Rem0te/rotation`; their installers fold it back on a re-run.
+  It has not yet run on a real computer. `heartbeat.dat` also holds the
+  RustDesk password in clear under the same ACL.
 - **Standard (legacy) agent updates** trust the portal and TLS. **Signed
   agent** updates verify TUF metadata from a root pinned at build time, refuse
   a downgrade, and run only plans the approval signer signed.

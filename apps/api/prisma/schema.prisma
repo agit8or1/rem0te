@@ -212,6 +212,11 @@ enum ActivityAction {
   TRAY_SELF_HELP
   ENDPOINT_AGENT_REINSTALL_REQUESTED
   ENDPOINT_DEVICE_SECRET_ACCEPTED
+  // 0.201.0 (§198): device-secret rotation. No row carries a secret or its digest.
+  ENDPOINT_DEVICE_SECRET_ROTATION_REQUESTED
+  ENDPOINT_DEVICE_SECRET_ROTATION_CANCELED
+  ENDPOINT_DEVICE_SECRET_ROTATION_PROPOSED
+  ENDPOINT_DEVICE_SECRET_ROTATED
   ENDPOINT_RESTORED
   ENDPOINT_LIST_EXPORTED
   CLIENT_UPDATE_POLICY_CHANGED
@@ -1444,6 +1449,26 @@ model RustdeskNode {
   // when the candidate is accepted; without it the secret came back but the
   // console kept handing out the old password. Never returned by any query.
   candidatePassword       String?
+
+  // Device-secret rotation (§198; EnrollmentService.proposeSecretRotation and
+  // confirmSecretRotation). Someone who may edit the computer asks for it
+  // (secretRotationRequestedAt/ById); the agent's next authenticated
+  // heartbeat is told `rotateSecret`, the agent makes a new secret itself and
+  // sends only its SHA-256 (pendingSecretHash), authenticated by the current
+  // one; the swap happens only when the agent presents the new secret on
+  // /enrollment/rotate-secret/confirm. Until then the current secret stays
+  // the only one any route accepts. retiredSecretHash is the secret rotated
+  // away: offered again it is refused and never recorded as a candidate
+  // (retiredSecretSeenAt: the last time it was). secretRotationProtocol is
+  // what the agent said it supports (null: an agent with no rotation).
+  // No column here ever holds a secret, only SHA-256 digests.
+  secretRotationRequestedAt   DateTime?
+  secretRotationRequestedById String?
+  pendingSecretHash           String?
+  pendingSecretAt             DateTime?
+  retiredSecretHash           String?
+  retiredSecretSeenAt         DateTime?
+  secretRotationProtocol      Int?
 
   // Credential rotation staging. When the server issues a rotation:
   //   pendingPassword   = AES-GCM(new candidate)

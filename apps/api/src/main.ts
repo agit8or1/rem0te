@@ -90,6 +90,7 @@ async function bootstrap() {
       '/api/v1/public/rustdesk-config',
       '/api/v1/enrollment/heartbeat',
       '/api/v1/enrollment/confirm-rotation',
+      '/api/v1/enrollment/rotate-secret', // 0.201.0 (§198): and /confirm, by the prefix rule below
       '/api/v1/healthz', // v0.28: the external monitor must still see the portal in maintenance
     ];
     if (allowlist.some((p) => path === p || path.startsWith(p + '/'))) return next();

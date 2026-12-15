@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **870** of them across
+integration, under `/api/integration/v1`). There are **874** of them across
 **150** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -567,6 +567,8 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/endpoints/:id/reinstall-agent` | signed in, throttled | `COMPUTERS_EDIT` |
 | `PATCH` | `/api/v1/endpoints/:id/restore` | signed in | `COMPUTERS_REMOVE` |
 | `POST` | `/api/v1/endpoints/:id/rotate-credential` | signed in | `COMPUTERS_EDIT` |
+| `POST` | `/api/v1/endpoints/:id/rotate-device-secret` | signed in, throttled | `COMPUTERS_EDIT` |
+| `DELETE` | `/api/v1/endpoints/:id/rotate-device-secret` | signed in, throttled | `COMPUTERS_EDIT` |
 | `POST` | `/api/v1/endpoints/:id/tags` | signed in | `COMPUTERS_EDIT` |
 | `DELETE` | `/api/v1/endpoints/:id/tags/:tag` | signed in | `COMPUTERS_EDIT` |
 | `GET` | `/api/v1/endpoints/connected` | signed in | `COMPUTERS_VIEW` |
@@ -591,6 +593,8 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/enrollment/diagnostic-result` | public, throttled | — |
 | `POST` | `/api/v1/enrollment/heartbeat` | public, throttled | — |
 | `POST` | `/api/v1/enrollment/monitor-report` | public, throttled | — |
+| `POST` | `/api/v1/enrollment/rotate-secret` | public, throttled | — |
+| `POST` | `/api/v1/enrollment/rotate-secret/confirm` | public, throttled | — |
 | `GET` | `/api/v1/enrollment/tokens` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/enrollment/tokens` | signed in | `COMPUTERS_ADD` |
 | `DELETE` | `/api/v1/enrollment/tokens/:id` | signed in | `COMPUTERS_REMOVE` |

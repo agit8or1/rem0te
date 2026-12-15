@@ -28,12 +28,12 @@ import { UpdateRolloutService } from '../admin/update-rollout.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { buildLegacyWindowsScript } from './windows-script';
 import {
-  buildLinuxAgentScript, LINUX_AGENT_CONF, LINUX_AGENT_HEREDOC, LINUX_AGENT_PATH, LINUX_AGENT_SECRET,
+  buildLinuxAgentScript, LINUX_AGENT_CONF, LINUX_AGENT_HEREDOC, LINUX_AGENT_PATH, LINUX_AGENT_ROT_DIR, LINUX_AGENT_SECRET,
   LINUX_AGENT_SERVICE, LINUX_AGENT_TIMER,
 } from './linux-agent';
 import {
   buildMacosAgentScript, MACOS_AGENT_CONF, MACOS_AGENT_DIR, MACOS_AGENT_HEREDOC, MACOS_AGENT_LABEL, MACOS_AGENT_LAUNCHD_PLIST,
-  MACOS_AGENT_LOG, MACOS_AGENT_NEWSYSLOG, MACOS_AGENT_NEWSYSLOG_CONF, MACOS_AGENT_PATH, MACOS_AGENT_PLIST, MACOS_AGENT_SECRET,
+  MACOS_AGENT_LOG, MACOS_AGENT_NEWSYSLOG, MACOS_AGENT_NEWSYSLOG_CONF, MACOS_AGENT_PATH, MACOS_AGENT_PLIST, MACOS_AGENT_ROT_DIR, MACOS_AGENT_SECRET,
 } from './macos-agent';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { AgentMigrationService } from '../update-trust/agent-migration.service';
@@ -624,6 +624,7 @@ if [ "\${1:-}" = "--uninstall" ]; then
   rm -f /etc/systemd/system/rem0te-agent.timer /etc/systemd/system/rem0te-agent.service
   systemctl daemon-reload 2>/dev/null || true
   rm -f ${LINUX_AGENT_PATH} ${LINUX_AGENT_CONF} ${LINUX_AGENT_SECRET}
+  rm -rf ${LINUX_AGENT_ROT_DIR}
   rmdir /usr/local/lib/rem0te 2>/dev/null || true
   echo "Removed the Rem0te agent: the timer, ${LINUX_AGENT_PATH}, ${LINUX_AGENT_CONF} and the device secret."
   echo "RustDesk is still installed (remove it with: apt remove rustdesk)."
@@ -653,6 +654,19 @@ PERM_PW=$(LC_ALL=C tr -dc 'A-Za-z2-9' < /dev/urandom | head -c 12 || true)
 # who has connected here knows. Kept 0600 and reused across re-installs so the
 # binding the server holds stays valid.
 AGENT_STATE="${LINUX_AGENT_SECRET}"
+# 0.201.0 (§198): a secret the agent rotated is kept in ${LINUX_AGENT_ROT_DIR} (/etc
+# is read-only to the agent), and is this computer's current one. Folded back
+# into \${AGENT_STATE} here, only from a copy root wrote (owner root, mode 600,
+# neither it nor its directory a link), so the binding the server holds
+# survives the re-install.
+AGENT_ROTATED="${LINUX_AGENT_ROT_DIR}/secret.current"
+if [ -f "\${AGENT_ROTATED}" ] && [ ! -L "\${AGENT_ROTATED}" ] && [ ! -L "${LINUX_AGENT_ROT_DIR}" ] && [ "$(stat -c '%u %a' "\${AGENT_ROTATED}" 2>/dev/null)" = "0 600" ]; then
+  ROTATED=$(tr -dc 'A-Za-z0-9_-' < "\${AGENT_ROTATED}" 2>/dev/null || true)
+  if [ "\${#ROTATED}" -ge 32 ]; then
+    ( umask 077; printf '%s' "\${ROTATED}" > "\${AGENT_STATE}.new" ) && mv -f "\${AGENT_STATE}.new" "\${AGENT_STATE}" && rm -f "\${AGENT_ROTATED}"
+  fi
+  ROTATED=""
+fi
 if [ -r "\${AGENT_STATE}" ]; then
   AGENT_SECRET=$(cat "\${AGENT_STATE}" 2>/dev/null | tr -dc 'A-Za-z0-9_-')
 else
@@ -851,6 +865,7 @@ if [ "\${1:-}" = "--uninstall" ]; then
   launchctl bootout system/${MACOS_AGENT_LABEL} 2>/dev/null || launchctl unload ${MACOS_AGENT_PLIST} 2>/dev/null || true
   rm -f ${MACOS_AGENT_PLIST} ${MACOS_AGENT_NEWSYSLOG}
   rm -f ${MACOS_AGENT_PATH} ${MACOS_AGENT_CONF} ${MACOS_AGENT_SECRET}
+  rm -rf ${MACOS_AGENT_ROT_DIR}
   rm -f ${MACOS_AGENT_LOG} ${MACOS_AGENT_LOG}.*
   rmdir ${MACOS_AGENT_DIR} 2>/dev/null || true
   echo "Removed the Rem0te agent: the LaunchDaemon, ${MACOS_AGENT_PATH}, ${MACOS_AGENT_CONF}, its log and the device secret."
@@ -884,6 +899,15 @@ if [ "\${IS_ROOT}" = 1 ]; then
   if [ -f "\${AGENT_STATE}" ] && [ ! -L "\${AGENT_STATE}" ]; then
     AGENT_SECRET=$(tr -dc 'A-Za-z0-9_-' < "\${AGENT_STATE}" 2>/dev/null || true)
   fi
+  # 0.201.0 (§198): a secret the agent rotated (${MACOS_AGENT_ROT_DIR}) is this
+  # computer's current one. Taken only from a copy root wrote, written below
+  # as \${AGENT_STATE}, then removed.
+  AGENT_ROTATED="${MACOS_AGENT_ROT_DIR}/secret.current"
+  if [ -f "\${AGENT_ROTATED}" ] && [ ! -L "\${AGENT_ROTATED}" ] && [ ! -L "${MACOS_AGENT_ROT_DIR}" ] && [ "$(stat -f '%u %Lp' "\${AGENT_ROTATED}" 2>/dev/null)" = "0 600" ]; then
+    ROTATED=$(tr -dc 'A-Za-z0-9_-' < "\${AGENT_ROTATED}" 2>/dev/null || true)
+    if [ "\${#ROTATED}" -ge 32 ]; then AGENT_SECRET="\${ROTATED}"; fi
+    ROTATED=""
+  fi
   # Before 0.33 the secret was kept in the home directory of whoever ran this.
   # Keep it — the server holds its hash — but only from a copy root wrote
   # (owner root, mode 600, not a link): a copy a user wrote is one that user
@@ -904,6 +928,7 @@ if [ "\${IS_ROOT}" = 1 ]; then
   ( umask 077; printf '%s' "\${AGENT_SECRET}" > "\${AGENT_STATE}" )
   chown root:wheel "\${AGENT_STATE}"
   chmod 600 "\${AGENT_STATE}" || { echo "ERROR: could not write the device secret \${AGENT_STATE}"; exit 1; }
+  rm -f "${MACOS_AGENT_ROT_DIR}/secret.current"
 else
   # Without sudo: under the user's home, 0600, as before 0.33. No agent is
   # installed in this case, so nothing reads it after the claim.

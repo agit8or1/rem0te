@@ -133,7 +133,7 @@ func cmdTrayHost(args []string) int {
 			return "", nil
 		},
 	}
-	h := &trayHost{paths: paths, core: core, traySum: traySum, logf: say, sessions: map[uint32]*hostSession{}}
+	h := &trayHost{paths: paths, core: core, traySum: traySum, secret: secret, logf: say, sessions: map[uint32]*hostSession{}}
 	exit := h.run()
 	relaunch = exit.Relaunch()
 	return 0
@@ -187,16 +187,9 @@ func agentVersion(p agent.Paths) string {
 // secret from heartbeat.dat (SYSTEM and Administrators only). The secret
 // stays in this process.
 func chatIdentity(p agent.Paths) (string, string, error) {
-	raw, err := os.ReadFile(filepath.Join(p.StateDir, "heartbeat.dat"))
+	secret, err := readDeviceSecret(p)
 	if err != nil {
 		return "", "", err
-	}
-	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
-	var st struct {
-		AgentSecret string `json:"agentSecret"`
-	}
-	if err := json.Unmarshal(raw, &st); err != nil || len(st.AgentSecret) < 16 {
-		return "", "", errors.New("heartbeat.dat carries no device secret")
 	}
 	rd := installedRustdeskExe()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -210,7 +203,26 @@ func chatIdentity(p agent.Paths) (string, string, error) {
 	if m == nil {
 		return "", "", errors.New("rustdesk reported no ID")
 	}
-	return m[1], st.AgentSecret, nil
+	return m[1], secret, nil
+}
+
+// readDeviceSecret: the device secret in heartbeat.dat (SYSTEM and
+// Administrators only). A rotation in progress keeps the new secret beside
+// it as pendingAgentSecret, which is never read here: it is not this
+// computer's secret until the server has confirmed it (0.201, §198).
+func readDeviceSecret(p agent.Paths) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(p.StateDir, "heartbeat.dat"))
+	if err != nil {
+		return "", err
+	}
+	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+	var st struct {
+		AgentSecret string `json:"agentSecret"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil || len(st.AgentSecret) < 16 {
+		return "", errors.New("heartbeat.dat carries no device secret")
+	}
+	return st.AgentSecret, nil
 }
 
 // ── The elevated self-help operations ───────────────────────────────────────
@@ -263,9 +275,13 @@ type hostSession struct {
 }
 
 type trayHost struct {
-	paths    agent.Paths
-	core     *tray.Core
-	traySum  string
+	paths   agent.Paths
+	core    *tray.Core
+	traySum string
+	// secret: the device secret this host speaks with (0.201, §198). When
+	// heartbeat.dat holds another one, the secret was rotated and this host
+	// leaves, so the next one starts with the new secret.
+	secret   string
 	logf     func(string, ...any)
 	mu       sync.Mutex
 	sessions map[uint32]*hostSession
@@ -289,6 +305,12 @@ func (h *trayHost) run() tray.HostExit {
 		}
 		if st, err := os.Stat(self); err != nil || selfStat == nil || !st.ModTime().Equal(selfStat.ModTime()) || st.Size() != selfStat.Size() {
 			h.logf("tray-host: the agent was replaced; starting the new one")
+			return tray.HostExitReplaced
+		}
+		// 0.201.0 (§198): a rotated device secret. An unreadable file (the
+		// heartbeat replacing it this instant) is not a change.
+		if cur, err := readDeviceSecret(h.paths); err == nil && cur != h.secret {
+			h.logf("tray-host: the device secret was rotated; starting a fresh host")
 			return tray.HostExitReplaced
 		}
 		if st, err := os.Stat(signal); err == nil && !st.ModTime().Equal(sigMod) {

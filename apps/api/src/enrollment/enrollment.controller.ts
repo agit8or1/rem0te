@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { EnrollmentService } from './enrollment.service';
-import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto } from './dto/enrollment.dto';
+import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto } from './dto/enrollment.dto';
 import { ChatService } from '../chat/chat.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -159,6 +159,29 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   async confirmRotation(@Body() body: ConfirmRotationDto) {
     const result = await this.enrollment.confirmRotation(body.rustdeskId, body.sha256, body.agentSecret);
     return { success: true, data: result };
+  }
+
+  // Public endpoint — device-secret rotation (0.201, §198): the agent, with
+  // its CURRENT secret, names the SHA-256 of a new secret it made itself.
+  // Accepted only while someone asked for a rotation; changes nothing the
+  // agent authenticates with until /rotate-secret/confirm.
+  @Post('rotate-secret')
+  @Public()
+  @RateLimit(30)
+  @HttpCode(HttpStatus.OK)
+  async rotateSecret(@Body() dto: RotateSecretProposeDto) {
+    return { success: true, data: await this.enrollment.proposeSecretRotation(dto) };
+  }
+
+  // Public endpoint — the agent presents the NEW secret. The pending one is
+  // bound and the old one retired; the bound one is confirmed again (a lost
+  // answer); anything else is a 401.
+  @Post('rotate-secret/confirm')
+  @Public()
+  @RateLimit(30)
+  @HttpCode(HttpStatus.OK)
+  async rotateSecretConfirm(@Body() dto: RotateSecretConfirmDto) {
+    return { success: true, data: await this.enrollment.confirmSecretRotation(dto) };
   }
 
   // Public endpoint — the signed agent's chat host (0.34), while a chat is

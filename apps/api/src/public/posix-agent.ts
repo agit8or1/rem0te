@@ -82,6 +82,16 @@ fi
 # GNU and busybox stat take -c; the BSD stat on macOS takes -f.
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 file_owner() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
+# A rotated device secret (0.201, §198). A rotation writes the new secret to
+# $ROT_DIR, which the agent may write (on Linux /etc is read-only to it under
+# ProtectSystem=full), and only once the server has confirmed it. From then on
+# it is this computer's secret, held to the same owner and mode checks below.
+ROT_CUR="$ROT_DIR/secret.current"
+ROT_NEXT="$ROT_DIR/secret.next"
+rot_dir_ok() {
+  [ -d "$ROT_DIR" ] && [ ! -L "$ROT_DIR" ] && [ "$(file_owner "$ROT_DIR")" = "$(id -u)" ] && [ "$(file_mode "$ROT_DIR")" = 700 ]
+}
+if [ -f "$ROT_CUR" ] && [ ! -L "$ROT_CUR" ] && rot_dir_ok; then SECRET_FILE=$ROT_CUR; fi
 mode=$(file_mode "$SECRET_FILE")
 case "$mode" in
   600|400) ;;
@@ -119,7 +129,7 @@ post() {
 `;
 
 export const POSIX_HEARTBEAT = String.raw`
-body="{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agentVersion\":\"$(txt "$AGENT_VERSION" 32)\""
+body="{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agentVersion\":\"$(txt "$AGENT_VERSION" 32)\",\"agentSecretRotation\":1"
 [ -n "$host" ] && body="$body,\"hostname\":\"$host\""
 [ -n "$os_name" ] && body="$body,\"osVersion\":\"$os_name\""
 [ -n "$rdv" ] && body="$body,\"rustdeskVersion\":\"$rdv\""
@@ -145,6 +155,7 @@ case "$resp" in
   *) log "heartbeat recorded as liveness only: this computer's device secret is not bound on the server"; exit 0;;
 esac
 
+rotate_asked
 # ---- Collections ------------------------------------------------------------
 jstr() { [ -n "$2" ] && printf ',"%s":"%s"' "$1" "$2"; }
 jnum() { isnum "$2" && printf ',"%s":%s' "$1" "$2"; }
@@ -196,6 +207,67 @@ security_fields() {
     }
     END { if (shown) printf "}" }' "$TMPD/sec.list"
 }
+`;
+
+/**
+ * Device-secret rotation (0.201, §198; enrollment/secret-rotation.ts). The
+ * one thing these agents write besides their temporary directory, and only
+ * their own secret: a new one made here from /dev/urandom, as the installer
+ * made the first, written to $ROT_DIR before the server hears of it, sent
+ * first as a SHA-256 under the current secret and then presented once to be
+ * confirmed. Only the confirmed one replaces the current secret, by a rename
+ * inside $ROT_DIR. The one thing read from the response is the flag
+ * "rotateSecret":true; nothing in the response is written or run.
+ *
+ * rotate_finish runs before the heartbeat: a rotation an earlier run started
+ * and never heard the end of is confirmed now (or dropped if the server does
+ * not know it, keeping the current secret).
+ */
+export const POSIX_ROTATE = String.raw`
+sha_hex() { { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-64; }
+secret_file_ok() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(file_owner "$1")" = "$(id -u)" ] && [ "$(file_mode "$1")" = 600 ]
+}
+rotate_finish() {
+  [ -f "$ROT_NEXT" ] || return 0
+  if ! rot_dir_ok || ! secret_file_ok "$ROT_NEXT"; then rm -f "$ROT_NEXT"; return 0; fi
+  NEXT=$(tr -cd 'A-Za-z0-9_-' < "$ROT_NEXT" | cut -c1-128)
+  case "$NEXT" in ????????????????????????????????*) ;; *) rm -f "$ROT_NEXT"; return 0;; esac
+  post /enrollment/rotate-secret/confirm "{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$NEXT\"}"
+  case "$CODE" in
+    200)
+      case "$(cat "$TMPD/resp" 2>/dev/null)" in
+        *'"confirmed":true'*)
+          if mv -f "$ROT_NEXT" "$ROT_CUR"; then SECRET=$NEXT; SECRET_FILE=$ROT_CUR; log "device secret rotated"
+          else log "device secret rotated on the server, but $ROT_CUR could not be written; retrying next run"; fi;;
+      esac;;
+    401) rm -f "$ROT_NEXT"; log "the server does not know the new device secret; keeping the current one";;
+  esac
+  NEXT=''
+}
+rotate_asked() {
+  case "$resp" in *'"rotateSecret":true'*) ;; *) return 0;; esac
+  if [ ! -d "$ROT_DIR" ]; then mkdir -m 700 "$ROT_DIR" 2>/dev/null; fi
+  if ! rot_dir_ok; then log "cannot rotate the device secret: $ROT_DIR is not a directory only this account owns (mode 700)"; return 0; fi
+  if [ ! -f "$ROT_NEXT" ]; then
+    NEW=$(LC_ALL=C tr -dc 'A-Za-z0-9_-' < /dev/urandom 2>/dev/null | head -c 43)
+    case "$NEW" in ???????????????????????????????????????????) ;; *) log "cannot make a new device secret"; return 0;; esac
+    ( umask 077; printf '%s' "$NEW" > "$ROT_NEXT.tmp" ) && mv -f "$ROT_NEXT.tmp" "$ROT_NEXT" || { rm -f "$ROT_NEXT.tmp"; log "cannot write $ROT_NEXT"; return 0; }
+    NEW=''
+  fi
+  secret_file_ok "$ROT_NEXT" || { rm -f "$ROT_NEXT"; return 0; }
+  NSHA=$(tr -cd 'A-Za-z0-9_-' < "$ROT_NEXT" | cut -c1-128 | tr -d '\n' | sha_hex)
+  case "$NSHA" in *[!0-9a-f]*|'') log "cannot hash the new device secret (no sha256sum or shasum)"; return 0;; esac
+  post /enrollment/rotate-secret "{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$SECRET\",\"newSecretSha256\":\"$NSHA\"}"
+  case "$CODE" in
+    200)
+      case "$(cat "$TMPD/resp" 2>/dev/null)" in
+        *'"accepted":true'*) rotate_finish;;
+        *) rm -f "$ROT_NEXT";;
+      esac;;
+  esac
+}
+rotate_finish
 `;
 
 export const POSIX_COMMANDS = String.raw`
