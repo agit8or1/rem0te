@@ -5,6 +5,120 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.200.0] — 2026-12-15 · *Semaphore*
+
+The desktop launcher now reports what it saw after it opens RustDesk: whether
+RustDesk started, whether your computer could reach this server's hbbs and
+hbbr, and whether RustDesk was still running a few seconds later. It reports
+with a credential that works for one session, for five minutes, on one route.
+
+### Added
+
+- **The launcher's report credential (§195).** Until now the launcher
+  (`reboot-remote://`) reported only that it redeemed its link. Its launcher
+  token is single-use and spent on redemption, so it had nothing left to
+  report with, and a session opened through it showed *Launcher opened* and
+  nothing more. A failed relay, or a RustDesk that never started, looked the
+  same as a session that worked. Redeeming a link that names an open session
+  now also hands the launcher a report credential:
+  - 32 random bytes, written in the same conditional update that spends the
+    launcher token, so a second redemption mints nothing;
+  - only its SHA-256 is stored, on the launcher token's row, which names
+    exactly one session;
+  - it lasts five minutes, and migration 0168's
+    `LauncherToken_report_bounded` CHECK holds that bound;
+  - revoking the launcher token revokes it;
+  - no credential is issued for a link that names no session, or names a
+    closed one.
+
+  It is accepted only as `Authorization: Bearer` on the new `POST
+  /api/v1/launcher/report`. The Connect script's telemetry route, validate
+  and every signed-in route refuse it. The body cannot name a session.
+- **What the launcher reports.** One bounded pass of about four seconds
+  after it starts RustDesk, all best-effort. A report that fails never fails
+  the launch.
+  - `client_opened`: RustDesk started. Carries what `rustdesk --config` did
+    first (`applied`, `failed`, `timed_out`, `not_sent`).
+  - `client_launch_failed` with `client_start_failed`: RustDesk could not be
+    started.
+  - `transport_reported` with `rendezvous_unreachable` or
+    `relay_unreachable`: a two-second TCP connect to 21116 or 21117 failed.
+    The host is the relay host the launcher's own server returned
+    (`relayHost`), never one from the link.
+  - `client_process_observed`: RustDesk was still running, or had exited
+    with the exit code the OS gave.
+
+  The reasons are the Connect script's closed lists. A reason or field an
+  event does not take is a 400 (`BAD_REASON`, `BAD_REPORT`). The transport
+  and process reports are facts and move no state. Migration 0168's
+  `SupportSessionEvent_client_process_listed` CHECK allows the process fact
+  only from the launcher.
+- **Timeline.** A session's details and the device page's *Recent Connect
+  attempts* now show:
+  - who reported each transport problem (*said by the launcher* or *the
+    Connect script*);
+  - a **RustDesk:** line with what the launcher saw of the process. An exit
+    code is a number the OS gave, never a meaning. Exit code 0 within a few
+    seconds is usual, because `rustdesk --connect` hands the request to a
+    RustDesk that is already running.
+
+  *What Rem0te cannot see* now names the launcher's limits: it cannot see a
+  connection, consent or an end.
+
+### Fixed
+
+- **A launch failure after a confirmed connection no longer ends the
+  session.** This was a status-truth fault (`ra.session-status-truth`). A
+  `client_launch_failed` arriving after the device's agent had confirmed a
+  connection ended that session as `failed_after_connect`, from the Connect
+  script and now from the launcher too. RustDesk failing to start on the
+  technician's computer says nothing about a connection already confirmed.
+  It is now recorded on the timeline and not applied (`already_confirmed`).
+  A technician's *It failed* after a confirmation still ends the session, as
+  before.
+
+### Not done, and why
+
+- The launcher cannot read RustDesk's own outcome, so it does not report it:
+  whether it connected, or whether the person at the device was asked or
+  answered. RustDesk gives the program that starts it no answer, no
+  meaningful exit code and no documented log. This is recorded as
+  `ra.launcher-rustdesk-outcome`, with future scope.
+
+### Docs
+
+- `docs/connecting.md` gains *What the launcher reports (0.200)*.
+- `docs/troubleshooting.md` gains *The launcher opened RustDesk, and the
+  session says nothing more*.
+- The in-app help under *Connecting to a device* is updated.
+- `docs/security-invariants.md` gains §195.
+
+### Verified
+
+- `e2e-launcher-report.mjs` 58/0 on a scratch database (port 4871). It
+  proves:
+  - issue, single mint, five minutes, hash only;
+  - no credential without a session or for a canceled one;
+  - refusal on telemetry, validate and signed-in routes, and of the
+    telemetry token, the launcher token, none, body-only and upper case;
+  - closed reasons, and every event the launcher cannot see refused;
+  - one session per credential, and no Connected or end;
+  - a launch failure after confirmation is not applied;
+  - expiry and revocation, and 0168's CHECKs.
+- `unit-launcher-report.mjs` 29/0, `unit-remote-health.mjs` 80/0,
+  `unit-session-mutations.mjs` 30/30, `e2e-remote-health.mjs` (see the
+  report).
+- `check-security-invariants.mjs` passes with nine new §195 checks.
+- The Rust side (`report.rs`, `launch.rs`) is **not compiled on the build
+  host**, which has no Rust toolchain. CI's `launcher-rust` job runs `cargo
+  check --locked --all-targets` and now `cargo test --locked --lib`.
+- No real launcher, RustDesk client or technician computer has sent a
+  report.
+
+Roadmap: `ra.launcher-transport-report` (complete, automated), `ra.launcher-rustdesk-outcome` (new, future), `ra.session-status-truth` (note: launch failure after confirmation)
+
+---
+
 ## [0.199.2] — 2026-12-15 · *Palisade*
 
 A production dependency fix: `semver` moves to 7.8.6 everywhere, for GHSA-rfgr-cjwv-66j6.

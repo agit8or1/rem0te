@@ -580,6 +580,15 @@ const SECTIONS: Section[] = [
           instead — they run a self-configuring client and read you its 9-digit ID.
         </p>
         <p>
+          <strong className="text-foreground">The desktop launcher reports what it saw (0.200).</strong> If you use the
+          launcher (<code className="font-mono text-xs">reboot-remote://</code>), the session&apos;s details show whether
+          it started RustDesk or could not, whether it pointed RustDesk at this server first, whether your device could
+          reach this server&apos;s hbbs and hbbr (TCP 21116 and 21117), and whether RustDesk was still running a few
+          seconds later or had exited, with its exit code. It reports with a credential for that one session, which
+          lasts five minutes and works nowhere else. It never says the session connected, whether the person at the
+          device was asked or answered, or when it ended: RustDesk does not tell the launcher any of those.
+        </p>
+        <p>
           All sessions are logged under{' '}
           <Link href="/sessions" className="underline text-foreground">
             Sessions

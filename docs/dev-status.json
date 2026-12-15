@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.199.2",
+  "version": "0.200.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -10,21 +10,21 @@
     "testing": 52,
     "readiness": 14
   },
-  "tracked": 418,
-  "futureItems": 40,
+  "tracked": 419,
+  "futureItems": 41,
   "grades": 392,
   "levels": {
     "implementation": {
-      "complete": 363,
+      "complete": 364,
       "substantial": 0,
       "partial": 0,
       "early": 1,
-      "not_started": 28
+      "not_started": 27
     },
     "testing": {
       "validated": 67,
-      "automated": 281,
-      "none": 44
+      "automated": 282,
+      "none": 43
     },
     "readiness": {
       "production": 52,
@@ -60,6 +60,7 @@
     "ra.connect-stages",
     "ra.agent-local-repair",
     "ra.session-status-truth",
+    "ra.launcher-transport-report",
     "mon.basic (linux)",
     "mon.basic (macos)",
     "mon.notifications",
@@ -333,7 +334,6 @@
   "incomplete": [
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
-    "ra.launcher-transport-report",
     "ra.remote-health-real-endpoint",
     "patch.pilot-real-windows",
     "sec.vuln-third-party-lab",
@@ -393,6 +393,10 @@
     {
       "id": "ra.chat (macos)",
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+    },
+    {
+      "id": "ra.launcher-rustdesk-outcome",
+      "reason": "RustDesk gives the program that starts it no connection or consent outcome: rustdesk --connect often hands the request to a running instance and exits 0, and there is no documented IPC answer or log format to read. Needs an interface RustDesk does not offer, or parsing its private logs; not pursued now."
     },
     {
       "id": "mon.posture",
@@ -610,8 +614,8 @@
       "id": "remote-access",
       "title": "Remote access",
       "items": 32,
-      "development": 84,
-      "testing": 50,
+      "development": 87,
+      "testing": 52,
       "readiness": 13
     },
     {
@@ -966,9 +970,14 @@
       "id": "ra.launcher-transport-report",
       "area": "remote-access",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "ra.launcher-rustdesk-outcome",
+      "area": "remote-access",
+      "scope": "future"
     },
     {
       "id": "ra.remote-health-real-endpoint",

@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { LauncherService } from './launcher.service';
-import { IssueLauncherTokenDto } from './dto/launcher.dto';
+import { IssueLauncherTokenDto, LauncherReportDto } from './dto/launcher.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
 import { RequireCapability } from '../common/decorators/require-capability.decorator';
@@ -47,6 +47,22 @@ export class LauncherController {
     const ip = req.ip ?? req.socket?.remoteAddress;
     const result = await this.launcher.validateToken(token, ip);
     return { success: true, data: result };
+  }
+
+  /**
+   * 0.200.0 (§195): the launcher's stage reports for the one session its report
+   * credential (handed out by validate) names. Public, as validate is: the
+   * launcher has no session. The credential is the bearer header only, never
+   * a query string, and it is accepted nowhere else.
+   */
+  @Post('report')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(30)
+  async report(@Req() req: Request, @Body() dto: LauncherReportDto) {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+    return { success: true, data: await this.launcher.recordReport(token, dto) };
   }
 
   @Patch('token/:id/revoke')

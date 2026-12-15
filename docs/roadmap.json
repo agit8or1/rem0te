@@ -685,7 +685,7 @@
         "apps/api/scripts/unit-remote-health.mjs",
         "apps/web/scripts/unit-remote-states.mjs"
       ],
-      "note": "Audited in 0.171 (§161). Fixed: GET /sessions/stats 'active' counted every SESSION_STARTED, including a technician's say-so and confirmations unseen for hours; it now needs the device's agent and a signal in the last 10 minutes, as 'Session active' does. The Sessions tab's Open now count added reachable devices to open sessions; it counts open sessions only, and the reachable list says 'agent checking in' and no longer claims devices appear only on a heartbeat. The session dialog shows the timeline's failure reason, transport, consent and what Rem0te cannot see, and 'It failed' asks why from a closed list. The terminal said 'Connected' for a shell the device started; it says so instead. e2e-remote-health.mjs proves the stats rule."
+      "note": "Audited in 0.171 (§161). Fixed: GET /sessions/stats 'active' counted every SESSION_STARTED, including a technician's say-so and confirmations unseen for hours; it now needs the device's agent and a signal in the last 10 minutes, as 'Session active' does. The Sessions tab's Open now count added reachable devices to open sessions; it counts open sessions only, and the reachable list says 'agent checking in' and no longer claims devices appear only on a heartbeat. The session dialog shows the timeline's failure reason, transport, consent and what Rem0te cannot see, and 'It failed' asks why from a closed list. The terminal said 'Connected' for a shell the device started; it says so instead. e2e-remote-health.mjs proves the stats rule. 0.200.0 (§195): a client_launch_failed after a confirmed connection (from the launcher or the Connect script) is recorded and not applied; it used to end the confirmed session as failed_after_connect. The launcher's own reports can make a session Client opened or Failed, never Connected or ended."
     },
     {
       "id": "ra.dropped-resumed-connections",
@@ -701,13 +701,29 @@
     {
       "id": "ra.launcher-transport-report",
       "area": "remote-access",
-      "title": "The desktop launcher reports relay and consent outcomes",
+      "title": "The desktop launcher reports relay reachability and RustDesk's start for its session, and says consent is unseen",
       "docs": "docs/connecting.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-launcher-report.mjs",
+        "apps/api/scripts/unit-launcher-report.mjs"
+      ],
+      "blockedBy": "No real launcher build has run it: the Rust side (report.rs, launch.rs) is compiled and unit-tested only by CI's launcher-rust job (no Rust toolchain on the build host), and no technician computer has sent a report through a real RustDesk.",
+      "note": "Built in 0.200.0 (§195). Redemption hands the launcher a report credential in the same conditional update that spends its launcher token: 32 random bytes, only the SHA-256 stored on the token's row (one session), five minutes (0168's CHECK), only for an open session, revoked with the token. POST /launcher/report takes it from the bearer header only; nothing else accepts it and the body names no session. The launcher reports, bounded and best-effort, what it can see: client_opened with what rustdesk --config did, client_launch_failed (client_start_failed), transport_reported (rendezvous_unreachable, relay_unreachable) from a 2 s TCP probe of the relay host its own server named, and client_process_observed (still running or exited, with the exit code, after a 4 s watch). Same closed reason lists as the Connect script; a misplaced reason or field is a 400. Transport and process reports are facts and move no state; nothing from the launcher is a connection, consent or an end, and a launch failure after a confirmed connection ends nothing. Consent and connection outcomes are not readable by the launcher: the timeline says so, and reading them is ra.launcher-rustdesk-outcome. e2e-launcher-report.mjs proves issue, report, and refusal of other sessions, expiry, revocation, foreign reasons and reuse on other routes."
+    },
+    {
+      "id": "ra.launcher-rustdesk-outcome",
+      "area": "remote-access",
+      "title": "The launcher reads RustDesk's own connection and consent outcome",
+      "docs": "docs/connecting.md",
+      "scope": "future",
+      "scopeReason": "RustDesk gives the program that starts it no connection or consent outcome: rustdesk --connect often hands the request to a running instance and exits 0, and there is no documented IPC answer or log format to read. Needs an interface RustDesk does not offer, or parsing its private logs; not pursued now.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "blockedBy": "Not built in 0.171: the launcher authenticates only with its single-use grant, which it spends on redemption, so a later report would need its own credential; that is a launcher trust-model change and needs a design first.",
-      "note": "Recorded in 0.171. The Connect script reports transport and launch failures with its per-session telemetry token; the launcher (reboot-remote://) reports only that it redeemed its link. Owed: a bounded, per-session report credential for the launcher, the same closed reason lists, and RustDesk's own outcome (which the launcher cannot read today)."
+      "note": "Recorded in 0.200 while building ra.launcher-transport-report. The launcher reports what it observes (process started, exit code, relay reachability); whether RustDesk connected, whether the person at the device was asked or answered, and when the session ended stay unseen, and every Legacy timeline says so."
     },
     {
       "id": "ra.remote-health-real-endpoint",

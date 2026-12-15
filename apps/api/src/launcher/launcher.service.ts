@@ -8,16 +8,16 @@ import {
 } from '@nestjs/common';
 import type { LaunchMode } from '../security-controls/access-policy.service';
 import { JwtService } from '@nestjs/jwt';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { purposeKeyHex } from '../common/purpose-keys';
-import { PRE_CLIENT_STATUSES } from '../sessions/session-state';
+import { OPEN_STATUSES, PRE_CLIENT_STATUSES } from '../sessions/session-state';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { LAUNCH_PEER_ID_RE, RustdeskService } from '../common/rustdesk.service';
-import { IssueLauncherTokenDto } from './dto/launcher.dto';
+import { IssueLauncherTokenDto, LauncherReportDto } from './dto/launcher.dto';
 import { EndpointsService } from '../endpoints/endpoints.service';
 import { QuickConnectService } from '../quick-connect/quick-connect.service';
 import { SessionEventsService } from '../sessions/session-events.service';
@@ -38,6 +38,13 @@ interface LauncherTokenPayload {
 export class LauncherService {
   private readonly logger = new Logger(LauncherService.name);
   private readonly tokenTtlSeconds = 120;
+  /**
+   * 0.200.0 (§195): how long the launcher's report credential lives after it
+   * redeems its link. The launcher reports within about fifteen seconds
+   * (start, a few seconds' watch, two 2 s probes); 0168's CHECK holds the
+   * same five minutes.
+   */
+  static readonly REPORT_TTL_MS = 5 * 60_000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -254,9 +261,27 @@ export class LauncherService {
     // the same token arriving together both passed the test before either
     // wrote, so "single-use" held only when nobody raced it. The conditional
     // update is the check.
+    //
+    // 0.200.0 (§195): the same update hands the launcher its report credential,
+    // when the token names a session: 32 random bytes, only the hash stored,
+    // on this row (one session), five minutes from now. It is spent with the
+    // launcher token or not at all, so a second redemption can never mint a
+    // second one.
+    // Only for a session still open: a closed one has nothing left to report.
+    const usedAt = new Date();
+    const open = record.supportSessionId
+      ? await this.prisma.supportSession.count({ where: { id: record.supportSessionId, status: { in: OPEN_STATUSES } } })
+      : 0;
+    const reportToken = open > 0 ? randomBytes(32).toString('hex') : null;
     const claimed = await this.prisma.launcherToken.updateMany({
       where: { id: record.id, usedAt: null, revokedAt: null },
-      data: { usedAt: new Date() },
+      data: {
+        usedAt,
+        ...(reportToken ? {
+          reportTokenHash: createHash('sha256').update(reportToken).digest('hex'),
+          reportExpiresAt: new Date(usedAt.getTime() + LauncherService.REPORT_TTL_MS),
+        } : {}),
+      },
     });
     if (claimed.count === 0) throw new UnauthorizedException('Token has already been used');
 
@@ -302,8 +327,41 @@ export class LauncherService {
       targetEndpointId: record.targetEndpointId,
       sessionId: record.supportSessionId,
       mode: record.launchMode,
-      rustdeskConfig: await this.rustdeskLaunchConfig(),
+      ...(await this.rustdeskLaunch()),
+      // 0.200.0 (§195): for POST /launcher/report only, and only this session.
+      ...(reportToken ? {
+        reportToken,
+        reportExpiresAt: new Date(usedAt.getTime() + LauncherService.REPORT_TTL_MS),
+      } : {}),
     };
+  }
+
+  /**
+   * 0.200.0 (§195): a report from the launcher about the one session its report
+   * credential names. The credential is the bearer header and nothing else:
+   * 64 lower-case hex characters, looked up by its hash on the launcher
+   * token's row, refused once expired or revoked. A Connect script's
+   * telemetry token (48 hex, on the session), a launcher token (a JWT) or a
+   * session are none of these, and this credential is accepted by no other
+   * route. The body names no session.
+   */
+  async recordReport(rawToken: string | undefined, dto: LauncherReportDto) {
+    if (!rawToken || !/^[0-9a-f]{64}$/.test(rawToken)) throw new UnauthorizedException('Invalid or expired report credential');
+    const row = await this.prisma.launcherToken.findUnique({
+      where: { reportTokenHash: createHash('sha256').update(rawToken).digest('hex') },
+      select: { supportSessionId: true, reportExpiresAt: true, revokedAt: true, usedAt: true },
+    });
+    if (!row?.supportSessionId || !row.usedAt || row.revokedAt || !row.reportExpiresAt || row.reportExpiresAt.getTime() <= Date.now()) {
+      throw new UnauthorizedException('Invalid or expired report credential');
+    }
+    const r = await this.sessionEvents.recordLauncherReport(row.supportSessionId, dto);
+    if (!r.ok) {
+      throw new BadRequestException({
+        code: r.code,
+        message: r.code === 'BAD_REASON' ? 'That reason is not one this event takes.' : 'That report does not fit its event.',
+      });
+    }
+    return { accepted: true, applied: r.applied, ...(r.status ? { status: r.status } : {}) };
   }
 
   private async recheckAuthorization(
@@ -348,8 +406,12 @@ export class LauncherService {
    * Null when the platform has no usable relay host, which the launcher
    * treats as "connect with whatever the client already has".
    */
-  private async rustdeskLaunchConfig(): Promise<string | null> {
-    return (await this.rustdesk.serverConfig())?.configArg ?? null;
+  private async rustdeskLaunch(): Promise<{ rustdeskConfig: string | null; relayHost: string | null }> {
+    const c = await this.rustdesk.serverConfig();
+    // 0.200.0 (§195): the host the launcher probes (TCP 21116 and 21117), from
+    // this server, never from the link. serverConfig has already held it to
+    // a hostname's characters.
+    return { rustdeskConfig: c?.configArg ?? null, relayHost: c?.host ?? null };
   }
 
   /** Revoke an outstanding launcher token. Only its issuer's business may. */

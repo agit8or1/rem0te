@@ -4,7 +4,7 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.199.2",
+  "version": "0.200.0",
   "asOf": "2026-12-12",
   "overall": {
     "items": 378,
@@ -12,20 +12,20 @@ export const DEV_STATUS = {
     "testing": 52,
     "readiness": 14
   },
-  "futureItems": 40,
+  "futureItems": 41,
   "grades": 392,
   "levels": {
     "implementation": {
-      "complete": 363,
+      "complete": 364,
       "substantial": 0,
       "partial": 0,
       "early": 1,
-      "not_started": 28
+      "not_started": 27
     },
     "testing": {
       "validated": 67,
-      "automated": 281,
-      "none": 44
+      "automated": 282,
+      "none": 43
     },
     "readiness": {
       "production": 52,
@@ -72,8 +72,8 @@ export const DEV_STATUS = {
       "id": "remote-access",
       "title": "Remote access",
       "items": 32,
-      "development": 84,
-      "testing": 50,
+      "development": 87,
+      "testing": 52,
       "readiness": 13
     },
     {

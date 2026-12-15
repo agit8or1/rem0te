@@ -81,7 +81,9 @@ Once a machine has run the script once its RustDesk is configured, so a plain
 The Tauri launcher, if installed, handles `reboot-remote://launch#token=…`.
 It validates a single-use 120-second token with the API, receives the target ID
 *and this server's RustDesk config*, applies the config with
-`rustdesk --config`, then spawns `rustdesk --connect <id>`.
+`rustdesk --config`, then spawns `rustdesk --connect <id>`. From 0.200 it
+reports what it saw while doing so (see
+[What the launcher reports](#what-the-launcher-reports-0199)).
 
 Because it can apply the config, this path is self-contained — it works on a
 RustDesk that has never heard of your server. It is also the only path that
@@ -330,9 +332,42 @@ the device through this server (hbbs and hbbr log nothing Rem0te can read about
 one connection), consent, who is at the other end and what happened in the
 session, and when RustDesk closed on your computer.
 
-The launcher (`reboot-remote://`) reports only that it redeemed its link. It
-does not report relay or consent outcomes; that is a roadmap item
-(`ra.launcher-transport-report`).
+### What the launcher reports (0.200)
+
+Until 0.200 the launcher (`reboot-remote://`) reported only that it redeemed
+its link: its launcher token is single-use and spent on redemption, so it had
+nothing to report with afterwards. Redeeming a link that names an open session
+now also hands it a **report credential** (security invariant §195):
+
+- 32 random bytes; the server stores only their SHA-256, on the spent launcher
+  token's row, which names exactly one session;
+- it lives **five minutes** from the redemption (migration 0168 holds that
+  bound), and revoking the launcher token revokes it;
+- it is sent only as `Authorization: Bearer` to `POST /api/v1/launcher/report`
+  on the launcher's own configured server, never to an address from the link,
+  and no other route accepts it (not the Connect script's telemetry, not
+  validate, not any signed-in route). The report body cannot name a session.
+
+With it the launcher reports, in one pass of a few seconds after it starts
+RustDesk, only what it can see on your computer:
+
+| Report | What it means | State |
+|---|---|---|
+| `client_opened` | `rustdesk --connect` started, with what `rustdesk --config` did first (`applied`, `failed`, `timed_out`, `not_sent`) | Client opened |
+| `client_launch_failed` · `client_start_failed` | RustDesk could not be started (the OS's error, printable characters only) | Failed |
+| `transport_reported` · `rendezvous_unreachable` / `relay_unreachable` | a TCP connect from your computer to this server's hbbs (21116) or hbbr (21117) got no answer in two seconds, as the Connect script's probe | none |
+| `client_process_observed` | the RustDesk process was still `running` after about four seconds, or had `exited`, with the exit code the OS gave | none |
+
+The reasons are the Connect script's closed lists; anything else, a reason on
+an event that takes none, or a field an event does not take, is a 400.
+
+**What the launcher cannot see**, and so never reports: whether RustDesk
+connected, whether the person at the device was asked or answered (consent),
+or when the session ends. RustDesk does not tell the program that started it
+any of those. An exit code 0 within a few seconds is usual: `rustdesk
+--connect` often hands the request to a RustDesk that is already running and
+exits, and the launcher cannot see what that one did. A launch failure after a
+connection was confirmed ends nothing.
 
 The Sessions page's **Open now** count is open sessions only; reachable
 devices are listed under it and counted apart (*agent checking in*, *agent

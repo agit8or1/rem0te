@@ -491,6 +491,13 @@ jobs:
       - name: Remote health tests
         run: node apps/api/scripts/unit-remote-health.mjs
 
+      # The desktop launcher's reports (0.200, §195): the launcher may say
+      # only that RustDesk started or did not, never a connection or an end;
+      # its observations are put in words from closed lists; the DTO and the
+      # Rust launcher use the Connect script's reason lists.
+      - name: Launcher report tests
+        run: node apps/api/scripts/unit-launcher-report.mjs
+
       # Admin → Security (0.74): every host parser (sshd config with includes,
       # ufw, ss, apt, fail2ban, Caddyfile, certificate dates, headers, npm
       # audit) against fixtures, the closed command list against the host
@@ -1309,6 +1316,11 @@ jobs:
       - name: cargo check --locked
         working-directory: apps/launcher/src-tauri
         run: cargo check --locked --all-targets
+      # 0.200.0 (§195): report.rs's unit tests (what the launcher sends, the
+      # closed lists, the probe host and credential checks).
+      - name: cargo test --locked --lib
+        working-directory: apps/launcher/src-tauri
+        run: cargo test --locked --lib
 
   # The end-to-end suites, against a disposable Postgres. Until 0.30.1 these
   # ran only by hand while .github/SECURITY.md said CI ran them. Each suite

@@ -1,5 +1,7 @@
+use crate::report::{self, ConfigOutcome, Report, Reporter};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use url::Url;
 
@@ -26,6 +28,16 @@ struct ValidateData {
     /// configured — then we connect with whatever the client already has.
     #[serde(rename = "rustdeskConfig")]
     rustdesk_config: Option<String>,
+    /// 0.200.0 (§195): the host this server's hbbs and hbbr listen on, which
+    /// the launcher probes (TCP 21116 and 21117). From this server, never
+    /// from the link.
+    #[serde(rename = "relayHost")]
+    relay_host: Option<String>,
+    /// 0.200.0 (§195): the report credential for this link's one session: five
+    /// minutes, for POST /launcher/report only. Absent when the link names no
+    /// session, or the server is older.
+    #[serde(rename = "reportToken")]
+    report_token: Option<String>,
     // `sessionId` is also returned, but the launcher no longer needs it: the
     // server records the session event itself at validation time. Serde
     // ignores response fields we do not declare.
@@ -139,16 +151,37 @@ pub async fn handle_launch_url(
         .target_rustdesk_id
         .ok_or_else(|| "No target RustDesk ID".to_string())?;
 
-    // Spawn RustDesk
-    spawn_rustdesk(&rustdesk_id, data.rustdesk_config.as_deref(), app.clone()).await?;
+    // 0.200.0 (§195): reports go to this launcher's own server only, with the
+    // credential redemption just handed out, about this session only.
+    let reporter = report::report_token(data.report_token.as_deref())
+        .and_then(|t| Reporter::new(&api_base, t));
+    let probe_host = report::probe_host(data.relay_host.as_deref()).map(str::to_string);
 
-    // The `client_opened` event is recorded server-side by /launcher/validate.
+    // Spawn RustDesk
+    match spawn_rustdesk(&rustdesk_id, data.rustdesk_config.as_deref(), app.clone()).await {
+        Err(e) => {
+            if let Some(r) = &reporter {
+                r.send(&Report::start_failed(&e)).await;
+            }
+            return Err(e);
+        }
+        Ok((config, child)) => {
+            if let Some(r) = &reporter {
+                observe(r, config, child, probe_host.as_deref()).await;
+            }
+        }
+    }
+
+    // Redemption itself is recorded server-side by /launcher/validate (the
+    // launcher acknowledged its link). Everything after it goes through
+    // `observe` with the report credential (0.200, §195).
     //
-    // This used to POST it to /sessions/:id/events with the launcher token as
-    // a bearer credential, which could never succeed: that route is behind
-    // JwtAuthGuard and a launcher token is signed with LAUNCHER_TOKEN_SECRET,
-    // not JWT_SECRET. Because the result was discarded, it failed silently on
-    // every launch and sessions never left PENDING.
+    // This used to POST `client_opened` to /sessions/:id/events with the
+    // launcher token as a bearer credential, which could never succeed: that
+    // route is behind JwtAuthGuard and a launcher token is signed with
+    // LAUNCHER_TOKEN_SECRET, not JWT_SECRET. Because the result was
+    // discarded, it failed silently on every launch and sessions never left
+    // PENDING. The report credential is its own, for its own route.
 
     Ok(LaunchResult { rustdesk_id })
 }
@@ -179,11 +212,53 @@ fn find_rustdesk() -> &'static str {
         .unwrap_or("rustdesk")
 }
 
+/// 0.200.0 (§195): report what the launcher can see after starting RustDesk, in
+/// one bounded pass (about `report::WATCH`, at most `WATCH` + two `SEND`s):
+/// that it started, what `--config` did, whether hbbs and hbbr answer a TCP
+/// connect from here, and whether the process was still running or had
+/// exited (with its code) when the watch ended. Not a connection: RustDesk
+/// does not tell the program that started it whether it connected, whether
+/// the person at the device was asked or answered, or when the session ends.
+async fn observe(r: &Reporter, config: ConfigOutcome, mut child: tokio::process::Child, host: Option<&str>) {
+    let started = Instant::now();
+    let opened = Report::ClientOpened { config };
+    let watch = async {
+        // Ok(None): still running; Ok(Some(code)): exited; Err: could not tell.
+        let exit = match tokio::time::timeout(report::WATCH, child.wait()).await {
+            Ok(Ok(status)) => Ok(Some(status.code())),
+            Ok(Err(_)) => Err(()),
+            Err(_) => Ok(None),
+        };
+        (exit, started.elapsed())
+    };
+    let probes = async {
+        match host {
+            Some(h) => tokio::join!(report::probe(h, report::RENDEZVOUS_PORT), report::probe(h, report::RELAY_PORT)),
+            // No relay host from the server: nothing to probe, nothing said.
+            None => (true, true),
+        }
+    };
+    let (_, (exit, elapsed), (hbbs_ok, hbbr_ok)) = tokio::join!(r.send(&opened), watch, probes);
+    // Dropping the handle leaves RustDesk running (kill_on_drop is off).
+    drop(child);
+    tokio::join!(
+        send_opt(r, Report::unreachable(report::RENDEZVOUS_PORT, hbbs_ok)),
+        send_opt(r, Report::unreachable(report::RELAY_PORT, hbbr_ok)),
+        send_opt(r, exit.ok().map(|e| Report::watched(e, elapsed))),
+    );
+}
+
+async fn send_opt(r: &Reporter, report: Option<Report>) {
+    if let Some(x) = report {
+        r.send(&x).await;
+    }
+}
+
 async fn spawn_rustdesk(
     peer_id: &str,
     config: Option<&str>,
     _app: AppHandle,
-) -> Result<(), String> {
+) -> Result<(ConfigOutcome, tokio::process::Child), String> {
     let binary = find_rustdesk();
 
     // Point RustDesk at this server before connecting. `--config` rewrites the
@@ -193,6 +268,7 @@ async fn spawn_rustdesk(
     // A failure here is deliberately not fatal: a client that is already
     // configured correctly still connects fine, and refusing to launch would
     // turn a cosmetic problem into a broken Connect button.
+    let mut outcome = ConfigOutcome::NotSent;
     if let Some(cfg) = config {
         let apply = tokio::process::Command::new(binary)
             .arg("--config")
@@ -201,23 +277,28 @@ async fn spawn_rustdesk(
         // Bounded: this runs on the path a technician is waiting on, and an
         // unbounded await on a third-party binary would turn a hung RustDesk
         // into a Connect button that never does anything at all.
-        match tokio::time::timeout(std::time::Duration::from_secs(10), apply).await {
+        outcome = match tokio::time::timeout(Duration::from_secs(10), apply).await {
             Ok(Ok(status)) if !status.success() => {
                 eprintln!("rustdesk --config exited with {status}; connecting anyway");
+                ConfigOutcome::Failed
             }
             Ok(Err(e)) => {
                 eprintln!("Could not apply RustDesk server config: {e}; connecting anyway");
+                ConfigOutcome::Failed
             }
-            Err(_) => eprintln!("rustdesk --config timed out; connecting anyway"),
-            Ok(Ok(_)) => {}
-        }
+            Err(_) => {
+                eprintln!("rustdesk --config timed out; connecting anyway");
+                ConfigOutcome::TimedOut
+            }
+            Ok(Ok(_)) => ConfigOutcome::Applied,
+        };
     }
 
-    tokio::process::Command::new(binary)
+    let child = tokio::process::Command::new(binary)
         .arg("--connect")
         .arg(peer_id)
         .spawn()
         .map_err(|e| format!("Failed to spawn RustDesk: {e}"))?;
 
-    Ok(())
+    Ok((outcome, child))
 }
