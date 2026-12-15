@@ -4042,6 +4042,17 @@
       "note": "Found in the 0.145 audit (Batch 1.3): GitHub's latest published release is v0.103.0 (2026-11-30) while main and production moved on; tags stop there too, and there is no release workflow. The owner recorded the gap as unintentional on 2026-12-09: a manual step that stopped after 2026-11-30 (v0.100.1-v0.103.0 were a hand backfill created seconds apart). Decided: the integrator prepares an evidence bundle and a draft release per version, backfilling 0.104.0 onward oldest first, and the owner publishes; nothing publishes automatically. 0.163 writes the process down (docs/releases.md) and builds the evidence (ops.release-evidence); no draft release has been created yet, so early."
     },
     {
+      "id": "ops.e2e-winget-index-leftover",
+      "area": "releases",
+      "title": "Find what left a winget index in CI's scratch database before e2e-software-catalog",
+      "docs": "docs/releases.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.199.0",
+      "note": "Recorded in 0.199.0. CI's e2e job on main at 0.198.1 (run 49358252721) failed e2e-software-catalog with 'the scratch database already holds a winget index'. Not the index sweep: run-e2e.sh has exported WINGET_INDEX_SWEEP=off since 0.41 and every self-starting suite inherits it. Only e2e-software-browse writes the index (and deletes it in clean-up, after its catalog entries; a failed earlier delete in that try block would skip it). The next main run (0.198.2) passed. Cause not found; not claimed fixed."
+    },
+    {
       "id": "ops.upgrade-from-0103",
       "area": "releases",
       "title": "Upgrade from v0.103.0, and back up and restore, on disposable databases",

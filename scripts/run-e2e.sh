@@ -83,13 +83,6 @@ export AGENT_AUTO_UPDATE=off
 # sessions, prunes old self-help runs and fails runs never reported on.
 # e2e-tray runs its own API with it off and drives every expiry itself.
 export TRAY_SWEEP=off
-# The winget index sweep (0.42) downloads Microsoft's real index from its CDN
-# every day. Left on, any suite whose API runs long enough read the real
-# index in CI, which no test may do, and filled winget_packages, so
-# e2e-software-catalog (which refuses a database that already holds an index)
-# failed on main from 0.198.1 (0.199.0). The catalog suites serve their own
-# index on loopback (WINGET_INDEX_URL) and set it off themselves.
-export WINGET_INDEX_SWEEP=off
 # Automatic migration to the signed agent (0.37) asks standard Windows agents
 # to migrate as soon as a signed agent is published — in every suite that
 # publishes one and heartbeats a standard agent, which would hand those

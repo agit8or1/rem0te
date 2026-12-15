@@ -45,18 +45,17 @@ reported vulnerability is answered.
   gets a new date before the 90 days run out. `check-security-invariants.mjs`
   holds the three lines.
 
-### Fixed
+### Known issue
 
-- **CI's e2e job read Microsoft's real winget index.** `run-e2e.sh` turns
-  every background sweep off for its suites, but not the winget index sweep
-  (0.42). So any suite whose API ran long enough downloaded the real index
-  from Microsoft's CDN, which no test may do, and filled `winget_packages`.
-  `e2e-software-catalog` refuses a database that already holds an index, and
-  it failed that way on main from 0.198.1 (`0 passed, 1 failed`: "the
-  scratch database already holds a winget index").
-  - `run-e2e.sh` now exports `WINGET_INDEX_SWEEP=off`.
-  - The catalog suites serve their own index on loopback
-    (`WINGET_INDEX_URL`) with the sweep off, as before.
+- **`e2e-software-catalog` failed once on main at 0.198.1** (`0 passed, 1
+  failed`: "the scratch database already holds a winget index"). Something
+  earlier in that run left rows in `winget_packages`. It was not the winget
+  index sweep: `run-e2e.sh` has exported `WINGET_INDEX_SWEEP=off` since 0.41,
+  and every suite that starts its own API inherits it. Of the earlier
+  suites, only `e2e-software-browse` writes the index, and it deletes it in
+  its clean-up. The next run on main (0.198.2) passed, and so did this
+  release's. The cause is not found, so it is recorded
+  (`ops.e2e-winget-index-leftover`) rather than claimed fixed.
 
 ### Verified
 
@@ -75,7 +74,7 @@ reported vulnerability is answered.
 - The security invariants all hold, including §193's five checks. ESLint
   and `tsc` are clean.
 
-Roadmap: `sec.csp-image-origins` (complete, automated), `sec.disclosure-timelines` (complete, automated)
+Roadmap: `sec.csp-image-origins` (complete, automated), `sec.disclosure-timelines` (complete, automated), `ops.e2e-winget-index-leftover` (new, not started)
 
 ---
 
