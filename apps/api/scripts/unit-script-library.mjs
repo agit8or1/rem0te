@@ -173,5 +173,40 @@ const has = (src, rule) => rules(src).includes(rule);
   check('rules stay fast on long hostile lines', Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
 }
 
+// ── 0.206 (§200): independent review for high risk ──────────────────────────
+{
+  const acc = require(join(here, '..', 'dist', 'script-library', 'access.js'));
+  const R = (risk, version, prior = [], high = false) => d.reviewReason({ risk, version }, prior, high);
+  check('§200: a high-risk version needs an independent review', R('high', 1) === 'high_risk');
+  check('§200: low and medium with no high history do not', R('low', 1) === null && R('medium', 3, [{ version: 1, risk: 'low', independent: false }, { version: 2, risk: 'medium', independent: false }]) === null);
+  check('§200: content once declared high needs review even saved as low (no dodging by relabelling)', R('low', 1, [], true) === 'high_risk_content');
+  check('§200: lowering a script from high needs a second person', R('low', 2, [{ version: 1, risk: 'high', independent: false }]) === 'risk_lowered');
+  check('§200: …even when the high version was itself independently approved (the downgrade is the change)', R('medium', 2, [{ version: 1, risk: 'high', independent: true }]) === 'risk_lowered');
+  check('§200: …and when edited from an older low version (the base does not matter, the script history does)', R('low', 3, [{ version: 1, risk: 'low', independent: false }, { version: 2, risk: 'high', independent: false }]) === 'risk_lowered');
+  check('§200: once a lower version after the newest high one is independently approved, later low edits are automatic again',
+    R('low', 4, [{ version: 1, risk: 'high', independent: true }, { version: 2, risk: 'low', independent: true }, { version: 3, risk: 'low', independent: false }]) === null);
+  check('§200: a newer high version re-arms the rule', R('low', 5, [{ version: 1, risk: 'high', independent: true }, { version: 2, risk: 'low', independent: true }, { version: 4, risk: 'high', independent: true }]) === 'risk_lowered');
+  check('§200: versions after the new one are not history', R('low', 2, [{ version: 3, risk: 'high', independent: false }]) === null);
+  check('§200: every reason has words', ['high_risk', 'high_risk_content', 'risk_lowered'].every((k) => d.REVIEW_REASON_TEXT[k]?.length > 20));
+  check('§200: the risk is part of the definition hash, and the content hash is what an approval binds',
+    d.hashVersion({ language: 'powershell', targetOs: 'windows', risk: 'high', parameters: [], content: 'x' }).definitionSha256 !== d.hashVersion({ language: 'powershell', targetOs: 'windows', risk: 'low', parameters: [], content: 'x' }).definitionSha256);
+  const I = acc.independentlyApproved;
+  check('§200: independent = approved, neither automatic nor self-reviewed, or countersigned',
+    I({ status: 'APPROVED', autoApproved: false, selfReviewed: false }) && !I({ status: 'APPROVED', autoApproved: true, selfReviewed: false }) && !I({ status: 'APPROVED', autoApproved: false, selfReviewed: true })
+      && I({ status: 'APPROVED', autoApproved: true, selfReviewed: false, countersigned: true }) && !I({ status: 'IN_REVIEW', autoApproved: false, selfReviewed: false }) && !I({ status: 'REJECTED', autoApproved: false, selfReviewed: false, countersigned: true }));
+  const P = acc.proposable;
+  check('§200: low/medium approved automatically are proposable (unchanged from 0.197)', P({ status: 'APPROVED', reviewRequired: false, autoApproved: true, selfReviewed: false }));
+  check('§200: a version needing review is proposable only once independently approved',
+    !P({ status: 'APPROVED', reviewRequired: true, autoApproved: true, selfReviewed: false }) && !P({ status: 'APPROVED', reviewRequired: true, autoApproved: false, selfReviewed: true })
+      && P({ status: 'APPROVED', reviewRequired: true, autoApproved: false, selfReviewed: false }) && P({ status: 'APPROVED', reviewRequired: true, autoApproved: true, selfReviewed: false, countersigned: true })
+      && !P({ status: 'IN_REVIEW', reviewRequired: true, autoApproved: false, selfReviewed: false }));
+  const base = { status: 'APPROVED', contributorIds: ['ann', 'bob'], autoApproved: true, selfReviewed: false };
+  check('§200: for a version needing review, the contributors of an unreviewed (automatic) base count too',
+    JSON.stringify(d.reviewContributors(['cy'], base, true).sort()) === '["ann","bob","cy"]');
+  check('§200: …not of an independently reviewed base, and not for a version that needs no review',
+    JSON.stringify(d.reviewContributors(['cy'], { ...base, countersigned: true }, true)) === '["cy"]' && JSON.stringify(d.reviewContributors(['cy'], base, false)) === '["cy"]'
+      && JSON.stringify(d.reviewContributors(['cy'], { ...base, autoApproved: false }, true)) === '["cy"]');
+}
+
 console.log(`unit-script-library: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

@@ -2,7 +2,9 @@
 
 rem0te has a **script library**: PowerShell scripts that are written and versioned in the portal. From 0.197 a
 saved version is **approved automatically** and proposed to the approval signer by itself; see
-[Approved automatically, flags and deleting](#approved-automatically-flags-and-deleting-0197). An approved version
+[Approved automatically, flags and deleting](#approved-automatically-flags-and-deleting-0197). From 0.206 a
+**high-risk** version is the exception: it waits for a **second person** who did not write it; see
+[High risk needs a second person](#high-risk-needs-a-second-person-0206). An approved version
 runs on Windows devices only as a signed approved action (`windows.script.run@1`), under the approval signer's own
 rule: its passkey approvers, or direct mode.
 
@@ -17,7 +19,8 @@ rule: its passkey approvers, or direct mode.
 |---|---|
 | **Scripts** | Name, scope (**global**, set by a Platform Admin, or **one customer**), and a list of versions |
 | **Versions** | Immutable. Each holds the content, its SHA-256, description, language (PowerShell), target OS (Windows), risk level and declared parameters. Editing makes a new version; nothing changes a version once it is written, and the database refuses to change it too |
-| **Approval (0.197)** | **Automatic.** Saving a version approves it, after a fresh sign-in, recorded as *Rem0te: approved automatically, not reviewed*, never as a review. Before 0.197 a second person reviewed each version (Draft → In review → Approved or Rejected); that path is kept only for versions from before it |
+| **Approval (0.197)** | **Automatic** for low and medium risk. Saving a version approves it, after a fresh sign-in, recorded as *Rem0te: approved automatically, not reviewed*, never as a review. Before 0.197 a second person reviewed each version (Draft → In review → Approved or Rejected) |
+| **High risk (0.206)** | **A second person.** A high-risk version, high-risk content saved again at a lower risk, or an edit that lowers a script's risk from high waits **In review** until someone who wrote none of it approves it, over the exact hash they read. Its author can't, even in direct mode |
 | **Flag, edit, delete (0.197)** | Anyone who can see a script may **flag** it with a reason. Only **Platform Admins** edit it (each edit is a new version, approved automatically) or **delete** it (with a reason; it stops running and disappears, its history stays) |
 | **Static checks** | Shown to the reviewer as warnings: `Invoke-Expression`, download-and-run, `-EncodedCommand`, credential material, disabling Defender, `Set-ExecutionPolicy`, restarts, hidden Unicode and more. They **flag**; they never block and never mean a script is safe |
 | **Diff** | Any two versions of a script, line by line |
@@ -83,6 +86,63 @@ proposal of it is accepted, and within a minute its live allowlist entries are r
 refuse it. Its versions, run history, flags and audit trail stay, and its name is freed for a new script.
 Deleting can't be undone.
 
+## High risk needs a second person (0.206)
+
+The owner's decision of 2026-12-15 (*independent review for high risk*), which partly reverses 2026-12-13's.
+
+**What waits.** A version is **not** approved when it is saved if any of these is true:
+
+- it is declared **high** risk;
+- its exact content (its SHA-256) was declared high risk in any version, so saving the same bytes again as low
+  or medium doesn't skip the review;
+- the script has a high-risk version and nothing after the newest of them has been independently approved. So
+  lowering a script's risk from high needs a second person once. After that, low-risk edits are approved on
+  save again.
+
+Such a version is saved **In review** and its page says **Waiting for a second person**. The library list and the
+pending-approvals menu show the same. Low and medium risk are otherwise approved on save, exactly as in 0.197.
+
+**Who approves it.** Anyone with the review right for the script (a customer's `scripts:review`; for a global
+script a Platform Admin or an independent reviewer) who **contributed none of it**. That excludes its author and
+anyone who wrote an unreviewed version it was edited from. The comparison is on the person, so it holds whether
+they act as a Platform Admin, in another customer, or through a technician assignment. **Direct mode doesn't
+change this**: the 0.40 self-review is never offered for such a version. Approving asks for a fresh sign-in and
+records the content hash the reviewer's page showed. Any later edit is a new version that needs its own approval.
+The database (migration 0172) refuses an automatic or self-reviewed approval of such a version, and refuses a
+version written without the flag the rule gives it.
+
+**Proposing it.** Nothing proposes a high-risk version to the approval signer until it has that approval: not the
+automatic sweep, not *Enable* (`INDEPENDENT_REVIEW_REQUIRED`, before the signer is asked), and not the signer
+itself. The signer refuses a high-risk proposal whose reviewer is the automatic approver or one of its
+contributors (`independent_review_required`), in direct mode too.
+
+**Versions approved before 0.206.** A high-risk version that 0.197 approved automatically (or that its author
+self-reviewed in direct mode) **was not revoked**. If it was already on the signer's allowlist it keeps running,
+and so do the schedules that use it. It is marked **Not independently reviewed** on its page, in the library list
+and in pending approvals. It isn't proposed automatically, so a version that never reached the signer stays off
+it. A reviewer who wrote none of it can approve it from its page. Because an approved version can't change, this
+is recorded as a **countersignature** (who, when, the hash, the note). The version can then be proposed, and the
+signer is told who reviewed it. It can't be rejected: flag it, or a Platform Admin deletes the script.
+
+### The proposal queue (0.206)
+
+The automatic proposals are a queue the database keeps, so none is starved, duplicated or forgotten:
+
+- **Who is next** is decided in the database: the newest approved version of each undeleted script with no
+  allowlist entry, that may be proposed, isn't being sent by another API instance and isn't waiting out a retry.
+  Each pass takes 50, in order, from where the last pass stopped. Before 0.206 one query took the first 200
+  approved versions in script order, superseded and refused ones included, so 200 of those could keep a new
+  script off the signer for good.
+- **Each proposal is recorded before it is sent**: its allowlist id and exact bytes are chosen once. If the signer
+  stores it and the answer is lost, the next attempt sends the same bytes and the signer returns the entry it
+  already has, so there is never a second entry. Two API instances can't send the same one at once.
+- **A refusal is retried** after 1, 2, 4 … minutes, at most 6 hours apart. After 8 attempts, or at once for a
+  refusal that can't change (revoked content, a malformed proposal), it **gives up**. That is audited
+  (`SCRIPT_ALLOWLIST_PROPOSAL_FAILED`) and shown in the Run panel with the last error. *Enable* tries again.
+- **Monitoring**: `/healthz` with its token, and so `rem0te-external-check.py`, reports how many versions are
+  waiting, retrying, given up, not independently reviewed, and how many deleted scripts' entries aren't revoked
+  yet, with the oldest wait.
+
 ## The master catalog and enabling (0.111)
 
 Global scripts are now called the **master catalog**: scripts written once for every customer. Rem0te ships a
@@ -123,7 +183,8 @@ Windows computer**: each passes the library's own rules and parses under PowerSh
 
 The API adds each starter script once, when no master-catalog script has its name, written by *Rem0te starter
 catalog* (not a person). It never changes or re-adds one. **From 0.197 each is approved automatically and proposed
-to the signer** like any saved script, so with the signer in direct mode the starter set can be run within a
+to the signer** like any saved script (from 0.206 a high-risk one would wait In review for a second person; none of
+the starter set is high risk), so with the signer in direct mode the starter set can be run within a
 minute of the upgrade. Before 0.197 each arrived In review and waited for a reviewer and an L3 enabler. Delete
 one you don't want, or flag it.
 
@@ -368,7 +429,7 @@ for 90 days. Write scripts that print what the technician needs, not everything 
 | **Add a script** (approved on save, 0.197) | `scripts:author` (a Business Owner holds it), with a fresh sign-in | A Platform Admin, with a fresh sign-in |
 | **Edit, delete, resolve a flag** (0.197) | A Platform Admin | A Platform Admin |
 | **Flag** (0.197) | Anyone who can see it | Anyone who can see it |
-| **Approve, reject** | Automatic from 0.197. Before: `scripts:review`, not a contributor | Automatic from 0.197. Before: a Platform Admin or an independent reviewer |
+| **Approve, reject** | Automatic from 0.197 for low and medium risk. High risk (0.206), and before 0.197: `scripts:review`, not a contributor | Automatic from 0.197 for low and medium risk. High risk (0.206), and before 0.197: a Platform Admin or an independent reviewer, not a contributor |
 | **Enable (propose to the signer), revoke** | `scripts:enable` (0.111: L3 and above; a Business Owner holds it) | A Platform Admin, or the platform permission `scripts:enable` (0.111) |
 | **Request a run** | Library visibility **and** `actions:request` (higher risk) on every device named, of that customer | Library visibility and `actions:request` on every device named, of one customer |
 | **Add to the allowlist, approve a run** | Two people on the approval signer's roster for that customer, not the proposer or requester, not a contributor. 0.40 direct mode: nobody — the proposal (signer's `default` direct) or the request (the customer direct) is the decision, after a fresh sign-in | Two roster approvers for every customer (`*`); likewise |
@@ -431,6 +492,10 @@ The signer doesn't run its own static checks; its approvers read the content on 
 |---|---|---|
 | Portal | `NOT_APPROVED` | The version isn't approved in the library |
 | Portal | `NOT_A_REVIEWER` | Reviewing needs the review permission (global: Platform Admin or independent reviewer) |
+| Portal | `SAME_PERSON` | You wrote or edited this content. A high-risk version needs someone else, even in direct mode (0.206) |
+| Portal | `INDEPENDENT_REVIEW_REQUIRED` | The version needs an independent review and has none, so it isn't proposed to the signer (0.206) |
+| Portal | `APPROVE_ONLY`, `ALREADY_REVIEWED` | A version approved before 0.206 can be countersigned, once, but not rejected (0.206) |
+| Portal | `PROPOSAL_IN_PROGRESS` | Another API instance is proposing this version right now (0.206) |
 | Portal | `SCRIPTS_ENABLE_REQUIRED` | Enabling (proposing) or revoking needs Enable scripts, L3 and above (master catalog: Platform Admin or the platform permission) (0.111) |
 | Portal | `SCRIPT_NOT_ALLOWLISTED` | The version has no ACTIVE entry on the signer's allowlist |
 | Portal | `SCRIPT_REVOKED` | The version's content was revoked; propose a new version |
@@ -439,6 +504,7 @@ The signer doesn't run its own static checks; its approvers read the content on 
 | Portal | `ACTION_NOT_DIRECT` | A script run was requested from the Actions tab route |
 | Portal | `ENDPOINT_NOT_READY` | The device's agent doesn't report `windows.script.run@1` (a signed agent from 0.34 on) |
 | Signer | `hash_mismatch`, `script_id_reused`, `script_revoked` | On a proposal |
+| Signer | `independent_review_required` | A high-risk proposal whose reviewer is the automatic approver or a contributor, in every mode (0.206) |
 | Signer | `contributor_cannot_approve`, `requester_cannot_approve`, `already_decided`, `not_authorized` | On an allowlist or run decision |
 | Signer | `script_not_allowlisted`, `script_revoked`, `script_mismatch`, `arguments_not_allowed` | On a run plan (admission and signing) |
 | Agent | `script_missing`, `script_mismatch`, `bad_declarations`, `arguments_not_allowed`, `contributor_approved`, `no_content`, `content_mismatch` | Refused before anything runs |

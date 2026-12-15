@@ -5,6 +5,7 @@ import { AuditChainService } from '../audit/audit-chain.service';
 import { SignerClient } from '../actions/signer.client';
 import { Public } from '../common/decorators/public.decorator';
 import { readVersion } from './version';
+import { proposalQueueHealth } from '../script-run/proposal-sql';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
@@ -13,6 +14,8 @@ import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/ro
  * With `x-rem0te-health-token` equal to HEALTH_TOKEN: the database, the audit
  * chain's seal / export / verify lag, active containment, and whether the
  * approval signer answers — counts and ages only, no names or addresses.
+ * 0.206: and the script proposal queue (waiting, retrying, given up, not
+ * independently reviewed, revocations pending; sec.script-proposal-queue).
  *
  * A compromised portal can lie here. The external check is for the failures
  * that are not an attack (a stuck sealer, a dead export, a stopped signer),
@@ -44,6 +47,7 @@ export class HealthController {
     const now = new Date();
     const chain = db ? await this.chain.status(now).catch(() => null) : null;
     const pauses = db ? await this.prisma.containmentPause.groupBy({ by: ['scope'], where: { clearedAt: null }, _count: { _all: true } }).catch(() => []) : [];
+    const scripts = db ? await proposalQueueHealth(this.prisma, now).catch(() => null) : null;
     let signer: 'not_configured' | 'up' | 'down' = 'not_configured';
     if (this.signer.configured()) { try { signer = (await this.signer.pauses()).status === 200 ? 'up' : 'down'; } catch { signer = 'down'; } }
     const body = {
@@ -54,6 +58,7 @@ export class HealthController {
         exportConfigured: chain.export.configured.length > 0, exportLagSeconds: chain.export.lagSeconds, exportError: !!chain.export.error,
         verifiedAt: chain.verify.at, verifyOk: chain.verify.ok, checkpointsSigned: chain.checkpoints.signed,
       } : null,
+      scripts,
       containment: { global: pauses.find((p) => p.scope === 'GLOBAL')?._count._all ?? 0, business: pauses.find((p) => p.scope === 'BUSINESS')?._count._all ?? 0 },
     };
     if (!db) throw new HttpException(body, HttpStatus.SERVICE_UNAVAILABLE);

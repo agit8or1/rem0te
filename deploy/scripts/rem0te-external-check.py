@@ -100,6 +100,15 @@ def main(argv):
                         problems.append(f"audit: last verified {int(age)} s ago")
             c = h.get("containment") or {}
             facts["containment"] = c
+            # 0.206: the script proposal queue (sec.script-proposal-queue).
+            sq = h.get("scripts") or {}
+            facts["scripts"] = sq
+            if sq.get("failed"):
+                problems.append(f"scripts: {sq['failed']} automatic proposal(s) to the approval signer gave up (see the script's Run panel)")
+            if (sq.get("oldestWaitingSeconds") or 0) > 3600:
+                problems.append(f"scripts: an approved script has waited {sq['oldestWaitingSeconds']} s to be proposed to the approval signer")
+            if sq.get("revocationsPending"):
+                problems.append(f"scripts: {sq['revocationsPending']} allowlist entr(y/ies) of deleted scripts not yet revoked on the signer")
     except Exception as e:  # noqa: BLE001 — any failure is a finding
         problems.append(f"portal: unreachable ({e.__class__.__name__}: {e})")
 

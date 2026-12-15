@@ -194,6 +194,9 @@ enum ActivityAction {
   SCRIPT_VERSION_CREATED
   SCRIPT_VERSION_SUBMITTED
   SCRIPT_VERSION_AUTO_APPROVED
+  SCRIPT_VERSION_HELD_FOR_REVIEW
+  SCRIPT_VERSION_COUNTERSIGNED
+  SCRIPT_ALLOWLIST_PROPOSAL_FAILED
   SCRIPT_DELETED
   SCRIPT_FLAGGED
   SCRIPT_FLAG_RESOLVED
@@ -4221,13 +4224,64 @@ model ScriptVersion {
   /// 0.197: approved automatically when saved; nobody reviewed it. The
   /// approver is then 'rem0te-auto-approval' (0166 CHECKs and trigger).
   autoApproved   Boolean             @default(false)
+  /// 0.206 (§200): needs an independent review — high risk, content once
+  /// declared high, or a risk lowered from high. Never approved automatically
+  /// or self-reviewed; fixed when written (0172 trigger).
+  reviewRequired Boolean             @default(false)
 
   // 0.34: the approval signer's allowlist entry for this version, as last
   // mirrored. The signer's own copy is the one that decides.
   allowlistEntries ScriptAllowlistEntry[]
+  /// 0.206: an independent review of a version approved without one.
+  countersign      ScriptCountersign?
+  /// 0.206: the automatic proposal queue's row for this version.
+  proposalState    ScriptProposalState?
 
   @@unique([scriptId, version])
   @@index([scriptId, status])
+  @@index([contentSha256])
+}
+
+/// 0.206 (§200): an independent review of a version that was approved
+/// automatically or self-reviewed before it needed one. Written once, by
+/// someone who contributed none of it, over its own content hash (0172).
+model ScriptCountersign {
+  scriptVersionId String        @id
+  scriptVersion   ScriptVersion @relation(fields: [scriptVersionId], references: [id], onDelete: Cascade)
+  reviewerId      String
+  reviewedSha256  String
+  note            String
+  createdAt       DateTime      @default(now())
+}
+
+/// 0.206: one version being proposed to the approval signer. The allowlist id
+/// and the proposal are chosen once and resent verbatim (recovery without a
+/// duplicate); a lease, exponential backoff and a bounded number of attempts.
+model ScriptProposalState {
+  scriptVersionId String        @id
+  scriptVersion   ScriptVersion @relation(fields: [scriptVersionId], references: [id], onDelete: Cascade)
+  allowlistId     String        @unique
+  proposal        Json
+  proposedById    String
+  /// PENDING | RECORDED | FAILED
+  status          String        @default("PENDING")
+  attempts        Int           @default(0)
+  nextAttemptAt   DateTime?
+  lastError       String?
+  lastErrorAt     DateTime?
+  leaseOwner      String?
+  leaseUntil      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @default(now()) @updatedAt
+
+  @@index([status, nextAttemptAt])
+}
+
+/// 0.206: where the propose and revoke sweeps stopped.
+model ScriptSweepCursor {
+  name      String   @id
+  cursor    String   @default("")
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 /// 0.197: a person's concern about a script, with their reason. Resolved by
@@ -4266,6 +4320,8 @@ model ScriptAllowlistEntry {
   status          String
   approvalUrl     String
   proposedById    String
+  /// 0.206: the reviewer named to the signer (null before 0.206: the approver).
+  reviewedById    String?
   revokedAt       DateTime?
   revokeReason    String?
   createdAt       DateTime      @default(now())

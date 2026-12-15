@@ -658,6 +658,8 @@ export function newPins(r: PolicyRecord, pins: DevicePins, now: Date): DevicePin
 // content hash can never be proposed again.
 
 export type ScriptStatus = 'AWAITING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED';
+/** The library's automatic approver (script-library/access.ts AUTO_APPROVER_ID; unit-approval-signer checks they agree). Never a person. */
+export const LIBRARY_AUTO_APPROVER_ID = 'rem0te-auto-approval';
 export interface ScriptAllowRecord {
   id: string;
   status: Exclude<ScriptStatus, 'REVOKED'>;
@@ -689,6 +691,14 @@ export function admitScriptProposal(raw: unknown, now: Date, direct = false): Sc
   const sha = sha256Hex(p.content);
   if (sha !== p.contentSha256) throw new Refused('hash_mismatch', `the content hashes to ${sha}, not the ${p.contentSha256} the portal named`);
   if (!direct && p.contributors.some((c) => c.userId === p.reviewedBy.userId)) throw new Refused('invalid_script', 'the library reviewer is listed as a contributor');
+  // 0.206 (§200, the owner's decision of 2026-12-15): a high-risk script is
+  // admitted only with an independent library review, in every mode —
+  // direct mode included, where nothing else stands between a proposal and
+  // an ACTIVE entry. Not the automatic approver, not one of its contributors.
+  // The portal refuses first (access.ts proposable); this holds if it does not.
+  if (p.risk === 'high' && (p.reviewedBy.userId === LIBRARY_AUTO_APPROVER_ID || p.contributors.some((c) => c.userId === p.reviewedBy.userId))) {
+    throw new Refused('independent_review_required', 'a high-risk script is added only after someone who did not write or edit it approved it in the library');
+  }
   const block = scriptBlockOf(p);
   return {
     id: p.allowlistId, status: direct ? 'ACTIVE' : 'AWAITING_APPROVAL', proposal: p, contentSha256: block.contentSha256, definitionSha256: block.definitionSha256,

@@ -336,14 +336,20 @@ async function all() {
     let rows = [];
     for (let i = 0; i < 40; i++) {
       rows = await prisma.script.findMany({ where: { scope: 'GLOBAL', name: { in: names } }, include: { versions: true } });
-      if (rows.length === names.length && rows.every((x) => x.versions.some((v) => v.status === 'APPROVED'))) break;
+      // 0.206 (§200): a high-risk starter script waits In review for a second person instead.
+      if (rows.length === names.length && rows.every((x) => x.versions.some((v) => v.status === 'APPROVED' || (v.status === 'IN_REVIEW' && v.reviewRequired)))) break;
       await new Promise((res) => setTimeout(res, 250));
     }
     check(names.length >= 26 && rows.length === names.length, `every starter script is in the master catalog once (${rows.length}/${names.length})`);
     const ours = rows.filter((x) => x.createdById === cat.STARTER_AUTHOR_ID);
     check(ours.every((x) => x.versions.find((v) => v.version === 1)?.authorId === cat.STARTER_AUTHOR_ID && x.versions.every((v) => v.decidedById !== cat.STARTER_AUTHOR_ID)),
       'each starter version 1 is written by the starter catalog, which approves nothing itself');
-    check(ours.every((x) => x.versions.some((v) => v.status === 'APPROVED' && v.autoApproved && v.decidedById === 'rem0te-auto-approval')), 'each is approved automatically, recorded as such');
+    const risk = new Map(cat.STARTER_SCRIPTS.map((x) => [x.name, x.risk]));
+    check(ours.filter((x) => risk.get(x.name) !== 'high').every((x) => x.versions.some((v) => v.status === 'APPROVED' && v.autoApproved && v.decidedById === 'rem0te-auto-approval')), 'each low- and medium-risk one is approved automatically, recorded as such');
+    // 0.206 (§200, the owner's decision of 2026-12-15): high risk waits for a second person, even from the starter catalog.
+    const highs = ours.filter((x) => risk.get(x.name) === 'high');
+    // (No starter script is high risk today; the rule is proven on saved scripts in e2e-script-high-risk.mjs.)
+    check(highs.every((x) => x.versions.every((v) => v.status === 'IN_REVIEW' && v.reviewRequired && !v.autoApproved && !v.decidedById)), `any high-risk one waits In review for an independent reviewer, approved by nobody (${highs.length} today)`, JSON.stringify(highs.map((x) => x.versions.map((v) => v.status))));
     check((await prisma.scriptAllowlistEntry.count({ where: { scriptVersionId: { in: ours.flatMap((x) => x.versions.map((v) => v.id)) } } })) === 0, 'no approval signer is configured here, so nothing was proposed');
     const audits = await prisma.activityLog.count({ where: { action: 'SCRIPT_CREATED', resourceId: { in: ours.map((x) => x.id) }, actorId: null } });
     check(audits === ours.length, 'each starter script was audited when it was added, with no actor', `${audits}/${ours.length}`);

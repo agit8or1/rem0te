@@ -18030,6 +18030,71 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /\brotation-queue\b[^\n]*\bdevice-secret-rotation; do/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
 }
 
+{
+  // §200 (0.206): independent review for high-risk scripts (the owner's
+  // decision of 2026-12-15, partly reversing §187) and the proposal queue.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const body = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  const m172 = read('apps/api/prisma/migrations/0172_script_independent_review/migration.sql');
+  const lib = strip(read('apps/api/src/script-library/script-library.service.ts'));
+  const acc = strip(read('apps/api/src/script-library/access.ts'));
+  const def = strip(read('apps/api/src/script-library/definition.ts'));
+  const run = strip(read('apps/api/src/script-run/script-run.service.ts'));
+  const sql = strip(read('apps/api/src/script-run/proposal-sql.ts'));
+  const sig = strip(read('apps/api/src/approval-signer/core.ts'));
+  check('§200: 0172 fixes reviewRequired at write time with the same rule, and refuses an automatic or self-reviewed approval of such a version',
+    /CREATE TRIGGER "ScriptVersion_review_required" BEFORE INSERT OR UPDATE ON "ScriptVersion"/.test(m172)
+      && /IF NOT NEW\."reviewRequired" AND rem0te_script_review_required\(NEW\."id", NEW\."scriptId", NEW\."version", NEW\."risk", NEW\."contentSha256"\) THEN/.test(m172)
+      && /IF NEW\."reviewRequired" IS DISTINCT FROM OLD\."reviewRequired" THEN/.test(m172)
+      && /IF NEW\."reviewRequired" AND OLD\."status" = 'IN_REVIEW' AND NEW\."status" = 'APPROVED' AND \(NEW\."autoApproved" OR NEW\."selfReviewed"\) THEN/.test(m172)
+      && /SELECT p_risk = 'high'\s*OR EXISTS \(SELECT 1 FROM "ScriptVersion" o WHERE o\."contentSha256" = p_sha AND o\."risk" = 'high'/.test(m172)
+      && /export const RISKS = \['low', 'medium', 'high'\] as const;/.test(def) && /if \(v\.risk === 'high'\) return 'high_risk';\s*if \(contentDeclaredHigh\) return 'high_risk_content';/.test(def),
+    '0172 / definition.ts reviewReason');
+  check('§200: a countersignature is written once, by a non-contributor, over the version\'s own hash, only for a version approved without the review it needs',
+    /CREATE TRIGGER "ScriptCountersign_guard" BEFORE INSERT OR UPDATE OR DELETE ON "ScriptCountersign"/.test(m172)
+      && /IF NOT FOUND OR v\."status" <> 'APPROVED' OR NOT v\."reviewRequired" OR NOT \(v\."autoApproved" OR v\."selfReviewed"\) THEN/.test(m172)
+      && /IF NEW\."reviewedSha256" <> v\."contentSha256" THEN/.test(m172) && /IF NEW\."reviewerId" = v\."authorId" OR NEW\."reviewerId" = ANY \(v\."contributorIds"\)/.test(m172),
+    '0172 ScriptCountersign_guard');
+  const auto = body(lib, 'private async autoApprove(');
+  const rev = lib.slice(lib.indexOf('async review('));
+  const iProbe = rev.search(/if \(self && !selfReviewed\) \{/), iReq = rev.search(/if \(self && v\.reviewRequired\) \{\s*await refuse\('same_person_review_required'\);\s*throw new ForbiddenException\(\{ code: 'SAME_PERSON'/), iHash = rev.search(/if \(d\.expectedSha256 !== v\.contentSha256\) \{/);
+  check('§200: the library holds such a version In review (never auto-approved, never at start-up) and refuses its contributors, direct mode included',
+    auto.indexOf('if (v.reviewRequired) {') > 0 && auto.indexOf('if (v.reviewRequired) {') < auto.indexOf("status: 'APPROVED'") && /action: 'SCRIPT_VERSION_HELD_FOR_REVIEW'/.test(auto) && /return 'IN_REVIEW';/.test(auto)
+      && /status: 'IN_REVIEW', reviewRequired: false/.test(body(lib, 'async approveWaiting('))
+      && iProbe > 0 && iReq > iProbe && iHash > iReq
+      && (lib.match(/contributorIds: [^}]*reviewRequired: !!why,/g) ?? []).length === 3 && /const ids = reviewContributors\(contributorIds, \{ \.\.\.base, countersigned: baseReviewed \}, !!why\);/.test(lib),
+    'script-library.service.ts autoApprove / approveWaiting / review / create / newVersion / seed');
+  check('§200: proposable() is the one rule: approved, and no independent review lacking',
+    /export function proposable\(v: [^)]*\): boolean \{\s*return v\.status === 'APPROVED' && \(!v\.reviewRequired \|\| independentlyApproved\(v\)\);/.test(acc)
+      && /return v\.status === 'APPROVED' && \(\(!v\.autoApproved && !v\.selfReviewed\) \|\| v\.countersigned === true\);/.test(acc)
+      && /AND \(NOT v\."reviewRequired" OR \(NOT v\."autoApproved" AND NOT v\."selfReviewed"\) OR EXISTS \(SELECT 1 FROM "ScriptCountersign" k WHERE k\."scriptVersionId" = v\."id"\)\)/.test(sql),
+    'access.ts / proposal-sql.ts');
+  const prop = body(run, 'async propose(');
+  const send = body(run, 'private async sendProposal(');
+  const sweep = body(run, 'async autoPropose(');
+  check('§200: no path proposes an unreviewed high-risk version: the sweep, a person (before the signer is asked, direct mode or not), and sendProposal itself',
+    prop.indexOf("code: 'INDEPENDENT_REVIEW_REQUIRED'") > 0 && prop.indexOf("code: 'INDEPENDENT_REVIEW_REQUIRED'") < prop.indexOf('allowlistDirect()')
+      && send.indexOf("code: 'INDEPENDENT_REVIEW_REQUIRED'") > 0 && send.indexOf("code: 'INDEPENDENT_REVIEW_REQUIRED'") < send.indexOf('this.claim(') && send.indexOf('this.claim(') < send.indexOf('this.signer.proposeScript(')
+      && /if \(!proposable\(\{ \.\.\.v, countersigned: !!v\.countersign \}\)\) continue;/.test(sweep) && /WHERE \$\{range\} AND \$\{ELIGIBLE\(now\)\}/.test(run),
+    'script-run.service.ts propose / sendProposal / autoPropose');
+  check('§200: the signer refuses a high-risk script without an independent library review, in every mode',
+    /if \(p\.risk === 'high' && \(p\.reviewedBy\.userId === LIBRARY_AUTO_APPROVER_ID \|\| p\.contributors\.some\(\(c\) => c\.userId === p\.reviewedBy\.userId\)\)\) \{\s*throw new Refused\('independent_review_required'/.test(sig)
+      && /export const LIBRARY_AUTO_APPROVER_ID = 'rem0te-auto-approval';/.test(sig),
+    'approval-signer/core.ts admitScriptProposal');
+  check('§200: the queue cannot starve, duplicate or forget: database eligibility from a cursor, a leased row per proposal resent verbatim, persistent backoff',
+    !/take: 200/.test(sweep) && !/refusedUntil/.test(run) && /const ids = await this\.proposalCandidates\(new Date\(now\)\);/.test(sweep) && /await this\.saveCursor\('revoke', nextCursor\(/.test(sweep)
+      && /AND \(p\."status" <> 'PENDING'\$\{now \? Prisma\.sql` OR p\."nextAttemptAt" > \$\{now\} OR p\."leaseUntil" > \$\{now\}`/.test(sql)
+      && /const r = await this\.prisma\.scriptProposalState\.updateMany\(\{ where: \{ scriptVersionId: v\.id, status: had\.status, \.\.\.free \}/.test(run)
+      && /r = await this\.signer\.proposeScript\(proposal\);/.test(send) && /const proposal = st\.proposal as unknown as ScriptProposal;/.test(send)
+      && /r\.body\.id !== st\.allowlistId/.test(send) && /CONSTRAINT "ScriptProposalState_pkey" PRIMARY KEY \("scriptVersionId"\)/.test(m172) && /CREATE UNIQUE INDEX "ScriptProposalState_allowlistId_key"/.test(m172),
+    'script-run.service.ts / proposal-sql.ts / 0172');
+  check('§200: the queue is reported (healthz with its token, the external check) and the paragraph is in docs/security-invariants.md',
+    /scripts,\s*containment:/.test(read('apps/api/src/health/health.controller.ts')) && /proposalQueueHealth\(this\.prisma, now\)/.test(read('apps/api/src/health/health.controller.ts'))
+      && /sq\.get\("failed"\)/.test(read('deploy/scripts/rem0te-external-check.py')) && read('docs/security-invariants.md').includes('§200 (0.206) is independent review for high-risk scripts'),
+    'health.controller.ts / rem0te-external-check.py / docs');
+  check('§200: CI runs the units and the e2e', /\bscript-high-risk\b/.test(read('scripts/run-e2e.sh')) && /unit-script-library\.mjs/.test(read('.github/workflows/ci.yml')) && /unit-script-run\.mjs/.test(read('.github/workflows/ci.yml')), 'run-e2e.sh / ci.yml');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
