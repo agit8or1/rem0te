@@ -6877,4 +6877,24 @@ serves the refusal with a token, with the path token and without one.
 suite runs against a scratch database; no route was refused on a real
 server.
 
+§203 (0.208.1) is the winget index CI found in its scratch database
+(`ops.e2e-winget-index-leftover`): on 2026-12-14 e2e-software-catalog
+refused to start because the database already held a winget index, thirty
+minutes after e2e-software-browse had passed and removed its own.
+`e2e-credential-release.mjs` (0.164) removed every inherited `*_SWEEP`
+switch before starting its API and turned only four back off, so the
+`WINGET_INDEX_SWEEP=off` that `run-e2e.sh` exports never reached that API.
+Thirty seconds after it started, the index sweep downloaded the real winget
+community index from the internet. The suite runs for about 40 seconds, so
+whether the read finished and wrote its 10,000-odd rows before the suite
+stopped the API was a matter of timing, which is why the next run passed.
+That also broke the rule that no test reaches a real outside service. The
+suite now turns every sweep the API reads off, as `e2e-route-access.mjs`
+does. The check reads every script in `apps/api/scripts` that strips the
+inherited switches and fails unless `WINGET_INDEX_SWEEP` is set off again
+after the strip; it also checks `run-e2e.sh` still exports it and that the
+index URL can still be replaced only by a loopback address. The proof is
+CI's own e2e job: e2e-software-catalog runs after e2e-credential-release on
+the same database and refuses a leftover index.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

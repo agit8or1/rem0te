@@ -18203,6 +18203,32 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     p202 > 0 && md.slice(p202, p202 + 9000).includes('**No real Windows computer has run against this release.**'), 'docs/security-invariants.md');
 }
 
+{
+  // §203 (0.208.1): no test API reads the winget index from the internet (ops.e2e-winget-index-leftover).
+  // run-e2e.sh exports WINGET_INDEX_SWEEP=off for every suite; a suite that
+  // removes the inherited *_SWEEP switches must put that one back, or its
+  // API downloads the real index 30 s after it starts (CLAUDE.md: never point
+  // a test at a real outside service) and can leave it in CI's database.
+  const STRIP = /for \(const k of Object\.keys\(env\)\) if \(\/\([^)]*_SWEEP[^)]*\)\$\/\.test\(k\)\) delete env\[k\];/;
+  const restores = (after) => /WINGET_INDEX_SWEEP:\s*'off'/.test(after)
+    || /\[[^\]]*'WINGET_INDEX_SWEEP'[^\]]*\]\) env\[k\] = 'off';/.test(after);
+  const dir = 'apps/api/scripts';
+  const stripping = readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.mjs')).map((f) => `${dir}/${f}`).filter((f) => STRIP.test(read(f)));
+  const leaking = stripping.filter((f) => { const t = read(f); return !restores(t.slice(t.search(STRIP))); });
+  check(`§203: every script that removes the inherited *_SWEEP switches turns WINGET_INDEX_SWEEP off again (${stripping.length} scripts)`,
+    stripping.length >= 3 && leaking.length === 0, leaking.join(', '));
+  check('§203: the reading catches a strip with no restore, and passes the list form and the object form',
+    !restores("delete env[k];\nObject.assign(env, { MONITOR_SWEEP: 'off' });")
+      && restores("for (const k of ['MONITOR_SWEEP', 'WINGET_INDEX_SWEEP']) env[k] = 'off';")
+      && restores("Object.assign(env, { WINGET_INDEX_SWEEP: 'off' });")
+      && STRIP.test("for (const k of Object.keys(env)) if (/(_SWEEP|_SEALER)$/.test(k)) delete env[k];"), 'scripts/check-security-invariants.mjs');
+  check('§203: run-e2e.sh still exports WINGET_INDEX_SWEEP=off, and the index URL is replaced only by a loopback address',
+    /^export WINGET_INDEX_SWEEP=off$/m.test(read('scripts/run-e2e.sh'))
+      && /if \(o && \/\^http:\\\/\\\/127\\\.0\\\.0\\\.1:/.test(read('apps/api/src/software/winget-index.ts')), 'run-e2e.sh / winget-index.ts');
+  const md = read('docs/security-invariants.md');
+  check('§203: docs/security-invariants.md has the paragraph', md.indexOf('§203 (0.208.1)') > 0, 'docs/security-invariants.md');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

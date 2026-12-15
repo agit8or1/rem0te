@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.208.0",
+  "version": "0.208.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 413,
   "levels": {
     "implementation": {
-      "complete": 378,
+      "complete": 379,
       "substantial": 0,
       "partial": 0,
       "early": 2,
-      "not_started": 33
+      "not_started": 32
     },
     "testing": {
       "validated": 67,
-      "automated": 297,
-      "none": 49
+      "automated": 298,
+      "none": 48
     },
     "readiness": {
       "production": 52,
@@ -219,6 +219,7 @@
     "ops.panel-updater-refuses",
     "ops.versions-view",
     "ops.release-evidence",
+    "ops.e2e-winget-index-leftover",
     "ops.upgrade-from-0103",
     "ops.installer-prod-manifest",
     "ops.agent-govulncheck",
@@ -359,7 +360,6 @@
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
     "ops.release-drafts",
-    "ops.e2e-winget-index-leftover",
     "ops.upgrade-vm-from-0103",
     "sec.offboarding-msa-revocation-proof",
     "sec.verify-endpoint-consent",
@@ -711,8 +711,8 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 28,
-      "development": 90,
-      "testing": 41,
+      "development": 93,
+      "testing": 42,
       "readiness": 3
     }
   ],
@@ -2826,8 +2826,8 @@
       "id": "ops.e2e-winget-index-leftover",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
