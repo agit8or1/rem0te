@@ -795,6 +795,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   private async scoped(actor: ActorContext, id: string): Promise<PatchPolicy> {
     const r = PolicyIdRe.test(id) ? await this.prisma.patchPolicy.findUnique({ where: { id } }) : null;
     if (!r) throw new NotFoundException('Policy not found');
+    // 0.214 (§209): the record's own customer first. The per-computer loop below passes vacuously for a record that names no computer, so on its own it let any caller read one.
+    if (!actor.isPlatformAdmin && actor.businessId !== r.customerId) throw new NotFoundException('Policy not found');
     // Every computer it names must be visible to this person.
     const doc = r.document as unknown as PolicyDoc;
     for (const c of doc.rings.flat()) await this.acl.assertEndpointInScope(actor, c.endpointId).catch(() => { throw new NotFoundException('Policy not found'); });

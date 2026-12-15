@@ -144,6 +144,7 @@ export class IntegrationActionsController {
     return out.proposal;
   }
 
+  @ObjectScope('endpoint', 'owner', 'peer')
   @Get('action-proposals/:job_id')
   async get(@Req() req: IntegrationRequest, @Param('job_id') jobId: string) {
     return this.proposals.get(req.integrationPeer!, jobId, header(req, DELEGATION_HEADER));

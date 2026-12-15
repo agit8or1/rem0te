@@ -493,6 +493,19 @@ check it declares but no longer makes. That reading follows calls through
 the route's own services; it cannot see a call made through a variable or a
 callback, so a few reviewed exceptions are listed with their reasons.
 
+From 0.214 each of those declarations is also asked. A test reads the
+inventory and, for every route that takes a record id and is declared
+scoped to the caller's computers, customer, people or own records (297
+routes), asks for a record of another customer as a Business Owner, a
+Business User given one computer, and a technician assigned one computer.
+Every answer must be "not found" or "not allowed", never the other
+customer's data, and nothing of theirs may change. A new route of that kind
+that the test cannot ask fails the build until it is asked or listed with a
+reason. It found one gap, now closed: an action, a patch or software
+deployment or a patch policy that named no computer was readable by anyone
+signed in, because only its computers were checked. Each now checks its own
+customer first.
+
 ---
 
 ## Accounts that are not only one customer's (0.183)

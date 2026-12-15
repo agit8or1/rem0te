@@ -781,6 +781,8 @@ export class SoftwareService {
   private async scoped(actor: ActorContext, id: string): Promise<SoftwareDeployment> {
     const d = Id.safeParse(id).success ? await this.prisma.softwareDeployment.findUnique({ where: { id } }) : null;
     if (!d) throw new NotFoundException('Deployment not found');
+    // 0.214 (§209): the record's own customer first. The per-computer loop below passes vacuously for a record that names no computer, so on its own it let any caller read one.
+    if (!actor.isPlatformAdmin && actor.businessId !== d.customerId) throw new NotFoundException('Deployment not found');
     // Every computer in it must be visible: a deployment is not readable through one of its computers.
     // 0.186 (§176, R01): computers:view (the routes') from the grant on each computer it names.
     for (const r of d.rings as unknown as Ring[]) for (const e of r.endpointIds) await this.acl.assertEndpointInScope(actor, e, CAP.COMPUTERS_VIEW).catch(() => { throw new NotFoundException('Deployment not found'); });

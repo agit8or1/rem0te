@@ -808,6 +808,8 @@ export class ActionsService {
   private async scoped(actor: ActorContext, id: string) {
     const j = await this.prisma.actionJob.findUnique({ where: { id }, include: { targets: true } });
     if (!j) throw new NotFoundException('Action not found');
+    // 0.214 (§209): the record's own customer first. The per-computer loop below passes vacuously for a record that names no computer, so on its own it let any caller read one.
+    if (!actor.isPlatformAdmin && actor.businessId !== j.customerId) throw new NotFoundException('Action not found');
     // Seeing the job needs every computer it names to be in scope: a ring
     // plan is not readable through access to one of its computers.
     for (const t of j.targets) await this.acl.assertEndpointInScope(actor, t.endpointId).catch(() => { throw new NotFoundException('Action not found'); });

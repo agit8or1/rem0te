@@ -56,7 +56,7 @@ export class ActionsController {
     return { success: true, data: await this.actions.request(actor, id, body, undefined, undefined, this.freshMethod(req)) };
   }
 
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'owner')
   @Get('actions/:id')
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.actions.get(actor, id) };

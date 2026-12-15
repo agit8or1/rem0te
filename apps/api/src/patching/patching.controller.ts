@@ -62,7 +62,7 @@ export class PatchingController {
     return { success: true, data: await this.policies.preflight(actor) };
   }
 
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'owner')
   @Get('patching/policies')
   async listPolicies(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.policies.list(actor, businessId) };
@@ -160,7 +160,7 @@ export class PatchingController {
     return { success: true, data: await this.patching.candidates(actor, businessId) };
   }
 
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'owner')
   @Get('patching/deployments')
   async list(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.patching.list(actor, businessId) };
@@ -172,7 +172,7 @@ export class PatchingController {
     return { success: true, data: await this.patching.create(actor, body) };
   }
 
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'owner')
   @Get('patching/deployments/:id')
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.patching.detail(actor, id) };

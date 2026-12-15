@@ -7252,4 +7252,61 @@ the signer; a review from before 0.213 waits until its reviewer signs it;
 the orphan listing and revocation). **No real authenticator has signed an
 attestation**; the passkeys are synthetic.
 
+
+§209 (0.214) is the object scope of every parameterised route, asked
+(`sec.route-object-scope-requests`, `sec.scope-record-customer-first`,
+`docs/access-control.md`). §196 proves a scope call or comparison is
+*reachable* from each route; it cannot prove the call constrains the record
+the route looks up. **Every parameterised session route whose declared
+object scope names `endpoint`, `customer`, `user`, `filtered` or `owner` is
+now asked for another business's record, and must refuse it.**
+
+- **Driven by the inventory, not a sample.** `e2e-route-object-scope.mjs`
+  reads `docs/route-inventory.json`, takes every route whose principal is
+  `session`, one of whose paths has a parameter and whose `objectScope`
+  names one of those five kinds (297 of the 357 parameterised session
+  routes in 0.214), and fills each path parameter from a fixture of
+  business B: `:id` by the path before it, the rest by name or by
+  `<first segment>:<name>`. Three principals of business A ask every path:
+  a Business Owner, a Business User with every business capability given
+  one computer, and a technician assigned one computer; each is stepped up
+  first, so a step-up does not answer for a scope. Mutating routes carry a
+  body that passes validation (`BODY`), so the request reaches the lookup.
+- **What passes.** 404 or 403, with no B fixture's marker, B's computer's
+  RustDesk ID or its password in the answer. A 400 fails (validation ran
+  before the lookup, so the route was not asked), as does any 2xx. Three
+  routes whose parameter is not a business's record, or whose answer is
+  filtered to the caller, are on `FILTERED_LIST` with their reason and pass
+  a 200 that carries nothing of B's. Every B fixture row, read back from the
+  database, and the counts of B's and its computer's child rows must be
+  unchanged after the run.
+- **Nothing is skipped silently.** A scoped route the suite cannot fill
+  fails it unless `UNASKED` names it with its reason (empty in 0.214: all
+  297 are asked); an `UNASKED`, `BODY`, `NO_POSITIVE`, `FILTERED_LIST` or
+  `QUERY` entry naming no scoped route fails it; it prints the routes asked
+  against the inventory's total. Positive controls: B's own Business Owner
+  must reach B's record (2xx) on every scoped GET route not on
+  `NO_POSITIVE` (six, each with its reason), so a 404 to A is a refusal and
+  not a broken fixture.
+- **What it found.** `ActionsService`, `PatchingService` (deployments),
+  `SoftwareService` (deployments) and `PatchPolicyService` decided access to
+  a record only by asserting each computer it names is in scope, so a
+  record naming no computer passed for anyone: `GET /actions/:id` answered
+  another business's job to all three principals. The API never writes
+  such a record, but the check failed open. Each `scoped()` now refuses a
+  record whose `customerId` is not the caller's business (404, unless a
+  Platform Admin) before the loop, and the routes declare `owner`. The
+  suite asks all four record types naming no computer.
+- **What it cannot see.** A 403 from a capability or role check refuses
+  before the lookup, so for that principal and route the object scope
+  itself did not answer (192 of the 936 answers in 0.214 were 403
+  FORBIDDEN). Fixtures are synthetic rows written directly. API keys and
+  peers are not asked here (§202, §5). **No route was asked on a real
+  server.**
+
+Proof: `e2e-route-object-scope.mjs` (port 4912, 4913 reserved, `MSA_GRANTS=on`
+in its own scratch API only, in `run-e2e.sh` before `device-secret-rotation`):
+297 routes, 312 paths, 936 requests (927 refused, 9 filtered to nothing of B's), the four target-less records
+refused, nothing of B's changed.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

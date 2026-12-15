@@ -94,7 +94,7 @@ export class SoftwareController {
     return { success: true, data: await this.svc.archive(actor, id, body, this.fresh(req)) };
   }
 
-  @ObjectScope('endpoint', 'filtered')
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Get('software/deployments')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async deployments(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
@@ -109,7 +109,7 @@ export class SoftwareController {
     return { success: true, data: await this.svc.createDeployment(actor, body) };
   }
 
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'owner')
   @Get('software/deployments/:id')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async deployment(@Actor() actor: ActorContext, @Param('id') id: string) {
