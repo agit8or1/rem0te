@@ -233,6 +233,14 @@ jobs:
       - name: Signed installer tests
         run: node apps/api/scripts/unit-signed-installer.mjs
 
+      # The verified Linux and macOS install (0.204, §197): the bootstrap
+      # against a loopback portal serving a repository signed with throwaway
+      # Ed25519 keys, under dash and bash (and BusyBox where present), every
+      # refusal before anything runs. No database, no Go; the e2e with the
+      # release tool is posix-verified-install in run-e2e.sh.
+      - name: Verified Linux and macOS install (unit)
+        run: node apps/api/scripts/unit-posix-verify.mjs
+
       # A backslash in a template literal that JavaScript drops changes the
       # PowerShell that ships without an error (0.196.3: the installer's
       # Get-SvcPwLine read "$svcDirRustDesk.toml" for two months).

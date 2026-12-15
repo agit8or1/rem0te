@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **875** of them across
+integration, under `/api/integration/v1`). There are **879** of them across
 **150** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1034,6 +1034,9 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/public/install/:platform` | public | — |
 | `GET` | `/api/v1/public/install/linux/:token` | public | — |
 | `GET` | `/api/v1/public/install/mac/:token` | public | — |
+| `GET` | `/api/v1/public/install/posix/bootstrap.sh` | public | — |
+| `GET` | `/api/v1/public/install/posix/info` | public | — |
+| `GET` | `/api/v1/public/install/posix/params/:platform` | public | — |
 | `GET` | `/api/v1/public/install/rem0te-tray.exe` | public | — |
 | `GET` | `/api/v1/public/install/win/:token` | public | — |
 | `GET` | `/api/v1/public/install/windows-params.json` | public | — |
@@ -1879,6 +1882,7 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `GET` | `/api/v1/public/updates/metadata/:file` | public | — |
+| `GET` | `/api/v1/public/updates/posix/:file` | public | — |
 | `GET` | `/api/v1/public/updates/targets/*path` | public | — |
 
 ## Users

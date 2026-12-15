@@ -186,6 +186,42 @@ schedules and restart windows skip the computer afterwards until they are
 approved again, because they name it by its secret's digest.
 [rustdesk-security.md](rustdesk-security.md#the-agents) has the detail.
 
+**Verified Linux and macOS installs (0.204).** The one-line
+`curl … | sudo bash` runs, as root, whatever this portal's address serves: it
+trusts the portal's TLS. When the server's signed release includes the Linux
+and macOS installers (any `sudo rem0te-signed-publish` from 0.204 on), Add
+device and Deploy agents show a **verified command** instead:
+
+```sh
+curl -fsSLo rem0te-install-verified.sh 'https://<portal>/api/v1/public/install/posix/bootstrap.sh' \
+  && echo '<bootstrap sha256>  rem0te-install-verified.sh' | sha256sum -c - \
+  && sudo sh rem0te-install-verified.sh --portal 'https://<portal>' --root-sha256 <root sha256> \
+     --relay-host '<relay>' --relay-key '<key>' --token '<token>'
+```
+
+(`shasum -a 256 -c -` on a Mac.) The bootstrap is signed; the command refuses
+any other bytes. It then checks the signed release from the root of trust
+whose SHA-256 you pinned — the same root the Windows signed agent embeds —
+through timestamp, snapshot and targets, downloads `linux/install.sh` or
+`macos/install.sh`, refuses it unless it is exactly the signed file, and only
+then runs it. The relay, its key and the enrolment token are arguments, never
+part of the signed file, which is the same for every server. It also remembers
+the versions it verified (`/var/lib/rem0te/install-trust.state`,
+`/Library/Rem0te/install-trust.state`) and refuses older ones next time.
+
+The two pinned values change only when the root of trust or the bootstrap
+does. The page that shows them arrives over the same connection the command
+guards against, so **compare them once with `sudo rem0te-signed-status` on
+the server** (it prints `root pin` and `bootstrap` under *Linux/macOS*) and
+keep them. On a **signed only** server (Settings → Security → Update signing)
+the console offers only the verified command; otherwise it also shows the
+one-liner, labelled *unverified*. A Mac needs OpenSSL 3 for the check
+(`brew install openssl@3`): macOS's own `openssl` cannot verify the
+signatures, and the bootstrap stops before installing anything without it.
+`--verify-only` checks and runs nothing; `--uninstall` checks and then runs
+the signed installer's uninstall. It has not yet run on a real Linux or macOS
+endpoint; see `docs/security-invariants.md` §197.
+
 > **Installs from before v0.8.2 need to be re-run.** They wrote the RustDesk
 > service config to a path the service never reads, so the service ran on
 > defaults pointing at the public `rustdesk.com` rendezvous while every check

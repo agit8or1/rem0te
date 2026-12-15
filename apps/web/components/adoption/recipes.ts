@@ -9,7 +9,16 @@
  * publishes one), linux.sh or macos.sh. They are the Add device installers;
  * nothing is installer-specific to deployment keys. The .msi (0.65) runs the
  * signed agent's own `install --token`, the same thing the .exe does.
+ *
+ * 0.204 (sec.posix-install-trust, §197): with `posix` (GET
+ * /public/install/posix/info) saying the verified install is published, the
+ * Linux, macOS and RMM recipes lead with the verified command, which pins the
+ * bootstrap's and the root's SHA-256 and passes the key as an argument; on a
+ * signed-only server they carry only that. The info is public server data,
+ * fetched by the page; the key still never leaves this browser.
  */
+import { legacyOffered, verifiedAvailable, verifiedCommand, type PosixInstallInfo } from '@/lib/posix-verified';
+
 export interface Recipe {
   id: string;
   label: string;
@@ -18,7 +27,15 @@ export interface Recipe {
   note?: string;
 }
 
-export function deploymentRecipes(origin: string, key: string): Recipe[] {
+export function deploymentRecipes(origin: string, key: string, posix: PosixInstallInfo | null = null): Recipe[] {
+  const vLinux = verifiedAvailable(posix, 'linux') ? verifiedCommand(origin, posix, 'linux', key) : null;
+  const vMac = verifiedAvailable(posix, 'macos') ? verifiedCommand(origin, posix, 'macos', key) : null;
+  const vMacRoot = verifiedAvailable(posix, 'macos') ? verifiedCommand(origin, posix, 'macos', key, { sudo: false }) : null;
+  const vLinuxRoot = verifiedAvailable(posix, 'linux') ? verifiedCommand(origin, posix, 'linux', key, { sudo: false }) : null;
+  const legacy = legacyOffered(posix);
+  const pins = posix?.rootSha256 && posix.bootstrapSha256
+    ? ` It pins the root of trust (${posix.rootSha256}) and the bootstrap (${posix.bootstrapSha256}): compare both once with sudo rem0te-signed-status on the server.`
+    : '';
   const win = `${origin}/api/v1/public/install/win/${key}`;
   const linux = `${origin}/api/v1/public/install/linux/${key}`;
   const mac = `${origin}/api/v1/public/install/mac/${key}`;
@@ -71,8 +88,12 @@ export function deploymentRecipes(origin: string, key: string): Recipe[] {
       intro: 'Any tool that can run a command as SYSTEM (or root) on its devices: ConnectWise Automate, NinjaOne, Datto, Tactical RMM, PDQ, SCCM and so on.',
       steps: [
         { text: 'Windows (run as SYSTEM):', code: oneLinerWin },
-        { text: 'Linux (run as root):', code: `curl -fsSL '${linux}' | bash` },
-        { text: 'macOS (run as root):', code: `curl -fsSL '${mac}' | bash` },
+        ...(vLinuxRoot ? [{ text: 'Linux, verified (run as root):', code: vLinuxRoot }] : []),
+        ...(vMacRoot ? [{ text: 'macOS, verified (run as root; needs OpenSSL 3, e.g. brew install openssl@3):', code: vMacRoot }] : []),
+        ...(legacy ? [
+          { text: `Linux (run as root)${vLinuxRoot ? ', unverified: trusts this portal’s TLS' : ''}:`, code: `curl -fsSL '${linux}' | bash` },
+          { text: `macOS (run as root)${vMacRoot ? ', unverified: trusts this portal’s TLS' : ''}:`, code: `curl -fsSL '${mac}' | bash` },
+        ] : []),
       ],
       note: 'The other RMM’s job history will hold the key; revoke it when you are done.',
     },
@@ -89,18 +110,32 @@ export function deploymentRecipes(origin: string, key: string): Recipe[] {
       id: 'linux', label: 'Linux',
       intro: 'Installs RustDesk and the read-only Linux agent (heartbeat, inventory, pending updates). It runs nothing the console sends.',
       steps: [
-        { text: 'Quick (as root):', code: `curl -fsSL '${linux}' | sudo bash` },
-        { text: 'Checked: download, read and checksum it first, then run the file you read —', code: `curl -fsSLo rem0te-install.sh '${linux}'\nsha256sum rem0te-install.sh\nless rem0te-install.sh\nsudo bash rem0te-install.sh` },
-        { text: 'For Ansible, Salt or cloud-init, distribute the file you checked and run it as root; compare its SHA-256 with the one you recorded.' },
+        ...(vLinux ? [
+          { text: 'Verified: runs only the installer this server’s signed release names, checked from the pinned root of trust —', code: vLinux },
+          { text: 'For Ansible, Salt or cloud-init, run the same lines as root (drop the sudo). The bootstrap and installer are the same for every device; the key is an argument.' },
+        ] : []),
+        ...(legacy ? [
+          { text: vLinux ? 'Unverified, quick (trusts this portal’s TLS):' : 'Quick (as root):', code: `curl -fsSL '${linux}' | sudo bash` },
+          { text: 'Checked by hand: download, read and checksum it first, then run the file you read —', code: `curl -fsSLo rem0te-install.sh '${linux}'\nsha256sum rem0te-install.sh\nless rem0te-install.sh\nsudo bash rem0te-install.sh` },
+        ] : []),
+        ...(legacy && !vLinux ? [{ text: 'For Ansible, Salt or cloud-init, distribute the file you checked and run it as root; compare its SHA-256 with the one you recorded.' }] : []),
       ],
-      note: 'The script is generated per key and per server settings, so there is no fixed published checksum: record the one you checked on the day and compare against that.',
+      note: vLinux
+        ? `The verified command checks signatures, not this portal.${pins}`
+        : 'The script is generated per key and per server settings, so there is no fixed published checksum: record the one you checked on the day and compare against that.',
     },
     {
       id: 'macos', label: 'macOS',
       intro: 'A shell script run as root — from Terminal, or as a script in your MDM (Jamf Pro, Kandji, Mosyle, Intune for macOS).',
       steps: [
-        { text: 'Terminal:', code: `curl -fsSL '${mac}' | sudo bash` },
-        { text: 'MDM script payload (runs as root):', code: `#!/bin/bash\nset -euo pipefail\ncurl -fsSL '${mac}' | bash` },
+        ...(vMac && vMacRoot ? [
+          { text: 'Verified, in Terminal (the Mac needs OpenSSL 3: brew install openssl@3; macOS’s own openssl cannot check the signatures, and the script stops without it):', code: vMac },
+          { text: 'Verified, as an MDM script payload (runs as root):', code: `#!/bin/sh\nset -eu\ncd "$(mktemp -d)"\n${vMacRoot}` },
+        ] : []),
+        ...(legacy ? [
+          { text: vMac ? 'Unverified, in Terminal (trusts this portal’s TLS):' : 'Terminal:', code: `curl -fsSL '${mac}' | sudo bash` },
+          { text: vMac ? 'Unverified MDM script payload (runs as root):' : 'MDM script payload (runs as root):', code: `#!/bin/bash\nset -euo pipefail\ncurl -fsSL '${mac}' | bash` },
+        ] : []),
         { text: 'Approve RustDesk’s Screen Recording and Accessibility permissions with a PPPC profile from your MDM, or by hand on each Mac.' },
       ],
       note: 'There is no .pkg: building, signing and notarising a macOS package needs Apple’s tools and an Apple Developer ID, which this Linux server does not have. Use the script above; most MDMs run scripts as root.',

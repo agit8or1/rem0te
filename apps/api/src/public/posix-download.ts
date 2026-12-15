@@ -50,12 +50,17 @@ export function cleanDigest(d: string | null | undefined): string {
  *                        stops the script, deleting the directory, unless WANT
  *                        is a digest and FILE has it
  */
-export function posixVerifiedDownloadPrelude(digests: PosixDigests): string {
-  const x = cleanDigest(digests.x86_64);
-  const a = cleanDigest(digests.aarch64);
+export function posixVerifiedDownloadPrelude(digests: PosixDigests | 'runtime'): string {
+  // 0.204 (§197): the signed, fleet-wide installer cannot carry one server's
+  // digests. It reads them from the environment the verifying bootstrap sets,
+  // and keeps a value only if it is 64 lower-case hex characters; anything
+  // else becomes '' and rem0te_verify stops the script before installing.
+  const digestLines = digests === 'runtime'
+    ? ['x86_64', 'aarch64'].map((arch) =>
+      `REM0TE_RD_SHA_${arch}="\${REM0TE_RD_SHA_${arch}:-}"; case "\${REM0TE_RD_SHA_${arch}}" in *[!0123456789abcdef]*) REM0TE_RD_SHA_${arch}="" ;; esac; [ "\${#REM0TE_RD_SHA_${arch}}" -eq 64 ] || REM0TE_RD_SHA_${arch}=""`)
+    : [`REM0TE_RD_SHA_x86_64="${cleanDigest(digests.x86_64)}"`, `REM0TE_RD_SHA_aarch64="${cleanDigest(digests.aarch64)}"`];
   return [
-    `REM0TE_RD_SHA_x86_64="${x}"`,
-    `REM0TE_RD_SHA_aarch64="${a}"`,
+    ...digestLines,
     // As root, always under /tmp (sticky, so nobody else can rename the
     // directory away): a TMPDIR kept through sudo may be a folder the
     // invoking user owns.

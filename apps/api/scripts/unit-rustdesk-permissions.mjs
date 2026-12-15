@@ -64,10 +64,11 @@ for (const [name, script] of scripts) {
 }
 
 console.log('\nLinux and macOS installers');
-const ctlSrc = readFileSync(path.join(here, '..', 'src/public/public.controller.ts'), 'utf8');
+// 0.204 (§197): the Linux and macOS templates moved, unchanged, to posix-installers.ts.
+const ctlSrc = readFileSync(path.join(here, '..', 'src/public/posix-installers.ts'), 'utf8');
 check((ctlSrc.match(/verification-method = 'use-permanent-password'\n\$\{RUSTDESK_PERMISSION_TOML\}"/g) ?? []).length === 2, 'both TOML_CONTENT strings end with the permissions (source)');
-const ctlJs = readFileSync(path.join(dist, 'public/public.controller.js'), 'utf8');
-check((ctlJs.match(/RUSTDESK_PERMISSION_TOML/g) ?? []).length >= 2, 'and the compiled controller interpolates them');
+const ctlJs = readFileSync(path.join(dist, 'public/posix-installers.js'), 'utf8');
+check((ctlJs.match(/RUSTDESK_PERMISSION_TOML/g) ?? []).length >= 2, 'and the compiled installers interpolate them');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -53,6 +53,16 @@ if [[ ${P[CONFIGURED]} == 1 ]]; then
   line "  tray" "${P[TRAY_VERSION]:-none}"
   line "  installer" "${P[INSTALLER_SHA256]:+install.ps1 ${P[INSTALLER_SHA256]:0:12}}"
   line "  RustDesk" "${P[RUSTDESK_VERSIONS]:-none}"
+  # 0.204 (§197): the two values the verified Linux and macOS command pins.
+  # Compare them with the ones Add device shows: this reads the published
+  # directory on this host, with no portal TLS in between.
+  if [[ -n ${P[POSIX_BOOTSTRAP_SHA256]} && ( -n ${P[POSIX_LINUX_SHA256]} || -n ${P[POSIX_MACOS_SHA256]} ) ]]; then
+    line "  Linux/macOS" "verified install published (linux/install.sh${P[POSIX_LINUX_SHA256]:+ ✓}, macos/install.sh${P[POSIX_MACOS_SHA256]:+ ✓})"
+    line "    root pin" "--root-sha256 ${P[POSIX_ROOT_SHA256]}"
+    line "    bootstrap" "rem0te-install-verified.sh sha256 ${P[POSIX_BOOTSTRAP_SHA256]}"
+  else
+    line "  Linux/macOS" "no verified install yet (publish a release that includes it: sudo rem0te-signed-publish --republish)"
+  fi
   if [[ -n ${P[APPROVAL_KEYS_SHA256]} ]]; then line "  approval keys" "approval/keys.json ${P[APPROVAL_KEYS_SHA256]:0:12}"
   else line "  approval keys" "none (approved actions are off: rem0te-signed-publish --approval-keys FILE)"; fi
   if [[ -n ${P[MSA_GRANT_KEYS_SHA256]} ]]; then line "  grant keys" "msa/grant-keys.json ${P[MSA_GRANT_KEYS_SHA256]:0:12}; rem0te-signed-grant-key list shows the keys"

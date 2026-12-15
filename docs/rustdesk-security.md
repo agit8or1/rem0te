@@ -171,10 +171,18 @@ mode off, §82), and its rollback restores what it saved.
 - **The tray pipes** are local only, with a DACL naming SYSTEM and the session
   user, and the client PID checked (§55).
 - **Linux and macOS agents** are read-only: they report and never act on
-  anything the server sends. Their install is still `curl … | sudo bash`,
-  which trusts the portal's TLS; from 0.189 the RustDesk package it installs
-  is checked against GitHub's published SHA-256, and the script stops without
-  installing when it has none.
+  anything the server sends. The one-line install (`curl … | sudo bash`)
+  trusts the portal's TLS; from 0.189 the RustDesk package it installs is
+  checked against GitHub's published SHA-256, and the script stops without
+  installing when it has none. From 0.204, with the Linux and macOS
+  installers in the signed release, Add device shows a **verified command**:
+  a signed bootstrap pinned by its SHA-256 checks the release from the pinned
+  root of trust (the Windows agent's) and runs only the signed installer,
+  with the relay, key and token as arguments ([clients.md](clients.md)). In
+  *signed only* it is the only command offered. What the portal still
+  chooses is the RustDesk version, a genuine GitHub release checked against
+  GitHub's digest. Not yet run on a real Linux or macOS endpoint
+  (`docs/security-invariants.md` §197).
 
 ## ClientSt0r features that are only proposed
 

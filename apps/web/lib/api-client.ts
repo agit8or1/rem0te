@@ -899,6 +899,11 @@ export type InspectAction =
   | 'scripts' | 'patches' | 'fix_request' | 'fix_approval' | 'fleet_execution' | 'approve_requests';
 
 // Signed update chain (0.24): mirror status, trust mode, agent inventory.
+/** 0.204 (§197): what the verified Linux and macOS install command needs. Public: nothing in it is secret. */
+export const posixInstallApi = {
+  info: () => api.get('/public/install/posix/info'),
+};
+
 export const updateTrustApi = {
   get: () => api.get('/admin/update-trust'),
   // 0.202 (§194): Legacy allowed is retired; signed_only is the only mode the API accepts.

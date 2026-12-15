@@ -1,19 +1,4 @@
-/* eslint-disable no-useless-escape --
- * The installer templates in this file are shell scripts living inside JS
- * template literals, and they write `\$` for every shell variable. 81 of those
- * sites are `\${...}`, where the backslash is REQUIRED — drop it and the shell
- * variable silently becomes a JavaScript interpolation. Writing the remainder
- * as a bare `$` would leave both forms mixed in one script, which is precisely
- * the confusion that produces that bug.
- *
- * The escape that DID bite here was `\U` in `C:\Users`: a template literal
- * turns it into a bare `U`, so the generated script read `C:UsersDefault`.
- * That class of mistake is guarded by an assertion instead — see
- * scripts/security-regression.mjs, which fetches every generated installer and
- * fails if a Windows path lost its separator.
- */
 import { publicBranding } from '../tenants/logo-url';
-import { RUSTDESK_PERMISSION_TOML } from './rustdesk-permissions';
 import { BadRequestException, Controller, Get, Param, Query, Res, Req } from '@nestjs/common';
 import { Response, Request } from 'express';
 import { createHash } from 'crypto';
@@ -22,20 +7,13 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../common/decorators/public.decorator';
 import { RUSTDESK_FALLBACK_VERSION, rustdeskAssetSha256 } from '../common/rustdesk-release';
-import { POSIX_ARCHES, posixAssetName, posixVerifiedDownloadPrelude, type PosixDigests } from './posix-download';
+import { cleanDigest, POSIX_ARCHES, posixAssetName, type PosixDigests } from './posix-download';
+import { buildLinuxInstaller, buildMacosInstaller } from './posix-installers';
 import { RustdeskService } from '../common/rustdesk.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { buildLegacyWindowsScript } from './windows-script';
-import {
-  buildLinuxAgentScript, LINUX_AGENT_CONF, LINUX_AGENT_HEREDOC, LINUX_AGENT_PATH, LINUX_AGENT_ROT_DIR, LINUX_AGENT_SECRET,
-  LINUX_AGENT_SERVICE, LINUX_AGENT_TIMER,
-} from './linux-agent';
-import {
-  buildMacosAgentScript, MACOS_AGENT_CONF, MACOS_AGENT_DIR, MACOS_AGENT_HEREDOC, MACOS_AGENT_LABEL, MACOS_AGENT_LAUNCHD_PLIST,
-  MACOS_AGENT_LOG, MACOS_AGENT_NEWSYSLOG, MACOS_AGENT_NEWSYSLOG_CONF, MACOS_AGENT_PATH, MACOS_AGENT_PLIST, MACOS_AGENT_ROT_DIR, MACOS_AGENT_SECRET,
-} from './macos-agent';
-import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { POSIX_INSTALL_TARGETS, UpdateTrustService } from '../update-trust/update-trust.service';
 import { AgentMigrationService } from '../update-trust/agent-migration.service';
 import { buildMigrationScript, buildSignedInstallScript, validPortalHost } from '../update-trust/agent-migration';
 import { keyState } from '../adoption/deployment-key';
@@ -259,6 +237,89 @@ export class PublicController {
     res.json({ success: true, data: { schema: 'rem0te-install-params/1', host, key, rustdeskVersion: version, ...(nonce ? { updateNonce: nonce } : {}) } });
   }
 
+  // ── The verified Linux and macOS install (0.204, sec.posix-install-trust, §197) ──
+
+  /**
+   * GET /public/install/posix/bootstrap.sh — the verifying bootstrap, as the
+   * signed target `posix/bootstrap.sh` holds it. The operator's command pins
+   * this file's SHA-256 too, so a portal serving other bytes is refused by
+   * the command itself, before anything runs. 404 until a release that
+   * includes it is published.
+   */
+  @Get('install/posix/bootstrap.sh')
+  @Public()
+  async posixBootstrap(@Res() res: Response) {
+    const t = this.updateTrust.targetFile(POSIX_INSTALL_TARGETS.bootstrap);
+    if (!t) { res.status(404).json({ success: false, code: 'POSIX_VERIFIED_NOT_PUBLISHED', message: 'This server has not published the verified Linux and macOS installer.' }); return; }
+    const bytes = await fs.promises.readFile(t.path);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="rem0te-install-verified.sh"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Content-SHA256', t.sha256);
+    res.send(bytes);
+  }
+
+  /**
+   * GET /public/install/posix/params/linux|macos — data for the signed
+   * installer, never code: the RustDesk version (the platform pin, else the
+   * latest) and GitHub's published SHA-256 for each architecture's package.
+   * The bootstrap and the signed installer each check every line against a
+   * closed pattern; the package itself is fetched from github.com and must
+   * match. The relay host and key are not here: they are in the operator's
+   * command, so a portal that is not the real one cannot point RustDesk at
+   * another relay.
+   */
+  @Get('install/posix/params/:platform')
+  @Public()
+  async posixParams(@Param('platform') platform: string, @Res() res: Response) {
+    if (platform !== 'linux' && platform !== 'macos') { res.status(404).json({ success: false, message: 'Unknown platform' }); return; }
+    const version = await this.rustdesk.pinnedOrLatestVersion();
+    if (!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(version)) {
+      res.status(503).json({ success: false, code: 'RUSTDESK_VERSION_UNKNOWN', message: 'The RustDesk version to install is not known.' });
+      return;
+    }
+    const d = await this.posixDigests(platform, version);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(`RUSTDESK_VERSION=${version}\nRD_SHA_x86_64=${cleanDigest(d.x86_64)}\nRD_SHA_aarch64=${cleanDigest(d.aarch64)}\n`);
+  }
+
+  /**
+   * GET /public/install/posix/info — what Add device and Deploy agents show
+   * for Linux and macOS: whether the verified command can be offered, the two
+   * values it pins (the root's and the bootstrap's SHA-256), the relay host
+   * and key it passes, and whether the unverified one-liner is still offered.
+   * In signed_only with the verified installer published it is not: the
+   * console offers only the command that checks signatures. Everything here
+   * is public already (rustdesk-config, the signed repository).
+   */
+  @Get('install/posix/info')
+  @Public()
+  async posixInfo() {
+    const v = this.updateTrust.posixInstall();
+    const settings = await this.getSettings();
+    const host = settings?.rustdeskRelayHost ?? null;
+    const key = settings?.rustdeskPublicKey ?? null;
+    const relayOk = !!host && !!key && HOSTNAME_RE.test(host) && BASE64_RE.test(key);
+    const trust = await this.updateTrust.mode();
+    const verified = v.available && relayOk;
+    return {
+      success: true,
+      data: {
+        verified,
+        legacyOffered: !(verified && trust.mode === 'signed_only'),
+        rootSha256: v.rootSha256,
+        bootstrapSha256: v.bootstrap?.sha256 ?? null,
+        release: v.bootstrap?.version ?? null,
+        platforms: { linux: !!v.linux, macos: !!v.macos },
+        relayHost: relayOk ? host : null,
+        relayKey: relayOk ? key : null,
+      },
+    };
+  }
+
   /** GET /public/install/rem0te-tray.exe — the bytes whose SHA-256 the served script pins. Before install/:platform, which would match it. */
   @Get('install/rem0te-tray.exe')
   @Public()
@@ -420,11 +481,17 @@ export class PublicController {
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk.ps1';
     } else if (platform === 'linux.sh') {
-      script = this.buildLinuxScript(version, host, key, validatedToken, await this.posixDigests('linux', version));
+      script = buildLinuxInstaller(this.agentVersion(), {
+        mode: 'embedded', server: host, version: safeVersion(version), host: safeHost(host), key: safeKey(key), token: safeToken(validatedToken),
+        digests: await this.posixDigests('linux', version),
+      });
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk.sh';
     } else if (platform === 'macos.sh') {
-      script = this.buildMacosScript(version, host, key, validatedToken, await this.posixDigests('macos', version));
+      script = buildMacosInstaller(this.agentVersion(), {
+        mode: 'embedded', server: host, version: safeVersion(version), host: safeHost(host), key: safeKey(key), token: safeToken(validatedToken),
+        digests: await this.posixDigests('macos', version),
+      });
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk-macos.sh';
     } else if (platform === 'windows.exe') {
@@ -598,522 +665,5 @@ export class PublicController {
     res.setHeader('Content-Disposition', 'attachment; filename="install-reboot-remote.exe"');
     res.setHeader('Cache-Control', 'no-store');
     res.send(patched);
-  }
-
-  private buildLinuxScript(version: string, host: string | null, key: string | null, enrollToken: string | undefined, digests: PosixDigests): string {
-    const hostVal = safeHost(host);
-    const keyVal = safeKey(key);
-    const claimToken = safeToken(enrollToken);
-    version = safeVersion(version);
-    const agentScript = buildLinuxAgentScript(this.agentVersion());
-    if (agentScript.split('\n').includes(LINUX_AGENT_HEREDOC)) throw new Error('agent script contains its heredoc delimiter');
-    return `#!/usr/bin/env bash
-# Reboot Remote — RustDesk Auto-Installer for Linux (Debian/Ubuntu)
-# Server: ${host ?? 'NOT CONFIGURED'}
-# Re-run this script at any time to update the server config.
-#
-# Installs RustDesk, registers this computer, and installs the Rem0te agent
-# (standard, read-only): ${LINUX_AGENT_PATH}, run every 3 minutes by
-# rem0te-agent.timer. It reports inventory and pending updates and never acts
-# on anything the server sends.
-#
-# Remove the agent (timer, script, config and device secret; RustDesk stays):
-#   curl -fsSL <this installer's URL> | sudo bash -s -- --uninstall
-set -euo pipefail
-
-if [ "\${1:-}" = "--uninstall" ]; then
-  [ "$EUID" -eq 0 ] || { echo "ERROR: Run as root: sudo bash -s -- --uninstall"; exit 1; }
-  systemctl disable --now rem0te-agent.timer 2>/dev/null || true
-  systemctl stop rem0te-agent.service 2>/dev/null || true
-  rm -f /etc/systemd/system/rem0te-agent.timer /etc/systemd/system/rem0te-agent.service
-  systemctl daemon-reload 2>/dev/null || true
-  rm -f ${LINUX_AGENT_PATH} ${LINUX_AGENT_CONF} ${LINUX_AGENT_SECRET}
-  rm -rf ${LINUX_AGENT_ROT_DIR}
-  rmdir /usr/local/lib/rem0te 2>/dev/null || true
-  echo "Removed the Rem0te agent: the timer, ${LINUX_AGENT_PATH}, ${LINUX_AGENT_CONF} and the device secret."
-  echo "RustDesk is still installed (remove it with: apt remove rustdesk)."
-  echo "Archive the computer in Rem0te too; re-installing later needs a new enrolment link."
-  exit 0
-fi
-
-VERSION="${version}"
-HOST_ADDR="${hostVal}"
-PUB_KEY="${keyVal}"
-CLAIM_TOKEN="${claimToken}"
-
-RED='\\033[0;31m'; GREEN='\\033[0;32m'; YELLOW='\\033[1;33m'; CYAN='\\033[0;36m'; NC='\\033[0m'
-
-# Root first: the device secret below is written to /etc, and a non-root run
-# used to carry on without it and register a machine its agent could never
-# authenticate as.
-[ "$EUID" -eq 0 ] || { echo -e "\${RED}ERROR: Run as root: sudo bash\${NC}"; exit 1; }
-
-# Generate a permanent password for this device. "|| true": head exits after
-# 12 bytes, tr dies of SIGPIPE (141), and under pipefail that status would end
-# the installer here, silently (0.33).
-PERM_PW=$(LC_ALL=C tr -dc 'A-Za-z2-9' < /dev/urandom | head -c 12 || true)
-
-# Device secret: what proves to the server that a later call really is this
-# machine. The RustDesk ID alone used to be enough, and it is a number anyone
-# who has connected here knows. Kept 0600 and reused across re-installs so the
-# binding the server holds stays valid.
-AGENT_STATE="${LINUX_AGENT_SECRET}"
-# 0.201.0 (§198): a secret the agent rotated is kept in ${LINUX_AGENT_ROT_DIR} (/etc
-# is read-only to the agent), and is this computer's current one. Folded back
-# into \${AGENT_STATE} here, only from a copy root wrote (owner root, mode 600,
-# neither it nor its directory a link), so the binding the server holds
-# survives the re-install.
-AGENT_ROTATED="${LINUX_AGENT_ROT_DIR}/secret.current"
-if [ -f "\${AGENT_ROTATED}" ] && [ ! -L "\${AGENT_ROTATED}" ] && [ ! -L "${LINUX_AGENT_ROT_DIR}" ] && [ "$(stat -c '%u %a' "\${AGENT_ROTATED}" 2>/dev/null)" = "0 600" ]; then
-  ROTATED=$(tr -dc 'A-Za-z0-9_-' < "\${AGENT_ROTATED}" 2>/dev/null || true)
-  if [ "\${#ROTATED}" -ge 32 ]; then
-    ( umask 077; printf '%s' "\${ROTATED}" > "\${AGENT_STATE}.new" ) && mv -f "\${AGENT_STATE}.new" "\${AGENT_STATE}" && rm -f "\${AGENT_ROTATED}"
-  fi
-  ROTATED=""
-fi
-if [ -r "\${AGENT_STATE}" ]; then
-  AGENT_SECRET=$(cat "\${AGENT_STATE}" 2>/dev/null | tr -dc 'A-Za-z0-9_-')
-else
-  AGENT_SECRET=""
-fi
-if [ -z "\${AGENT_SECRET}" ]; then
-  AGENT_SECRET=$(LC_ALL=C tr -dc 'A-Za-z0-9_-' < /dev/urandom | head -c 43 || true)
-  ( umask 077; printf '%s' "\${AGENT_SECRET}" > "\${AGENT_STATE}" ) 2>/dev/null || true
-fi
-chown root:root "\${AGENT_STATE}" 2>/dev/null || true
-chmod 600 "\${AGENT_STATE}" 2>/dev/null || { echo -e "\${RED}ERROR: could not write the device secret \${AGENT_STATE}\${NC}"; exit 1; }
-
-echo -e "\${CYAN}"
-echo "  Reboot Remote — Installing RustDesk remote support client"
-echo -e "\${NC}"
-
-ARCH="x86_64"
-[ "$(uname -m)" = "aarch64" ] && ARCH="aarch64"
-
-DEB_URL="https://github.com/rustdesk/rustdesk/releases/download/\${VERSION}/rustdesk-\${VERSION}-\${ARCH}.deb"
-# 0.189 (§179): a private directory and GitHub's published SHA-256, never a
-# fixed name in /tmp that another account on this computer could own first.
-${posixVerifiedDownloadPrelude(digests)}
-TMP_DEB="\${REM0TE_DL_DIR}/rustdesk-install.deb"
-WANT_SHA=$([ "\${ARCH}" = "aarch64" ] && echo "\${REM0TE_RD_SHA_aarch64}" || echo "\${REM0TE_RD_SHA_x86_64}")
-
-echo -e "\${YELLOW}[1/4] Downloading RustDesk v\${VERSION}...\${NC}"
-curl -fsSL -o "\${TMP_DEB}" "\${DEB_URL}"
-rem0te_verify "\${TMP_DEB}" "\${WANT_SHA}"
-
-# Stop existing service BEFORE installing/configuring so it can't overwrite our config
-echo -e "\${YELLOW}[2/4] Stopping existing RustDesk (if running)...\${NC}"
-systemctl stop rustdesk 2>/dev/null || true
-pkill -f rustdesk 2>/dev/null || true
-sleep 1
-
-echo "     Installing package..."
-dpkg -i "\${TMP_DEB}" 2>/dev/null || apt-get -f install -y -qq
-rm -rf "\${REM0TE_DL_DIR}"
-
-echo -e "\${YELLOW}[3/4] Writing server config (overwrites any existing config)...\${NC}"
-
-TOML_CONTENT="rendezvous_server = '\${HOST_ADDR}:21116'
-nat_type = 1
-serial = 2
-
-[options]
-custom-rendezvous-server = '\${HOST_ADDR}'
-relay-server = '\${HOST_ADDR}'
-api-server = ''
-key = '\${PUB_KEY}'
-verification-method = 'use-permanent-password'
-${RUSTDESK_PERMISSION_TOML}"
-
-# Write to all known config locations
-for CFG_DIR in \\
-    "/root/.config/rustdesk" \\
-    "/home/\$(logname 2>/dev/null || echo nobody)/.config/rustdesk" \\
-    "/var/lib/rustdesk" \\
-    "/etc/rustdesk"; do
-  mkdir -p "\${CFG_DIR}" 2>/dev/null || true
-  printf '%s\\n' "\${TOML_CONTENT}" > "\${CFG_DIR}/RustDesk2.toml" && \\
-    echo "  Wrote: \${CFG_DIR}/RustDesk2.toml" || true
-done
-
-echo -e "\${YELLOW}[4/4] Setting permanent password and starting service...\${NC}"
-
-# Set the permanent password BEFORE starting the service so it is in the config
-# on first read. Running this with the service stopped writes directly to the file.
-rustdesk --password "\${PERM_PW}" 2>/dev/null || true
-sleep 1
-
-systemctl enable rustdesk 2>/dev/null || true
-systemctl restart rustdesk 2>/dev/null || true
-
-# Wait up to 45 s for RustDesk to receive its ID from hbbs
-echo "     Waiting for RustDesk to receive Device ID from server..."
-RD_ID=""
-WAITED=0
-while [ -z "\${RD_ID}" ] && [ \${WAITED} -lt 45 ]; do
-  sleep 3
-  WAITED=\$((WAITED + 3))
-  for CFG_FILE in "/root/.config/rustdesk/RustDesk.toml" \\
-                  "/root/.config/rustdesk/RustDesk2.toml" \\
-                  "/var/lib/rustdesk/RustDesk.toml" \\
-                  "/var/lib/rustdesk/RustDesk2.toml"; do
-    if [ -f "\${CFG_FILE}" ]; then
-      # Match: id = '123456789'  or  id = "123456789"
-      CAND=\$(grep -E "^[[:space:]]*id[[:space:]]*=" "\${CFG_FILE}" 2>/dev/null | head -1 | sed -E "s/.*['\\"]([0-9]{6,15})['\\"].*/\\1/" | head -1)
-      if echo "\${CAND}" | grep -qE '^[0-9]{6,15}$'; then
-        RD_ID="\${CAND}"
-        break
-      fi
-    fi
-  done
-done
-
-HOSTNAME_SHORT=\$(hostname -s 2>/dev/null || echo unknown)
-
-# Always register — claim if token present, else heartbeat as unassigned.
-if [ -n "\${RD_ID}" ]; then
-  if [ -n "\${CLAIM_TOKEN}" ]; then
-    echo "  Registering device with Rem0te (claim token supplied)..."
-    if ! curl -sf -X POST "https://\${HOST_ADDR}/api/v1/enrollment/claim" \\
-      -H "Content-Type: application/json" \\
-      -d "{\\"token\\":\\"\${CLAIM_TOKEN}\\",\\"rustdeskId\\":\\"\${RD_ID}\\",\\"hostname\\":\\"\${HOSTNAME_SHORT}\\",\\"platform\\":\\"linux\\",\\"password\\":\\"\${PERM_PW}\\",\\"agentSecret\\":\\"\${AGENT_SECRET}\\"}" >/dev/null; then
-      echo "  Claim failed — falling back to unassigned registration."
-      curl -sf -X POST "https://\${HOST_ADDR}/api/v1/enrollment/heartbeat" \\
-        -H "Content-Type: application/json" \\
-        -d "{\\"rustdeskId\\":\\"\${RD_ID}\\",\\"hostname\\":\\"\${HOSTNAME_SHORT}\\",\\"platform\\":\\"linux\\",\\"password\\":\\"\${PERM_PW}\\",\\"agentSecret\\":\\"\${AGENT_SECRET}\\"}" >/dev/null || true
-    else
-      echo "  Device registered to its business."
-    fi
-  else
-    echo "  Registering device with Rem0te (no claim token — will appear as Unassigned)..."
-    curl -sf -X POST "https://\${HOST_ADDR}/api/v1/enrollment/heartbeat" \\
-      -H "Content-Type: application/json" \\
-      -d "{\\"rustdeskId\\":\\"\${RD_ID}\\",\\"hostname\\":\\"\${HOSTNAME_SHORT}\\",\\"platform\\":\\"linux\\",\\"password\\":\\"\${PERM_PW}\\",\\"agentSecret\\":\\"\${AGENT_SECRET}\\"}" >/dev/null || true
-    echo "  Device registered. Assign it under Admin -> Unassigned Devices."
-  fi
-else
-  echo "  Could not detect RustDesk Device ID after 45 s — skipping registration."
-fi
-
-# ── The Rem0te agent (standard, read-only) ──────────────────────────────────
-# Heartbeat, inventory and pending updates every 3 minutes, authenticated with
-# the device secret above. Installed even when registration was skipped: it
-# finds the RustDesk ID once RustDesk has one. It reads; it runs nothing the
-# server sends.
-if [ -n "\${HOST_ADDR}" ] && command -v systemctl >/dev/null 2>&1; then
-  echo "  Installing the Rem0te agent (heartbeat and inventory, every 3 minutes)..."
-  install -d -m 0755 -o root -g root /usr/local/lib/rem0te
-  AGENT_TMP=$(mktemp)
-  cat > "\${AGENT_TMP}" <<'${LINUX_AGENT_HEREDOC}'
-${agentScript}${LINUX_AGENT_HEREDOC}
-  install -m 0755 -o root -g root "\${AGENT_TMP}" ${LINUX_AGENT_PATH}
-  rm -f "\${AGENT_TMP}"
-  ( umask 022; printf 'API_BASE=https://%s/api/v1\\n' "\${HOST_ADDR}" > ${LINUX_AGENT_CONF} )
-  cat > /etc/systemd/system/rem0te-agent.service <<'REM0TE_UNIT_EOF'
-${LINUX_AGENT_SERVICE}REM0TE_UNIT_EOF
-  cat > /etc/systemd/system/rem0te-agent.timer <<'REM0TE_UNIT_EOF'
-${LINUX_AGENT_TIMER}REM0TE_UNIT_EOF
-  chmod 644 /etc/systemd/system/rem0te-agent.service /etc/systemd/system/rem0te-agent.timer
-  systemctl daemon-reload
-  systemctl enable --now rem0te-agent.timer >/dev/null 2>&1 || echo -e "\${YELLOW}  Could not start rem0te-agent.timer — see: systemctl status rem0te-agent.timer\${NC}"
-  # First report now rather than in two minutes; its result is in the journal.
-  systemctl start --no-block rem0te-agent.service 2>/dev/null || true
-  echo "  Agent installed: ${LINUX_AGENT_PATH} (logs: journalctl -u rem0te-agent)"
-else
-  echo -e "\${YELLOW}  Rem0te agent not installed: \${HOST_ADDR:+systemd not found}\${HOST_ADDR:-the server address is not configured}.\${NC}"
-fi
-
-echo ""
-echo -e "\${GREEN}=============================================\${NC}"
-echo -e "\${GREEN}  RustDesk installed and running as service!\${NC}"
-echo -e "\${GREEN}=============================================\${NC}"
-if [ -n "\${RD_ID}" ]; then
-  echo -e "\${CYAN}  Device ID:          \${RD_ID}\${NC}"
-  echo -e "\${CYAN}  Permanent password: \${PERM_PW}\${NC}"
-  echo ""
-  echo -e "\${YELLOW}  IMPORTANT: Save this password in your remote management portal.\${NC}"
-  echo -e "\${YELLOW}  The one-time rotating password has been DISABLED on this device.\${NC}"
-fi
-[ -n "\${HOST_ADDR}" ] && echo "  Connected to server: \${HOST_ADDR}"
-echo ""
-echo "  The service starts automatically on boot."
-echo "  Re-run this script at any time to update server settings."
-echo ""
-`;
-  }
-
-  private buildMacosScript(version: string, host: string | null, key: string | null, enrollToken: string | undefined, digests: PosixDigests): string {
-    const hostVal = safeHost(host);
-    const keyVal = safeKey(key);
-    const claimToken = safeToken(enrollToken);
-    version = safeVersion(version);
-    const agentScript = buildMacosAgentScript(this.agentVersion());
-    if (agentScript.split('\n').includes(MACOS_AGENT_HEREDOC)) throw new Error('agent script contains its heredoc delimiter');
-    return `#!/usr/bin/env bash
-# Reboot Remote — RustDesk Auto-Installer for macOS
-# Server: ${host ?? 'NOT CONFIGURED'}
-# Re-run this script at any time to update the server config.
-#
-# Run with sudo (as Devices -> Add device shows it), this also installs the
-# Rem0te agent (standard, read-only): ${MACOS_AGENT_PATH}, run every 3 minutes
-# by the ${MACOS_AGENT_LABEL} LaunchDaemon. It reports inventory and pending
-# updates and never acts on anything the server sends. Without sudo it
-# installs RustDesk and registers the computer only, as before 0.33.
-#
-# Remove the agent (daemon, script, config, log and device secret; RustDesk stays):
-#   curl -fsSL <this installer's URL> | sudo bash -s -- --uninstall
-set -euo pipefail
-
-if [ "\${1:-}" = "--uninstall" ]; then
-  [ "$(id -u)" -eq 0 ] || { echo "ERROR: Run as root: sudo bash -s -- --uninstall"; exit 1; }
-  launchctl bootout system/${MACOS_AGENT_LABEL} 2>/dev/null || launchctl unload ${MACOS_AGENT_PLIST} 2>/dev/null || true
-  rm -f ${MACOS_AGENT_PLIST} ${MACOS_AGENT_NEWSYSLOG}
-  rm -f ${MACOS_AGENT_PATH} ${MACOS_AGENT_CONF} ${MACOS_AGENT_SECRET}
-  rm -rf ${MACOS_AGENT_ROT_DIR}
-  rm -f ${MACOS_AGENT_LOG} ${MACOS_AGENT_LOG}.*
-  rmdir ${MACOS_AGENT_DIR} 2>/dev/null || true
-  echo "Removed the Rem0te agent: the LaunchDaemon, ${MACOS_AGENT_PATH}, ${MACOS_AGENT_CONF}, its log and the device secret."
-  echo "RustDesk is still installed (remove it by deleting /Applications/RustDesk.app)."
-  echo "Archive the computer in Rem0te too; re-installing later needs a new enrolment link."
-  exit 0
-fi
-
-VERSION="${version}"
-HOST_ADDR="${hostVal}"
-PUB_KEY="${keyVal}"
-CLAIM_TOKEN="${claimToken}"
-
-IS_ROOT=0
-if [ "$(id -u)" -eq 0 ]; then IS_ROOT=1; fi
-
-# Generate a permanent password for this device. "|| true": head exits after
-# 12 bytes, tr dies of SIGPIPE (141), and under pipefail that status would end
-# the installer here, silently (0.33).
-PERM_PW=$(LC_ALL=C tr -dc 'A-Za-z2-9' < /dev/urandom | head -c 12 || true)
-
-# Device secret — see the Linux installer for why the RustDesk ID is not
-# identity. Reused across re-installs so the binding the server holds stays
-# valid.
-if [ "\${IS_ROOT}" = 1 ]; then
-  # As root (0.33): root-only, ${MACOS_AGENT_SECRET}, which the agent refuses
-  # unless it is 0600 and owned by root.
-  AGENT_STATE="${MACOS_AGENT_SECRET}"
-  install -d -m 0755 -o root -g wheel ${MACOS_AGENT_DIR}
-  AGENT_SECRET=""
-  if [ -f "\${AGENT_STATE}" ] && [ ! -L "\${AGENT_STATE}" ]; then
-    AGENT_SECRET=$(tr -dc 'A-Za-z0-9_-' < "\${AGENT_STATE}" 2>/dev/null || true)
-  fi
-  # 0.201.0 (§198): a secret the agent rotated (${MACOS_AGENT_ROT_DIR}) is this
-  # computer's current one. Taken only from a copy root wrote, written below
-  # as \${AGENT_STATE}, then removed.
-  AGENT_ROTATED="${MACOS_AGENT_ROT_DIR}/secret.current"
-  if [ -f "\${AGENT_ROTATED}" ] && [ ! -L "\${AGENT_ROTATED}" ] && [ ! -L "${MACOS_AGENT_ROT_DIR}" ] && [ "$(stat -f '%u %Lp' "\${AGENT_ROTATED}" 2>/dev/null)" = "0 600" ]; then
-    ROTATED=$(tr -dc 'A-Za-z0-9_-' < "\${AGENT_ROTATED}" 2>/dev/null || true)
-    if [ "\${#ROTATED}" -ge 32 ]; then AGENT_SECRET="\${ROTATED}"; fi
-    ROTATED=""
-  fi
-  # Before 0.33 the secret was kept in the home directory of whoever ran this.
-  # Keep it — the server holds its hash — but only from a copy root wrote
-  # (owner root, mode 600, not a link): a copy a user wrote is one that user
-  # knows, and could report as this computer with. Then delete every copy.
-  LEGACY_SECRETS=("\${HOME}/.rem0te-agent.secret" "/var/root/.rem0te-agent.secret")
-  if [ -n "\${SUDO_USER:-}" ]; then LEGACY_SECRETS+=("/Users/\${SUDO_USER}/.rem0te-agent.secret"); fi
-  for f in "\${LEGACY_SECRETS[@]}"; do
-    [ -f "\${f}" ] || continue
-    if [ -z "\${AGENT_SECRET}" ] && [ ! -L "\${f}" ] && [ "$(stat -f '%u %Lp' "\${f}" 2>/dev/null)" = "0 600" ]; then
-      AGENT_SECRET=$(tr -dc 'A-Za-z0-9_-' < "\${f}" 2>/dev/null || true)
-    fi
-    rm -f "\${f}"
-  done
-  if [ -z "\${AGENT_SECRET}" ]; then
-    AGENT_SECRET=$(LC_ALL=C tr -dc 'A-Za-z0-9_-' < /dev/urandom | head -c 43 || true)
-  fi
-  rm -f "\${AGENT_STATE}"
-  ( umask 077; printf '%s' "\${AGENT_SECRET}" > "\${AGENT_STATE}" )
-  chown root:wheel "\${AGENT_STATE}"
-  chmod 600 "\${AGENT_STATE}" || { echo "ERROR: could not write the device secret \${AGENT_STATE}"; exit 1; }
-  rm -f "${MACOS_AGENT_ROT_DIR}/secret.current"
-else
-  # Without sudo: under the user's home, 0600, as before 0.33. No agent is
-  # installed in this case, so nothing reads it after the claim.
-  AGENT_STATE="\${HOME}/.rem0te-agent.secret"
-  if [ -r "\${AGENT_STATE}" ]; then
-    AGENT_SECRET=$(cat "\${AGENT_STATE}" 2>/dev/null | tr -dc 'A-Za-z0-9_-')
-  else
-    AGENT_SECRET=""
-  fi
-  if [ -z "\${AGENT_SECRET}" ]; then
-    AGENT_SECRET=$(LC_ALL=C tr -dc 'A-Za-z0-9_-' < /dev/urandom | head -c 43 || true)
-    ( umask 077; printf '%s' "\${AGENT_SECRET}" > "\${AGENT_STATE}" ) 2>/dev/null || true
-  fi
-fi
-
-ARCH=$(uname -m)
-[ "$ARCH" = "arm64" ] && DMGFILE="rustdesk-\${VERSION}-aarch64.dmg" || DMGFILE="rustdesk-\${VERSION}-x86_64.dmg"
-DMG_URL="https://github.com/rustdesk/rustdesk/releases/download/\${VERSION}/\${DMGFILE}"
-# 0.189 (§179): a private directory and GitHub's published SHA-256, never a
-# fixed name in /tmp that another account on this Mac could own first.
-${posixVerifiedDownloadPrelude(digests)}
-TMP_DMG="\${REM0TE_DL_DIR}/rustdesk.dmg"
-WANT_SHA=$([ "$ARCH" = "arm64" ] && echo "\${REM0TE_RD_SHA_aarch64}" || echo "\${REM0TE_RD_SHA_x86_64}")
-RDAPP="/Applications/RustDesk.app"
-
-echo ""
-echo "  Reboot Remote — Installing RustDesk remote support client"
-echo ""
-
-echo "[1/3] Downloading RustDesk v\${VERSION}..."
-curl -fsSL -o "\${TMP_DMG}" "\${DMG_URL}"
-rem0te_verify "\${TMP_DMG}" "\${WANT_SHA}"
-
-# Kill any running RustDesk before replacing
-pkill -f RustDesk 2>/dev/null || true
-sleep 1
-
-echo "[2/3] Installing..."
-hdiutil attach "\${TMP_DMG}" -quiet -nobrowse -mountpoint /Volumes/RustDesk
-cp -Rf "/Volumes/RustDesk/RustDesk.app" /Applications/
-hdiutil detach /Volumes/RustDesk -quiet
-rm -rf "\${REM0TE_DL_DIR}"
-
-if [ ! -d "\${RDAPP}" ]; then
-    echo "ERROR: Installation failed — \${RDAPP} not found"
-    exit 1
-fi
-
-echo "[3/3] Writing server config (overwrites any existing config)..."
-
-TOML_CONTENT="rendezvous_server = '\${HOST_ADDR}:21116'
-nat_type = 1
-serial = 2
-
-[options]
-custom-rendezvous-server = '\${HOST_ADDR}'
-relay-server = '\${HOST_ADDR}'
-api-server = ''
-key = '\${PUB_KEY}'
-verification-method = 'use-permanent-password'
-${RUSTDESK_PERMISSION_TOML}"
-
-# Write to all known macOS config paths
-for CFG_DIR in \\
-    "\${HOME}/Library/Preferences/com.carriez.RustDesk" \\
-    "\${HOME}/Library/Application Support/com.carriez.RustDesk" \\
-    "\${HOME}/.config/rustdesk"; do
-  mkdir -p "\${CFG_DIR}" 2>/dev/null || true
-  printf '%s\\n' "\${TOML_CONTENT}" > "\${CFG_DIR}/RustDesk2.toml" && \\
-    echo "  Wrote: \${CFG_DIR}/RustDesk2.toml" || true
-done
-
-# Set the permanent password BEFORE launching so it is in the config on first read
-"\${RDAPP}/Contents/MacOS/rustdesk" --password "\${PERM_PW}" 2>/dev/null || true
-sleep 1
-
-# Launch the app to initialize ID
-open "\${RDAPP}"
-
-# Wait up to 45 s for RustDesk to receive its ID from hbbs
-echo "  Waiting for RustDesk to receive Device ID from server..."
-RD_ID=""
-WAITED=0
-while [ -z "\${RD_ID}" ] && [ \${WAITED} -lt 45 ]; do
-  sleep 3
-  WAITED=\$((WAITED + 3))
-  for CFG in "\${HOME}/Library/Preferences/com.carriez.RustDesk/RustDesk.toml" \\
-             "\${HOME}/Library/Preferences/com.carriez.RustDesk/RustDesk2.toml" \\
-             "\${HOME}/Library/Application Support/com.carriez.RustDesk/RustDesk.toml"; do
-    if [ -f "\${CFG}" ]; then
-      CAND=\$(grep -E "^[[:space:]]*id[[:space:]]*=" "\${CFG}" 2>/dev/null | head -1 | sed -E "s/.*['\\"]([0-9]{6,15})['\\"].*/\\1/" | head -1)
-      if echo "\${CAND}" | grep -qE '^[0-9]{6,15}$'; then
-        RD_ID="\${CAND}"
-        break
-      fi
-    fi
-  done
-done
-
-HOSTNAME_SHORT=\$(hostname -s 2>/dev/null || echo unknown)
-
-# Always register — claim if token present, else heartbeat as unassigned.
-if [ -n "\${RD_ID}" ]; then
-  if [ -n "\${CLAIM_TOKEN}" ]; then
-    echo "  Registering device with Rem0te (claim token supplied)..."
-    if ! curl -sf -X POST "https://\${HOST_ADDR}/api/v1/enrollment/claim" \\
-      -H "Content-Type: application/json" \\
-      -d "{\\"token\\":\\"\${CLAIM_TOKEN}\\",\\"rustdeskId\\":\\"\${RD_ID}\\",\\"hostname\\":\\"\${HOSTNAME_SHORT}\\",\\"platform\\":\\"macos\\",\\"password\\":\\"\${PERM_PW}\\",\\"agentSecret\\":\\"\${AGENT_SECRET}\\"}" >/dev/null; then
-      echo "  Claim failed — falling back to unassigned registration."
-      curl -sf -X POST "https://\${HOST_ADDR}/api/v1/enrollment/heartbeat" \\
-        -H "Content-Type: application/json" \\
-        -d "{\\"rustdeskId\\":\\"\${RD_ID}\\",\\"hostname\\":\\"\${HOSTNAME_SHORT}\\",\\"platform\\":\\"macos\\",\\"password\\":\\"\${PERM_PW}\\",\\"agentSecret\\":\\"\${AGENT_SECRET}\\"}" >/dev/null || true
-    else
-      echo "  Device registered to its business."
-    fi
-  else
-    echo "  Registering device with Rem0te (no claim token — will appear as Unassigned)..."
-    curl -sf -X POST "https://\${HOST_ADDR}/api/v1/enrollment/heartbeat" \\
-      -H "Content-Type: application/json" \\
-      -d "{\\"rustdeskId\\":\\"\${RD_ID}\\",\\"hostname\\":\\"\${HOSTNAME_SHORT}\\",\\"platform\\":\\"macos\\",\\"password\\":\\"\${PERM_PW}\\",\\"agentSecret\\":\\"\${AGENT_SECRET}\\"}" >/dev/null || true
-    echo "  Device registered. Assign it under Admin -> Unassigned Devices."
-  fi
-else
-  echo "  Could not detect RustDesk Device ID after 45 s — skipping registration."
-fi
-
-# ── The Rem0te agent (standard, read-only, 0.33) ────────────────────────────
-# Heartbeat, inventory and pending updates every 3 minutes, authenticated with
-# the device secret above. Installed even when registration was skipped: it
-# finds the RustDesk ID once RustDesk has one. It reads; it runs nothing the
-# server sends. Only as root: a LaunchDaemon and a root-only secret need it.
-if [ "\${IS_ROOT}" = 1 ] && [ -n "\${HOST_ADDR}" ]; then
-  echo "  Installing the Rem0te agent (heartbeat and inventory, every 3 minutes)..."
-  install -d -m 0755 -o root -g wheel ${MACOS_AGENT_DIR}
-  AGENT_TMP=$(mktemp ${MACOS_AGENT_DIR}/.agent.XXXXXX)
-  cat > "\${AGENT_TMP}" <<'${MACOS_AGENT_HEREDOC}'
-${agentScript}${MACOS_AGENT_HEREDOC}
-  install -m 0755 -o root -g wheel "\${AGENT_TMP}" ${MACOS_AGENT_PATH}
-  rm -f "\${AGENT_TMP}"
-  ( umask 022; printf 'API_BASE=https://%s/api/v1\\n' "\${HOST_ADDR}" > ${MACOS_AGENT_CONF} )
-  chown root:wheel ${MACOS_AGENT_CONF}
-  cat > ${MACOS_AGENT_PLIST} <<'REM0TE_PLIST_EOF'
-${MACOS_AGENT_LAUNCHD_PLIST}REM0TE_PLIST_EOF
-  chown root:wheel ${MACOS_AGENT_PLIST}
-  chmod 644 ${MACOS_AGENT_PLIST}
-  mkdir -p /etc/newsyslog.d
-  cat > ${MACOS_AGENT_NEWSYSLOG} <<'REM0TE_PLIST_EOF'
-${MACOS_AGENT_NEWSYSLOG_CONF}REM0TE_PLIST_EOF
-  chmod 644 ${MACOS_AGENT_NEWSYSLOG}
-  # Reload: a re-run replaces the script and the job. RunAtLoad makes the
-  # first report now rather than in three minutes.
-  launchctl bootout system/${MACOS_AGENT_LABEL} 2>/dev/null || true
-  launchctl enable system/${MACOS_AGENT_LABEL} 2>/dev/null || true
-  if launchctl bootstrap system ${MACOS_AGENT_PLIST} 2>/dev/null || launchctl load -w ${MACOS_AGENT_PLIST} 2>/dev/null; then
-    echo "  Agent installed: ${MACOS_AGENT_PATH} (log: ${MACOS_AGENT_LOG})"
-  else
-    echo "  Could not load the LaunchDaemon — see: sudo launchctl print system/${MACOS_AGENT_LABEL}"
-  fi
-elif [ "\${IS_ROOT}" != 1 ]; then
-  echo "  Rem0te agent not installed: re-run this installer with sudo to add heartbeat, inventory and pending updates."
-else
-  echo "  Rem0te agent not installed: the server address is not configured."
-fi
-
-echo ""
-echo "============================================="
-echo "  RustDesk installed and configured!"
-echo "============================================="
-if [ -n "\${RD_ID}" ]; then
-  echo "  Device ID:          \${RD_ID}"
-  echo "  Permanent password: \${PERM_PW}"
-  echo ""
-  echo "  IMPORTANT: Save this password in your remote management portal."
-  echo "  The one-time rotating password has been DISABLED on this device."
-fi
-[ -n "\${HOST_ADDR}" ] && echo "  Connected to server: \${HOST_ADDR}"
-echo ""
-echo "  Note: On macOS, RustDesk does not auto-start as a system service."
-echo "  Enable 'Start on Login' in RustDesk settings for permanent access."
-echo "  Re-run this script at any time to update server settings."
-echo ""
-`;
   }
 }

@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+/**
+ * End-to-end: the verified Linux and macOS install (0.204,
+ * sec.posix-install-trust, docs/security-invariants.md §197).
+ *
+ * A real TUF repository signed by the release tool (RELEASE_BIN, throwaway
+ * keys in a temporary directory) carrying the real signed installers and
+ * bootstrap built from dist, a scratch API serving it (UPDATE_REPO_DIR), and
+ * the real bootstrap run against that API under every POSIX shell here:
+ *
+ *   - the POSIX metadata view is byte for byte what go-tuf signed: every
+ *     role's served canonical bytes verify with the keys in the pinned root
+ *     (Node's Ed25519), so the shell verifier and the Go client agree;
+ *   - the bootstrap the API serves is the signed target, and the info route
+ *     gives the two pins (the root's and the bootstrap's SHA-256), the relay,
+ *     and offers the unverified one-liner except in signed_only;
+ *   - a genuine installer verifies and runs (as this user, the real
+ *     linux/install.sh gets as far as its root check: proof it ran with valid
+ *     parameters, without installing anything on this host);
+ *   - refused before anything runs: a changed installer (one that would
+ *     create a marker file), a wrong root pin, an expired timestamp (the
+ *     release tool's refresh with a two-second lifetime), and a timestamp
+ *     older than one this computer has seen (rollback);
+ *   - a root rotation by the release tool is followed;
+ *   - no per-device value is in any signed byte.
+ *
+ *   cd apps/api && npx nest build
+ *   RELEASE_BIN=/path/to/rem0te-release \
+ *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-posix-verified-install.mjs
+ *
+ * Scratch databases only; port 4887 (POSIX_INSTALL_API_PORT). Never runs the
+ * installer as root: as root it only verifies (--verify-only). macOS is not
+ * exercised: there is no Mac here, and the macOS installer is only verified.
+ */
+import { PrismaClient } from '@prisma/client';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, createPublicKey, randomBytes, verify as edVerify } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { clearTimeout } from 'node:timers';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(here, '..', 'dist');
+const DB = process.env.DATABASE_URL ?? '';
+const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
+if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
+const BIN = process.env.RELEASE_BIN;
+if (!BIN) { console.error('RELEASE_BIN (rem0te-release) is required'); process.exit(2); }
+const PORT = Number(process.env.POSIX_INSTALL_API_PORT ?? 4887);
+if ([3000, 3001, 443, 4000, 4001].includes(PORT)) { console.error(`Refusing port ${PORT}: that is a production port.`); process.exit(2); }
+const PORTAL = `http://127.0.0.1:${PORT}`;
+const API = `${PORTAL}/api/v1`;
+const prisma = new PrismaClient();
+
+let pass = 0, fail = 0; const failures = [];
+const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(n); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${String(d).slice(0, 1500)}`); } };
+const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+// ── The release machine: throwaway keys and a repository ────────────────────
+const work = mkdtempSync(path.join(tmpdir(), 'rem0te-posix-e2e-'));
+const keys = path.join(work, 'keys'); mkdirSync(keys);
+const repo = path.join(work, 'repo');
+const K = (n) => path.join(keys, `${n}.pem`);
+const rel = (...a) => execFileSync(BIN, a, { encoding: 'utf8' });
+for (const k of ['r1', 'r2', 'r3', 'targets', 'snapshot', 'timestamp']) rel('keygen', '-out', K(k));
+rel('init', '-repo', repo, '-root-key', K('r1'), '-root-key', K('r2'), '-root-key', K('r3'), '-root-threshold', '2',
+  '-targets-key', K('targets'), '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'));
+const files = path.join(work, 'files');
+execFileSync(process.execPath, [path.join(here, 'build-signed-posix-installers.mjs'), '--out-dir', files], { stdio: ['ignore', 'ignore', 'ignore'] });
+const custom = JSON.stringify({ version: '99.1.0', commit: 'a'.repeat(40) });
+rel('release', '-repo', repo, '-targets-key', K('targets'), '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'),
+  '-add', `linux/install.sh=${path.join(files, 'linux-install.sh')}`, '-custom', `linux/install.sh=${custom}`,
+  '-add', `macos/install.sh=${path.join(files, 'macos-install.sh')}`, '-custom', `macos/install.sh=${custom}`,
+  '-add', `posix/bootstrap.sh=${path.join(files, 'bootstrap.sh')}`, '-custom', `posix/bootstrap.sh=${custom}`);
+const meta = (f) => JSON.parse(readFileSync(path.join(repo, 'metadata', f), 'utf8'));
+const ROOT_PIN = sha(readFileSync(path.join(repo, 'metadata', '1.root.json')));
+const linuxBytes = readFileSync(path.join(files, 'linux-install.sh'));
+const linuxTarget = path.join(repo, 'targets', 'linux', `${sha(linuxBytes)}.install.sh`);
+
+// ── API ─────────────────────────────────────────────────────────────────────
+const env = {
+  ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
+  JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
+  ENCRYPTION_KEY: process.env.ENCRYPTION_KEY ?? randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
+  VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
+  MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', RETENTION_SWEEP: 'off',
+};
+const api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
+async function waitUp() {
+  for (let i = 0; i < 150; i++) { try { const r = await fetch(`${API}/health`); if (r.status < 500) return; } catch { /* not yet */ } await sleep(300); }
+  throw new Error(`API did not come up:\n${api.log.slice(-3000)}`);
+}
+const get = async (p) => { const r = await fetch(`${API}${p}`); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()), headers: r.headers }; };
+
+// ── The bootstrap, as the operator's command runs it ────────────────────────
+const which = (c) => { try { return execFileSync('sh', ['-c', `command -v ${c}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
+const busybox = which('busybox');
+const shells = [['dash', which('dash')], ['bash', which('bash')], ...(busybox ? [['busybox sh', `${busybox} sh`]] : [])].filter(([, p]) => p);
+const IS_ROOT = process.getuid?.() === 0;
+const RELAY = 'relay.posix-e2e.example.com';
+const RKEY = 'OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=';
+const TOKEN = randomBytes(16).toString('hex');
+const BOOT = path.join(work, 'rem0te-install-verified.sh');
+let stateN = 0;
+// One bootstrap run is about a dozen requests from one address. The API allows
+// 20 a second per address (BURST_DEFAULT, common/throttling.ts); a computer runs
+// the bootstrap once, but this suite runs it back to back, so each run waits
+// out the previous one's second rather than meeting a 429 the bootstrap refuses on.
+const pace = () => new Promise((r) => setTimeout(r, 1100));
+async function boot({ shell = shells[0][1], pin = ROOT_PIN, args = [], state = path.join(work, `state-${++stateN}`) } = {}) {
+  const [cmd, ...pre] = shell.split(' ');
+  await pace();
+  return new Promise((resolve) => {
+    const c = spawn(cmd, [...pre, BOOT, '--portal', PORTAL, '--root-sha256', pin, '--relay-host', RELAY, '--relay-key', RKEY, '--token', TOKEN,
+      '--platform', 'linux', '--state-file', state, ...(IS_ROOT ? ['--verify-only'] : []), ...args],
+    { cwd: work, env: { PATH: process.env.PATH, HOME: work, TMPDIR: work } });
+    let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
+    const t = setTimeout(() => c.kill('SIGKILL'), 180_000);
+    c.on('close', (code) => { clearTimeout(t); resolve({ code, out, state }); });
+  });
+}
+
+let saved = null;
+async function main() {
+  saved = {
+    platform: await prisma.platformSettings.findUnique({ where: { id: 'singleton' } }),
+    tenant: await prisma.tenantSettings.findFirst({ orderBy: { createdAt: 'asc' } }),
+  };
+  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.6' }, create: { id: 'singleton', updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.6' } });
+  if (!saved.tenant) throw new Error('seed the scratch database first (prisma db seed)');
+  await prisma.tenantSettings.update({ where: { id: saved.tenant.id }, data: { rustdeskRelayHost: RELAY, rustdeskPublicKey: RKEY } });
+  await waitUp();
+
+  section('The POSIX view of the metadata is exactly what go-tuf signed');
+  {
+    const root = meta('1.root.json').signed;
+    const keyOf = (id) => createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(root.keys[id].keyval.public, 'hex')]), format: 'der', type: 'spki' });
+    const ts = meta('timestamp.json').signed;
+    const snapV = ts.meta['snapshot.json'].version;
+    const tgV = meta(`${snapV}.snapshot.json`).signed.meta['targets.json'].version;
+    for (const [role, stem] of [['timestamp', 'timestamp'], ['snapshot', `${snapV}.snapshot`], ['targets', `${tgV}.targets`]]) {
+      const s = await get(`/public/updates/posix/${stem}.signed`);
+      const g = await get(`/public/updates/posix/${stem}.sigs`);
+      const lines = g.buf.toString('utf8').trim().split('\n').map((l) => l.split(' '));
+      const ok = s.status === 200 && lines.length >= 1 && lines.every(([kid, sig]) => root.roles[role].keyids.includes(kid) && edVerify(null, s.buf, keyOf(kid), Buffer.from(sig, 'hex')));
+      check(ok, `${stem}: the served canonical bytes carry valid ${role} signatures from the pinned root's keys`, `${s.status} ${g.buf}`);
+    }
+    check((await get('/public/updates/posix/timestamp.signed')).headers.get('cache-control') === 'no-store', 'the timestamp view is never cacheable (a cached one is a freeze)');
+    for (const p of ['0.root.signed', '1.root.json', '..%2Ftimestamp.signed', 'timestamp.json.signed', '99.targets.signed', 'root.signed']) {
+      check((await get(`/public/updates/posix/${p}`)).status === 404, `404: posix/${p}`);
+    }
+    let out; try { out = rel('verify', '-trusted-root', path.join(repo, 'metadata', '1.root.json'), '-mirror', `${API}/public/updates`); } catch (e) { out = String(e.stdout ?? '') + String(e.stderr ?? e); }
+    check(/verified: root v1, targets v\d+, 3 target\(s\)/.test(out), 'and the agents\' own Go client verifies the same mirror', out.trim().slice(-300));
+  }
+
+  section('What the console is given');
+  {
+    const b = await get('/public/install/posix/bootstrap.sh');
+    writeFileSync(BOOT, b.buf);
+    check(b.status === 200 && b.buf.equals(readFileSync(path.join(files, 'bootstrap.sh'))) && b.headers.get('x-content-sha256') === sha(b.buf),
+      'the bootstrap served is the signed target, byte for byte, with its digest', `${b.status}`);
+    const info = async () => (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
+    let i = await info();
+    check(i.verified === true && i.rootSha256 === ROOT_PIN && i.bootstrapSha256 === sha(b.buf) && i.relayHost === RELAY && i.relayKey === RKEY
+      && i.platforms.linux && i.platforms.macos && i.release === '99.1.0', 'info: verified, the root and bootstrap pins, the relay, both platforms', JSON.stringify(i));
+    check(i.legacyOffered === true, 'legacy_allowed: the unverified one-liner is still offered (labelled)', JSON.stringify(i));
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'signed_only' } });
+    i = await info();
+    check(i.legacyOffered === false && i.verified === true, 'signed_only: only the verified command is offered', JSON.stringify(i));
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'legacy_allowed' } });
+    const p = await get('/public/install/posix/params/linux');
+    const lines = p.buf.toString('utf8').trim().split('\n');
+    check(p.status === 200 && lines[0] === 'RUSTDESK_VERSION=1.4.6' && lines.every((l) => /^(RUSTDESK_VERSION=\d+\.\d+\.\d+|RD_SHA_(x86_64|aarch64)=([0-9a-f]{64})?)$/.test(l)) && lines.length === 3,
+      'params: three KEY=VALUE lines of data (the pinned RustDesk version and GitHub\'s digests), no relay, no token', p.buf.toString());
+    check((await get('/public/install/posix/params/windows')).status === 404, 'params for anything but linux and macos: 404');
+    const signedAll = [linuxBytes, readFileSync(path.join(files, 'macos-install.sh')), b.buf, ...readdirSync(path.join(repo, 'metadata')).map((f) => readFileSync(path.join(repo, 'metadata', f)))];
+    check(!signedAll.some((x) => [TOKEN, RELAY, RKEY].some((v) => x.includes(v))), 'no signed byte holds the relay, its key or a token: they are arguments');
+  }
+
+  section(`A genuine installer verifies and runs (${shells.map(([n]) => n).join(', ')})`);
+  for (const [n, sp] of shells) {
+    const r = await boot({ shell: sp });
+    const verifiedLine = new RegExp(`verified: linux/install\\.sh, release 99\\.1\\.0 \\(commit a{40}\\), sha256 ${sha(linuxBytes)}`);
+    if (IS_ROOT) check(r.code === 0 && verifiedLine.test(r.out), `${n}: verified (as root this suite only verifies)`, r.out);
+    else check(verifiedLine.test(r.out) && /running linux\/install\.sh/.test(r.out) && /ERROR: Run as root/.test(r.out) && !/Nothing was changed/.test(r.out),
+      `${n}: verified, then the signed linux/install.sh ran, accepted its parameters, and stopped at its root check`, r.out);
+  }
+
+  section('Refused before anything runs');
+  {
+    const marker = path.join(work, 'm');
+    const orig = readFileSync(linuxTarget);
+    const line = '# Re-run this script at any time to update the server config.';
+    const evil = `touch ${marker} #`.padEnd(line.length, 'x');
+    check(evil.length === line.length && orig.includes(line), '(a same-length change that would create a marker file)');
+    writeFileSync(linuxTarget, Buffer.from(orig.toString('utf8').replace(line, evil)));
+    let r = await boot();
+    check(r.code !== 0 && /refused: linux\/install\.sh does not match signed targets metadata/.test(r.out) && !existsSync(marker), 'a changed installer on the portal: refused, the marker never created', r.out);
+    writeFileSync(linuxTarget, orig);
+    r = await boot({ pin: sha('another root') });
+    check(r.code !== 0 && /refused: the portal's root of trust/.test(r.out) && !/verified:/.test(r.out), 'a root that is not the pinned one: refused', r.out);
+    rel('refresh', '-repo', repo, '-timestamp-key', K('timestamp'), '-timestamp-expires', '2s');
+    await sleep(3000);
+    r = await boot();
+    check(r.code !== 0 && /refused: timestamp metadata has expired/.test(r.out), 'an expired timestamp (the release tool\'s refresh, two-second lifetime): refused', r.out);
+    rel('refresh', '-repo', repo, '-timestamp-key', K('timestamp'));
+    const oldTs = readFileSync(path.join(repo, 'metadata', 'timestamp.json'));
+    const st = path.join(work, 'state-rollback');
+    await boot({ state: st, args: ['--verify-only'] });
+    const v1 = Number(/timestamp=(\d+)/.exec(readFileSync(st, 'utf8'))?.[1]);
+    rel('refresh', '-repo', repo, '-timestamp-key', K('timestamp'));
+    r = await boot({ state: st, args: ['--verify-only'] });
+    check(r.code === 0 && Number(/timestamp=(\d+)/.exec(readFileSync(st, 'utf8'))?.[1]) === v1 + 1, `a newer timestamp is accepted and recorded (v${v1 + 1})`, r.out);
+    const newTs = readFileSync(path.join(repo, 'metadata', 'timestamp.json'));
+    writeFileSync(path.join(repo, 'metadata', 'timestamp.json'), oldTs);
+    r = await boot({ state: st, args: ['--verify-only'] });
+    check(r.code !== 0 && new RegExp(`timestamp version ${v1}, older than version ${v1 + 1}`).test(r.out), 'the portal serving the previous (still unexpired) timestamp: refused as a rollback', r.out);
+    writeFileSync(path.join(repo, 'metadata', 'timestamp.json'), newTs);
+  }
+
+  section('Root rotation by the release tool');
+  {
+    rel('rotate-root', '-repo', repo, '-old-root-key', K('r1'), '-old-root-key', K('r2'));
+    rel('refresh', '-repo', repo, '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'));
+    const r = await boot({ args: ['--verify-only'] });
+    check(r.code === 0 && /root v2/.test(r.out), 'root v2, signed by the old and new root keys, is followed from the pinned v1', r.out);
+  }
+}
+
+let crashed = null;
+try { await main(); } catch (e) { crashed = e; console.error(e); }
+finally {
+  try {
+    if (saved?.platform) await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: saved.platform.updateTrustMode, rustdeskPinnedVersion: saved.platform.rustdeskPinnedVersion } });
+    if (saved?.tenant) await prisma.tenantSettings.update({ where: { id: saved.tenant.id }, data: { rustdeskRelayHost: saved.tenant.rustdeskRelayHost, rustdeskPublicKey: saved.tenant.rustdeskPublicKey } });
+  } catch (e) { console.error('restore failed', e); }
+  api.kill('SIGTERM');
+  await prisma.$disconnect();
+  rmSync(work, { recursive: true, force: true });
+}
+console.log(`\n${pass} passed, ${fail} FAILED`.replace(', 0 FAILED', ''));
+if (crashed || fail) { for (const f of failures) console.log(`  ✗ ${f}`); if (crashed) console.log(api.log.slice(-2000)); process.exit(1); }
+console.log('ALL PASSED');

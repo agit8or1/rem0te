@@ -949,6 +949,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       trayDownload: 'anonymous',
       windowsMsi: 'anonymous',
       getInstallScript: 'anonymous',
+      // 0.204 (§197): the verified Linux and macOS install — the signed bootstrap, data-only parameters, and the public pins.
+      posixBootstrap: 'anonymous',
+      posixParams: 'anonymous',
+      posixInfo: 'anonymous',
     },
   },
   PublicSupportController: {
@@ -980,7 +984,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
     routes: { pair: 'device', status: 'device', chatCode: 'device', supportRequest: 'device', selfHelpBegin: 'device', selfHelpResult: 'device' },
   },
   UpdateMirrorController: {
-    why: 'The signed update repository\'s metadata and targets, which the agent verifies against its pinned root (§43, §56).',
-    routes: { metadata: 'anonymous', target: 'anonymous' },
+    why: 'The signed update repository\'s metadata and targets, which the agent verifies against its pinned root (§43, §56); and (0.204, §197) the same metadata as canonical bytes and signature lines, which the Linux and macOS bootstrap verifies against the root it pinned.',
+    routes: { metadata: 'anonymous', target: 'anonymous', posixMeta: 'anonymous' },
   },
 });

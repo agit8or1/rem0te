@@ -126,7 +126,8 @@ delete process.env.CLIENTST0R_PROPOSED_FEATURES;
 // ── Agent review: Linux and macOS installers ────────────────────────────────
 {
   const pd = dist('public', 'posix-download.js');
-  const pub = src('public', 'public.controller.ts');
+  // 0.204 (§197): the installer templates moved, unchanged, to posix-installers.ts.
+  const pub = src('public', 'public.controller.ts') + src('public', 'posix-installers.ts');
   check('no fixed download name in /tmp remains', !pub.includes('/tmp/rustdesk-install.deb') && !pub.includes('TMP_DMG="/tmp/rustdesk.dmg"'));
   check('both installers verify before installing', (pub.match(/rem0te_verify "\\\$\{TMP_(DEB|DMG)\}"/g) || []).length === 2);
   check('asset names', pd.posixAssetName('linux', '1.4.4', 'aarch64') === 'rustdesk-1.4.4-aarch64.deb' && pd.posixAssetName('macos', '1.4.4', 'x86_64') === 'rustdesk-1.4.4-x86_64.dmg');

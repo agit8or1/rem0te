@@ -6482,8 +6482,8 @@ compiled code.**
   `own-account` and `credential` are declared exactly where the route's
   §166 access gives them, and `platform` must be declared wherever it does;
   `none` stands alone, and on a route with a path parameter only on
-  `OBJECT_SCOPE_NONE_ROUTES` with its reason (ten public routes whose
-  parameter names a script, a download, a nonce, a slug or a signed file).
+  `OBJECT_SCOPE_NONE_ROUTES` with its reason (twelve public routes from 0.204, whose
+  parameter names a script, a download, a nonce, a slug, a platform or a signed file).
   The rule is `common/route-controls.ts`; only
   `decorators/route-controls.decorator.ts` sets the three metadata keys.
   The decorators change no behaviour.
@@ -6555,5 +6555,71 @@ scope undeclared, a declaration deleted outright, a reviewed-unreachable key
 declared anyway). The API started against a scratch database with the
 count line logged. **A declaration is a reading of the code, not a test of
 it: no route's declared controls have been exercised on a real server.**
+
+§197 (0.204) is the verified Linux and macOS install (`sec.posix-install-trust`).
+Until 0.204 the only install was `curl … | sudo bash` from the portal, so
+whoever could serve the portal's address and TLS ran code as root on every
+Linux and macOS computer added. The Windows signed agent has refused that
+since 0.24; the POSIX side had only the RustDesk package digest (§179).
+
+Now the release signer signs three more targets from the release commit, with
+`{version, commit}`: `linux/install.sh` and `macos/install.sh` (the existing
+installers, built by `buildLinuxInstaller`/`buildMacosInstaller` in
+`public/posix-installers.ts` with `{ mode: 'signed' }`), and
+`posix/bootstrap.sh` (`tools/posix-installer/rem0te-install-verified.sh`, byte
+for byte). `build-signed-posix-installers.mjs --from-source` builds them from
+the `git archive` copy as the checkout's owner, transpiling only relative
+modules in `src/public` and refusing any other import. Nothing about one server
+or one computer is in a signed byte: the relay host and key and the enrolment
+token are the command's arguments, and the RustDesk version and digests come
+from `GET /public/install/posix/params/:platform` as data. The signed
+installer's `paramsBlock` checks each value from the environment against a
+spelled-out character set and length before its first use, and the runtime
+digest prelude keeps only 64 lower-case hex characters. The embedded variant
+the old routes serve is byte-identical to 0.198's.
+
+The command the console shows pins two values: the SHA-256 of the bootstrap
+(checked by `sha256sum -c` or `shasum -a 256 -c` before it runs) and the
+SHA-256 of `1.root.json`, the root the Windows agent embeds. Both are printed
+by `sudo rem0te-signed-status` from the published directory on the server, so
+an operator can check them once without the portal. The bootstrap then: proves
+its openssl verifies Ed25519 with an RFC 8032 vector and refuses one that
+accepts a damaged signature; refuses a root whose SHA-256 is not the pin
+before reading anything else; walks newer roots, each signed by a threshold of
+the previous root's keys and of its own; verifies timestamp, snapshot and
+targets each by a threshold of the keys the root names for that role, over the
+canonical bytes `GET /public/updates/posix/<stem>.signed` serves
+(`update-trust/posix-meta.ts`, pure: go-securesystemslib's cjson rules), each
+unexpired, each the version its parent names, none older than the versions
+it recorded last time (`/var/lib/rem0te/install-trust.state`,
+`/Library/Rem0te/install-trust.state`); and only then downloads
+`<platform>/install.sh`, refuses it unless its length and SHA-256 are the
+signed ones, and runs it with the values in its environment. The portal is a
+mirror: canonical bytes it gets wrong fail a signature. Refusing the old routes
+server-side would add nothing against this threat (an attacker who serves the
+portal's TLS serves those routes too), so the control is the command: Add
+device and Deploy agents show the verified one whenever it is published, label
+the one-liner as unverified, and in `signed_only` offer only the verified one
+(`posixInfo`'s `legacyOffered`).
+
+What the portal still chooses, and why it is data: the RustDesk version (the
+package is fetched from github.com over HTTPS and must match GitHub's digest,
+so at worst an older genuine release; `sec.posix-rustdesk-signed-digest` would
+sign them). With no state file — the first install on a computer — a replay of
+older signed metadata is bounded by the timestamp's lifetime (7 days), as for
+any TUF client's first update. macOS's own `/usr/bin/openssl` (LibreSSL 3.3)
+cannot verify Ed25519: the bootstrap uses Homebrew's `openssl@3` or `--openssl`,
+and otherwise stops before installing (`sec.posix-install-macos-verifier`).
+**It has never run on a real Linux or macOS endpoint**: the proof is
+`unit-posix-verify.mjs` (no database, no Go: a repository signed with Node's
+Ed25519, the bootstrap under dash, bash and BusyBox sh with mawk, gawk and
+BusyBox awk, every refusal) and `e2e-posix-verified-install.mjs` (a scratch
+API serving a repository the Go release tool signed with throwaway keys: the
+served canonical bytes verify with the pinned root's keys, a genuine installer
+runs as far as its root check, a changed installer, a wrong pin, an expired and
+a rolled-back timestamp are refused, a root rotation is followed). The checks
+hold the order of the bootstrap's steps, that it evaluates nothing it fetched,
+the parameter checks, the purity of `posix-meta.ts`, the three signed targets,
+`legacyOffered`, and that CI runs both suites.
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
