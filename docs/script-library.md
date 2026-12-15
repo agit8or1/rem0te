@@ -95,6 +95,10 @@ The owner's decision of 2026-12-15 (*independent review for high risk*), which p
 - it is declared **high** risk;
 - its exact content (its SHA-256) was declared high risk in any version, so saving the same bytes again as low
   or medium doesn't skip the review;
+- (0.216) its content has a **danger** finding in the [static checks](#static-checks), whatever risk it was
+  declared. The approval signer runs the same rules itself and treats such a proposal as high risk (see
+  [The signer judges the risk itself](#the-signer-judges-the-risk-itself-0216)), so the library asks for the
+  review the signer will ask for;
 - the script has a high-risk version and nothing after the newest of them has been independently approved. So
   lowering a script's risk from high needs a second person once. After that, low-risk edits are approved on
   save again.
@@ -166,10 +170,53 @@ don't send a version whose review isn't signed. The Run panel says so, and `/hea
 allowlist, their runs and their schedules keep running: the signer checks the signature when it adds an entry,
 never when it signs a run.
 
-**What it doesn't cover.** The signer asks for the signature on a proposal **declared high risk**. The library's
-wider rule (content once declared high, a risk lowered from high) is the portal's. A portal that relabels
-high-risk bytes as low could still have them added in direct mode without one
-(`sec.script-risk-relabel-signer`, planned).
+**What it didn't cover until 0.216.** In 0.213 the signer asked for the signature only on a proposal **declared
+high risk**, so a portal that relabelled high-risk bytes as low could have them added in direct mode without one.
+0.216 closes that: see the next section.
+
+### The signer judges the risk itself (0.216)
+
+The risk on a proposal is the portal's label, and a portal under an attacker's control can write any label. From
+0.216 the approval signer **does not rely on it**. It treats a proposal as high risk when any of these says so:
+
+- **the label** (high, as before);
+- **its own classification of the bytes**: the static checks' danger rules, run by the signer over the content
+  it was sent. They are the same code the library runs (`actions/script-run.ts classifyContentRisk`; the
+  library's static checks re-export it), deterministic line patterns with no state, so the portal and the signer
+  give the same bytes the same answer. Every line is read, with no cap on findings;
+- **its memory**: every content hash the signer has seen declared high (in a proposal or a review request) or
+  classified high is written once to `high-risk-content/<sha256>.json` in its directory, before anything else is
+  decided about the proposal, and never removed. A restart keeps it. So the same bytes proposed later as low or
+  medium are still high risk to the signer.
+
+Such a proposal then needs what a high-risk one needs: a library review by someone who contributed none of it,
+in every mode (`independent_review_required`), and in direct mode that reviewer's passkey attestation
+(`review_attestation_required`). The refusal says which applied (*seen this exact content declared or classified
+high risk before*, or the rules it matched). An entry admitted this way records it (`signerHighRisk` on the
+signer's internal view). The operator lists the remembered hashes with `script high-risk` on the signer's host
+(read only; nothing forgets one).
+
+**What changes for operators.**
+
+- A version whose content has a danger finding is **saved In review**, waiting for a second person who signs with
+  their passkey, even when its author declared it low or medium. Before 0.216 it was approved on save with a
+  *Declared risk is low* warning. Scripts with no danger finding are approved on save and proposed as before, with
+  no signature. None of the starter catalog has a danger finding.
+- **Versions saved before 0.216** whose content has a danger finding are raised to need an independent review at
+  start-up, each audited as `SCRIPT_VERSION_REVIEW_RAISED` (migration 0180 lets the flag be raised, never
+  lowered). **Nothing is revoked**: a version with a live allowlist entry keeps it, and its runs and schedules
+  keep going (the signer checks risk when it adds an entry, never when it signs a run). It is shown as **Not
+  independently reviewed**, and one without an entry isn't proposed until a reviewer countersigns it with a
+  passkey signature, as for a pre-0.206 high-risk version.
+- Content that was **ever declared high risk to the signer** is high risk to it for good. If a script with such
+  content is deleted, so that the library no longer knows the content was high, a new low-risk version of the same
+  bytes is approved on save but refused by the signer. The proposal fails with the signer's reason; declare it
+  high (or have it reviewed) and it goes through.
+
+**What it doesn't cover.** High-risk content the signer has never seen declared high and that no rule matches
+(for example obfuscated code, or a destructive command the rules don't list) is still judged by its label. And
+the library's per-script rule, *a risk lowered from high*, needs the script's history, which the signer doesn't
+keep: an edit that lowers a script's risk with new bytes the rules don't flag is checked by the library only.
 
 ### Signer entries the portal never recorded (0.213)
 
@@ -545,7 +592,11 @@ obvious and help a reviewer find the lines worth reading. **No warnings doesn't 
 | Hidden Unicode (bidirectional overrides, zero-width characters, BOM inside the text) | danger |
 | Declared risk *low* with a danger finding | caution |
 
-The signer doesn't run its own static checks; its approvers read the content on the signer's page.
+From 0.216 a **danger** finding is no longer only a warning: the version needs an independent review whatever its
+declared risk, and the approval signer runs the same rules over the bytes it is asked to add and treats a match as
+high risk ([The signer judges the risk itself](#the-signer-judges-the-risk-itself-0216)). The rules are one copy,
+in `apps/api/src/actions/script-run.ts`, shared by the library and the signer. Its approvers still read the content
+on the signer's page.
 
 ## Refusals
 
@@ -569,8 +620,8 @@ The signer doesn't run its own static checks; its approvers read the content on 
 | Portal | `ACTION_NOT_DIRECT` | A script run was requested from the Actions tab route |
 | Portal | `ENDPOINT_NOT_READY` | The device's agent doesn't report `windows.script.run@1` (a signed agent from 0.34 on) |
 | Signer | `hash_mismatch`, `script_id_reused`, `script_revoked` | On a proposal |
-| Signer | `independent_review_required` | A high-risk proposal whose reviewer is the automatic approver or a contributor, in every mode (0.206) |
-| Signer | `review_attestation_required` | Direct mode: a high-risk proposal without its reviewer's passkey signature (0.213) |
+| Signer | `independent_review_required` | A high-risk proposal whose reviewer is the automatic approver or a contributor, in every mode (0.206). From 0.216 also a proposal labelled low or medium whose content the signer classifies high or has seen declared high |
+| Signer | `review_attestation_required` | Direct mode: a high-risk proposal without its reviewer's passkey signature (0.213), high risk by its label, the signer's classification or its memory (0.216) |
 | Signer | `review_attestation_invalid`, `review_attestation_replayed` | The signature doesn't verify, isn't for this version, content or reviewer, the reviewer isn't enrolled, or it was used for another entry (0.213) |
 | Signer | `contributor_cannot_approve`, `requester_cannot_approve`, `already_decided`, `not_authorized` | On an allowlist or run decision |
 | Signer | `script_not_allowlisted`, `script_revoked`, `script_mismatch`, `arguments_not_allowed` | On a run plan (admission and signing) |
@@ -583,6 +634,19 @@ The signer doesn't run its own static checks; its approvers read the content on 
 
 An agent that stops while a script is running reports the run **uncertain** on its next start and never runs it
 again. Reconcile it on the device's Actions tab before requesting another run there.
+
+## Upgrading to 0.216
+
+- Migration `0180_script_review_raise` lets a version's review requirement be raised (never lowered) and adds
+  the `SCRIPT_VERSION_REVIEW_RAISED` audit action.
+- **Signer first:** rebuild and redeploy the approval signer. It adds `high-risk-content/` to its directory and the
+  `script high-risk` command. It starts remembering from its first proposal or review request after the upgrade:
+  content declared high only before then is recognised by the library's rule and by the classification, not by
+  the signer's memory.
+- At the portal's first start, versions whose content has a danger finding are raised to need an independent
+  review (see [What changes for operators](#the-signer-judges-the-risk-itself-0216)). Check the start-up log
+  (`script version(s) whose content has high-risk patterns now need an independent review`) and the pending
+  approvals menu: those without an allowlist entry need a countersignature before they can be enabled.
 
 ## Upgrading to 0.213
 

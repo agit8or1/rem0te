@@ -1300,10 +1300,37 @@
       "area": "security",
       "title": "The approval signer recognises high-risk script content proposed again as low or medium",
       "docs": "docs/script-library.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building sec.script-review-attestation (0.213); closed in 0.216 (§211). The signer no longer relies on the portal's risk label. It classifies the proposed bytes with the library's own static-check danger rules (one shared pure copy in actions/script-run.ts, classifyContentRisk: every line, no cap, no stateful regex flags, so portal and signer agree), and remembers every content hash it has seen declared high in a proposal or review request, or classified high, write-once in high-risk-content/ in its own directory (before anything else is decided, refused proposals included; survives restarts; the CLI only lists them). A proposal high by label, classification or memory needs a non-contributor review in every mode (independent_review_required) and, in direct mode, the reviewer's verified passkey attestation (review_attestation_required). The library asks for the same review (reviewReason high_risk_patterns), and raises versions written before 0.216 at start-up, audited (SCRIPT_VERSION_REVIEW_RAISED; 0180 lets reviewRequired be raised, never lowered); nothing is revoked and existing entries and runs continue. Low and medium scripts with no danger finding are still approved on save and added in direct mode with no attestation. Proof: unit-approval-signer.mjs (relabelled bytes refused without attestation, also after a restart and when seen only in a review request; classified-high bytes labelled low refused; a genuinely low script admitted; signed mode) and e2e-script-high-risk.mjs on a scratch database with a loopback signer in direct mode (unit-approval-signer 380/0, unit-script-library 146/0, e2e-script-high-risk 154/0). Not run against a real portal or authenticator; not deployed. Not covered: content no rule matches and never declared high to this signer (obfuscation), and a risk lowered from high with new bytes (sec.script-risk-lowered-signer).",
+      "release": "0.216",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-script-high-risk.mjs",
+        "apps/api/scripts/unit-script-library.mjs"
+      ]
+    },
+    {
+      "id": "sec.script-risk-lowered-signer",
+      "area": "security",
+      "title": "The approval signer recognises a script whose risk was lowered from high without an independent review",
+      "docs": "docs/script-library.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.script-review-attestation (0.213). The signer requires the reviewer's passkey attestation for a proposal declared high risk. The library's wider rule (content once declared high, or a risk lowered from high: reviewRequired, 0172) is the portal's: a portal under an attacker's control could propose the same bytes labelled low, and in direct mode the signer would admit them without an attestation. The portal itself sends the attestation for every version that needs one. Closing it on the signer needs its own memory of content hashes it has seen declared high, or the attestation for every proposal in direct mode."
+      "note": "Found building sec.script-risk-relabel-signer (0.216). The library's per-script rule (a version that lowers a script's risk from high needs a second person once, reviewReason risk_lowered) needs the script's history, which the signer does not keep. The signer catches the same bytes relabelled (its memory of high content) and content its rules classify high, but a new version of a high-risk script, with new bytes no rule matches, labelled low and approved automatically by a lying portal would be admitted in direct mode without an attestation. Closing it on the signer needs its own per-script memory of high-risk versions and of independent reviews since."
+    },
+    {
+      "id": "sc.e2e-script-library-you-keys",
+      "area": "scripting",
+      "title": "e2e-script-library's 'nothing to run' check knows the needsPasskey review flag",
+      "docs": "docs/script-library.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-script-library.mjs"],
+      "readiness": "none",
+      "note": "Found running e2e-script-library.mjs for 0.216 on a scratch database: 134 passed, 1 failed. The check that a version's `you` block offers only review permissions allows canSubmit, canWithdraw, canReview, selfReview, cannotReviewBecause, canEdit and canEnable, but 0.213 (§208) added needsPasskey (a review flag, nothing that runs), so the check fails on the 0.213 base too. The check needs needsPasskey in its list, reviewed as a review permission. Fixed when 0.213 was stacked (its changelog says so): the check also allows canSignReview and needsPasskey, both review permissions, and e2e-script-library passes 134/0 on the stack."
     },
     {
       "id": "sc.flag-edit-delete",

@@ -20,6 +20,7 @@
  *   node dist/approval-signer/main.js device-key list
  *   node dist/approval-signer/main.js device-key forget --endpoint <id> --reason '<why>'
  *   node dist/approval-signer/main.js script list
+ *   node dist/approval-signer/main.js script high-risk          (0.216: content hashes held as high risk)
  *   node dist/approval-signer/main.js script revoke --id <id> --reason '<why>'
  *   node dist/approval-signer/main.js software list
  *   node dist/approval-signer/main.js software revoke --entry <catalogEntryId> --reason '<why>'
@@ -278,7 +279,15 @@ switch (cmd) {
       console.log(`revoked ${r.contentSha256}`);
       break;
     }
-    die('script list|revoke --id <id> --reason <why>');
+    if (sub === 'high-risk') {
+      // 0.216 (§211): the content hashes this signer treats as high risk whatever a later proposal's label says. Read only: nothing forgets one.
+      for (const sha of store.highRiskContents()) {
+        const m = store.highRiskContent(sha)!;
+        console.log(`${sha}  ${m.basis} (from a ${m.via.replace('_', ' ')}) at ${m.at}${m.rules.length ? `  rules=${m.rules.join(',')}` : ''}`);
+      }
+      break;
+    }
+    die('script list|high-risk|revoke --id <id> --reason <why>');
     break;
   }
   case 'software': {
@@ -309,5 +318,5 @@ switch (cmd) {
     break;
   }
   default:
-    die('usage: main.js serve|keygen|keys|roster list|roster add|roster disable|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|device-key list|forget|script list|revoke|software list|revoke|revocations show');
+    die('usage: main.js serve|keygen|keys|roster list|roster add|roster disable|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
 }

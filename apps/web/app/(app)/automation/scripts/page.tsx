@@ -67,7 +67,8 @@ export default function ScriptLibraryPage() {
           The <strong className="text-foreground">master catalog</strong> holds scripts for every customer, including a starter set
           Rem0te ships. A script is <strong className="text-foreground">approved automatically</strong> when it is saved and sent to the
           approval signer within a minute; the signer&apos;s own rule decides when it can run (at once in direct mode). A
-          <strong className="text-foreground"> high-risk</strong> version, or one that lowers a script&apos;s risk from high, waits for a
+          <strong className="text-foreground"> high-risk</strong> version, one whose content has a danger static-check finding (0.216),
+          or one that lowers a script&apos;s risk from high, waits for a
           <strong className="text-foreground"> second person</strong> who did not write it to approve it first, in every mode. See something
           wrong? Open the script and <strong className="text-foreground">flag</strong> it with your reason.
         </p>

@@ -18664,6 +18664,76 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     p210 > 0 && md.slice(p210, p210 + 8000).includes('**It has never run on a real computer.**'), 'docs/security-invariants.md');
 }
 
+// ── §211 (0.216): the approval signer judges a script's risk itself ─────────
+//     It classifies the bytes with the library's own static-check rules (one
+//     shared, pure copy), remembers every content hash it has seen declared or
+//     classified high (write-once, never removed, before anything is decided),
+//     and asks for the independent review, and in direct mode the passkey
+//     attestation, whatever the portal's label. The library asks for the same
+//     review; versions written before are raised, never lowered.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const fnBody = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n}\n', i)); };
+  const sr = read('apps/api/src/actions/script-run.ts');
+  const st = strip(read('apps/api/src/script-library/static-checks.ts'));
+  const core = strip(read('apps/api/src/approval-signer/core.ts'));
+  const srv = strip(read('apps/api/src/approval-signer/server.ts'));
+  const store = strip(read('apps/api/src/approval-signer/store.ts'));
+  const lib = strip(read('apps/api/src/script-library/script-library.service.ts'));
+  const def = strip(read('apps/api/src/script-library/definition.ts'));
+  const m180 = read('apps/api/prisma/migrations/0180_script_review_raise/migration.sql');
+  const classify = fnBody(strip(sr), 'export function classifyContentRisk(');
+  // A global or sticky flag keeps lastIndex between .test() calls: the same bytes could classify differently.
+  const rulesBlock = (sr.match(/export const RULES: Rule\[\] = \[([\s\S]*?)\n\];/) ?? [])[1] ?? '';
+  check('§211: one copy of the rules, pure and stateless: actions/script-run.ts holds RULES and classifyContentRisk (every line, danger rules and hidden characters, no cap), and the library\'s static checks import them rather than keep their own',
+    rulesBlock.length > 0 && !/\/[imsu]*[gy][imsuy]*\s*\}/.test(rulesBlock) && !/new RegExp\([^;]*'[imsu]*[gy][imsuy]*'\)/.test(rulesBlock)
+      && /const danger = RULES\.filter\(\(r\) => r\.severity === 'danger'\);/.test(classify) && /for \(const line of content\.split\(/.test(classify) && /HIDDEN_CHARS\.test\(line\)/.test(classify) && !/MAX_FINDINGS|Date|Math\.random/.test(classify)
+      && /import \{ CHECKER_VERSION, HIDDEN_CHARS, RULES,[^}]*\} from '\.\.\/actions\/script-run';/.test(st) && !/export const RULES|pattern: \//.test(st)
+      && !/^import (?!\{ createHash \} from 'node:crypto';|\{ z \} from 'zod';)/m.test(sr),
+    'actions/script-run.ts / static-checks.ts');
+  const assertFn = fnBody(core, 'export function assertContentRisk(');
+  const admit = fnBody(core, 'export function admitScriptProposal(');
+  check('§211: the signer treats a proposal as high risk by its label, its own classification or its memory, and then requires an independent review (every mode) and the passkey attestation (direct mode), whatever the label',
+    /const c = classifyContentRisk\(p\.content\);\s*if \(p\.risk === 'high'\) return \{ high: true, basis: 'declared'/.test(core) && /if \(c\.high\) return \{ high: true, basis: 'classified'/.test(core) && /if \(remembered\(sha256Hex\(p\.content\)\)\) return \{ high: true, basis: 'remembered'/.test(core)
+      && /if \(p\.reviewedBy\.userId === LIBRARY_AUTO_APPROVER_ID \|\| p\.contributors\.some\(\(c\) => c\.userId === p\.reviewedBy\.userId\)\) \{\s*throw new Refused\('independent_review_required'/.test(assertFn)
+      && /if \(direct && \(!attested \|\| attested\.userId !== p\.reviewedBy\.userId\)\) \{\s*throw new Refused\('review_attestation_required'/.test(assertFn)
+      && /const risk = assertContentRisk\(p, direct, attested, \(\) => false\);/.test(admit) && admit.indexOf('assertContentRisk(') < admit.indexOf('const block = scriptBlockOf(p);'),
+    'approval-signer/core.ts contentRiskOf / assertContentRisk / admitScriptProposal');
+  const internalScript = srv.slice(srv.indexOf('async function internalScript('), srv.indexOf('async function internalReview('));
+  const internalReview = srv.slice(srv.indexOf('async function internalReview('), srv.indexOf('async function publicReview('));
+  check('§211: the server remembers declared or classified content before anything is decided (proposal and review request), and admits a proposal only through the memory too',
+    /if \(pre\.success\) await store\.exclusive\(\(\) => rememberHighRisk\(pre\.data, 'proposal'\)\);/.test(internalScript)
+      && internalScript.indexOf("rememberHighRisk(pre.data, 'proposal')") < internalScript.indexOf('verifyReviewAttestation(')
+      && /const r = admitScriptProposal\(b\.proposal, now\(\), direct, attested\);\s*const own = assertContentRisk\(r\.proposal, direct, attested, \(sha\) => !!store\.highRiskContent\(sha\)\);/.test(internalScript)
+      && internalScript.indexOf('assertContentRisk(') < internalScript.indexOf('store.saveScriptEntry(r)')
+      && /if \(pre\.success\) await store\.exclusive\(\(\) => rememberHighRisk\(pre\.data, 'review_request'\)\);/.test(internalReview) && internalReview.indexOf('rememberHighRisk(') < internalReview.indexOf('admitReviewRequest(')
+      && /if \(p\.risk !== 'high' && !c\.high\) return null;/.test(core),
+    'approval-signer/server.ts internalScript / internalReview');
+  check('§211: the memory is write-once and never removed: its own directory, created with wx, no rewrite and no deletion; the CLI only lists it',
+    /writeFileSync\(path\.join\(this\.dir, 'high-risk-content', `\$\{contentSha256\}\.json`\), JSON\.stringify\(mark, null, 2\), \{ mode: 0o600, flag: 'wx' \}\)/.test(store)
+      && !/this\.write\([^)]*'high-risk-content'/.test(store) && [...store.matchAll(/unlinkSync\(([^;]*)\)/g)].every((m) => /^path\.join\(this\.dir, 'device-keys', /.test(m[1]))
+      && !/rememberHighRisk|high-risk-content/.test(strip(read('apps/api/src/approval-signer/main.ts')).replace(/store\.highRiskContents\(\)|store\.highRiskContent\(sha\)/g, '')),
+    'approval-signer/store.ts / main.ts');
+  check('§211: the library asks for the review the signer will ask for (reviewReason high_risk_patterns from classifyContentRisk), and raises older versions at start-up, audited, before the backlog is approved',
+    /if \(contentPatternsHigh\) return 'high_risk_patterns';/.test(def) && /highContent > 0, classifyContentRisk\(content\)\.high\);/.test(lib)
+      && /void this\.raisePatternReviews\(\)\s*\.then\(\(\) => this\.seedStarterCatalog\(\)\)\s*\.then\(\(\) => this\.approveWaiting\(\)\)/.test(lib)
+      && /updateMany\(\{ where: \{ id: v\.id, reviewRequired: false \}, data: \{ reviewRequired: true \} \}\)/.test(lib) && /action: 'SCRIPT_VERSION_REVIEW_RAISED'/.test(lib),
+    'definition.ts / script-library.service.ts');
+  check('§211: 0180 lets reviewRequired be raised, never lowered, and keeps every other refusal of 0172',
+    /IF NEW\."reviewRequired" IS DISTINCT FROM OLD\."reviewRequired" AND NOT \(NEW\."reviewRequired" AND NOT OLD\."reviewRequired"\) THEN/.test(m180)
+      && /IF NOT NEW\."reviewRequired" AND rem0te_script_review_required\(NEW\."id", NEW\."scriptId", NEW\."version", NEW\."risk", NEW\."contentSha256"\) THEN/.test(m180)
+      && /IF NEW\."reviewRequired" AND OLD\."status" = 'IN_REVIEW' AND NEW\."status" = 'APPROVED' AND \(NEW\."autoApproved" OR NEW\."selfReviewed"\) THEN/.test(m180),
+    '0180_script_review_raise');
+  const md = read('docs/security-invariants.md');
+  check('§211: the paragraph is in docs/security-invariants.md, and CI runs the unit and the e2e that prove it',
+    md.includes('§211 (0.216) is the approval signer judging a script\'s risk itself')
+      && /unit-approval-signer\.mjs/.test(read('.github/workflows/ci.yml')) && /\bscript-high-risk\b/.test(read('scripts/run-e2e.sh'))
+      && /§211: after a restart, the relabelled bytes are still refused/.test(read('apps/api/scripts/unit-approval-signer.mjs'))
+      && /section\('0\.216 \(§211\): a portal that relabels gets nothing from the signer'\)/.test(read('apps/api/scripts/e2e-script-high-risk.mjs')),
+    'docs / ci.yml / run-e2e.sh / tests');
+  console.log('\n§211 the approval signer judges a script\'s risk itself (0.216)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

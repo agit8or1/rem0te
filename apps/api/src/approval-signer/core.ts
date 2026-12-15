@@ -42,7 +42,7 @@ import {
 } from '../actions/automation-policy';
 import { parseAllowance, retryApprovalDigest, retryPlanProblem, retryRefusal, type RetryAllowance } from '../actions/retry';
 import {
-  SCRIPT_ALLOWLIST_APPROVALS, SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, argumentsProblem, canonical, contentProblem, scriptBlockOf, sha256Hex,
+  SCRIPT_ALLOWLIST_APPROVALS, SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, argumentsProblem, canonical, classifyContentRisk, contentProblem, scriptBlockOf, sha256Hex,
   type ReviewAttestation,
 } from '../actions/script-run';
 
@@ -678,9 +678,75 @@ export interface ScriptAllowRecord {
   direct?: true;
   /** 0.213 (§208): the reviewer whose passkey attestation this process verified at admission. */
   reviewAttestedBy?: { userId: string; name: string; credentialSha256: string; requestId: string };
+  /** 0.216 (§211): high risk by this process's own judgement, when the portal's label said less. */
+  signerHighRisk?: { basis: 'remembered' | 'classified'; rules: string[] };
   createdAt: string;
   updatedAt: string;
 }
+
+// ── High-risk content (0.216, §211, sec.script-risk-relabel-signer) ────────
+// The portal's risk label is the portal's word. A portal under an attacker's
+// control could propose high-risk bytes labelled low, and in direct mode
+// nothing would ask for the reviewer's attestation. So this process decides
+// for itself whether content is high risk, from two things the portal cannot
+// change after the fact:
+//   - its own classification of the bytes, by the library's static-check
+//     rules (actions/script-run.ts classifyContentRisk: deterministic line
+//     patterns, the same code the library uses to ask for the review);
+//   - its memory: every content hash it has seen declared high (in a
+//     proposal or a review request) or classified high, kept write-once in
+//     its own directory (store.rememberHighRisk), across restarts.
+// A proposal is high risk if its label, the memory or the classification
+// says so. What it cannot see: high-risk content it has never been shown as
+// high and that no rule matches (a portal that never declared it), and the
+// library's per-script rule (a risk lowered from high), which needs the
+// script's history.
+
+/** What this process remembers about a content hash. */
+export interface HighRiskMark { basis: 'declared' | 'classified'; via: 'proposal' | 'review_request'; rules: string[]; at: string }
+export type HighRiskBasis = 'declared' | 'remembered' | 'classified';
+
+/**
+ * Is this content high risk, and why: the label first, then the
+ * classification, then the memory. `remembered` reads the store; pure otherwise.
+ */
+export function contentRiskOf(p: { risk: string; content: string }, remembered: (contentSha256: string) => boolean): { high: boolean; basis: HighRiskBasis | null; rules: string[] } {
+  const c = classifyContentRisk(p.content);
+  if (p.risk === 'high') return { high: true, basis: 'declared', rules: c.rules };
+  if (c.high) return { high: true, basis: 'classified', rules: c.rules };
+  if (remembered(sha256Hex(p.content))) return { high: true, basis: 'remembered', rules: [] };
+  return { high: false, basis: null, rules: [] };
+}
+
+/** What to remember of a proposal or review request, before anything else is decided about it (null: nothing). */
+export function highRiskMarkOf(p: { risk: string; content: string }, via: HighRiskMark['via'], now: Date): { contentSha256: string; mark: HighRiskMark } | null {
+  const c = classifyContentRisk(p.content);
+  if (p.risk !== 'high' && !c.high) return null;
+  return { contentSha256: sha256Hex(p.content), mark: { basis: p.risk === 'high' ? 'declared' : 'classified', via, rules: c.rules, at: now.toISOString() } };
+}
+
+/**
+ * 0.216 (§211): refuse a proposal labelled below high whose content this
+ * process judges high (classified, or remembered), unless it carries what a
+ * high-risk one must: a library review by someone who contributed none of it
+ * (every mode), and in direct mode that reviewer's verified passkey
+ * attestation. A proposal labelled high is the label checks' (admitScriptProposal).
+ */
+export function assertContentRisk(p: ScriptProposal, direct: boolean, attested: AttestedReview | null, remembered: (contentSha256: string) => boolean): { high: boolean; basis: HighRiskBasis | null; rules: string[] } {
+  const risk = contentRiskOf(p, remembered);
+  if (!risk.high || p.risk === 'high') return risk;
+  if (p.reviewedBy.userId === LIBRARY_AUTO_APPROVER_ID || p.contributors.some((c) => c.userId === p.reviewedBy.userId)) {
+    throw new Refused('independent_review_required', `a high-risk script is added only after someone who did not write or edit it approved it in the library${whyHigh(risk)}`);
+  }
+  if (direct && (!attested || attested.userId !== p.reviewedBy.userId)) {
+    throw new Refused('review_attestation_required', `in direct mode a high-risk script is added only with its independent reviewer's passkey attestation, made on this signer's page${whyHigh(risk)}`);
+  }
+  return risk;
+}
+
+const whyHigh = (r: { basis: HighRiskBasis | null; rules: string[] }) =>
+  r.basis === 'remembered' ? ' (this signer has seen this exact content declared or classified high risk before, whatever it is labelled now)'
+    : r.basis === 'classified' ? ` (this signer's own checks classify the content as high risk: ${r.rules.join(', ')}, whatever it is labelled)` : '';
 
 /**
  * Accept a proposed allowlist entry. In direct mode (0.40: the signer's
@@ -714,11 +780,18 @@ export function admitScriptProposal(raw: unknown, now: Date, direct = false, att
   if (direct && p.risk === 'high' && (!attested || attested.userId !== p.reviewedBy.userId)) {
     throw new Refused('review_attestation_required', 'in direct mode a high-risk script is added only with its independent reviewer\'s passkey attestation, made on this signer\'s page');
   }
+  // 0.216 (§211, sec.script-risk-relabel-signer): the same two rules when the
+  // label says less but this process says high: its own classification of
+  // the bytes here (pure), and its memory of the content hash in server.ts,
+  // which calls assertContentRisk again with the store right after this.
+  const risk = assertContentRisk(p, direct, attested, () => false);
   if (p.reviewAttestation && (!attested || attested.challengeId !== p.reviewAttestation.challengeId)) throw new Refused('review_attestation_invalid', 'the review attestation was not verified');
   const block = scriptBlockOf(p);
   return {
     id: p.allowlistId, status: direct ? 'ACTIVE' : 'AWAITING_APPROVAL', proposal: p, contentSha256: block.contentSha256, definitionSha256: block.definitionSha256,
-    decisions: [], revokedAt: null, revokedBy: null, revokeReason: null, ...(direct ? { direct: true as const } : {}), createdAt: now.toISOString(), updatedAt: now.toISOString(),
+    decisions: [], revokedAt: null, revokedBy: null, revokeReason: null, ...(direct ? { direct: true as const } : {}),
+    ...(risk.basis === 'remembered' || risk.basis === 'classified' ? { signerHighRisk: { basis: risk.basis, rules: risk.rules } } : {}),
+    createdAt: now.toISOString(), updatedAt: now.toISOString(),
   };
 }
 

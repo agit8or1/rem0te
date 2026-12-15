@@ -290,3 +290,87 @@ export function scriptBlockOf(p: ScriptProposal): ScriptBlock {
     contributors: p.contributors.map((c) => c.userId), reviewedBy: p.reviewedBy.userId,
   };
 }
+
+// ── Content risk (0.216, §211, sec.script-risk-relabel-signer) ─────────────
+// The library's static checks (script-library/static-checks.ts), moved here
+// unchanged so that the approval signer runs the same rules over the bytes it
+// is asked to allowlist. They are line patterns: deterministic over the
+// content (no flags that keep state, no clock, no I/O), so the portal and the
+// signer classify the same bytes the same way. They catch the obvious and
+// nothing obfuscated; a script they do not flag is not thereby low risk.
+
+export const CHECKER_VERSION = 1;
+export type Severity = 'caution' | 'danger';
+
+export interface Rule { id: string; severity: Severity; title: string; why: string; pattern: RegExp }
+export interface Finding { rule: string; severity: Severity; title: string; why: string; line: number; excerpt: string }
+
+const W = '(?<![\\w-])'; // start of a PowerShell word (not inside Foo-Bar or $x_y)
+
+export const RULES: Rule[] = [
+  { id: 'invoke_expression', severity: 'danger', title: 'Invoke-Expression',
+    why: 'Runs a string as code. What runs is decided when the script runs, not when it is reviewed.',
+    // nosemgrep: semgrep-rules.regex-dos -- W is a constant word boundary of this file (0.187)
+    pattern: new RegExp(`${W}(Invoke-Expression|iex)(?![\\w-])`, 'i') },
+  { id: 'download', severity: 'danger', title: 'Downloads from the network',
+    why: 'Fetched content was never reviewed. Downloading and then running it is the classic way to bypass review.',
+    pattern: /\b(Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|bitsadmin|DownloadString|DownloadFile|DownloadData|OpenRead)\b|Net\.WebClient|Net\.Http\.HttpClient|(?<![\w-])(iwr|irm|wget|curl)(?![\w-])|certutil(?:\.exe)?(?=(\s+))\3[^\n]*-urlcache/i },
+  { id: 'encoded_command', severity: 'danger', title: 'Encoded command or Base64 code',
+    why: '-EncodedCommand and decoded Base64 hide what runs from the reviewer.',
+    pattern: /(?<![\w])-(EncodedCommand|enc|ec|e)\s+[A-Za-z0-9+/=]{16,}|-EncodedCommand\b|FromBase64String/i },
+  { id: 'credential_material', severity: 'danger', title: 'Credential material',
+    why: 'A password or key in a script is readable by anyone who can read the library, and in every place its output goes.',
+    pattern: /ConvertTo-SecureString\b[^\n]*-AsPlainText|\$\w*(password|passwd|pwd|secret|apikey|api_key|token)\w*\s*=\s*['"][^'"]{3,}['"]|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(mimikatz|sekurlsa|lsadump)\b|\blsass\b|\b(cmdkey|vaultcmd)(\.exe)?\b|Export-PfxCertificate|Get-Credential\b/i },
+  { id: 'defender_disabled', severity: 'danger', title: 'Weakens Microsoft Defender',
+    why: 'Turning protection off, or excluding paths from it, is what malware does first.',
+    pattern: /Set-MpPreference\b[^\n]*-Disable\w*|Add-MpPreference\b[^\n]*-Exclusion\w*|DisableAntiSpyware|DisableRealtimeMonitoring|(Stop|Set)-Service\b[^\n]*WinDefend|sc(\.exe)?\s+(stop|config)\s+WinDefend/i },
+  { id: 'execution_policy', severity: 'danger', title: 'Changes the execution policy',
+    why: 'Set-ExecutionPolicy and -ExecutionPolicy Bypass switch off a control for everything after this script, not only for it.',
+    pattern: /Set-ExecutionPolicy\b|-ExecutionPolicy\s+(Bypass|Unrestricted)|-ep\s+bypass/i },
+  { id: 'forced_restart', severity: 'danger', title: 'Forces a restart or shutdown',
+    why: 'Someone may be working on the computer, and unsaved work is lost without warning.',
+    pattern: /(Restart|Stop)-Computer\b[^\n]*-Force|shutdown(\.exe)?\s+[^\n]*\/[rs]\b[^\n]*\/f\b|shutdown(\.exe)?\s+[^\n]*\/f\b[^\n]*\/[rs]\b/i },
+  { id: 'restart', severity: 'caution', title: 'Restarts or shuts down the device',
+    why: 'A restart interrupts whoever is using it. Say so in the description, and prefer scheduling.',
+    pattern: /(Restart|Stop)-Computer\b|shutdown(\.exe)?\s+[^\n]*\/[rsg]\b/i },
+  { id: 'log_tampering', severity: 'danger', title: 'Clears event logs or audit policy',
+    why: 'Removes the evidence of what happened on the computer.',
+    pattern: /Clear-EventLog\b|Remove-EventLog\b|wevtutil(\.exe)?\s+(cl|clear-log)\b|auditpol(\.exe)?\s+[^\n]*\/(clear|remove)/i },
+  { id: 'backup_deletion', severity: 'danger', title: 'Deletes shadow copies or backups',
+    why: 'Ransomware deletes these before encrypting. A legitimate script rarely needs to.',
+    pattern: /vssadmin(\.exe)?\s+delete|wbadmin(\.exe)?\s+delete|Win32_ShadowCopy[^\n]*(Delete|Remove)|Remove-CimInstance[^\n]*ShadowCopy|bcdedit[^\n]*recoveryenabled\s+no/i },
+  { id: 'local_admin', severity: 'danger', title: 'Adds a local administrator',
+    why: 'Grants full control of the computer to an account, outside your normal access process.',
+    pattern: /Add-LocalGroupMember\b[^\n]*Administrators|net(\.exe)?\s+localgroup\s+administrators\s+[^\n]*\/add/i },
+  { id: 'dynamic_code', severity: 'caution', title: 'Starts processes or loads code at runtime',
+    why: 'What runs depends on files or input not in the reviewed text.',
+    pattern: /\bAdd-Type\b|\[(System\.)?Reflection\.Assembly\]::Load|\bInvoke-Command\b|\bStart-Process\b|\bStart-Job\b|\bNew-Object\s+-ComObject\b|\[ScriptBlock\]::Create/i },
+];
+
+// Characters that make the text a reviewer reads differ from what runs:
+// bidirectional overrides/isolates ("Trojan Source"), zero-width characters
+// and a byte-order mark anywhere.
+export const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+
+/**
+ * 0.216 (§211): does the content itself say it is high risk? True when any
+ * line matches a `danger` rule, or carries a hidden or direction-changing
+ * character. Every line is read (no cap, unlike the reviewer's list of
+ * findings), and the rule ids come back in rule order, each once.
+ *
+ * The script library makes such a version need an independent review
+ * whatever risk its author declared (definition.ts reviewReason,
+ * 'high_risk_patterns'), and the approval signer treats a proposal of it as
+ * high risk whatever label the portal sent (core.ts admitScriptProposal).
+ */
+export function classifyContentRisk(content: string): { high: boolean; rules: string[] } {
+  const hit = new Set<string>();
+  const danger = RULES.filter((r) => r.severity === 'danger');
+  for (const line of content.split(/\r?\n/)) {
+    for (const r of danger) if (!hit.has(r.id) && r.pattern.test(line)) hit.add(r.id);
+    if (!hit.has('hidden_unicode') && HIDDEN_CHARS.test(line)) hit.add('hidden_unicode');
+  }
+  const order = [...danger.map((r) => r.id), 'hidden_unicode'];
+  const rules = order.filter((id) => hit.has(id));
+  return { high: rules.length > 0, rules };
+}

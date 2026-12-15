@@ -97,7 +97,11 @@ const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 400)}`;
 
 const created = { businesses: [], users: [], scripts: [] };
 
-const SPOOLER = 'param([string]$Service = "Spooler")\r\n$s = Get-Service -Name $Service\r\nif ($s.Status -ne "Running") { Start-Service -Name $Service }\r\nInvoke-Expression "Get-Service $Service"\r\n';
+const SPOOLER = 'param([string]$Service = "Spooler")\r\n$s = Get-Service -Name $Service\r\nif ($s.Status -ne "Running") { Start-Service -Name $Service }\r\nStart-Process -FilePath sc.exe -ArgumentList "query $Service" -NoNewWindow -Wait\r\n';
+// 0.216 (§211): line 4 was Invoke-Expression, a danger finding, which now holds a version for an independent
+// review whatever its declared risk; this suite is about the low-risk path, so its script has a caution finding
+// instead, and the danger case is checked on its own below.
+const IEX_LOW = 'Invoke-Expression "Get-Date"\r\n';
 const body = (extra = {}) => ({ scope: 'business', name: `Restart spooler ${sfx}`, description: 'Starts the print spooler if it is stopped.', risk: 'medium',
   parameters: [{ name: 'Service', type: 'string', required: false, charset: 'identifier', maxLength: 64, description: 'Service name' }], content: SPOOLER, ...extra });
 
@@ -187,6 +191,11 @@ async function all() {
   const sA = r.data?.id;
   if (sA) created.scripts.push(sA);
   check(r.status === 201 && r.data.version === 1 && r.data.status === 'APPROVED' && r.data.contentSha256 === sha(SPOOLER), 'Acme\'s author adds a script: version 1, approved on save, hashed over the exact bytes', msg(r));
+  {
+    const ri = await req('POST', '/scripts', { s: F.abe, body: { ...body(), name: `Iex low ${Date.now()}`, content: IEX_LOW } });
+    if (ri.data?.id) created.scripts.push(ri.data.id);
+    check(ri.status === 201 && ri.data.status === 'IN_REVIEW' && ri.data.reviewRequired === true, '0.216 (§211): a script declared low with a danger finding (Invoke-Expression) is not approved on save: it waits for an independent review', msg(ri));
+  }
   const row = await prisma.script.findUnique({ where: { id: sA }, include: { versions: true } });
   check(row.customerId === acme.id && row.scope === 'BUSINESS' && row.versions[0].authorId === abe.id && JSON.stringify(row.versions[0].contributorIds) === JSON.stringify([abe.id]),
     'stored in Acme, authored by abe, abe its only contributor');
@@ -233,7 +242,7 @@ async function all() {
   r = await req('GET', `/scripts/${sA}/versions/1`, { s: S.rae });
   const v1 = r.data;
   check(r.status === 200 && v1.content === SPOOLER && v1.contentSha256 === sha(SPOOLER) && /^[0-9a-f]{64}$/.test(v1.definitionSha256) && v1.contentBytes === Buffer.byteLength(SPOOLER), 'content, both hashes and the byte count', msg(r));
-  check(v1.staticChecks?.findings?.some((f) => f.rule === 'invoke_expression' && f.line === 4 && f.severity === 'danger') && /not thereby safe/.test(v1.staticChecks.disclaimer), 'Invoke-Expression is flagged on line 4, with the disclaimer that no findings is not safe', JSON.stringify(v1.staticChecks));
+  check(v1.staticChecks?.findings?.some((f) => f.rule === 'dynamic_code' && f.line === 4 && f.severity === 'caution') && /not thereby safe/.test(v1.staticChecks.disclaimer), 'Start-Process is flagged on line 4, with the disclaimer that no findings is not safe', JSON.stringify(v1.staticChecks));
   check(v1.status === 'APPROVED' && v1.decision?.autoApproved === true && v1.decision?.by?.name === 'Rem0te: approved automatically, not reviewed' && v1.you.canSubmit === false && v1.you.canReview === false,
     'approved automatically, and says so by name; nothing to submit or review', JSON.stringify(v1.decision));
   const keysOf = (o) => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
@@ -407,7 +416,7 @@ async function all() {
   const ids = [...created.scripts, ...(await prisma.scriptVersion.findMany({ where: { scriptId: { in: created.scripts } }, select: { id: true } })).map((v) => v.id)];
   const audit = await prisma.activityLog.findMany({ where: { resourceId: { in: ids } }, orderBy: { createdAt: 'asc' } });
   const by = (a, res) => audit.filter((x) => x.action === a && (!res || x.resourceId === res || x.metadata?.scriptId === res));
-  check(by('SCRIPT_CREATED', sA).length === 1 && by('SCRIPT_CREATED', sA)[0].customerId === acme.id && by('SCRIPT_CREATED', sA)[0].metadata.contentSha256 === sha(SPOOLER) && by('SCRIPT_CREATED', sA)[0].metadata.findings.includes('invoke_expression'),
+  check(by('SCRIPT_CREATED', sA).length === 1 && by('SCRIPT_CREATED', sA)[0].customerId === acme.id && by('SCRIPT_CREATED', sA)[0].metadata.contentSha256 === sha(SPOOLER) && by('SCRIPT_CREATED', sA)[0].metadata.findings.includes('dynamic_code'),
     'creation is audited against Acme, with the hash and the static-check findings', JSON.stringify(by('SCRIPT_CREATED', sA)[0]?.metadata));
   const autoA = by('SCRIPT_VERSION_AUTO_APPROVED', sA);
   check(autoA.length === 2 && autoA.every((x) => x.metadata.automatic === true && x.metadata.approvedSha256 === x.metadata.contentSha256) && autoA[0].actorId === abe.id && autoA[1].actorId === admin1.id,

@@ -14,6 +14,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -188,6 +189,18 @@ const has = (src, rule) => rules(src).includes(rule);
   check('§200: a newer high version re-arms the rule', R('low', 5, [{ version: 1, risk: 'high', independent: true }, { version: 2, risk: 'low', independent: true }, { version: 4, risk: 'high', independent: true }]) === 'risk_lowered');
   check('§200: versions after the new one are not history', R('low', 2, [{ version: 3, risk: 'high', independent: false }]) === null);
   check('§200: every reason has words', ['high_risk', 'high_risk_content', 'risk_lowered'].every((k) => d.REVIEW_REASON_TEXT[k]?.length > 20));
+  // 0.216 (§211): content the static checks' danger rules flag needs an independent review, whatever its declared risk.
+  const RP = (risk, version, prior = [], high = false, patterns = false) => d.reviewReason({ risk, version }, prior, high, patterns);
+  check('§211: content with a danger finding needs an independent review even declared low or medium', RP('low', 1, [], false, true) === 'high_risk_patterns' && RP('medium', 1, [], false, true) === 'high_risk_patterns' && d.REVIEW_REASON_TEXT.high_risk_patterns?.length > 20);
+  check('§211: the stronger reasons are named first, and the rule is unchanged without the flag', RP('high', 1, [], false, true) === 'high_risk' && RP('low', 1, [], true, true) === 'high_risk_content' && RP('low', 1) === null);
+  {
+    const sr = require(join(here, '..', 'dist', 'actions', 'script-run.js'));
+    check('§211: the library and the signer use one copy of the rules (static-checks re-exports actions/script-run)', sc.RULES === sr.RULES && sc.CHECKER_VERSION === sr.CHECKER_VERSION);
+    check('§211: classifyContentRisk is the danger findings of staticCheck, without the cap', sr.classifyContentRisk('iex $a\nGet-Date\n').high === true && sr.classifyContentRisk('Start-Process x\n').high === false && sr.classifyContentRisk('Get-Date\n').rules.length === 0);
+    const svc = readFileSync(join(here, '..', 'src', 'script-library', 'script-library.service.ts'), 'utf8');
+    check('§211: the service passes the classification to reviewReason and raises older versions at start-up, before the backlog is approved',
+      /highContent > 0, classifyContentRisk\(content\)\.high\);/.test(svc) && /void this\.raisePatternReviews\(\)\s*\.then\(\(\) => this\.seedStarterCatalog\(\)\)\s*\.then\(\(\) => this\.approveWaiting\(\)\)/.test(svc));
+  }
   check('§200: the risk is part of the definition hash, and the content hash is what an approval binds',
     d.hashVersion({ language: 'powershell', targetOs: 'windows', risk: 'high', parameters: [], content: 'x' }).definitionSha256 !== d.hashVersion({ language: 'powershell', targetOs: 'windows', risk: 'low', parameters: [], content: 'x' }).definitionSha256);
   const I = acc.independentlyApproved;
