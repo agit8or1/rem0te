@@ -147,6 +147,15 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
       { k: 'groupMinutes', label: 'While grouping, wait this many minutes before notifying for one device (optional, default 60)', type: 'int', def: '' },
     ],
   },
+  // 0.211 (§206). Credential rotation (Settings → Remote access, Rotate after use), never in “Add recommended”. One alert per device.
+  CREDENTIAL_ROTATION: {
+    label: 'Credential rotation',
+    hint: 'A new RustDesk password was staged for a device (by Rotate after use, by someone losing access, or by hand) and the device has not acknowledged it for this many hours (24 at least, the console’s own overdue window), or Rotate after use gave up after its retries. Until the device acknowledges, the password that was handed out keeps working. It clears only when the device acknowledges a new password, or nothing is pending or given up any more; staging it again keeps the alert open. The alert carries no password, only the device, the cause and the times. Off until someone adds it.',
+    fields: [
+      { k: 'hours', label: 'Hours a staged rotation may wait for the device (24–720)', type: 'int', def: 24 },
+      { k: 'failed', label: 'Also alert when Rotate after use gives up', type: 'bool', def: true },
+    ],
+  },
 };
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString() : '—');

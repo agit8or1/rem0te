@@ -18356,6 +18356,60 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /^for t in credentials [^;\n]* standard-agent-undeliverable [^;\n]*device-secret-rotation; do run/m.test(read('scripts/run-e2e.sh')), 'scripts/run-e2e.sh');
 }
 
+{
+  // §206 (0.211): the credential rotation monitor (sec.rotation-overdue-notify).
+  // Opt-in, never below the console's overdue window, staged is not done, and
+  // nothing secret can reach an alert, a mail or a webhook.
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  const ra = read('apps/api/src/monitoring/rotation-alerts.ts');
+  const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  const recBlock = (eng.match(/export const RECOMMENDED[^=]*= \[([\s\S]*?)\n\];/) ?? [])[1] ?? '';
+  const creators = walk('apps/api/src').filter((f) => !/monitoring\/engine\.ts$/.test(f) && /kind: 'CREDENTIAL_ROTATION'/.test(code(read(f))));
+  const migInserts = walk('apps/api/prisma/migrations').filter((f) => /INSERT INTO "MonitorRule"[\s\S]*CREDENTIAL_ROTATION/.test(read(f)));
+  check('§206: CREDENTIAL_ROTATION is opt-in: never in RECOMMENDED, created by no code or migration, in ROTATION_KINDS alone',
+    recBlock.length > 0 && !recBlock.includes('CREDENTIAL_ROTATION') && creators.length === 0 && migInserts.length === 0
+      && /export const ROTATION_KINDS: ReadonlySet<MonitorKind> = new Set\(\['CREDENTIAL_ROTATION'\]\);/.test(eng)
+      && /export const SECURITY_KINDS: ReadonlySet<MonitorKind> = new Set\(\['SECURITY_POLICY_DRIFT'\]\);/.test(eng),
+    `creators: ${creators.join(', ')}; migrations: ${migInserts.join(', ')}`);
+  check('§206: the threshold is never under the console\'s 24-hour overdue window (params floor and the verdict\'s clamp)',
+    /CREDENTIAL_ROTATION: z\.object\(\{\s*hours: ints\(ROTATION_ALERT_HOURS\.min, ROTATION_ALERT_HOURS\.max\)\.default\(ROTATION_ALERT_HOURS\.def\), failed: z\.boolean\(\)\.default\(true\),\s*\}\)\.strict\(\),/.test(eng)
+      && /export const ROTATION_ALERT_HOURS = \{ min: 24, max: 720, def: 24 \} as const;/.test(ra)
+      && /export const ROTATION_OVERDUE_HOURS = 24;/.test(read('apps/api/src/remote-access/rotation-evidence.ts'))
+      && /Math\.max\(ROTATION_ALERT_HOURS\.min, Math\.min\(ROTATION_ALERT_HOURS\.max, Math\.floor\(i\.hours\)\)\)/.test(ra),
+    'engine.ts / rotation-alerts.ts');
+  const rac = code(ra);
+  check('§206: rotation-alerts.ts is pure, names no secret field, and calls a clear an acknowledgement only when the device acknowledged',
+    !/^import\b/m.test(rac) && !/Date\.now\(|new Date\(\)|process\.|require\(/.test(rac)
+      && !/pendingPassword\b|permanentPassword|agentSecret|rustdeskId|lastError|sha256/.test(rac)
+      && /const acknowledged = !pending && i\.ackAt !== null && \(i\.disclosedAt === null \|\| i\.ackAt >= i\.disclosedAt\);/.test(rac)
+      && /if \(i\.open && pending\) \{\s*return \{\s*verdict: 'hold'/.test(rac),
+    'rotation-alerts.ts');
+  const fn = code((mon.match(/\n  private async evaluateRotationRules\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  const sel = (fn.match(/select: \{([\s\S]*?)\n        \},/) ?? [])[1] ?? 'missing';
+  check('§206: the sweep reads rotation state with one findMany whose select names no password, ciphertext, secret, RustDesk ID or error, and writes only through raise and resolveOpen',
+    /this\.prisma\.rustdeskNode\.findMany\(/.test(fn) && sel !== 'missing'
+      && !/pendingPassword:|permanentPassword|agentSecret|rustdeskId|lastError|candidatePassword/.test(sel)
+      && !/\.(create|update|upsert|delete)\w*\(/.test(fn.replace(/this\.raise\(|this\.resolveOpen\(/g, ''))
+      && /v\.verdict === 'hold'\) \{\s*[^\n]*\n\s*if \(cur && /.test(fn)
+      && (code(mon).match(/await this\.evaluateRotationRules\(/g) ?? []).length === 1,
+    'monitoring.service.ts evaluateRotationRules');
+  const sql = read('apps/api/prisma/migrations/0176_rotation_alerts/migration.sql');
+  check('§206: 0176 adds the kind and re-makes the auto-ticket CHECK with it; no monitor, column or table',
+    /ALTER TYPE "MonitorKind" ADD VALUE IF NOT EXISTS 'CREDENTIAL_ROTATION';/.test(sql) && /'SECURITY_POLICY_DRIFT', 'CREDENTIAL_ROTATION'\]::TEXT\[\]/.test(sql)
+      && !/INSERT INTO|ADD COLUMN|CREATE TABLE/i.test(sql.replace(/^--.*$/gm, '')), '0176_rotation_alerts/migration.sql');
+  check('§206: CI runs unit-rotation-alerts.mjs; run-e2e.sh runs e2e-rotation-alerts before device-secret-rotation; the settings page offers the kind',
+    /run: node apps\/api\/scripts\/unit-rotation-alerts\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /^for t in credentials [^;\n]* rotation-alerts [^;\n]*device-secret-rotation; do run/m.test(read('scripts/run-e2e.sh'))
+      && /CREDENTIAL_ROTATION: \{\s*label: 'Credential rotation'/.test(read('apps/web/app/(app)/settings/monitoring/page.tsx')),
+    'ci.yml / run-e2e.sh / settings/monitoring');
+  const md = read('docs/security-invariants.md');
+  const p206 = md.indexOf('§206 (0.211)');
+  check('§206: docs/security-invariants.md has the paragraph, and it says no real device or mail server has been through it',
+    p206 > 0 && md.slice(p206, p206 + 5000).includes('**No real device, mail server or webhook receiver has been\nthrough it.**'), 'docs/security-invariants.md');
+  console.log('\n§206 Credential rotation alerts (0.211): opt-in, never under the 24-hour overdue window, staged is not done, nothing secret in an alert');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

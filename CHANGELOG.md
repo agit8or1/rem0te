@@ -5,6 +5,82 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.211.0] — 2026-12-15 · *Tocsin*
+
+A credential rotation that is overdue, or that rotate after use gave up on, can now be emailed or sent to a webhook: an opt-in monitor, *Credential rotation*, raises an ordinary alert that clears only when the device acknowledges a new password.
+
+### Added — the Credential rotation monitor (§206, `sec.rotation-overdue-notify`)
+
+**What was missing.** Since 0.205 (§199) an overdue rotation (staged, not
+acknowledged by the device for more than 24 hours) and a rotation after use
+the sweep gave up on (five failed stagings) were counted on *Settings →
+Remote access* and listed on the dashboard's work queue. Both are read only
+when someone opens them. Nothing was sent, so a handed-out RustDesk password
+could keep opening a device for days with nobody told. The rotations staged
+when someone loses access (0.207, §201) had the same gap.
+
+**What changed.** A new monitor kind, `CREDENTIAL_ROTATION` (*Settings →
+Monitoring → New monitor → Credential rotation*). It follows the pattern of
+`SECURITY_POLICY_DRIFT`:
+
+- **Opt-in.** It is not in *Add recommended*, no code or migration creates
+  one, and it has its own kind set (`ROTATION_KINDS`), so the other sweeps are
+  unchanged. It is configured like any monitor (monitoring:configure,
+  audited as `MONITOR_RULE_CHANGED`) at the server, customer, site, group or
+  device level.
+- **What raises it.** One alert per device (`<monitor>:<computer>`), from
+  what the server already stores (RustdeskNode's rotation columns and
+  RotateAfterUseJob; one `findMany` on the inventory cadence, nothing asked
+  of the agent). *overdue*: a rotation staged by any path has not been
+  acknowledged for `hours` (default 24; 24 to 720, never under the console's
+  own overdue window). *failed*: rotate after use gave up on the password in
+  force and nothing has been acknowledged since it was handed out (`failed`,
+  default on). A job about an earlier release raises nothing.
+- **Staged is not done.** Staging a rotation again (*Rotate credential*)
+  keeps an open alert open, titled *a new password rotation is staged, not
+  yet acknowledged*. It clears with *Cleared: the device acknowledged a new
+  password* only when the device's acknowledgement is at or after the
+  release, and otherwise with a note saying no acknowledgement was recorded.
+- **The rest is the alert lifecycle.** Notification policies (email to
+  confirmed recipients, webhooks), maintenance windows, escalation, alert
+  quality rules and automatic tickets apply unchanged. 0176 adds the kind to
+  the automatic-ticket kinds CHECK.
+- **Nothing secret.** The alert, its email and its webhook carry the device's
+  name, the cause, the times and the attempt count. The sweep's read selects
+  no password, ciphertext, device secret, RustDesk ID or staging error, so
+  none can reach them. The staging error stays out on purpose: it is an
+  exception's text, not under the monitor's control. It is still on the
+  device's audit history.
+
+Its evidence is shown as the server's stored record, never fresh telemetry.
+Diagnostics is where the alert sends you: it says how long a staged rotation
+has waited and offers *Rotate credential* when nothing is staged.
+
+**Tests changed to the new form.** `unit-security-alerts.mjs`,
+`unit-backups.mjs` and `unit-alert-conditions.mjs` pinned the monitor kinds
+at eighteen with `SECURITY_POLICY_DRIFT` last. They now pin it at index 17,
+right after the backup kinds, with `CREDENTIAL_ROTATION` after it; 0122's
+automatic-ticket CHECK is compared with the first eighteen kinds, and 0176's
+with all nineteen.
+
+**Proof.** `unit-rotation-alerts.mjs` (CI) and `e2e-rotation-alerts.mjs`
+(port 4906, SMTP sink 4907, in `run-e2e.sh` before
+`device-secret-rotation`). The e2e covers: no alert without the monitor; the
+permission and 24-hour floor; raise for overdue and failed, none for a fresh
+staging or another customer's; mail to a loopback SMTP sink and the global
+policy's loopback webhook; a maintenance-window hold; no secret in any
+alert, API view, mail or webhook; staged again holds; a refused confirmation
+clears nothing; the acknowledgement through the real `confirm-rotation`
+route resolves with the acknowledged note and the resolved mail; removing
+the monitor closes the rest. **No real device, mail server or webhook
+receiver has been through it**; the rotation rows are synthetic.
+
+**Not covered.** A confirmation the device sent with the wrong digest, or a
+revocation staging that was refused, raises nothing until the rotation is
+overdue, or at all for one never staged (`sec.rotation-notify-refusals`).
+
+Roadmap: `sec.rotation-overdue-notify` (complete, automated), `sec.rotation-notify-refusals` (new, not started)
+
 ## [0.210.0] — 2026-12-15 · *Postmark*
 
 Work that can never reach a read-only standard agent is no longer staged for it, and work already staged on one says *not delivered* instead of *pending*.

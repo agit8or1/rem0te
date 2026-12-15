@@ -8,6 +8,7 @@ import {
   drivePrefixOf, evaluateDrives, evaluateFailedUpdates, evaluateMissingUpdates, evaluateUptime, type SeenUpdates,
   ASSET_ID, assetKeyOf, BACKUP_KINDS, evaluateBackup,
   SECURITY_KINDS, evaluatePolicyDrift, driftGroupingOf,
+  ROTATION_KINDS, evaluateRotation,
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
@@ -415,6 +416,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const backupWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // 0.133: the security kind, per computer, over its security policies' drift history.
     const securityWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
+    // 0.211: the rotation kind, per computer, over its own permanent password's rotation.
+    const rotationWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // Group membership, once for this tick and never kept past it: the
     // groups that carry a monitor, each evaluated over its whole business.
     const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!));
@@ -426,6 +429,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       if (bk.length) backupWork.push({ ep, rules: bk });
       const sk = eff.filter((r) => SECURITY_KINDS.has(r.kind));
       if (sk.length) securityWork.push({ ep, rules: sk });
+      const rk = eff.filter((r) => ROTATION_KINDS.has(r.kind));
+      if (rk.length) rotationWork.push({ ep, rules: rk });
       for (const r of eff) {
         const dk = dedupKeyOf(r.key, ep.id);
         valid.add(dk);
@@ -471,10 +476,11 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     }
     const inventoryDue = now.getTime() - this.inventoryAt >= inventoryEveryMs();
     // 0.142: an open drift group is looked at on the same cadence even with no security work left, so a group whose monitor is gone closes.
-    if (inventoryDue && (inventoryWork.length || backupWork.length || securityWork.length || await this.prisma.monitorAlert.count({ where: { kind: DRIFT_GROUP_KIND, state: { not: 'RESOLVED' } } }))) {
+    if (inventoryDue && (inventoryWork.length || backupWork.length || securityWork.length || rotationWork.length || await this.prisma.monitorAlert.count({ where: { kind: DRIFT_GROUP_KIND, state: { not: 'RESOLVED' } } }))) {
       this.inventoryAt = now.getTime();
       if (inventoryWork.length) await this.evaluateInventoryRules(inventoryWork, open, now);
       if (backupWork.length) await this.evaluateBackupRules(backupWork, open, now);
+      if (rotationWork.length) await this.evaluateRotationRules(rotationWork, open, now);
       const buckets = securityWork.length ? await this.evaluatePolicyDriftRules(securityWork, open, now) : new Map<string, DriftBucket>();
       await this.groupPolicyDrift(buckets, now);
     }
@@ -541,6 +547,62 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
           for (const dk of open.keys()) if (dk.startsWith(prefix) && !seen.has(dk)) await this.resolveOpen(dk, null, 'Closed: that backup asset is no longer linked to this computer.', now);
         } catch (e) {
           this.logger.warn(`backup monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
+        }
+      }
+    }
+  }
+
+  /**
+   * 0.211 (sec.rotation-overdue-notify, §206): CREDENTIAL_ROTATION, from the
+   * rotation columns of each computer's RustdeskNode and its rotate-after-use
+   * job — read here with findMany and written nowhere. Only the computers
+   * with something to say are read: a rotation pending, a job given up, or an
+   * alert of this kind open (so it can clear). rotation-alerts.ts decides. A
+   * breach raises, or rewrites a changed title; a hold rewrites an open alert
+   * and never raises; a clear resolves with a note that names an
+   * acknowledgement only when the device made one. The select names no
+   * password, ciphertext, secret or RustDesk ID: none can reach an alert.
+   */
+  private async evaluateRotationRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date) {
+    const ids = work.map((w) => w.ep.id);
+    const keys = new Set(work.flatMap((w) => w.rules.map((r) => dedupKeyOf(r.key, w.ep.id))));
+    const openEps = new Set([...open.keys()].filter((k) => keys.has(k)).map((k) => k.slice(k.indexOf(':') + 1)));
+    type Node = { endpointId: string | null; pendingPasswordAt: Date | null; rotationDeliveredAt: Date | null; rotationAckAt: Date | null; passwordDisclosedAt: Date | null; afterUseJob: { state: string; disclosedAt: Date; attempts: number; lastAttemptAt: Date | null } | null };
+    const byEp = new Map<string, Node>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const rows: Node[] = await this.prisma.rustdeskNode.findMany({
+        where: { endpointId: { in: chunk }, OR: [{ pendingPasswordAt: { not: null } }, { afterUseJob: { state: 'failed' } }, { endpointId: { in: chunk.filter((id) => openEps.has(id)) } }] },
+        select: {
+          endpointId: true, pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true,
+          afterUseJob: { select: { state: true, disclosedAt: true, attempts: true, lastAttemptAt: true } },
+        },
+        take: 1000,
+      });
+      for (const r of rows) if (r.endpointId) byEp.set(r.endpointId, r);
+    }
+    const t = (d: Date | null | undefined) => (d ? d.getTime() : null);
+    for (const { ep, rules } of work) {
+      const n = byEp.get(ep.id) ?? null;
+      for (const r of rules) {
+        try {
+          const dk = dedupKeyOf(r.key, ep.id);
+          const cur = open.get(dk);
+          const v = evaluateRotation(r, {
+            name: ep.name, pendingAt: t(n?.pendingPasswordAt), deliveredAt: t(n?.rotationDeliveredAt), ackAt: t(n?.rotationAckAt), disclosedAt: t(n?.passwordDisclosedAt),
+            job: n?.afterUseJob ? { state: n.afterUseJob.state, disclosedAt: n.afterUseJob.disclosedAt.getTime(), attempts: n.afterUseJob.attempts, lastAttemptAt: t(n.afterUseJob.lastAttemptAt) } : null,
+            open: !!cur, now: now.getTime(),
+          });
+          if (v.verdict === 'breach') {
+            if (!cur || cur.title !== v.title.slice(0, 300)) await this.raise(ep, r, v.title, v.detail, now, false, dk);
+          } else if (v.verdict === 'hold') {
+            // Only an alert already open is touched: a rotation is staged again, not yet acknowledged. Nothing is raised.
+            if (cur && cur.title !== v.openTitle.slice(0, 300)) await this.raise(ep, r, v.openTitle, v.openDetail, now, false, dk);
+          } else if (v.verdict === 'ok' && cur) {
+            await this.resolveOpen(dk, null, v.note, now);
+          }
+        } catch (e) {
+          this.logger.warn(`rotation monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
         }
       }
     }

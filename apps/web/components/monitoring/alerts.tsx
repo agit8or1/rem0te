@@ -130,6 +130,8 @@ const INVESTIGATE: Record<string, { tab: string; label: string }> = {
   AGENT_SILENT: { tab: 'overview', label: 'Overview (Agent card)' }, OFFLINE: { tab: 'overview', label: 'Overview' }, WARRANTY_EXPIRING: { tab: 'overview', label: 'Overview (Hardware)' },
   // 0.133: the device's own security findings; the policy view is on the Security & Compliance Center (security:view).
   SECURITY_POLICY_DRIFT: { tab: 'security', label: 'Security' },
+  // 0.211: Diagnostics says how long a staged rotation has waited, and offers Rotate credential when none is staged.
+  CREDENTIAL_ROTATION: { tab: 'diagnostics', label: 'Diagnostics (Rotate credential)' },
 };
 
 const STATUS_WORD: Record<string, string> = {

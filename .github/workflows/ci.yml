@@ -809,6 +809,12 @@ jobs:
       - name: Security alert tests
         run: node apps/api/scripts/unit-security-alerts.mjs
 
+      # 0.211 (§206): the opt-in credential rotation monitor — overdue and
+      # given-up rotations raise, staging again holds, only the device's
+      # acknowledgement is called one, nothing secret reaches an alert, 0176.
+      - name: Rotation alert tests
+        run: node apps/api/scripts/unit-rotation-alerts.mjs
+
       # Security policy lifecycle (0.142, §134): scheduled start and expiry
       # of assignments (decided from dates on every read, bounded, history
       # kept, 0131), grouped drift alerts (opt-in, unknown never raises or
