@@ -6622,4 +6622,72 @@ hold the order of the bootstrap's steps, that it evaluates nothing it fetched,
 the parameter checks, the purity of `posix-meta.ts`, the three signed targets,
 `legacyOffered`, and that CI runs both suites.
 
+
+§199 (0.205) is the rotate-after-use queue: every due computer is reached,
+one instance sweeps, failures are retried and reported
+(`sec.rotation-queue-fairness`; the owner's security audit of 2026-12-15,
+finding 2; `docs/connecting.md` "Rotate after use"). Nothing is relaxed:
+the conditions for staging a rotation, its one conditional write and its
+audit row are §182's, unchanged.
+
+- **The finding was real.** 0.194's sweep (`RotateAfterUseService.sweep`)
+  read `take: 200` releases, oldest first, and only then dropped Linux and
+  macOS computers, holds not yet passed, policies that are off, releases
+  already acknowledged and paused customers. Each of those keeps matching,
+  so 200 of them sorting first starved every eligible computer behind them
+  for good, silently. The dashboard's overdue-rotation read had the same
+  shape: `unresolvedRotations` read the first 1,000 pending rotations by name
+  and filtered `overdue` afterwards.
+- **The database decides first.** The sweep's page is one parameterised
+  `$queryRaw` that keeps, before its `LIMIT`: a release at least an hour old,
+  none staged, a device secret, no acknowledgement since the release
+  (`rotationAckAt < passwordDisclosedAt`), assigned and not archived, no
+  `MsaManagedComputer` row, not Linux or macOS (a pattern that may let
+  through a name `readOnlyAgentOs` refuses, never the reverse), the §194
+  standard-agent rule, and no job in back-off or given up for this release.
+  The guard after the read (`readOnlyAgentOs`, the standard-agent rule,
+  `jobWaits`) is kept.
+- **Fair for the rest.** The policy's hours and a containment pause are
+  decided page by page (`remote-access/rotation-queue.ts` `runPass`, pure)
+  in id order from a persistent cursor (`RotateAfterUseSweep.cursor`) that
+  wraps to the start. A pass visits at most 2,000 rows and stages at most
+  200, and stops on the row that reached the cap, so every row the database
+  lets through is visited within `passesToVisit(n)` passes.
+- **One instance.** A pass first takes the sweep row's lease with one
+  conditional `UPDATE` on the database's clock (free or expired), renews it
+  every page only while it is still its own, saves the cursor only while it
+  is still its own, and frees it at the end. A lease left by an instance that
+  died runs out after two minutes. The staging write stays conditional, so
+  even two sweeps could not stage one computer twice.
+- **Retries, bounded, and the truth about them.** A staging that throws is
+  recorded on `RotateAfterUseJob` (attempts, the last error, at most 200
+  characters, when to try again) and retried after 5, 10, 20 and 40 minutes;
+  the fifth failure is `failed` and that release is not tried again. A
+  later release starts again. Migration 0171 holds the states, the five
+  attempts and the error's length in CHECKs. Staged is not done: only the
+  device's acknowledgement is (§153). The remote access overview counts
+  pending, overdue, retrying, failed and held; the work queue's
+  `rotation_overdue` reads overdue in the database, oldest first, and
+  lists each failed rotation after use, never grouped under the words for a
+  staged one. No email or webhook is sent for either yet
+  (`sec.rotation-overdue-notify`).
+- **What the sweep writes.** Only its own rows, `RotateAfterUseJob` and
+  `RotateAfterUseSweep`. It writes no `RustdeskNode` and no password;
+  staging is still `EndpointsService.stageRotationAfterUse`. §182's check
+  says this in place of "writes nothing itself", and reads the database
+  conditions from the query (0.205).
+- `ROTATE_AFTER_USE_RETRY_BASE_SECONDS` is read only under `NODE_ENV=test`.
+
+Proof: `unit-rotation-queue.mjs` (in CI: 3,000 modelled computers, 1,500
+never-staged sorting first, every due one staged within the bound and once,
+the cap, the wrap, a computer due behind the cursor, 200 failing ahead of
+the rest, the back-off and its bound, the database pattern against
+`readOnlyAgentOs`) and `e2e-rotation-queue.mjs` (ports 4894 and 4895, in
+`run-e2e.sh`: 3,001 computers in a scratch database, 0.194's query reading
+none of the due ones, two API instances, all 1,100 due staged once within
+the bound, the wrap, five failing stagings backing off 1, 2, 4, 8 seconds and
+stopping at five, the overview's counts, the work queue's overdue and failed
+rows, and the lease holding both instances off until it runs out).
+**No rotation has been staged by this queue on a real server or acknowledged by a real device.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

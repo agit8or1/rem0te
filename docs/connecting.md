@@ -200,6 +200,34 @@ one up):
   offline device keeps the old password until it checks in and acknowledges.
   The Offboarding page's *Pending rotations* shows each one as staged, handed
   to the device, or acknowledged, and only acknowledged is done.
+- **Every due device is reached (0.205).** Until 0.205 the sweep read the
+  200 oldest releases and only then dropped the ones it would not rotate
+  (Linux and macOS, a hold not yet passed, a policy that is off, a release
+  already acknowledged, a containment pause). Those never stop matching, so
+  200 of them starved every device behind them, with nothing to say so. Now
+  the database drops everything it can decide (none staged, a device secret,
+  no acknowledgement since the release, assigned and not archived, not
+  Managed Secure Access, not Linux or macOS, not a standard agent that is
+  read-only, not waiting out a retry) before any limit. The policy's hours
+  and a pause are decided page by page, in a fixed order, from where the last
+  pass stopped; at the end it starts again from the beginning. A pass visits
+  at most 2,000 devices and stages at most 200, so every due device is
+  staged within a bounded number of passes, whatever sorts ahead of it.
+- **One server at a time.** A pass takes a lease on the sweep's row in the
+  database (two minutes, renewed every page), so two API instances never
+  sweep at once. A lease left by an instance that died runs out by itself.
+- **Failures are retried, then reported.** A staging that fails (the
+  database, or its audit record) is tried again after 5 minutes, then 10, 20
+  and 40; after the fifth failure it stops for that release and is
+  **failed**. A later release starts again. Each device's record keeps what
+  was staged, the attempts, the last error and when it will try next.
+- **Staged is not done.** A rotation is done only when the device
+  acknowledges it; one pending for more than a day is **overdue**.
+  *Settings → Remote access* counts what is pending, overdue, retrying,
+  failed and held by a pause, and when the last pass ran. Overdue and failed
+  devices are on the dashboard's work queue (*Password rotation overdue*,
+  for anyone who may edit the device). No email or webhook is sent for them
+  yet.
 - `ROTATE_AFTER_USE_SWEEP=off` stops it. It is a test switch: never set it in
   production. Admin → Security flags it.
 

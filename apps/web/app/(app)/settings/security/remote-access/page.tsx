@@ -57,6 +57,56 @@ interface Overview {
     id: string; name: string; policy: PolicyRow | null; effective: Decision; rotation: Rotation; mayEdit: boolean;
     sites: { id: string; name: string; policy: PolicyRow | null; effective: Decision; rotation: Rotation }[];
   };
+  /** 0.205 (§199): what rotate after use is doing, in counts. */
+  rotationQueue?: RotationQueue;
+}
+interface RotationQueue {
+  enabled: boolean;
+  pending: number; overdue: number; failed: number; retrying: number; held: number;
+  overdueHours: number; maxAttempts: number;
+  lastRunAt: string | null;
+  lastPass: null | { passes: number; wraps: number; lastWrapAt: string | null; visited: number; staged: number; held: number; failed: number; notDue: number };
+}
+
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : 'never');
+
+/**
+ * Rotate after use, in counts (0.205, §199). A staged rotation is not done
+ * until the device acknowledges it, so pending and overdue are counted
+ * separately from staged, and a staging the sweep gave up on is counted as
+ * failed, never hidden.
+ */
+function RotationQueueCard({ q, scopeName }: { q: RotationQueue; scopeName: string }) {
+  const n = (v: number, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : many}`;
+  return (
+    <Card data-testid="remote-access-rotation-queue">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+          Rotation after use: {scopeName}
+          {q.overdue + q.failed > 0
+            ? <StatusBadge tone="warning" label={`${q.overdue + q.failed} need attention`} data-testid="remote-access-rotation-queue-state" />
+            : <StatusBadge tone="success" label="Nothing overdue or failed" data-testid="remote-access-rotation-queue-state" />}
+        </CardTitle>
+        <CardDescription>
+          A staged rotation is done only when the device acknowledges it. Overdue is pending for more than {q.overdueHours} hours; failed is a rotation the sweep
+          could not stage after {q.maxAttempts} attempts and no longer retries. Overdue and failed devices are on the dashboard&apos;s work queue.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-1 text-sm">
+        <ul className="grid gap-1 sm:grid-cols-2" data-testid="remote-access-rotation-queue-counts">
+          <li>{n(q.pending, 'rotation')} staged, waiting for the device to acknowledge</li>
+          <li>{n(q.overdue, 'rotation')} overdue</li>
+          <li>{n(q.retrying, 'device')} retrying after a failed staging</li>
+          <li>{n(q.failed, 'device')} failed: rotate these by hand</li>
+          <li>{n(q.held, 'device')} held by a remote containment pause</li>
+        </ul>
+        <p className="text-xs text-muted-foreground" data-testid="remote-access-rotation-queue-sweep">
+          {q.enabled ? `Last pass: ${when(q.lastRunAt)}.` : 'The rotate-after-use sweep is switched off on this server (ROTATE_AFTER_USE_SWEEP=off): nothing is rotated automatically.'}
+          {q.enabled && q.lastPass ? ` It visited ${n(q.lastPass.visited, 'device')} and staged ${q.lastPass.staged}; it has gone round every device ${n(q.lastPass.wraps, 'time')}, last ${when(q.lastPass.lastWrapAt)}.` : ''}
+        </p>
+      </CardContent>
+    </Card>
+  );
 }
 
 const HOUR_CHOICES = [1, 2, 4, 8, 12, 24, 48, 72];
@@ -268,6 +318,8 @@ export default function RemoteAccessPage() {
               </CardContent>
             </Card>
           )}
+
+          {data.rotationQueue && <RotationQueueCard q={data.rotationQueue} scopeName={data.business ? data.business.name : 'every customer'} />}
 
           <Card>
             <CardHeader>

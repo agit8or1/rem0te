@@ -550,6 +550,32 @@
       "note": "Built in 0.194 (§182, the owner's daily audit of 2026-12-12, item 2): RemoteAccessPolicy.rotateAfterUseHours (0165: 0 off, 1–72, null inherits; at least one setting set), site > customer > server, 24 hours with no policy; 0165 set every existing server-wide and customer policy to off. RotateAfterUseService (ROTATE_AFTER_USE_SWEEP, every 5 minutes) stages one rotation through EndpointsService.stageRotationAfterUse, a conditional write from the facts read, audited (ENDPOINT_CREDENTIAL_ROTATION_STAGED, source after_use) without the password; never MSA, Linux, macOS, unassigned or archived; a remote pause holds it. Loosening asks remote.fallback; tightening never does. Unit (41 checks) in CI; e2e-rotate-after-use (44 checks) in run-e2e.sh."
     },
     {
+      "id": "sec.rotation-queue-fairness",
+      "area": "security",
+      "title": "Rotate-after-use queue: every due computer reached in bounded passes, one sweeping instance, bounded retries",
+      "docs": "docs/connecting.md",
+      "release": "0.205",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-rotation-queue.mjs",
+        "apps/api/scripts/e2e-rotation-queue.mjs"
+      ],
+      "blockedBy": "Proved against a scratch database with 3,001 synthetic computers and two local API instances only; not deployed, and no rotation from this queue has been acknowledged by a real device (ra.remote-access-real-endpoint).",
+      "note": "Built in 0.205 (§199; the owner's security audit of 2026-12-15, finding 2, confirmed: 0.194's sweep took 200 releases oldest first and only then dropped Linux/macOS, not-yet-due, policy-off, acknowledged and paused computers, so 200 of them starved the rest; the work queue's overdue read likewise took 1,000 pending by name before filtering overdue). Now the sweep's page is one parameterised query filtering in the database before its limit (release age, none staged, a device secret, no acknowledgement since the release, assigned, not archived, not MSA, not Linux/macOS, the §194 standard-agent rule, no job in back-off or given up), walked in id order from a persistent cursor that wraps (rotation-queue.ts runPass, pure: at most 2,000 visited and 200 staged a pass, so every due computer within passesToVisit(n) passes). One instance at a time: a lease on RotateAfterUseSweep by one conditional UPDATE on the database clock, renewed per page by its owner only. RotateAfterUseJob (0171) records staged/retrying/failed/held, attempts, the last error and the next attempt; back-off 5, 10, 20, 40 minutes, given up after five. The remote access overview counts pending, overdue, retrying, failed and held; the work queue reads overdue in the database and lists failed rotations after use. Unit (44 checks) in CI; e2e-rotation-queue (26 checks: 3,001 computers, 1,895 never-staged ahead of 1,100 due, two API instances, all staged once in 6 passes against a bound of 17, the wrap, back-off 1/2/4/8 s and stop at five, counts and queue, the lease) in run-e2e.sh."
+    },
+    {
+      "id": "sec.rotation-overdue-notify",
+      "area": "security",
+      "title": "Notify (email, webhook) when a credential rotation is overdue or an automatic rotation failed",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.rotation-queue-fairness (0.205, §199). Overdue and failed rotations are counted on Settings → Remote access and listed on the dashboard's work queue, but nothing is sent: the work queue is read when someone opens it. The existing route for a notification is a monitor kind (like SECURITY_POLICY_DRIFT, opt-in), which would bring notification policies, maintenance-window holds and the alert lifecycle; not built."
+    },
+    {
       "id": "ra.rotation-evidence",
       "area": "remote-access",
       "title": "Durable rotation evidence and rotating previously disclosed passwords in bulk",

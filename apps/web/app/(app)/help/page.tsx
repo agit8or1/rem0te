@@ -167,6 +167,13 @@ const SECTIONS: Section[] = [
           simulated device only.
         </p>
         <p>
+          <strong className="text-foreground">Rotation queue (0.205).</strong> The sweep reaches every device whose rotation is
+          due, however many others are not due, off, held or on Linux or macOS, and only one server instance sweeps at a time.
+          A staging that fails is retried with a growing wait, five times at most, and then shown as failed on the dashboard&apos;s
+          work queue so you can rotate it by hand. A staged rotation is done only when the device acknowledges it; one waiting
+          more than a day is overdue. Settings → Remote access counts what is pending, overdue, failed and held.
+        </p>
+        <p>
           <strong className="text-foreground">Rotating disclosed passwords.</strong> Offboarding lists every device you can see
           whose password was handed out since its last acknowledged rotation, and rotates them in one request. A rotation is
           done only when the device acknowledges it: handed to the device is still pending, an offline device stays pending,
