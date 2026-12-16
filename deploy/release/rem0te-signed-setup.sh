@@ -229,10 +229,10 @@ install -m 0755 "$BUILD/out/rem0te-release" "$LIB_DIR/rem0te-release"
 TOOL=$LIB_DIR/rem0te-release
 R=$BUILD/src/deploy/release
 [[ -f $R/lib.sh ]] || die "HEAD has no deploy/release (commit it first: the installed commands come from HEAD, like everything else)"
-for f in lib.sh promote-stage.sh repo-info.mjs rustdesk-asset.mjs portal-pin.mjs; do install -m 0755 "$R/$f" "$LIB_DIR/$f"; done
+for f in $SIGNED_LIB_FILES; do install -m 0755 "$R/$f" "$LIB_DIR/$f"; done
 esc() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
-for c in rem0te-signed-publish rem0te-signed-status rem0te-signed-export-root rem0te-signed-refresh rem0te-signed-grant-key; do
-  sed -e "s|@LIB_DIR@|$(esc "$LIB_DIR")|" -e "s|@CONF@|$(esc "$CONF_PATH")|" "$R/$c" > "$BIN_DIR/.$c.new"
+for c in $SIGNED_COMMANDS; do
+  render_command "$R" "$c" "$LIB_DIR" "$CONF_PATH" > "$BIN_DIR/.$c.new"
   chmod 0755 "$BIN_DIR/.$c.new"
   mv -f "$BIN_DIR/.$c.new" "$BIN_DIR/$c"
 done

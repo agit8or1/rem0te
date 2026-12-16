@@ -23,6 +23,30 @@ SAFE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CONF_KEYS="STATE_DIR KEY_DIR WORK_REPO PUB_DIR PUB_GROUP RELEASE_USER SOURCE_DIR BIN_DIR LIB_DIR BUILD_ROOT LOG_FILE GO GOTOOLCHAIN_SET GOMODCACHE GOCACHE NODE TYPESCRIPT_DIR PORTAL_ENV RUSTDESK_API RUSTDESK_VERSION SYSTEMD"
 ROOT_KEYS="root1 root2 root3"
 ROLE_KEYS="targets snapshot timestamp"
+# What rem0te-signed-setup.sh installs from the checkout (0.223, §218): the
+# commands, rendered with @LIB_DIR@ and @CONF@, and the library files.
+SIGNED_COMMANDS="rem0te-signed-publish rem0te-signed-status rem0te-signed-export-root rem0te-signed-refresh rem0te-signed-grant-key"
+SIGNED_LIB_FILES="lib.sh promote-stage.sh repo-info.mjs rustdesk-asset.mjs portal-pin.mjs"
+render_command() { # RELEASE_DIR NAME LIB_DIR CONF > rendered command
+  local e1 e2
+  e1=$(printf '%s' "$3" | sed 's/[&|\\]/\\&/g'); e2=$(printf '%s' "$4" | sed 's/[&|\\]/\\&/g')
+  sed -e "s|@LIB_DIR@|$e1|" -e "s|@CONF@|$e2|" "$1/$2"
+}
+# stale_install RELEASE_DIR BIN_DIR LIB_DIR CONF: prints each installed file
+# that is not the one RELEASE_DIR would install. A host whose commands were
+# never re-installed publishes with old commands: the POSIX targets (0.204)
+# went unsigned on one for a month without a word.
+stale_install() {
+  local c f
+  for c in $SIGNED_COMMANDS; do
+    [[ -f $1/$c ]] || continue
+    render_command "$1" "$c" "$3" "$4" | cmp -s - "$2/$c" || printf '%s\n' "$c"
+  done
+  for f in $SIGNED_LIB_FILES; do
+    [[ -f $1/$f ]] || continue
+    cmp -s "$1/$f" "$3/$f" || printf '%s\n' "$f"
+  done
+}
 TRUSTROOT=tools/windows-installer/trustroot/root.json
 DEFAULT_RUSTDESK_API=https://api.github.com/repos/rustdesk/rustdesk/releases
 

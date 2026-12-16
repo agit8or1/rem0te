@@ -111,9 +111,24 @@ publishes it through the same staged, verified path, so `timestamp.json` is the 
 re-signs the snapshot when it has under 10 days left, and re-signs unchanged targets when they have under 14 days
 left. A release normally does that long before.
 
-**After pulling a new version of rem0te**, run `sudo ./deploy/release/rem0te-signed-setup.sh` again to update the
-installed commands. It changes no key. `rem0te-signed-publish` always builds the release tool it signs with from the
-same commit it publishes.
+#### Updating the signing commands
+
+**After pulling a new version of rem0te**, run `sudo ./deploy/release/rem0te-signed-setup.sh --no-publish` again to
+update the installed commands, then publish. It changes no key and does not touch the signing repository.
+`rem0te-signed-publish` always builds the release tool it signs with from the same commit it publishes, but the
+*targets* it signs are whatever the installed command knows how to build.
+
+From 0.223 (§218) publish checks this itself: when any installed `rem0te-signed-*` command or library file is not
+the one the commit's `deploy/release` would install, it stops before building anything:
+
+```
+error: the installed signing commands are not this release's (rem0te-signed-publish lib.sh differ from HEAD's
+deploy/release). Run 'sudo deploy/release/rem0te-signed-setup.sh --no-publish' from the checkout (it keeps every key
+and the signing repository), then publish again. Nothing was published.
+```
+
+Before 0.223 an old command published quietly with what it knew: a host whose commands dated from 0.40 published
+0.204 without its Linux and macOS installers, and the console kept offering the unverified one-liner.
 
 ### The trade-off, stated plainly
 

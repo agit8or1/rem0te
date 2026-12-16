@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.223.0] — 2026-12-16 · *Plumbline*
+
+**Publishing refuses when the host's signing commands are older than the release (§218, `ops.signed-tools-current`).**
+
+**What was wrong.** `rem0te-signed-setup.sh` installs the `rem0te-signed-*` commands and their library from the checkout. `rem0te-signed-publish` then signs whatever targets the *installed* command knows how to build. It rebuilds the release tool from the commit it publishes, but the list of targets comes from its own script. `docs/update-signing.md` said to re-run setup after pulling a new version. CLAUDE.md's deploy steps didn't, and nothing checked.
+
+On the production host the commands dated from 0.40 (2026-11-13). Deploying 0.204 on 2026-12-16 and publishing it signed the Windows targets only. `/public/install/posix/info` kept answering `verified: false`, and Add device kept offering the unverified Linux and macOS one-liner. Nothing logged an error.
+
+With the owner's approval, setup was re-run there with `--no-publish` and the host's original paths and toolchain:
+- The keys, `1.root.json` and `release.conf` were checked unchanged afterwards. The previous commands are kept under `/root`.
+- 0.204.0 was republished with `--republish`, and the portal then answered `verified: true` for Linux and macOS.
+- A `--verify-only` bootstrap run against the portal verified `linux/install.sh` for release 0.204.0 from the pinned root.
+
+**What changed.**
+- `lib.sh` holds the one list of what setup installs (`SIGNED_COMMANDS`, `SIGNED_LIB_FILES`) and how it renders a command (`render_command`). Setup now uses them.
+- An installed `rem0te-signed-publish`, right after extracting HEAD and before building anything, compares HEAD's `deploy/release` with what is installed (`stale_install`). It renders each command with the values it was itself installed with. Any difference stops it, naming the files: *the installed signing commands are not this release's (… differ from HEAD's deploy/release). Run 'sudo deploy/release/rem0te-signed-setup.sh --no-publish' … Nothing was published.*
+- A copy run straight from a checkout has nothing installed to compare, so it skips the check.
+
+`docs/update-signing.md` has a section on it, and CLAUDE.md's deploy steps now say to re-install the commands when a release changes `deploy/release/`.
+
+**What to do.** The check only starts working once a 0.223 command is installed. So the first deploy of 0.223, or of any release under it that changes `deploy/release/` (0.209 and 0.212 do), still needs `sudo ./deploy/release/rem0te-signed-setup.sh --no-publish` before `sudo rem0te-signed-publish`. After that, publish asks for it whenever it is needed.
+
+**Tests.** `e2e-signed-release.mjs` passes 93/0 (91 before). Inside its prefix install it commits a change to HEAD's `repo-info.mjs`, and separately to `rem0te-signed-publish` itself, after setup. Each publish is refused with the file named and setup asked for, and the published repository stays byte-identical. The new function was also run read-only against the production host's install: nothing was stale against main, which is what setup had just installed. Against the copy of the 0.40 commands kept from before, every changed command was named, including the missing `rem0te-signed-grant-key`. `check-security-invariants.mjs` checks §218. `unit-msa-managed.mjs`'s *setup installs rem0te-signed-grant-key* read setup's inline command loop. It now reads the same guarantee from where the list lives: setup loops over `$SIGNED_COMMANDS`, and `lib.sh`'s list names `rem0te-signed-grant-key`.
+
+Roadmap: `ops.signed-tools-current` (new, complete)
+
+---
+
 ## [0.222.0] — 2026-12-16 · *Affidavit*
 
 When access is revoked from someone who was shown the permanent password of a Linux, macOS or Managed Secure Access computer, the Credential rotation monitor now says so: the server cannot rotate that password, so someone must change it on the device. The alert ends when a person with permission attests, with a step-up, that they did. The attestation is audited and recorded on the offboarding case, and it reads "attested by" that person, never "rotated".
