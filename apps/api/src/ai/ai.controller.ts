@@ -9,6 +9,7 @@ import { assertFresh } from '../security-controls/review';
 import { AiSettingsService } from './ai-settings.service';
 import { AiService } from './ai.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Administration → AI (0.48). Platform Admin only (the guard, before anything is
@@ -16,6 +17,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * its catalog key (ai.settings) off: it holds a provider key and decides where
  * redacted event text goes.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('ai/settings')
 @UseGuards(PlatformAdminGuard)
 export class AiSettingsController {
@@ -24,6 +28,7 @@ export class AiSettingsController {
   @Get()
   async get() { return { success: true, data: await this.settings.get() }; }
 
+  @StepUp('ai.settings')
   @Put()
   @RateLimit(20)
   async put(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -39,12 +44,16 @@ export class AiSettingsController {
 }
 
 /** Ask AI (0.48): availability for everyone signed in, and asking about one entry on one computer. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller()
 @AuthorizedInHandler('service')
 export class AiController {
   constructor(private readonly ai: AiService, private readonly settings: AiSettingsService) {}
 
   /** Whether Ask AI is available, and the provider and model. Never the key or the base URL. */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Get('ai/status')
   async status() { return { success: true, data: await this.settings.status() }; }

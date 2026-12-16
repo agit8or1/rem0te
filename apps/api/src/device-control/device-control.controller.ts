@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { DeviceControlService } from './device-control.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Service control and End process (0.45). Every route needs computers:view;
@@ -18,6 +19,9 @@ import { DeviceControlService } from './device-control.service';
  * no route that changes anything about a service but its state or startup
  * type.
  */
+@StepUp('actions.direct')
+@SignedApproval('plan')
+@ObjectScope('endpoint', 'owner')
 @Controller()
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DeviceControlController {
@@ -29,6 +33,8 @@ export class DeviceControlController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @NoStepUp()
+  @NoSignedApproval()
   @Get('endpoints/:id/device-control')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async overview(@Actor() actor: ActorContext, @Param('id') id: string) {

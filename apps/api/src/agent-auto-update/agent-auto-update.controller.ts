@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { AgentAutoUpdateService } from './agent-auto-update.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Patching → Client updates → Keep agents up to date automatically (0.36).
@@ -17,6 +18,9 @@ import { AgentAutoUpdateService } from './agent-auto-update.service';
  * There is no route that makes a computer update now: that is Update agent,
  * POST /endpoints/:id/agent/update, under the person's own access.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/agent-auto-update')
 @UseGuards(PlatformAdminGuard)
 export class AgentAutoUpdateController {
@@ -32,6 +36,7 @@ export class AgentAutoUpdateController {
     return { success: true, data: await this.svc.getSettings(actor) };
   }
 
+  @StepUp('agent.autoupdate')
   @Put()
   @RateLimit(20)
   async put(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {

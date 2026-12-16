@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { SecurityPolicyRolloutsService } from './security-policy-rollouts.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Security policy rollouts in audit mode (0.170, sec.policy-rollout, §160;
@@ -19,6 +20,9 @@ import { SecurityPolicyRolloutsService } from './security-policy-rollouts.servic
  * do. Nothing here sends anything to a device: approval and rollout are audit
  * trails, never enforcement.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('security/policy-rollouts')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityPolicyRolloutsController {
@@ -53,6 +57,7 @@ export class SecurityPolicyRolloutsController {
   }
 
   /** Propose a revision or an assignment (optionally through a pilot group), with its prediction. */
+  @StepUp('security.policy')
   @Post()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)
@@ -61,6 +66,7 @@ export class SecurityPolicyRolloutsController {
   }
 
   /** A second person approves a pending rollout; it is applied. */
+  @StepUp('security.policy')
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.SECURITY_CONFIGURE)
@@ -79,6 +85,7 @@ export class SecurityPolicyRolloutsController {
   }
 
   /** A staged rollout from its pilot group to its target, optionally scheduled. */
+  @StepUp('security.policy')
   @Post(':id/widen')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.SECURITY_CONFIGURE)

@@ -7,6 +7,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { SecurityRemediationRequestsService } from './security-remediation-requests.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Remediation requests in the console (0.149, sec.api-remediation-request,
@@ -16,12 +17,16 @@ import { SecurityRemediationRequestsService } from './security-remediation-reque
  * that already exist (an approved action, a script, a policy). Dismissing
  * never asks to confirm it is you.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('security/remediation-requests')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityRemediationRequestsController {
   constructor(private readonly svc: SecurityRemediationRequestsService) {}
 
   /** Open requests (default), dismissed ones or all, optionally for one computer. */
+  @ObjectScope('endpoint', 'filtered')
   @Get()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   async list(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {

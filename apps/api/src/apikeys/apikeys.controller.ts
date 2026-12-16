@@ -8,6 +8,7 @@ import { RequirePermissions } from '../common/decorators/require-permissions.dec
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class CreateApiKeyDto {
   @IsString() @Length(1, 128) name!: string;
@@ -17,6 +18,9 @@ class CreateApiKeyDto {
   @IsOptional() @IsString() businessId?: string;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('apikeys')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ApiKeysController {
@@ -28,6 +32,8 @@ export class ApiKeysController {
     return { success: true, data: await this.svc.list(actor, businessId) };
   }
 
+  @StepUp('apikey.create')
+  @ObjectScope('filtered', 'owner')
   @Post()
   @RequirePermissions('api_keys:write')
   async create(@Actor() actor: ActorContext, @Body() dto: CreateApiKeyDto, @Req() req: Request) {

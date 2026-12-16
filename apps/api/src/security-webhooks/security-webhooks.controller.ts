@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { SecurityWebhooksService } from './security-webhooks.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Security event webhooks (0.132, sec.webhooks, §124; docs/security-webhooks.md).
@@ -17,6 +18,9 @@ import { SecurityWebhooksService } from './security-webhooks.service';
  * to confirm it is you (security.webhook); switching one off, deleting one
  * and sending a test never do. Nothing here returns a URL or a secret.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('security/webhooks')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityWebhooksController {
@@ -28,6 +32,7 @@ export class SecurityWebhooksController {
   }
 
   /** A business's webhooks (a Platform Admin without customerId: every business's), with their health and queue counts. */
+  @ObjectScope('filtered', 'owner')
   @Get()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   async list(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
@@ -42,6 +47,8 @@ export class SecurityWebhooksController {
   }
 
   /** Create one: a public HTTPS URL, a signing secret, the events, an optional label. */
+  @StepUp('security.webhook')
+  @ObjectScope('filtered', 'owner')
   @Post()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)
@@ -50,6 +57,7 @@ export class SecurityWebhooksController {
   }
 
   /** Change one. `{ "enabled": false }` alone never asks to confirm it is you. */
+  @StepUp('security.webhook')
   @Patch(':id')
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)

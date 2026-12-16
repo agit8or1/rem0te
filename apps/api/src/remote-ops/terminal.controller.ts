@@ -13,6 +13,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { TerminalService } from './terminal.service';
 import { RemoteAgentService } from './remote-agent.service';
 import { RemoteOpsSettingsService } from './remote-ops-settings.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * The background terminal, console side (0.77 Conduit). Opening, reading,
@@ -23,6 +24,9 @@ import { RemoteOpsSettingsService } from './remote-ops-settings.service';
  * service checks scope and visibility for every route: another business's
  * computer is a 404.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner')
 @Controller('endpoints/:id/terminal')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class TerminalController {
@@ -35,6 +39,7 @@ export class TerminalController {
   }
 
   /** Open one: shell and reason; a fresh confirmation (terminal.open, which defaults to ask). */
+  @StepUp('terminal.open')
   @Post()
   @RequireCapability(PLATFORM_CAP.COMPUTERS_TERMINAL)
   @RateLimit(10)
@@ -76,6 +81,7 @@ export class TerminalController {
     return { success: true, data: await this.terminals.endBy(a, id, sid) };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get('sessions/:sid/transcript')
   @RequireCapability(PLATFORM_CAP.COMPUTERS_TERMINAL)
   @RateLimit(30)
@@ -85,6 +91,9 @@ export class TerminalController {
 }
 
 /** A business's terminal settings: Platform Admin, audited. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('remote-ops/settings')
 @UseGuards(JwtAuthGuard, PlatformAdminGuard)
 export class RemoteOpsSettingsController {
@@ -107,6 +116,9 @@ export class RemoteOpsSettingsController {
  * strictly and checks the device secret before anything else is read.
  * Outbound from the computer only.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('remote/agent')
 export class RemoteAgentController {
   constructor(private readonly agent: RemoteAgentService) {}

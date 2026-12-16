@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { ActionsService } from './actions.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Approved actions (v0.26). Requesting, reading, canceling and reconciling an
@@ -14,6 +15,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * deliberately no approve route here. Approval happens on the approval
  * signer's own origin, with a passkey on its roster.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'owner')
 @Controller()
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -26,6 +30,7 @@ export class ActionsController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @ObjectScope('customer', 'endpoint')
   @Get('actions/catalog')
   async catalog(@Actor() actor: ActorContext, @Query('endpointId') endpointId?: string, @Query('businessId') businessId?: string) {
     // 0.40: with endpointId, also the approval mode its business is in on the signer (read only).
@@ -37,17 +42,21 @@ export class ActionsController {
     return { success: true, data: { ...this.actions.catalog(), approval, retries } };
   }
 
+  @ObjectScope('endpoint')
   @Get('endpoints/:id/actions')
   async list(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.actions.list(actor, id) };
   }
 
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
   @Post('endpoints/:id/actions')
   @RateLimit(10)
   async request(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
     return { success: true, data: await this.actions.request(actor, id, body, undefined, undefined, this.freshMethod(req)) };
   }
 
+  @ObjectScope('endpoint')
   @Get('actions/:id')
   async get(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.actions.get(actor, id) };

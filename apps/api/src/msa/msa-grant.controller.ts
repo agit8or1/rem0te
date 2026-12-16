@@ -14,6 +14,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { MsaGrantService } from './msa-grant.service';
 import { MsaManagedService } from './msa-managed.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Managed Secure Access grants (0.71, build step 3), console side. Every
@@ -21,12 +22,17 @@ import { MsaManagedService } from './msa-managed.service';
  * Issuing is the Platform Admin test route only; Connect does not issue a
  * grant until step 4.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('msa/grants')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class MsaGrantsController {
   constructor(private readonly grants: MsaGrantService, private readonly stepUp: StepUpService) {}
 
   /** Issue a test grant to one computer. Platform Admin, a fresh confirmation (msa.grant). */
+  @StepUp('msa.grant')
+  @ObjectScope('endpoint', 'filtered', 'platform')
   @Post('test/:endpointId')
   @UseGuards(PlatformAdminGuard)
   @RateLimit(20)
@@ -44,6 +50,7 @@ export class MsaGrantsController {
   }
 
   /** 0.72: make the grant key now, so it can be published before a cutover. Platform Admin, a fresh confirmation (msa.grant). */
+  @StepUp('msa.grant')
   @Post('keys')
   @UseGuards(PlatformAdminGuard)
   @RateLimit(10)
@@ -54,6 +61,7 @@ export class MsaGrantsController {
   }
 
   /** A computer's recent grants: no envelope, no password. View computers, in scope. */
+  @ObjectScope('endpoint', 'filtered')
   @Get('endpoint/:endpointId')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(@Actor() a: ActorContext, @Param('endpointId') endpointId: string) {
@@ -75,6 +83,9 @@ export class MsaPollDto {
  * computer running the signed agent may poll. Held for at most 25 s; one
  * held poll per computer. No agent in 0.71 calls it.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('msa/agent')
 export class MsaAgentController {
   constructor(private readonly grants: MsaGrantService, private readonly managed: MsaManagedService) {}

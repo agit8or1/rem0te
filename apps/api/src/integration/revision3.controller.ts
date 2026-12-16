@@ -6,6 +6,7 @@ import { THROTTLER_BURST, THROTTLER_MAIN } from '../common/throttling';
 import { IntegrationExceptionFilter } from './errors';
 import { IntegrationAuthGuard, type IntegrationRequest } from './integration-auth.guard';
 import { IntegrationRevision3Service } from './revision3.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval } from '../common/decorators/route-controls.decorator';
 
 const DELEGATION_HEADER = 'rem0te-delegation';
 const IDEMPOTENCY_HEADER = 'idempotency-key';
@@ -17,6 +18,9 @@ const IDEMPOTENCY_HEADER = 'idempotency-key';
  * a delegation token for a mapped technician; nothing here runs, approves or
  * opens anything by itself (IntegrationRevision3Service says how).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'owner', 'peer')
 @Controller('api/integration/v1')
 @Public()
 @UseGuards(IntegrationAuthGuard)
@@ -25,6 +29,7 @@ const IDEMPOTENCY_HEADER = 'idempotency-key';
 export class IntegrationRevision3Controller {
   constructor(private readonly r3: IntegrationRevision3Service) {}
 
+  @ObjectScope('endpoint', 'filtered', 'owner', 'peer')
   @Post('diagnostics/requests')
   @HttpCode(202)
   async diagnostic(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
@@ -43,6 +48,8 @@ export class IntegrationRevision3Controller {
     return this.r3.events(req.integrationPeer!, 'diagnostic', id, after && /^\d{1,9}$/.test(after) ? Number(after) : 0, header(req, DELEGATION_HEADER));
   }
 
+  @SignedApproval('plan')
+  @ObjectScope('customer', 'endpoint', 'owner', 'peer')
   @Post('fixes')
   @HttpCode(201)
   async fix(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
@@ -69,6 +76,7 @@ export class IntegrationRevision3Controller {
     return out.view;
   }
 
+  @ObjectScope('customer', 'endpoint', 'owner', 'peer')
   @Post('handoffs')
   @HttpCode(201)
   async handoff(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
@@ -77,6 +85,7 @@ export class IntegrationRevision3Controller {
     return out.view;
   }
 
+  @ObjectScope('endpoint', 'filtered', 'owner', 'peer')
   @Get('computers/:endpoint_id/summary')
   async summary(@Req() req: IntegrationRequest, @Param('endpoint_id') id: string, @Query('organization_id') org?: string) {
     return this.r3.summary(req.integrationPeer!, id, org, header(req, DELEGATION_HEADER));

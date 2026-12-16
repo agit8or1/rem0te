@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP, PLATFORM_CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { FileTransferService } from './file-transfer.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Background file transfer, console side (0.78 Courier).
@@ -23,6 +24,9 @@ import { FileTransferService } from './file-transfer.service';
  * The service checks scope and visibility on every route, so another
  * business's computer is a 404.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner')
 @Controller('endpoints/:id/files')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class FileTransferController {
@@ -40,6 +44,7 @@ export class FileTransferController {
   }
 
   /** Send a file: path, size, SHA-256, overwrite, reason; a fresh confirmation (files.transfer). */
+  @StepUp('files.transfer')
   @Post('uploads')
   @RequireCapability(PLATFORM_CAP.COMPUTERS_FILES_UPLOAD)
   @RateLimit(10)
@@ -48,6 +53,7 @@ export class FileTransferController {
   }
 
   /** Fetch a file: path, reason; a fresh confirmation (files.transfer). */
+  @StepUp('files.transfer')
   @Post('downloads')
   @RequireCapability(PLATFORM_CAP.COMPUTERS_FILES_DOWNLOAD)
   @RateLimit(10)

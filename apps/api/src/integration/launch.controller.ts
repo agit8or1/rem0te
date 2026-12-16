@@ -7,12 +7,16 @@ import { AuditModule } from '../audit/audit.module';
 import type { ActorContext } from '../rbac/access-control.service';
 import { IntegrationLaunchService } from './launch.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * A revision 3 launch link, opened in the console (0.158, P6). The console
  * session is the gate: the link is good only for the user it was issued for
  * (IntegrationLaunchService). Neither route connects to anything.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('integration-launches')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)

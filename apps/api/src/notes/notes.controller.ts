@@ -18,6 +18,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { NoteVisibility } from '@prisma/client';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 // class-validator decorators are REQUIRED — the global ValidationPipe runs
 // with { whitelist: true, forbidNonWhitelisted: true }.
@@ -40,11 +41,15 @@ class AddCommentDto {
   @IsString() @Length(1, 4096)                     content!: string;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'owner')
 @Controller('notes')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class NotesController {
   constructor(private readonly notesService: NotesService) {}
 
+  @ObjectScope('customer', 'endpoint', 'filtered', 'owner')
   @Get()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(
@@ -69,6 +74,7 @@ export class NotesController {
     return { success: true, ...data };
   }
 
+  @ObjectScope('customer', 'endpoint', 'owner')
   @Post()
   @RequireCapability(CAP.COMPUTERS_EDIT)
   async create(@Actor() actor: ActorContext, @Body() dto: CreateNoteDto) {

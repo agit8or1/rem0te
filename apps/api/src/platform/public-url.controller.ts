@@ -10,6 +10,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { RateLimit } from '../common/throttling';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class SetAddressDto {
   // null clears the setting and falls back to FRONTEND_URL / PUBLIC_API_URL.
@@ -23,6 +24,9 @@ class CheckAddressDto {
 }
 
 /** Settings → General → Public address. Platform Admin only. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/public-address')
 @AuthorizedInHandler('platform-admin')
 export class PublicAddressController {
@@ -52,6 +56,7 @@ export class PublicAddressController {
     return { success: true, data: await this.urls.check(dto.url) };
   }
 
+  @StepUp('platform.configure')
   @Put()
   @RateLimit(30)
   async set(@Actor() actor: ActorContext, @Body() dto: SetAddressDto, @Req() req: Request) {
@@ -89,6 +94,9 @@ export class PublicAddressController {
 }
 
 /** The far end of the reachability check. Reveals nothing but whether a nonce was ours. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('public/address-probe')
 export class AddressProbeController {
   constructor(private readonly urls: PublicUrlService) {}

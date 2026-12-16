@@ -478,9 +478,20 @@ The whole table is generated from the running code as
 for each of the API's routes, its guards, who may call it (a signed-in
 person, an API key, a peer, a computer, a token holder), how it is
 authorized, the API-key scopes, where the customer boundary is decided, and
-the step-up and signed approval found in its handler. CI fails when it is
-out of date or names an undeclared route. Nobody lost access in 0.176: every
-route that answered before answers the same.
+(from 0.203) the step-up keys it may ask for, whether it sends a plan or a
+policy for signed approval, and how it keeps to the caller's own records
+(its object scope). CI fails when it is out of date or names an undeclared
+route. Nobody lost access in 0.176: every route that answered before answers
+the same.
+
+From 0.203 each route also declares those three controls itself
+(`@StepUp`, `@SignedApproval`, `@ObjectScope`, or their explicit "none"),
+and the API refuses to start when one is missing. CI then reads the
+compiled code and fails when a declaration differs from what the route's
+code actually calls: a step-up it asks for but does not declare, or a scope
+check it declares but no longer makes. That reading follows calls through
+the route's own services; it cannot see a call made through a variable or a
+callback, so a few reviewed exceptions are listed with their reasons.
 
 ---
 

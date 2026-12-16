@@ -5,6 +5,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { SetupService } from './setup.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 // 0.104: `unknown`, not `boolean`: the global pipe's implicit conversion made
 // any non-empty string true before IsBoolean saw it. IsIn compares strictly.
@@ -17,6 +18,9 @@ class SkipDto {
  * step's state, and skipping an optional step. Nothing here changes a
  * setting; each step links to the page that does.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('setup')
 @UseGuards(PlatformAdminGuard)
 export class SetupController {

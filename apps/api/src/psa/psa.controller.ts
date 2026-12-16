@@ -7,6 +7,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { PsaService } from './psa.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 function fresh(stepUp: StepUpService, req: Request) {
   const u = req.user as { sub?: string; iat?: number } | undefined;
@@ -21,11 +22,15 @@ const scopeOf = (q: Record<string, unknown>) => ({ scope: q.scope === 'global' ?
  * Admin's; a business's own connector its Business Owner's (checked in the
  * service). Every write needs fresh authentication.
  */
+@StepUp('psa.connector')
+@NoSignedApproval()
+@ObjectScope('owner', 'platform')
 @Controller('psa/connectors')
 @AuthorizedInHandler('service')
 export class PsaConnectorsController {
   constructor(private readonly psa: PsaService, private readonly stepUp: StepUpService) {}
 
+  @NoStepUp()
   @Get()
   async get(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) {
     const s = scopeOf(q);
@@ -49,6 +54,9 @@ export class PsaConnectorsController {
 }
 
 /** Create ticket (0.48), from one computer's event-log entry or alert. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller('endpoints/:id/tickets')
 @AuthorizedInHandler('service')
 export class PsaTicketsController {
@@ -67,6 +75,7 @@ export class PsaTicketsController {
     return { success: true, data: await this.psa.draft(a, id, body) };
   }
 
+  @ObjectScope('endpoint', 'owner')
   @Post()
   @RateLimit(5)
   async create(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown) {

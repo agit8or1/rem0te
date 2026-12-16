@@ -2,6 +2,7 @@ import { Controller, Get, Injectable, Res, ServiceUnavailableException } from '@
 import type { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { SignerClient } from './signer.client';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /** How long one signed statement is handed out before the signer is asked again. */
 export const REVOCATION_RELAY_SECONDS = 5;
@@ -58,6 +59,9 @@ export class RevocationRelay {
  * statement at least as new as the plan's signature, so a portal that stops
  * relaying gets nothing new run (docs/script-library.md, "Revocation").
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('public/approval')
 export class RevocationRelayController {
   constructor(private readonly relay: RevocationRelay) {}

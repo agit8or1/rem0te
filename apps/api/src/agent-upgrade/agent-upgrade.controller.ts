@@ -10,6 +10,7 @@ import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { AgentUpgradeService } from './agent-upgrade.service';
 import { AgentAutoUpdateService } from '../agent-auto-update/agent-auto-update.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * The Agent card (0.34): read it, update the agent the computer runs, and
@@ -17,6 +18,9 @@ import { AgentAutoUpdateService } from '../agent-auto-update/agent-auto-update.s
  * the existing reinstall (computers:edit) for every write; the migration also
  * needs a fresh sign-in and a reason (see update-trust/agent-migration.ts).
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller('endpoints')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class AgentUpgradeController {
@@ -27,6 +31,7 @@ export class AgentUpgradeController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get(':id/agent')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async card(@Actor() actor: ActorContext, @Param('id') id: string) {
@@ -41,6 +46,7 @@ export class AgentUpgradeController {
     return { success: true, data: await this.svc.updateAgent(actor, id) };
   }
 
+  @StepUp('agent.migrate')
   @Post(':id/agent/migrate')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(10)
@@ -54,6 +60,7 @@ export class AgentUpgradeController {
    * 'inherit' | 'on' | 'off' }. computers:edit; anything but Off needs fresh
    * authentication; audited (AGENT_AUTO_UPDATE_COMPUTER_SET).
    */
+  @StepUp('agent.autoupdate.computer')
   @Put(':id/agent/auto-update')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(20)
@@ -71,6 +78,9 @@ export class AgentUpgradeController {
 }
 
 /** Migration status: the fleet view of per-computer moves to the signed agent, scoped like the device list. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('agent-migrations')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class AgentMigrationsController {

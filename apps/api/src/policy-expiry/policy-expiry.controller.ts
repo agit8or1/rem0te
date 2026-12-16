@@ -7,6 +7,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { PolicyExpiryService } from './policy-expiry.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * 0.188 (§178): never-expiring signed policies and their reviews. A list and
@@ -14,6 +15,9 @@ import { PolicyExpiryService } from './policy-expiry.service';
  * inside the service, after who-may-review; replacing a policy is the
  * policy's own create, approved as before.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller()
 @UseGuards(JwtAuthGuard)
 // 0.176 (§166): authorized in the service (mayReview: a Platform Admin or the
@@ -32,6 +36,8 @@ export class PolicyExpiryController {
     return { success: true, data: await this.svc.list(actor, businessId) };
   }
 
+  @StepUp('policy.neverexpire')
+  @ObjectScope('customer', 'owner')
   @Post('policy-reviews/:kind/:id/reviewed')
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)

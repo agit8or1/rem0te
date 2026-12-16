@@ -12,6 +12,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { MsaManagedService } from './msa-managed.service';
 import { MsaGrantService } from './msa-grant.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Managed Secure Access cutover, the managed test session and rollback
@@ -23,6 +24,9 @@ import { MsaGrantService } from './msa-grant.service';
  *   - revealing the one-time password needs one (msa.reveal), once;
  *   - rollback never does: it only reduces.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered', 'platform')
 @Controller('msa/managed')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class MsaManagedController {
@@ -34,6 +38,7 @@ export class MsaManagedController {
   }
 
   /** The device card's managed view. View computers, in scope. */
+  @ObjectScope('endpoint', 'filtered')
   @Get(':endpointId')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async view(@Actor() a: ActorContext, @Param('endpointId') endpointId: string) {
@@ -41,6 +46,7 @@ export class MsaManagedController {
   }
 
   /** Move ONE computer into Managed (pending). Platform Admin, a fresh confirmation (msa.cutover). */
+  @StepUp('msa.cutover')
   @Post(':endpointId/cutover')
   @UseGuards(PlatformAdminGuard)
   @RateLimit(20)
@@ -51,6 +57,7 @@ export class MsaManagedController {
   }
 
   /** Confirm a Managed (pending) computer verified after its test session. Platform Admin, a fresh confirmation (msa.cutover). */
+  @StepUp('msa.cutover')
   @Post(':endpointId/confirm')
   @UseGuards(PlatformAdminGuard)
   @RateLimit(20)
@@ -70,6 +77,7 @@ export class MsaManagedController {
   }
 
   /** Show a managed test grant's one-time password, once. Platform Admin, a fresh confirmation (msa.reveal). */
+  @StepUp('msa.reveal')
   @Post('grants/:grantId/reveal')
   @UseGuards(PlatformAdminGuard)
   @RateLimit(10)

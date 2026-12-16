@@ -34,6 +34,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class UpdateProfileDto {
   @IsOptional() @IsString() @Length(1, 64)  firstName?: string;
@@ -80,6 +81,9 @@ class SetPlatformAdminDto {
  * another business produces a 404 from `assertUserInScope`, so guessing ids
  * yields nothing.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner', 'user')
 @Controller('users')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
@@ -92,6 +96,7 @@ export class UsersController {
   // ── Self ──────────────────────────────────────────────────────────────────
   // Declared before ':userId' routes so they are not swallowed by the param.
 
+  @ObjectScope('own-account')
   @AuthorizedInHandler('own-account')
   @Get('me/mfa-status')
   async myMfaStatus(@CurrentUser() u: JwtPayload) {
@@ -100,17 +105,21 @@ export class UsersController {
 
   // ── Platform admins ───────────────────────────────────────────────────────
 
+  @ObjectScope('platform')
   @Get('platform-admins')
   async listPlatformAdmins(@Actor() actor: ActorContext) {
     return { success: true, data: await this.usersService.listPlatformAdmins(actor) };
   }
 
+  @ObjectScope('platform')
   @Get('find')
   async find(@Actor() actor: ActorContext, @Query('email') email: string) {
     if (!email) return { success: false, message: 'email is required' };
     return { success: true, data: await this.usersService.findUserByEmail(actor, email) };
   }
 
+  @StepUp('permissions.change')
+  @ObjectScope('owner', 'platform')
   @Patch(':userId/platform-admin')
   async setPlatformAdmin(
     @Actor() actor: ActorContext,
@@ -124,12 +133,14 @@ export class UsersController {
 
   // ── Business members ──────────────────────────────────────────────────────
 
+  @ObjectScope('filtered')
   @Get()
   @RequireCapability(CAP.USERS_VIEW)
   async list(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.usersService.listMembers(actor, businessId) };
   }
 
+  @StepUp('permissions.change')
   @Patch(':userId')
   @RequireCapability(CAP.USERS_MANAGE)
   async updateProfile(
@@ -144,6 +155,8 @@ export class UsersController {
     return { success: true, data: await this.usersService.updateProfile(actor, userId, dto) };
   }
 
+  @StepUp('permissions.change')
+  @ObjectScope('user')
   @Post(':userId/reset-password')
   @RequireCapability(CAP.USERS_MANAGE)
   async resetPassword(
@@ -163,6 +176,7 @@ export class UsersController {
     return { success: true, data: await this.usersService.suspend(actor, userId) };
   }
 
+  @ObjectScope('user')
   @Patch(':userId/activate')
   @RequireCapability(CAP.USERS_MANAGE)
   async activate(@Actor() actor: ActorContext, @Param('userId') userId: string) {
@@ -170,6 +184,7 @@ export class UsersController {
   }
 
   /** Promote/demote between the two business levels. */
+  @StepUp('permissions.change')
   @Patch(':userId/level')
   @RequireCapability(CAP.USERS_MANAGE)
   async setLevel(
@@ -182,6 +197,7 @@ export class UsersController {
     return { success: true, data: await this.usersService.setLevel(actor, userId, dto.level) };
   }
 
+  @StepUp('permissions.change')
   @Patch(':userId/capabilities')
   @RequireCapability(CAP.USERS_MANAGE)
   async setCapabilities(
@@ -195,6 +211,8 @@ export class UsersController {
   }
 
   /** Move someone into another business. Platform Admin only. */
+  @StepUp('permissions.change')
+  @ObjectScope('platform')
   @Patch(':userId/business')
   @RequireCapability(CAP.USERS_MANAGE)
   async setBusiness(
@@ -207,6 +225,7 @@ export class UsersController {
     return { success: true, data: await this.usersService.setBusiness(actor, userId, dto.businessId ?? null) };
   }
 
+  @StepUp('permissions.change')
   @Post(':userId/mfa/reset')
   @RequireCapability(CAP.USERS_MANAGE)
   async resetMfa(@Actor() actor: ActorContext, @Req() req: Request, @Param('userId') userId: string) {

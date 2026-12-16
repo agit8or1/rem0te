@@ -24,6 +24,7 @@ import { ASSIST_CSP, SELF_HELP_IDS, assistCookie } from './tray-policy';
 import { CHAT_UPLOAD, sendAttachment } from '../chat/chat.controller';
 import type { UploadedChatFile } from '../chat/chat.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 // ── DTOs ─────────────────────────────────────────────────────────────────────
 
@@ -92,6 +93,9 @@ export class AssistReceiptsDto {
  * (signed channel only) or a standard tray's key — and acts only on that
  * computer. /tray/pair takes the device secret alone.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('tray')
 export class TrayDeviceController {
   constructor(private readonly tray: TrayService) {}
@@ -152,6 +156,9 @@ export class TrayDeviceController {
 // ── The portal side ──────────────────────────────────────────────────────────
 
 /** GET /endpoints/:id/tray: the tray, self-help runs and tray requests for one computer. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/tray')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class EndpointTrayController {
@@ -175,12 +182,16 @@ function fresh(stepUp: StepUpService, req: Request) {
  * their business, a Platform Admin for any and for the platform default —
  * always with fresh authentication, and audited (CHAT_RECORDING_CHANGED).
  */
+@StepUp('chat.recording')
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('chat-recording')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ChatRecordingController {
   constructor(private readonly tray: TrayService, private readonly stepUp: StepUpService) {}
 
+  @NoStepUp()
   @Get()
   async get(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.tray.recordingSettings(actor, businessId) };
@@ -193,6 +204,7 @@ export class ChatRecordingController {
     return { success: true, data: await this.tray.setBusinessRecording(actor, dto.businessId, dto.recording) };
   }
 
+  @ObjectScope('filtered', 'owner', 'platform')
   @AuthorizedInHandler('platform-admin')
   @Put('platform')
   @RateLimit(20)
@@ -241,6 +253,9 @@ export class AssistUploadGuard implements CanActivate {
  * and reached through the web app's /assist rewrite. No portal session is
  * read or accepted here; the only credential is the /assist cookie.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('assist')
 export class AssistController {
   constructor(private readonly assist: AssistService) {}
@@ -261,6 +276,7 @@ export class AssistController {
     res.redirect(303, 'chat');
   }
 
+  @ObjectScope('none')
   @Get('chat')
   @Public()
   @RateLimit(60)
@@ -269,6 +285,7 @@ export class AssistController {
     res.send(ASSIST_HTML);
   }
 
+  @ObjectScope('none')
   @Get('assist.js')
   @Public()
   @RateLimit(60)
@@ -277,6 +294,7 @@ export class AssistController {
     res.send(ASSIST_JS);
   }
 
+  @ObjectScope('none')
   @Get('assist.css')
   @Public()
   @RateLimit(60)

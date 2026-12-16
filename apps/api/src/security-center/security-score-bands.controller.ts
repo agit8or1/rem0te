@@ -6,6 +6,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { SecurityScoreBandsService } from './security-score-bands.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * A computer's security score band changes (0.136,
@@ -16,6 +17,9 @@ import { SecurityScoreBandsService } from './security-score-bands.service';
  * then SecurityScoreBandsService's assertEndpointInScope and
  * endpointVisibilityWhere.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/security-score/band-changes')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityScoreBandsController {

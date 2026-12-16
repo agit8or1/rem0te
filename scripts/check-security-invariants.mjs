@@ -956,9 +956,10 @@ check(
   const files = readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.ts')).map((f) => `${dir}/${f}`);
   const src = Object.fromEntries(files.map((f) => [f, read(f)]));
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  // 0.203 (§196): the route-controls decorators are metadata only (SetMetadata), so the library may import them.
   // 0.34: the pure parameter/hash rules live in actions/script-run (zod and
   // node:crypto only, also loaded by the signer); the library takes them from there.
-  const ALLOWED = /^(node:crypto|zod|express|@nestjs\/common|@prisma\/client|\.\/(definition|static-checks|access|starter-catalog|script-library\.(service|controller))|\.\.\/(prisma\/prisma\.service|audit\/audit\.(service|module)|rbac\/(access-control\.service|capabilities|platform-permissions)|security-controls\/review|common\/guards\/jwt-auth\.guard|common\/decorators\/actor\.decorator|common\/decorators\/authorized-in-handler\.decorator|common\/throttling|auth\/step-up\.service|actions\/script-run|actions\/approval-mode))$/;
+  const ALLOWED = /^(node:crypto|zod|express|@nestjs\/common|@prisma\/client|\.\/(definition|static-checks|access|starter-catalog|script-library\.(service|controller))|\.\.\/(prisma\/prisma\.service|audit\/audit\.(service|module)|rbac\/(access-control\.service|capabilities|platform-permissions)|security-controls\/review|common\/guards\/jwt-auth\.guard|common\/decorators\/actor\.decorator|common\/decorators\/authorized-in-handler\.decorator|common\/decorators\/route-controls\.decorator|common\/throttling|auth\/step-up\.service|actions\/script-run|actions\/approval-mode))$/;
   const importsOf = (s) => [...s.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]|\b(?:require|import)\(\s*['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? m[2]);
   const badImports = files.flatMap((f) => importsOf(src[f]).filter((i) => !ALLOWED.test(i)).map((i) => `${f} imports ${i}`));
   const touches = files.flatMap((f) => [...code(src[f]).matchAll(/\b(actionJob|actionTarget|ActionsService|SignerClient|createPlan|endpointCommand|diagnosticRun|rustdeskNode|EnrollmentService|DiagnosticsCatalogService|PatchingService|heartbeat|forHeartbeat|envelope)\b|\.endpoint\./gi)].map((m) => `${f}: ${m[0]}`));
@@ -9076,8 +9077,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /MOBILE_ACT: 'mobile:act'/.test(caps) && !/MOBILE_ACT/.test(defBody) && !/MOBILE_ACT/.test(legacy) && /MOBILE_ACT: 'mobile:act'/.test(read('apps/web/lib/auth.ts')),
     actHolders.join(', '));
   const cat = read(`${SRC}/security-controls/confirm-catalog.ts`);
+  // 0.203 (§196): a route's @StepUp('mdm.act') declaration states the key; it is not a site, so it is not counted here.
   check('mdm.act is a §62 catalog key, default off, named only by MdmActionService',
-    /key: 'mdm\.act', group: 'Integrations',[^}]*default: 'off'/.test(cat.replace(/\n\s*/g, ' ')) && all.filter((f) => /'mdm\.act'/.test(code(read(f)))).sort().join() === [`${M}/mdm-action.service.ts`, `${SRC}/security-controls/confirm-catalog.ts`].sort().join(),
+    /key: 'mdm\.act', group: 'Integrations',[^}]*default: 'off'/.test(cat.replace(/\n\s*/g, ' ')) && all.filter((f) => /'mdm\.act'/.test(code(read(f)).replace(/^\s*@StepUp\([^)\n]*\)$/gm, ''))).sort().join() === [`${M}/mdm-action.service.ts`, `${SRC}/security-controls/confirm-catalog.ts`].sort().join(),
     'confirm-catalog.ts');
 
   // 0103.
@@ -17823,6 +17825,70 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const md = read('docs/security-invariants.md');
   const p194 = md.indexOf('§194 (0.202)');
   check('§194: docs/security-invariants.md has the paragraph', p194 > 0 && md.slice(p194, p194 + 6000).includes('**No real Windows computer has run a standard or signed agent against this release.**'), 'docs/security-invariants.md');
+}
+
+{
+  // §196 (0.203): every route declares its step-up, signed approval and
+  // object scope (sec.route-inventory-declared-controls); the API refuses to
+  // start without them, and CI checks them against the compiled code.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const rc = read('apps/api/src/common/route-controls.ts');
+  const inv = strip(read('apps/api/src/common/route-controls-inventory.ts'));
+  const an = read('scripts/lib/route-controls-analysis.mjs');
+  const gen = read('scripts/gen-route-inventory.mjs');
+  check('§196: the rule imports only the confirm catalog, and its kinds and reviewed lists are closed and frozen',
+    (rc.match(/^import /gm) ?? []).length === 1 && /^import \{ ALWAYS_ASK_KEYS, CONFIRM_KEYS \} from '\.\.\/security-controls\/confirm-catalog';$/m.test(rc)
+      && /export const SIGNED_APPROVAL_KINDS = \['plan', 'policy'\] as const;/.test(rc)
+      && /export const CHECKED_SCOPE_KINDS = \['endpoint', 'customer', 'user', 'filtered', 'owner', 'peer', 'platform'\] as const;/.test(rc)
+      && /export const STRUCTURAL_SCOPE_KINDS = \['own-account', 'credential'\] as const;/.test(rc)
+      && /export const OBJECT_SCOPE_NONE_ROUTES: [^=]*= Object\.freeze\(\{/.test(rc) && /export const STATIC_REVIEWED: [^=]*= Object\.freeze\(\{/.test(rc), 'route-controls.ts');
+  // Only the decorators write the three keys.
+  const srcFiles196 = [];
+  const walk196 = (d) => { for (const n of readdirSync(join(ROOT, d))) { const q = `${d}/${n}`; if (statSync(join(ROOT, q)).isDirectory()) walk196(q); else if (n.endsWith('.ts')) srcFiles196.push(q); } };
+  walk196('apps/api/src');
+  const writers = srcFiles196.filter((f) => /(?:SetMetadata|defineMetadata)\(\s*(?:STEP_UP_KEY|SIGNED_APPROVAL_KEY|OBJECT_SCOPE_KEY|'route:(?:step-up|signed-approval|object-scope)')/.test(strip(read(f))));
+  check('§196: only decorators/route-controls.decorator.ts sets the three metadata keys',
+    writers.length === 1 && writers[0] === 'apps/api/src/common/decorators/route-controls.decorator.ts', writers.join(', '));
+  const app = strip(read('apps/api/src/app.module.ts'));
+  check('§196: RouteControlsInventory is a provider and refuses to start the API with a problem',
+    /providers: \[\s*RouteAccessInventory,\s*RouteControlsInventory,/.test(app)
+      && /const problems = routeControlsProblems\(routes\);\s*if \(problems\.length\) \{\s*throw new Error\(`Route control declarations \(§196\) refused/.test(inv), 'app.module.ts / route-controls-inventory.ts');
+  // The source half: every route handler in a controller file is covered for all three, by itself or its class.
+  const DECS = { stepUp: /@(?:StepUp|NoStepUp)\(/, signed: /@(?:SignedApproval|NoSignedApproval)\(/, scope: /@ObjectScope\(/ };
+  const undeclared = [];
+  for (const f of srcFiles196.filter((x) => /\.controller\.ts$/.test(x))) {
+    const chunks = read(f).split(/(?=^export class )/m);
+    for (let i = 1; i < chunks.length; i++) {
+      const part = chunks[i];
+      const cls = part.match(/^export class (\w+)/)?.[1];
+      const prev = chunks[i - 1];
+      const head = prev.slice(Math.max(prev.lastIndexOf('\n}\n'), prev.lastIndexOf(';\n')) + 1);
+      for (const h of routeHandlers(part)) {
+        for (const [k, re] of Object.entries(DECS)) if (!re.test(head) && !h.decorators.some((d) => re.test(d))) undeclared.push(`${cls}.${h.handler} (${k})`);
+      }
+    }
+  }
+  check('§196: every route handler in the source declares its step-up, signed approval and object scope (handler or class)',
+    undeclared.length === 0, undeclared.slice(0, 10).join(', '));
+  check('§196: the static half follows past the fixed point and does not descend into the scope primitives',
+    /export const DEPTH = 12;/.test(an) && /const PRIMITIVES = new Set\(\['AccessControlService'\]\);/.test(an)
+      && /if \(svc && PRIMITIVES\.has\(svc\.name\)\) continue;/.test(an) && /export function checkRouteControls\(/.test(an), 'route-controls-analysis.mjs');
+  check('§196: the inventory generator checks the declarations against the code and the bootstrap rule, and records them',
+    /AN\.checkRouteControls\(idx, wrappers, RC, cls, fn, rc\)/.test(gen) && /problems\.push\(\.\.\.controlProblems\(cls, fn, rc\)\.problems\);/.test(gen)
+      && /problems\.push\(\.\.\.RC\.routeControlsProblems\(controlFacts\)\);/.test(gen)
+      && /"stepUp":\[/.test(read('docs/route-inventory.json')) && /"objectScope":\[/.test(read('docs/route-inventory.json')) && !/"stepUp":null/.test(read('docs/route-inventory.json')),
+    'gen-route-inventory.mjs / docs/route-inventory.json');
+  check('§196: every STATIC_REVIEWED entry and OBJECT_SCOPE_NONE_ROUTES entry carries its reason',
+    [...rc.slice(rc.indexOf('export const OBJECT_SCOPE_NONE_ROUTES')).matchAll(/^ {2}'?[\w.]+'?: \{\n {4}why: '([^\n]*)',/gm)].length >= 9
+      && [...rc.slice(rc.indexOf('export const OBJECT_SCOPE_NONE_ROUTES')).matchAll(/^ {2}'?[\w.]+'?: \{\n {4}why: '([^\n]*)',/gm)].every((m) => m[1].length >= 40), 'route-controls.ts');
+  const ci = read('.github/workflows/ci.yml');
+  check('§196: CI runs unit-route-controls.mjs with the route inventory check',
+    /node apps\/api\/scripts\/unit-route-access\.mjs\s*\n\s*node apps\/api\/scripts\/unit-route-controls\.mjs\s*\n\s*node scripts\/gen-route-inventory\.mjs --check/.test(ci), 'ci.yml');
+  const md = read('docs/security-invariants.md');
+  const p = md.indexOf('§196 (0.203)');
+  check('§196: docs/security-invariants.md has the paragraph, naming what the static half cannot see and that nothing has run on a real server',
+    p > 0 && md.slice(p, p + 9000).includes('**What the static half cannot see, and so never claims.**')
+      && md.slice(p, p + 9000).includes('**A declaration is a reading of the code, not a test of\nit: no route\'s declared controls have been exercised on a real server.**'), 'docs/security-invariants.md');
 }
 
 if (failures.length > 0) {

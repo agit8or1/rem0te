@@ -5,6 +5,66 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.203.0] — 2026-12-15 · *Register*
+
+Every route now declares, in code, whether it asks a step-up, needs a signed approval, and how it scopes the object it names. The API refuses to start if one does not.
+
+### Security
+
+§166 (0.176) made every route declare *how* it is authorized. The route
+inventory then listed step-up keys and signed approval only as found
+statically, two calls deep, so a deeper step-up went unlisted, and its
+object-level column was derived from the access form rather than declared.
+
+- **Three declarations on every route**, on the handler or as the class's
+  default: `@StepUp('key', …)` / `@NoStepUp()`, `@SignedApproval('plan' |
+  'policy')` / `@NoSignedApproval()`, and `@ObjectScope(kind, …)` (`endpoint`,
+  `customer`, `user`, `filtered`, `owner`, `peer`, `platform`; `own-account`
+  and `credential` exactly where the §166 access gives them; `none` alone,
+  and on a route with a path parameter only on the reviewed
+  `OBJECT_SCOPE_NONE_ROUTES`, ten public routes). Decorators on every route
+  (848 at this release). They change no behaviour.
+- **The API refuses to start** (`RouteControlsInventory`) when a route lacks
+  one, names a key outside the confirm catalog or an unknown kind, or
+  declares a structural kind its access does not give; it logs
+  `Route controls: 848 routes, every one declared (step-up on 184 routes
+  over 70 keys, signed approval on 15; object scope: 226 endpoint, …)`.
+- **CI checks each declaration against the compiled code**
+  (`scripts/lib/route-controls-analysis.mjs`, run by
+  `gen-route-inventory.mjs --check` and `unit-route-controls.mjs`): it
+  follows every handler through its services and the API's own functions
+  to the fixed point, and what it finds must equal what is declared,
+  apart from three reviewed `unreachable` entries. What it cannot see
+  (calls through variables, callbacks, tokens, `forwardRef`; whether a found
+  scope call actually constrains the lookup) is written down in §196.
+- **What the closer reading found.** 44 routes may ask a step-up key the
+  two-calls-deep column missed (`actions.direct` on every route that can run
+  in direct mode, `policy.neverexpire` behind automation and restart
+  windows, the email, PSA, client-update and security-controls keys behind
+  their helpers), and four routes submit to the signer unlisted before
+  (`SoftwareController.quickInstall`, `DeviceBulkController.run`,
+  `PatchingController.createPolicy`, `createSeries`). One key comes off by
+  review: the public API's enrolment passes `via: 'api-key'` and never asks
+  `enrollment.create`. No route was found missing a scope check: the ten
+  parameterised routes with none are public by design. The declarations
+  were seeded from the analysis, so they agree by construction today; the
+  check matters for every change from here.
+- `docs/route-inventory.json`: `stepUp`, `signedApproval` and `objectScope`
+  are now each route's declarations (the derived `objectAuthz` column is
+  gone).
+- Two existing checks' lists move with the decorators: the script library's
+  import allowlist admits the metadata-only decorator module, and the
+  `mdm.act` site check no longer counts a route's `@StepUp('mdm.act')`
+  declaration as a site.
+
+Integrating it after 0.200–0.202 added six routes; the launcher's report
+route now declares `credential` (its report credential names the one
+session), and the rest took their controller's declarations.
+
+Roadmap: `sec.route-inventory-declared-controls` (complete, automated), `sec.route-object-scope-requests` (new, not started)
+
+---
+
 ## [0.202.0] — 2026-12-15 · *Quarantine*
 
 ### Security — the standard agent is read-only until migrated, and *Legacy allowed* is retired (§194)

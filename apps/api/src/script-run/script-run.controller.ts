@@ -7,6 +7,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { ScriptRunService } from './script-run.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Running approved library scripts (0.34). Four routes, and deliberately no
@@ -19,6 +20,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  *   POST /script-runs/versions/:versionId/allowlist/revoke revoke, one-way — the same
  *   POST /script-runs                                      request a run — library visibility and actions:request (higher risk) on every computer
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('script-runs')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -36,6 +40,7 @@ export class ScriptRunController {
     return { success: true, data: await this.svc.readiness(actor, versionId) };
   }
 
+  @StepUp('scripts.direct')
   @Post('versions/:versionId/allowlist')
   @RateLimit(10)
   async propose(@Actor() actor: ActorContext, @Param('versionId') versionId: string, @Req() req: Request) {
@@ -49,6 +54,9 @@ export class ScriptRunController {
     return { success: true, data: await this.svc.revoke(actor, versionId, body) };
   }
 
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
+  @ObjectScope('endpoint', 'owner')
   @Post()
   @RateLimit(10)
   async run(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {

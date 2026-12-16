@@ -13,6 +13,7 @@ import { TechniciansService } from './technicians.service';
 import { CAPABILITY_GROUPS, TECHNICIAN_ASSIGNABLE_CAPABILITIES } from '../rbac/capabilities';
 import { PLATFORM_PERMISSION_LABELS } from '../rbac/platform-permissions';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class AssignmentDto {
   @IsOptional() @IsString() @Length(1, 64) userId?: string;
@@ -74,6 +75,9 @@ class ApprovalRequiredDto {
   @IsBoolean() required!: boolean;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('technicians')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -84,6 +88,7 @@ export class TechniciansController {
   ) {}
 
   /** Capability vocabulary an assignment may use — drives the UI checkboxes. */
+  @ObjectScope('none')
   @AuthorizedInHandler('signed-in')
   @Get('vocabulary')
   vocabulary() {
@@ -100,16 +105,19 @@ export class TechniciansController {
 
   // ── Self ─────────────────────────────────────────────────────────────────
 
+  @ObjectScope('none')
   @Get('me')
   async mine(@Actor() actor: ActorContext) {
     return { success: true, data: await this.svc.mine(actor) };
   }
 
+  @ObjectScope('none')
   @Get('overview')
   async overview(@Actor() actor: ActorContext) {
     return { success: true, data: await this.svc.overview(actor) };
   }
 
+  @ObjectScope('owner', 'platform')
   @Post('access-requests')
   async requestAccess(@Actor() actor: ActorContext, @Body() dto: AccessRequestDto) {
     return { success: true, data: await this.svc.requestAccess(actor, dto) };
@@ -117,11 +125,14 @@ export class TechniciansController {
 
   // ── Approvals (Business Owner of the business, or Platform Admin) ─────────
 
+  @ObjectScope('none')
   @Get('approvals')
   async approvals(@Actor() actor: ActorContext) {
     return { success: true, data: await this.svc.pendingApprovals(actor) };
   }
 
+  @StepUp('permissions.change')
+  @ObjectScope('owner')
   @Post('approvals/:id')
   @HttpCode(HttpStatus.OK)
   async decide(@Actor() actor: ActorContext, @Param('id') id: string, @Body() dto: DecisionDto, @Req() req: Request) {
@@ -129,6 +140,8 @@ export class TechniciansController {
     return { success: true, data: await this.svc.decide(actor, id, dto) };
   }
 
+  @StepUp('permissions.change')
+  @ObjectScope('owner')
   @Patch('businesses/:businessId/approval-required')
   async setApprovalRequired(
     @Actor() actor: ActorContext, @Param('businessId') businessId: string, @Body() dto: ApprovalRequiredDto, @Req() req: Request,
@@ -149,6 +162,8 @@ export class TechniciansController {
     return { success: true, data: await this.svc.effectiveFor(actor, userId) };
   }
 
+  @StepUp('technicians.manage')
+  @ObjectScope('owner', 'platform')
   @Patch('people/:userId/platform-permissions')
   async setPlatformPermissions(
     @Actor() actor: ActorContext, @Param('userId') userId: string, @Body() dto: PlatformPermsDto, @Req() req: Request,
@@ -171,12 +186,15 @@ export class TechniciansController {
     };
   }
 
+  @StepUp('technicians.manage')
+  @ObjectScope('owner', 'platform')
   @Post('assignments')
   async createAssignment(@Actor() actor: ActorContext, @Body() dto: AssignmentDto, @Req() req: Request) {
     await this.stepUp.assert(req, 'technicians.manage');
     return { success: true, data: await this.svc.createAssignment(actor, dto) };
   }
 
+  @ObjectScope('owner', 'platform')
   @Post('assignments/:id/revoke')
   @HttpCode(HttpStatus.OK)
   async revokeAssignment(@Actor() actor: ActorContext, @Param('id') id: string, @Body() dto: RevokeDto) {
@@ -189,12 +207,15 @@ export class TechniciansController {
     return { success: true, data: await this.svc.listGroups(actor) };
   }
 
+  @StepUp('technicians.manage')
+  @ObjectScope('owner', 'platform')
   @Post('groups')
   async createGroup(@Actor() actor: ActorContext, @Body() dto: GroupDto, @Req() req: Request) {
     await this.stepUp.assert(req, 'technicians.manage');
     return { success: true, data: await this.svc.createGroup(actor, dto) };
   }
 
+  @StepUp('technicians.manage')
   @Patch('groups/:id')
   async updateGroup(@Actor() actor: ActorContext, @Param('id') id: string, @Body() dto: GroupUpdateDto, @Req() req: Request) {
     await this.stepUp.assert(req, 'technicians.manage');
@@ -206,6 +227,8 @@ export class TechniciansController {
     return { success: true, data: await this.svc.deleteGroup(actor, id) };
   }
 
+  @StepUp('technicians.manage')
+  @ObjectScope('owner', 'platform')
   @Post('groups/:id/members')
   async addMember(@Actor() actor: ActorContext, @Param('id') id: string, @Body() dto: MemberDto, @Req() req: Request) {
     await this.stepUp.assert(req, 'technicians.manage');

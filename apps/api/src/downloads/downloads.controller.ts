@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import { RustdeskService, type RustdeskServerConfig } from '../common/rustdesk.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Client downloads for the people doing the supporting.
@@ -24,6 +25,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * The fix has to happen once, on the technician's machine, before the first
  * Connect. That is what `setup.cmd` is for.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('downloads')
 @AuthorizedInHandler('signed-in')
 export class DownloadsController {

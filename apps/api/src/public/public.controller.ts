@@ -42,6 +42,7 @@ import { keyState } from '../adoption/deployment-key';
 import { RateLimit } from '../common/throttling';
 import { buildWindowsMsi, MSI_CONTENT_TYPE, MSI_FILENAME, MSI_TOKEN_RE, MsiError } from './windows-msi';
 import { installerBase } from './installer-base';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 const INSTALLER_MAGIC = Buffer.from('REM0TE_INST_URL:');
 const INSTALLER_SLOT_SIZE = 256;
@@ -86,6 +87,9 @@ function safeVersion(version: string): string {
   return version;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('public')
 export class PublicController {
   private readonly projectRoot = process.env.PROJECT_ROOT ?? path.join(process.cwd(), '..', '..');

@@ -6,6 +6,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { EffectivePatchPolicyService } from './effective-policy.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * One device's effective patch policy (0.169, patch.effective-policy, §159):
@@ -13,6 +14,9 @@ import { EffectivePatchPolicyService } from './effective-policy.service';
  * assertEndpointInScope. A separate controller so the 0.50 patch-policy
  * routes are unchanged.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller('endpoints/:id/effective-patch-policy')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class EffectivePatchPolicyController {

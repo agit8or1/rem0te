@@ -8,6 +8,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { ReportsService, parseReportQuery, type ReportKey } from './reports.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Reports (0.32). Each route needs the capability of the data it summarises
@@ -15,6 +16,9 @@ import { ReportsService, parseReportQuery, type ReportKey } from './reports.serv
  * for alert frequency and offline time — and the service scopes every query
  * (see ReportsService). Each CSV is audited as REPORT_EXPORTED before it is sent.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('reports')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class ReportsController {

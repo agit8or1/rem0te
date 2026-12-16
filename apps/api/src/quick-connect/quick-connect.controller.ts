@@ -10,6 +10,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 class QuickConnectDto {
   // Accept the grouped form the client displays ("123 456 789") as well as raw digits.
@@ -29,6 +30,9 @@ class EndSessionDto {
   @IsOptional() @IsIn(['completed', 'failed', 'cancelled']) result?: 'completed' | 'failed' | 'cancelled';
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('quick-connect')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
@@ -49,12 +53,14 @@ export class QuickConnectController {
    * Start a temporary support session against an ID + password the remote
    * person read out. The password is relayed to the caller and never stored.
    */
+  @ObjectScope('owner')
   @Post('connect')
   @RequireCapability(CAP.QUICK_CONNECT)
   async connect(@Actor() actor: ActorContext, @Body() dto: QuickConnectDto) {
     return { success: true, data: await this.quickConnect.connect(actor, dto) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Post('sessions/:id/end')
   @RequireCapability(CAP.QUICK_CONNECT)
   async end(
@@ -65,6 +71,7 @@ export class QuickConnectController {
     return { success: true, data: await this.quickConnect.end(actor, id, dto.result ?? 'completed') };
   }
 
+  @ObjectScope('filtered')
   @Get('sessions')
   @RequireCapability(CAP.QUICK_CONNECT)
   async sessions(

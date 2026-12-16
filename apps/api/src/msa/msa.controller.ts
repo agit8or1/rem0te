@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { MsaService } from './msa.service';
 import { PRODUCIBLE_STATES, type ProducibleState } from './readiness';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 const ID = /^[a-z0-9]{20,40}$/;
 
@@ -16,6 +17,9 @@ const ID = /^[a-z0-9]{20,40}$/;
  * route through assertEndpointInScope as well). There is no route that
  * changes a computer's mode: Managed Secure Access is not built yet.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('msa')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class MsaController {
@@ -28,6 +32,7 @@ export class MsaController {
     return { success: true, data: await this.svc.fleet(actor, businessId && ID.test(businessId) ? businessId : null, st) };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get('readiness/:endpointId')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async one(@Actor() actor: ActorContext, @Param('endpointId') endpointId: string) {

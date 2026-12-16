@@ -7,6 +7,7 @@ import { RateLimit } from '../../common/throttling';
 import type { ActorContext } from '../../rbac/access-control.service';
 import { LOGO_MAX_BYTES } from '../pdf/logo';
 import { ReportBrandingService } from './report-branding.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../../common/decorators/route-controls.decorator';
 
 /**
  * Report branding (0.131, sec.reports, §123): the MSP's name and logo on PDF
@@ -15,6 +16,9 @@ import { ReportBrandingService } from './report-branding.service';
  * LOGO_MAX_BYTES, one file) and judged by its magic bytes in the service.
  * There is no route that serves the logo: it appears only inside a report.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('report-branding')
 @UseGuards(PlatformAdminGuard)
 export class ReportBrandingController {

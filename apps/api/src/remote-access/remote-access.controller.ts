@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { RemoteAccessPolicyService } from './remote-access-policy.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Settings → Security → Remote access (0.162, §153). Reading: Platform Admins
@@ -16,6 +17,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * allowing the permanent password may ask to confirm it is you
  * (remote.fallback); tightening never does.
  */
+@StepUp('remote.fallback')
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('remote-access/policy')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -27,6 +31,7 @@ export class RemoteAccessController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @NoStepUp()
   @Get()
   async overview(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
     return { success: true, data: await this.svc.overview(actor, businessId) };

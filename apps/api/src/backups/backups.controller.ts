@@ -16,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { PUSH_PER_MINUTE } from './setup';
 import { parsePushAuth, secretMatches } from './push-token';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -24,6 +25,9 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * BackupsService.assetWhere (backups:view, scoped). Nothing here starts a
  * backup, a restore, a drill or a failover.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('backups')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -57,6 +61,9 @@ export class BackupsController {
  * backup.connection, §62): its reports become a business's backup status and
  * alerts, and a St0r token is a credential. Revoking never asks.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('backups/connections')
 @UseGuards(PlatformAdminGuard)
 export class BackupConnectionsController {
@@ -65,6 +72,8 @@ export class BackupConnectionsController {
   @Get()
   async list(@Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.listConnections(biz(q)) }; }
 
+  @StepUp('backup.connection')
+  @ObjectScope('owner', 'platform')
   @Post()
   @RateLimit(10)
   async create(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -78,6 +87,7 @@ export class BackupConnectionsController {
    * A credential is issued, so it asks for fresh authentication exactly as
    * creating one does (backup.connection).
    */
+  @StepUp('backup.connection')
   @Post(':id/rotate')
   @RateLimit(10)
   @HttpCode(HttpStatus.OK)
@@ -114,6 +124,9 @@ export class BackupConnectionsController {
  * the feed): no provider row, not the connection's last result. It answers
  * 200 with `valid` and the issues, or what the feed would write.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('backups/push')
 export class BackupPushController {
   constructor(private readonly prisma: PrismaService, private readonly ingest: BackupIngestService, private readonly audit: AuditService) {}

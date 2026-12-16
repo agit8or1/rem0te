@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { SecurityPoliciesService } from './security-policies.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Security policies in audit mode (0.127, sec.policy-engine, §120;
@@ -20,6 +21,9 @@ import { SecurityPoliciesService } from './security-policies.service';
  * mode: every policy is audit only. Creating, revising and assigning may ask
  * to confirm it is you (security.policy); removing an assignment never does.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('security/policies')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityPoliciesController {
@@ -38,6 +42,7 @@ export class SecurityPoliciesController {
   }
 
   /** The controls a policy may name, the templates and the closed lists. */
+  @ObjectScope('none')
   @Get('catalog')
   @RequireCapability(CAP.SECURITY_VIEW)
   catalog() {
@@ -45,6 +50,7 @@ export class SecurityPoliciesController {
   }
 
   /** Devices compliant, not compliant, unknown, excepted and in conflict, per policy (and one policy's devices with `policyId`). */
+  @ObjectScope('filtered')
   @Get('compliance')
   @RequireCapability(CAP.SECURITY_VIEW)
   async compliance(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
@@ -52,6 +58,7 @@ export class SecurityPoliciesController {
   }
 
   /** The effective policy on one device: per control, the winning setting or a conflict, the reason and its compliance. */
+  @ObjectScope('filtered')
   @Get('devices/:endpointId/effective')
   @RequireCapability(CAP.SECURITY_VIEW)
   async effective(@Actor() actor: ActorContext, @Param('endpointId') endpointId: string) {
@@ -72,6 +79,7 @@ export class SecurityPoliciesController {
   }
 
   /** Create a policy with its first revision: a name, a document, a reason, and (a Platform Admin) a customer or none for global. */
+  @StepUp('security.policy')
   @Post()
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)
@@ -80,6 +88,7 @@ export class SecurityPoliciesController {
   }
 
   /** Save a new revision (an edit, or an imported document). */
+  @StepUp('security.policy')
   @Post(':id/revisions')
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)
@@ -88,6 +97,7 @@ export class SecurityPoliciesController {
   }
 
   /** Assign the policy to a scope, or exclude it there (`exclude: true`). */
+  @StepUp('security.policy')
   @Post(':id/assignments')
   @RequireCapability(CAP.SECURITY_CONFIGURE)
   @RateLimit(20)

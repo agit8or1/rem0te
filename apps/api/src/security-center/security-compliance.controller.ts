@@ -10,6 +10,7 @@ import { CAP } from '../rbac/capabilities';
 import {
   SecurityComplianceService, parseFindingsQuery, parseFormat, parseLevelQuery, type SecurityReport,
 } from './security-compliance.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * The Security & Compliance Center (0.123, §116; docs/security-center.md).
@@ -18,6 +19,9 @@ import {
  * security:view). Another business's id is a 404. The two exports are
  * audited (REPORT_EXPORTED, ids and counts) before they leave.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('security/compliance')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityComplianceController {
@@ -45,6 +49,7 @@ export class SecurityComplianceController {
   }
 
   /** One page of findings across devices, filtered by status, severity, category, control, customer and site. */
+  @ObjectScope('filtered', 'owner')
   @Get('findings')
   @RequireCapability(CAP.SECURITY_VIEW)
   async findings(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {

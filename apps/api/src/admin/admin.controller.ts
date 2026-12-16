@@ -12,6 +12,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { PlatformSettingsService } from '../platform/platform-settings.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 class PlatformSettingsDto {
   @IsOptional() @IsBoolean() quickConnectEnabled?: boolean;
@@ -25,6 +26,9 @@ class PlatformSettingsDto {
  * explicitly — none of it is business-scoped, so there is no scope to fall
  * back on if the check were forgotten.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin')
 @AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)

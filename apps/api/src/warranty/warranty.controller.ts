@@ -11,6 +11,7 @@ import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { WarrantyService } from './warranty.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Administration → Warranty (0.56). Platform Admin only (the class guard, before
@@ -18,6 +19,9 @@ import { WarrantyService } from './warranty.service';
  * Admin turned its catalog key (warranty.settings) off: it holds a vendor
  * credential and decides that serial numbers are sent to that vendor.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('warranty/settings')
 @UseGuards(PlatformAdminGuard)
 export class WarrantySettingsController {
@@ -26,6 +30,7 @@ export class WarrantySettingsController {
   @Get()
   async get() { return { success: true, data: await this.warranty.settings() }; }
 
+  @StepUp('warranty.settings')
   @Put(':vendor')
   @RateLimit(20)
   async put(@Actor() a: ActorContext, @Param('vendor') vendor: string, @Body() body: unknown, @Req() req: Request) {
@@ -36,6 +41,9 @@ export class WarrantySettingsController {
 }
 
 /** A computer's warranty and hardware support links (0.56). */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint')
 @Controller('endpoints/:id/warranty')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class WarrantyController {

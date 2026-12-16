@@ -7,12 +7,16 @@ import { assertFresh } from '../security-controls/review';
 import type { ActorContext } from '../rbac/access-control.service';
 import { SsoIdentityService } from './sso-identity.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * 0.59, Platform Admin only: link suggestions, sign-in enforcement and
  * break-glass accounts. Every check of who and what runs before the fresh
  * authentication; the write after it.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('sso')
 @AuthorizedInHandler('service')
 export class SsoIdentityController {
@@ -29,6 +33,7 @@ export class SsoIdentityController {
   }
 
   /** One link, confirmed by a Platform Admin. Never automatic, never in bulk. */
+  @StepUp('sso.configure')
   @Post('link-suggestions/:id/confirm')
   @HttpCode(HttpStatus.OK)
   @RateLimit(20)
@@ -50,6 +55,7 @@ export class SsoIdentityController {
   }
 
   /** `scope` is `staff` or a business id. Moving to required confirms first; lowering never asks. */
+  @StepUp('sso.enforce')
   @Put('enforcement/:scope')
   async setMode(@Actor() actor: ActorContext, @Param('scope') scope: string, @Body() body: { mode?: unknown }, @Req() req: Request) {
     const plan = await this.svc.setMode(actor, scope, body?.mode);
@@ -57,6 +63,7 @@ export class SsoIdentityController {
     return { success: true, data: await this.svc.applyMode(actor, scope, plan) };
   }
 
+  @StepUp('breakglass.manage')
   @Put('break-glass/:userId')
   async breakGlass(@Actor() actor: ActorContext, @Param('userId') userId: string, @Body() body: { breakGlass?: unknown }, @Req() req: Request) {
     const plan = await this.svc.planBreakGlass(actor, userId, body?.breakGlass);

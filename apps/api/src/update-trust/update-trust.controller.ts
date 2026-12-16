@@ -10,6 +10,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { UPDATE_TRUST_MODES, UpdateTrustService, type UpdateTrustMode } from './update-trust.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 class ModeDto {
   @IsIn(UPDATE_TRUST_MODES) mode!: UpdateTrustMode;
@@ -22,6 +23,9 @@ class ModeDto {
  * metadata and targets are signed offline and verified by the agent, and none
  * of it is secret.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('none')
 @Controller('public/updates')
 export class UpdateMirrorController {
   constructor(private readonly svc: UpdateTrustService) {}
@@ -54,6 +58,9 @@ export class UpdateMirrorController {
   }
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('admin/update-trust')
 @AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
@@ -81,6 +88,7 @@ export class UpdateTrustController {
     return { success: true, data: { count, mode: mode.mode, modeSource: mode.modeSource, legacyPortalMigration: mode.legacyPortalMigration, legacyRetired: mode.legacyRetired } };
   }
 
+  @StepUp('update.trust')
   @Put('mode')
   async setMode(@Actor() actor: ActorContext, @Body() dto: ModeDto, @Req() req: Request) {
     this.acl.assertPlatformAdmin(actor);

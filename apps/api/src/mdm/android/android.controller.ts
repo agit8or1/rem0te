@@ -8,6 +8,7 @@ import { RateLimit } from '../../common/throttling';
 import type { ActorContext } from '../../rbac/access-control.service';
 import { assertFresh } from '../../security-controls/review';
 import { AndroidEmmService } from './android-emm.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../../common/decorators/route-controls.decorator';
 
 /**
  * Google's redirect at the end of an enterprise sign-up (0.85 Mooring, §94).
@@ -18,6 +19,9 @@ import { AndroidEmmService } from './android-emm.service';
  *
  *   GET /mdm/android/signup/callback?state=…&enterpriseToken=…
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('credential')
 @Controller('mdm/android/signup')
 export class AndroidSignupCallbackController {
   constructor(private readonly svc: AndroidEmmService) {}
@@ -39,6 +43,9 @@ export class AndroidSignupCallbackController {
  * authentication: the connection test, a sign-up and the policy name
  * `mdm.setup`; an enrollment token names `mdm.enroll` (§62, both default off).
  */
+@StepUp('mdm.setup')
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('mdm/android')
 @UseGuards(PlatformAdminGuard)
 export class AndroidAdminController {
@@ -51,6 +58,7 @@ export class AndroidAdminController {
   private freshSetup(req: Request, message: string) { assertFresh(this.method(req), { action: 'mdm.setup', message }); }
   private freshEnroll(req: Request, message: string) { assertFresh(this.method(req), { action: 'mdm.enroll', message }); }
 
+  @NoStepUp()
   @Get()
   async view() { return { success: true, data: await this.svc.view() }; }
 
@@ -62,6 +70,7 @@ export class AndroidAdminController {
     return { success: true, data: await this.svc.test(a) };
   }
 
+  @ObjectScope('owner', 'platform')
   @Post('signup')
   @RateLimit(10)
   @HttpCode(HttpStatus.OK)
@@ -78,6 +87,7 @@ export class AndroidAdminController {
     return { success: true, data: await this.svc.applyPolicy(a, businessId) };
   }
 
+  @StepUp('mdm.enroll')
   @Post('enrollment-tokens')
   @RateLimit(20)
   @HttpCode(HttpStatus.OK)

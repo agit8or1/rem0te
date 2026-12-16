@@ -7,10 +7,14 @@ import { RequireCapability } from '../common/decorators/require-capability.decor
 import { Actor } from '../common/decorators/actor.decorator';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /** 0.93: a record id from a background tool's audit link (cuid, uuid or similar). */
 const RESOURCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('audit')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AuditController {

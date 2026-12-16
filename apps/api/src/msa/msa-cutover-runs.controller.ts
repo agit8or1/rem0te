@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { MsaCutoverRunService } from './msa-cutover-runs.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Managed Secure Access cutover runs (0.73, build step 5): a device group or
@@ -18,6 +19,9 @@ import { MsaCutoverRunService } from './msa-cutover-runs.service';
  *   - start, advance and confirm need a fresh confirmation (msa.cutover);
  *   - halt and rollback never do: they only reduce.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
 @Controller('msa/cutover-runs')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard, PlatformAdminGuard)
 export class MsaCutoverRunsController {
@@ -39,6 +43,8 @@ export class MsaCutoverRunsController {
   }
 
   /** Start a run: a business or one of its device groups. A fresh confirmation (msa.cutover). */
+  @StepUp('msa.cutover')
+  @ObjectScope('endpoint', 'filtered', 'owner', 'platform')
   @Post()
   @RateLimit(10)
   @HttpCode(HttpStatus.OK)
@@ -48,6 +54,8 @@ export class MsaCutoverRunsController {
   }
 
   /** Move the next batch. A fresh confirmation (msa.cutover). */
+  @StepUp('msa.cutover')
+  @ObjectScope('endpoint', 'filtered', 'platform')
   @Post(':runId/advance')
   @RateLimit(20)
   @HttpCode(HttpStatus.OK)
@@ -57,6 +65,8 @@ export class MsaCutoverRunsController {
   }
 
   /** Confirm the moved computers that read back. A fresh confirmation (msa.cutover). */
+  @StepUp('msa.cutover')
+  @ObjectScope('endpoint', 'filtered', 'platform')
   @Post(':runId/confirm')
   @RateLimit(20)
   @HttpCode(HttpStatus.OK)
@@ -74,6 +84,7 @@ export class MsaCutoverRunsController {
   }
 
   /** Roll back every computer the run moved. Never asks. */
+  @ObjectScope('endpoint', 'filtered', 'platform')
   @Post(':runId/rollback')
   @RateLimit(10)
   @HttpCode(HttpStatus.OK)

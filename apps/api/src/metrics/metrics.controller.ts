@@ -6,12 +6,16 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { MetricsService } from './metrics.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * Metric history (0.33): CPU, memory and disk for one computer over a range.
  * computers:view, and the computer must be in scope and visible to the caller
  * (MetricsService.history) — another business's computer is a 404.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class MetricsController {

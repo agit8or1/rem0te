@@ -24,6 +24,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_FILTER, DiscoveryModule } from '@nestjs/core';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { RouteAccessInventory } from './common/route-access-inventory';
+import { RouteControlsInventory } from './common/route-controls-inventory';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from './common/guards/capabilities.guard';
 import { BURST_DEFAULT, MAIN_DEFAULT, THROTTLER_BURST, THROTTLER_MAIN } from './common/throttling';
@@ -207,6 +208,7 @@ import { TrayModule } from './tray/tray.module';
   ],
   providers: [
     RouteAccessInventory,
+    RouteControlsInventory,
     {
       provide: APP_GUARD,
       // 0.121: the throttler, counting a controller marked

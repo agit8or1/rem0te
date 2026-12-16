@@ -11,6 +11,7 @@ import { CAP } from '../rbac/capabilities';
 import { SavedViewsService } from './saved-views.service';
 import { DeviceGroupsService } from './device-groups.service';
 import { DeviceBulkService } from './device-bulk.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -18,6 +19,9 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * Saved device-list views (0.33). There is no route that runs a view: the
  * browser opens one with GET /endpoints/list, as the viewer.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('device-views')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DeviceViewsController {
@@ -35,6 +39,7 @@ export class DeviceViewsController {
     return { success: true, data: await this.svc.get(a, id) };
   }
 
+  @ObjectScope('customer', 'filtered', 'owner')
   @Post()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   @RateLimit(30)
@@ -58,17 +63,22 @@ export class DeviceViewsController {
 }
 
 /** Static device groups (0.33). Writes need manageRefusal() over the group's business, checked in the service. */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('device-groups')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DeviceGroupsController {
   constructor(private readonly svc: DeviceGroupsService) {}
 
+  @ObjectScope('filtered', 'owner')
   @Get()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) {
     return { success: true, data: await this.svc.list(a, biz(q)) };
   }
 
+  @ObjectScope('customer', 'filtered', 'owner')
   @Post()
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(30)
@@ -97,11 +107,17 @@ export class DeviceGroupsController {
  * route gate is computers:view (refreshing inventory needs no more); each
  * action asks for what it needs per computer and says why when it refuses.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('endpoints/bulk')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DeviceBulkController {
   constructor(private readonly svc: DeviceBulkService, private readonly stepUp: StepUpService) {}
 
+  @StepUp('actions.direct', 'agent.migrate')
+  @SignedApproval('plan')
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post()
   @RequireCapability(CAP.COMPUTERS_VIEW)
   @RateLimit(10)

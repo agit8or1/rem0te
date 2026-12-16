@@ -6,6 +6,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { SecurityKevHistoryService } from './security-kev-history.service';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 /**
  * A computer's KEV exposure history (0.137, sec.kev-exposure-history-view,
@@ -16,6 +17,9 @@ import { SecurityKevHistoryService } from './security-kev-history.service';
  * computers:view, then SecurityKevHistoryService's assertEndpointInScope and
  * endpointVisibilityWhere.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/security-vulnerabilities/kev-history')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SecurityKevHistoryController {

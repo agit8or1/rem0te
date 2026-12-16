@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { ClientUpdatesService, FreshAuthNeeded, type Fresh } from './client-updates.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -15,6 +16,9 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * may do what. Turning a policy on needs fresh authentication; turning it off
  * does not.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered', 'owner')
 @Controller('client-updates')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -59,6 +63,7 @@ export class ClientUpdatesController {
     return { success: true, data: await this.svc.getPolicy(a, biz(q)) };
   }
 
+  @StepUp('agent.autoupdate.business', 'updates.schedule')
   @Put('policy')
   async putPolicy(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
     return { success: true, data: await this.fresh(() => this.svc.putPolicy(a, body, this.isFresh(req))) };
@@ -69,11 +74,13 @@ export class ClientUpdatesController {
    * business policy's agentMode only, never the RustDesk `enabled`. Same
    * people and rules as PUT policy: anything but OFF needs fresh authentication.
    */
+  @StepUp('agent.autoupdate.business')
   @Put('policy/agent-mode')
   async putAgentMode(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {
     return { success: true, data: await this.fresh(() => this.svc.putAgentMode(a, body, this.isFresh(req))) };
   }
 
+  @StepUp('updates.schedule')
   @Delete('policy/sites/:siteId')
   async deleteOverride(@Actor() a: ActorContext, @Param('siteId') siteId: string, @Query() q: Record<string, unknown>, @Req() req: Request) {
     return { success: true, data: await this.fresh(() => this.svc.deleteSiteOverride(a, biz(q), siteId, this.isFresh(req))) };
@@ -85,12 +92,14 @@ export class ClientUpdatesController {
   }
 
   /** 0.35. Removing a group's policy can hand its computers to an enabled one: fresh authentication. */
+  @StepUp('updates.schedule')
   @Delete('policy/groups/:groupId')
   async deleteGroupPolicy(@Actor() a: ActorContext, @Param('groupId') groupId: string, @Query() q: Record<string, unknown>, @Req() req: Request) {
     return { success: true, data: await this.fresh(() => this.svc.deleteGroupPolicy(a, biz(q), groupId, this.isFresh(req))) };
   }
 
   /** 0.35. The effective policy for one computer and why. Capability: computers:view on that computer (checked in the service). */
+  @ObjectScope('endpoint', 'filtered')
   @Get('computers/:endpointId/policy')
   async endpointPolicy(@Actor() a: ActorContext, @Param('endpointId') endpointId: string) {
     return { success: true, data: await this.svc.endpointPolicy(a, endpointId) };

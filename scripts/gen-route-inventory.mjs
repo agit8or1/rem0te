@@ -12,26 +12,26 @@
  * (`session`, `machine`, `peer`, `device`, `token`, `signature`, `sign-in`,
  * `anonymous`), how access is declared (common/route-access.ts's form, and
  * the permissions, capabilities, Platform Admin guard, reviewed in-handler
- * kind or public kind), the API-key scopes (§152), the tenant boundary and
- * where object-level authorization happens, both derived from that
- * declaration, and the step-up keys and signed approval found in the
- * handler.
+ * kind or public kind), the API-key scopes (§152), the tenant boundary
+ * (derived from that declaration), and (0.203, §196) the route's declared
+ * step-up keys, signed approval and object scope (common/route-controls.ts).
  *
- * Everything but the last two is read from Nest's own decorator metadata,
- * exactly what PermissionsGuard, CapabilitiesGuard and ApiKeyAuthGuard read.
- * The step-up keys (`assertFresh(… { action: '…' })`, `stepUp.assert(req,
- * '…')`) and the signed approval (`createPlan(`) are found by reading the
- * compiled handler and the methods it calls, two calls deep through its own
- * class and its injected services. They are marked `"found": "static"`:
- * what they list is there, and a step-up deeper than that is not listed, so
- * an empty list is not evidence that a route asks for none (§62's SITE_KEYS
- * is the exact list per file).
+ * All of it is read from Nest's own decorator metadata, exactly what
+ * PermissionsGuard, CapabilitiesGuard, ApiKeyAuthGuard and the two
+ * bootstrap inventories read. 0.203: the three control declarations are
+ * then checked against the compiled code. scripts/lib/route-controls-
+ * analysis.mjs follows each handler's calls through its class, its
+ * injected services and the API's own functions, and what it finds must
+ * equal what the route declares, apart from the reviewed differences in
+ * STATIC_REVIEWED. §196 names what that reading cannot see.
  *
  * It refuses (exit 1) when any route declares no access, when the reviewed
  * lists name a route nothing relies on, when an API-key route declares no
  * scope, when a route reviewed as `platform-admin` shows no Platform Admin
- * check within two calls, or when the controllers it found are not the ones
- * the source declares. --check also fails when the committed file differs.
+ * check within two calls, when a route's control declarations are missing,
+ * malformed or differ from what its code reaches, or when the controllers
+ * it found are not the ones the source declares. --check also fails when
+ * the committed file differs.
  */
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -60,6 +60,9 @@ const { CAPABILITIES_KEY } = require(path.join(dist, 'common/decorators/require-
 const { API_SCOPES_KEY } = require(path.join(dist, 'apikeys/apikey-auth.guard.js'));
 const { apiKeyInventoryProblems } = require(path.join(dist, 'apikeys/route-inventory.js'));
 const RP = require(path.join(dist, 'apikeys/route-policy.js'));
+const RC = require(path.join(dist, 'common/route-controls.js'));
+const { routeControlFacts } = require(path.join(dist, 'common/route-controls-inventory.js'));
+const AN = await import('./lib/route-controls-analysis.mjs');
 
 const walk = (dir, test) => readdirSync(dir).flatMap((e) => {
   const f = path.join(dir, e);
@@ -123,8 +126,12 @@ function reach(cls, fn, depth, seen = new Set()) {
   for (const m of text.matchAll(/this\.(\w+)\(/g)) out += '\n' + reach(cls, methodOf(cls, m[1]), depth - 1, seen);
   return out;
 }
-const STEP_UP = [/assertFresh\)?\([\s\S]{0,400}?action:\s*['"]([a-z][\w.-]*)['"]/g, /stepUp\.assert\(\s*\w+\s*,\s*['"]([a-z][\w.-]*)['"]/g];
-const stepUpKeys = (text) => [...new Set(STEP_UP.flatMap((re) => [...text.matchAll(re)].map((m) => m[1])))].sort();
+
+// 0.203 (§196): what each handler reaches, for the control declarations.
+const idx = AN.indexDist(dist, require);
+const wrappers = AN.stepUpWrappers(idx);
+/** Declared vs found for one route (scripts/lib/route-controls-analysis.mjs). */
+const controlProblems = (cls, fn, rc) => AN.checkRouteControls(idx, wrappers, RC, cls, fn, rc);
 
 const BOUNDARY = {
   permissions: 'the caller\'s business (resolveScope in the handler)',
@@ -150,6 +157,7 @@ const PRINCIPAL = { 'api-key': 'machine', 'peer-signature': 'peer', device: 'dev
 
 const routes = [];
 const facts = [];
+const controlFacts = [];
 for (const cls of controllers) {
   const prefixes = asList(meta(PATH_METADATA, cls));
   const proto = cls.prototype;
@@ -181,19 +189,25 @@ for (const cls of controllers) {
       if (RP.IDENTITY_ONLY_ROUTES[`${cls.name}.${name}`] !== undefined) r.identityOnly = true;
     }
     r.tenantBoundary = a.form === 'in-handler' ? IN_HANDLER_BOUNDARY[a.kind] : a.form === 'public' ? PUBLIC_BOUNDARY[a.auth] : BOUNDARY[a.form] ?? 'undeclared';
-    r.objectAuthz = ['own-account', 'signed-in'].includes(r.inHandler) || r.publicAuth === 'anonymous' ? 'none needed' : a.form === 'platform-admin-guard' || r.inHandler === 'platform-admin' ? 'platform-wide' : 'in the handler or service';
     const text = reach(cls, fn, 2);
     // A route reviewed as Platform Admin only must show that check within two calls.
     if (a.form === 'in-handler' && a.kind === 'platform-admin' && !/assertPlatformAdmin\(|isPlatformAdmin\b/.test(text)) {
       problems.push(`${cls.name}.${name} is reviewed as platform-admin but no Platform Admin check was found within two calls`);
     }
-    r.stepUp = { keys: stepUpKeys(text), found: 'static' };
-    r.signedApproval = { required: /\bcreatePlan\(/.test(text), found: 'static' };
+    // 0.203 (§196): the declared controls, checked against what the code reaches.
+    const rc = routeControlFacts(cls, fn);
+    controlFacts.push(rc);
+    const c = RC.routeControls(rc);
+    problems.push(...controlProblems(cls, fn, rc).problems);
+    r.stepUp = c.ok ? c.controls.stepUp : null;
+    r.signedApproval = c.ok ? c.controls.signedApproval : null;
+    r.objectScope = c.ok ? c.controls.objectScope : null;
     routes.push(r);
   }
 }
 problems.push(...RA.routeAccessProblems(facts));
 problems.push(...apiKeyInventoryProblems(controllers));
+problems.push(...RC.routeControlsProblems(controlFacts));
 routes.sort((x, y) => (x.paths[0] ?? '').localeCompare(y.paths[0] ?? '') || x.method.localeCompare(y.method) || x.controller.localeCompare(y.controller) || x.handler.localeCompare(y.handler));
 
 if (problems.length) {
@@ -203,12 +217,13 @@ if (problems.length) {
 
 const count = (k) => Object.fromEntries([...new Set(routes.map((r) => r[k] ?? '-'))].sort().map((v) => [v, routes.filter((r) => (r[k] ?? '-') === v).length]));
 const doc = {
-  $comment: 'Generated by scripts/gen-route-inventory.mjs from apps/api/dist (0.176, §166). Do not edit. stepUp and signedApproval are found statically, two calls deep: a listed key is there; an empty list is not evidence of none.',
+  $comment: 'Generated by scripts/gen-route-inventory.mjs from apps/api/dist (0.176, §166). Do not edit. stepUp, signedApproval and objectScope are each route\'s declarations (0.203, §196), checked against what its compiled code reaches; docs/security-invariants.md §196 names what that check cannot see.',
   routes: routes.length,
   byAccess: count('access'),
   byPrincipal: count('principal'),
-  stepUpRoutes: routes.filter((r) => r.stepUp.keys.length).length,
-  signedApprovalRoutes: routes.filter((r) => r.signedApproval.required).length,
+  stepUpRoutes: routes.filter((r) => r.stepUp.length).length,
+  signedApprovalRoutes: routes.filter((r) => r.signedApproval.length).length,
+  byObjectScope: Object.fromEntries(RC.OBJECT_SCOPE_KINDS.map((k) => [k, routes.filter((r) => r.objectScope.includes(k)).length])),
 };
 const head = JSON.stringify(doc, null, 2).replace(/\n}$/, '');
 const text = `${head},\n  "inventory": [\n${routes.map((r) => `    ${JSON.stringify(r)}`).join(',\n')}\n  ]\n}\n`;

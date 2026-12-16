@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { ScriptLibraryService } from './script-library.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * The script library: write, version, diff and review PowerShell scripts.
@@ -19,6 +20,9 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
  * A review decision is a record in this database, not an authorization any
  * computer accepts.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('owner')
 @Controller('scripts')
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
@@ -36,6 +40,8 @@ export class ScriptLibraryController {
     return { success: true, data: await this.svc.list(actor, businessId) };
   }
 
+  @StepUp('scripts.review')
+  @ObjectScope('filtered', 'owner', 'platform')
   @Post()
   @RateLimit(20)
   async create(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
@@ -53,6 +59,7 @@ export class ScriptLibraryController {
     return { success: true, data: await this.svc.diff(actor, id, from, to) };
   }
 
+  @StepUp('scripts.review')
   @Post(':id/versions')
   @RateLimit(30)
   async newVersion(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
@@ -64,6 +71,7 @@ export class ScriptLibraryController {
     return { success: true, data: await this.svc.version(actor, id, n) };
   }
 
+  @StepUp('scripts.review')
   @Post(':id/versions/:version/submit')
   @HttpCode(HttpStatus.OK)
   async submit(@Actor() actor: ActorContext, @Param('id') id: string, @Param('version', ParseIntPipe) n: number, @Req() req: Request) {
@@ -77,6 +85,8 @@ export class ScriptLibraryController {
   }
 
   /** 0.197: delete (Platform Admins, a reason, a fresh sign-in). A one-way mark; run history stays. */
+  @StepUp('scripts.review')
+  @ObjectScope('owner', 'platform')
   @Post(':id/delete')
   @HttpCode(HttpStatus.OK)
   @RateLimit(20)
@@ -92,6 +102,7 @@ export class ScriptLibraryController {
   }
 
   /** 0.197: a Platform Admin resolves a flag with what was done. */
+  @ObjectScope('owner', 'platform')
   @Post(':id/flags/:flagId/resolve')
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
@@ -100,6 +111,7 @@ export class ScriptLibraryController {
   }
 
   /** Approve or reject. Approving needs fresh authentication; the service asks for it after the identity and hash checks. */
+  @StepUp('scripts.review')
   @Post(':id/versions/:version/review')
   @HttpCode(HttpStatus.OK)
   @RateLimit(20)

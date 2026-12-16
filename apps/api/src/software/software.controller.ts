@@ -9,6 +9,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { SoftwareService } from './software.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
 /**
  * Software deployment (0.34): the catalog of allowlisted winget packages and
@@ -28,6 +29,9 @@ import { SoftwareService } from './software.service';
  * downloaded by each computer from winget's source and checked against the
  * pinned SHA-256 there.
  */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('endpoint', 'owner')
 @Controller()
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SoftwareController {
@@ -38,12 +42,15 @@ export class SoftwareController {
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
   }
 
+  @ObjectScope('filtered', 'owner')
   @Get('software/catalog')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async list(@Actor() actor: ActorContext, @Query('businessId') businessId?: string, @Query('archived') archived?: string) {
     return { success: true, data: await this.svc.list(actor, businessId, archived === '1') };
   }
 
+  @StepUp('software.catalog')
+  @ObjectScope('filtered', 'owner', 'platform')
   @Post('software/catalog')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(10)
@@ -52,6 +59,7 @@ export class SoftwareController {
   }
 
   /** Read a package's installer manifest from winget-pkgs (a bounded GET, no credentials), to pin its hash. */
+  @ObjectScope('none')
   @Post('software/manifest-preview')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.COMPUTERS_EDIT)
@@ -66,6 +74,8 @@ export class SoftwareController {
     return { success: true, data: await this.svc.get(actor, id) };
   }
 
+  @StepUp('software.catalog')
+  @ObjectScope('owner')
   @Post('software/catalog/:id')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.COMPUTERS_EDIT)
@@ -74,6 +84,8 @@ export class SoftwareController {
     return { success: true, data: await this.svc.update(actor, id, body, this.fresh(req)) };
   }
 
+  @StepUp('software.catalog')
+  @ObjectScope('owner')
   @Post('software/catalog/:id/archive')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.COMPUTERS_EDIT)
@@ -82,6 +94,7 @@ export class SoftwareController {
     return { success: true, data: await this.svc.archive(actor, id, body, this.fresh(req)) };
   }
 
+  @ObjectScope('endpoint', 'filtered')
   @Get('software/deployments')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async deployments(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
@@ -96,12 +109,15 @@ export class SoftwareController {
     return { success: true, data: await this.svc.createDeployment(actor, body) };
   }
 
+  @ObjectScope('endpoint')
   @Get('software/deployments/:id')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async deployment(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.detail(actor, id) };
   }
 
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
   @Post('software/deployments/:id/rings/:ring/request')
   @HttpCode(HttpStatus.CREATED)
   @RequireCapability(CAP.COMPUTERS_VIEW)
@@ -147,6 +163,7 @@ export class SoftwareController {
    * publisher and letter, sorted by name or relevance, each row marked with the catalogs holding it
    * (global, and ?businessId= or the caller's own business).
    */
+  @ObjectScope('owner')
   @Get('software/winget/packages')
   @RequireCapability(CAP.COMPUTERS_VIEW)
   async wingetSearch(
@@ -157,6 +174,7 @@ export class SoftwareController {
   }
 
   /** Read the index now (Platform Admin; refused within an hour of the last read). */
+  @ObjectScope('platform')
   @Post('software/winget/refresh')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.COMPUTERS_EDIT)
@@ -166,6 +184,8 @@ export class SoftwareController {
   }
 
   /** Add a package from the search to a catalog: installer and detection rule from its manifest; fresh sign-in, audited. */
+  @StepUp('software.catalog')
+  @ObjectScope('filtered', 'owner', 'platform')
   @Post('software/winget/catalog')
   @RequireCapability(CAP.COMPUTERS_EDIT)
   @RateLimit(10)
@@ -178,6 +198,8 @@ export class SoftwareController {
    * through the same manifest read, installer choice and detection rule as one, audited one entry each, and a
    * result per package. Each package is one bounded manifest fetch, so this is three a minute.
    */
+  @StepUp('software.catalog')
+  @ObjectScope('owner', 'platform')
   @Post('software/winget/catalog/bulk')
   @HttpCode(HttpStatus.OK)
   @RequireCapability(CAP.COMPUTERS_EDIT)
@@ -187,6 +209,8 @@ export class SoftwareController {
   }
 
   /** One click: the package's catalog entry (reused or made) and a one-computer install, in one request. */
+  @StepUp('actions.direct', 'software.catalog')
+  @SignedApproval('plan')
   @Post('endpoints/:id/software/winget-install')
   @HttpCode(HttpStatus.CREATED)
   @RequireCapability(CAP.COMPUTERS_VIEW)
@@ -196,6 +220,8 @@ export class SoftwareController {
   }
 
   /** Uninstall a program from the installed-software inventory: windows.software.remove@1, high risk. */
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
   @Post('endpoints/:id/software/remove-program')
   @HttpCode(HttpStatus.CREATED)
   @RequireCapability(CAP.COMPUTERS_VIEW)
@@ -205,6 +231,8 @@ export class SoftwareController {
   }
 
   /** One computer: a one-ring deployment whose plan awaits two approvals on the signer. */
+  @StepUp('actions.direct')
+  @SignedApproval('plan')
   @Post('endpoints/:id/software/:entryId/:operation')
   @HttpCode(HttpStatus.CREATED)
   @RequireCapability(CAP.COMPUTERS_VIEW)

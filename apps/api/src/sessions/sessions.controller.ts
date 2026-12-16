@@ -16,6 +16,7 @@ import { RateLimit } from '../common/throttling';
 import { SessionEventsService } from './session-events.service';
 import { IsIn, IsOptional, IsString, Length } from 'class-validator';
 import { LAUNCH_FAILURE_REASONS, TRANSPORT_REASONS } from './connect-timeline';
+import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 class SessionTelemetryDto {
   @IsString() @Length(48, 48) token!: string;
@@ -28,6 +29,9 @@ class SessionTelemetryDto {
   @IsOptional() @IsIn([...LAUNCH_FAILURE_REASONS, ...TRANSPORT_REASONS]) reason?: string;
 }
 
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('filtered')
 @Controller('sessions')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SessionsController implements OnModuleInit, OnModuleDestroy {
@@ -76,6 +80,7 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
    * session. Reports only what that script can see: it started, and whether
    * RustDesk started. It cannot report a connection — see session-state.ts.
    */
+  @ObjectScope('credential')
   @Post('telemetry')
   @Public()
   @HttpCode(HttpStatus.OK)
@@ -123,6 +128,7 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
    * see them (sessionScope; a refusal only one's own unless they may read
    * colleagues' sessions). The computer through assertEndpointInScope.
    */
+  @ObjectScope('endpoint', 'filtered')
   @Get('attempts')
   @RequireCapability(CAP.SESSIONS_VIEW)
   async attempts(@Actor() actor: ActorContext, @Query('endpointId') endpointId?: string) {
@@ -135,12 +141,14 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
     return { success: true, data: await this.sessions.findOne(actor, id) };
   }
 
+  @ObjectScope('endpoint')
   @Post()
   @RequireCapability(CAP.COMPUTERS_CONNECT)
   async create(@Actor() actor: ActorContext, @Body() dto: CreateSessionDto) {
     return { success: true, data: await this.sessions.create(actor, dto) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Patch(':id/complete')
   @RequireCapability(CAP.COMPUTERS_CONNECT)
   async complete(
@@ -151,6 +159,7 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
     return { success: true, data: await this.sessions.complete(actor, id, dto) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Patch(':id/cancel')
   @RequireCapability(CAP.COMPUTERS_CONNECT)
   @HttpCode(HttpStatus.OK)
@@ -158,6 +167,7 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
     return { success: true, data: await this.sessions.cancel(actor, id) };
   }
 
+  @ObjectScope('filtered', 'owner')
   @Post(':id/events')
   @RequireCapability(CAP.COMPUTERS_CONNECT)
   @HttpCode(HttpStatus.OK)
