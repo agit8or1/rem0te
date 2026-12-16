@@ -378,6 +378,13 @@ async function all() {
   check((await entryOf(hv2.id)).length === 0 && !signerEntries().some((e) => e.proposal.versionId === hv2.id), 'nor a high-risk version still In review');
   const e1 = (await entryOf((await vRow(sH, 4)).id))[0];
   check(!!e1 && e1.status === 'ACTIVE' && e1.proposedById === PROPOSER, 'it does propose the newest approved version of a reviewed script (direct: ACTIVE at once)', JSON.stringify(e1));
+  {
+    // 0.221 (§216): only v4 (low, approved automatically) reached the signer; v3, the downgrade, never did.
+    // The signer admits v4 on the review Rae signed on its page for v3, which it remembered then.
+    const v3id = (await vRow(sH, 3)).id, v4id = (await vRow(sH, 4)).id;
+    const se = signerEntries().find((e) => e.proposal.versionId === v4id);
+    check(!!se && se.riskLowered?.coveredBy?.versionId === v3id && !signerEntries().some((e) => e.proposal.versionId === v3id), '0.221 (§216): the signer admits it as covered by the downgrade review it verified on its own page (v3 itself was never proposed)', JSON.stringify(se?.riskLowered));
+  }
   const eg = (await entryOf((await vRow(sG, 1)).id))[0];
   const sgEntry = eg ? store.scriptEntry(eg.id) : null;
   check(!!eg && eg.reviewedById === admin2.id && sgEntry?.proposal.reviewedBy.userId === admin2.id && sgEntry.proposal.risk === 'high' && sgEntry.reviewAttestedBy?.userId === admin2.id, 'and the independently approved high-risk global script, naming its reviewer to the signer with his verified passkey attestation', JSON.stringify({ e: eg?.reviewedById, s: sgEntry?.proposal.reviewedBy }));
@@ -559,7 +566,11 @@ async function all() {
   check((await entryOf(dv.id)).length === 1, 'once due, it is resent and recorded');
   // Content revoked on the signer: asking again cannot help, so it gives up at once.
   const REV = `Write-Output "revoked ${sfx}"\n`;
+  // 0.221 (§216): `direct` is a script the signer has seen high, so a low version of it with new bytes,
+  // approved automatically, is a lowering it refuses; the revoked fixture is a script of its own.
   r = await signerPost('/internal/v1/scripts', { proposal: { ...direct, allowlistId: randomBytes(16).toString('hex'), risk: 'low', content: REV, contentSha256: sha(REV) } });
+  check(r.status === 409 && r.body?.error === 'independent_review_required' && /lowers a script's risk from high/.test(r.body.message ?? ''), '0.221 (§216): a low version of a script the signer saw high, with new bytes, approved automatically and sent straight to the signer: refused', JSON.stringify(r));
+  r = await signerPost('/internal/v1/scripts', { proposal: { ...direct, scriptId: `rev_${sfx}_script`, allowlistId: randomBytes(16).toString('hex'), risk: 'low', content: REV, contentSha256: sha(REV) } });
   const revId = r.body?.id;
   r = await signerPost(`/internal/v1/scripts/${revId}/revoke`, { reason: 'bad content' });
   check(r.status === 200, '(that content revoked on the signer)', JSON.stringify(r));
@@ -647,7 +658,8 @@ async function all() {
   section('0.213 (§208, sec.script-proposal-orphans): signer entries the portal never recorded');
   // As the old bug left them: stored by the signer, never recorded by the portal.
   const ORPH = `Write-Output "orphan ${sfx}"\n`;
-  const orphan = { ...direct, allowlistId: randomBytes(16).toString('hex'), risk: 'low', content: ORPH, contentSha256: sha(ORPH), name: `Orphan ${sfx}` };
+  // 0.221 (§216): a script of its own (`direct`'s script was seen high: a low version of it is a lowering).
+  const orphan = { ...direct, scriptId: `orph_${sfx}_script`, allowlistId: randomBytes(16).toString('hex'), risk: 'low', content: ORPH, contentSha256: sha(ORPH), name: `Orphan ${sfx}` };
   r = await signerPost('/internal/v1/scripts', { proposal: orphan });
   check(r.status === 201 && r.body.status === 'ACTIVE', '(an entry the signer holds and the portal never recorded)', JSON.stringify(r));
   r = await req('GET', '/script-runs/allowlist/orphans', { s: S.rae });

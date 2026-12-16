@@ -55,11 +55,11 @@ import {
   assertSoftwareAllowed, mergeRevocations, revocationStatement, signRevocations, SOFTWARE_ENTRY_ID,
   admitAutomation, automationApprovalsOf, automationRolesFor, effectiveAutomationStatus, recordAutomationDecision, signAutomation, signUnderAutomation,
   admitReviewRequest, proposalIdentity, recordReviewAttestation, reviewAttestationDigest, reviewStatus, verifyReviewAttestation,
-  assertContentRisk, highRiskMarkOf,
+  assertContentRisk, highRiskMarkOf, contentRiskOf, assertRiskLowered, LIBRARY_AUTO_APPROVER_ID,
   enrolDigest, enrolUserHandle, fingerprint, inviteCodeMatches, inviteStatus, INVITE_MAX_FAILURES, rpIdProblem,
   type AttestedReview, type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord, type ScriptReviewRecord,
 } from './core';
-import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest } from '../actions/script-run';
+import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, sha256Hex } from '../actions/script-run';
 import { SignerStore } from './store';
 import { renderApprovalPage, renderAutomationApprovalPage, renderEnrolPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
 
@@ -130,6 +130,7 @@ function scriptView(r: ScriptAllowRecord, withContent: boolean) {
     reviewAttested: r.reviewAttestedBy ? { name: r.reviewAttestedBy.name, credential: r.reviewAttestedBy.credentialSha256.slice(0, 16) } : null,
     // 0.216 (§211): high risk by this signer's own judgement, when the portal's label said less.
     signerHighRisk: r.signerHighRisk ?? null,
+    riskLowered: r.riskLowered ?? null,
     decisions: r.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
     revokedAt: r.revokedAt, revokedBy: r.revokedBy, revokeReason: r.revokeReason, createdAt: r.createdAt,
   };
@@ -180,6 +181,50 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
   for (const m of store.roster().members) {
     const why = !m.disabled && m.rpId ? rpIdProblem(m.rpId, cfg.rpId) : null;
     if (why) console.warn(`[approval-signer] roster member ${m.userId} (${fingerprint(m)}): ${why}`);
+  }
+  seedScriptHistory();
+
+  /**
+   * 0.221 (§216): fill the per-script history once, from what this process
+   * already holds, so a script made high before the upgrade is recognised:
+   * its entries and review requests seen high, and the independent reviews of
+   * versions below high (an attested review record, or an ACTIVE entry
+   * admitted with a reviewer who is neither the automatic approver nor a
+   * contributor: the rule entries were admitted under before 0.221), in the
+   * order they happened.
+   */
+  function seedScriptHistory() {
+    if (store.scriptHistorySeeded()) return;
+    const remembered = (sha: string) => !!store.highRiskContent(sha);
+    type Ev = { at: string; high: boolean; run: () => boolean };
+    const evs: Ev[] = [];
+    for (const id of store.scriptEntries()) {
+      const e = store.scriptEntry(id);
+      if (!e) continue;
+      const p = e.proposal;
+      const risk = contentRiskOf(p, remembered);
+      if (risk.high || e.signerHighRisk) {
+        evs.push({ at: e.createdAt, high: true, run: () => store.rememberScriptHigh({ scriptId: p.scriptId, versionId: p.versionId, version: p.version, contentSha256: e.contentSha256, basis: risk.basis ?? 'remembered', via: 'entry', at: e.createdAt }) });
+      } else if (e.status === 'ACTIVE' && p.reviewedBy.userId !== LIBRARY_AUTO_APPROVER_ID && !p.contributors.some((c) => c.userId === p.reviewedBy.userId)) {
+        evs.push({ at: e.createdAt, high: false, run: () => store.rememberScriptReview({ scriptId: p.scriptId, versionId: p.versionId, version: p.version, contentSha256: e.contentSha256, userId: e.reviewAttestedBy?.userId ?? p.reviewedBy.userId, requestId: e.reviewAttestedBy?.requestId ?? null, via: 'entry', at: e.createdAt }) });
+      }
+    }
+    for (const id of store.scriptReviews()) {
+      const r = store.scriptReview(id);
+      if (!r) continue;
+      const risk = contentRiskOf(r.request, remembered);
+      if (risk.high) {
+        evs.push({ at: r.createdAt, high: true, run: () => store.rememberScriptHigh({ scriptId: r.request.scriptId, versionId: r.request.versionId, version: r.request.version, contentSha256: r.contentSha256, basis: risk.basis!, via: 'review_request', at: r.createdAt }) });
+      } else if (r.attestation) {
+        evs.push({ at: r.attestation.at, high: false, run: () => rememberScriptReview(r, r.attestation!.at) });
+      }
+    }
+    // In the order they happened; at the same instant a high mark goes last (it is never covered by a review it ties with).
+    evs.sort((a, b) => (Date.parse(a.at) - Date.parse(b.at)) || (Number(a.high) - Number(b.high)));
+    let highs = 0, reviews = 0;
+    for (const ev of evs) if (ev.run()) { if (ev.high) highs++; else reviews++; }
+    store.markScriptHistorySeeded(now().toISOString(), highs, reviews);
+    if (highs || reviews) console.log(`[approval-signer] per-script risk history filled from existing records: ${highs} high-risk version(s), ${reviews} independent review(s)`);
   }
 
   const expireIfDue = (j: JobRecord) => {
@@ -332,9 +377,25 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
   //   POST /internal/v1/scripts/:id/revoke    one-way: the content hash is never allowed again
   // There is no route that approves, activates or rewrites an entry.
   /** 0.216 (§211): remember content declared or classified high, write-once, before it is admitted or refused. */
-  function rememberHighRisk(p: { risk: string; content: string }, via: 'proposal' | 'review_request') {
+  function rememberHighRisk(p: { risk: string; content: string; scriptId: string; versionId: string; version: number }, via: 'proposal' | 'review_request') {
     const m = highRiskMarkOf(p, via, now());
     if (m && store.rememberHighRisk(m.contentSha256, m.mark)) console.log(`[approval-signer] script content ${m.contentSha256} remembered as high risk (${m.mark.basis}, from a ${via.replace('_', ' ')})`);
+    // 0.221 (§216): and the script as one that has had a high-risk version
+    // (by its label, the classification or the content memory), so a later
+    // version below high is recognised as lowering it.
+    const risk = contentRiskOf(p, (sha) => !!store.highRiskContent(sha));
+    if (risk.high && store.rememberScriptHigh({ scriptId: p.scriptId, versionId: p.versionId, version: p.version, contentSha256: sha256Hex(p.content), basis: risk.basis!, via, at: now().toISOString() })) {
+      console.log(`[approval-signer] script ${p.scriptId} version ${p.version} remembered as high risk (${risk.basis}, from a ${via.replace('_', ' ')})`);
+    }
+  }
+
+  /** 0.221 (§216): an attested review of a version judged below high, as a review mark for its script. */
+  function rememberScriptReview(r: ScriptReviewRecord, at?: string): boolean {
+    const a = r.attestation;
+    if (!a || contentRiskOf(r.request, (sha) => !!store.highRiskContent(sha)).high) return false;
+    const ok = store.rememberScriptReview({ scriptId: r.request.scriptId, versionId: r.request.versionId, version: r.request.version, contentSha256: r.contentSha256, userId: a.userId, requestId: r.id, via: 'attestation', at: at ?? now().toISOString() });
+    if (ok) console.log(`[approval-signer] script ${r.request.scriptId} version ${r.request.version}: independent review by ${a.userId} remembered`);
+    return ok;
   }
 
   async function internalScript(req: IncomingMessage, res: ServerResponse, [id, sub]: [string | undefined, string | undefined], url: URL) {
@@ -376,6 +437,16 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
           // 0.213: a resend may add the reviewer's attestation; it changes nothing about the entry.
           if (existing.contentSha256 !== r.contentSha256 || canonicalOf(existing) !== canonicalOf(r)) throw new Refused('script_id_reused', 'a different script already has this allowlist id');
           return existing;
+        }
+        // 0.221 (§216, sec.script-risk-lowered-signer): a new entry judged
+        // below high, for a script this process has seen high, needs an
+        // independent review verified here since the newest high mark, or its
+        // own (every mode) with the reviewer's verified attestation (direct).
+        // Only a new entry: a resend of an admitted one is returned above, and
+        // runs of admitted entries never come here.
+        const lowered = own.high ? null : assertRiskLowered(r.proposal, direct, attested, store.scriptHistory(r.proposal.scriptId));
+        if (lowered) {
+          r.riskLowered = { sinceVersion: lowered.since.version, sinceVersionId: lowered.since.versionId, coveredBy: lowered.coveredBy ? { versionId: lowered.coveredBy.versionId, version: lowered.coveredBy.version, userId: lowered.coveredBy.userId } : null };
         }
         if (attested) {
           // 0.213 (§208): one entry per attestation. Another entry may use it
@@ -480,6 +551,10 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (store.activePause(cur.request.businessId)) throw new Refused('paused', 'approvals were paused while you decided');
       recordReviewAttestation(cur, member, c, b.assertion!, now());
       store.saveScriptReview(cur);
+      // 0.221 (§216): an independent review of a version this process judges
+      // below high, verified here, covers the script's later low versions
+      // until it is next seen high ("a second person once").
+      rememberScriptReview(cur);
       console.log(`[approval-signer] review of script version ${cur.request.versionId} (${cur.contentSha256}) attested by ${member.userId}`);
       return { cur, member };
     });

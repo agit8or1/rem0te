@@ -38,6 +38,14 @@
  *                               seen declared high risk (a proposal or a review request) or
  *                               classified high itself: write-once, never removed, so the same
  *                               bytes proposed later under a lower label are still high risk
+ *   <dir>/script-history/<scriptId>/high/<versionId>.json  (0.221, §216) the versions of each
+ *                               script this process has seen high risk, and
+ *   <dir>/script-history/<scriptId>/reviewed/<versionId>.json  the independent reviews it verified
+ *                               of a version it judged below high: write-once, never removed, each
+ *                               with a sequence number from <dir>/script-history/seq.json, so a
+ *                               version that lowers a script's risk from high is recognised
+ *   <dir>/script-history/seeded.json  written once, when the history was first filled from the
+ *                               entries and review records this process already held
  *   <dir>/invites/<id>.json     approver enrolment invites (0.220, §215): created by the operator
  *                               CLI only (wx); the serving process records wrong codes and the
  *                               passkey created on its page, never a roster member
@@ -57,14 +65,16 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import type { AutomationRecord, Challenge, DevicePin, EnrolInvite, HighRiskMark, InviteOutcome, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptReviewRecord } from './core';
+import type { AutomationRecord, Challenge, DevicePin, EnrolInvite, HighRiskMark, InviteOutcome, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptHighMark, ScriptHistory, ScriptReviewMark, ScriptReviewRecord } from './core';
 
 const ID = /^[a-f0-9]{32}$/;
+/** A library script or version id, as the proposals name it (actions/script-run.ts Id). */
+const SCRIPT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 export class SignerStore {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {
-    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations', 'high-risk-content', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
+    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations', 'high-risk-content', 'script-history', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   }
 
   /** Run fn with every other mutation waiting. */
@@ -225,6 +235,46 @@ export class SignerStore {
     }
   }
   highRiskContents(): string[] { return readdirSync(path.join(this.dir, 'high-risk-content')).filter((f) => /^[a-f0-9]{64}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
+
+  // ── Per-script risk history (0.221, §216) ────────────────────────────────
+  // Which versions of a script this process has seen high, and which
+  // independent reviews it verified since. Written once with 'wx' (the first
+  // mark of a version stands) and never removed: nothing over HTTP and no CLI
+  // command forgets one. The sequence number orders them; call inside exclusive().
+  scriptHistory(scriptId: string): ScriptHistory {
+    if (!SCRIPT_ID.test(scriptId)) return { highs: [], reviews: [] };
+    const list = <T>(sub: string): T[] => {
+      const d = path.join(this.dir, 'script-history', scriptId, sub);
+      if (!existsSync(d)) return [];
+      return readdirSync(d).filter((f) => /^[A-Za-z0-9_-]{8,64}\.json$/.test(f)).map((f) => this.read<T>(path.join(d, f))).filter((x): x is NonNullable<typeof x> => !!x) as T[];
+    };
+    return { highs: list<ScriptHighMark>('high'), reviews: list<ScriptReviewMark>('reviewed') };
+  }
+  /** Mark a version seen high. Returns false if it already was. */
+  rememberScriptHigh(m: Omit<ScriptHighMark, 'seq'>): boolean { return this.markScript('high', m); }
+  /** Mark an independent review verified. Returns false if that version already had one. */
+  rememberScriptReview(m: Omit<ScriptReviewMark, 'seq'>): boolean { return this.markScript('reviewed', m); }
+  private markScript(sub: 'high' | 'reviewed', m: { scriptId: string; versionId: string }): boolean {
+    if (!SCRIPT_ID.test(m.scriptId) || !SCRIPT_ID.test(m.versionId)) throw new Error('bad script history id');
+    const d = path.join(this.dir, 'script-history', m.scriptId, sub);
+    const f = path.join(d, `${m.versionId}.json`);
+    // No existsSync first (CodeQL js/file-system-race): the 'wx' write below is the one atomic test.
+    mkdirSync(d, { recursive: true, mode: 0o700 });
+    const seqFile = path.join(this.dir, 'script-history', 'seq.json');
+    const seq = (this.read<{ seq: number }>(seqFile)?.seq ?? 0) + 1;
+    try { writeFileSync(f, JSON.stringify({ seq, ...m }, null, 2), { mode: 0o600, flag: 'wx' }); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+    this.write(seqFile, { seq });
+    return true;
+  }
+  scriptHistories(): string[] { return readdirSync(path.join(this.dir, 'script-history')).filter((f) => SCRIPT_ID.test(f)); }
+  scriptHistorySeeded(): boolean { return existsSync(path.join(this.dir, 'script-history', 'seeded.json')); }
+  markScriptHistorySeeded(at: string, highs: number, reviews: number) {
+    writeFileSync(path.join(this.dir, 'script-history', 'seeded.json'), JSON.stringify({ at, highs, reviews }, null, 2), { mode: 0o600, flag: 'wx' });
+  }
+  scriptReviews(): string[] { return readdirSync(path.join(this.dir, 'script-reviews')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
 
   // ── Review attestations (0.213, §208) ─────────────────────────────────────
   scriptReview(id: string): ScriptReviewRecord | null { return ID.test(id) ? this.read<ScriptReviewRecord>(path.join(this.dir, 'script-reviews', `${id}.json`)) : null; }

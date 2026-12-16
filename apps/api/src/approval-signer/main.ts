@@ -359,7 +359,19 @@ switch (cmd) {
       }
       break;
     }
-    die('script list|high-risk|revoke --id <id> --reason <why>');
+    if (sub === 'history') {
+      // 0.221 (§216): each script's versions seen high and the independent reviews verified since, in this signer's order. Read only: nothing forgets one.
+      const only = arg('script');
+      for (const sid of store.scriptHistories().filter((x) => !only || x === only)) {
+        const h = store.scriptHistory(sid);
+        const rows = [...h.highs.map((m) => ({ seq: m.seq, line: `high      v${m.version} ${m.versionId}  ${m.basis} (from ${m.via.replace('_', ' ')}) at ${m.at}` })),
+          ...h.reviews.map((m) => ({ seq: m.seq, line: `reviewed  v${m.version} ${m.versionId}  by ${m.userId} (${m.via}) at ${m.at}` }))].sort((x, y) => x.seq - y.seq);
+        console.log(sid);
+        for (const r of rows) console.log(`  #${r.seq}  ${r.line}`);
+      }
+      break;
+    }
+    die('script list|high-risk|history [--script <id>]|revoke --id <id> --reason <why>');
     break;
   }
   case 'software': {

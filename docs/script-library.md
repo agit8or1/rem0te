@@ -214,9 +214,50 @@ signer's internal view). The operator lists the remembered hashes with `script h
   high (or have it reviewed) and it goes through.
 
 **What it doesn't cover.** High-risk content the signer has never seen declared high and that no rule matches
-(for example obfuscated code, or a destructive command the rules don't list) is still judged by its label. And
-the library's per-script rule, *a risk lowered from high*, needs the script's history, which the signer doesn't
-keep: an edit that lowers a script's risk with new bytes the rules don't flag is checked by the library only.
+(for example obfuscated code, or a destructive command the rules don't list) is still judged by its label. The
+library's per-script rule, *a risk lowered from high*, needed the script's history, which the signer didn't keep
+until 0.221: see the next section.
+
+### The signer remembers a script's risk history (0.221)
+
+The library asks for a second person **once** when a version lowers a script's risk from high (*It lowers the
+script's risk from high*, `risk_lowered`). Before 0.221 the signer checked that rule nowhere: a portal under an
+attacker's control could send a new version of a high-risk script, with new bytes the rules don't flag, labelled
+low and approved automatically, and in direct mode the signer would add it.
+
+From 0.221 the signer keeps its own history **per script** (by the script id the proposals and review requests
+name), written once and never removed, in `script-history/<scriptId>/` in its directory:
+
+- **`high/`** — every version it has seen **high risk**, by its label, its own classification or its memory of
+  the content, in a proposal or a review request, whether that proposal was admitted or refused;
+- **`reviewed/`** — every **independent review it verified itself**: a reviewer's passkey attestation made on the
+  signer's own page, of a version the signer judges below high.
+
+Each mark carries a sequence number the signer assigns, so *since* means the signer's own order of events, not
+the version numbers or dates the portal sends. A new allowlist entry for a script with a high mark, judged below
+high, is admitted when **an independent review was verified after the newest high mark** (one review covers every
+later low version: *a second person once*). Otherwise it needs its own: a library review by someone who wrote
+none of it, in every mode (`independent_review_required`), and in direct mode that reviewer's passkey attestation
+(`review_attestation_required`). The refusal names the version the signer saw high. An entry admitted this way
+records it (`riskLowered` on the signer's internal view). If the script is made high again, the next version that
+lowers it needs a review again, as in the library.
+
+The library already asks for exactly this, so its own proposals pass: a version that lowers the risk waits for a
+second person who signs on the signer's page, and the signer remembers that signature when it is made, so the
+next low versions pass even when only the newest approved version is proposed. **Nothing already admitted
+changes**: a resend of an entry the signer holds returns that entry, and runs and schedules of allowlisted
+versions never reach this check (the signer checks when it adds an entry, never when it signs a run).
+
+At its first start on 0.221 the signer fills the history once from what it already holds (`script-history/seeded.json`
+records it): its entries and review requests that were high, and the independent reviews of versions below high
+(an attested review, or an active entry admitted with a reviewer who was neither the automatic approver nor
+a contributor, the rule those entries were admitted under). The operator lists the history with
+`script history [--script <id>]` on the signer's host (read only).
+
+**What it doesn't cover.** The script id is the portal's word: a portal that sends the lowered version under a
+new script id presents a new script, which the library's rule doesn't cover either (a new script's first version
+at low risk needs no second person). Content no rule matches and never declared high is still judged by its label,
+as above.
 
 ### Signer entries the portal never recorded (0.213)
 
@@ -620,8 +661,8 @@ on the signer's page.
 | Portal | `ACTION_NOT_DIRECT` | A script run was requested from the Actions tab route |
 | Portal | `ENDPOINT_NOT_READY` | The device's agent doesn't report `windows.script.run@1` (a signed agent from 0.34 on) |
 | Signer | `hash_mismatch`, `script_id_reused`, `script_revoked` | On a proposal |
-| Signer | `independent_review_required` | A high-risk proposal whose reviewer is the automatic approver or a contributor, in every mode (0.206). From 0.216 also a proposal labelled low or medium whose content the signer classifies high or has seen declared high |
-| Signer | `review_attestation_required` | Direct mode: a high-risk proposal without its reviewer's passkey signature (0.213), high risk by its label, the signer's classification or its memory (0.216) |
+| Signer | `independent_review_required` | A high-risk proposal whose reviewer is the automatic approver or a contributor, in every mode (0.206). From 0.216 also a proposal labelled low or medium whose content the signer classifies high or has seen declared high. From 0.221 also a version below high of a script the signer has seen high, with no independent review verified since |
+| Signer | `review_attestation_required` | Direct mode: a high-risk proposal without its reviewer's passkey signature (0.213), high risk by its label, the signer's classification or its memory (0.216), or a version that lowers a script's risk from high with no independent review verified since (0.221) |
 | Signer | `review_attestation_invalid`, `review_attestation_replayed` | The signature doesn't verify, isn't for this version, content or reviewer, the reviewer isn't enrolled, or it was used for another entry (0.213) |
 | Signer | `contributor_cannot_approve`, `requester_cannot_approve`, `already_decided`, `not_authorized` | On an allowlist or run decision |
 | Signer | `script_not_allowlisted`, `script_revoked`, `script_mismatch`, `arguments_not_allowed` | On a run plan (admission and signing) |
@@ -634,6 +675,15 @@ on the signer's page.
 
 An agent that stops while a script is running reports the run **uncertain** on its next start and never runs it
 again. Reconcile it on the device's Actions tab before requesting another run there.
+
+## Upgrading to 0.221
+
+- No migration: the history is the signer's, on its own disk.
+- **Signer first:** rebuild and redeploy the approval signer. It adds `script-history/` to its directory and the
+  `script history` command, and at its first start fills the history from its entries and review requests (see
+  [The signer remembers a script's risk history](#the-signer-remembers-a-scripts-risk-history-0221)); the log says
+  how many marks it found.
+- Nothing for the portal: it already asks for the second person on a version that lowers a script's risk.
 
 ## Upgrading to 0.216
 

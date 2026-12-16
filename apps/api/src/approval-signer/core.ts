@@ -690,6 +690,8 @@ export interface ScriptAllowRecord {
   reviewAttestedBy?: { userId: string; name: string; credentialSha256: string; requestId: string };
   /** 0.216 (§211): high risk by this process's own judgement, when the portal's label said less. */
   signerHighRisk?: { basis: 'remembered' | 'classified'; rules: string[] };
+  /** 0.221 (§216): a version below high of a script this process had seen high; coveredBy null: this entry's own independent review. */
+  riskLowered?: { sinceVersion: number; sinceVersionId: string; coveredBy: { versionId: string; version: number; userId: string } | null };
   createdAt: string;
   updatedAt: string;
 }
@@ -708,9 +710,9 @@ export interface ScriptAllowRecord {
 //     its own directory (store.rememberHighRisk), across restarts.
 // A proposal is high risk if its label, the memory or the classification
 // says so. What it cannot see: high-risk content it has never been shown as
-// high and that no rule matches (a portal that never declared it), and the
+// high and that no rule matches (a portal that never declared it). The
 // library's per-script rule (a risk lowered from high), which needs the
-// script's history.
+// script's history, is the per-script history below (0.221, §216).
 
 /** What this process remembers about a content hash. */
 export interface HighRiskMark { basis: 'declared' | 'classified'; via: 'proposal' | 'review_request'; rules: string[]; at: string }
@@ -757,6 +759,65 @@ export function assertContentRisk(p: ScriptProposal, direct: boolean, attested: 
 const whyHigh = (r: { basis: HighRiskBasis | null; rules: string[] }) =>
   r.basis === 'remembered' ? ' (this signer has seen this exact content declared or classified high risk before, whatever it is labelled now)'
     : r.basis === 'classified' ? ` (this signer's own checks classify the content as high risk: ${r.rules.join(', ')}, whatever it is labelled)` : '';
+
+// ── A risk lowered from high (0.221, §216, sec.script-risk-lowered-signer) ──
+// The library's per-script rule: a version that lowers a script's risk from
+// high needs a second person once (reviewReason risk_lowered). §211 catches
+// the same bytes relabelled and bytes its rules classify high, but a new
+// version of a high-risk script, with new bytes no rule matches, labelled low
+// and approved automatically by a lying portal would still be admitted in
+// direct mode. So this process keeps its own history per script (by the
+// script id the proposals and review requests name), write-once:
+//   - every version it has seen high, by its label, its classification or
+//     its memory of the content (a proposal or a review request, admitted or
+//     refused);
+//   - every independent review it verified itself on its own page, of a
+//     version it judged below high (the reviewer's passkey attestation).
+// Each mark carries a sequence number this process assigns, so "since" is
+// its own order of events, not the portal's version numbers or a clock. A
+// new entry for a script with a high mark, judged below high, needs an
+// independent review marked after the newest high mark (one covers every
+// later low version: "a second person once"), or its own independent review
+// (every mode) and, in direct mode, that reviewer's verified attestation.
+
+/** A version of a script this process has seen high risk. */
+export interface ScriptHighMark { seq: number; scriptId: string; versionId: string; version: number; contentSha256: string; basis: HighRiskBasis; via: 'proposal' | 'review_request' | 'entry'; at: string }
+/** An independent review this process verified, of a version it judged below high. `entry`: from an entry admitted before 0.221 (the seed). */
+export interface ScriptReviewMark { seq: number; scriptId: string; versionId: string; version: number; contentSha256: string; userId: string; requestId: string | null; via: 'attestation' | 'entry'; at: string }
+export interface ScriptHistory { highs: ScriptHighMark[]; reviews: ScriptReviewMark[] }
+export interface RiskLowered { since: ScriptHighMark; coveredBy: ScriptReviewMark | null }
+
+/** Is this a version of a script this process has seen high, and has an independent review been verified since its newest high mark? Pure. */
+export function riskLoweredOf(p: { scriptId: string }, h: ScriptHistory): RiskLowered | null {
+  const highs = h.highs.filter((m) => m.scriptId === p.scriptId);
+  if (!highs.length) return null;
+  const since = highs.reduce((a, b) => (b.seq > a.seq ? b : a));
+  const coveredBy = h.reviews.filter((r) => r.scriptId === p.scriptId && r.seq > since.seq
+    && !highs.some((x) => x.versionId === r.versionId || x.contentSha256 === r.contentSha256))
+    .sort((a, b) => a.seq - b.seq)[0] ?? null;
+  return { since, coveredBy };
+}
+
+/**
+ * 0.221 (§216): refuse a new entry, judged below high, for a script this
+ * process has seen high, with no independent review verified since, unless
+ * it carries what the library asks of it: a review by someone who
+ * contributed none of it (every mode) and, in direct mode, that reviewer's
+ * verified passkey attestation. Call it only for a proposal judged below high
+ * (a high one is assertContentRisk's and admitScriptProposal's).
+ */
+export function assertRiskLowered(p: ScriptProposal, direct: boolean, attested: AttestedReview | null, h: ScriptHistory): RiskLowered | null {
+  const l = riskLoweredOf(p, h);
+  if (!l || l.coveredBy) return l;
+  const why = ` (this signer saw version ${l.since.version} of this script as high risk at ${l.since.at} and has verified no independent review of it since)`;
+  if (p.reviewedBy.userId === LIBRARY_AUTO_APPROVER_ID || p.contributors.some((c) => c.userId === p.reviewedBy.userId)) {
+    throw new Refused('independent_review_required', `a version that lowers a script's risk from high is added only after someone who did not write or edit it approved it in the library${why}`);
+  }
+  if (direct && (!attested || attested.userId !== p.reviewedBy.userId)) {
+    throw new Refused('review_attestation_required', `in direct mode a version that lowers a script's risk from high is added only with its independent reviewer's passkey attestation, made on this signer's page${why}`);
+  }
+  return l;
+}
 
 /**
  * Accept a proposed allowlist entry. In direct mode (0.40: the signer's
