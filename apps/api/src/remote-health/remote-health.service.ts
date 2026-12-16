@@ -12,6 +12,7 @@ import {
   connectNote, listFacts, remoteHealth, type PresenceRead, type RelayProbe, type TransportInput,
 } from './facts';
 import { repairPlan, type RepairFacts } from './repair';
+import { legacyCodeForTests } from '../update-trust/standard-agent';
 
 /** Candidate secrets older than this are not "waiting" (the diagnostics card's window). */
 const CANDIDATE_LIVE_MS = 15 * 60_000;
@@ -213,7 +214,8 @@ export class RemoteHealthService {
       agent: signed ? 'signed' : ep.agentVersion ? 'standard' : 'none',
       checkIn: health.checkIn.state,
       transport: health.transport.state,
-      updateTrust: mode ? (mode.mode === 'legacy_allowed' ? 'legacy_allowed' : 'signed_only') : null,
+      // 0.202 (§194): a standard agent is read-only everywhere but under the test switch.
+      updateTrust: mode ? (mode.mode === 'legacy_allowed' && legacyCodeForTests() ? 'legacy_allowed' : 'signed_only') : null,
       migration: mig ? { state: mig.fetchedAt ? 'fetched' : mig.dispatchedAt ? 'dispatched' : mig.holdReason ? 'held' : 'pending', fetched: !!mig.fetchedAt } : null,
       candidateSecret: !!(node?.candidateSecretHash && node.candidateSecretSeenAt && now - node.candidateSecretSeenAt.getTime() < CANDIDATE_LIVE_MS),
       noDeviceSecret: !!node && !node.agentSecretHash && platform === 'windows',

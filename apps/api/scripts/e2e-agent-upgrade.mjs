@@ -136,7 +136,8 @@ const card = (s, ep) => req('GET', `/endpoints/${ep.id}/agent`, { s });
 const migrate = (s, ep, reason = `${TAG} pilot move to signed`) => req('POST', `/endpoints/${ep.id}/agent/migrate`, { s, body: reason === undefined ? {} : { reason } });
 const bulk = (s, body) => req('POST', '/endpoints/bulk', { s, body });
 const audits = (action, resourceId) => prisma.activityLog.findMany({ where: { action, ...(resourceId ? { resourceId } : {}) }, orderBy: { createdAt: 'desc' } });
-const setMode = (mode, legacyPortalMigration = false) => prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: mode, legacyPortalMigration }, create: { id: 'singleton', updateTrustMode: mode, legacyPortalMigration } });
+// 0.202 (§194): legacy_allowed means something only to an API under LEGACY_AGENT_CODE_TEST=on (run-e2e.sh exports it).
+const setMode = (mode, legacyPortalMigration = false) => prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: mode, legacyPortalMigration, legacyRetiredAt: null }, create: { id: 'singleton', updateTrustMode: mode, legacyPortalMigration } });
 
 const created = { users: [], businesses: [] };
 let savedSettings = null;

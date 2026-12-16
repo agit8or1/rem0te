@@ -2284,6 +2284,14 @@ model PlatformSettings {
   // the portal. That one run trusts the portal (as every legacy run does);
   // afterwards the machine verifies everything. Off = GPO/Intune/local only.
   legacyPortalMigration Boolean @default(false)
+  // 0.202 (§194, sec.standard-agent-portal-trust): when a stored
+  // legacy_allowed was retired to signed_only, by one conditional write,
+  // audited once. Legacy allowed can no longer be chosen. While set, a
+  // standard agent is still handed its own per-computer migration to the
+  // signed agent (what Legacy allowed already allowed), and nothing else
+  // that runs code or changes the machine. CHECK in 0170: only with
+  // signed_only.
+  legacyRetiredAt       DateTime?
 
   // Automatic snapshots (0.35, diagnostics-catalog/snapshot-schedule.ts):
   // the platform switch, minutes between automatic snapshots per key

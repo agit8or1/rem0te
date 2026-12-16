@@ -73,7 +73,7 @@ working password, RustDesk alone decides whether a connection is accepted.
 | A local user on a technician's computer | Before 0.189: the clipboard copy of the password; a RustDesk executable in a folder they could write, which the elevated repair ran as administrator | 0.189: no clipboard copy; every downloaded client is checked against GitHub's SHA-256 (or a valid Authenticode signature) before it is run, and the elevated step runs a checked copy in `%SystemRoot%\Temp` |
 | A local user on a Linux or macOS computer being enrolled | Before 0.189: the fixed `/tmp` download name, which root then installed | 0.189: a private `mktemp -d` folder and GitHub's SHA-256, checked before install |
 | A hostile enrolled computer | It reports its own RustDesk ID and name | Both are reduced to an inert charset before they reach a script (0.18.22); from 0.189 an ID must start with a letter or digit, so it can never be read as a rustdesk.exe option |
-| A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard heartbeat script is served by the portal and trusted on TLS alone. On **signed** agents: only what the signed catalog, the approval signer and TUF allow | Move computers to the signed agent (§57) and turn on *Signed only* |
+| A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard agent trusts what the portal answers on TLS alone. From 0.202 (§194) an honest portal hands a standard agent nothing that runs code or changes the computer (it is read-only until migrated, and *Legacy allowed* is retired), but a compromised one could still answer its heartbeat with a reinstall flag and serve its own script: the standard agent cannot tell. On **signed** agents: only what the signed catalog, the approval signer and TUF allow | Move computers to the signed agent (§57); the console counts the standard agents left |
 
 ## Connect paths and what each exposes
 
@@ -162,7 +162,10 @@ mode off, §82), and its rollback restores what it saved.
   `/Library/Rem0te/rotation`; their installers fold it back on a re-run.
   It has not yet run on a real computer. `heartbeat.dat` also holds the
   RustDesk password in clear under the same ACL.
-- **Standard (legacy) agent updates** trust the portal and TLS. **Signed
+- **Standard (legacy) agent updates** trust the portal and TLS, so from 0.202
+  (§194) the portal sends a standard agent none: it is read-only (reporting
+  only, no update, reinstall or password rotation) until it is migrated to the
+  signed agent, which is the one thing that may still run on it. **Signed
   agent** updates verify TUF metadata from a root pinned at build time, refuse
   a downgrade, and run only plans the approval signer signed.
 - **The tray pipes** are local only, with a DACL naming SYSTEM and the session

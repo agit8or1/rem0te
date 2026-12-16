@@ -1086,12 +1086,24 @@ const SECTIONS: Section[] = [
           device downloaded its upgrade and stopped checking in, because then nothing sent from the console reaches
           it. A signed agent shows <strong>Full agent</strong>
           instead, and Linux and macOS show the command to re-run on the device. It is refused while the portal is
-          in <em>Signed only</em> mode and held while updates are paused for the customer. Several devices can be
+          in <em>Signed only</em> mode without portal migration (unless Legacy allowed was retired there) and held while updates are paused for the customer. Several devices can be
           moved at once from the device list, and{' '}
           <Link href="/endpoints/agent-migrations" className="underline">Agent migrations</Link> (a Devices tab for
           whoever may request one) lists what is pending,
           held, not confirmed or done. More in{' '}
           <Link href="/docs/update-signing#moving-existing-agents" className="underline">Update signing</Link>.
+        </p>
+        <p className="font-medium text-foreground">The standard agent is read-only until migrated (0.202)</p>
+        <p>
+          A standard (legacy) Windows agent cannot check what the portal sends it, so from 0.202 the portal sends it
+          nothing that runs code or changes the device: no update, reinstall or password rotation, as well as no script,
+          patch, terminal or file transfer, which were already signed-agent only. It keeps reporting (check-ins, inventory,
+          monitoring), and its Agent card says <strong>Needs migration</strong>. The one thing that still reaches it is
+          its move to the full agent. Rotate password, Reinstall agent and Update agent are refused for it with the reason.
+          Platform Admins see how many standard agents are left on Devices and on Devices → Full agent.{' '}
+          <em>Legacy allowed</em> is retired: it can no longer be chosen, and a server that was in it moved to{' '}
+          <em>Signed only</em> on upgrade (recorded in the audit log), keeping Upgrade to full agent and the automatic
+          migration working.
         </p>
         <p className="font-medium text-foreground">Moving to the signed agent, automatically (0.37)</p>
         <p>
@@ -1103,7 +1115,7 @@ const SECTIONS: Section[] = [
           one device first, the canary, and the rest only after it has reported the published build for an hour with
           no failed update, paced like automatic updates. A failure halts it, with the reason on the page, until a
           Platform Admin resumes it or picks another canary. Devices set to Off on their Agent card, or whose update policy opts out, that are paused,
-          in a staged rollout or not checking in are skipped, and nothing moves in <em>Signed only</em>. The signed
+          in a staged rollout or not checking in are skipped, and nothing moves in <em>Signed only</em> (except on a server whose Legacy allowed was retired in 0.202). The signed
           agent has not run on real Windows yet: the canary is the first time. More in{' '}
           <Link href="/docs/update-signing#moving-devices-automatically-037" className="underline">Update signing</Link>.
         </p>

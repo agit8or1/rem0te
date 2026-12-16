@@ -579,14 +579,18 @@ removal). It has not run on a real Windows computer.
 Windows agents that run `rem0te-agent.exe` update only through the offline-signed repository this portal mirrors:
 - *Update* and *Reinstall agent* still trigger them.
 - What they install is decided by signed metadata, not by the portal.
-- Older agents keep updating the legacy way until they migrate, or until the platform is set to *signed only*.
+- Older (standard) agents are read-only from 0.202: they report, and are updated only by migrating them to the signed agent.
 
 **From 0.193, signed only is the default once a signed repository is
 configured.** Standard (legacy) agents run unsigned PowerShell that the portal
 serves, so in *signed only* they get nothing to run. A server that never chose
 records *signed only* the first time it reads the setting with a repository
-present. Keeping legacy agents updating needs *Legacy allowed* chosen, which
-is reviewed and labelled.
+present. **From 0.202 (§194) *Legacy allowed* is retired**: a standard agent is
+read-only until it is migrated (it reports; it is handed no RustDesk update,
+reinstall, agent update or password rotation), a stored *Legacy allowed* is
+moved to *Signed only* at start-up and audited once, and the only thing that
+still runs on a standard agent is its migration to the signed agent. See
+*Containment of the legacy path* in [update-signing.md](update-signing.md).
 
 Move legacy agents in stages:
 1. allow portal migration (reviewed);

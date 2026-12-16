@@ -6391,4 +6391,74 @@ Windows heartbeat's blocks, against a scratch API.
 under pwsh on Linux, the macOS agent's `shasum` path not at all, and the
 tray-host change only through `go vet`.
 
+§194 (0.202) is the standard agent read-only until migrated, and *Legacy
+allowed* retired (`sec.standard-agent-portal-trust`, `docs/update-signing.md`
+"Containment of the legacy path"; the owner's decision of 2026-12-14). A
+standard (legacy) Windows agent cannot verify anything, so whatever the
+portal hands it to run is portal code as SYSTEM. It now reports and nothing
+else, until it is moved to the signed agent. Nothing signed, approved or
+audited is relaxed, and no history is deleted.
+
+- **The gate never passes a standard agent.** `standard-agent.ts` (pure)
+  decides it: `migrate` under Signed only with portal migration and a
+  published agent, `retired` once a stored Legacy allowed was retired, else
+  `withhold`. `pass` only under the test switch with a stored legacy_allowed.
+  An unsigned server (no repository) withholds too; its installer is still
+  served to a person who runs it, never asked for by a heartbeat.
+- **The last word.** The heartbeat reads the gate once, before the rotation
+  step: a standard agent that may not run code is not handed a staged
+  rotation, and it is not recorded as delivered. After the updates-pause
+  block, `standardAgentHandout` drops any RustDesk update and rotation, and a
+  reinstall unless it is the migration (portal migration's flag, or this
+  computer's own open request by its nonce). A rollout nonce, an operator's
+  reinstall or an automatic update is dropped. Approved actions, patch
+  scans, the terminal and MSA polls were already signed-channel only.
+- **The console says so first.** Rotate password and Reinstall agent
+  (`EndpointsService.refuseOnStandardAgent`) and Update agent refuse a
+  standard agent with `409 STANDARD_AGENT_READ_ONLY` unless the gate passes
+  (a reinstall also under portal migration, where it fetches the migration).
+  Rotate-after-use skips standard agents (§182's list gains them). The
+  automatic update schedule treats `retired` as `withhold`.
+- **Legacy allowed cannot be set.** `setMode` refuses it with
+  `LEGACY_ALLOWED_RETIRED` before any review is requested;
+  `TrustChangeService.decide` refuses to approve a review asking for it
+  before anything is claimed, and `apply` refuses it whoever approved.
+- **A stored one is retired once.** `mode()` (and `onApplicationBootstrap`,
+  so an upgrade never waits for a read) moves it by one conditional write
+  from `legacy_allowed` to `signed_only`, portal migration off,
+  `legacyRetiredAt` stamped, and only the read that made the write audits
+  it: `PLATFORM_SETTINGS_UPDATED`, no actor, reason `legacy_allowed_retired`,
+  before and after (`logOrFail`; a failed audit is logged as an error and
+  the tightening stands). Open reviews asking for it are superseded and
+  audited (`TRUST_CHANGE_DECIDED`, `SUPERSEDED`). 0170 adds the column and a
+  CHECK that it is set only with `signed_only`.
+- **The migration stays offered.** A retired server keeps the per-computer
+  migration Legacy allowed allowed: `migrationBlock`, `scriptForNonce` and the
+  automatic migration's `gate` accept `legacyRetired`. This **changes** two
+  earlier checks on purpose: §43/§57's "Signed only without portal
+  migration: refused, held and served nothing" and 0.37's "Signed only: the
+  sweep does nothing" now read "unless Legacy allowed was retired there".
+  §181's `mode()` order check names the new return shape. A server that
+  chose Signed only is unchanged.
+- **Pushing migration.** The Agent card says *Needs migration* with the
+  existing Upgrade to full agent action, and Platform Admins see the count of
+  standard agents left on Devices and Devices → Full agent
+  (`GET /admin/update-trust/standard-agents`).
+- **The test switch** `LEGACY_AGENT_CODE_TEST=on` is honoured only under
+  `NODE_ENV=test` (`legacyCodeForTests`), keeps a stored legacy_allowed as
+  0.193 had it for the suites that drive standard agents, and is exported
+  by `run-e2e.sh` and `compat-agents.sh` and set by `e2e-ui.mjs`. Nothing
+  under `apps/api/src` reads it elsewhere, and nothing under `deploy/` sets it.
+
+Proof: `e2e-standard-agent-read-only.mjs` (port 4891, 4892–4893 reserved, in
+`run-e2e.sh`, without the switch): a stored legacy_allowed retired at
+start-up and audited once across racing reads and a restart; setting it
+refused, approving an old review refused; a standard heartbeat accepted with
+its live sample and read-only collection; no update, reinstall or rotation
+handed out (a staged one stays staged); the console refusals; a signed
+agent still rotated; the migration offered and handed out by nonce. Unit:
+`unit-update-trust-default.mjs`, `unit-agent-migration.mjs`,
+`unit-auto-migration.mjs` (in CI).
+**No real Windows computer has run a standard or signed agent against this release.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

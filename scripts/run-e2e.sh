@@ -33,6 +33,13 @@ fi
 OUT="${E2E_OUT:-$ROOT/.e2e-logs}"
 mkdir -p "$OUT"
 export DATABASE_URL="$DB" I_KNOW_THIS_IS_NOT_PRODUCTION=1 NODE_ENV=test
+# 0.202 (§194): Legacy allowed is retired, and the API retires a stored one
+# at start-up. Many suites drive standard agents through installs,
+# rotations and updates, so every API here keeps 0.193's behaviour with the
+# test switch (honoured only under NODE_ENV=test, exactly 'on'). Never in
+# production. e2e-standard-agent-read-only (port 4891) runs its API without
+# it and proves the retirement.
+export LEGACY_AGENT_CODE_TEST=on
 # The patch-policy sweep proposes plans for every active policy in the
 # database. Off for every suite but the one that tests it (which turns it on
 # for its own API).
@@ -219,6 +226,20 @@ export ROTATE_AFTER_USE_SWEEP=off
 # the outbound mail settings back.
 # 0.178: e2e-mfa-enrol (port 4531, 4532–4539 reserved): enrolment at sign-in
 # and the tenant password rule on change-password and an owner's reset (§168).
+# 0.200: e2e-launcher-report (port 4871, 4872–4879 reserved) starts its own
+# API, sets the first tenant's relay host to 127.0.0.1 while it runs and puts
+# it back, and makes the launcher's requests itself (no launcher or RustDesk).
+# 0.201: e2e-device-secret-rotation (port 4884, 4885–4886 reserved) starts its
+# own API, writes its own businesses, people and computers, and runs the real
+# Linux agent from a temporary directory and the Windows heartbeat's rotation
+# blocks under pwsh (required when CI is set; the runner image has it) (§198).
+# 0.202: e2e-standard-agent-read-only (port 4891, 4892–4893 reserved) starts
+# its own API WITHOUT LEGACY_AGENT_CODE_TEST, with a signed repository of its
+# own: a stored legacy_allowed is retired once and audited once, standard
+# agents report but are handed nothing that runs code, and the migration to
+# the signed agent is still offered (§194). It puts the database's mode back
+# as it found it (legacy_allowed, for the suites after it). It runs in its own
+# loop after the others, so the suites before it keep their mode.
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
 export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}"
 export SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
@@ -261,6 +282,7 @@ run() { # name, command...
 
 echo "── self-starting suites"
 for t in credentials vuln-apps vuln-distro security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in standard-agent-read-only; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi

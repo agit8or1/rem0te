@@ -75,7 +75,7 @@ export class AgentMigrationService {
       repoConfigured: this.updateTrust.isConfigured(),
       signedAgentPublished: !!this.updateTrust.agentTarget(),
       portalHost,
-      mode: mode.mode, legacyPortalMigration: mode.legacyPortalMigration,
+      mode: mode.mode, legacyPortalMigration: mode.legacyPortalMigration, legacyRetired: mode.legacyRetired,
       updatesPause: pause ? pauseMessage(pause, 'updates') : null,
       inRollout: !!rollout,
     };
@@ -200,7 +200,7 @@ export class AgentMigrationService {
    *     rollout or a missing signed agent HOLDS it (recorded, not handed out);
    *   - otherwise it is handed out and the dispatch is recorded first.
    */
-  async forHeartbeat(i: { endpointId: string; channel: 'signed' | 'legacy'; updatesHeld: boolean; gate: 'pass' | 'withhold' | 'migrate'; rolloutManaged: boolean }): Promise<{ nonce: string } | null> {
+  async forHeartbeat(i: { endpointId: string; channel: 'signed' | 'legacy'; updatesHeld: boolean; gate: 'pass' | 'withhold' | 'migrate' | 'retired'; rolloutManaged: boolean }): Promise<{ nonce: string } | null> {
     const open = await this.openFor(i.endpointId);
     if (!open) return null;
     const now = new Date();
@@ -247,7 +247,8 @@ export class AgentMigrationService {
     const mode = await this.updateTrust.mode();
     const agent = this.updateTrust.agentTarget();
     const host = await this.portalHost();
-    const allowed = mode.mode === 'legacy_allowed' || mode.legacyPortalMigration;
+    // 0.202 (§194): a retired Legacy allowed keeps the per-computer migration it allowed.
+    const allowed = mode.mode === 'legacy_allowed' || mode.legacyPortalMigration || mode.legacyRetired;
     if (!allowed || !agent || !host) return MIGRATION_UNAVAILABLE;
     if (!open.fetchedAt) await this.prisma.agentMigration.update({ where: { id: open.id }, data: { fetchedAt: new Date() } }).catch(() => undefined);
     return buildMigrationScript(host, agent.sha256);

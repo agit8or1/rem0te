@@ -11,6 +11,13 @@
 // e2e-signed-updates.mjs proves the new default by clearing it, and puts it
 // back.
 //
+// 0.202 (§194): Legacy allowed is retired. The API refuses to set it, and
+// retires a stored one at start-up and on any read, unless it runs under
+// NODE_ENV=test with LEGACY_AGENT_CODE_TEST=on (run-e2e.sh, compat-agents.sh
+// and e2e-ui.mjs set it). So a stored legacy_allowed means something only to
+// an API started with that switch. This clears legacyRetiredAt too (0170's
+// CHECK allows it only with signed_only).
+//
 //   import { chooseLegacyAllowed } from './lib/update-trust-legacy.mjs';
 //   await chooseLegacyAllowed(prisma);
 //
@@ -32,7 +39,7 @@ export async function chooseLegacyAllowed(prisma) {
   refuseUnlessScratch();
   await prisma.platformSettings.upsert({
     where: { id: 'singleton' },
-    update: { updateTrustMode: 'legacy_allowed' },
+    update: { updateTrustMode: 'legacy_allowed', legacyRetiredAt: null },
     create: { id: 'singleton', updateTrustMode: 'legacy_allowed' },
   });
 }

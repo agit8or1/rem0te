@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { TrustChangeService } from '../security-controls/trust-change.service';
 import { agentVersionView, servedVersionOf, type AgentVersionFacts, type AgentVersionView, type ServedAgentBuild } from '../common/agent-version-view';
 import { MSA_GRANT_KEYS_SCHEMA, MSA_GRANT_KEYS_TARGET } from '../msa/grant-key-commands';
+import { legacyCodeForTests, standardAgentGate, type HeartbeatGate } from './standard-agent';
 
 /**
  * The portal's side of the signed update chain: a read-only mirror.
@@ -23,6 +24,13 @@ import { MSA_GRANT_KEYS_SCHEMA, MSA_GRANT_KEYS_TARGET } from '../msa/grant-key-c
 export type UpdateTrustMode = 'legacy_allowed' | 'signed_only';
 export const UPDATE_TRUST_MODES: UpdateTrustMode[] = ['legacy_allowed', 'signed_only'];
 export type UpdateTrustModeSource = 'chosen' | 'unsigned';
+export interface UpdateTrustModeView {
+  mode: UpdateTrustMode;
+  legacyPortalMigration: boolean;
+  modeSource: UpdateTrustModeSource;
+  /** 0.202 (§194): a stored legacy_allowed was retired to signed_only. */
+  legacyRetired: boolean;
+}
 
 const META_RE = /^(?:[1-9][0-9]{0,6}\.(?:root|targets|snapshot)|timestamp|root)\.json$/;
 const SEGMENT_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
@@ -43,7 +51,7 @@ export interface MirrorStatus {
 }
 
 @Injectable()
-export class UpdateTrustService {
+export class UpdateTrustService implements OnApplicationBootstrap {
   private readonly logger = new Logger(UpdateTrustService.name);
 
   constructor(
@@ -51,6 +59,21 @@ export class UpdateTrustService {
     private readonly audit: AuditService,
     private readonly trust: TrustChangeService,
   ) {}
+
+  /**
+   * 0.202 (§194): at start-up, retire a stored legacy_allowed (mode() does
+   * it, audited once) and supersede any open review asking for it, so an
+   * upgrade never keeps sending code to standard agents until something
+   * happens to read the mode. Best-effort: mode() retires it on any read.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      await this.mode();
+      await this.retirePendingLegacyRequests();
+    } catch (e) {
+      this.logger.warn(`Legacy allowed retirement at start-up: ${String(e)}`);
+    }
+  }
 
   /** Absolute repository directory, or null when unset. */
   repoDir(): string | null {
@@ -226,14 +249,65 @@ export class UpdateTrustService {
    * actor, so it does not silently revert if the repository later goes
    * missing. Before 0.193 the default was legacy_allowed whatever was set up.
    */
-  async mode(): Promise<{ mode: UpdateTrustMode; legacyPortalMigration: boolean; modeSource: UpdateTrustModeSource }> {
-    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { updateTrustMode: true, legacyPortalMigration: true } });
+  async mode(): Promise<UpdateTrustModeView> {
+    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { updateTrustMode: true, legacyPortalMigration: true, legacyRetiredAt: true } });
     const raw = s?.updateTrustMode ?? null;
     const legacyPortalMigration = !!s?.legacyPortalMigration;
-    if (raw !== null && (UPDATE_TRUST_MODES as string[]).includes(raw)) return { mode: raw as UpdateTrustMode, legacyPortalMigration, modeSource: 'chosen' };
-    if (!this.isConfigured()) return { mode: 'legacy_allowed', legacyPortalMigration, modeSource: 'unsigned' };
+    const legacyRetired = !!s?.legacyRetiredAt;
+    // 0.202 (§194): Legacy allowed can no longer be chosen, and a stored one is retired.
+    if (raw === 'legacy_allowed' && !legacyCodeForTests()) return this.retireLegacy(legacyPortalMigration);
+    if (raw !== null && (UPDATE_TRUST_MODES as string[]).includes(raw)) return { mode: raw as UpdateTrustMode, legacyPortalMigration, modeSource: 'chosen', legacyRetired };
+    if (!this.isConfigured()) return { mode: 'legacy_allowed', legacyPortalMigration, modeSource: 'unsigned', legacyRetired };
     await this.recordSignedDefault(s !== null);
-    return { mode: 'signed_only', legacyPortalMigration, modeSource: 'chosen' };
+    return { mode: 'signed_only', legacyPortalMigration, modeSource: 'chosen', legacyRetired };
+  }
+
+  /**
+   * 0.202 (§194): a stored legacy_allowed becomes signed_only, by one
+   * conditional write from legacy_allowed that stamps legacyRetiredAt, and is
+   * audited by whichever read made that write (so once, however many race).
+   * Portal migration is turned off with it: under Legacy allowed it changed
+   * nothing, and carried into Signed only it would hand every standard agent
+   * the migration at once. A computer's own migration request still goes out
+   * (gate `retired`). The tightening stands even if the audit write fails;
+   * that failure is logged as an error.
+   */
+  private async retireLegacy(hadPortalMigration: boolean): Promise<UpdateTrustModeView> {
+    const r = await this.prisma.platformSettings.updateMany({
+      where: { id: 'singleton', updateTrustMode: 'legacy_allowed' },
+      data: { updateTrustMode: 'signed_only', legacyPortalMigration: false, legacyRetiredAt: new Date() },
+    });
+    if (r.count === 1) {
+      try {
+        await this.audit.logOrFail({
+          action: 'PLATFORM_SETTINGS_UPDATED', resource: 'update_trust', resourceId: 'singleton',
+          meta: { before: { mode: 'legacy_allowed', legacyPortalMigration: hadPortalMigration }, after: { mode: 'signed_only', legacyPortalMigration: false }, reason: 'legacy_allowed_retired' },
+        });
+      } catch (e) {
+        this.logger.error(`Legacy allowed was retired to Signed only, but the audit entry could not be written: ${String(e)}`);
+      }
+    }
+    return { mode: 'signed_only', legacyPortalMigration: false, modeSource: 'chosen', legacyRetired: true };
+  }
+
+  /**
+   * 0.202 (§194): an open trust review asking for legacy_allowed can no
+   * longer be applied. Each is superseded, and the set audited once.
+   */
+  async retirePendingLegacyRequests(): Promise<number> {
+    const open = await this.prisma.trustChangeRequest.findMany({
+      where: { kind: 'update_trust', status: 'PENDING', payload: { path: ['value', 'mode'], equals: 'legacy_allowed' } },
+      select: { id: true },
+    });
+    if (!open.length) return 0;
+    const w = await this.prisma.trustChangeRequest.updateMany({ where: { id: { in: open.map((o) => o.id) }, status: 'PENDING' }, data: { status: 'SUPERSEDED' } });
+    if (w.count > 0) {
+      await this.audit.log({
+        action: 'TRUST_CHANGE_DECIDED', resource: 'trust_change', resourceId: open[0].id,
+        meta: { kind: 'update_trust', decision: 'SUPERSEDED', reason: 'legacy_allowed_retired', requests: open.map((o) => o.id) },
+      });
+    }
+    return w.count;
   }
 
   /** The one write of the signed default: from NULL only, audited once. */
@@ -261,12 +335,13 @@ export class UpdateTrustService {
    */
   async setMode(actor: ActorContext, next: { mode: UpdateTrustMode; legacyPortalMigration: boolean }) {
     if (!UPDATE_TRUST_MODES.includes(next.mode)) throw new BadRequestException('Unknown update trust mode');
+    // 0.202 (§194): Legacy allowed is retired. Nobody sets it, reviewed or not.
+    if (next.mode === 'legacy_allowed') throw new BadRequestException(LEGACY_ALLOWED_RETIRED);
     if (next.mode === 'signed_only' && !this.isConfigured()) {
       throw new BadRequestException({ code: 'UPDATE_REPO_NOT_CONFIGURED', message: 'Signed-only needs a signed update repository (UPDATE_REPO_DIR). Without one no agent could install or update at all.' });
     }
     const cur = await this.mode();
     const widening: string[] = [];
-    if (cur.mode === 'signed_only' && next.mode === 'legacy_allowed') widening.push('legacy agents may run portal-served installers again');
     if (!cur.legacyPortalMigration && next.legacyPortalMigration) widening.push('legacy agents may fetch a portal-served migration script');
     if (widening.length) {
       return this.trust.request(actor, { kind: 'update_trust', target: 'singleton', before: cur, after: next, payload: next, widening });
@@ -280,15 +355,36 @@ export class UpdateTrustService {
   // ── Containment, per heartbeat ────────────────────────────────────────────
 
   /**
-   * What a heartbeat may hand this agent. A legacy agent's only update path is
-   * `irm | iex` of the portal's installer: in signed_only it gets nothing to
-   * run, or (with portal migration on) only the migration flag.
+   * What a heartbeat may hand this agent (standard-agent.ts). A legacy
+   * agent's only update path is `irm | iex` of the portal's installer. From
+   * 0.202 (§194) it is never `pass` outside the test switch: Signed only
+   * withholds, portal migration hands every standard agent the migration,
+   * and a retired Legacy allowed hands a computer only its own migration.
+   * An unsigned server (no repository) withholds too: its installer is
+   * still served to a person who runs it, never asked for by a heartbeat.
    */
-  async gateForHeartbeat(channel: 'signed' | 'legacy'): Promise<'pass' | 'withhold' | 'migrate'> {
+  async gateForHeartbeat(channel: 'signed' | 'legacy'): Promise<HeartbeatGate> {
     if (channel === 'signed') return 'pass';
     const m = await this.mode();
-    if (m.mode === 'legacy_allowed') return 'pass';
-    return m.legacyPortalMigration && this.agentTarget() ? 'migrate' : 'withhold';
+    return standardAgentGate({
+      mode: m.mode, legacyPortalMigration: m.legacyPortalMigration, legacyRetired: m.legacyRetired,
+      // Read only where it decides anything, as before 0.202: the served metadata is parsed unverified.
+      signedAgentPublished: m.mode === 'signed_only' && m.legacyPortalMigration && !!this.agentTarget(), testSwitch: legacyCodeForTests(),
+    });
+  }
+
+  /**
+   * 0.202 (§194): standard agents left, for the console's fleet notice:
+   * Windows computers that are not archived, report a standard agent and
+   * have not reported the signed one.
+   */
+  async standardAgentCount(): Promise<number> {
+    return this.prisma.endpoint.count({
+      where: {
+        status: { not: 'ARCHIVED' }, platform: { startsWith: 'win', mode: 'insensitive' }, agentVersion: { not: null },
+        OR: [{ updateChannel: null }, { updateChannel: { not: 'signed' } }],
+      },
+    });
   }
 
   // ── Inventory ─────────────────────────────────────────────────────────────
@@ -320,6 +416,11 @@ export class UpdateTrustService {
     return { counts, currentRootVersion: rootV, legacy: legacy.slice(0, 500).map(shape), behindRoot: behind.slice(0, 500).map(shape) };
   }
 }
+
+export const LEGACY_ALLOWED_RETIRED = {
+  code: 'LEGACY_ALLOWED_RETIRED',
+  message: 'Legacy allowed is retired (0.202): the portal no longer hands standard agents anything to run. They report read-only until they are migrated to the signed agent; allow portal migration (reviewed) or migrate them from each device page.',
+};
 
 function dottedVersion(v: string): boolean {
   const parts = v.split('.');

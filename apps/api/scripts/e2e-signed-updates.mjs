@@ -80,7 +80,10 @@ symlinkSync('/etc/hostname', path.join(repo, 'targets', 'windows', 'escape.txt')
 
 // ── API ─────────────────────────────────────────────────────────────────────
 const env = {
-  ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
+  // 0.202 (§194): the test switch keeps a stored legacy_allowed as 0.193 had it,
+  // because this suite still proves what Signed only withholds compared with
+  // it. e2e-standard-agent-read-only proves the retirement without it.
+  ...process.env, NODE_ENV: 'test', LEGACY_AGENT_CODE_TEST: 'on', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
@@ -123,7 +126,7 @@ async function main() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!tenant) throw new Error('seed the scratch database first');
   savedSettings = await prisma.platformSettings.findUnique({ where: { id: 'singleton' } });
-  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', legacyPortalMigration: false, rustdeskPinnedVersion: '1.4.5' }, create: { id: 'singleton', updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.5' } });
+  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', legacyPortalMigration: false, legacyRetiredAt: null, rustdeskPinnedVersion: '1.4.5' }, create: { id: 'singleton', updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.5' } });
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const mkUser = async (tag, extra = {}) => { const u = await prisma.user.create({ data: { email: `su-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'SU', lastName: tag, status: 'ACTIVE', ...extra } }); created.users.push(u.id); return u; };
   const admin1 = await mkUser('admin1', { isPlatformAdmin: true });
@@ -240,7 +243,7 @@ async function main() {
     check(r.body?.data?.mode === 'legacy_allowed', 'starts in legacy_allowed (upgrade changes nothing)');
   }
 
-  section('legacy_allowed: today’s behaviour is unchanged');
+  section('legacy_allowed (a test database, under the test switch): the 0.193 behaviour');
   {
     const hb = await heartbeat(legacyEp);
     check(hb.status === 200 || hb.status === 201, 'legacy heartbeat accepted', `${hb.status}`);
@@ -311,14 +314,21 @@ async function main() {
     check(!/\biex\b|Invoke-Expression/i.test(ps), 'migration script pipes nothing into a shell');
   }
 
-  section('Back to legacy_allowed (also reviewed)');
+  section('0.202 (§194): back to legacy_allowed is refused, reviewed or not');
   {
+    const before = await prisma.trustChangeRequest.count({ where: { kind: 'update_trust' } });
     const r = await req('PUT', '/admin/update-trust/mode', { s: A2, body: { mode: 'legacy_allowed', legacyPortalMigration: false } });
-    const rid = r.body?.data?.request?.id;
-    check(r.body?.data?.pendingReview === true, 'loosening to legacy_allowed is a reviewed change');
-    const ok = await req('POST', `/security-controls/trust-changes/${rid}/decision`, { s: A1, body: { decision: 'APPROVE' } });
+    check(r.status === 400 && code(r) === 'LEGACY_ALLOWED_RETIRED' && await prisma.trustChangeRequest.count({ where: { kind: 'update_trust' } }) === before,
+      'PUT legacy_allowed: 400 LEGACY_ALLOWED_RETIRED, and no review is even requested', `${r.status} ${code(r)}`);
+    // One asked for before the upgrade: approving it is refused before anything is claimed or written.
+    const old = await prisma.trustChangeRequest.create({ data: { kind: 'update_trust', target: 'singleton', requestedById: admin2.id, before: { mode: 'signed_only' }, after: { mode: 'legacy_allowed', legacyPortalMigration: false }, payload: { value: { mode: 'legacy_allowed', legacyPortalMigration: false }, widening: ['legacy agents may run portal-served installers again'] } } });
+    const ok = await req('POST', `/security-controls/trust-changes/${old.id}/decision`, { s: A1, body: { decision: 'APPROVE' } });
     const now = await prisma.platformSettings.findUnique({ where: { id: 'singleton' } });
-    check((ok.status === 200 || ok.status === 201) && now.updateTrustMode === 'legacy_allowed', 'approved by the other admin and applied');
+    const row = await prisma.trustChangeRequest.findUnique({ where: { id: old.id } });
+    check(ok.status === 409 && code(ok) === 'LEGACY_ALLOWED_RETIRED' && row.status === 'PENDING' && now.updateTrustMode === 'signed_only',
+      'a pending legacy_allowed review: approval refused 409, the request untouched, the mode still signed_only', `${ok.status} ${code(ok)} ${row.status} ${now.updateTrustMode}`);
+    const deny = await req('POST', `/security-controls/trust-changes/${old.id}/decision`, { s: A1, body: { decision: 'DENY' } });
+    check(deny.status === 200 || deny.status === 201, 'it can still be denied', `${deny.status}`);
   }
 }
 

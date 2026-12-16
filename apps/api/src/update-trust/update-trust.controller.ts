@@ -67,7 +67,18 @@ export class UpdateTrustController {
   @Get()
   async get(@Actor() actor: ActorContext) {
     this.acl.assertPlatformAdmin(actor);
-    return { success: true, data: { mirror: this.svc.status(), ...(await this.svc.mode()), inventory: await this.svc.inventory() } };
+    return { success: true, data: { mirror: this.svc.status(), ...(await this.svc.mode()), inventory: await this.svc.inventory(), standardAgents: await this.svc.standardAgentCount() } };
+  }
+
+  /**
+   * 0.202 (§194): the fleet notice: how many standard agents are left to
+   * migrate to the signed agent. Platform Admins only, like the page.
+   */
+  @Get('standard-agents')
+  async standardAgents(@Actor() actor: ActorContext) {
+    this.acl.assertPlatformAdmin(actor);
+    const [count, mode] = await Promise.all([this.svc.standardAgentCount(), this.svc.mode()]);
+    return { success: true, data: { count, mode: mode.mode, modeSource: mode.modeSource, legacyPortalMigration: mode.legacyPortalMigration, legacyRetired: mode.legacyRetired } };
   }
 
   @Put('mode')

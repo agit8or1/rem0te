@@ -214,6 +214,15 @@ signing is configured"). Production has been in *Signed only* since
 2026-12-11, with every computer on the signed agent. No real Windows machine
 ran these changes.
 
+**0.202 (§194).** *Legacy allowed* is retired: it can no longer be chosen,
+and a stored one is moved to *Signed only* at start-up, audited once. An
+honest portal now hands a standard agent nothing that runs code or changes
+the computer (no installer re-run, RustDesk update or password rotation) in
+any mode, with or without signing; it reports until it is migrated. A
+*compromised* portal can still answer a standard agent's heartbeat with a
+reinstall flag and serve its own script, so A189-L4 stays open until no
+standard agent is left.
+
 **The stub (A193-2).** `dist/windows-installer.exe` was a go1.26.10 build of
 the installer with no trust root. It carries GO-2026-6859, the net/http
 MaxBytesReader header race. It was never rebuilt from source in CI, and

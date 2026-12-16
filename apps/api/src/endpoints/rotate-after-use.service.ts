@@ -3,7 +3,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ContainmentService } from '../containment/containment.service';
 import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
 import { rotationDue } from '../remote-access/rotate-after-use';
-import { readOnlyAgentOs } from '../common/platform';
+import { isWindowsPlatform, readOnlyAgentOs } from '../common/platform';
+import { runsSignedAgent } from '../common/agent-identity';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { standardAgentMayRunCode } from '../update-trust/standard-agent';
 import { EndpointsService } from './endpoints.service';
 
 /** On unless exactly 'off'; every 5 minutes, at least 60 s outside tests. */
@@ -45,6 +48,7 @@ export class RotateAfterUseService implements OnModuleInit, OnModuleDestroy {
     private readonly containment: ContainmentService,
     private readonly remoteAccess: RemoteAccessPolicyService,
     private readonly endpoints: EndpointsService,
+    private readonly updateTrust: UpdateTrustService,
   ) {}
 
   onModuleInit() {
@@ -67,12 +71,17 @@ export class RotateAfterUseService implements OnModuleInit, OnModuleDestroy {
         },
         select: {
           id: true, passwordDisclosedAt: true, rotationAckAt: true, rotationRequestedAt: true, pendingPasswordAt: true,
-          endpoint: { select: { id: true, customerId: true, siteId: true, platform: true } },
+          endpoint: { select: { id: true, customerId: true, siteId: true, platform: true, updateChannel: true, signedSeenAt: true } },
         },
         orderBy: { passwordDisclosedAt: 'asc' },
         take: ROTATE_AFTER_USE_BATCH,
       });
-      const candidates = nodes.filter((n) => n.endpoint && !readOnlyAgentOs(n.endpoint.platform));
+      // 0.202 (§194): a standard Windows agent is read-only until migrated,
+      // so it is handed no rotation and none is staged for it, unless the
+      // heartbeat gate passes (a test database only).
+      const standardMayChange = standardAgentMayRunCode(await this.updateTrust.gateForHeartbeat('legacy'));
+      const candidates = nodes.filter((n) => n.endpoint && !readOnlyAgentOs(n.endpoint.platform)
+        && (standardMayChange || !isWindowsPlatform(n.endpoint.platform) || runsSignedAgent({ updateChannel: n.endpoint.updateChannel, signedSeenAt: n.endpoint.signedSeenAt })));
       if (!candidates.length) return { staged: 0, held: 0 };
       const decisions = await this.remoteAccess.rotationFor(candidates.map((n) => n.endpoint!));
       const paused = new Map<string, boolean>();

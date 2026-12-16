@@ -5,6 +5,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.202.0] — 2026-12-15 · *Quarantine*
+
+### Security — the standard agent is read-only until migrated, and *Legacy allowed* is retired (§194)
+
+The owner's decision of 2026-12-14 (`sec.standard-agent-portal-trust`). A standard (legacy) Windows agent cannot verify
+anything the portal sends it, so whatever the portal hands it to run is portal code running as SYSTEM. Before this
+release, a server in *Legacy allowed* (chosen and reviewed), or one with no signed repository, still handed standard
+agents re-runs of the portal's installer (`reinstallAgent` / `updateRustdesk` → `irm windows.ps1 | iex`), and every
+server handed them RustDesk password rotations. From this release a standard agent reports, and that is all, until it
+is moved to the signed agent.
+
+- **What still works on a standard agent:** check-ins and the live sample, the three fixed read-only collections
+  (inventory, pending updates, event log), the read-only diagnostics catalog, monitoring, chat and the tray.
+- **What it is no longer handed:** a RustDesk update, a reinstall or agent update (an operator's, a rollout's or an
+  automatic one), or a password rotation. A staged rotation stays staged and is not marked delivered. Actions, scripts,
+  patches, the terminal, file transfer and Managed Secure Access were already signed-agent only.
+  `standardAgentHandout` has the last word on every standard heartbeat answer. The only thing that can still go out is
+  the migration: portal migration's flag, or the computer's own open migration request, matched by its nonce.
+- **The console says so up front:** Rotate password, Reinstall agent and Update agent return
+  `409 STANDARD_AGENT_READ_ONLY` for a standard agent instead of staging something that is never delivered.
+  Rotate-after-use skips standard agents. Offboarding and bulk rotation list each one as refused.
+- ***Legacy allowed* can no longer be chosen:** the console does not offer it; `PUT /admin/update-trust/mode` refuses it
+  with `400 LEGACY_ALLOWED_RETIRED` before any review is requested; approving an old review for it is refused (`409`)
+  before anything is claimed, and applying one is refused whoever approved it.
+- **Upgrading a server that was in *Legacy allowed*:** at start-up, and on any read, the API moves it to *Signed only*
+  in one conditional write, with portal migration off and `legacyRetiredAt` stamped (migration 0170 adds the column, and
+  a CHECK allows it only with `signed_only`). It is audited once: `PLATFORM_SETTINGS_UPDATED`, no actor, reason
+  `legacy_allowed_retired`, before and after. Open reviews asking for it are superseded and audited. Portal migration
+  is turned off because under *Legacy allowed* it did nothing, and carried into *Signed only* it would have handed every
+  standard agent the migration at once. Such a server keeps the per-computer migration *Legacy allowed* allowed:
+  *Upgrade to full agent* and the automatic migration (canary first) still work. A server that chose *Signed only*
+  is unchanged.
+- **A server with no signed repository** still serves its installer to a person who runs it. No heartbeat asks for it
+  any more.
+- **Pushing migration:** the Agent card says *Needs migration* above the existing *Upgrade to full agent* action.
+  Platform Admins see how many standard agents are left on Devices and on Devices → Full agent
+  (`GET /admin/update-trust/standard-agents`, new). Security → Update signing shows *Legacy allowed retired* where that
+  applies.
+- **Test databases:** `LEGACY_AGENT_CODE_TEST=on` keeps 0.193's behaviour for the suites that drive standard agents. It
+  is honoured only under `NODE_ENV=test`, exported by `run-e2e.sh` and `compat-agents.sh`, and set by `e2e-ui.mjs`.
+  It is never for production.
+
+Two earlier invariant checks change on purpose, as §194 says: "Signed only without portal migration: refused, held and
+served nothing" and "Signed only: the automatic migration does nothing" now exclude a server whose *Legacy allowed* was
+retired. §181's `mode()` order check names the new return shape. §182's rotate-after-use sweep now also skips standard
+agents.
+
+Proof: `e2e-standard-agent-read-only.mjs` (port 4891, without the switch, 37 checks); `unit-update-trust-default.mjs`,
+`unit-agent-migration.mjs` and `unit-auto-migration.mjs`. Nothing has run on a real Windows computer. Residual risk: a
+*compromised* portal can still answer a standard agent's heartbeat with a reinstall flag and serve its own script,
+because the standard agent cannot tell the difference. Only migrating every computer closes that, and no fleet has
+been moved.
+
+With 0.201's device-secret rotation (§198): a standard agent whose heartbeat
+already carries the rotation blocks may still rotate its device secret. No
+code is delivered for it; the agent makes the secret with the script it
+already runs. A standard agent installed before 0.201 has no rotation
+protocol, so it is never asked, and since it can no longer be reinstalled
+from the portal it gains one only by migrating to the signed agent.
+
+What the owner should know before deploying: a server without a signed
+repository can no longer update a standard agent remotely at all, and the
+RustDesk password rotation (rotate-after-use and the scheduled sweep) skips
+standard agents everywhere.
+
+`e2e-patch-policies.mjs` checked that a standard-agent computer's install answer points at the Agent card's *Upgrade to full agent*. In Signed only without portal migration, that answer is now the `SIGNED_ONLY` migration block, which says to migrate the computer locally. The check now accepts either answer and still requires `possible: false` with the standard-agent reason.
+
+`scripts/compat-wire.sh` sets `LEGACY_AGENT_CODE_TEST=on`, as `compat-agents.sh` and `run-e2e.sh` already did. Without it, the captured standard agents' heartbeats were correctly refused their staged rotation, and the check that the wire format carries it failed for every captured Windows release (#372). The device list's Views menu is capped at the height Radix reports as available (`min(70vh, …available-height)`) as well as 70vh: the standard-agent notice pushes the Views button down, so a 70vh menu ran past the bottom of a 900 px window and its last items, including *Save current view…*, could not be reached (#372's browser suite).
+
+Roadmap: `sec.standard-agent-portal-trust` (complete, automated), `sec.standard-agent-undeliverable-staging` (new, not started)
+
+---
+
 ## [0.201.0] — 2026-12-15 · *Locksmith*
 
 A device's secret can be rotated without re-enrolling it.

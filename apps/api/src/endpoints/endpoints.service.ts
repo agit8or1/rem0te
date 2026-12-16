@@ -21,7 +21,7 @@ import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { describeSchedule, parseSchedule } from '../rbac/schedule';
 import { Prisma } from '@prisma/client';
 import { AGENT_CONTRACT_VERSION, agentMeetsContract } from '../common/agent-contract';
-import { readOnlyAgentRefusal } from '../common/platform';
+import { isWindowsPlatform, readOnlyAgentRefusal } from '../common/platform';
 import type { CreateEndpointDto, UpdateEndpointDto } from './dto/create-endpoint.dto';
 import { ALIASES_PER_COMPUTER } from './dto/create-endpoint.dto';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
@@ -31,6 +31,9 @@ import { connectivityOf } from '../common/connectivity';
 import { LEGACY_REFUSED_MESSAGE, legacyRefused } from '../msa/managed';
 import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
 import { FALLBACK_OFF_MESSAGE } from '../remote-access/fallback';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { standardAgentMayRunCode, standardAgentRefusal } from '../update-trust/standard-agent';
+import { runsSignedAgent } from '../common/agent-identity';
 
 /**
  * Computers.
@@ -85,6 +88,7 @@ export class EndpointsService {
     private readonly remoteAccess: RemoteAccessPolicyService,
     private readonly remoteHealth: RemoteHealthService,
     private readonly sessionEvents: SessionEventsService,
+    private readonly updateTrust: UpdateTrustService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -835,6 +839,7 @@ export class EndpointsService {
     await this.assertComputerReachable(actor, endpointId);
     await this.admitWrite(actor, endpointId);
     await this.refuseOnReadOnlyAgent(endpointId, 'Rotating the password from the console');
+    await this.refuseOnStandardAgent(endpointId, 'Rotating the password from the console', 'rotate');
 
     const node = await this.prisma.rustdeskNode.findUnique({
       where: { endpointId }, select: { id: true, agentSecretHash: true },
@@ -1613,6 +1618,23 @@ export class EndpointsService {
     if (refusal) throw new BadRequestException(refusal);
   }
 
+  /**
+   * 0.202 (§194): the standard (legacy) Windows agent is read-only until it
+   * is migrated to the signed agent. A rotation is refused unless the
+   * heartbeat gate passes (a test database only). A reinstall is also
+   * allowed under portal migration, where the reinstall flag fetches the
+   * migration and nothing else. The heartbeat withholds either way
+   * (standardAgentHandout); this says so up front instead of staging
+   * something that is never delivered.
+   */
+  private async refuseOnStandardAgent(endpointId: string, what: string, kind: 'rotate' | 'reinstall') {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true, updateChannel: true, signedSeenAt: true } });
+    if (!ep || !isWindowsPlatform(ep.platform) || runsSignedAgent({ updateChannel: ep.updateChannel, signedSeenAt: ep.signedSeenAt })) return;
+    const gate = await this.updateTrust.gateForHeartbeat('legacy');
+    if (standardAgentMayRunCode(gate) || (kind === 'reinstall' && gate === 'migrate')) return;
+    throw new ConflictException(standardAgentRefusal(what));
+  }
+
   /** This server's version — what a freshly generated installer reports. */
   private platformVersion(): string {
     try {
@@ -1718,6 +1740,7 @@ export class EndpointsService {
     this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
     await this.admitWrite(actor, id);
     await this.refuseOnReadOnlyAgent(id, 'Reinstalling the agent from the console');
+    await this.refuseOnStandardAgent(id, 'Reinstalling the agent from the console', 'reinstall');
 
     const node = await this.prisma.rustdeskNode.findUnique({
       where: { endpointId: id },

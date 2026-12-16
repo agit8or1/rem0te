@@ -114,7 +114,7 @@ export class AgentAutoMigrationService implements OnModuleInit, OnModuleDestroy 
   private async gateNow() {
     const [settings, trust] = await Promise.all([this.settings(), this.updateTrust.mode()]);
     const { agent } = this.published();
-    const g = gate({ settings, repoConfigured: this.updateTrust.isConfigured(), publishedSha256: agent?.sha256 ?? null, trustMode: trust.mode });
+    const g = gate({ settings, repoConfigured: this.updateTrust.isConfigured(), publishedSha256: agent?.sha256 ?? null, trustMode: trust.mode, legacyRetired: trust.legacyRetired });
     return { settings, trust, agent, gate: g };
   }
 

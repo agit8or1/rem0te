@@ -323,11 +323,45 @@ as `reboot` (see *The trade-off* above).
 
 ## Containment of the legacy path
 
-Security → Update signing has two settings:
+**From 0.202, *Legacy allowed* is retired** (§194, `sec.standard-agent-portal-trust`, the owner's
+decision of 2026-12-14). A standard (legacy) agent cannot verify anything the portal sends, so it is
+**read-only until it is migrated** to the signed agent, whatever the setting:
+
+- It keeps reporting: check-ins, its live sample, inventory and the other fixed read-only collections,
+  the read-only diagnostics catalog, monitoring and chat.
+- The portal hands it nothing that runs code or changes the computer: no RustDesk update, no reinstall
+  or agent update, no password rotation, and (as before) no approved action, script, patch, terminal,
+  file transfer or Managed Secure Access. The console refuses Rotate password, Reinstall agent and Update
+  agent for it (`409 STANDARD_AGENT_READ_ONLY`) instead of staging something that is never delivered,
+  and rotate-after-use skips it.
+- The one thing that may still run on it is its move to the signed agent.
+
+*Legacy allowed* cannot be chosen: the console no longer offers it, `PUT /admin/update-trust/mode` refuses
+it with `400 LEGACY_ALLOWED_RETIRED` (no review is even requested), and a review asking for it cannot be
+approved (`409`).
+
+**Upgrading a server that was in Legacy allowed.** At start-up (and on any read of the setting) the API
+moves a stored *Legacy allowed* to *Signed only* by one conditional write, stamps `legacyRetiredAt`, and
+turns portal migration off (under Legacy allowed it changed nothing; carried into Signed only it would hand
+every standard agent the migration at once). It is audited once: `PLATFORM_SETTINGS_UPDATED` with reason
+`legacy_allowed_retired`, no person, and the before and after. An open review asking for Legacy allowed is
+superseded, and that is audited too. On such a server the per-computer migration that Legacy allowed
+allowed stays open: *Upgrade to full agent* on a device's page and the automatic migration (canary first)
+keep working, and the page shows *Legacy allowed retired*.
+
+**A server with no signed repository** (*Unsigned: no signing configured*) still serves its legacy
+installer to a person who runs it, but no heartbeat asks a standard agent to fetch it, and no password
+rotation reaches it. Set up signed releases to update or migrate anything.
+
+Test databases may still hold `legacy_allowed`: an API started with `NODE_ENV=test` and
+`LEGACY_AGENT_CODE_TEST=on` exactly keeps 0.193's behaviour for the suites that drive standard agents.
+Production never runs with `NODE_ENV=test`, so the switch is ignored there.
+
+The settings as they were before 0.202, for reference:
 
 | Setting | Legacy agents | `windows.ps1` | Changing it |
 |---|---|---|---|
-| **Legacy allowed** | Behave as before | The legacy installer | Moving here from *signed only* needs review |
+| **Legacy allowed** (retired in 0.202) | Behaved as before | The legacy installer | Can no longer be chosen |
 | **Signed only** (the default once a repository is configured, 0.193) | Get no reinstall or update trigger from the heartbeat | A refusal that runs nothing | Takes effect at once |
 | **Signed only + portal migration** | Get the reinstall trigger only | A short script that downloads the signed agent, checks it against the digest the portal pins, and runs `migrate` | Turning portal migration on needs review |
 
@@ -347,8 +381,8 @@ From 0.193 the setting is a choice, never a default:
 | a signed repository is configured | **Signed only**, recorded once and audited (`PLATFORM_SETTINGS_UPDATED`, reason `signing_configured_default`, no person) | *Signed only* |
 | no signed repository | **Legacy allowed**, because the legacy path is then the only way anything installs | *Unsigned: no signing configured*, with a warning |
 
-Once recorded, the choice stays: a repository that later goes missing does not reopen the legacy path. Choosing
-*Legacy allowed* afterwards is the same reviewed widening as before.
+Once recorded, the choice stays: a repository that later goes missing does not reopen the legacy path. From 0.202
+*Legacy allowed* can no longer be chosen at all (above).
 
 **Upgrading.** Migration 0164 keeps a *Legacy allowed* that someone chose, because the choice was audited when it
 was set. Every other *Legacy allowed* was the old default, and is cleared. On a server with a signed repository, the
@@ -356,8 +390,8 @@ first read after the upgrade then records *Signed only*, and from then on legacy
 still have legacy agents, the staged path is:
 
 1. Before upgrading, look at **Windows agents** on this page. With no legacy agents, there is nothing to do.
-2. With legacy agents, either choose *Legacy allowed* before upgrading (audited, kept by the migration), or allow
-   **portal migration** after upgrading (reviewed). Portal migration hands each legacy agent one script that
+2. With legacy agents, allow **portal migration** after upgrading (reviewed). (Before 0.202 you could also
+   choose *Legacy allowed*; from 0.202 a stored one is retired, above.) Portal migration hands each legacy agent one script that
    installs the signed agent, pinned to its digest.
 3. Move them: one device from the console, automatic migration (canary first), or GPO/Intune with
    `rem0te-agent.exe migrate` (*Moving existing agents*, below).
@@ -571,8 +605,9 @@ Until 0.36 a signed agent ran `rem0te-agent.exe update` only when a heartbeat
 response carried `updateRustdesk` or `reinstallAgent` — when someone clicked
 *Check for update now*, or a rollout asked. Nothing checked on a schedule,
 whatever the Agent card's *Portal update mode* said (that is the portal's
-Legacy allowed / Signed only setting: what it hands **standard** agents, not how
-often a signed one checks).
+Signed only setting: what it hands **standard** agents, not how often a signed
+one checks. From 0.202 a standard agent is read-only in every mode but for its
+migration, and *Legacy allowed* is retired).
 
 From 0.36 two things ask, both through the same `update` code path, so both
 are refused by the signed pause and install only what signed metadata lists:

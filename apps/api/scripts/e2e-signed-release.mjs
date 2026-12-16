@@ -198,7 +198,7 @@ async function main() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
   savedPin = (await prisma.platformSettings.findUnique({ where: { id: 'singleton' } }))?.rustdeskPinnedVersion ?? null;
-  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { rustdeskPinnedVersion: '9.9.1', updateTrustMode: 'legacy_allowed', legacyPortalMigration: false }, create: { id: 'singleton', rustdeskPinnedVersion: '9.9.1' } });
+  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { rustdeskPinnedVersion: '9.9.1', updateTrustMode: 'legacy_allowed', legacyPortalMigration: false, legacyRetiredAt: null }, create: { id: 'singleton', rustdeskPinnedVersion: '9.9.1' } });
   const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
   const A = await prisma.customer.create({ data: { tenantId: tenant.id, name: `${TAG} Acme` } });
   const B = await prisma.customer.create({ data: { tenantId: tenant.id, name: `${TAG} Birch` } });

@@ -259,6 +259,9 @@ async function ensureSeeded() {
 function startApi({ standalone = false } = {}) {
   const env = {
     ...process.env, NODE_ENV: 'test', PORT: String(API_PORT), DATABASE_URL: DB,
+    // 0.202 (§194): this suite drives standard computers, so it keeps a stored
+    // legacy_allowed with the test switch (NODE_ENV=test only).
+    LEGACY_AGENT_CODE_TEST: 'on',
     // 0.189 (§179): the proposed ClientSt0r features this suite drives are off unless switched on.
     CLIENTST0R_PROPOSED_FEATURES: 'device_timeline_v1,ticket_create_request_v1,security_findings_v1',
     JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),

@@ -19,6 +19,7 @@ import { readOnlyAgentOs } from '../common/platform';
 import { agentMeetsContract, AGENT_CONTRACT_VERSION } from '../common/agent-contract';
 import { refusalOf, type BulkResult } from '../device-views/rules';
 import { AgentAutoUpdateService } from '../agent-auto-update/agent-auto-update.service';
+import { standardAgentMayRunCode } from '../update-trust/standard-agent';
 
 export type AgentKind = 'standard' | 'signed' | 'linux' | 'macos' | 'rustdesk-only' | 'unknown';
 
@@ -48,6 +49,9 @@ type BulkTarget = { id: string; name: string; customerId: string | null };
  * computer is a 404), and the migration status list from
  * acl.endpointVisibilityWhere.
  */
+/** 0.202 (§194): what the Agent card says about a standard agent while it is read-only. */
+const STANDARD_READ_ONLY_TEXT = 'Read-only until migrated: the standard agent cannot verify what the portal sends, so the portal hands it nothing to run or change (no update, reinstall or password rotation). It still reports. Upgrade it to the full (signed) agent below.';
+
 @Injectable()
 export class AgentUpgradeService {
   private readonly logger = new Logger('AgentUpgrade');
@@ -118,6 +122,10 @@ export class AgentUpgradeService {
     const served = this.updateTrust.agentTarget();
     const versionView = this.updateTrust.agentVersionOf(ep);
     const mode = await this.updateTrust.mode();
+    // 0.202 (§194): a standard agent is read-only unless the gate passes (it
+    // does only on a test database); its migration stays offered.
+    const standardGate = kind === 'standard' ? await this.updateTrust.gateForHeartbeat('legacy') : 'pass';
+    const standardReadOnly = kind === 'standard' && !standardAgentMayRunCode(standardGate);
     const pause = await this.containment.blocking('updates', ep.customerId);
     const pauseText = pause ? pauseMessage(pause, 'updates') : null;
     const server = this.platformVersion();
@@ -154,7 +162,7 @@ export class AgentUpgradeService {
       const why = ep.status === 'ARCHIVED' ? 'Archived: nothing is sent to an archived computer.'
         : !hasSecret ? 'This computer has never authenticated with a device secret. Re-run the installer on it once.'
           : pauseText ? pauseText
-            : kind === 'standard' && mode.mode === 'signed_only' && !mode.legacyPortalMigration ? 'This portal is in Signed only, which hands standard agents nothing to run. Upgrade it to the signed agent instead (locally or through GPO/Intune in this mode).'
+            : standardReadOnly && standardGate !== 'migrate' ? STANDARD_READ_ONLY_TEXT
               : null;
       update = { possible: !why, label, reason: why };
     }
@@ -204,6 +212,8 @@ export class AgentUpgradeService {
       versionView,
       // 0.51: a standard heartbeat still reporting beside the signed agent.
       dualAgent: dualAgentWarning(ep),
+      // 0.202 (§194): the standard agent only reports until it is migrated.
+      readOnly: standardReadOnly ? { text: STANDARD_READ_ONLY_TEXT } : null,
       server,
       current,
       channel: kind === 'signed' ? 'signed' : isWindows(ep.platform) ? 'standard' : null,
@@ -211,7 +221,9 @@ export class AgentUpgradeService {
       lastUpdate: ep.agentUpdateCheckedAt ? { checkedAt: ep.agentUpdateCheckedAt, result: ep.agentUpdateResult } : null,
       portal: {
         mode: mode.mode, legacyPortalMigration: mode.legacyPortalMigration,
-        modeLabel: mode.mode === 'legacy_allowed' ? 'Legacy allowed' : mode.legacyPortalMigration ? 'Signed only + portal migration' : 'Signed only',
+        legacyRetired: mode.legacyRetired,
+        modeLabel: mode.mode === 'legacy_allowed' ? (mode.modeSource === 'unsigned' ? 'Unsigned: no signing configured' : 'Legacy allowed')
+          : mode.legacyPortalMigration ? 'Signed only + portal migration' : mode.legacyRetired ? 'Signed only (Legacy allowed retired)' : 'Signed only',
         repository: this.updateTrust.isConfigured(), signedAgentSha256: served?.sha256 ?? null,
       },
       updatesPaused: pauseText,
@@ -244,9 +256,12 @@ export class AgentUpgradeService {
     await this.containment.assertOpen('updates', ep.customerId);
     const kind = this.kindOf(ep);
     if (kind === 'standard') {
-      const mode = await this.updateTrust.mode();
-      if (mode.mode === 'signed_only' && !mode.legacyPortalMigration) {
-        throw new ConflictException({ code: 'SIGNED_ONLY', message: 'This portal is in Signed only, which hands standard agents nothing to run, so a reinstall would never be delivered. Upgrade it to the signed agent locally or through GPO/Intune.' });
+      // 0.202 (§194): only portal migration (the reinstall flag fetches the
+      // migration) or the test switch makes a standard agent's reinstall mean
+      // anything; anywhere else it is read-only until migrated.
+      const gate = await this.updateTrust.gateForHeartbeat('legacy');
+      if (gate !== 'pass' && gate !== 'migrate') {
+        throw new ConflictException({ code: 'STANDARD_AGENT_READ_ONLY', message: STANDARD_READ_ONLY_TEXT });
       }
     }
     const r = await this.endpoints.requestAgentReinstall(actor, id);

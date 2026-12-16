@@ -20,8 +20,9 @@ import { useAsks } from '@/lib/confirm-policy';
  * Read-mostly. The repository is signed offline with rem0te-release; this
  * portal only mirrors it, so everything under "Repository" is what the portal
  * is serving, not something it vouches for — the agents verify. The one
- * control is the trust mode: tightening applies at once, loosening goes to an
- * independent reviewer (Technician Access → Reviews).
+ * control is portal migration: turning it off applies at once, turning it on
+ * goes to an independent reviewer (Technician Access → Reviews). From 0.202
+ * (§194) Legacy allowed is retired: it is not offered, and the API refuses it.
  */
 
 type Role = { version: number; expires: string };
@@ -39,6 +40,10 @@ type Status = {
   legacyPortalMigration: boolean;
   /** 0.193: `unsigned` = nobody chose and there is no signed repository, so the legacy path is the only one. */
   modeSource?: 'chosen' | 'unsigned';
+  /** 0.202 (§194): a stored Legacy allowed was retired to signed only. */
+  legacyRetired?: boolean;
+  /** 0.202: standard agents left to migrate (Windows, not archived). */
+  standardAgents?: number;
   inventory: { counts: { signed: number; legacy: number; signedBehindRoot: number }; currentRootVersion: number | null; legacy: Agent[]; behindRoot: Agent[] };
 };
 
@@ -149,10 +154,11 @@ export default function UpdateSigningPage() {
             <CardHeader><CardTitle className="text-sm">Legacy update path</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">
               <p className="text-muted-foreground">
-                Standard (legacy) agents update by running whatever installer this portal serves, unsigned, as SYSTEM. In{' '}
-                <strong>signed only</strong> the portal hands them nothing to run, and new devices install the signed agent.
-                Once a signed repository is configured, signed only is the default. Moving away from it, or allowing
-                portal-mediated migration, is reviewed by a second person.
+                A standard (legacy) agent cannot verify anything the portal sends, so from 0.202 it is <strong>read-only until it is
+                migrated</strong>: it keeps reporting (check-ins, inventory, monitoring), and the portal hands it no update, reinstall,
+                password rotation or anything else that runs code or changes the device. The one exception is its move to the signed
+                agent. <em>Legacy allowed</em> is retired and cannot be chosen. Allowing portal-mediated migration is reviewed by a
+                second person.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <span>Mode:</span>
@@ -160,33 +166,36 @@ export default function UpdateSigningPage() {
                   {data.mode === 'signed_only' ? 'Signed only' : data.modeSource === 'unsigned' ? 'Unsigned: no signing configured' : 'Legacy allowed'}
                 </Badge>
                 {data.mode === 'signed_only' && <Badge variant="outline">Portal migration {data.legacyPortalMigration ? 'on' : 'off'}</Badge>}
+                {data.legacyRetired && <Badge variant="outline" data-testid="legacy-retired">Legacy allowed retired</Badge>}
               </div>
+              {data.legacyRetired && (
+                <p className="text-sm text-muted-foreground" data-testid="legacy-retired-note">
+                  This server was in <em>Legacy allowed</em>. On upgrade it was moved to signed only (recorded in the audit log), and
+                  standard agents became read-only. Upgrading one to the full agent from its page, and the automatic migration, still work.
+                </p>
+              )}
               {data.mode === 'legacy_allowed' && (
                 <p className="flex items-start gap-1.5 text-sm text-status-warning" role="note" data-testid="legacy-trust-warning">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
                     {data.modeSource === 'unsigned'
-                      ? 'This server has no signed update repository, so every Windows agent installs and updates by running PowerShell this portal serves, unsigned. Anyone who controls the portal controls those devices. Set up signed releases (docs/update-signing.md); signed only then becomes the default.'
-                      : 'Legacy allowed was chosen: standard agents run PowerShell this portal serves, unsigned, as SYSTEM. Anyone who controls the portal controls those devices. Migrate them to the signed agent and switch to signed only.'}
+                      ? 'This server has no signed update repository. Standard agents installed by hand still report, but nothing can be updated or migrated from here until signed releases are set up (docs/update-signing.md); signed only then becomes the default.'
+                      : 'Legacy allowed is set on this test database. It cannot be chosen in the console or through the API.'}
                   </span>
                 </p>
               )}
-              <div className="flex flex-wrap gap-2">
-                {data.mode === 'legacy_allowed' ? (
-                  <Button size="sm" disabled={!m?.configured || setMode.isPending} onClick={() => setMode.mutate({ mode: 'signed_only', legacyPortalMigration: false })}>
-                    <ShieldCheck className="mr-2 h-4 w-4" />Switch to signed only
+              {data.mode === 'signed_only' && (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={setMode.isPending} onClick={() => setMode.mutate({ mode: 'signed_only', legacyPortalMigration: !data.legacyPortalMigration })}>
+                    {data.legacyPortalMigration ? 'Turn portal migration off' : 'Allow portal migration (reviewed)'}
                   </Button>
-                ) : (
-                  <>
-                    <Button size="sm" variant="outline" disabled={setMode.isPending} onClick={() => setMode.mutate({ mode: 'signed_only', legacyPortalMigration: !data.legacyPortalMigration })}>
-                      {data.legacyPortalMigration ? 'Turn portal migration off' : 'Allow portal migration (reviewed)'}
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={setMode.isPending} onClick={() => setMode.mutate({ mode: 'legacy_allowed', legacyPortalMigration: false })}>
-                      Allow legacy again (reviewed)
-                    </Button>
-                  </>
-                )}
-              </div>
+                </div>
+              )}
+              {data.mode === 'legacy_allowed' && data.modeSource !== 'unsigned' && m?.configured && (
+                <Button size="sm" disabled={setMode.isPending} onClick={() => setMode.mutate({ mode: 'signed_only', legacyPortalMigration: false })}>
+                  <ShieldCheck className="mr-2 h-4 w-4" />Switch to signed only
+                </Button>
+              )}
               {!m?.configured && data.mode === 'legacy_allowed' && <p className="text-xs text-muted-foreground">Signed only needs a configured repository.</p>}
             </CardContent>
           </Card>
@@ -196,7 +205,7 @@ export default function UpdateSigningPage() {
             <CardContent className="space-y-3 text-sm">
               <div className="flex flex-wrap gap-4">
                 <span className="flex items-center gap-1"><CheckCircle2 className="h-4 w-4 text-status-success" />{inv?.counts.signed ?? 0} signed</span>
-                <span className="flex items-center gap-1"><AlertTriangle className="h-4 w-4 text-status-warning" />{inv?.counts.legacy ?? 0} legacy</span>
+                <span className="flex items-center gap-1" data-testid="standard-agents-left"><AlertTriangle className="h-4 w-4 text-status-warning" />{inv?.counts.legacy ?? 0} standard, read-only until migrated</span>
                 {!!inv?.counts.signedBehindRoot && <span>{inv.counts.signedBehindRoot} signed but behind root v{inv.currentRootVersion}</span>}
               </div>
               <p className="text-xs text-muted-foreground">
@@ -225,7 +234,7 @@ export default function UpdateSigningPage() {
               </p>
               <p className="text-xs text-muted-foreground">
                 Or one device at a time from the console (0.34): <strong>Upgrade to full agent</strong> at the top of a device’s page or on its Agent card, or for a
-                selection on All devices. It needs {askMigrate ? 'a fresh sign-in and ' : ''}a reason, is refused in <em>Signed only</em> without portal migration, and is
+                selection on All devices. It needs {askMigrate ? 'a fresh sign-in and ' : ''}a reason, is refused in <em>Signed only</em> without portal migration (unless Legacy allowed was retired here), and is
                 followed on <Link className="underline" href="/endpoints/agent-migrations">Agent migrations</Link>. From 0.37 the portal also moves them
                 by itself, one canary first: see <Link className="underline" href="/endpoints/full-agent">Full agent</Link>.
               </p>

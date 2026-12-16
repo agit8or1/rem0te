@@ -78,6 +78,7 @@ const SHA = 'a'.repeat(64), OTHER = 'b'.repeat(64);
   check('no repository', g({ repoConfigured: false }) === 'no_repository');
   check('no signed agent published', g({ publishedSha256: null }) === 'no_release' && g({ publishedSha256: 'xyz' }) === 'no_release');
   check('Signed only: nothing, whatever portal migration says', g({ trustMode: 'signed_only' }) === 'signed_only');
+  check('0.202 (§194): Signed only after Legacy allowed was retired: runs (the migration it allowed continues)', g({ trustMode: 'signed_only', legacyRetired: true }) === null);
   check('every gate reason has a sentence', Object.keys(R.GATE_TEXT).length === 5 && Object.values(R.GATE_TEXT).every((t) => t.length > 20));
 }
 

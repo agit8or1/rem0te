@@ -156,7 +156,8 @@ const code = (r) => r.body?.code ?? r.body?.message?.code;
 const msg = (r) => `HTTP ${r.status} ${r.text.slice(0, 300)}`;
 const hb = (ep, extra = {}) => req('POST', '/enrollment/heartbeat', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, ...extra } }).then((r) => r.body?.data ?? r.body);
 const signedHb = (ep, digest, extra = {}) => hb(ep, { updateChannel: 'signed', trustRootVersion: 1, targetsVersion: 3, agentSha256: digest, ...extra });
-const setMode = (mode, legacyPortalMigration = false) => prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: mode, legacyPortalMigration }, create: { id: 'singleton', updateTrustMode: mode, legacyPortalMigration } });
+// 0.202 (§194): legacy_allowed means something only to an API under LEGACY_AGENT_CODE_TEST=on (run-e2e.sh exports it).
+const setMode = (mode, legacyPortalMigration = false) => prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: mode, legacyPortalMigration, legacyRetiredAt: null }, create: { id: 'singleton', updateTrustMode: mode, legacyPortalMigration } });
 const rolloutOf = (digest) => prisma.agentAutoMigration.findUnique({ where: { targetSha256: digest } });
 const autoMigs = (where = {}) => prisma.agentMigration.findMany({ where: { automatic: true, endpointId: { in: fixtureIds }, ...where }, orderBy: { requestedAt: 'asc' } });
 const overview = (s, q = '') => req('GET', `/agent-signing/overview${q}`, { s });

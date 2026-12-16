@@ -481,7 +481,7 @@ export function DeviceList() {
                 <Bookmark className="h-4 w-4 sm:mr-1.5" aria-hidden="true" /><span className="hidden max-w-[10rem] truncate sm:inline">{viewLabel}</span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-h-[70vh] w-72 overflow-y-auto">
+            <DropdownMenuContent align="end" className="max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] w-72 overflow-y-auto">
               <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Built in (they keep the customer filter)</DropdownMenuLabel>
               {builtins.map((v) => (
                 <DropdownMenuItem key={v.id} onSelect={() => applyBuiltin(v)} data-testid={`builtin-${v.id}`} title={v.description}>
