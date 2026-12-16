@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Copy, KeyRound } from 'lucide-react';
-import { adoptionApi, type DeploymentKey } from '@/lib/api-client';
+import { adoptionApi, posixInstallApi, type DeploymentKey } from '@/lib/api-client';
+import { legacyOffered, type PosixInstallInfo } from '@/lib/posix-verified';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -162,7 +163,13 @@ function Instructions({ keyValue, onKey }: { keyValue: string; onKey: (k: string
   const origin = useBrowserValue(() => window.location.origin, '');
   const valid = KEY_RE.test(keyValue);
   // The placeholder, never a real key, when none is entered: the page is safe to screenshot.
-  const recipes = useMemo(() => deploymentRecipes(origin || 'https://portal.example.com', valid ? keyValue : '<DEPLOYMENT-KEY>'), [origin, keyValue, valid]);
+  // 0.204 (§197): the verified Linux and macOS command, when this server publishes it.
+  const posix = useQuery<PosixInstallInfo | null>({
+    queryKey: ['posix-install-info'],
+    queryFn: () => posixInstallApi.info().then((r) => (r.data?.data ?? null) as PosixInstallInfo | null).catch(() => null),
+    staleTime: 60_000,
+  }).data ?? null;
+  const recipes = useMemo(() => deploymentRecipes(origin || 'https://portal.example.com', valid ? keyValue : '<DEPLOYMENT-KEY>', posix), [origin, keyValue, valid, posix]);
   const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast({ title: 'Copied' })).catch(() => undefined);
   const [sum, setSum] = useState<string | null>(null);
   async function checksum() {
@@ -194,7 +201,7 @@ function Instructions({ keyValue, onKey }: { keyValue: string; onKey: (k: string
           {recipes.map((r) => (
             <TabsContent key={r.id} value={r.id} className="mt-3 space-y-3">
               <RecipeView r={r} copy={copy} />
-              {r.id === 'linux' && (
+              {r.id === 'linux' && legacyOffered(posix) && (
                 <div className="space-y-1">
                   <Button size="sm" variant="outline" disabled={!valid} onClick={checksum}>Compute the script’s SHA-256 now</Button>
                   {sum && <p className="text-xs font-mono break-all">{sum}</p>}

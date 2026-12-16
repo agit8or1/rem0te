@@ -10,7 +10,11 @@
 #      into that copy's trustroot/root.json (never into the checkout);
 #   2. build rem0te-agent.exe and rem0te-tray.exe (windows/amd64, -trimpath)
 #      and the release tool, and check the agent embeds the root;
-#   3. build windows/install.ps1 with apps/api/scripts/build-signed-installer.mjs;
+#   3. build windows/install.ps1 with apps/api/scripts/build-signed-installer.mjs,
+#      and (0.204, §197) linux/install.sh, macos/install.sh and
+#      posix/bootstrap.sh with build-signed-posix-installers.mjs — the
+#      fleet-wide Linux and macOS installers and the bootstrap that verifies
+#      them against this chain before running one;
 #   4. fetch the RustDesk build the portal pins (else the latest), checked
 #      against the SHA-256 GitHub publishes, cached;
 #   5. sign a copy of the signing repository with rem0te-release, adding
@@ -142,6 +146,20 @@ as_owner env -i PATH="$SAFE_PATH" "$NODE" "$BUILD/src/apps/api/scripts/build-sig
 [[ -s $BUILD/out/install.ps1 ]] || die "install.ps1 was not built"
 grep -Fq "\$AGENT_VERSION = '$VERSION'" "$BUILD/out/install.ps1" || die "install.ps1 does not carry agent version $VERSION"
 
+# 0.204 (§197): the verified Linux and macOS install. Built as the checkout's
+# owner, like install.ps1, into a directory that owner can write and the
+# release user then copies from; nothing in it is per server or per computer.
+say "building the Linux and macOS installers and their verifying bootstrap (as $(stat -c %U "$SOURCE_DIR"), from the archive)"
+POSIX_TMP=$(as_owner mktemp -d)
+as_owner env -i PATH="$SAFE_PATH" "$NODE" "$BUILD/src/apps/api/scripts/build-signed-posix-installers.mjs" \
+    --from-source --typescript "$TYPESCRIPT_DIR" --out-dir "$POSIX_TMP" >> "$LOG_FILE" 2>&1 || die "the Linux and macOS installers were not built (see $LOG_FILE)"
+for f in linux-install.sh macos-install.sh bootstrap.sh; do
+  as_release 022 /bin/sh -c 'cat > "$0"' "$BUILD/out/posix-$f" < "$POSIX_TMP/$f"
+  [[ -s $BUILD/out/posix-$f ]] || die "$f was not built"
+done
+as_owner rm -rf "$POSIX_TMP"
+grep -Fq "AGENT_VERSION='$VERSION'" "$BUILD/out/posix-linux-install.sh" || die "linux/install.sh does not carry agent version $VERSION"
+
 # ── RustDesk ────────────────────────────────────────────────────────────────
 RD=${rd_override:-${RUSTDESK_VERSION:-}}
 if [[ -z $RD && -n ${PORTAL_ENV:-} && -r $PORTAL_ENV ]]; then
@@ -185,7 +203,10 @@ args=(release -repo "$BUILD/repo"
   -targets-key "$KEY_DIR/targets.pem" -snapshot-key "$KEY_DIR/snapshot.pem" -timestamp-key "$KEY_DIR/timestamp.pem"
   -add "windows/rem0te-agent.exe=$BUILD/out/rem0te-agent.exe" -custom "windows/rem0te-agent.exe=$custom"
   -add "windows/rem0te-tray.exe=$BUILD/out/rem0te-tray.exe" -custom "windows/rem0te-tray.exe=$custom"
-  -add "windows/install.ps1=$BUILD/out/install.ps1")
+  -add "windows/install.ps1=$BUILD/out/install.ps1"
+  -add "linux/install.sh=$BUILD/out/posix-linux-install.sh" -custom "linux/install.sh=$custom"
+  -add "macos/install.sh=$BUILD/out/posix-macos-install.sh" -custom "macos/install.sh=$custom"
+  -add "posix/bootstrap.sh=$BUILD/out/posix-bootstrap.sh" -custom "posix/bootstrap.sh=$custom")
 [[ -n $approval_build ]] && args+=(-add "approval/keys.json=$approval_build")
 [[ -n $msa_build ]] && args+=(-add "msa/grant-keys.json=$msa_build")
 if [[ $(repo_info "$WORK_REPO" target "windows/rustdesk/$rd_name") != "${A[SHA256]}" ]]; then

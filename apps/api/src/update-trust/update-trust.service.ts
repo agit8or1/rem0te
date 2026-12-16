@@ -8,6 +8,8 @@ import { TrustChangeService } from '../security-controls/trust-change.service';
 import { agentVersionView, servedVersionOf, type AgentVersionFacts, type AgentVersionView, type ServedAgentBuild } from '../common/agent-version-view';
 import { MSA_GRANT_KEYS_SCHEMA, MSA_GRANT_KEYS_TARGET } from '../msa/grant-key-commands';
 import { legacyCodeForTests, standardAgentGate, type HeartbeatGate } from './standard-agent';
+import { createHash } from 'crypto';
+import { posixMetaParts, posixMetaSource } from './posix-meta';
 
 /**
  * The portal's side of the signed update chain: a read-only mirror.
@@ -38,6 +40,23 @@ const AGENT_TARGET = 'windows/rem0te-agent.exe';
 /** The tray (0.36): the same signed bytes the standard agent's installer downloads and pins. */
 const TRAY_TARGET = 'windows/rem0te-tray.exe';
 const INSTALLER_TARGET = 'windows/install.ps1';
+/**
+ * The verified Linux and macOS install (0.204, sec.posix-install-trust, §197):
+ * the signed fleet-wide installers and the verifying bootstrap, all signed by
+ * the release signer's publish from the release commit.
+ */
+export const POSIX_INSTALL_TARGETS = { linux: 'linux/install.sh', macos: 'macos/install.sh', bootstrap: 'posix/bootstrap.sh' } as const;
+
+export interface PosixTargetView { name: string; sha256: string; length: number; version: string | null; commit: string | null }
+export interface PosixInstallView {
+  /** True when the bootstrap and at least one platform's installer are published. */
+  available: boolean;
+  /** SHA-256 of metadata/1.root.json as served: the value the operator pins, the root the Windows agent embeds. */
+  rootSha256: string | null;
+  bootstrap: PosixTargetView | null;
+  linux: PosixTargetView | null;
+  macos: PosixTargetView | null;
+}
 
 interface Role { version: number; expires: string }
 interface TargetEntry { length: number; hashes: { sha256?: string }; custom?: Record<string, unknown> }
@@ -182,6 +201,49 @@ export class UpdateTrustService implements OnApplicationBootstrap {
   }
 
   agentTarget() { return this.targetFile(AGENT_TARGET); }
+
+  /**
+   * One metadata file as the POSIX bootstrap reads it (0.204, §197): the
+   * canonical bytes its signatures cover, or the signatures as lines. Null
+   * (404) for a name outside the closed pattern or a file that is missing
+   * or not signed metadata. Served unverified, as everything here is.
+   */
+  posixMeta(file: string): Buffer | null {
+    const src = posixMetaSource(file);
+    if (!src) return null;
+    let raw: string;
+    try { raw = fs.readFileSync(this.metadataPath(src.metadataFile), 'utf8'); } catch { return null; }
+    const parts = posixMetaParts(raw);
+    if (!parts) return null;
+    return src.part === 'signed' ? parts.signed : Buffer.from(parts.sigs, 'utf8');
+  }
+
+  /**
+   * What the console needs to show the verified Linux and macOS command
+   * (0.204, §197), read as served. The pinned value is the SHA-256 of
+   * 1.root.json: the operator compares it once with the signer's status
+   * command on the server (STATUS_COMMAND, agent-migration.ts), which reads
+   * the same file without the portal's TLS in between.
+   */
+  posixInstall(): PosixInstallView {
+    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null };
+    if (!this.isConfigured()) return none;
+    let rootSha256: string | null;
+    try { rootSha256 = createHash('sha256').update(fs.readFileSync(this.metadataPath('1.root.json'))).digest('hex'); } catch { rootSha256 = null; }
+    const entries = (this.loadServed()?.targets?.signed.targets ?? {}) as Record<string, TargetEntry>;
+    const view = (name: string): PosixTargetView | null => {
+      const f = this.targetFile(name);
+      if (!f) return null;
+      const c = entries[name]?.custom ?? {};
+      const version = typeof c.version === 'string' && /^\d+\.\d+\.\d+$/.test(c.version) ? c.version : null;
+      const commit = typeof c.commit === 'string' && /^[0-9a-f]{40}$/.test(c.commit) ? c.commit : null;
+      return { name, sha256: f.sha256, length: f.length, version, commit };
+    };
+    const bootstrap = view(POSIX_INSTALL_TARGETS.bootstrap);
+    const linux = view(POSIX_INSTALL_TARGETS.linux);
+    const macos = view(POSIX_INSTALL_TARGETS.macos);
+    return { available: !!(rootSha256 && bootstrap && (linux || macos)), rootSha256, bootstrap, linux, macos };
+  }
 
   /**
    * The published signed agent for display (0.70.1): its sha256 and the

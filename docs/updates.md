@@ -605,6 +605,18 @@ See *The default is signed only once signing is configured* in
 
 All of this is described in [update-signing.md](update-signing.md).
 
+**Linux and macOS installers (0.204).** Every publish from 0.204 also signs
+`linux/install.sh`, `macos/install.sh` and `posix/bootstrap.sh` with the
+release's `{version, commit}`, built from the same commit (`git archive`) by
+`apps/api/scripts/build-signed-posix-installers.mjs`; anyone can rebuild them
+from the tag and compare SHA-256s. Nothing per server or per computer is in
+them, so one signature covers every server. Add device then offers the
+verified command ([clients.md](clients.md)), and `sudo rem0te-signed-status`
+prints the two values it pins. A server published before 0.204 has none of
+these targets until the next `sudo rem0te-signed-publish` (or `--republish`);
+until then the console offers only the one-liner, labelled unverified. The
+Linux and macOS agents still do not update themselves: re-run the command.
+
 ## Staged rollouts (v0.20)
 
 **Patching → Client rollouts** controls **which** version, **when**, to

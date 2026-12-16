@@ -197,8 +197,8 @@ export const OBJECT_SCOPE_NONE_ROUTES: Readonly<Record<string, { why: string; ro
     routes: ['probe'],
   },
   PublicController: {
-    why: 'Installers for a computer with no session. :platform picks a script; :token is an enrolment token that is used only when its hash matches a usable token (usableToken), and otherwise the generic script is served.',
-    routes: ['getWindowsInstallScript', 'getLinuxInstallScript', 'getMacInstallScript', 'getInstallScript'],
+    why: 'Installers for a computer with no session. :platform picks a script (posixParams, 0.204 §197: linux or macos, else 404; the fleet-wide RustDesk version and its digests); :token is an enrolment token that is used only when its hash matches a usable token (usableToken), and otherwise the generic script is served.',
+    routes: ['getWindowsInstallScript', 'getLinuxInstallScript', 'getMacInstallScript', 'getInstallScript', 'posixParams'],
   },
   QuickConnectPublicController: {
     why: ':os picks which public Quick Connect download to serve; it names no record.',
@@ -213,8 +213,8 @@ export const OBJECT_SCOPE_NONE_ROUTES: Readonly<Record<string, { why: string; ro
     routes: ['intake', 'submit'],
   },
   UpdateMirrorController: {
-    why: 'The signed update repository\'s metadata files by name (metadataPath allows only the repository\'s own files); the agent verifies them against its pinned root (§43).',
-    routes: ['metadata'],
+    why: 'The signed update repository\'s metadata files by name (metadataPath allows only the repository\'s own files, and posixMeta, 0.204 §197, only the POSIX bootstrap\'s own copies of them); the agent and the POSIX bootstrap verify them against their pinned root (§43, §197).',
+    routes: ['metadata', 'posixMeta'],
   },
 });
 

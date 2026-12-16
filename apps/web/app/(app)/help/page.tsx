@@ -284,6 +284,15 @@ const SECTIONS: Section[] = [
             leaves the agent in place. It has never been run on real Windows. There is no .pkg. For Group Policy or
             Intune, use a deployment key (below) as the TOKEN.
           </li>
+          <li>
+            Linux and macOS, from 0.204: when this server&apos;s signed release includes them, the{' '}
+            <strong className="text-foreground">Verified command</strong> tab gives a command that downloads a signed
+            bootstrap, refuses it unless its SHA-256 matches, and runs the installer only if the signed release names it,
+            checked from the pinned root of trust. The relay and the token are passed to it, never signed into it. Compare
+            the two pinned values once with <code>sudo rem0te-signed-status</code> on the server and keep them. A Mac needs
+            OpenSSL 3 (<code>brew install openssl@3</code>) for the check. The one-line <code>curl … | sudo bash</code>{' '}
+            trusts this portal&apos;s connection and is labelled unverified; on a signed-only server it is not offered.
+          </li>
           <li>Keep the page open. It checks every few seconds and says the device enrolled only when it has.</li>
           <li>It then shows the first health the server has received: online, the agent and its version, and whether the first inventory has arrived. Anything not yet received says so.</li>
           <li>Open the device, or the customer&apos;s monitoring policies, from the last step.</li>

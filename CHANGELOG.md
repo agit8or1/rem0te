@@ -5,6 +5,104 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.204.0] — 2026-12-15 · *Notary*
+
+Linux and macOS computers can now be added with a command that checks the signed release before it runs anything as root.
+
+### Added — Linux and macOS installs that check the release signature (§197, `sec.posix-install-trust`)
+
+**What was wrong.** The only way to add a Linux or macOS computer was
+`curl https://<portal>/api/v1/public/install/linux/<token> | sudo bash`. That
+runs, as root, whatever the portal's address serves: anyone able to serve the
+portal's TLS (a stolen certificate, a compromised proxy, the portal host
+itself) could run code as root on every computer added. 0.189 made the
+installer check the RustDesk package against GitHub's digest, but the script
+itself was signed by nobody. Windows has refused this since the signed agent
+(0.24).
+
+**What changed.**
+
+- `rem0te-signed-publish` signs three more targets on every publish, from the
+  same `git archive` of the release commit and with `{version, commit}`:
+  `linux/install.sh`, `macos/install.sh` and `posix/bootstrap.sh`. The two
+  installers are the existing ones built in a new *signed* mode
+  (`apps/api/src/public/posix-installers.ts`, where the Linux and macOS
+  templates moved, unchanged, from `public.controller.ts`; the scripts the
+  old routes serve are byte-identical to 0.198.2's). Nothing about one server
+  or one computer is in a signed byte: the relay host and key and the token
+  are arguments, and each is checked in the signed installer against a
+  spelled-out character set before use. One signature covers every server.
+  `build-signed-posix-installers.mjs` builds them (from dist, or
+  `--from-source` from the archive as the checkout's owner, transpiling only
+  relative modules in `src/public`).
+- `tools/posix-installer/rem0te-install-verified.sh`, the bootstrap (POSIX sh,
+  curl, openssl, awk). It checks its openssl verifies Ed25519 against an
+  RFC 8032 vector and refuses one that accepts a damaged signature; refuses a
+  `1.root.json` whose SHA-256 is not the pinned one; walks newer roots (each
+  signed by a threshold of the previous root's keys and of its own); verifies
+  timestamp, snapshot and targets by threshold, expiry, type and the version
+  each parent names, and never older than the versions it recorded on this
+  computer last time (`/var/lib/rem0te/install-trust.state`,
+  `/Library/Rem0te/install-trust.state`); downloads `<platform>/install.sh` and
+  refuses it unless its length and SHA-256 are the signed ones; only then runs
+  it. `--verify-only` checks and runs nothing.
+- The portal serves, read only and unverified: `GET /public/updates/posix/
+  <stem>.signed|.sigs` (the canonical JSON each signature covers — a shell
+  cannot compute it — and the signatures as lines; bytes it got wrong fail a
+  signature), `GET /public/install/posix/bootstrap.sh` (the signed target),
+  `GET /public/install/posix/params/linux|macos` (the RustDesk version and
+  GitHub's digests, data only) and `GET /public/install/posix/info`.
+- **Add device** and **Deploy agents** show the **verified command** when the
+  release includes it: it downloads the bootstrap, checks its SHA-256 with
+  `sha256sum -c` (`shasum -a 256 -c` on a Mac), and passes the root pin, relay,
+  key and token. The one-liner is labelled *unverified*; on a **signed only**
+  server with the verified install published it is not offered at all.
+- `sudo rem0te-signed-status` prints the two pinned values from the published
+  directory on the server, so the operator can check them once without the
+  portal (the console arrives over the TLS the command guards against).
+
+**What to do.** After deploying, run `sudo rem0te-signed-publish` (a new
+version publishes the new targets); until then the console offers only the
+unverified one-liner, as before. Compare the two values Add device shows with
+`sudo rem0te-signed-status` once and keep them. A Mac needs OpenSSL 3
+(`brew install openssl@3`): macOS's own `openssl` (LibreSSL 3.3) cannot verify
+Ed25519, and the bootstrap stops before installing without it.
+
+**Not yet proven.** It has never run on a real Linux or macOS endpoint. The
+proof is `unit-posix-verify.mjs` (CI `check`: a repository signed with Node's
+Ed25519, the bootstrap under dash, bash and BusyBox sh with mawk, gawk and
+BusyBox awk; a changed installer, a wrong pin, an expired timestamp, rollback
+of each role, a wrong-role key, an unmet threshold, a bad root rotation, a lying
+openssl and hostile parameters all refused before anything runs) and
+`e2e-posix-verified-install.mjs` (run-e2e.sh with the release tool: the served
+canonical bytes verify against go-tuf's signatures, a genuine installer runs to
+its root check under three shells, tampered/wrong-pin/expired/rolled-back are
+refused, a root rotation is followed). The portal still chooses the RustDesk
+version — only a genuine GitHub release, checked against its digest
+(`sec.posix-rustdesk-signed-digest`). The public `/download` page and the
+public API's install command still give the one-liner
+(`sec.posix-verified-everywhere`). The browser suite does not exercise the new
+Linux/macOS tab.
+
+`e2e-signed-release` now expects 7 targets and checks the three new ones are
+built identically from the archive and from dist; §24, §32 and §179's checks
+and two unit tests read the installer templates from their new file.
+
+Integrating it after 0.201's device-secret rotation: the Linux and macOS
+installers moved from `public.controller.ts` to `posix-installers.ts`, so
+0.201's fold-back of a rotated secret and its `--uninstall` clean-up moved
+with them, unchanged, and §198's check now reads the new file. Two new
+public routes take a path parameter and name no record (`posixParams`:
+`linux` or `macos`; `posixMeta`: a signed metadata file), so §196's
+reviewed list (`OBJECT_SCOPE_NONE_ROUTES`) now names them with their
+reasons. The suite's API runs on port 4887 (4881 is the logo suite's).
+
+**The bootstrap names the HTTP status when a fetch fails, and the suite paces its runs.** In CI (pull request #374) `e2e-posix-verified-install` failed 24/4 twice. The dash run passed, then the bash run, its next request, refused with "could not fetch root version 2". Locally it passed 28/0. `fetch` returns "not found" only for a 404, and any other status stops the install, which is correct. But the message did not say which status, so an operator behind a proxy or a rate limit could not tell it from missing metadata. Both refusals now say `(HTTP nnn)`, or `(no answer)`. The suite runs the bootstrap back to back from one address. One run is about a dozen requests, and the API allows 20 a second per address (`BURST_DEFAULT`), so each run now waits 1.1 s first. The limit is unchanged, and so is every check.
+
+Roadmap: `sec.posix-install-trust` (complete, automated), `sec.posix-rustdesk-signed-digest` (new, not started), `sec.posix-install-macos-verifier` (new, not started), `sec.posix-verified-everywhere` (new, not started)
+
+---
+
 ## [0.203.0] — 2026-12-15 · *Register*
 
 Every route now declares, in code, whether it asks a step-up, needs a signed approval, and how it scopes the object it names. The API refuses to start if one does not.

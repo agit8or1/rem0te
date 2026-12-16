@@ -1107,8 +1107,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /txt\(\) \{ printf '%s' "\$1" \| tr -cd ' -~' \| tr -d '"\\\\' \| cut -c1-"\$2"; \}/.test(code)
       && /nm\(\) \{ printf '%s' "\$1" \| tr -cd 'A-Za-z0-9\._-' \| cut -c1-"\$2"; \}/.test(code),
     'printable ASCII without " or \\, clamped; host names to the inert charset');
-  const pc = read('apps/api/src/public/public.controller.ts');
-  const lin = pc.slice(pc.indexOf('private buildLinuxScript('), pc.indexOf('private buildMacosScript('));
+  // 0.204 (§197): the installer templates moved, unchanged, from public.controller.ts to
+  // posix-installers.ts (pure, so the release signer can build the signed variant).
+  const pi = read('apps/api/src/public/posix-installers.ts');
+  const lin = pi.slice(pi.indexOf('export function buildLinuxInstaller('), pi.indexOf('export function buildMacosInstaller('));
   check('the Linux installer writes the device secret 0600 and --uninstall removes it',
     /\( umask 077; printf '%s' "\\\$\{AGENT_SECRET\}" > "\\\$\{AGENT_STATE\}" \)/.test(lin) && /chmod 600 "\\\$\{AGENT_STATE\}"/.test(lin)
       && /rm -f \$\{LINUX_AGENT_PATH\} \$\{LINUX_AGENT_CONF\} \$\{LINUX_AGENT_SECRET\}/.test(lin)
@@ -1644,8 +1646,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /bounded "\$TMPD\/sp" system_profiler SPHardwareDataType/.test(code) && (code.match(/system_profiler/g) ?? []).length === 1
       && !POSIX_NEVER.test(code) && posixResponseReadsOk(code),
     'system_profiler only through bounded(); no other heartbeat field read but the rotateSecret flag (§198)');
-  const pc = read('apps/api/src/public/public.controller.ts');
-  const mac = pc.slice(pc.indexOf('private buildMacosScript('));
+  // 0.204 (§197): moved, unchanged, to posix-installers.ts; the parameter lines are now paramsBlock(p).
+  const pc = read('apps/api/src/public/posix-installers.ts');
+  const mac = pc.slice(pc.indexOf('export function buildMacosInstaller('));
   check('the macOS installer writes the secret root-only and adopts an old one only from a root-written copy',
     /AGENT_STATE="\$\{MACOS_AGENT_SECRET\}"/.test(mac) && /\( umask 077; printf '%s' "\\\$\{AGENT_SECRET\}" > "\\\$\{AGENT_STATE\}" \)\n\s*chown root:wheel "\\\$\{AGENT_STATE\}"\n\s*chmod 600 "\\\$\{AGENT_STATE\}"/.test(mac)
       && /\[ ! -L "\\\$\{f\}" \] && \[ "\$\(stat -f '%u %Lp' "\\\$\{f\}" 2>\/dev\/null\)" = "0 600" \]/.test(mac),
@@ -1653,7 +1656,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('the macOS installer installs the daemon only as root, from a quoted heredoc, and --uninstall removes it all',
     /if \[ "\\\$\{IS_ROOT\}" = 1 \] && \[ -n "\\\$\{HOST_ADDR\}" \]; then/.test(mac) && /<<'\$\{MACOS_AGENT_HEREDOC\}'/.test(mac)
       && /rm -f \$\{MACOS_AGENT_PLIST\} \$\{MACOS_AGENT_NEWSYSLOG\}\n\s*rm -f \$\{MACOS_AGENT_PATH\} \$\{MACOS_AGENT_CONF\} \$\{MACOS_AGENT_SECRET\}/.test(mac)
-      && /launchctl bootout system\/\$\{MACOS_AGENT_LABEL\}/.test(mac.slice(0, mac.indexOf('VERSION="'))),
+      && mac.indexOf('${paramsBlock(p)}') > 0 && /launchctl bootout system\/\$\{MACOS_AGENT_LABEL\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))),
     'agent block under IS_ROOT; --uninstall boots out the daemon and removes the plist, script, config and secret');
   check('the installers survive their own random-string pipelines under pipefail',
     [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].length >= 4
@@ -17105,12 +17108,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(ls, 'if (!record.targetRustdeskId || !LAUNCH_PEER_ID_RE.test(record.targetRustdeskId))', 'const authorized = await this.recheckAuthorization('), 'launcher.service.ts');
 
   // Agent review: Linux and macOS installers.
-  const pd = S('public/posix-download.ts'), pub = S('public/public.controller.ts');
+  // 0.204 (§197): the installer templates are in posix-installers.ts; the digest lookups stay in the controller.
+  const pd = S('public/posix-download.ts'), pub = S('public/public.controller.ts'), pinst = S('public/posix-installers.ts');
   check('§179: posix-download.ts is pure and fails closed with no digest', !/^\s*import\s/m.test(pd) && pd.includes('`  if [ -z "$2" ]; then`') && pd.includes('mktemp -d'), 'posix-download.ts');
   check('§179: no installer downloads to a fixed name in /tmp, and each verifies before installing',
-    !/\/tmp\/rustdesk(-install\.deb|\.dmg)/.test(pub)
-      && after(pub, 'rem0te_verify "\\${TMP_DEB}" "\\${WANT_SHA}"', 'dpkg -i "\\${TMP_DEB}"')
-      && after(pub, 'rem0te_verify "\\${TMP_DMG}" "\\${WANT_SHA}"', 'hdiutil attach "\\${TMP_DMG}"')
+    !/\/tmp\/rustdesk(-install\.deb|\.dmg)/.test(pub + pinst)
+      && after(pinst, 'rem0te_verify "\\${TMP_DEB}" "\\${WANT_SHA}"', 'dpkg -i "\\${TMP_DEB}"')
+      && after(pinst, 'rem0te_verify "\\${TMP_DMG}" "\\${WANT_SHA}"', 'hdiutil attach "\\${TMP_DMG}"')
       && (pub.match(/await this\.posixDigests\('(linux|macos)', version\)/g) ?? []).length === 2, 'public.controller.ts');
 
   // The access log: one-time credentials in a URL are redacted.
@@ -17216,7 +17220,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§181: the signed default is one conditional write from NULL (or the first create), audited only when it wrote',
     recAt > 0 && /updateMany\(\{ where: \{ id: 'singleton', updateTrustMode: null \}, data: \{ updateTrustMode: 'signed_only' \} \}\)/.test(rec)
       && /if \(wrote\) \{\s*\n\s*await this\.audit\.log\(\{ action: 'PLATFORM_SETTINGS_UPDATED', resource: 'update_trust', resourceId: 'singleton', meta: \{ before: null, after: \{ mode: 'signed_only' \}, reason: 'signing_configured_default' \} \}\);/.test(rec), 'update-trust.service.ts');
-  const exe = pub.slice(pub.indexOf('private async serveWindowsExe'), pub.indexOf('private buildLinuxScript'));
+  // 0.204: serveWindowsExe is now the controller's last method (the POSIX templates moved to posix-installers.ts).
+  const exe = pub.slice(pub.indexOf('private async serveWindowsExe'));
   check('§181: windows.exe is the signed agent target or a 503 WINDOWS_EXE_NEEDS_SIGNED_AGENT; no dist/ installer fallback',
     /if \(!agentT\) \{[\s\S]{0,200}res\.status\(503\)\.json\(\{ success: false, code: 'WINDOWS_EXE_NEEDS_SIGNED_AGENT'/.test(exe)
       && /const exePath = agentT\.path;/.test(exe) && !/windows-installer\.exe/.test(pub), 'public.controller.ts');
@@ -17734,10 +17739,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /401\) rm -f "\$ROT_NEXT";/.test(rot) && (rot.match(/\bmv -f /g) ?? []).length === 2
       && /rot_dir_ok\(\) \{\n  \[ -d "\$ROT_DIR" \] && \[ ! -L "\$ROT_DIR" \] && \[ "\$\(file_owner "\$ROT_DIR"\)" = "\$\(id -u\)" \] && \[ "\$\(file_mode "\$ROT_DIR"\)" = 700 \]/.test(pa)
       && /newSecretSha256\\":\\"\$NSHA\\"/.test(rot) && !/\$NEXT[^\n]*rotate-secret\\"|rotate-secret"[^\n]*\$NEXT/.test(rot.replace(/post \/enrollment\/rotate-secret\/confirm [^\n]*/, '')), 'posix-agent.ts POSIX_ROTATE');
-  const pc = read('apps/api/src/public/public.controller.ts');
+  // 0.204 (§197): the installers moved to posix-installers.ts; the same assertions.
+  const pc = read('apps/api/src/public/posix-installers.ts');
   check('§198: the POSIX installers fold a rotated secret back only from a root-owned 0600 copy, and --uninstall removes the rotation directory',
     /\[ "\$\(stat -c '%u %a' "\\\$\{AGENT_ROTATED\}" 2>\/dev\/null\)" = "0 600" \]/.test(pc) && /\[ "\$\(stat -f '%u %Lp' "\\\$\{AGENT_ROTATED\}" 2>\/dev\/null\)" = "0 600" \]/.test(pc)
-      && /rm -rf \$\{LINUX_AGENT_ROT_DIR\}/.test(pc) && /rm -rf \$\{MACOS_AGENT_ROT_DIR\}/.test(pc), 'public.controller.ts');
+      && /rm -rf \$\{LINUX_AGENT_ROT_DIR\}/.test(pc) && /rm -rf \$\{MACOS_AGENT_ROT_DIR\}/.test(pc), 'posix-installers.ts');
   check('§198: the behavioural proof runs in scripts/run-e2e.sh',
     /for t in [^\n]* device-secret-rotation; do run/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, 'apps/api/scripts/e2e-device-secret-rotation.mjs')), 'run-e2e.sh');
   const md = read('docs/security-invariants.md');
@@ -17889,6 +17895,69 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§196: docs/security-invariants.md has the paragraph, naming what the static half cannot see and that nothing has run on a real server',
     p > 0 && md.slice(p, p + 9000).includes('**What the static half cannot see, and so never claims.**')
       && md.slice(p, p + 9000).includes('**A declaration is a reading of the code, not a test of\nit: no route\'s declared controls have been exercised on a real server.**'), 'docs/security-invariants.md');
+}
+
+{
+  // §197 (0.204): the verified Linux and macOS install — a pinned root, the signed chain, then the signed installer.
+  const boot = read('tools/posix-installer/rem0te-install-verified.sh');
+  const code = boot.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const at = (t) => code.indexOf(t);
+  const order = [
+    'verifier_works "$cand"',                                         // 1. an openssl that verifies Ed25519 (and refuses a damaged signature)
+    'must_fetch public/updates/metadata/1.root.json',                 // 2. the pinned root, by SHA-256, before it is read
+    '[ "$GOT" = "$ROOT_PIN" ] || die',
+    'flat "$WORK/1.root.json"',
+    'verify root "$WORK/next.signed" "$WORK/next.sigs" "$WORK/root.flat"', // 3. newer roots: old keys, then their own
+    'verify root "$WORK/next.signed" "$WORK/next.sigs" "$WORK/next.flat"',
+    'role timestamp timestamp', 'role snapshot "$SNV.snapshot"', 'role targets "$TGV.targets"',
+    'must_fetch "public/updates/targets/$PLATFORM/$T_SHA.install.sh"',  // 4. the installer, by its signed length and digest
+    '[ "$(size_of "$WORK/install.sh")" = "$T_LEN" ] || die',
+    '[ "$GOT" = "$T_SHA" ] || die',
+    'bash "$WORK/install.sh" --uninstall',                            // 5. only then run it
+    'bash "$WORK/install.sh"\n',
+  ];
+  const pos = order.map(at);
+  check('§197: the bootstrap checks its verifier, the pinned root, every role, then the installer\'s length and digest, and only then runs it',
+    pos.every((p, i) => p > 0 && (i === 0 || p > pos[i - 1])) && (code.match(/bash "\$WORK\/install\.sh"/g) ?? []).length === 2,
+    `out of order or missing: ${order.filter((t, i) => pos[i] < 0 || (i > 0 && pos[i] < pos[i - 1])).join(' | ')}`);
+  check('§197: each role needs a threshold of the keys root names for it, unexpired, of its own type, and never older than last time',
+    /verify "\$1" "\$WORK\/\$1\.signed" "\$WORK\/\$1\.sigs" "\$WORK\/root\.flat" \|\| die/.test(code) && /unexpired "\$WORK\/\$1\.flat" \|\| die/.test(code)
+      && /\[ "\$_good" -ge "\$_thr" \]/.test(code) && /grep -qx "\$_kid" "\$WORK\/keyids" \|\| continue/.test(code)
+      && /not_older timestamp "\$TSV" "\$OLD_TS"/.test(code) && /not_older snapshot "\$SNV" "\$OLD_SNAP"/.test(code) && /not_older targets "\$TGV" "\$OLD_TG"/.test(code)
+      && /\[ "\$\(jget "\$WORK\/snapshot\.flat" 'signed\|version'\)" = "\$SNV" \] \|\| die/.test(code), 'rem0te-install-verified.sh');
+  check('§197: the bootstrap evaluates nothing it fetched, and plain http only to this computer',
+    !/\beval\b|^\s*\.\s|\bsource\b|\b(sh|bash|dash) -c\b|\|\s*(sh|bash|dash)\b/m.test(code)
+      && /https:\/\/\*\) PROTO='=https'/.test(code) && /http:\/\/127\.0\.0\.1:\*\|http:\/\/localhost:\*\) PROTO='=http'/.test(code)
+      && /RFC 8032/.test(boot) && /if ed25519_ok "\$KAT_PUB" "\$KAT_BAD" "\$WORK\/kat\.msg"; then return 1; fi/.test(code), 'rem0te-install-verified.sh');
+  const pi = read('apps/api/src/public/posix-installers.ts');
+  const pb = pi.slice(pi.indexOf('function paramsBlock('), pi.indexOf('export function buildLinuxInstaller('));
+  check('§197: the signed installers check every value from the environment before using it, and carry none',
+    ['REM0TE_RELAY_HOST', 'REM0TE_RELAY_KEY', 'REM0TE_RUSTDESK_VERSION', 'REM0TE_TOKEN'].every((v) => pb.includes(`rem0te_param ${v} `))
+      && pb.indexOf('rem0te_param REM0TE_RELAY_HOST') < pb.indexOf("'HOST_ADDR=\"${REM0TE_RELAY_HOST}\"'") && /case "\$2" in \*\[!\$3\]\*\)/.test(pb)
+      && (pi.match(/\$\{paramsBlock\(p\)\}/g) ?? []).length === 2 && /digests === 'runtime'/.test(read('apps/api/src/public/posix-download.ts'))
+      && /\*\[!0123456789abcdef\]\*\) REM0TE_RD_SHA_\$\{arch\}=""/.test(read('apps/api/src/public/posix-download.ts')), 'posix-installers.ts paramsBlock / posix-download.ts');
+  const pm = read('apps/api/src/update-trust/posix-meta.ts');
+  check('§197: the canonical-bytes view is pure and serves only well-formed signature lines',
+    !/^\s*import\s/m.test(pm) && /Buffer\.compare\(Buffer\.from\(a, 'utf8'\), Buffer\.from\(b, 'utf8'\)\)/.test(pm) && /if \(!Number\.isSafeInteger\(v\)\) throw/.test(pm)
+      && /HEX64\.test\(keyid\) && HEX128\.test\(sig\)/.test(pm), 'update-trust/posix-meta.ts');
+  const pc = read('apps/api/src/public/public.controller.ts');
+  check('§197: the console offers the one-liner in signed_only only while no verified install is published; params are three data lines',
+    /legacyOffered: !\(verified && trust\.mode === 'signed_only'\)/.test(pc)
+      && /res\.send\(`RUSTDESK_VERSION=\$\{version\}\\nRD_SHA_x86_64=\$\{cleanDigest\(d\.x86_64\)\}\\nRD_SHA_aarch64=\$\{cleanDigest\(d\.aarch64\)\}\\n`\)/.test(pc)
+      && /const t = this\.updateTrust\.targetFile\(POSIX_INSTALL_TARGETS\.bootstrap\);/.test(pc), 'public.controller.ts posixInfo / posixParams / posixBootstrap');
+  const pubSh = read('deploy/release/rem0te-signed-publish');
+  const build = read('apps/api/scripts/build-signed-posix-installers.mjs');
+  check('§197: every publish signs the two installers and the bootstrap with {version, commit}, built from the archive as the checkout\'s owner',
+    ['linux/install.sh=$BUILD/out/posix-linux-install.sh" -custom "linux/install.sh=$custom"', 'macos/install.sh=$BUILD/out/posix-macos-install.sh" -custom "macos/install.sh=$custom"',
+      'posix/bootstrap.sh=$BUILD/out/posix-bootstrap.sh" -custom "posix/bootstrap.sh=$custom"'].every((t) => pubSh.includes(t))
+      && /as_owner env -i PATH="\$SAFE_PATH" "\$NODE" "\$BUILD\/src\/apps\/api\/scripts\/build-signed-posix-installers\.mjs"/.test(pubSh)
+      && /if \(!m\) throw new Error\(`src\/public\/\$\{name\}\.ts imports \$\{spec\}/.test(build), 'rem0te-signed-publish / build-signed-posix-installers.mjs');
+  const md = read('docs/security-invariants.md');
+  const p197 = md.slice(md.indexOf('§197 (0.204)'), md.indexOf('§197 (0.204)') + 6000);
+  check('§197: docs/security-invariants.md has the paragraph, and it says it has never run on a real Linux or macOS endpoint',
+    md.indexOf('§197 (0.204)') > 0 && p197.includes('**It has never run on a real Linux or macOS endpoint**'), 'docs/security-invariants.md');
+  check('§197: CI runs the unit suite and the e2e (with the release tool)',
+    /run: node apps\/api\/scripts\/unit-posix-verify\.mjs/.test(read('.github/workflows/ci.yml')) && /\bposix-verified-install\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
 }
 
 if (failures.length > 0) {

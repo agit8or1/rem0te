@@ -44,6 +44,25 @@ export class UpdateMirrorController {
     res.sendFile(p);
   }
 
+  /**
+   * GET /public/updates/posix/<stem>.signed|.sigs (0.204, §197): one
+   * metadata file as the Linux and macOS verifying bootstrap reads it — the
+   * canonical bytes its signatures cover, or its signatures as lines
+   * (posix-meta.ts). Unverified, like everything this mirror serves: the
+   * bootstrap verifies the signatures over these bytes with keys from the
+   * root it pinned, so anything wrong here only stops the install.
+   */
+  @Get('posix/:file')
+  @Public()
+  posixMeta(@Param('file') file: string, @Res() res: Response) {
+    const body = this.svc.posixMeta(file);
+    if (!body) throw new NotFoundException();
+    res.setHeader('Cache-Control', file.startsWith('timestamp.') ? 'no-store' : 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(body);
+  }
+
   @Get('targets/*path')
   @Public()
   target(@Param('path') raw: string | string[], @Res() res: Response) {

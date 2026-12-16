@@ -10,6 +10,7 @@
 //
 // Output is KEY=VALUE lines whose values are checked against narrow
 // charsets, so the shell that reads them never sees anything else.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -84,6 +85,16 @@ if (cmd === 'summary') {
   lines.APPROVAL_KEYS_SHA256 = SHA_RE.test(ak?.hashes?.sha256 ?? '') ? ak.hashes.sha256 : '';
   const mk = entry('msa/grant-keys.json');
   lines.MSA_GRANT_KEYS_SHA256 = SHA_RE.test(mk?.hashes?.sha256 ?? '') ? mk.hashes.sha256 : '';
+  // 0.204 (§197): the verified Linux and macOS install. POSIX_ROOT_SHA256 is
+  // the value its command pins: the SHA-256 of 1.root.json, read here from
+  // the published directory, not through the portal.
+  for (const [k, name] of [['POSIX_LINUX', 'linux/install.sh'], ['POSIX_MACOS', 'macos/install.sh'], ['POSIX_BOOTSTRAP', 'posix/bootstrap.sh']]) {
+    const t = entry(name);
+    lines[`${k}_SHA256`] = SHA_RE.test(t?.hashes?.sha256 ?? '') ? t.hashes.sha256 : '';
+  }
+  let rootPin = '';
+  try { rootPin = createHash('sha256').update(readFileSync(path.join(dir, 'metadata', '1.root.json'))).digest('hex'); } catch { rootPin = ''; }
+  lines.POSIX_ROOT_SHA256 = rootPin;
   lines.RUSTDESK_VERSIONS = Object.keys(c.targets?.signed?.targets ?? {})
     .map((n) => /^windows\/rustdesk\/rustdesk-(\d+\.\d+\.\d+)-x86_64\.exe$/.exec(n)?.[1]).filter(Boolean).join(',');
   for (const [k, val] of Object.entries(lines)) console.log(`${k}=${val}`);

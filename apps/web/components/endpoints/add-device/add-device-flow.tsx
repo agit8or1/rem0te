@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, Circle, Copy, Download, Loader2, Terminal, XCircle } from 'lucide-react';
-import { businessesApi, endpointsApi, enrollmentApi, sitesApi, usersApi } from '@/lib/api-client';
+import { businessesApi, endpointsApi, enrollmentApi, posixInstallApi, sitesApi, usersApi } from '@/lib/api-client';
+import { legacyOffered, verifiedAvailable, verifiedCommand, BOOTSTRAP_FILE, type PosixInstallInfo } from '@/lib/posix-verified';
 import { CAP, usePermissions } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -48,6 +49,13 @@ import { useConfirm } from '@/components/providers/confirm-provider';
  * consumed) and the silent msiexec line for Group Policy or Intune. The .msi
  * is fetched rather than linked, so a server that cannot build one (no
  * signed agent, no msitools) says so here instead of downloading an error.
+ *
+ * 0.204 (sec.posix-install-trust, §197): Linux and macOS get the verified
+ * command when the server publishes it: a bootstrap whose SHA-256 is in the
+ * command, which runs only an installer the signed release names, checked
+ * from the pinned root. The plain one-liner trusts this portal's TLS, so it
+ * is labelled as such, and on a signed-only server with the verified install
+ * published it is not offered at all (GET /public/install/posix/info decides).
  *
  * Making the link needs a fresh re-authentication (0.33). The server answers
  * STEP_UP_REQUIRED; the api-client interceptor opens the step-up dialog and
@@ -199,7 +207,7 @@ function CopyLine({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-start gap-2 rounded border bg-background p-3 font-mono text-sm">
-      <span className="min-w-0 flex-1 break-all" data-testid={`copy-${label}`}>{text}</span>
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-all" data-testid={`copy-${label}`}>{text}</span>
       <Button size="sm" variant="ghost" aria-label={`Copy ${label}`} onClick={() => {
         void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {});
       }}>
@@ -355,6 +363,15 @@ export function AddDeviceFlow() {
   const agent = device ? agentType(device as unknown as Record<string, unknown>) : null;
   const monitoring = useMonitoringView(device?.id ?? '', !!device && can(CAP.COMPUTERS_VIEW));
 
+  // 0.204 (§197): the verified Linux and macOS command, when the server publishes it.
+  const posixInfo = useQuery<PosixInstallInfo | null>({
+    queryKey: ['posix-install-info'],
+    queryFn: () => posixInstallApi.info().then((r) => (r.data?.data ?? null) as PosixInstallInfo | null).catch(() => null),
+    enabled: os === 'linux' || os === 'macos',
+    staleTime: 60_000,
+  });
+  const posix = posixInfo.data ?? null;
+
   const commands = useMemo(() => {
     if (!rawToken || !os) return null;
     const base = window.location.origin;
@@ -370,8 +387,10 @@ export function AddDeviceFlow() {
       // passes the token itself (for the generic package, or as written).
       msi: `${base}/api/v1/public/install/windows.msi?token=${encodeURIComponent(rawToken)}`,
       msiexec: `msiexec /i rem0te.msi TOKEN=${rawToken} /qn`,
+      verified: os !== 'windows' && verifiedAvailable(posix, os) ? verifiedCommand(base, posix, os, rawToken) : null,
+      legacy: os === 'windows' || legacyOffered(posix),
     };
-  }, [rawToken, os]);
+  }, [rawToken, os, posix]);
 
   function startOver() {
     setTokenId(null); setRawToken(null); setPlaceConfirmed(false); setOs(null); setSiteId('');
@@ -511,12 +530,12 @@ export function AddDeviceFlow() {
           <p className="text-sm text-muted-foreground">The link has been used and cannot enrol another device.</p>
         ) : commands && os ? (
           <>
-            <Tabs defaultValue="download" className="space-y-3" data-testid="install-choices">
+            <Tabs defaultValue={commands.verified ? 'command' : 'download'} className="space-y-3" data-testid="install-choices">
               <TabsList aria-label="How to install">
-                <TabsTrigger value="download" data-testid="tab-download"><Download className="mr-1.5 h-4 w-4" />Download installer</TabsTrigger>
-                <TabsTrigger value="command" data-testid="tab-command"><Terminal className="mr-1.5 h-4 w-4" />Command</TabsTrigger>
+                {commands.legacy && <TabsTrigger value="download" data-testid="tab-download"><Download className="mr-1.5 h-4 w-4" />Download installer</TabsTrigger>}
+                <TabsTrigger value="command" data-testid="tab-command"><Terminal className="mr-1.5 h-4 w-4" />{commands.verified ? 'Verified command' : 'Command'}</TabsTrigger>
               </TabsList>
-              <TabsContent value="download" className="mt-0 space-y-3">
+              {commands.legacy && <TabsContent value="download" className="mt-0 space-y-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <Button asChild>
                     {/* A plain same-origin download: the browser fetches it once, nothing is kept here. */}
@@ -529,6 +548,12 @@ export function AddDeviceFlow() {
                   <span className="text-xs text-muted-foreground">{os === 'windows' ? `${OS[os].file} · rem0te.msi` : OS[os].file}</span>
                 </div>
                 <p className="text-sm">{OS[os].runFile}</p>
+                {os !== 'windows' && (
+                  <p className="text-xs text-status-warning" data-testid="legacy-download-note">
+                    Unverified: this script is generated by this portal and checked against nothing, so it trusts this portal&rsquo;s address and TLS.
+                    {commands.verified ? ' The Verified command tab checks the release signature instead.' : ''}
+                  </p>
+                )}
                 {os === 'windows' && (
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">Or send this link to the person at the device: it downloads the same installer.</p>
@@ -550,10 +575,38 @@ export function AddDeviceFlow() {
                     </p>
                   </div>
                 )}
-              </TabsContent>
+              </TabsContent>}
               <TabsContent value="command" className="mt-0 space-y-2">
-                <p className="text-xs text-muted-foreground">Paste into {OS[os].shell} on the device.</p>
-                <CopyLine text={commands.command} label="command" />
+                {commands.verified && posix && (
+                  <div className="space-y-2" data-testid="verified-command">
+                    <p className="text-xs text-muted-foreground">
+                      Paste into {OS[os].shell} on the device. It downloads {BOOTSTRAP_FILE}, refuses it unless its SHA-256 is the one in
+                      the command, and that script runs the {OS[os].label} installer only if the server&rsquo;s signed release names it,
+                      checked from the root of trust pinned here. Your relay and this link&rsquo;s token are passed to it, never signed into it.
+                    </p>
+                    <CopyLine text={commands.verified} label="verified-command" />
+                    <p className="text-xs text-muted-foreground" data-testid="verified-pins">
+                      Pinned: root of trust <span className="font-mono break-all">{posix.rootSha256}</span>, bootstrap{' '}
+                      <span className="font-mono break-all">{posix.bootstrapSha256}</span>. This page reaches you over the same connection
+                      the command guards against, so compare these once with <span className="font-mono">sudo rem0te-signed-status</span> on
+                      the server and keep them; they change only when the root of trust or the bootstrap does.
+                      {os === 'macos' && ' macOS’s own openssl cannot check these signatures: the Mac needs OpenSSL 3 (brew install openssl@3), and the script stops before installing anything without it.'}
+                    </p>
+                  </div>
+                )}
+                {commands.legacy && (
+                  <div className="space-y-2" data-testid="legacy-command">
+                    {commands.verified && <p className="text-xs font-medium">Unverified one-liner</p>}
+                    <p className="text-xs text-muted-foreground">Paste into {OS[os].shell} on the device.</p>
+                    <CopyLine text={commands.command} label="command" />
+                    {os !== 'windows' && (
+                      <p className="text-xs text-status-warning">
+                        Unverified: it runs, as root, whatever this portal&rsquo;s address serves.
+                        {commands.verified ? ' Prefer the verified command above.' : ' This server does not publish the verified Linux and macOS installer yet (a release signer runs sudo rem0te-signed-publish).'}
+                      </p>
+                    )}
+                  </div>
+                )}
               </TabsContent>
             </Tabs>
             <p className="text-xs text-muted-foreground">The installer, the link and the command all carry the enrolment token and are shown only now. Anyone holding one can enrol one device into {businessLabel} until it is used or expires.</p>
