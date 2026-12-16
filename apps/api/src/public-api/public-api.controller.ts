@@ -19,6 +19,7 @@ import { RateLimit, ThrottleByApiKey } from '../common/throttling';
 import { ApiCreateCompanyDto, ApiInviteUserDto, ApiMintEnrollmentDto, ApiRemediationRequestDto } from './dto';
 import { COMPUTERS_PAGE } from './openapi-meta';
 import { PublicUrlService } from '../platform/public-url.service';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { SecurityReadService } from './security-read.service';
 import { SecurityRequestsService } from './security-requests.service';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
@@ -53,6 +54,9 @@ export class PublicApiController {
     private readonly urls: PublicUrlService,
     private readonly security: SecurityReadService,
     private readonly securityRequests: SecurityRequestsService,
+    // 0.212 (§207): the verified Linux and macOS command (reads the published
+    // signed release and the relay, as GET /public/install/posix/info does).
+    private readonly updateTrust: UpdateTrustService,
     // No direct Prisma access on purpose — every read and write goes through
     // the same services the web app uses, so the same business-isolation and
     // audit behaviour applies to API-key callers.
@@ -199,13 +203,24 @@ export class PublicApiController {
       macos:   { path: `/api/v1/public/install/mac/${record.token}`,   cmd: `curl -fsSL ${base}/api/v1/public/install/mac/${record.token} | sudo bash` },
     };
     const p = paths[platform];
+    // 0.212 (sec.posix-verified-everywhere, §207), additive: `verifiedCommand`
+    // is the Linux or macOS command that checks the release signature (null
+    // for Windows, or when this server publishes no verified install), and
+    // `commandVerified` says whether `command` is that command. In
+    // signed_only with the verified command available, `command` is the
+    // verified one — the unverified one-liner is not offered there, as in
+    // the console. `url` is unchanged (the plain script's address).
+    const posix = platform === 'linux' || platform === 'macos'
+      ? await this.updateTrust.posixCommandFor(base, platform, record.token)
+      : { verifiedCommand: null, legacyOffered: true };
+    const command = !posix.legacyOffered && posix.verifiedCommand ? posix.verifiedCommand : p.cmd;
     return {
       success: true,
       data: {
         id: record.id,
         token: record.token,   // raw — one-time
         expiresAt: record.expiresAt,
-        install: { platform, url: `${base}${p.path}`, command: p.cmd },
+        install: { platform, url: `${base}${p.path}`, command, commandVerified: command === posix.verifiedCommand, verifiedCommand: posix.verifiedCommand },
       },
     };
   }

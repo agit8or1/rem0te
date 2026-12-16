@@ -267,6 +267,29 @@ install (`sec.windows-install-relay-pin`). It has not yet run on a real
 Windows endpoint: CI runs it under PowerShell 7 on Linux, and the Windows lab
 under Windows PowerShell 5.1; see `docs/security-invariants.md` §204.
 
+**The RustDesk version is signed too (0.212).** Each publish signs the
+RustDesk version it pins for Windows (Settings → Updates, else the latest)
+and the SHA-256 GitHub publishes for each Linux `.deb` and macOS `.dmg` of
+that version, as `posix/rustdesk.txt`. The verified install reads the version
+and digest from that signed file and never from the portal, so a portal (or
+whoever serves its address) cannot make a computer install an older RustDesk.
+`sudo rem0te-signed-status` shows the signed version under *Linux/macOS*. To
+change it, pin another version and run `sudo rem0te-signed-publish
+--republish`. **A release published before 0.212 has no such file**: the
+0.212 bootstrap stops before installing and says to republish, rather than
+fall back to the portal. (The bootstrap of a 0.204–0.211 release, which is
+what such a server still serves and pins, keeps reading the version from the
+portal as before.) If RustDesk published no package for an architecture,
+that line is empty and verified installs on it are refused; a package
+published without a digest refuses the whole publish. See §207.
+
+**The public download page and the public API (0.212).** The verified command
+is also on the public `/download` page (without a token: the computer appears under Unassigned Devices until
+someone assigns it, as with the one-liner there) and in the public API's enrolment answer,
+`install.verifiedCommand` ([PUBLIC-API.md](PUBLIC-API.md)). In *signed only*
+the download page shows only the verified command, and the API's
+`install.command` is the verified command.
+
 > **Installs from before v0.8.2 need to be re-run.** They wrote the RustDesk
 > service config to a path the service never reads, so the service ran on
 > defaults pointing at the public `rustdesk.com` rendezvous while every check

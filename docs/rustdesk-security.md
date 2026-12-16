@@ -75,6 +75,7 @@ working password, RustDesk alone decides whether a connection is accepted.
 | A technician who was offboarded, or whose access was revoked or expired | Every legacy password they were shown, until the device confirms a rotation; any Legacy session they already have open, until it ends | New connections are refused at once (every grant, launcher token and MSA release re-authorizes); a rotation is staged automatically on each device they were shown (0.207, §201); a managed session is revoked by signed revocation. A Legacy session already open is not ended |
 | A local user on a technician's computer | Before 0.189: the clipboard copy of the password; a RustDesk executable in a folder they could write, which the elevated repair ran as administrator | 0.189: no clipboard copy; every downloaded client is checked against GitHub's SHA-256 (or a valid Authenticode signature) before it is run, and the elevated step runs a checked copy in `%SystemRoot%\Temp` |
 | A local user on a Linux or macOS computer being enrolled | Before 0.189: the fixed `/tmp` download name, which root then installed | 0.189: a private `mktemp -d` folder and GitHub's SHA-256, checked before install |
+| Someone who serves the portal's address to a Linux or macOS computer installed with the verified command | Before 0.212: the RustDesk version installed, any genuine older release (a downgrade) | 0.212 (§207): the version and package digests are signed into the release and read from there; an older file or older metadata is refused |
 | A hostile enrolled computer | It reports its own RustDesk ID and name | Both are reduced to an inert charset before they reach a script (0.18.22); from 0.189 an ID must start with a letter or digit, so it can never be read as a rustdesk.exe option |
 | A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard agent trusts what the portal answers on TLS alone. From 0.202 (§194) an honest portal hands a standard agent nothing that runs code or changes the computer (it is read-only until migrated, and *Legacy allowed* is retired), but a compromised one could still answer its heartbeat with a reinstall flag and serve its own script: the standard agent cannot tell. On **signed** agents: only what the signed catalog, the approval signer and TUF allow | Move computers to the signed agent (§57); the console counts the standard agents left |
 
@@ -241,10 +242,19 @@ mode off, §82), and its rollback restores what it saved.
   a signed bootstrap pinned by its SHA-256 checks the release from the pinned
   root of trust (the Windows agent's) and runs only the signed installer,
   with the relay, key and token as arguments ([clients.md](clients.md)). In
-  *signed only* it is the only command offered. What the portal still
-  chooses is the RustDesk version, a genuine GitHub release checked against
-  GitHub's digest. Not yet run on a real Linux or macOS endpoint
-  (`docs/security-invariants.md` §197).
+  *signed only* it is the only command offered. Until 0.212 the portal
+  still chose the RustDesk version (a genuine GitHub release checked against
+  GitHub's digest, so at worst an older one). From 0.212 (§207) the release
+  signer signs the version and GitHub's SHA-256 for each Linux `.deb` and
+  macOS `.dmg` in as `posix/rustdesk.txt`, and the verified install takes
+  them from there and never from the portal: an older genuine package served
+  in its place fails its signed digest, and replaying an earlier release's
+  metadata is refused as a rollback. A release published before 0.212 has
+  no such file; the 0.212 bootstrap refuses it with the command to republish
+  (`sudo rem0te-signed-publish --republish`) rather than ask the portal. The
+  verified command is also on the public `/download` page and in the public
+  API's enrolment answer (`install.verifiedCommand`). Not yet run on a real
+  Linux or macOS endpoint (`docs/security-invariants.md` §197, §207).
 
 ## Customer and endpoint isolation (0.208)
 

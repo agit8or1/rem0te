@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBrowserValue } from '@/lib/client-hooks';
+import { legacyOffered, verifiedAvailable, verifiedCommand, type PosixInstallInfo, type PosixOs } from '@/lib/posix-verified';
 
 interface RustdeskConfig {
   relayHost: string | null;
@@ -128,12 +129,12 @@ const BADGE_LABELS: Record<string, string> = {
   portable: 'Portable',
 };
 
-function InstallCommand({ label, command }: { label: string; command: string }) {
+function InstallCommand({ label, command, testId }: { label: string; command: string; testId?: string }) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-1" data-testid={testId}>
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <div className="flex items-center gap-2">
-        <code className="flex-1 rounded bg-muted px-3 py-2 text-xs font-mono break-all leading-relaxed">
+        <code className="flex-1 rounded bg-muted px-3 py-2 text-xs font-mono break-all whitespace-pre-wrap leading-relaxed">
           {command}
         </code>
         <CopyButton text={command} />
@@ -142,10 +143,47 @@ function InstallCommand({ label, command }: { label: string; command: string }) 
   );
 }
 
+/**
+ * 0.212 (sec.posix-verified-everywhere, §207): Linux and macOS on this page
+ * get the verified command when the server publishes it — the one Add device
+ * shows, with no token (the bootstrap's token is optional) — and the
+ * unverified one-liner only where the server still offers it (not in
+ * signed_only), labelled as unverified.
+ */
+function PosixCommands({ os, info, apiBase, legacy }: { os: PosixOs; info: PosixInstallInfo | null; apiBase: string; legacy: string }) {
+  const verified = apiBase && verifiedAvailable(info, os) ? verifiedCommand(apiBase, info, os, null) : null;
+  const showLegacy = legacyOffered(info);
+  return (
+    <>
+      {verified && info && (
+        <>
+          <InstallCommand label="Terminal — verified install (checks the signed release before running anything)" command={verified} testId={`verified-${os}`} />
+          <p className="text-xs text-muted-foreground" data-testid={`verified-${os}-pins`}>
+            It runs only an installer this server&rsquo;s signed release names, with the RustDesk version and package checksum that
+            release signs{info.rustdeskVersion ? ` (RustDesk ${info.rustdeskVersion})` : ''}. Pinned: root of trust{' '}
+            <span className="font-mono break-all">{info.rootSha256}</span>, bootstrap{' '}
+            <span className="font-mono break-all">{info.bootstrapSha256}</span>. Your technician can confirm both.
+            {os === 'macos' && ' A Mac needs OpenSSL 3 (brew install openssl@3) to check the signatures; without it the script stops before installing anything.'}
+          </p>
+        </>
+      )}
+      {showLegacy && (
+        <>
+          <InstallCommand label={verified ? 'Unverified one-liner' : os === 'linux' ? 'Terminal (as root)' : 'Terminal'} command={legacy} testId={`legacy-${os}`} />
+          <p className="text-xs text-status-warning">
+            Unverified: it runs whatever this server&rsquo;s address serves.{verified ? ' Prefer the verified install above.' : ''}
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
 export default function DownloadPage() {
   const [config, setConfig] = useState<RustdeskConfig | null>(null);
   const [downloads, setDownloads] = useState<OsDownloads[] | null>(null);
   const [releaseVersion, setReleaseVersion] = useState<string | null>(null);
+  const [posixInfo, setPosixInfo] = useState<PosixInstallInfo | null>(null);
   // 0.198.2: this server's own address, read without an effect ('' in the prerender).
   const apiBase = useBrowserValue(() => window.location.origin, '');
 
@@ -153,6 +191,11 @@ export default function DownloadPage() {
     fetch('/api/v1/public/rustdesk-config')
       .then((r) => r.json())
       .then((d) => d.data && setConfig(d.data))
+      .catch(() => null);
+
+    fetch('/api/v1/public/install/posix/info')
+      .then((r) => r.json())
+      .then((d) => d.data && setPosixInfo(d.data as PosixInstallInfo))
       .catch(() => null);
 
     fetch('https://api.github.com/repos/rustdesk/rustdesk/releases/latest')
@@ -264,10 +307,7 @@ export default function DownloadPage() {
                     <span className="font-medium text-sm">Linux</span>
                     <Badge variant="secondary" className="text-xs">Debian/Ubuntu</Badge>
                   </div>
-                  <InstallCommand
-                    label="Terminal (as root)"
-                    command={`curl -fsSL ${installBase}/linux.sh | sudo bash`}
-                  />
+                  <PosixCommands os="linux" info={posixInfo} apiBase={apiBase} legacy={`curl -fsSL ${installBase}/linux.sh | sudo bash`} />
                 </div>
 
                 <div className="border-t pt-4 space-y-3">
@@ -275,10 +315,7 @@ export default function DownloadPage() {
                     <Apple className="h-4 w-4" />
                     <span className="font-medium text-sm">macOS</span>
                   </div>
-                  <InstallCommand
-                    label="Terminal"
-                    command={`curl -fsSL ${installBase}/macos.sh | bash`}
-                  />
+                  <PosixCommands os="macos" info={posixInfo} apiBase={apiBase} legacy={`curl -fsSL ${installBase}/macos.sh | bash`} />
                   <p className="text-xs text-muted-foreground">
                     After installing, enable &quot;Start on Login&quot; in RustDesk settings for permanent access.
                   </p>

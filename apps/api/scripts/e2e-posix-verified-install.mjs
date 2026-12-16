@@ -22,7 +22,16 @@
  *     release tool's refresh with a two-second lifetime), and a timestamp
  *     older than one this computer has seen (rollback);
  *   - a root rotation by the release tool is followed;
- *   - no per-device value is in any signed byte.
+ *   - no per-device value is in any signed byte;
+ *   - 0.212 (§207, sec.posix-rustdesk-signed-digest): the RustDesk version
+ *     and package digests come from the signed posix/rustdesk.txt, not the
+ *     portal's params (which here name an older release the portal pins);
+ *     an older genuine file served in its place is refused, and so is
+ *     replaying the previous release's metadata to bring the older RustDesk
+ *     back (rollback);
+ *   - 0.212 (§207, sec.posix-verified-everywhere): the public API's
+ *     enrolment answer carries the verified command (install.verifiedCommand,
+ *     the console's text), `command` is it in signed_only, and it runs.
  *
  *   cd apps/api && npx nest build
  *   RELEASE_BIN=/path/to/rem0te-release \
@@ -72,10 +81,18 @@ rel('init', '-repo', repo, '-root-key', K('r1'), '-root-key', K('r2'), '-root-ke
 const files = path.join(work, 'files');
 execFileSync(process.execPath, [path.join(here, 'build-signed-posix-installers.mjs'), '--out-dir', files], { stdio: ['ignore', 'ignore', 'ignore'] });
 const custom = JSON.stringify({ version: '99.1.0', commit: 'a'.repeat(40) });
+// 0.212 (§207): the RustDesk version and GitHub's package digests, as rustdesk-asset.mjs writes them.
+const rdFile = (v, d) => Buffer.from(`schema=rem0te-posix-rustdesk/1\nversion=${v}\nlinux_x86_64=${d}\nlinux_aarch64=${d}\nmacos_x86_64=${d}\nmacos_aarch64=${d}\n`);
+const RD1 = rdFile('1.4.6', sha('genuine 1.4.6 packages'));
+const RD_OLD = rdFile('1.4.5', sha('genuine 1.4.5 packages'));
+const RD2 = rdFile('1.4.7', sha('genuine 1.4.7 packages'));
+writeFileSync(path.join(files, 'rustdesk-1.txt'), RD1);
+writeFileSync(path.join(files, 'rustdesk-2.txt'), RD2);
 rel('release', '-repo', repo, '-targets-key', K('targets'), '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'),
   '-add', `linux/install.sh=${path.join(files, 'linux-install.sh')}`, '-custom', `linux/install.sh=${custom}`,
   '-add', `macos/install.sh=${path.join(files, 'macos-install.sh')}`, '-custom', `macos/install.sh=${custom}`,
-  '-add', `posix/bootstrap.sh=${path.join(files, 'bootstrap.sh')}`, '-custom', `posix/bootstrap.sh=${custom}`);
+  '-add', `posix/bootstrap.sh=${path.join(files, 'bootstrap.sh')}`, '-custom', `posix/bootstrap.sh=${custom}`,
+  '-add', `posix/rustdesk.txt=${path.join(files, 'rustdesk-1.txt')}`, '-custom', `posix/rustdesk.txt=${custom}`);
 const meta = (f) => JSON.parse(readFileSync(path.join(repo, 'metadata', f), 'utf8'));
 const ROOT_PIN = sha(readFileSync(path.join(repo, 'metadata', '1.root.json')));
 const linuxBytes = readFileSync(path.join(files, 'linux-install.sh'));
@@ -126,12 +143,13 @@ async function boot({ shell = shells[0][1], pin = ROOT_PIN, args = [], state = p
 }
 
 let saved = null;
+const created = { business: null, users: [] };
 async function main() {
   saved = {
     platform: await prisma.platformSettings.findUnique({ where: { id: 'singleton' } }),
     tenant: await prisma.tenantSettings.findFirst({ orderBy: { createdAt: 'asc' } }),
   };
-  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.6' }, create: { id: 'singleton', updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.6' } });
+  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: { updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.5' }, create: { id: 'singleton', updateTrustMode: 'legacy_allowed', rustdeskPinnedVersion: '1.4.5' } });
   if (!saved.tenant) throw new Error('seed the scratch database first (prisma db seed)');
   await prisma.tenantSettings.update({ where: { id: saved.tenant.id }, data: { rustdeskRelayHost: RELAY, rustdeskPublicKey: RKEY } });
   await waitUp();
@@ -155,7 +173,7 @@ async function main() {
       check((await get(`/public/updates/posix/${p}`)).status === 404, `404: posix/${p}`);
     }
     let out; try { out = rel('verify', '-trusted-root', path.join(repo, 'metadata', '1.root.json'), '-mirror', `${API}/public/updates`); } catch (e) { out = String(e.stdout ?? '') + String(e.stderr ?? e); }
-    check(/verified: root v1, targets v\d+, 3 target\(s\)/.test(out), 'and the agents\' own Go client verifies the same mirror', out.trim().slice(-300));
+    check(/verified: root v1, targets v\d+, 4 target\(s\)/.test(out), 'and the agents\' own Go client verifies the same mirror', out.trim().slice(-300));
   }
 
   section('What the console is given');
@@ -167,7 +185,8 @@ async function main() {
     const info = async () => (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
     let i = await info();
     check(i.verified === true && i.rootSha256 === ROOT_PIN && i.bootstrapSha256 === sha(b.buf) && i.relayHost === RELAY && i.relayKey === RKEY
-      && i.platforms.linux && i.platforms.macos && i.release === '99.1.0', 'info: verified, the root and bootstrap pins, the relay, both platforms', JSON.stringify(i));
+      && i.platforms.linux && i.platforms.macos && i.release === '99.1.0' && i.rustdeskVersion === '1.4.6',
+    'info: verified, the root and bootstrap pins, the relay, both platforms, and the SIGNED RustDesk version (1.4.6, not the portal\'s pin)', JSON.stringify(i));
     check(i.legacyOffered === true, 'legacy_allowed: the unverified one-liner is still offered (labelled)', JSON.stringify(i));
     await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'signed_only' } });
     i = await info();
@@ -175,8 +194,8 @@ async function main() {
     await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'legacy_allowed' } });
     const p = await get('/public/install/posix/params/linux');
     const lines = p.buf.toString('utf8').trim().split('\n');
-    check(p.status === 200 && lines[0] === 'RUSTDESK_VERSION=1.4.6' && lines.every((l) => /^(RUSTDESK_VERSION=\d+\.\d+\.\d+|RD_SHA_(x86_64|aarch64)=([0-9a-f]{64})?)$/.test(l)) && lines.length === 3,
-      'params: three KEY=VALUE lines of data (the pinned RustDesk version and GitHub\'s digests), no relay, no token', p.buf.toString());
+    check(p.status === 200 && lines[0] === 'RUSTDESK_VERSION=1.4.5' && lines.every((l) => /^(RUSTDESK_VERSION=\d+\.\d+\.\d+|RD_SHA_(x86_64|aarch64)=([0-9a-f]{64})?)$/.test(l)) && lines.length === 3,
+      'params (read only by 0.204–0.211 bootstraps): three KEY=VALUE lines of data (the pinned, OLDER RustDesk version and GitHub\'s digests), no relay, no token', p.buf.toString());
     check((await get('/public/install/posix/params/windows')).status === 404, 'params for anything but linux and macos: 404');
     const signedAll = [linuxBytes, readFileSync(path.join(files, 'macos-install.sh')), b.buf, ...readdirSync(path.join(repo, 'metadata')).map((f) => readFileSync(path.join(repo, 'metadata', f)))];
     check(!signedAll.some((x) => [TOKEN, RELAY, RKEY].some((v) => x.includes(v))), 'no signed byte holds the relay, its key or a token: they are arguments');
@@ -185,10 +204,10 @@ async function main() {
   section(`A genuine installer verifies and runs (${shells.map(([n]) => n).join(', ')})`);
   for (const [n, sp] of shells) {
     const r = await boot({ shell: sp });
-    const verifiedLine = new RegExp(`verified: linux/install\\.sh, release 99\\.1\\.0 \\(commit a{40}\\), sha256 ${sha(linuxBytes)}`);
+    const verifiedLine = new RegExp(`verified: linux/install\\.sh, release 99\\.1\\.0 \\(commit a{40}\\), sha256 ${sha(linuxBytes)}[^]*verified: RustDesk 1\\.4\\.6, linux (x86_64|aarch64) package sha256 ${sha('genuine 1.4.6 packages')}`);
     if (IS_ROOT) check(r.code === 0 && verifiedLine.test(r.out), `${n}: verified (as root this suite only verifies)`, r.out);
     else check(verifiedLine.test(r.out) && /running linux\/install\.sh/.test(r.out) && /ERROR: Run as root/.test(r.out) && !/Nothing was changed/.test(r.out),
-      `${n}: verified, then the signed linux/install.sh ran, accepted its parameters, and stopped at its root check`, r.out);
+      `${n}: verified (with the signed RustDesk 1.4.6, not the portal's 1.4.5), then the signed linux/install.sh ran, accepted its parameters, and stopped at its root check`, r.out);
   }
 
   section('Refused before anything runs');
@@ -223,6 +242,89 @@ async function main() {
     writeFileSync(path.join(repo, 'metadata', 'timestamp.json'), newTs);
   }
 
+  section('The RustDesk version comes from the signed release, and an older one is refused (§207)');
+  {
+    const rdTarget = path.join(repo, 'targets', 'posix', `${sha(RD1)}.rustdesk.txt`);
+    const orig = readFileSync(rdTarget);
+    check(orig.equals(RD1) && RD_OLD.length === RD1.length, '(the signed file is served as a target; the older genuine one is the same length)');
+    writeFileSync(rdTarget, RD_OLD);
+    let r = await boot({ args: ['--verify-only'] });
+    check(r.code !== 0 && /refused: posix\/rustdesk\.txt does not match signed targets metadata/.test(r.out), 'the portal serving RustDesk 1.4.5\'s genuine digests in place of the signed file: refused', r.out);
+    writeFileSync(rdTarget, orig);
+    // A new release signs RustDesk 1.4.7; a computer that has seen it refuses the previous release's metadata.
+    const st = path.join(work, 'state-rd');
+    r = await boot({ state: st, args: ['--verify-only'] });
+    check(r.code === 0 && /verified: RustDesk 1\.4\.6/.test(r.out), '(release 1: RustDesk 1.4.6 verified and recorded)', r.out);
+    const oldTs = readFileSync(path.join(repo, 'metadata', 'timestamp.json'));
+    rel('release', '-repo', repo, '-targets-key', K('targets'), '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'),
+      '-add', `posix/rustdesk.txt=${path.join(files, 'rustdesk-2.txt')}`, '-custom', `posix/rustdesk.txt=${custom}`);
+    r = await boot({ state: st, args: ['--verify-only'] });
+    check(r.code === 0 && /verified: RustDesk 1\.4\.7/.test(r.out), 'release 2 signs RustDesk 1.4.7: verified and recorded', r.out);
+    const newTs = readFileSync(path.join(repo, 'metadata', 'timestamp.json'));
+    writeFileSync(path.join(repo, 'metadata', 'timestamp.json'), oldTs);
+    r = await boot({ state: st, args: ['--verify-only'] });
+    check(r.code !== 0 && /refused: the portal served timestamp version \d+, older than version \d+ this computer has already seen \(a rollback\)/.test(r.out) && !/RustDesk 1\.4\.6/.test(r.out),
+      'the portal replaying release 1\'s signed metadata to bring RustDesk 1.4.6 back: refused as a rollback', r.out);
+    writeFileSync(path.join(repo, 'metadata', 'timestamp.json'), newTs);
+    const i = (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
+    check(i.rustdeskVersion === '1.4.7', 'info names the newly signed RustDesk version', JSON.stringify(i));
+  }
+
+  section('The public API\'s enrolment answer carries the verified command (§207)');
+  {
+    const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
+    const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
+    const sfx = randomBytes(4).toString('hex');
+    const biz = await prisma.customer.create({ data: { tenantId: tenant.id, name: `POSIXAPI ${sfx}` } });
+    created.business = biz.id;
+    const owner = await prisma.user.create({ data: { email: `posixapi-${sfx}@test.invalid`, passwordHash: 'x', firstName: 'POSIXAPI', lastName: 'Owner', status: 'ACTIVE' } });
+    created.users.push(owner.id);
+    await prisma.membership.create({ data: { userId: owner.id, tenantId: tenant.id, customerId: biz.id, roleId: roleOwner.id, capabilities: [] } });
+    const raw = `rk_${randomBytes(24).toString('hex')}`;
+    await prisma.apiKey.create({ data: { tenantId: tenant.id, customerId: biz.id, createdById: owner.id, name: `posixapi ${sfx}`,
+      keyHash: sha(raw), keyPrefix: raw.slice(0, 12), scopes: ['enrollment:write'] } });
+    const mint = async (platform) => {
+      const r = await fetch(`${API}/pub/v1/enrollment/tokens`, { method: 'POST', headers: { authorization: `Bearer ${raw}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ accessMode: 'COMPANY_WIDE', platform }) });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    };
+    const bootSha = sha(readFileSync(BOOT));
+    // The console's text (apps/web/lib/posix-verified.ts verifiedCommand), spelled out.
+    const expected = (token, check = 'sha256sum -c -') => [
+      `curl -fsSLo rem0te-install-verified.sh '${PORTAL}/api/v1/public/install/posix/bootstrap.sh' \\`,
+      `  && echo '${bootSha}  rem0te-install-verified.sh' | ${check} \\`,
+      `  && sudo sh rem0te-install-verified.sh --portal '${PORTAL}' --root-sha256 ${ROOT_PIN} \\`,
+      `     --relay-host '${RELAY}' --relay-key '${RKEY}' --token '${token}'`,
+    ].join('\n');
+    let m = await mint('linux');
+    let ins = m.body?.data?.install ?? {};
+    check(m.status === 201 && ins.verifiedCommand === expected(m.body.data.token) && ins.commandVerified === false
+      && ins.command === `curl -fsSL ${PORTAL}/api/v1/public/install/linux/${m.body.data.token} | sudo bash` && ins.url === `${PORTAL}/api/v1/public/install/linux/${m.body.data.token}`,
+    'legacy_allowed, linux: verifiedCommand is the console\'s verified command; command and url are unchanged (compatibility)', JSON.stringify(m.body));
+    m = await mint('macos');
+    ins = m.body?.data?.install ?? {};
+    check(m.status === 201 && ins.verifiedCommand === expected(m.body.data.token, 'shasum -a 256 -c -') && ins.commandVerified === false, 'macos: the same command, checked with shasum', JSON.stringify(m.body));
+    m = await mint('windows');
+    ins = m.body?.data?.install ?? {};
+    check(m.status === 201 && ins.verifiedCommand === null && ins.commandVerified === false && /^irm /.test(ins.command), 'windows: verifiedCommand null, command unchanged', JSON.stringify(m.body));
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'signed_only' } });
+    m = await mint('linux');
+    ins = m.body?.data?.install ?? {};
+    check(m.status === 201 && ins.command === ins.verifiedCommand && ins.commandVerified === true && ins.verifiedCommand === expected(m.body.data.token),
+      'signed_only, linux: command IS the verified command (the one-liner is not offered), as in the console', JSON.stringify(m.body));
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'legacy_allowed' } });
+    // Run what the API handed out, as given, except: no sudo here, only verify, this suite's state file.
+    const dir = mkdtempSync(path.join(work, 'cmd-'));
+    const cmd = `${ins.verifiedCommand.replace('&& sudo sh ', '&& sh ')} --platform linux --state-file '${path.join(dir, 'state')}' --verify-only`;
+    const out = await new Promise((resolve) => {
+      const c = spawn('sh', ['-c', cmd], { cwd: dir, env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir } });
+      let o = ''; c.stdout.on('data', (d) => { o += d; }); c.stderr.on('data', (d) => { o += d; });
+      c.on('close', (code) => resolve({ code, o }));
+    });
+    check(out.code === 0 && /rem0te-install-verified\.sh: OK/.test(out.o) && /verified: linux\/install\.sh/.test(out.o) && /verified: RustDesk 1\.4\.7/.test(out.o),
+      'the API\'s verified command runs: the bootstrap\'s digest checks, then the signed chain and the signed RustDesk version verify', out.o);
+  }
+
   section('Root rotation by the release tool');
   {
     rel('rotate-root', '-repo', repo, '-old-root-key', K('r1'), '-old-root-key', K('r2'));
@@ -239,6 +341,13 @@ finally {
     if (saved?.platform) await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: saved.platform.updateTrustMode, rustdeskPinnedVersion: saved.platform.rustdeskPinnedVersion } });
     if (saved?.tenant) await prisma.tenantSettings.update({ where: { id: saved.tenant.id }, data: { rustdeskRelayHost: saved.tenant.rustdeskRelayHost, rustdeskPublicKey: saved.tenant.rustdeskPublicKey } });
   } catch (e) { console.error('restore failed', e); }
+  if (created.business) {
+    await prisma.apiKey.deleteMany({ where: { customerId: created.business } }).catch(() => {});
+    await prisma.membership.deleteMany({ where: { customerId: created.business } }).catch(() => {});
+    await prisma.deviceClaimToken.deleteMany({ where: { customerId: created.business } }).catch(() => {});
+  }
+  if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch(() => {});
+  if (created.business) await prisma.customer.delete({ where: { id: created.business } }).catch(() => {});
   api.kill('SIGTERM');
   await prisma.$disconnect();
   rmSync(work, { recursive: true, force: true });

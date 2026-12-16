@@ -303,6 +303,13 @@ export class PublicController {
    * GET /public/install/posix/params/linux|macos — data for the signed
    * installer, never code: the RustDesk version (the platform pin, else the
    * latest) and GitHub's published SHA-256 for each architecture's package.
+   *
+   * 0.212 (§207, sec.posix-rustdesk-signed-digest): only the bootstraps of
+   * 0.204–0.211 read this. Since 0.212 the bootstrap takes the version and
+   * digests from the signed posix/rustdesk.txt and never asks here, so a
+   * portal cannot choose an older genuine RustDesk. Kept so a server whose
+   * published release is still an older one keeps installing; that
+   * release's bootstrap is the one the console's command pins.
    * The bootstrap and the signed installer each check every line against a
    * closed pattern; the package itself is fetched from github.com and must
    * match. The relay host and key are not here: they are in the operator's
@@ -364,6 +371,9 @@ export class PublicController {
         bootstrapSha256: v.bootstrap?.sha256 ?? null,
         release: v.bootstrap?.version ?? null,
         platforms: { linux: !!v.linux, macos: !!v.macos },
+        // 0.212 (§207): the RustDesk version the signed release names for the
+        // verified install (it reads posix/rustdesk.txt, never params below).
+        rustdeskVersion: v.rustdeskVersion,
         relayHost: relayOk ? host : null,
         relayKey: relayOk ? key : null,
       },

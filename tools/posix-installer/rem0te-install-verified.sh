@@ -23,8 +23,10 @@
 #      signed by a threshold of the keys the root names for it, unexpired,
 #      with the versions each names, and never older than the versions this
 #      computer saw last time (--state-file);
-#   4. it downloads <platform>/install.sh and refuses it unless its length
-#      and SHA-256 are the ones signed targets metadata gives;
+#   4. it downloads <platform>/install.sh and posix/rustdesk.txt (the
+#      RustDesk version and the SHA-256 GitHub published for each package)
+#      and refuses either unless its length and SHA-256 are the ones signed
+#      targets metadata gives;
 #   5. only then does it run it, with this server's and this computer's
 #      values in the environment — never in the signed bytes, which are the
 #      same for every server publishing that release.
@@ -32,9 +34,10 @@
 # The portal is only a mirror here: it serves the signed metadata, the bytes
 # each signature covers (canonical JSON, which a shell cannot compute) and the
 # signed files. Bytes it changes fail a signature or a hash, and nothing runs.
-# What it still chooses is data, checked against closed character sets: the
-# RustDesk version (only a release GitHub published: the package comes from
-# github.com and is checked against its digest) — see §197 for the rest.
+# Since 0.212 (§207) the RustDesk version and package digests come from the
+# signed release too (posix/rustdesk.txt), so the portal cannot choose an
+# older genuine RustDesk either; a release without them is refused. See §197
+# and §207 for the rest.
 #
 # POSIX sh, curl, openssl (1.1.1 or later, or LibreSSL 3.7 or later: the
 # check in step 1 decides), awk, od, tr, sed, mktemp. Tested with dash, bash
@@ -336,6 +339,40 @@ GOT=$(sha256_of "$WORK/install.sh")
 [ "$GOT" = "$T_SHA" ] || die "$NAME does not match signed targets metadata (got $GOT, signed $T_SHA)"
 say "verified: $NAME, release $T_VER (commit $T_COMMIT), sha256 $GOT; root v$RV, timestamp v$TSV, snapshot v$SNV, targets v$TGV"
 
+# ── 4b. The RustDesk version and package digests, from the same release ─────
+# 0.212 (§207, sec.posix-rustdesk-signed-digest): the release signer signs
+# them in as posix/rustdesk.txt, read from GitHub when it published. Taken
+# from the portal they were data a portal could choose: any genuine older
+# RustDesk release (a downgrade). The portal's params route is never asked
+# now, and a release that does not sign them is refused, not filled in from
+# the portal. (Uninstalling installs no RustDesk and does not need them.)
+RD_NAME=posix/rustdesk.txt
+RD_VERSION='' RD_X='' RD_A=''
+if [ "$UNINSTALL" -eq 0 ]; then
+  R_SHA=$(jget "$WORK/targets.flat" "signed|targets|$RD_NAME|hashes|sha256")
+  R_LEN=$(jget "$WORK/targets.flat" "signed|targets|$RD_NAME|length")
+  only "$R_SHA" "$HEX" 64 64 || die "this server's signed release does not sign the RustDesk version and package digests ($RD_NAME; releases before 0.212 do not). This installer never takes them from the portal: on the server, publish again with  sudo rem0te-signed-publish --republish"
+  only "$R_LEN" "$DIGITS" 1 4 || die "$RD_NAME has no signed length"
+  must_fetch "public/updates/targets/posix/$R_SHA.rustdesk.txt" "$WORK/rustdesk.txt" "$R_LEN"
+  [ "$(size_of "$WORK/rustdesk.txt")" = "$R_LEN" ] || die "$RD_NAME is not the length signed targets metadata gives ($R_LEN bytes)"
+  GOT=$(sha256_of "$WORK/rustdesk.txt")
+  [ "$GOT" = "$R_SHA" ] || die "$RD_NAME does not match signed targets metadata (got $GOT, signed $R_SHA): an older or changed RustDesk version is refused"
+  rd_get() { sed -n "s/^$1=//p" "$WORK/rustdesk.txt" | head -1; }
+  [ "$(rd_get schema)" = rem0te-posix-rustdesk/1 ] || die "$RD_NAME is not a RustDesk digest list this installer reads"
+  RD_VERSION=$(rd_get version)
+  only "$RD_VERSION" "$DIGITS." 5 32 || die "the signed RustDesk version is not x.y.z"
+  case $RD_VERSION in [0-9]*.[0-9]*.[0-9]*) ;; *) die "the signed RustDesk version is not x.y.z" ;; esac
+  RD_X=$(rd_get "${PLATFORM}_x86_64")
+  RD_A=$(rd_get "${PLATFORM}_aarch64")
+  only "$RD_X" "$HEX" 64 64 || RD_X=''
+  only "$RD_A" "$HEX" 64 64 || RD_A=''
+  # The architecture the signed installer picks (uname -m: aarch64 on Linux, arm64 on a Mac).
+  RD_ARCH=x86_64 RD_WANT=$RD_X
+  case "$PLATFORM/$(uname -m 2>/dev/null || true)" in linux/aarch64|macos/arm64) RD_ARCH=aarch64 RD_WANT=$RD_A ;; esac
+  [ -n "$RD_WANT" ] || die "the signed release has no digest for RustDesk $RD_VERSION's $PLATFORM $RD_ARCH package (GitHub published none when it was signed)"
+  say "verified: RustDesk $RD_VERSION, $PLATFORM $RD_ARCH package sha256 $RD_WANT ($RD_NAME, sha256 $GOT)"
+fi
+
 # This computer now refuses anything older than what it has just verified.
 if [ -n "$STATE_FILE" ]; then
   _dir=$(dirname "$STATE_FILE")
@@ -352,18 +389,9 @@ if [ "$UNINSTALL" -eq 1 ]; then
 fi
 
 # ── 5. This server's values, as data ────────────────────────────────────────
-# The RustDesk version and GitHub's digests for it: KEY=VALUE lines, each
-# checked here and again by the signed installer.
-must_fetch "public/install/posix/params/$PLATFORM" "$WORK/params" 4096
-p_get() { sed -n "s/^$1=//p" "$WORK/params" | head -1; }
-RD_VERSION=$(p_get RUSTDESK_VERSION)
-RD_X=$(p_get RD_SHA_x86_64)
-RD_A=$(p_get RD_SHA_aarch64)
-only "$RD_VERSION" "$DIGITS." 5 32 || die "the portal's RustDesk version is not x.y.z"
-case $RD_VERSION in [0-9]*.[0-9]*.[0-9]*) ;; *) die "the portal's RustDesk version is not x.y.z" ;; esac
-only "$RD_X" "$HEX" 64 64 || RD_X=''
-only "$RD_A" "$HEX" 64 64 || RD_A=''
-
+# The relay host and key and the token are this command's arguments; the
+# RustDesk version and digests were read from the signed release above. The
+# signed installer checks every one again.
 say "running $NAME"
 # Exported, not on a command line: nothing here appears in another account's ps.
 REM0TE_RELAY_HOST=$RELAY_HOST REM0TE_RELAY_KEY=$RELAY_KEY REM0TE_TOKEN=$TOKEN

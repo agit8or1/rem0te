@@ -93,19 +93,24 @@ const RKEY = 'OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=';
 const TOKEN = 'abcdef0123456789abcdef0123456789';
 
 /** A world: what the stand-in portal serves. Every case starts from a fresh one. */
-function world({ installer = STANDIN, tsExpires = 7 * DAY, tsVersion = 5, snapVersion = 4, tgVersion = 3, tsKey = K.timestamp, tsSigner, rootV2 = null, params } = {}) {
+// 0.212 (§207): the RustDesk version and package digests, signed in as posix/rustdesk.txt.
+const RD_SIGNED = (v = '1.4.6', x = 'b'.repeat(64), a = 'c'.repeat(64)) => Buffer.from(`schema=rem0te-posix-rustdesk/1\nversion=${v}\nlinux_x86_64=${x}\nlinux_aarch64=${a}\nmacos_x86_64=${x}\nmacos_aarch64=${a}\n`);
+function world({ installer = STANDIN, tsExpires = 7 * DAY, tsVersion = 5, snapVersion = 4, tgVersion = 3, tsKey = K.timestamp, tsSigner, rootV2 = null, params, rustdesk = RD_SIGNED() } = {}) {
   const meta = {};
   const root1 = signDoc(rootSigned(1, [K.r1, K.r2, K.r3], K.timestamp), [K.r1, K.r2, K.r3]);
   meta['1.root.json'] = JSON.stringify(root1, null, 2);
   if (rootV2) meta['2.root.json'] = JSON.stringify(rootV2);
   const targets = { _type: 'targets', expires: iso(90 * DAY), spec_version: '1.0.31', version: tgVersion,
-    targets: { 'linux/install.sh': { length: installer.length, hashes: { sha256: sha(installer) }, custom: { version: '9.9.9', commit: 'c'.repeat(40) } } } };
+    targets: { 'linux/install.sh': { length: installer.length, hashes: { sha256: sha(installer) }, custom: { version: '9.9.9', commit: 'c'.repeat(40) } },
+      ...(rustdesk ? { 'posix/rustdesk.txt': { length: rustdesk.length, hashes: { sha256: sha(rustdesk) }, custom: { version: '9.9.9', commit: 'c'.repeat(40) } } } : {}) } };
   meta[`${tgVersion}.targets.json`] = JSON.stringify(signDoc(targets, [K.targets]), null, 2);
   const snap = { _type: 'snapshot', expires: iso(30 * DAY), spec_version: '1.0.31', version: snapVersion, meta: { 'targets.json': { version: tgVersion } } };
   meta[`${snapVersion}.snapshot.json`] = JSON.stringify(signDoc(snap, [K.snapshot]), null, 2);
   const ts = { _type: 'timestamp', expires: iso(tsExpires), spec_version: '1.0.31', version: tsVersion, meta: { 'snapshot.json': { version: snapVersion } } };
   meta['timestamp.json'] = JSON.stringify(signDoc(ts, [tsSigner ?? tsKey]), null, 2);
-  return { meta, files: { [`linux/${sha(installer)}.install.sh`]: installer }, params: params ?? `RUSTDESK_VERSION=1.4.6\nRD_SHA_x86_64=${'a'.repeat(64)}\nRD_SHA_aarch64=\n` };
+  // The portal's params (what 0.204–0.211 bootstraps read) name an OLDER genuine release: the bootstrap must never use them.
+  return { meta, files: { [`linux/${sha(installer)}.install.sh`]: installer, ...(rustdesk ? { [`posix/${sha(rustdesk)}.rustdesk.txt`]: rustdesk } : {}) },
+    params: params ?? `RUSTDESK_VERSION=1.4.1\nRD_SHA_x86_64=${'a'.repeat(64)}\nRD_SHA_aarch64=${'a'.repeat(64)}\n` };
 }
 
 let W = world();
@@ -122,7 +127,10 @@ const server = createServer((req, res) => {
     const parts = raw && posixMetaParts(raw);
     if (parts) return send(src.part === 'signed' ? (W.mangleSigned ? Buffer.concat([parts.signed, Buffer.from(' ')]) : parts.signed) : (W.extraSigs ?? '') + parts.sigs);
   }
-  if ((m = /^\/api\/v1\/public\/updates\/targets\/(.+)$/.exec(u)) && W.files[m[1]]) return send(W.serveInstaller ?? W.files[m[1]]);
+  if ((m = /^\/api\/v1\/public\/updates\/targets\/(.+)$/.exec(u)) && W.files[m[1]]) {
+    if (m[1].endsWith('.rustdesk.txt')) return send(W.serveRustdesk ?? W.files[m[1]]);
+    return send(W.serveInstaller ?? W.files[m[1]]);
+  }
   if (u === '/api/v1/public/install/posix/params/linux') return send(W.params);
   res.writeHead(404); res.end('not found');
 });
@@ -166,8 +174,9 @@ for (const [sn, sp] of shells) {
     W = world();
     const r = await boot({ shell: sp, awk: ap });
     check(r.code === 0 && r.ran?.includes(`REM0TE_RELAY_HOST=${RELAY}`) && r.ran.includes(`REM0TE_TOKEN=${TOKEN}`) && r.ran.includes(`REM0TE_RELAY_KEY=${RKEY}`)
-      && r.ran.includes('REM0TE_RUSTDESK_VERSION=1.4.6') && r.ran.includes(`REM0TE_RD_SHA_x86_64=${'a'.repeat(64)}`) && /verified: linux\/install\.sh, release 9\.9\.9/.test(r.out),
-    `${sn} + ${an}: verified, ran, and got the relay, key, token and RustDesk values in its environment`, r.out);
+      && r.ran.includes('REM0TE_RUSTDESK_VERSION=1.4.6') && r.ran.includes(`REM0TE_RD_SHA_x86_64=${'b'.repeat(64)}`) && r.ran.includes(`REM0TE_RD_SHA_aarch64=${'c'.repeat(64)}`)
+      && /verified: linux\/install\.sh, release 9\.9\.9/.test(r.out) && /verified: RustDesk 1\.4\.6, linux /.test(r.out) && !requests.some((q) => q.includes('/install/posix/params')),
+    `${sn} + ${an}: verified, ran, and got the relay, key, token and the SIGNED RustDesk version and digests in its environment (the portal's params never asked)`, r.out);
   }
 }
 {
@@ -217,11 +226,24 @@ console.log('\nRefused before anything runs');
   check((await boot()).code === 0, 'a bad signature and a hostile line next to the real one change nothing (the real one still counts)');
   W = world(); W.meta['timestamp.json'] = JSON.stringify({ ...JSON.parse(W.meta['timestamp.json']), signatures: [] });
   check(refused(await boot(), /not signed/), 'a timestamp with no signatures');
-  W = world(); W.params = 'RUSTDESK_VERSION=1.4.6;id\n';
-  check(refused(await boot(), /RustDesk version is not x\.y\.z/), 'a parameter with a shell metacharacter');
-  W = world(); W.params = `RUSTDESK_VERSION=1.4.6\nRD_SHA_x86_64=$(id)${'a'.repeat(58)}\n`;
-  const rp = await boot();
-  check(rp.code === 0 && rp.ran?.includes('REM0TE_RD_SHA_x86_64=\n'), 'a digest that is not 64 hex characters is passed as none (the installer then stops before installing RustDesk)', rp.out);
+  // 0.212 (§207): the RustDesk version and digests come only from the signed posix/rustdesk.txt.
+  W = world({ rustdesk: null });
+  const nr = await boot();
+  check(refused(nr, /does not sign the RustDesk version and package digests .*releases before 0\.212.*sudo rem0te-signed-publish --republish/) && !requests.some((q) => q.includes('/install/posix/params')),
+    'a release that signs no posix/rustdesk.txt: refused, and the portal\'s params are not used instead', nr.out);
+  W = world(); W.serveRustdesk = RD_SIGNED('1.4.1', 'a'.repeat(64), 'a'.repeat(64));
+  check(refused(await boot(), /posix\/rustdesk\.txt is not the length|posix\/rustdesk\.txt does not match signed targets metadata/), 'the portal serving an older genuine RustDesk version and its digests in place of the signed file: refused');
+  W = world(); { const t = Buffer.from(RD_SIGNED()); t[t.indexOf('linux_x86_64=') + 13] = 0x61; W.serveRustdesk = t; }
+  check(refused(await boot(), /posix\/rustdesk\.txt does not match signed targets metadata/), 'one changed digest character (same length): refused');
+  W = world({ rustdesk: Buffer.from(`schema=rem0te-posix-rustdesk/1\nversion=1.4.6;id\nlinux_x86_64=${'b'.repeat(64)}\n`) });
+  check(refused(await boot(), /signed RustDesk version is not x\.y\.z/), 'a signed version with a shell metacharacter is still refused');
+  W = world({ rustdesk: Buffer.from('schema=rem0te-posix-rustdesk/1\nversion=1.4.6\nlinux_x86_64=$(id)\nlinux_aarch64=\n') });
+  check(refused(await boot(), /has no digest for RustDesk 1\.4\.6's linux (x86_64|aarch64) package/), 'a signed file with no usable digest for this computer\'s architecture: refused');
+  W = world({ rustdesk: Buffer.from(`version=1.4.6\nlinux_x86_64=${'b'.repeat(64)}\n`) });
+  check(refused(await boot(), /not a RustDesk digest list/), 'a signed file without the schema line: refused');
+  W = world({ rustdesk: null });
+  const un = await boot({ args: ['--uninstall'] });
+  check(un.code === 0 && un.ran?.includes('args=--uninstall'), '--uninstall needs no RustDesk digests (it installs nothing)', un.out);
   W = world();
   check(refused(await boot({ args: ['--portal', 'http://example.com'] }), /must be https/), 'plain http to anything but this computer');
   check((await Promise.all(['https://example.com/x?y', 'https://user@example.com', 'https://exa]mple.com', 'https://a b'].map((u) => boot({ args: ['--portal', u] })))).every((r) => refused(r, /no path/)),
