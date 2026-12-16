@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.223.1] — 2026-12-16 · *Plumbline*
+
+**README: the MSP Zero ecosystem section (from pull request #369).** "More from MSPReboot" becomes "MSP Zero ecosystem". It links MSP Zero (mspzero.com) and the Open Source Alternative directory, and lists all six independent products: Clientst0r, Rem0te, OPNMGR, Depl0y, St0r and m0nitor. #369's text stated the introduction twice, in two near-identical paragraphs; only one is kept. The licensing, support and readiness statements elsewhere in the README are unchanged. This is documentation only, with no change to code or behaviour.
+
+Roadmap: no item moved
+
+---
+
 ## [0.223.0] — 2026-12-16 · *Plumbline*
 
 **Publishing refuses when the host's signing commands are older than the release (§218, `ops.signed-tools-current`).**
