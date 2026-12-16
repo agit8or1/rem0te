@@ -137,8 +137,14 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
   // See evaluateRotation. `hours` is how long a staged rotation may wait for
   // the device's acknowledgement (never under the console's 24-hour overdue
   // window); `failed` whether a rotation after use given up raises too.
+  // 0.218 (sec.rotation-notify-refusals, §213): `refused` whether a
+  // confirmation the server refused raises at once, `notStaged` whether a
+  // rotation after access was revoked that could not be staged raises. Both
+  // default on, as `failed` does: someone who added this monitor asked to be
+  // told a handed-out password still works.
   CREDENTIAL_ROTATION: z.object({
     hours: ints(ROTATION_ALERT_HOURS.min, ROTATION_ALERT_HOURS.max).default(ROTATION_ALERT_HOURS.def), failed: z.boolean().default(true),
+    refused: z.boolean().default(true), notStaged: z.boolean().default(true),
   }).strict(),
 };
 
@@ -617,12 +623,12 @@ export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId:
  */
 export const ROTATION_KINDS: ReadonlySet<MonitorKind> = new Set(['CREDENTIAL_ROTATION']);
 
-export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'hours' | 'failed'>): RotationAlertVerdict | { verdict: 'skip'; reason: string } {
+export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'hours' | 'failed' | 'refused' | 'notStaged'>): RotationAlertVerdict | { verdict: 'skip'; reason: string } {
   if (rule.kind !== 'CREDENTIAL_ROTATION') return { verdict: 'skip', reason: 'not a rotation rule' };
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
-  const P = p.params as { hours: number; failed: boolean };
-  return rotationAlertVerdict({ ...i, hours: P.hours, failed: P.failed });
+  const P = p.params as { hours: number; failed: boolean; refused: boolean; notStaged: boolean };
+  return rotationAlertVerdict({ ...i, hours: P.hours, failed: P.failed, refused: P.refused, notStaged: P.notStaged });
 }
 
 /**

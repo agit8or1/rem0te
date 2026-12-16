@@ -27,6 +27,18 @@
  *     "acknowledged" note, and the NOC is told; removing the monitor closes
  *     the held one with the "no longer applies" note.
  *
+ *   - 0.218 (§213, sec.rotation-notify-refusals): REFUSE (staged an hour
+ *     ago, not overdue) raises nothing until its device sends a confirmation
+ *     with the wrong digest through the real confirm-rotation route; then it
+ *     raises (cause refused) within a few sweeps and the NOC is mailed, and
+ *     the right confirmation resolves it as acknowledged. REVOKE has no device
+ *     secret; its password was shown to a member, whom the owner suspends
+ *     through the real route, so revocation rotation records it not staged
+ *     (no_device_secret) on an automatic offboarding case; that raises
+ *     (cause not_staged), staging a rotation once it has a secret holds the
+ *     alert, and the device's acknowledgement resolves it. Neither alert,
+ *     view or mail carries a password, secret or RustDesk ID.
+ *
  * Rows are synthetic: the staged rotations and the rotate-after-use job are
  * written to the database the way EndpointsService and RotateAfterUseService
  * write them; the acknowledgement goes through the API's own
@@ -159,14 +171,14 @@ async function all() {
   const userA = await mkUser('user-a', A, roleUser, { capabilities: ['computers:view', 'monitoring:alerts'] });
   const pcs = {};
   const secrets = [];
-  const mkPc = async (tag, biz, rot) => {
+  const mkPc = async (tag, biz, rot, { noSecret = false } = {}) => {
     const permanent = `${tag}-permanent-${sfx}-PWMARK`; const staged = `${tag}-staged-${sfx}-PWMARK`; const secret = randomBytes(32).toString('base64url'); const r = rid();
     const permanentCt = enc(permanent), stagedCt = rot.pendingAt ? enc(staged) : null;
     const ep = await prisma.endpoint.create({ data: {
       tenantId: tenant.id, customerId: biz.id, name: `RA-${tag}-${sfx}`, hostname: `RA-${tag}`, platform: 'Windows 11 Pro', status: 'ACTIVE',
       isOnline: true, isManaged: true, accessMode: 'ASSIGNED_USERS', lastSeenAt: new Date(), deviceClass: 'WORKSTATION',
       rustdeskNode: { create: {
-        tenantId: tenant.id, rustdeskId: r, permanentPassword: permanentCt, agentSecretHash: sha(secret),
+        tenantId: tenant.id, rustdeskId: r, permanentPassword: permanentCt, agentSecretHash: noSecret ? null : sha(secret),
         passwordDisclosedAt: rot.disclosedAt ?? null, pendingPassword: stagedCt, pendingPasswordAt: rot.pendingAt ?? null,
         rotationRequestedAt: rot.pendingAt ?? null,
       } },
@@ -182,6 +194,11 @@ async function all() {
   const heldPc = await mkPc('HELD', A, { disclosedAt: new Date(Date.now() - 40 * HOUR), pendingAt: new Date(Date.now() - 36 * HOUR) });
   const bPc = await mkPc('BRAVO', B, { disclosedAt: new Date(Date.now() - 50 * HOUR), pendingAt: new Date(Date.now() - 48 * HOUR) });
   const hookPc = await mkPc('HOOK', C, { disclosedAt: new Date(Date.now() - 30 * HOUR), pendingAt: new Date(Date.now() - 26 * HOUR) });
+  // 0.218: REFUSE is staged an hour ago (not overdue); REVOKE has no device secret and was shown to a member.
+  const refusePc = await mkPc('REFUSE', A, { disclosedAt: new Date(Date.now() - 2 * HOUR), pendingAt: new Date(Date.now() - HOUR) });
+  const revokePc = await mkPc('REVOKE', A, { disclosedAt: new Date(Date.now() - 3 * HOUR) }, { noSecret: true });
+  const member = await mkUser('member-a', A, roleUser, { capabilities: ['computers:view', 'computers:connect'] });
+  await prisma.activityLog.create({ data: { tenantId: tenant.id, customerId: A.id, actorId: member.id, action: 'ENDPOINT_PASSWORD_REVEALED', resource: 'endpoint', resourceId: revokePc.id, createdAt: new Date(Date.now() - 3 * HOUR) } });
   // Rotate after use gave up on FAIL's release: five failed stagings (RotateAfterUseService's row, with its error text).
   await prisma.rotateAfterUseJob.create({ data: { nodeId: failPc.rustdeskNode.id, endpointId: failPc.id, disclosedAt: failPc.rustdeskNode.passwordDisclosedAt, state: 'failed', attempts: 5, lastError: ERROR_MARKER, lastAttemptAt: new Date(Date.now() - HOUR) } });
   secrets.push(ERROR_MARKER);
@@ -222,7 +239,7 @@ async function all() {
   const t0 = new Date(Date.now() - 1000);
   r = await req('POST', '/monitoring/rules', { s: s.ownerA, body: body(A) });
   const ruleA = r.data;
-  check(r.status === 201 && J(ruleA?.params) === J({ hours: 24, failed: true }), 'owner A adds the monitor (24 hours, failed on)', msg(r));
+  check(r.status === 201 && J(ruleA?.params) === J({ hours: 24, failed: true, refused: true, notStaged: true }), 'owner A adds the monitor (24 hours; failed, refused and notStaged on)', msg(r));
   r = await req('POST', '/monitoring/rules', { s: s.admin, body: body(C) });
   check(r.status === 201, 'and the Platform Admin adds it for C', msg(r));
   const audit = await prisma.activityLog.findMany({ where: { action: 'MONITOR_RULE_CHANGED', createdAt: { gte: t0 }, customerId: { in: [A.id, C.id] } } });
@@ -256,6 +273,49 @@ async function all() {
   const leaked = secrets.filter((x) => haystack.includes(x));
   check(r.status === 200 && list.status === 200 && leaked.length === 0 && !/PWMARK|SECRETMARK/.test(haystack), 'no password, ciphertext, device secret, RustDesk ID or staging error anywhere', `${leaked.length} leaked`);
   check(r.data?.freshness === 'stored', 'its evidence is the server\'s stored record, never "fresh"', J(r.data?.freshness));
+
+  section('0.218: a refused confirmation raises without waiting the hours; the acknowledgement resolves it');
+  const confirmAt = (pc, digest) => req('POST', '/enrollment/confirm-rotation', { body: { rustdeskId: pc.rid, sha256: digest, agentSecret: pc.secret } });
+  check(!(await prisma.monitorAlert.count({ where: { endpointId: refusePc.id } })), 'REFUSE (staged an hour ago) has no alert before its device answers');
+  r = await confirmAt(refusePc, sha(`not-the-staged-password-${sfx}`));
+  check(r.status === 200 && r.data?.confirmed === false && r.data?.reason === 'digest_mismatch', 'REFUSE\'s device sends the wrong digest: refused (digest_mismatch), recorded as ENDPOINT_CREDENTIAL_ROTATION_FAILED', msg(r));
+  const aRefuse = await waitFor(async () => prisma.monitorAlert.findFirst({ where: { endpointId: refusePc.id, kind: 'CREDENTIAL_ROTATION', state: { not: 'RESOLVED' } } }), 20_000);
+  check(aRefuse?.detail?.cause === 'refused' && aRefuse.detail.reason === 'digest_mismatch' && aRefuse.title === `${refusePc.name}: password rotation refused at the device's confirmation` && aRefuse.dedupKey === `rotation:${refusePc.id}`, 'it raises at once (an hour after staging, not 24): cause refused, one alert keyed by monitor and computer', J(aRefuse));
+  const mRefuse = await waitMail((m) => m.to.includes(noc) && m.subject.includes(refusePc.name), 20_000);
+  check(!!mRefuse, 'the NOC is mailed it through A\'s policy', J(mRefuse?.subject));
+
+  section('0.218: a rotation after access was revoked that could not be staged raises; staged is not done; the acknowledgement resolves it');
+  r = await req('PATCH', `/users/${member.id}/suspend`, { s: up.ownerA });
+  check([200, 201].includes(r.status), 'owner A suspends the member REVOKE\'s password was shown to (the real route)', msg(r));
+  const kase = await waitFor(async () => prisma.offboardingCase.findFirst({ where: { subjectUserId: member.id, customerId: A.id }, orderBy: { startedAt: 'desc' } }), 15_000);
+  const kRow = kase?.steps?.rotations?.find((x) => x.endpointId === revokePc.id);
+  check(kRow?.notStaged === 'no_device_secret' && !kRow.stagedAt, 'revocation rotation records REVOKE as not staged (no device secret) on an automatic case', J(kase?.steps));
+  const aRevoke = await waitFor(async () => prisma.monitorAlert.findFirst({ where: { endpointId: revokePc.id, kind: 'CREDENTIAL_ROTATION', state: { not: 'RESOLVED' } } }), 20_000);
+  check(aRevoke?.detail?.cause === 'not_staged' && aRevoke.detail.reason === 'no_device_secret' && aRevoke.title === `${revokePc.name}: password not rotated after access was revoked (no device secret)` && aRevoke.detail.revokedAt === kase?.startedAt?.toISOString(), 'it raises: cause not_staged, the reason, the revocation\'s time', J(aRevoke));
+  const mRevoke = await waitMail((m) => m.to.includes(noc) && m.subject.includes(revokePc.name), 20_000);
+  check(!!mRevoke, 'the NOC is mailed it', J(mRevoke?.subject));
+  {
+    const views = [];
+    for (const a of [aRefuse, aRevoke].filter(Boolean)) views.push((await req('GET', `/monitoring/alerts/${a.id}`, { s: s.ownerA })).text);
+    const hay = [J(await rotAlerts()), ...views, ...mailTo(noc).map((m) => `${m.subject}\n${m.text}`)].join('\n');
+    const leak = secrets.filter((x) => hay.includes(x));
+    check(views.length === 2 && leak.length === 0 && !/PWMARK|SECRETMARK/.test(hay), 'no password, ciphertext, device secret or RustDesk ID in these alerts, their API views or the mail', `${leak.length} leaked`);
+  }
+  // The installer is re-run (a device secret), then a rotation is staged, as EndpointsService writes them.
+  const revStaged = `REVOKE-staged-${sfx}-PWMARK`;
+  revokePc.secret = randomBytes(32).toString('base64url');
+  secrets.push(revokePc.secret);
+  await prisma.rustdeskNode.update({ where: { id: revokePc.rustdeskNode.id }, data: { agentSecretHash: sha(revokePc.secret), pendingPassword: enc(revStaged), pendingPasswordAt: new Date(), rotationRequestedAt: new Date() } });
+  const revHeld = await waitFor(async () => { const a = await prisma.monitorAlert.findUnique({ where: { id: aRevoke?.id ?? '' } }); return /a new password rotation is staged, not yet acknowledged/.test(a?.title ?? '') ? a : null; });
+  check(revHeld?.state === 'OPEN', 'a rotation staged after the revocation keeps REVOKE\'s alert open (staged is not done)', J(revHeld));
+  r = await confirmAt(revokePc, sha(revStaged));
+  check(r.status === 200 && r.data?.confirmed === true, 'REVOKE\'s device acknowledges', msg(r));
+  r = await confirmAt(refusePc, sha(refusePc.staged));
+  check(r.status === 200 && r.data?.confirmed === true, 'REFUSE\'s device sends the right digest and acknowledges', msg(r));
+  for (const [tag, a] of [['REFUSE', aRefuse], ['REVOKE', aRevoke]]) {
+    const done = await waitFor(async () => { const x = await prisma.monitorAlert.findUnique({ where: { id: a?.id ?? '' } }); return x?.state === 'RESOLVED' ? x : null; });
+    check(/^Cleared: the device acknowledged a new password/.test(done?.resolveNote ?? '') && done.resolvedById === null, `${tag} resolved by the monitor, naming the acknowledgement`, J(done));
+  }
 
   section('Lifecycle: staged again is not done; the device acknowledging resolves');
   // A rotation is staged for FAIL (as EndpointsService.stagePendingPassword writes it).
@@ -303,6 +363,7 @@ async function cleanup() {
     await prisma.monitorNotifyPolicy.deleteMany({ where: { scopeKey: { in: ids.map((i) => `b:${i}`) } } }).catch(() => undefined);
     if (setGlobalPolicy) await prisma.monitorNotifyPolicy.deleteMany({ where: { scopeKey: 'global' } });
     await prisma.rotateAfterUseJob.deleteMany({ where: { endpointId: { in: eps } } });
+    await prisma.offboardingCase.deleteMany({ where: { subjectUserId: { in: created.users } } });
     await prisma.emailRecipient.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.smtpSettings.deleteMany({});
     await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: eps } } }).catch((e) => console.error('nodes:', e.message.slice(0, 300)));

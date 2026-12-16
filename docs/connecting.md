@@ -248,6 +248,18 @@ one up):
   names the device, the cause, the times and the attempt count, never a
   password, the RustDesk ID or the staging error. See
   [Monitoring](monitoring.md#credential-rotation-0211).
+- **Refused and not staged (0.218).** The same monitor also raises, without
+  waiting the 24 hours, when the server refuses the device's confirmation of
+  the rotation staged now (a digest that does not match:
+  `ENDPOINT_CREDENTIAL_ROTATION_FAILED`, `refused`), and when access was
+  revoked from someone the password had been shown to and the rotation that
+  had to follow could not be staged: a failed staging, a containment pause,
+  no device secret, or the read-only standard agent (`notStaged`). Both are on
+  by default. Either ends only with the device's acknowledgement; a rotation
+  staged in the meantime keeps the alert open. Linux, macOS and Managed
+  Secure Access devices are not raised for a revocation, because the server
+  can never rotate them nor hear an acknowledgement; their offboarding case
+  says what to change on the device.
 - `ROTATE_AFTER_USE_SWEEP=off` stops it. It is a test switch: never set it in
   production. Admin → Security flags it.
 
