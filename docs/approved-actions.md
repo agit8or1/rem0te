@@ -727,6 +727,59 @@ $S roster disable --user <userId>                                               
 A mismatched fingerprint is refused. That step is what stops a tampered export: the export travels through the
 portal, but the fingerprint is read from the approver's own screen.
 
+This works only when the portal's passkeys can sign on the signer's page, which needs both to use the **same RP
+ID** (see *Sibling domains* below). From 0.220 the export names the RP ID its passkey was created for, and `roster
+add` refuses one the signer's page cannot use, naming both and the way out. An export from an older portal carries
+no RP ID: it is added with a warning, and you check `WEBAUTHN_RP_ID` against `APPROVAL_RP_ID` yourself.
+
+**3a. Sibling domains: enrol approvers on the signer's own page (0.220).** A WebAuthn passkey signs only for the
+RP ID it was created for. With the portal on `remote.example.com` (its `WEBAUTHN_RP_ID`) and the signer on
+`approve.example.com` (`APPROVAL_RP_ID`), a passkey from the portal's Passkeys page can never sign on the signer's
+page: the browser will not offer it, and the signer would refuse its RP ID hash anyway. There are two ways out:
+
+- **A shared parent RP ID.** Set `WEBAUTHN_RP_ID=example.com` on the portal and `APPROVAL_RP_ID=example.com` on the
+  signer, keeping each on its own hostname. Passkeys made on the portal then work on both, and `roster add
+  --export` works as above. Changing the portal's RP ID **invalidates every passkey already registered on it**:
+  every user re-registers.
+- **The signer's own enrolment**, with no domain change. The operator issues a one-time invite for exactly one
+  person and their roles; the approver creates a passkey on the signer's page, under its RP ID; the operator
+  confirms it after the approver reads its fingerprint aloud:
+
+```bash
+$S roster invite --user <portal user id> --name 'Rhea Doe' --approve '*'            # or --approve <businessId,...> and/or --customer <businessId,...>
+#   invite 3f9c…  for Rhea Doe <cmabc…>  approve=* customer=-  expires …
+#   page: https://approve.example.com/enrol/3f9c…
+#   code: K7QM2-XW9PA-…                                                           # shown only now; the file keeps its hash
+$S roster invites                                                                 # OPEN, REGISTERED, CONFIRMED, CANCELLED, LOCKED or EXPIRED
+$S roster confirm --invite 3f9c… --confirm-fingerprint 1a2b-3c4d-5e6f-7a8b         # the fingerprint the approver reads from the signer's page
+$S roster cancel --invite 3f9c… --reason 'not created by Rhea'
+```
+
+Send the link however you like, but give the **code** apart from it: in person, by phone, or in a message you sent
+the approver yourself. `--user` is the approver's portal user id (the requester and reviewer checks compare it with
+the portal's), and `--minutes` sets the invite's life (default 30, 5 to 1440).
+
+What holds it together:
+
+- **Only the operator CLI creates an invite or adds a roster member.** No route on the internal listener reaches an
+  invite, and the serving process never writes `roster.json`: it records the passkey on the invite file
+  (`/var/lib/rem0te-approver/invites/<id>.json`), and `roster confirm` copies it to the roster with exactly the
+  invite's person and roles. So a compromised portal cannot add anyone.
+- **Without the code, nothing.** The page names nobody until the code is proven. Each wrong code is counted; the
+  fifth locks the invite for good. The code is single use: once a passkey has been created with it, the invite
+  accepts nothing more, and the page says so.
+- **An intercepted code is caught at the read-back.** Whoever uses the code first creates the passkey. If that was
+  not the approver, their own attempt fails ("a passkey has already been created with this invite"), and the
+  fingerprint they read out cannot match. `roster confirm` refuses a mismatched fingerprint; cancel the invite and
+  issue a new one.
+- The passkey must be **user-verified and discoverable** (the approval pages ask for any passkey of this RP ID) and
+  created on the signer's own origin and RP ID; the registration prompt is single use and lasts five minutes, and
+  the operator must confirm within 24 hours of the passkey being created.
+
+`roster list` shows each member's RP ID (`rp=?` for one added from an older export) and flags any that cannot sign on
+this signer's page; the signer also logs those when it starts. The CLI takes the signer's RP ID from
+`APPROVAL_RP_ID` when it is set, otherwise from `rp.json`, which the signer writes each time it starts.
+
 **4. Set customer sign-off, per customer.** This lives on the signer, not in the portal:
 
 ```bash
@@ -1030,4 +1083,7 @@ agent built without them).
 - The signer is a single process with file state. Back up `/var/lib/rem0te-approver`; losing the key means
   generating a new one and publishing a new `approval/keys.json`. Plans signed by the old key are then refused.
 - Roster membership is managed by the operator CLI. The portal neither shows nor changes it.
+- 0.220: enrolment on the signer's page has been exercised only with synthetic passkeys (`unit-approval-signer.mjs`).
+  **No real authenticator has been enrolled through it**, and browsers' handling of a discoverable credential for the
+  signer's RP ID has not been checked on a real device.
 - The first agent download is trusted as downloaded, as for signed updates; there's no Authenticode signature yet.

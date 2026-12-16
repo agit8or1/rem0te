@@ -467,3 +467,59 @@ ${v.status === 'AWAITING_APPROVAL' ? `
 <div id="msg" role="status"></div>
 ${decideScript(nonce, `/approve/automation/${v.policyId}`, 'restart window')}</body></html>`;
 }
+
+/**
+ * The approver's enrolment page (0.220, §215): a passkey created here is
+ * bound to this signer's RP ID, so it can sign on this signer's pages
+ * whatever the portal's RP ID is. It shows nothing about the invite until
+ * the operator's code is proven, and the passkey reaches the roster only
+ * when the operator confirms the fingerprint this page shows.
+ */
+export function renderEnrolPage(v: { id: string; status: string; rpId: string }, nonce: string): string {
+  const open = v.status === 'OPEN';
+  const closed: Record<string, string> = {
+    REGISTERED: 'A passkey has already been created with this invite. If that was not you, tell the operator now: they must not confirm it.',
+    CONFIRMED: 'This invite has been used and confirmed.',
+    CANCELLED: 'The operator cancelled this invite.',
+    LOCKED: 'Too many wrong codes were entered: this invite is locked. Ask the operator for a new one.',
+    EXPIRED: 'This invite has expired. Ask the operator for a new one.',
+  };
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Create your approval passkey</title>
+<style nonce="${nonce}">${STYLE}input{font:inherit;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);width:16em;letter-spacing:.05em}
+.fp{font:600 22px/1.3 ui-monospace,monospace;letter-spacing:.06em}</style></head><body>
+<p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
+<h1>Create your approval passkey</h1>
+<p>Your operator invited you to approve actions. The passkey you create here belongs to this approval signer (<code>${esc(v.rpId)}</code>), not to the portal's sign-in, and it is used only on these approval pages.</p>
+${open ? `<div class="warn"><strong>Before you start</strong><ul>
+<li>Use the code your operator gave you directly (in person, by phone or in a message they sent you). Nobody else should have it.</li>
+<li>When the passkey is created, this page shows a fingerprint. <strong>Read it to the operator yourself.</strong> You can approve nothing until they confirm it.</li>
+</ul></div>
+<p><label for="code">Enrolment code</label><br><input id="code" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></p>
+<p id="who" class="mut"></p>
+<p><button class="primary" id="create">Create passkey</button></p>` : `<p><strong>${esc(closed[v.status] ?? 'This invite cannot be used.')}</strong></p>`}
+<div id="msg" role="status"></div>
+${open ? `<script nonce="${nonce}">
+(function(){
+  var base=${JSON.stringify(`/enrol/${v.id}`)};
+  var b64u=function(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')};
+  var fromB64u=function(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a.buffer};
+  var msg=function(t,ok){var m=document.getElementById('msg');m.textContent=t;m.className=ok?'ok':''};
+  function post(p,body){return fetch(base+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.message||j.error);return j})})}
+  document.getElementById('create').addEventListener('click',function(){
+    var code=document.getElementById('code').value;
+    post('/options',{code:code}).then(function(c){
+      var o=c.options,who=c.invite;
+      document.getElementById('who').textContent='For '+who.name+': approver for '+(who.approve.length?who.approve.join(', '):'nothing')+'; customer sign-off for '+(who.customer.length?who.customer.join(', '):'nothing')+'.';
+      return navigator.credentials.create({publicKey:{challenge:fromB64u(o.challenge),rp:o.rp,user:{id:fromB64u(o.user.id),name:o.user.name,displayName:o.user.displayName},pubKeyCredParams:o.pubKeyCredParams,timeout:o.timeout,attestation:o.attestation,authenticatorSelection:o.authenticatorSelection}}).then(function(cred){
+        var r=cred.response,tr=r.getTransports?r.getTransports():[];
+        return post('/register',{code:code,challengeId:c.challengeId,credential:{id:cred.id,rawId:b64u(cred.rawId),type:cred.type,clientExtensionResults:{},response:{clientDataJSON:b64u(r.clientDataJSON),attestationObject:b64u(r.attestationObject),transports:tr}}});
+      });
+    }).then(function(v){
+      document.getElementById('create').disabled=true;
+      msg('Passkey created for '+v.name+'. Read this fingerprint to your operator yourself: '+v.fingerprint+'. You can approve nothing until they confirm it.',true);
+    }).catch(function(e){msg('Not created: '+e.message)});
+  });
+})();
+</script>` : ''}</body></html>`;
+}

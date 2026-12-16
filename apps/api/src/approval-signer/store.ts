@@ -38,6 +38,13 @@
  *                               seen declared high risk (a proposal or a review request) or
  *                               classified high itself: write-once, never removed, so the same
  *                               bytes proposed later under a lower label are still high risk
+ *   <dir>/invites/<id>.json     approver enrolment invites (0.220, §215): created by the operator
+ *                               CLI only (wx); the serving process records wrong codes and the
+ *                               passkey created on its page, never a roster member
+ *   <dir>/invite-outcomes/<id>.json  the operator's confirmation or cancellation of an invite:
+ *                               write-once, CLI only
+ *   <dir>/rp.json               the origin and RP ID the serving process last started with (0.220),
+ *                               so the CLI can check a passkey's RP ID against the page's
  *
  * The serving process never writes roster.json or policy.json: those belong
  * to the operator CLI. Counters live apart so that saving one can never
@@ -50,14 +57,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import type { AutomationRecord, Challenge, DevicePin, HighRiskMark, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptReviewRecord } from './core';
+import type { AutomationRecord, Challenge, DevicePin, EnrolInvite, HighRiskMark, InviteOutcome, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptReviewRecord } from './core';
 
 const ID = /^[a-f0-9]{32}$/;
 
 export class SignerStore {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {
-    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations', 'high-risk-content']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
+    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'script-reviews', 'review-attestations', 'high-risk-content', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   }
 
   /** Run fn with every other mutation waiting. */
@@ -231,6 +238,29 @@ export class SignerStore {
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(challengeId) || !ID.test(allowlistId)) throw new Error('bad attestation binding');
     this.write(path.join(this.dir, 'review-attestations', `${challengeId}.json`), { allowlistId, at });
   }
+
+  // ── Approver enrolment invites (0.220, §215) ──────────────────────────────
+  invite(id: string): EnrolInvite | null { return ID.test(id) ? this.read<EnrolInvite>(path.join(this.dir, 'invites', `${id}.json`)) : null; }
+  /** Operator CLI only: a new invite, never over an existing one. */
+  createInvite(inv: EnrolInvite) {
+    if (!ID.test(inv.id)) throw new Error('bad invite id');
+    writeFileSync(path.join(this.dir, 'invites', `${inv.id}.json`), JSON.stringify(inv, null, 2), { mode: 0o600, flag: 'wx' });
+  }
+  /** The serving process: a wrong code counted, or the passkey created on its page. */
+  saveInvite(inv: EnrolInvite) { if (!ID.test(inv.id)) throw new Error('bad invite id'); this.write(path.join(this.dir, 'invites', `${inv.id}.json`), inv); }
+  invites(): string[] { return readdirSync(path.join(this.dir, 'invites')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
+  inviteOutcome(id: string): InviteOutcome | null { return ID.test(id) ? this.read<InviteOutcome>(path.join(this.dir, 'invite-outcomes', `${id}.json`)) : null; }
+  /** Operator CLI only. Returns false if the invite already has one; the first stands. */
+  setInviteOutcome(id: string, o: InviteOutcome): boolean {
+    if (!ID.test(id)) throw new Error('bad invite id');
+    try { writeFileSync(path.join(this.dir, 'invite-outcomes', `${id}.json`), JSON.stringify(o, null, 2), { mode: 0o600, flag: 'wx' }); return true; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+  }
+  /** What the serving process started with (0.220): read by the CLI, never trusted for a decision. */
+  rpConfig(): { origin: string; rpId: string; at: string } | null { return this.read(path.join(this.dir, 'rp.json')); }
+  saveRpConfig(c: { origin: string; rpId: string; at: string }) { this.write(path.join(this.dir, 'rp.json'), c); }
 
   /** Every revoked script content hash on disk. */
   scriptRevocations(): string[] {

@@ -33,14 +33,19 @@
  *             POST /approve/:id/challenge, POST /approve/:id/decide,
  *             and the same four under /approve/policy/:id (0.32),
  *             /approve/script/:id (0.34) and /approve/automation/:id (0.58),
- *             and /attest/script/:id (0.213: a reviewer's attestation)
+ *             and /attest/script/:id (0.213: a reviewer's attestation),
+ *             GET /enrol/:invite, POST /enrol/:invite/options and
+ *             /enrol/:invite/register (0.220, §215: an approver creates a
+ *             passkey under this signer's RP ID with the operator's one-time
+ *             code; it reaches the roster only when the operator confirms
+ *             it with the CLI. No internal route touches an invite.)
  *
  * The portal can propose and poll. It cannot decide: a decision is a passkey
  * assertion that this process verifies against its own roster.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { verifyAuthenticationResponse, type AuthenticationResponseJSON } from '@simplewebauthn/server';
+import { verifyAuthenticationResponse, verifyRegistrationResponse, type AuthenticationResponseJSON, type RegistrationResponseJSON } from '@simplewebauthn/server';
 import { catalogEntry } from '../actions/catalog';
 import {
   admitPlan, admitRetryAllowance, approvalDigest, approverCounts, signRetry, credentialSha256, webauthnChallenge, loadSigningKey, policyFor, recordDecision, Refused, rolesFor, signJob, keysDocument,
@@ -51,11 +56,12 @@ import {
   admitAutomation, automationApprovalsOf, automationRolesFor, effectiveAutomationStatus, recordAutomationDecision, signAutomation, signUnderAutomation,
   admitReviewRequest, proposalIdentity, recordReviewAttestation, reviewAttestationDigest, reviewStatus, verifyReviewAttestation,
   assertContentRisk, highRiskMarkOf,
+  enrolDigest, enrolUserHandle, fingerprint, inviteCodeMatches, inviteStatus, INVITE_MAX_FAILURES, rpIdProblem,
   type AttestedReview, type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord, type ScriptReviewRecord,
 } from './core';
 import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest } from '../actions/script-run';
 import { SignerStore } from './store';
-import { renderApprovalPage, renderAutomationApprovalPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
+import { renderApprovalPage, renderAutomationApprovalPage, renderEnrolPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
 
 export interface SignerConfig {
   dir: string;
@@ -168,6 +174,13 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
   const k = loadSigningKey(store.keyPem());
   const now = () => (cfg.now ? cfg.now() : new Date());
   const host = cfg.host ?? '127.0.0.1';
+  // 0.220 (§215): what this process serves under, for the operator CLI's
+  // RP ID check; and a word about roster passkeys that can never sign here.
+  store.saveRpConfig({ origin: cfg.origin, rpId: cfg.rpId, at: now().toISOString() });
+  for (const m of store.roster().members) {
+    const why = !m.disabled && m.rpId ? rpIdProblem(m.rpId, cfg.rpId) : null;
+    if (why) console.warn(`[approval-signer] roster member ${m.userId} (${fingerprint(m)}): ${why}`);
+  }
 
   const expireIfDue = (j: JobRecord) => {
     if (j.status === 'AWAITING_APPROVAL' && Date.parse(j.plan.window.notAfter) <= now().getTime()) { j.status = 'EXPIRED'; store.saveJob(j); }
@@ -471,6 +484,72 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       return { cur, member };
     });
     return send(res, 200, { ...reviewView(out.cur, now(), false), you: { name: out.member.name, credential: credentialSha256(out.member).slice(0, 16) } });
+  }
+
+  /**
+   * Approver enrolment (0.220, §215): the page, the registration options once
+   * the invite's code is proven, and the registration itself. Every wrong
+   * code is counted; the fifth locks the invite. A registration is recorded
+   * on the invite only; the operator CLI puts it on the roster.
+   */
+  async function publicEnrol(req: IncomingMessage, res: ServerResponse, id: string, sub: string | undefined) {
+    const inv0 = store.invite(id);
+    if (!inv0) return send(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && !sub) {
+      const nonce = randomBytes(16).toString('base64');
+      return send(res, 200, renderEnrolPage({ id, status: inviteStatus(inv0, store.inviteOutcome(id), now()), rpId: cfg.rpId }, nonce), pageHeaders(nonce));
+    }
+    if (req.method !== 'POST' || (sub !== '/options' && sub !== '/register')) return send(res, 405, { error: 'method_not_allowed' });
+    if (req.headers.origin !== cfg.origin) throw new Refused('not_authorized', 'cross-origin request refused');
+    const b = await body(req) as { code?: unknown; challengeId?: string; credential?: RegistrationResponseJSON };
+    const out = await store.exclusive(async () => {
+      const inv = store.invite(id)!;
+      const st = inviteStatus(inv, store.inviteOutcome(id), now());
+      if (st !== 'OPEN') throw new Refused('invite_not_open', st === 'EXPIRED' ? 'this enrolment invite has expired; ask the operator for a new one'
+        : st === 'LOCKED' ? 'too many wrong codes: this enrolment invite is locked; ask the operator for a new one'
+          : st === 'REGISTERED' || st === 'CONFIRMED' ? 'a passkey has already been created with this invite. If it was not you, tell the operator now'
+            : 'this enrolment invite was cancelled');
+      if (!inviteCodeMatches(inv, b.code)) {
+        inv.failures += 1; store.saveInvite(inv);
+        console.warn(`[approval-signer] wrong enrolment code for invite ${inv.id} (${inv.failures}/${INVITE_MAX_FAILURES})`);
+        throw new Refused('not_authorized', inv.failures >= INVITE_MAX_FAILURES ? 'wrong code; the invite is now locked' : `wrong code (${INVITE_MAX_FAILURES - inv.failures} attempt(s) left)`);
+      }
+      if (sub === '/options') {
+        const c: Challenge = { id: randomBytes(32).toString('base64url'), kind: 'enrol', jobId: inv.id, digest: enrolDigest(inv), decision: 'approve', role: 'approver', expiresAt: new Date(now().getTime() + CHALLENGE_TTL_MS).toISOString(), used: false };
+        store.saveChallenge(c);
+        return {
+          challengeId: c.id,
+          invite: { name: inv.name, approve: inv.approve, customer: inv.customer, expiresAt: inv.expiresAt },
+          options: {
+            challenge: webauthnChallenge(c), rp: { id: cfg.rpId, name: 'Rem0te approval signer' },
+            user: { id: enrolUserHandle(inv.userId), name: inv.name, displayName: inv.name },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
+            timeout: CHALLENGE_TTL_MS, attestation: 'none',
+            authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          },
+        };
+      }
+      // /register
+      const c = b.challengeId ? store.challenge(b.challengeId) : null;
+      if (!c || c.kind !== 'enrol' || c.jobId !== inv.id) throw new Refused('bad_challenge');
+      if (c.used) throw new Refused('challenge_used', 'this enrolment prompt was already used');
+      if (Date.parse(c.expiresAt) <= now().getTime()) throw new Refused('challenge_expired');
+      c.used = true; store.saveChallenge(c); // consumed before verification, as every other prompt
+      if (enrolDigest(inv) !== c.digest) throw new Refused('bad_challenge');
+      let v: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
+      try {
+        v = await verifyRegistrationResponse({ response: b.credential as RegistrationResponseJSON, expectedChallenge: webauthnChallenge(c), expectedOrigin: cfg.origin, expectedRPID: cfg.rpId, requireUserVerification: true });
+      } catch (e) { throw new Refused('not_authorized', `passkey registration failed: ${(e as Error).message.slice(0, 160)}`); }
+      if (!v.verified) throw new Refused('not_authorized', 'passkey registration failed');
+      const cred = v.registrationInfo.credential;
+      const reg = { credentialId: cred.id, publicKey: Buffer.from(cred.publicKey).toString('base64url') };
+      if (store.roster().members.some((m) => m.credentialId === reg.credentialId)) throw new Refused('already_enrolled', 'this passkey is already on the roster');
+      inv.registration = { ...reg, rpId: cfg.rpId, origin: cfg.origin, at: now().toISOString(), fingerprint: fingerprint(reg), aaguid: v.registrationInfo.aaguid };
+      store.saveInvite(inv);
+      console.log(`[approval-signer] passkey ${inv.registration.fingerprint} created for invite ${inv.id} (${inv.userId}); awaiting the operator's confirmation`);
+      return { status: 'REGISTERED', name: inv.name, fingerprint: inv.registration.fingerprint };
+    });
+    return send(res, 200, out);
   }
 
   /** The public approval pages for an automation policy (0.58): the same passkeys, roster and origin rules as a patch policy's. */
@@ -821,6 +900,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (am) return await publicAutomation(req, res, am[1], am[2]);
       const rm = url.pathname.match(/^\/attest\/script\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (rm) return await publicReview(req, res, rm[1], rm[2]);
+      const em = url.pathname.match(/^\/enrol\/([a-f0-9]{32})(\/options|\/register)?$/);
+      if (em) return await publicEnrol(req, res, em[1], em[2]);
       const m = url.pathname.match(/^\/approve\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (!m) return send(res, 404, { error: 'not_found' });
       const j = store.job(m[1]);

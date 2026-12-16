@@ -130,7 +130,7 @@ const apiEnv = {
   MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off',
   // 0.197: this suite proposes by hand to prove who may; the last section restarts the API with the sweep on.
   SCRIPT_AUTO_PROPOSE: 'off',
-  APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
+  WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),

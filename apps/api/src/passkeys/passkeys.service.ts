@@ -136,7 +136,9 @@ export class PasskeysService implements OnModuleInit, OnModuleDestroy {
    * The person's own passkeys. Each carries an `approvalExport`: the public
    * half and a fingerprint, which an operator adds to the approval signer's
    * roster (v0.26) only after this person reads the fingerprint back to them.
-   * Public keys only — nothing here authenticates as anyone.
+   * Public keys only — nothing here authenticates as anyone. From 0.220
+   * (§215) the export names the RP ID the passkey was created for, so the
+   * signer's CLI refuses one that could never sign on its page.
    */
   async list(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, email: true } });
@@ -146,13 +148,14 @@ export class PasskeysService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, credentialId: true, publicKey: true, name: true, createdAt: true, lastUsedAt: true },
       orderBy: { createdAt: 'asc' },
     });
+    const { rpID } = this.rp();
     return rows.map((c) => {
       const pk = c.publicKey ? Buffer.from(c.publicKey).toString('base64url') : null;
       const fp = c.credentialId && pk ? createHash('sha256').update(`${c.credentialId}:${pk}`).digest('hex').slice(0, 16).replace(/(.{4})(?!$)/g, '$1-') : null;
       return {
         id: c.id, name: c.name, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt,
         approvalFingerprint: fp,
-        approvalExport: fp ? JSON.stringify({ userId, name, credentialId: c.credentialId, publicKey: pk }) : null,
+        approvalExport: fp ? JSON.stringify({ userId, name, credentialId: c.credentialId, publicKey: pk, rpId: rpID }) : null,
       };
     });
   }

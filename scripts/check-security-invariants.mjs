@@ -18883,6 +18883,47 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'docs / tests / ci.yml / run-e2e.sh');
 }
 
+{
+  // §215 (0.220): approver enrolment on the signer's own page; only the operator CLI makes an invite or a roster member.
+  const core = read('apps/api/src/approval-signer/core.ts');
+  const srv = read('apps/api/src/approval-signer/server.ts');
+  const main = read('apps/api/src/approval-signer/main.ts');
+  const store = read('apps/api/src/approval-signer/store.ts');
+  const signerFiles = ['server.ts', 'core.ts', 'page.ts', 'store.ts'].map((f) => read(`apps/api/src/approval-signer/${f}`));
+  check('§215: only the operator CLI creates an invite, confirms or cancels one, or writes the roster; the serving process does none of it',
+    !signerFiles.some((src, i) => i !== 3 && /saveRoster\(|createInvite\(|setInviteOutcome\(/.test(src))
+      && /createInvite\(inv: EnrolInvite\) \{[\s\S]{0,300}flag: 'wx'/.test(store) && /setInviteOutcome\(id: string, o: InviteOutcome\): boolean \{[\s\S]{0,300}flag: 'wx'/.test(store)
+      && /store\.createInvite\(made!\.invite\)/.test(main) && /store\.setInviteOutcome\(id, \{ outcome: 'confirmed'/.test(main), 'approval-signer server/core/page/store vs main.ts');
+  const conf = main.slice(main.indexOf("if (sub === 'confirm') {"), main.indexOf("if (sub === 'cancel') {"));
+  check('§215: roster confirm needs a registered invite, the window, the read-back fingerprint and the outcome written first, and adds only the invite\'s person and roles',
+    /if \(st !== 'REGISTERED'\) die\(/.test(conf) && /INVITE_CONFIRM_MS <= Date\.now\(\)\) die\(/.test(conf) && /if \(arg\('confirm-fingerprint'\) !== reg\.fingerprint\) die\(/.test(conf)
+      && conf.indexOf('store.setInviteOutcome(') < conf.indexOf('r.members.push(m)') && /const m = memberFromInvite\(inv, new Date\(\)\);/.test(conf)
+      && /userId: inv\.userId, name: inv\.name, credentialId: r\.credentialId, publicKey: r\.publicKey, counter: 0,\s*approve: inv\.approve, customer: inv\.customer/.test(core), 'main.ts roster confirm / core.ts memberFromInvite');
+  const enrol = srv.slice(srv.indexOf('async function publicEnrol('), srv.indexOf('/** The public approval pages for an automation policy'));
+  const iOrigin = enrol.indexOf("if (req.headers.origin !== cfg.origin) throw new Refused('not_authorized'"), iStatus = enrol.indexOf("if (st !== 'OPEN') throw new Refused('invite_not_open'"), iCode = enrol.indexOf('if (!inviteCodeMatches(inv, b.code)) {');
+  check('§215: the enrolment routes check the origin, then the invite is OPEN, then the code (each wrong one counted, the fifth locks), inside the store\'s exclusive section',
+    iOrigin > 0 && iStatus > iOrigin && iCode > iStatus && /inv\.failures \+= 1; store\.saveInvite\(inv\);/.test(enrol) && /const out = await store\.exclusive\(async \(\) => \{/.test(enrol)
+      && /if \(inv\.failures >= INVITE_MAX_FAILURES\) return 'LOCKED';/.test(core) && /export const INVITE_MAX_FAILURES = 5;/.test(core) && /export const INVITE_MAX_MINUTES = 24 \* 60;/.test(core)
+      && /timingSafeEqual\(a, b\)/.test(core.slice(core.indexOf('export function inviteCodeMatches('))), 'server.ts publicEnrol / core.ts');
+  check('§215: the registration is verified by the signer: a single-use enrol challenge bound to the invite, consumed first, its origin, RP ID and user verification, a discoverable credential, recorded on the invite only',
+    /if \(!c \|\| c\.kind !== 'enrol' \|\| c\.jobId !== inv\.id\) throw new Refused\('bad_challenge'\);/.test(enrol) && enrol.indexOf('c.used = true; store.saveChallenge(c);') < enrol.indexOf('verifyRegistrationResponse(')
+      && /expectedOrigin: cfg\.origin, expectedRPID: cfg\.rpId, requireUserVerification: true/.test(enrol) && /residentKey: 'required', requireResidentKey: true, userVerification: 'required'/.test(enrol)
+      && /inv\.registration = \{/.test(enrol) && !/saveRoster|roster\(\)\.members\.push/.test(enrol)
+      && !/enrol|invite/i.test(srv.slice(srv.indexOf('const internal = createServer('), srv.indexOf('const pub = createServer('))), 'server.ts publicEnrol / internal listener');
+  const add = main.slice(main.indexOf("if (sub === 'add') {"), main.indexOf("if (sub === 'invite') {"));
+  check('§215: roster add refuses a portal passkey whose RP ID the signer\'s page cannot use, and the portal\'s export names it',
+    /const why = rpIdProblem\(ex!\.rpId!, signerRp!\);\s*if \(why\) die\(`Refused: \$\{why\}`\);/.test(add) && add.indexOf('rpIdProblem(') < add.indexOf('store.saveRoster(r)')
+      && /if \(a === b\) return null;/.test(core.slice(core.indexOf('export function rpIdProblem(')))
+      && /store\.saveRpConfig\(\{ origin: cfg\.origin, rpId: cfg\.rpId/.test(srv)
+      && /approvalExport: fp \? JSON\.stringify\(\{ userId, name, credentialId: c\.credentialId, publicKey: pk, rpId: rpID \}\) : null/.test(read('apps/api/src/passkeys/passkeys.service.ts')), 'main.ts roster add / passkeys.service.ts');
+  const unit = read('apps/api/scripts/unit-approval-signer.mjs');
+  const md = read('docs/security-invariants.md');
+  const p215 = md.indexOf('§215 (0.220)');
+  check('§215: the paragraph says no real authenticator was enrolled, the doc has the sibling-domain setup, and CI runs the unit',
+    p215 > 0 && md.slice(p215, p215 + 6000).includes('**No real\nauthenticator has been enrolled through the page**') && read('docs/approved-actions.md').includes('**3a. Sibling domains: enrol approvers on the signer\'s own page (0.220).**')
+      && /unit-approval-signer\.mjs/.test(read('.github/workflows/ci.yml')) && /§215: the passkey enrolled on the signer\\'s page approves a plan/.test(unit) && /§215: replaying the registration is refused/.test(unit), 'docs / ci.yml / unit-approval-signer.mjs');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

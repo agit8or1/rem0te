@@ -127,7 +127,7 @@ const apiEnv = {
   AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2',
   // Never this host's GeoIP file: a missing one leaves locations empty.
   GEOIP_DB_PATH: path.join(work, 'no-geoip.mmdb'),
-  APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
+  WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),

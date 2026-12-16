@@ -1439,6 +1439,205 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   rmSync(d6, { recursive: true, force: true });
 }
 
+// ── 0.220 (§215): approver enrolment on the signer's own page ─────────────
+// sec.approval-rp-id-portal-passkeys. An operator invite (CLI), the code
+// proven on the signer's page, a passkey created under the signer's RP ID,
+// the operator's confirmation; then that passkey approves a plan and attests
+// a review. A signer with its own directory and clock.
+{
+  const sr = require(join(dist, 'actions', 'script-run.js'));
+  const d6 = mkdtempSync(join(tmpdir(), 'rem0te-signer-enrol-'));
+  writeFileSync(join(d6, 'signer.key'), generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  writeFileSync(join(d6, 'roster.json'), JSON.stringify({ members: [member(people.olivia, ['*'])] }));
+  // Acme is in signed mode (plans need an approver); the default (the allowlist) is direct.
+  writeFileSync(join(d6, 'policy.json'), JSON.stringify({ default: { customerSignoff: false, approval: 'direct' }, businesses: { [BIZ_A]: { customerSignoff: false, approval: 'signed' } } }));
+  let skew6 = 0;
+  const s6 = startSigner({ dir: d6, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0, now: () => new Date(Date.now() + skew6) });
+  await Promise.all([s6.internal, s6.pub].map((x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)))));
+  const IN6 = `http://127.0.0.1:${s6.internal.address().port}`, PUB6 = `http://127.0.0.1:${s6.pub.address().port}`;
+  const cli6 = (args, env = {}) => spawnSync(process.execPath, [join(dist, 'approval-signer', 'main.js'), ...args], { encoding: 'utf8', env: { ...process.env, APPROVAL_SIGNER_DIR: d6, APPROVAL_RP_ID: '', APPROVAL_ORIGIN: '', ...env } });
+  const post6 = (p, b, origin = ORIGIN) => j(`${PUB6}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(b) });
+  const in6 = (p, b) => j(`${IN6}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  const rosterFile = () => readFileSync(join(d6, 'roster.json'), 'utf8');
+  const invite = (extra = []) => {
+    const o = cli6(['roster', 'invite', '--user', 'user_rhea0001', '--name', 'Rhea (approver)', '--approve', BIZ_A, ...extra]);
+    const id = /^invite ([a-f0-9]{32}) /m.exec(o.stdout)?.[1], code = /^code: (\S+)$/m.exec(o.stdout)?.[1];
+    return { o, id, code, page: /^page: (\S+)$/m.exec(o.stdout)?.[1] };
+  };
+  const rhea = syntheticPasskey({ userId: 'user_rhea0001', name: 'Rhea (approver)' });
+
+  check('§215: the serving process records its origin and RP ID for the CLI (rp.json)', JSON.parse(readFileSync(join(d6, 'rp.json'), 'utf8')).rpId === '127.0.0.1');
+
+  // The CLI refuses an invite it would refuse as a roster add.
+  let o = cli6(['roster', 'invite', '--user', 'user_rhea0001', '--name', 'Rhea', '--customer', '*']);
+  check('§215: roster invite refuses customer sign-off for every business', o.status !== 0 && /"\*" is not allowed/.test(o.stderr), o.stderr);
+  o = cli6(['roster', 'invite', '--user', 'user_rhea0001', '--name', 'Rhea']);
+  check('§215: roster invite refuses an invite with no roles', o.status !== 0 && /--approve and\/or --customer/.test(o.stderr), o.stderr);
+  o = cli6(['roster', 'invite', '--user', '../x', '--name', 'Rhea', '--approve', BIZ_A]);
+  check('§215: roster invite refuses a malformed user id', o.status !== 0, o.stderr);
+  o = cli6(['roster', 'invite', '--user', 'user_rhea0001', '--name', 'Rhea', '--approve', BIZ_A, '--minutes', '5000']);
+  check('§215: roster invite refuses a life over a day', o.status !== 0 && /--minutes/.test(o.stderr), o.stderr);
+
+  const inv = invite();
+  const invFile = () => JSON.parse(readFileSync(join(d6, 'invites', `${inv.id}.json`), 'utf8'));
+  check('§215: roster invite prints the page on the signer\'s origin and a one-time code', inv.o.status === 0 && inv.page === `${ORIGIN}/enrol/${inv.id}` && /^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/.test(inv.code ?? ''), inv.o.stdout + inv.o.stderr);
+  check('§215: the invite file holds the code\'s hash, never the code', !readFileSync(join(d6, 'invites', `${inv.id}.json`), 'utf8').includes(inv.code.replace(/-/g, '')) && !readFileSync(join(d6, 'invites', `${inv.id}.json`), 'utf8').includes(inv.code) && invFile().codeSha256 === core.inviteCodeHash(inv.id, inv.code));
+
+  const pg = await fetch(`${PUB6}/enrol/${inv.id}`);
+  const pgHtml = await pg.text();
+  check('§215: the enrolment page is the signer\'s, under a nonce CSP with no framing, and names nobody before the code is proven', pg.status === 200 && pgHtml.includes('Create your approval passkey') && pgHtml.includes('Enrolment code')
+    && !pgHtml.includes('Rhea') && /script-src 'nonce-/.test(pg.headers.get('content-security-policy') || '') && pg.headers.get('x-frame-options') === 'DENY', pgHtml.slice(0, 200));
+  check('§215: an unknown invite is 404', (await fetch(`${PUB6}/enrol/${'0'.repeat(32)}`)).status === 404);
+
+  let r = await post6(`/enrol/${inv.id}/options`, { code: 'AAAAA-AAAAA-AAAAA-AAAAA' });
+  check('§215: a wrong code is refused and counted', r.status === 403 && /wrong code \(4 attempt/.test(r.body?.message ?? '') && invFile().failures === 1, JSON.stringify(r.body));
+  r = await post6(`/enrol/${inv.id}/options`, { code: inv.code }, 'https://portal.example.com');
+  check('§215: a cross-origin call is refused (the portal\'s page cannot drive it)', r.status === 403 && r.body?.error === 'not_authorized' && invFile().failures === 1, JSON.stringify(r.body));
+  r = await post6(`/enrol/${inv.id}/options`, { code: inv.code.toLowerCase().replace(/-/g, ' ') });
+  const opts = r.body?.options;
+  check('§215: the right code (typed loosely) gets creation options under the signer\'s RP ID: discoverable, user verification required, the invite\'s person and roles',
+    r.status === 200 && opts?.rp?.id === '127.0.0.1' && opts.authenticatorSelection?.residentKey === 'required' && opts.authenticatorSelection?.userVerification === 'required'
+      && r.body.invite?.name === 'Rhea (approver)' && JSON.stringify(r.body.invite.approve) === JSON.stringify([BIZ_A]), JSON.stringify(r.body));
+
+  // Registration: forged origin, RP ID, no user verification, a challenge of another invite — all refused, none registers.
+  const reg = async (forge = {}, code = inv.code) => {
+    const c = await post6(`/enrol/${inv.id}/options`, { code });
+    if (c.status !== 200) return { c };
+    const credential = rhea.register(c.body.options, { origin: ORIGIN, ...forge });
+    return { c, credential, d: await post6(`/enrol/${inv.id}/register`, { code, challengeId: c.body.challengeId, credential }) };
+  };
+  let x = await reg({ origin: 'https://portal.example.com' });
+  check('§215: a passkey created on another origin is refused', x.d.status === 403 && /origin/i.test(x.d.body?.message ?? '') && !invFile().registration, JSON.stringify(x.d.body));
+  x = await reg({ rpId: 'remote.example.com' });
+  check('§215: a passkey created for another RP ID (the portal\'s) is refused', x.d.status === 403 && /rp ?id/i.test(x.d.body?.message ?? '') && !invFile().registration, JSON.stringify(x.d.body));
+  x = await reg({ uv: false });
+  check('§215: a passkey created without user verification is refused', x.d.status === 403 && !invFile().registration, JSON.stringify(x.d.body));
+  {
+    const c = await post6(`/enrol/${inv.id}/options`, { code: inv.code });
+    const d = await post6(`/enrol/${inv.id}/register`, { code: 'BBBBB-BBBBB-BBBBB-BBBBB', challengeId: c.body.challengeId, credential: rhea.register(c.body.options, { origin: ORIGIN }) });
+    check('§215: registering with a wrong code is refused and counted, even with a live challenge', d.status === 403 && invFile().failures === 2 && !invFile().registration, JSON.stringify(d.body));
+  }
+  check('§215: nothing so far touched the roster', !rosterFile().includes('user_rhea0001'));
+
+  const good = await reg();
+  const fp = core.fingerprint(rhea);
+  check('§215: the approver creates the passkey; the page shows its fingerprint; it is recorded on the invite, not the roster',
+    good.d.status === 200 && good.d.body.status === 'REGISTERED' && good.d.body.fingerprint === fp && invFile().registration?.credentialId === rhea.credentialId
+      && invFile().registration.rpId === '127.0.0.1' && !rosterFile().includes('user_rhea0001'), JSON.stringify(good.d.body));
+  r = await post6(`/enrol/${inv.id}/register`, { code: inv.code, challengeId: good.c.body.challengeId, credential: good.credential });
+  check('§215: replaying the registration is refused', r.status === 409 && r.body?.error === 'invite_not_open', JSON.stringify(r.body));
+  r = await post6(`/enrol/${inv.id}/options`, { code: inv.code });
+  check('§215: the invite is single use: the code gets nothing more once a passkey exists', r.status === 409 && r.body?.error === 'invite_not_open' && /already been created/.test(r.body.message), JSON.stringify(r.body));
+  check('§215: …and its page says so', (await (await fetch(`${PUB6}/enrol/${inv.id}`)).text()).includes('If that was not you, tell the operator now'));
+
+  // Not on the roster until the operator confirms: it cannot approve yet.
+  const pa = plan({ requestedBy: { userId: people.requester.userId, name: people.requester.name, via: 'portal' } });
+  r = await in6('/internal/v1/plans', { plan: pa });
+  check('§215: a plan for Acme awaits approval on this signer', r.status === 201 && r.body.status === 'AWAITING_APPROVAL', JSON.stringify(r.body));
+  const decide6 = async (id, who) => {
+    const c = await post6(`/approve/${id}/challenge`, { decision: 'approve', role: 'approver' });
+    return post6(`/approve/${id}/decide`, { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) });
+  };
+  r = await decide6(pa.jobId, rhea);
+  check('§215: before the operator confirms, the new passkey approves nothing', r.status === 403 && r.body?.error === 'not_authorized', JSON.stringify(r.body));
+
+  o = cli6(['roster', 'confirm', '--invite', inv.id, '--confirm-fingerprint', '0000-0000-0000-0000']);
+  check('§215: roster confirm refuses a fingerprint the approver did not read back', o.status !== 0 && /Fingerprint check failed/.test(o.stderr) && !rosterFile().includes('user_rhea0001'), o.stderr);
+  o = cli6(['roster', 'confirm', '--invite', inv.id, '--confirm-fingerprint', fp]);
+  const rheaM = JSON.parse(rosterFile()).members.find((m) => m.userId === 'user_rhea0001');
+  check('§215: roster confirm adds exactly the invited person, with the invite\'s roles, the passkey created on the page and its RP ID',
+    o.status === 0 && rheaM?.credentialId === rhea.credentialId && rheaM.publicKey === rhea.publicKey && JSON.stringify(rheaM.approve) === JSON.stringify([BIZ_A]) && rheaM.customer.length === 0 && rheaM.rpId === '127.0.0.1' && rheaM.enrolledVia === 'invite', o.stderr + o.stdout);
+  o = cli6(['roster', 'confirm', '--invite', inv.id, '--confirm-fingerprint', fp]);
+  check('§215: a second confirm is refused and adds nobody twice', o.status !== 0 && JSON.parse(rosterFile()).members.filter((m) => m.userId === 'user_rhea0001').length === 1, o.stderr);
+  o = cli6(['roster', 'invites']);
+  check('§215: roster invites lists it as confirmed, with its fingerprint', o.status === 0 && new RegExp(`${inv.id}  CONFIRMED .*passkey ${fp}`).test(o.stdout), o.stdout);
+
+  // Now it signs: a plan approval…
+  r = await decide6(pa.jobId, rhea);
+  check('§215: the passkey enrolled on the signer\'s page approves a plan, which is signed', r.status === 200 && r.body.status === 'SIGNED' && r.body.you?.credential === core.credentialSha256(rhea).slice(0, 16), JSON.stringify(r.body).slice(0, 300));
+  // …and a 0.213 review attestation, verified again at admission.
+  const HI6 = 'param([string]$Path)\nRemove-Item -LiteralPath $Path -Recurse -Force\n';
+  const ANN6 = { userId: 'user_ann00006', name: 'Ann (author)' };
+  const rq = { scriptId: 'scr_hi000006', versionId: 'ver_hi000006', name: 'Clean folder', version: 1, description: 'Deletes a folder', businessId: BIZ_A, businessName: 'Acme', risk: 'high', contentSha256: sr.sha256Hex(HI6), content: HI6, contributors: [ANN6], reviewer: { userId: rhea.userId, name: rhea.name } };
+  const q = await in6('/internal/v1/script-reviews', { review: rq });
+  const cq = await post6(`/attest/script/${q.body.id}/challenge`, { decision: 'approve' });
+  const dq = await post6(`/attest/script/${q.body.id}/decide`, { challengeId: cq.body.challengeId, assertion: rhea.assert(cq.body.options, { origin: ORIGIN }) });
+  check('§215: the same passkey attests a high-risk script review (0.213)', dq.status === 200 && dq.body.status === 'ATTESTED', JSON.stringify(dq.body));
+  const a = (await j(`${IN6}/internal/v1/script-reviews/${q.body.id}`)).body?.attestation;
+  const prop = {
+    allowlistId: randomBytes(16).toString('hex'), scriptId: rq.scriptId, versionId: rq.versionId, name: rq.name, version: 1, description: rq.description, businessId: BIZ_A, businessName: 'Acme',
+    language: 'powershell', targetOs: 'windows', risk: 'high', parameters: [{ name: 'Path', type: 'string', required: true, charset: 'safe_text', maxLength: 200 }],
+    contentSha256: rq.contentSha256, content: HI6, contributors: [ANN6], reviewedBy: { userId: rhea.userId, name: rhea.name, at: new Date().toISOString() }, proposedBy: { userId: 'rem0te-auto-propose', name: 'Rem0te: proposed automatically' },
+    reviewAttestation: a && { requestId: a.requestId, challengeId: a.challengeId, credentialId: a.credentialId, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, ...(a.userHandle ? { userHandle: a.userHandle } : {}) },
+  };
+  r = await in6('/internal/v1/scripts', { proposal: prop });
+  check('§215: the signer verifies that attestation against the enrolled key at admission, and adds the entry in direct mode', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+
+  // Expiry, lockout and cancellation.
+  const exp = invite(['--minutes', '5']);
+  skew6 = 6 * 60_000;
+  r = await post6(`/enrol/${exp.id}/options`, { code: exp.code });
+  check('§215: an expired invite is refused, even with the right code', r.status === 409 && r.body?.error === 'invite_not_open' && /expired/.test(r.body.message), JSON.stringify(r.body));
+  skew6 = 0;
+  {
+    const c = await post6(`/enrol/${exp.id}/options`, { code: exp.code });
+    skew6 = 6 * 60_000;
+    const d = await post6(`/enrol/${exp.id}/register`, { code: exp.code, challengeId: c.body.challengeId, credential: syntheticPasskey({ userId: 'user_rhea0001', name: 'x' }).register(c.body.options, { origin: ORIGIN }) });
+    skew6 = 0;
+    check('§215: …and a registration made after it expires, with a prompt from before', c.status === 200 && d.status === 409 && d.body?.error === 'invite_not_open', JSON.stringify(d.body));
+  }
+  const lock = invite();
+  for (let i = 0; i < 5; i++) await post6(`/enrol/${lock.id}/options`, { code: 'CCCCC-CCCCC-CCCCC-CCCCC' });
+  r = await post6(`/enrol/${lock.id}/options`, { code: lock.code });
+  check('§215: five wrong codes lock the invite for good; the right code then gets nothing', r.status === 409 && /locked/.test(r.body?.message ?? ''), JSON.stringify(r.body));
+  const can = invite();
+  o = cli6(['roster', 'cancel', '--invite', can.id, '--reason', 'sent to the wrong person']);
+  r = await post6(`/enrol/${can.id}/options`, { code: can.code });
+  check('§215: an invite the operator cancelled is refused', o.status === 0 && r.status === 409 && /cancelled/.test(r.body?.message ?? ''), JSON.stringify(r.body));
+  // A passkey registered by someone else with an intercepted code: the operator cancels instead of confirming.
+  const stolen = invite();
+  const eve = syntheticPasskey({ userId: 'user_eve00001', name: 'Eve' });
+  {
+    const c = await post6(`/enrol/${stolen.id}/options`, { code: stolen.code });
+    await post6(`/enrol/${stolen.id}/register`, { code: stolen.code, challengeId: c.body.challengeId, credential: eve.register(c.body.options, { origin: ORIGIN }) });
+  }
+  o = cli6(['roster', 'confirm', '--invite', stolen.id, '--confirm-fingerprint', core.fingerprint(rhea)]);
+  check('§215: a passkey someone else created with an intercepted code fails the approver\'s read-back', o.status !== 0 && /someone else used its code/.test(o.stderr) && !rosterFile().includes(eve.credentialId), o.stderr);
+  o = cli6(['roster', 'cancel', '--invite', stolen.id, '--reason', 'not created by Rhea']);
+  check('§215: the operator cancels the stolen invite', o.status === 0, o.stderr);
+  o = cli6(['roster', 'confirm', '--invite', stolen.id, '--confirm-fingerprint', core.fingerprint(eve)]);
+  check('§215: once cancelled it can never be confirmed', o.status !== 0 && !rosterFile().includes(eve.credentialId), o.stderr);
+  // Confirmation has a window.
+  const late = invite();
+  const lp = syntheticPasskey({ userId: 'user_rhea0001', name: 'Rhea' });
+  {
+    const c = await post6(`/enrol/${late.id}/options`, { code: late.code });
+    await post6(`/enrol/${late.id}/register`, { code: late.code, challengeId: c.body.challengeId, credential: lp.register(c.body.options, { origin: ORIGIN }) });
+    const f = join(d6, 'invites', `${late.id}.json`); const v = JSON.parse(readFileSync(f, 'utf8'));
+    v.registration.at = new Date(Date.now() - 25 * 3_600_000).toISOString(); writeFileSync(f, JSON.stringify(v));
+  }
+  o = cli6(['roster', 'confirm', '--invite', late.id, '--confirm-fingerprint', core.fingerprint(lp)]);
+  check('§215: a passkey not confirmed within a day is refused', o.status !== 0 && /more than 24 hours ago/.test(o.stderr), o.stderr);
+  check('§215: no internal route reaches an invite', (await j(`${IN6}/enrol/${late.id}/options`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ code: late.code }) })).status === 404);
+
+  // roster add: a portal export that names an RP ID this page cannot use is refused; the same RP ID is accepted.
+  const portalPk = syntheticPasskey({ userId: 'user_port0001', name: 'Portal passkey' });
+  const exportFor = (rpId) => JSON.stringify({ userId: portalPk.userId, name: portalPk.name, credentialId: portalPk.credentialId, publicKey: portalPk.publicKey, ...(rpId ? { rpId } : {}) });
+  o = cli6(['roster', 'add', '--export', exportFor('remote.example.com'), '--approve', BIZ_A, '--confirm-fingerprint', core.fingerprint(portalPk)]);
+  check('§215: roster add refuses a portal passkey whose RP ID (a sibling) cannot sign on the signer\'s page, naming both and the way out', o.status !== 0 && /created for the RP ID remote\.example\.com/.test(o.stderr) && /asks for 127\.0\.0\.1/.test(o.stderr) && /roster invite/.test(o.stderr) && !rosterFile().includes(portalPk.credentialId), o.stderr);
+  o = cli6(['roster', 'add', '--export', exportFor('remote.example.com'), '--approve', BIZ_A, '--confirm-fingerprint', core.fingerprint(portalPk)], { APPROVAL_RP_ID: 'example.com' });
+  check('§215: …checked against APPROVAL_RP_ID when the CLI is given it', o.status !== 0 && /asks for example\.com/.test(o.stderr), o.stderr);
+  o = cli6(['roster', 'add', '--export', exportFor('127.0.0.1'), '--approve', BIZ_A, '--confirm-fingerprint', core.fingerprint(portalPk)]);
+  check('§215: roster add accepts a portal passkey under the same RP ID (a shared parent domain), recording it', o.status === 0 && JSON.parse(rosterFile()).members.find((m) => m.credentialId === portalPk.credentialId)?.rpId === '127.0.0.1', o.stderr);
+  const oldPk = syntheticPasskey({ userId: 'user_old00001', name: 'Old export' });
+  o = cli6(['roster', 'add', '--export', oldPk.export(), '--approve', BIZ_A, '--confirm-fingerprint', core.fingerprint(oldPk)]);
+  check('§215: an export from before 0.220 (no RP ID) is still added, with a warning saying what to check', o.status === 0 && /does not say which RP ID/.test(o.stderr), o.stderr);
+  check('§215: core.rpIdProblem: equal RP IDs only (case aside)', core.rpIdProblem('Example.com', 'example.com') === null && core.rpIdProblem('remote.example.com', 'approve.example.com') !== null && core.rpIdProblem('example.com', 'approve.example.com') !== null);
+  check('§215: the serving process never wrote the roster (only the CLI did)', !/saveRoster/.test(readFileSync(join(dist, 'approval-signer', 'server.js'), 'utf8')));
+  await s6.close();
+  rmSync(d6, { recursive: true, force: true });
+}
+
 // ── the boundary itself: the signer loads nothing of the portal's ─────────
 const loaded = Object.keys(require.cache).filter((k) => /node_modules[\\/](@nestjs|@prisma|\.prisma)/.test(k));
 check('the signer loads no Nest or Prisma module', loaded.length === 0, loaded.slice(0, 3).join(', '));

@@ -20,13 +20,36 @@ export function syntheticPasskey({ userId, name }) {
     Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]), x,
     Buffer.from([0x22, 0x58, 0x20]), y,
   ]);
-  const credentialId = b64u(randomBytes(16));
+  const credRaw = randomBytes(16);
+  const credentialId = b64u(credRaw);
   let counter = 0;
   return {
     userId, name, credentialId,
     publicKey: b64u(cose),
     /** The JSON the approver's Passkeys page offers for the roster ceremony. */
     export: () => JSON.stringify({ userId, name, credentialId, publicKey: b64u(cose) }),
+    /**
+     * 0.220 (§215): answer navigator.credentials.create() options with a
+     * 'none' attestation, as a browser would send it. Overrides forge the
+     * origin, the RP ID, the flags, the challenge and the type.
+     */
+    register(options, { origin, rpId = options.rp.id, uv = true, up = true, challenge = options.challenge, type = 'webauthn.create' } = {}) {
+      const clientDataJSON = Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+      const flags = (up ? 0x01 : 0) | (uv ? 0x04 : 0) | 0x40;
+      const idLen = Buffer.alloc(2); idLen.writeUInt16BE(credRaw.length);
+      const authData = Buffer.concat([createHash('sha256').update(rpId).digest(), Buffer.from([flags]), Buffer.alloc(4), Buffer.alloc(16), idLen, credRaw, cose]);
+      const len = Buffer.alloc(2); len.writeUInt16BE(authData.length);
+      // CBOR {"fmt": "none", "attStmt": {}, "authData": bytes}
+      const attestationObject = Buffer.concat([
+        Buffer.from([0xa3, 0x63]), Buffer.from('fmt'), Buffer.from([0x64]), Buffer.from('none'),
+        Buffer.from([0x67]), Buffer.from('attStmt'), Buffer.from([0xa0]),
+        Buffer.from([0x68]), Buffer.from('authData'), Buffer.from([0x59]), len, authData,
+      ]);
+      return {
+        id: credentialId, rawId: credentialId, type: 'public-key', clientExtensionResults: {},
+        response: { clientDataJSON: b64u(clientDataJSON), attestationObject: b64u(attestationObject), transports: ['internal'] },
+      };
+    },
     /**
      * Answer a challenge. Overrides let a test forge each field a browser or
      * authenticator would set: origin, rpId, flags, counter, challenge.
