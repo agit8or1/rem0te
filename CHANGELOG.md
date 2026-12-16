@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.204.1] — 2026-12-16 · *Notary*
+
+**npm at the deploy target installs the `strtok3` and `token-types` that CI tested.**
+
+**What broke.** Two packages released new versions on 2026-12-16, and both moved their `@tokenizer/token` dependency from 0.3 to 1.0.0, which was also published that day:
+- `strtok3` 10.10.1, at 20:38 UTC;
+- `token-types` 6.2.1, at 20:27 UTC.
+
+pnpm's 7-day `minimumReleaseAge` keeps the lockfile on the versions CI tested: `strtok3` 10.8.0, `token-types` 6.1.2 and 6.2.0, and `@tokenizer/token` 0.3.0. npm, resolving the generated manifest fresh at the deploy target, takes the new releases instead. The CI check `check-target-manifest.mjs` (§185) caught it on every branch, `main` included:
+
+> @tokenizer/token: npm resolves 1.0.0 … pnpm tested 0.3.x
+
+`@tokenizer/token` itself holds only `index.d.ts`. But the two packages that changed are runtime code (`file-type`'s tokenizer), and the target must run what was tested.
+
+**The fix.** `pnpm-workspace.yaml` bounds `strtok3` to `>=10.8.0 <10.10.1` and `token-types` to `>=6.1.2 <6.2.1`, one bounded pin each (0.199.2's lesson about scoped keys). Both resolvers now land on the tested code; `check-target-manifest` reports 238 production packages on the same line. The lockfile changes only in its overrides. Lift the bounds when the lockfile moves past those releases. Nothing at the target has changed yet: its `node_modules` was last installed for 0.199.2, before these releases.
+
+Roadmap: no item moved
+
+---
+
 ## [0.204.0] — 2026-12-15 · *Notary*
 
 Linux and macOS computers can now be added with a command that checks the signed release before it runs anything as root.
