@@ -100,7 +100,6 @@ trustPolicy: no-downgrade
 trustPolicyExclude:
   - 'chokidar@4.0.3'
   - 'eslint-import-resolver-typescript@3.10.1'
-  - 'semver@6.3.1'
 
 # Security overrides for transitive dependencies carrying advisories.
 #
@@ -198,6 +197,18 @@ overrides:
   # Next pulls sharp for image optimization; <0.35 inherits libvips CVEs, and
   # <0.35.5 carries GHSA-wq5f-xc86-pv6w.
   'sharp': '>=0.35.5'
+
+  # GHSA-rfgr-cjwv-66j6 (0.199.2): ReDoS in semver's range parsing, in 6.x
+  # before 6.3.2 and 7.x before 7.8.6. 7.x reaches the API in production
+  # through jsonwebtoken (@nestjs/jwt, passport-jwt) and Next through
+  # @babel/core and sharp; 6.x only the web lint toolchain (eslint-plugin-import,
+  # eslint-plugin-react). One pin, by name: make-prod-manifest.mjs gives npm
+  # overrides by package name, so two `semver@range` keys would collapse into
+  # whichever came last and npm at the target would install 6.x for the API
+  # (check-target-manifest.mjs caught exactly that). Bounded to 7.x so npm and
+  # pnpm land on the same line (an open-ended override cost 0.195.1 its start,
+  # §185); the lint plugins run on 7.x, whose API they use unchanged.
+  'semver': '>=7.8.6 <8.0.0'
 
 # Packages allowed to run install scripts. Also only here now: pnpm <=10 read
 # `onlyBuiltDependencies` from package.json, pnpm >=11 reads `allowBuilds` from
