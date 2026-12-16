@@ -7577,4 +7577,69 @@ acknowledgements through confirm-rotation resolve both as acknowledged; no
 password, secret or RustDesk ID in either alert, its API view or the mail.
 **No real device, mail server or webhook receiver has been through it.**
 
+§214 (0.219) is the local relay re-pin (`sec.windows-relay-repin`). **The
+gap was real.** `resolvePin` keeps an existing `agent-pin.json` for every
+mode, so after a deliberate relay move nothing re-pinned a signed Windows
+computer: `migrate`, which `docs/update-signing.md` named until 0.217, keeps
+the pin like the rest, and the only working step was deleting the pin file by
+hand. The pin exists so the portal cannot move the relay; the re-pin must not
+give it a way to.
+
+Now `rem0te-agent.exe repin --relay-host <h> --relay-key <k>`
+(`ModeRepin`, `planRepin`, `repinOperator` in
+`tools/windows-installer/internal/agent/agent.go`):
+
+- **an elevated administrator at the computer, never SYSTEM.** Both stages
+  ask the platform who runs the process (`LocalOperator`; Windows reads the
+  process token: `IsElevated`, and the LocalSystem SID) before anything is
+  fetched or written, and refuse a token that is not elevated, LocalSystem,
+  or a platform that cannot say. The heartbeat task and everything it starts
+  (`update`, approved actions, the background terminal) run as SYSTEM, and
+  the heartbeat runs only fixed argument lists, none of them `repin`. What
+  already runs as SYSTEM could always write the pin file itself; the command
+  is not a defence against that, only never the portal's way in;
+- **the relay only from its command line**: both flags, the same patterns
+  as install (§212), no claim token and no update nonce; the portal's relay
+  is not used for the pin and not validated, only compared. A computer with
+  no pin is refused;
+- **the signed chain, then the pin.** It runs as an update does (stops under
+  a signed pause, verifies the agent's own digest in stage 2, refuses a
+  RustDesk build the release did not sign) and writes the new pin
+  (`"source": "repin"`, `repinnedBy`, `previous`) only after every check,
+  immediately before the signed `install.ps1` reconfigures RustDesk from it
+  (`mode` update). A failed check leaves the old pin;
+- **reported, and audited by the portal.** The last result reads
+  `installer exit <n>; relay re-pinned locally by <account>: <old> -> <new>`
+  (the account name reduced to `[A-Za-z0-9 ._@$\-]`, 64 characters), before
+  any `relay pin kept` note so the 200 characters the portal keeps carry it.
+  `relayChangeRequested` clears when the new pin matches the portal. The
+  heartbeat sends the result as before, and the API writes
+  `AGENT_RELAY_REPINNED` (migration 0182) once, for an authenticated signed
+  heartbeat whose check is newer than the one stored, as the computer's own
+  report: no actor, nothing acted on (`relayRepinReported` in
+  `enrollment.service.ts`). The same relay again rewrites nothing and is
+  reported as `relay re-applied locally`.
+
+The §212 check on `validate` changed form with it: the relay flags were
+refused for every mode but install; they are now refused for `update` and
+`migrate` (the same guarantee for every mode that existed) and required by
+`repin`. The optional bootstrap `-Repin` switch was not built
+(`sec.windows-repin-bootstrap`, future): the bootstrap keeps its one
+`& $exe` line.
+
+What this does not do: the account name is whatever the token says, and
+the report is the computer's; a computer whose SYSTEM is compromised can
+claim anything. It reaches a computer only once a signed agent built from
+0.219 is published (`sudo rem0te-signed-publish`). **It has never run on a
+real Windows endpoint**: the proof is the agent's Go tests
+(`internal/agent/agent_test.go`, `TestRepin*`: the move with the previous
+pin, the account and the cleared flag, a hostile portal relay ignored, a
+non-elevated, SYSTEM or unnamed operator refused in stage 1 and in stage 2,
+eight malformed flag sets refused, no pin refused, the pin unchanged when a
+later check fails, the same relay not a move, the account name made inert)
+and `e2e-agent-upgrade.mjs` (the audit written once, not repeated for the
+same report, not for an ordinary update, an unauthenticated heartbeat or a
+standard agent). The Windows `Operator` (token elevation, the LocalSystem
+SID) is compiled by `GOOS=windows go vet` and has not run.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

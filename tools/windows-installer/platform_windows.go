@@ -388,6 +388,25 @@ func exitCode(err error) (int, error) {
 	return 1, err
 }
 
+// Operator (0.219, §214, agent.LocalOperator): who runs this process, for
+// `repin`. Elevated from the process token; SYSTEM is the LocalSystem SID.
+func (w *winPlatform) Operator() (string, bool, bool, error) {
+	tok := windows.GetCurrentProcessToken()
+	u, err := tok.GetTokenUser()
+	if err != nil {
+		return "", false, false, err
+	}
+	system := u.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+	name := ""
+	if acct, dom, _, err := u.User.Sid.LookupAccount(""); err == nil {
+		name = acct
+		if dom != "" {
+			name = dom + `\` + acct
+		}
+	}
+	return name, tok.IsElevated(), system, nil
+}
+
 func (w *winPlatform) SelfPath() (string, error) {
 	p, err := os.Executable()
 	if err != nil {

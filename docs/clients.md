@@ -276,10 +276,13 @@ release signed that build. If the portal's relay differs, the install still
 uses the command's, and says so: the bootstrap prints a warning,
 `rem0te-agent.exe status` shows `relayChangeRequested: true`, and the
 agent's last result (the device page's *Agent* card, *Last update result*) includes `relay pin kept:
-the portal's relay host or key differs from it`. Nothing later changes the
+the portal's relay host or key differs from it`. Nothing the portal drives changes the
 pin: the heartbeat's `update` keeps it and reports a differing portal relay
 the same way, and an install on a computer that already has a pin keeps that
-pin, whatever its command says. The command passes the relay only when the
+pin, whatever its command says. After a deliberate relay move, an
+administrator at the computer runs `rem0te-agent.exe repin --relay-host …
+--relay-key …` in an elevated console (0.219, never as SYSTEM; see
+[update-signing.md](update-signing.md), *Moving a computer to another relay*). The command passes the relay only when the
 published bootstrap takes it (a release published with 0.217 or later); a
 server still publishing an older release shows the command without it, and
 the agent takes the relay from the portal as before. The agent half reaches a

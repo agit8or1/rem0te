@@ -5301,10 +5301,26 @@
       "area": "security",
       "title": "A deliberate relay move can re-pin a signed Windows agent without deleting its pin file by hand",
       "docs": "docs/update-signing.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "tools/windows-installer/internal/agent/agent_test.go",
+        "apps/api/scripts/e2e-agent-upgrade.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found building sec.windows-install-relay-pin (0.217, §212): resolvePin kept an existing agent-pin.json for every mode, so `migrate` (which docs/update-signing.md named) never re-pinned, and the only working step was deleting the pin file by hand. 0.219 (§214): `rem0te-agent.exe repin --relay-host <h> --relay-key <k>` (tools/windows-installer/internal/agent/agent.go ModeRepin, planRepin, repinOperator; main.go; platform_windows.go Operator). Both stages refuse unless the process token is elevated and refuse LocalSystem (the heartbeat and everything it starts run as SYSTEM, so no portal-driven path can use it), and refuse a platform that cannot say who runs it. Validates like install (both flags, same patterns, no token, no nonce), refuses a computer with no pin, never reads the portal's relay for the pin. Runs the signed chain as an update (signed pause, self-digest, signed RustDesk), writes the new pin (source \"repin\", repinnedBy, previous) only after every check, then runs the signed install.ps1 with it (mode update) to reconfigure RustDesk. lastResult carries `relay re-pinned locally by <account>: <old> -> <new>` first after the exit code; relayChangeRequested clears when the new pin matches the portal. The API audits AGENT_RELAY_REPINNED (migration 0182) once per newer authenticated signed report. The optional bootstrap -Repin switch was not built (one `& $exe` line, §212). Proven by the agent's Go tests (TestRepin*, run by CI's go test) and e2e-agent-upgrade (the audit once, not repeated, not from an unauthenticated or standard heartbeat). Not ready: reaches a computer only once a signed agent built from 0.219 is published (sudo rem0te-signed-publish), and it has never run on a real Windows endpoint (the elevation and SYSTEM checks are untested on Windows itself)."
+    },
+    {
+      "id": "sec.windows-repin-bootstrap",
+      "area": "security",
+      "title": "The verified Windows bootstrap can verify the signed agent and then run its relay re-pin",
+      "docs": "docs/update-signing.md",
+      "scope": "future",
+      "scopeReason": "Optional convenience over `rem0te-agent.exe repin` (0.219), which an administrator already runs at the computer; the bootstrap's single `& $exe` line (§212) would need a second, checked form, which is a separate review.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.windows-install-relay-pin (0.217, §212). docs/update-signing.md told an operator to re-pin after a deliberate relay move with `rem0te-agent.exe migrate`, but resolvePin (tools/windows-installer/internal/agent/agent.go) returns the existing agent-pin.json for every mode, so migrate (and install, and from 0.217 install with --relay-host/--relay-key) never changes it; migrate without a pin pins the relay the legacy install used. 0.217 corrected the doc to the only working step (an administrator deletes C:\\ProgramData\\Rem0te\\agent-pin.json and runs the verified command again). Wanted: an explicit local re-pin (e.g. `rem0te-agent.exe repin --relay-host --relay-key`, administrator only, audited in the agent status), never driven by the portal. Not started."
+      "note": "Left over from sec.windows-relay-repin (0.219, §214): a -Repin switch on tools/windows-bootstrap/rem0te-install-verified.ps1 that verifies the signed agent from the pinned root and then runs `repin --relay-host --relay-key` instead of install. Not built: §212 holds the bootstrap to one `& $exe` line, and the installed agent's repin already runs the signed chain itself."
     },
     {
       "id": "sec.isolation-review-1215",

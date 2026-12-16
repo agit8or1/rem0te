@@ -404,6 +404,30 @@ async function main() {
     check(se2.agentUpdateResult !== 'zero', 'a zero check time is not stored');
   }
 
+  section('A local relay re-pin is audited once, from the signed agent\'s own report (0.219, §214)');
+  {
+    const marker = 'relay re-pinned locally by ';
+    const repinned = `installer exit 0; ${marker}CONTOSO\\admin: relay-old.example.com -> relay-new.example.com`;
+    const before = (await audits('AGENT_RELAY_REPINNED', wSigned.id)).length;
+    const at1 = new Date(Date.now() + 1000).toISOString();
+    await hb(wSigned, { updateChannel: 'signed', agentUpdateCheckedAt: at1, agentUpdateResult: repinned });
+    let a = await audits('AGENT_RELAY_REPINNED', wSigned.id);
+    check(a.length === before + 1 && a[0].metadata?.reportedResult === repinned && a[0].metadata?.reportedBy === 'device' && a[0].actorId == null,
+      'the first heartbeat carrying the re-pin writes AGENT_RELAY_REPINNED, as the computer\'s report (no actor)', JSON.stringify(a[0]?.metadata));
+    const se = await prisma.endpoint.findUnique({ where: { id: wSigned.id } });
+    check(se.agentUpdateResult === repinned, 'the Agent card\'s last result shows it');
+    await hb(wSigned, { updateChannel: 'signed', agentUpdateCheckedAt: at1, agentUpdateResult: repinned });
+    a = await audits('AGENT_RELAY_REPINNED', wSigned.id);
+    check(a.length === before + 1, 'the same report again (same check time) is not audited twice', String(a.length));
+    await hb(wSigned, { updateChannel: 'signed', agentUpdateCheckedAt: new Date(Date.now() + 2000).toISOString(), agentUpdateResult: 'installer exit 0' });
+    check((await audits('AGENT_RELAY_REPINNED', wSigned.id)).length === before + 1, 'a later ordinary update is not a re-pin');
+    const r = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: wSigned.rid, agentSecret: 'f'.repeat(64), updateChannel: 'signed', agentUpdateCheckedAt: new Date(Date.now() + 3000).toISOString(), agentUpdateResult: repinned } });
+    check(r.status === 401 && (await audits('AGENT_RELAY_REPINNED', wSigned.id)).length === before + 1, 'an unauthenticated heartbeat claiming a re-pin is refused and audits nothing', msg(r));
+    const before2 = (await audits('AGENT_RELAY_REPINNED', w2.id)).length;
+    await hb(w2, { agentUpdateCheckedAt: new Date(Date.now() + 1000).toISOString(), agentUpdateResult: repinned });
+    check((await audits('AGENT_RELAY_REPINNED', w2.id)).length === before2, 'a standard agent\'s report is not a signed re-pin and audits nothing');
+  }
+
   // ── Bulk ───────────────────────────────────────────────────────────────────
   section('Bulk: agent.migrate and agent.update, per-computer results');
   {

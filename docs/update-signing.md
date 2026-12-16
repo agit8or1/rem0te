@@ -152,7 +152,7 @@ For the stronger arrangement, move the whole thing to a machine that isn't the p
 | The installer script is generated per request, with the portal's values baked in. | One static `windows/install.ps1` per release, signed. The portal supplies only a parameters file of data, and every field in it is validated. |
 | The RustDesk digest comes from the portal, in the same response as the code that checks it. | The digest comes from signed metadata. The build itself is a signed target. |
 | A lower pinned version reinstalls an older client. | A downgrade is refused unless the release signer marked that build `allowDowngrade`. |
-| The portal can change the relay host and key on any reinstall. | An installed agent keeps the relay it pinned at install. A request to change it is reported, never applied. |
+| The portal can change the relay host and key on any reinstall. | An installed agent keeps the relay it pinned at install. A request to change it is reported, never applied. Only an administrator at the computer moves it (`repin`, 0.219). |
 
 ## What it protects, and what it doesn't
 
@@ -552,6 +552,59 @@ To check a machine afterwards, run `rem0te-agent.exe status`. It prints the pin,
 result of the last update. From 0.34 the heartbeat also reports that last result and its time, and the device's
 **Agent** card shows them; signed builds published before 0.34 don't report it.
 
+### Moving a computer to another relay (0.219)
+
+The relay a signed Windows agent uses is the one it pinned at install
+(`C:\ProgramData\Rem0te\agent-pin.json`). The portal can never move it: a
+portal whose relay differs is reported (`relayChangeRequested`, and `relay pin
+kept` in the Agent card's last result), never applied, and no `install`,
+`migrate` or `update` rewrites an existing pin. After a **deliberate** move
+(*Settings → General → RustDesk* now names the new relay), an administrator
+re-pins each computer at the computer itself:
+
+```powershell
+# An elevated PowerShell (Run as administrator), signed in as an administrator.
+& "$env:ProgramFiles\Rem0te\rem0te-agent.exe" repin --relay-host relay2.example.com --relay-key <the new relay's public key>
+```
+
+Both values in the form *Settings → General → RustDesk* shows them (a host
+name with no scheme, port or path; the key as base64). What it does:
+
+1. **Refuses unless an elevated administrator runs it, and refuses SYSTEM.**
+   The heartbeat task and everything it starts (`update`, approved actions,
+   the background terminal) run as SYSTEM, so no path the portal drives can
+   use the command. Both stages check. Something that already runs as SYSTEM
+   could always edit the pin file itself; the command is not meant to stop
+   that, only never to be the portal's way in.
+2. **Validates like install**: both flags, the same patterns as `install
+   --relay-host/--relay-key`, no claim token, no update nonce. A computer
+   with no pin is refused (install it instead). The portal's relay is never
+   read for the pin, not even validated.
+3. **Runs the signed chain** exactly as an update does: it stops under a
+   signed pause, fetches and verifies the signed agent, which checks its own
+   digest, and checks the RustDesk build against the signed targets. Only
+   then does it write the new pin (`"source": "repin"`, `repinnedBy` the
+   local account, `previous` the pin it replaced). If any check fails the
+   old pin stays.
+4. **Reconfigures RustDesk** by running the signed `install.ps1` with the new
+   pin, the same script and parameters an update uses. The script also
+   heartbeats to the pinned host, as at install. If the script fails, the
+   new pin stays, and the next update applies it again.
+5. **Reports it.** The last result reads `installer exit 0; relay re-pinned
+   locally by <DOMAIN\user>: <old relay> -> <new relay>`, which the
+   heartbeat sends. The device's **Agent** card shows it, and the portal
+   records `AGENT_RELAY_REPINNED` in the audit log once, as the computer's
+   own report. `relayChangeRequested` clears when the new pin matches the
+   portal's relay. Running it again with the relay already pinned rewrites
+   nothing and reports `relay re-applied locally`.
+
+The command needs a signed agent built from 0.219 or later; an older one
+answers `usage: …`. On an older agent the only step is the one before 0.219: as
+an administrator, delete `agent-pin.json` and run the verified Windows
+command again. Moving a fleet through GPO or Intune runs as SYSTEM and is
+refused by `repin` on purpose; run it at each computer, or (knowingly)
+delete the pin file and reinstall through the deployment tool.
+
 **Updating an agent that already runs.** The Agent card's **Update agent** re-runs the current standard installer on a
 standard agent (the existing reinstall: same permission, same audit, refused under an `updates` pause and in Signed
 only). On a signed agent the same button is **Check for update now**: the agent runs `rem0te-agent.exe update`, which
@@ -717,7 +770,9 @@ update pause can't be narrowed to a customer: the update command runs before the
 | `RustDesk X is not a signed release` | The pin or rollout names a build that isn't in targets | Sign that build, or change the pin |
 | `… older than installed … not signed as a permitted rollback` | A downgrade was requested | Sign the build with `allowDowngrade`, or don't downgrade |
 | `no relay pin on this machine` | `update` ran on a machine that never migrated | Run `migrate` locally or through GPO/Intune |
-| Agent `status` shows `relayChangeRequested: true` (and, from 0.217, the last result says `relay pin kept`) | The portal's relay settings differ from the machine's pin, or (0.217) an install's `--relay-host`/`--relay-key` differ from a pin the computer already had | Expected after a deliberate relay move; otherwise investigate. `migrate` does **not** re-pin a computer that has a pin (every mode keeps an existing `agent-pin.json`, `sec.windows-relay-repin`): as an administrator, delete `C:\ProgramData\Rem0te\agent-pin.json` and run the verified Windows command again (or `rem0te-agent.exe install --portal … --token … --relay-host … --relay-key …`) |
+| Agent `status` shows `relayChangeRequested: true` (and, from 0.217, the last result says `relay pin kept`) | The portal's relay settings differ from the machine's pin, or (0.217) an install's `--relay-host`/`--relay-key` differ from a pin the computer already had | Expected after a deliberate relay move; otherwise investigate. To move the computer to the new relay, an administrator at it runs `rem0te-agent.exe repin --relay-host … --relay-key …` (*Moving a computer to another relay*, 0.219). `migrate`, `install` and `update` never re-pin a computer that has a pin |
+| `repin is run by an administrator at the computer, never as SYSTEM` / `repin needs an elevated administrator` | `repin` was run from the heartbeat, a SYSTEM task, an approved action or the background terminal, or from a console that is not elevated | Run it in an elevated console (*Run as administrator*) signed in as an administrator at the computer |
+| `this computer has no relay pin to move` | `repin` on a computer the signed agent never installed or migrated | Install it with the verified command (`--relay-host`/`--relay-key`) or `migrate` it |
 
 After restoring the **portal** from backup, re-sync the repository from the release machine. Repository state is
 never restored from a portal backup.

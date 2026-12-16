@@ -21,6 +21,9 @@
 //	    [--relay-host HOST --relay-key KEY]              pin this relay, not the portal's (0.217, §212)
 //	rem0te-agent.exe migrate [--portal HOST]             legacy agent → signed chain, keeps enrolment
 //	rem0te-agent.exe update  [--portal HOST] [--nonce N] signed update (heartbeat)
+//	rem0te-agent.exe repin --relay-host HOST --relay-key KEY [--portal HOST]
+//	                                                     move this computer's relay pin on purpose: an elevated
+//	                                                     administrator at the computer, never SYSTEM (0.219, §214)
 //	rem0te-agent.exe status                              trust state as JSON
 //	rem0te-agent.exe action --job ID --envelope FILE [--script FILE]  approved catalog action (heartbeat, v0.26; --script v0.34)
 //	rem0te-agent.exe patch-scan                          read-only Windows Update posture (heartbeat, v0.27)
@@ -236,15 +239,16 @@ func subcommand(args []string) int {
 	stage2 := fs.Bool("stage2", false, "internal: running as the installed, verified binary")
 	// 0.217 (§212, sec.windows-install-relay-pin): the relay this install
 	// pins, from the operator's command. agent.Options.validate checks both.
-	relayHost := fs.String("relay-host", "", "install: the RustDesk relay host to pin (with --relay-key); the portal's is then only compared")
-	relayKey := fs.String("relay-key", "", "install: the relay's public key to pin (base64, as the portal stores it)")
+	// 0.219 (§214, sec.windows-relay-repin): repin takes the same two flags.
+	relayHost := fs.String("relay-host", "", "install, repin: the RustDesk relay host to pin (with --relay-key); the portal's is then only compared")
+	relayKey := fs.String("relay-key", "", "install, repin: the relay's public key to pin (base64, as the portal stores it)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
 	switch mode {
-	case agent.ModeInstall, agent.ModeUpdate, agent.ModeMigrate:
+	case agent.ModeInstall, agent.ModeUpdate, agent.ModeMigrate, agent.ModeRepin:
 	default:
-		fmt.Fprintln(os.Stderr, "usage: rem0te-agent.exe install|migrate|update|status [--portal HOST] [--token HEX] [--relay-host HOST --relay-key KEY] [--nonce N]")
+		fmt.Fprintln(os.Stderr, "usage: rem0te-agent.exe install|migrate|update|repin|status [--portal HOST] [--token HEX] [--relay-host HOST --relay-key KEY] [--nonce N]")
 		return 2
 	}
 	if !trust.HasRoot(embeddedRoot) {
@@ -254,7 +258,15 @@ func subcommand(args []string) int {
 	if *portal == "" {
 		*portal = pinnedPortal()
 	}
-	return runAgent(agent.Options{Mode: mode, PortalHost: *portal, ClaimToken: *token, Nonce: *nonce, Stage2: *stage2, RelayHost: *relayHost, RelayKey: *relayKey})
+	code := runAgent(agent.Options{Mode: mode, PortalHost: *portal, ClaimToken: *token, Nonce: *nonce, Stage2: *stage2, RelayHost: *relayHost, RelayKey: *relayKey})
+	// 0.219 (§214): an administrator ran this by hand; say what happened.
+	if mode == agent.ModeRepin && !*stage2 {
+		var st agent.Status
+		if raw, err := os.ReadFile(defaultPaths().StatusFile()); err == nil && json.Unmarshal(raw, &st) == nil && st.LastResult != "" {
+			fmt.Println("  " + st.LastResult)
+		}
+	}
+	return code
 }
 
 func runAgent(o agent.Options) int {
