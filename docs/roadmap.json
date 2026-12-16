@@ -1336,10 +1336,15 @@
       "area": "security",
       "title": "The approval signer recognises a script whose risk was lowered from high without an independent review",
       "docs": "docs/script-library.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.221",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-script-high-risk.mjs"
+      ],
       "readiness": "none",
-      "note": "Found building sec.script-risk-relabel-signer (0.216). The library's per-script rule (a version that lowers a script's risk from high needs a second person once, reviewReason risk_lowered) needs the script's history, which the signer does not keep. The signer catches the same bytes relabelled (its memory of high content) and content its rules classify high, but a new version of a high-risk script, with new bytes no rule matches, labelled low and approved automatically by a lying portal would be admitted in direct mode without an attestation. Closing it on the signer needs its own per-script memory of high-risk versions and of independent reviews since."
+      "note": "Found building sec.script-risk-relabel-signer (0.216): the library's per-script rule (a version that lowers a script's risk from high needs a second person once, reviewReason risk_lowered) needs the script's history, which the signer did not keep, so a new version of a high-risk script with new bytes no rule matches, labelled low and approved automatically by a lying portal, would be admitted in direct mode without an attestation. Built in 0.221 (§216): the signer keeps a write-once per-script history in its own directory (script-history/<scriptId>/high for every version it judges high by label, classification or content memory, from proposals and review requests, refused or not; reviewed/ for every independent review it verified on its own page of a version it judges below high), ordered by its own sequence number. A new entry below high for a script with a high mark needs a review marked after the newest high mark, or its own independent reviewer (every mode, independent_review_required) with a verified passkey attestation (direct mode, review_attestation_required). Resends and runs of admitted versions never reach the check. Filled once at first start from the signer's own entries and review records. Evidence: unit-approval-signer.mjs §216 block (refused without attestation, admitted with one, later low version admitted, never-high script unaffected, resend and run of an approved version signed, history after a restart, made high again, review-request-only high, signed mode, seed, CLI, pure ordering; 465/0) and e2e-script-high-risk.mjs (the library's newest low version after a signed downgrade admitted as covered by the remembered review though the downgrade was never proposed, a lowered version sent straight to the signer refused; 156/0 on a scratch database), both in CI. No real portal or authenticator has run it; not deployed."
     },
     {
       "id": "sc.e2e-script-library-you-keys",

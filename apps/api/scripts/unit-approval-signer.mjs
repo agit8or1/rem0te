@@ -1188,7 +1188,9 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   // whatever the label: that is the finding this release closes. The guarantee it pinned, that a
   // medium-risk script is added at once in direct mode with no attestation, is asserted on content
   // the signer has never seen declared or classified high.
-  r = await propose5({ ...proposal({ content: 'param([string]$Path)\nGet-ChildItem -LiteralPath $Path\n' }), risk: 'medium' });
+  // 0.221 (§216): under its own script id. scr_hi000001 has had high-risk versions, so a medium
+  // version of it lowers that script's risk and needs its reviewer's attestation (the §216 block).
+  r = await propose5({ ...proposal({ content: 'param([string]$Path)\nGet-ChildItem -LiteralPath $Path\n' }), risk: 'medium', scriptId: 'scr_med000001' });
   check('§208: a medium-risk proposal is still added at once in direct mode, with no attestation (0.197 unchanged)', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
   r = await propose5({ ...proposal(), risk: 'medium' });
   check('§211: the high-risk bytes relabelled medium are refused without the attestation (review_attestation_required, remembered)', r.status === 409 && r.body?.error === 'review_attestation_required' && /seen this exact content/.test(r.body.message), JSON.stringify(r.body));
@@ -1385,7 +1387,9 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   check('§211: a review request declaring high is accepted and its content remembered', r.status === 201 && existsSync(join(d6, 'high-risk-content', `${sr.sha256Hex(WIPE)}.json`)), JSON.stringify(r.body));
 
   // 4. A genuinely low script is still admitted at once, with no attestation (0.197 unchanged).
-  r = await propose6(prop(LOW, 'low'));
+  // 0.221 (§216): under its own script id. scr_risk00001 has had high-risk versions, so a low version of it
+  // now lowers that script's risk and needs a second person; a genuinely low script is one never seen high.
+  r = await propose6(prop(LOW, 'low', AUTO, { scriptId: 'scr_risk00009' }));
   check('§211: a genuinely low-risk script (never declared high, no danger rule) is still added at once in direct mode, approved automatically, with no attestation', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
 
   // 5. The memory survives a restart.
@@ -1403,7 +1407,7 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
     const v = await j(`${IN}/internal/v1/scripts/${p.allowlistId}`);
     check('§211: the internal view says the signer judged it high (remembered)', v.body?.signerHighRisk?.basis === 'remembered', JSON.stringify(v.body?.signerHighRisk));
   }
-  r = await propose6(prop(LOW + '# again\n', 'low'));
+  r = await propose6(prop(LOW + '# again\n', 'low', AUTO, { scriptId: 'scr_risk00009' }));
   check('§211: after a restart, a genuinely low script is still admitted at once', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
 
   // 6. Nothing forgets: no route removes a mark, and the CLI only lists them.
@@ -1437,6 +1441,167 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
   }
   await sg.close();
   rmSync(d6, { recursive: true, force: true });
+}
+
+// ── 0.221 (§216): a version that lowers a script's risk from high ──────────
+// sec.script-risk-lowered-signer. The signer keeps its own per-script history
+// (versions seen high, independent reviews it verified since) and asks for
+// the library's "second person once" itself, across restarts.
+{
+  const sr = require(join(dist, 'actions', 'script-run.js'));
+  const d7 = mkdtempSync(join(tmpdir(), 'rem0te-signer-lowered-'));
+  writeFileSync(join(d7, 'signer.key'), generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const rob = syntheticPasskey({ userId: 'user_rob00007', name: 'Rob (reviewer)' });
+  writeFileSync(join(d7, 'roster.json'), JSON.stringify({ members: [member(rob, ['*'])] }));
+  const DIRECT = JSON.stringify({ default: { customerSignoff: false, approval: 'direct' }, businesses: { [BIZ_A]: { customerSignoff: false, approval: 'direct' } } });
+  writeFileSync(join(d7, 'policy.json'), DIRECT);
+  const boot = async () => {
+    const sg = startSigner({ dir: d7, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
+    await Promise.all([sg.internal, sg.pub].map((x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)))));
+    return { sg, IN: `http://127.0.0.1:${sg.internal.address().port}`, PUB: `http://127.0.0.1:${sg.pub.address().port}` };
+  };
+  let { sg, IN, PUB } = await boot();
+  const post7 = (p, body) => j(`${IN}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const pub7 = (p, body) => j(`${PUB}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+  const hex32 = () => randomBytes(16).toString('hex');
+  const ANN = { userId: 'user_ann00007', name: 'Ann (author)' };
+  const AUTO = { userId: 'rem0te-auto-approval', name: 'Rem0te: approved automatically, not reviewed' };
+  const ROB = { userId: rob.userId, name: rob.name };
+  // No content here matches a danger rule: only a label makes a version high, so only the history can tell a lowering.
+  const body = (n) => `param([string]$Path)\nGet-ChildItem -LiteralPath $Path | Select-Object -First ${n}\n`;
+  const prop = (scriptId, version, risk, reviewer = AUTO, over = {}) => ({
+    allowlistId: hex32(), scriptId, versionId: `ver_${scriptId.slice(4)}_${version}`, name: 'Lowered', version, description: 'x', businessId: BIZ_A, businessName: 'Acme',
+    language: 'powershell', targetOs: 'windows', risk, parameters: [], contentSha256: sr.sha256Hex(body(`${scriptId}${version}`)), content: body(`${scriptId}${version}`), contributors: [ANN],
+    reviewedBy: { ...reviewer, at: new Date().toISOString() }, proposedBy: { userId: 'rem0te-auto-propose', name: 'Rem0te: proposed automatically' }, ...over,
+  });
+  const propose7 = (p) => post7('/internal/v1/scripts', { proposal: p });
+  async function attest7(p) {
+    const q = await post7('/internal/v1/script-reviews', { review: { scriptId: p.scriptId, versionId: p.versionId, name: p.name, version: p.version, description: p.description, businessId: p.businessId, businessName: p.businessName, risk: p.risk, contentSha256: p.contentSha256, content: p.content, contributors: p.contributors, reviewer: ROB } });
+    const c = await pub7(`/attest/script/${q.body.id}/challenge`, { decision: 'approve' });
+    await pub7(`/attest/script/${q.body.id}/decide`, { challengeId: c.body.challengeId, assertion: rob.assert(c.body.options, { origin: ORIGIN }) });
+    const a = (await j(`${IN}/internal/v1/script-reviews/${q.body.id}`)).body.attestation;
+    return { requestId: a.requestId, challengeId: a.challengeId, credentialId: a.credentialId, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, ...(a.userHandle ? { userHandle: a.userHandle } : {}) };
+  }
+  const entry = (id) => JSON.parse(readFileSync(join(d7, 'scripts', `${id}.json`), 'utf8'));
+  const S1 = 'scr_lower0001', S2 = 'scr_never0001', S3 = 'scr_lower0003';
+  check('(none of the versions here matches a danger rule)', [1, 2, 3, 4, 5, 6, 7].every((v) => !sr.classifyContentRisk(body(`${S1}${v}`)).high));
+
+  // 1. v1 declared high, with its independent reviewer's attestation: admitted, and the script remembered as high.
+  const v1 = prop(S1, 1, 'high', ROB);
+  let r = await propose7({ ...v1, reviewAttestation: await attest7(v1) });
+  check('§216: a high-risk v1 with its attestation is admitted, and the script is remembered as high (write-once, in its own directory)', r.status === 201 && r.body.status === 'ACTIVE' && existsSync(join(d7, 'script-history', S1, 'high', `${v1.versionId}.json`)), JSON.stringify(r.body));
+
+  // 2. v2: new bytes no rule matches, labelled low, approved automatically: the lying portal's case.
+  r = await propose7(prop(S1, 2, 'low'));
+  check('§216: a version that lowers the script\'s risk from high, labelled low and approved automatically, is refused (independent_review_required), naming the high version', r.status === 409 && r.body?.error === 'independent_review_required' && /lowers a script's risk from high/.test(r.body.message) && /version 1 of this script/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose7(prop(S1, 2, 'medium', { userId: ANN.userId, name: ANN.name }));
+  check('§216: …with its author named as reviewer: refused (independent_review_required)', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  r = await propose7(prop(S1, 2, 'low', ROB));
+  check('§216: lowered with no attestation, in direct mode: refused (review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required' && /lowers a script's risk from high/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose7({ ...prop(S1, 2, 'low', ROB), versionId: 'ver_unrelated01' });
+  check('§216: …an independent reviewer named under another version id changes nothing (still review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required', JSON.stringify(r.body));
+
+  // 3. v2 with the independent reviewer's verified attestation: admitted.
+  const v2 = prop(S1, 2, 'low', ROB);
+  const att2 = await attest7(v2);
+  check('§216: the attested review of the lowered version is remembered when the reviewer signs on the signer\'s page', existsSync(join(d7, 'script-history', S1, 'reviewed', `${v2.versionId}.json`)) && JSON.parse(readFileSync(join(d7, 'script-history', S1, 'reviewed', `${v2.versionId}.json`), 'utf8')).userId === rob.userId);
+  r = await propose7({ ...v2, reviewAttestation: att2 });
+  check('§216: lowered with a verified attestation by its independent reviewer: admitted, the entry recording the lowering', r.status === 201 && r.body.status === 'ACTIVE' && entry(v2.allowlistId).riskLowered?.sinceVersion === 1 && entry(v2.allowlistId).reviewAttestedBy?.userId === rob.userId, JSON.stringify(r.body));
+  check('§216: the internal view shows it (riskLowered)', (await j(`${IN}/internal/v1/scripts/${v2.allowlistId}`)).body?.riskLowered?.sinceVersionId === v1.versionId);
+
+  // 4. A later low version, approved automatically: one independent review covers it ("a second person once").
+  const v3 = prop(S1, 3, 'low');
+  r = await propose7(v3);
+  check('§216: a subsequent low version approved automatically is admitted at once, covered by the review verified since', r.status === 201 && r.body.status === 'ACTIVE' && entry(v3.allowlistId).riskLowered?.coveredBy?.versionId === v2.versionId, JSON.stringify(r.body));
+
+  // 5. A script never seen high is unaffected.
+  const n1 = prop(S2, 1, 'low');
+  r = await propose7(n1);
+  check('§216: a script never seen high: a low version approved automatically is admitted at once, with no history and no riskLowered', r.status === 201 && r.body.status === 'ACTIVE' && !existsSync(join(d7, 'script-history', S2)) && entry(n1.allowlistId).riskLowered === undefined, JSON.stringify(r.body));
+  r = await propose7(prop(S2, 2, 'medium'));
+  check('§216: …and its next medium version too', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+
+  // 6. What was admitted keeps working: a resend returns the entry, and a run of it is signed.
+  r = await propose7({ ...v2, reviewAttestation: att2 });
+  check('§216: a resend of the admitted lowered version returns the same entry', r.status === 201 && r.body.id === v2.allowlistId && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+  r = await propose7(v3);
+  check('§216: a resend of the covered low version returns the same entry', r.status === 201 && r.body.id === v3.allowlistId, JSON.stringify(r.body));
+  const runOf = (p) => { const rp = plan({ deviceClass: 'WORKSTATION', risk: 'high', approvalsRequired: 0, action: { id: 'windows.script.run', version: 1 }, params: { scriptVersionId: p.versionId, sha256: p.contentSha256, parameters: {}, timeoutMinutes: 5 }, script: sr.scriptBlockOf(p) }); rp.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' }; return rp; };
+  r = await post7('/internal/v1/plans', { plan: runOf(v2) });
+  check('§216: a run of the previously approved lowered version is signed (runs never reach the check)', r.status === 201 && r.body.status === 'SIGNED', JSON.stringify(r.body));
+  r = await post7('/internal/v1/plans', { plan: runOf(v1) });
+  check('§216: …and a run of the high version it lowered', r.status === 201 && r.body.status === 'SIGNED', JSON.stringify(r.body));
+
+  // 7. A refused high proposal still makes its script high (S3).
+  r = await propose7(prop(S3, 1, 'high'));
+  check('(S3 v1 declared high, approved automatically: refused as before)', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  check('§216: …but the script is remembered as high all the same', existsSync(join(d7, 'script-history', S3, 'high', 'ver_lower0003_1.json')));
+
+  // 8. The history survives a restart.
+  await sg.close();
+  ({ sg, IN, PUB } = await boot());
+  r = await propose7(prop(S3, 2, 'low'));
+  check('§216: after a restart, a lowered version of a script seen high only in a refused proposal is still refused', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  r = await propose7(prop(S3, 2, 'low', ROB));
+  check('§216: after a restart, lowered with no attestation: refused (review_attestation_required)', r.status === 409 && r.body?.error === 'review_attestation_required', JSON.stringify(r.body));
+  const v4 = prop(S1, 4, 'low');
+  r = await propose7(v4);
+  check('§216: after a restart, the review verified before it still covers the next low version', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+  r = await propose7(v3);
+  check('§216: after a restart, a resend of an admitted version returns it', r.status === 201 && r.body.id === v3.allowlistId, JSON.stringify(r.body));
+
+  // 9. Made high again, then lowered: a second person again, as in the library.
+  const v5 = prop(S1, 5, 'high', ROB);
+  r = await propose7({ ...v5, reviewAttestation: await attest7(v5) });
+  check('(S1 v5 high again, attested: admitted)', r.status === 201, JSON.stringify(r.body));
+  r = await propose7(prop(S1, 6, 'low'));
+  check('§216: lowered again after the script was made high again: the earlier review no longer covers it (independent_review_required)', r.status === 409 && r.body?.error === 'independent_review_required' && /version 5 of this script/.test(r.body.message), JSON.stringify(r.body));
+  // A review request declared high marks it too (no proposal needed).
+  {
+    const q = prop(S2, 3, 'high', ROB);
+    await post7('/internal/v1/script-reviews', { review: { scriptId: q.scriptId, versionId: q.versionId, name: q.name, version: q.version, description: q.description, businessId: q.businessId, businessName: q.businessName, risk: 'high', contentSha256: q.contentSha256, content: q.content, contributors: q.contributors, reviewer: ROB } });
+    r = await propose7(prop(S2, 4, 'low'));
+    check('§216: a script declared high only in a review request: its next low version needs the second person', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  }
+
+  // 10. Signed mode: the same review is asked for; with one, the roster's approvals decide.
+  writeFileSync(join(d7, 'policy.json'), JSON.stringify({ default: { customerSignoff: false }, businesses: {} }));
+  r = await propose7(prop(S1, 6, 'low'));
+  check('§216: in signed mode, a lowered version approved automatically is refused (independent_review_required)', r.status === 409 && r.body?.error === 'independent_review_required', JSON.stringify(r.body));
+  r = await propose7(prop(S1, 6, 'low', ROB));
+  check('§216: in signed mode, with an independent reviewer, it waits for the roster\'s approvals', r.status === 201 && r.body.status === 'AWAITING_APPROVAL', JSON.stringify(r.body));
+  writeFileSync(join(d7, 'policy.json'), DIRECT);
+
+  // 11. Nothing forgets, and the operator reads it.
+  {
+    const o = spawnSync(process.execPath, [join(dist, 'approval-signer', 'main.js'), 'script', 'history', '--script', S1], { encoding: 'utf8', env: { PATH: process.env.PATH, APPROVAL_SIGNER_DIR: d7 } });
+    check('§216: the operator lists a script\'s history in the signer\'s order (script history), read only', o.status === 0 && /high\s+v1 /.test(o.stdout) && /reviewed\s+v2 /.test(o.stdout) && /high\s+v5 /.test(o.stdout) && o.stdout.indexOf('v1 ') < o.stdout.indexOf('v2 ') && o.stdout.indexOf('v2 ') < o.stdout.indexOf('v5 '), o.stderr || o.stdout);
+  }
+
+  // 12. The seed: a signer upgraded from 0.220 fills the history once from its own entries and review records.
+  await sg.close();
+  rmSync(join(d7, 'script-history'), { recursive: true, force: true });
+  ({ sg, IN, PUB } = await boot());
+  check('§216: on its first start the history is filled from the entries and review records, once', existsSync(join(d7, 'script-history', 'seeded.json')) && existsSync(join(d7, 'script-history', S1, 'high', `${v1.versionId}.json`)) && existsSync(join(d7, 'script-history', S1, 'high', `${v5.versionId}.json`)) && existsSync(join(d7, 'script-history', S1, 'reviewed', `${v2.versionId}.json`)));
+  r = await propose7(prop(S1, 7, 'low'));
+  check('§216: after the seed, a lowered version of a script high before the upgrade is refused', r.status === 409 && r.body?.error === 'independent_review_required' && /version 5 of this script/.test(r.body.message), JSON.stringify(r.body));
+  r = await propose7(prop(S2, 9, 'low', AUTO, { scriptId: 'scr_never0009' }));
+  check('§216: after the seed, a script never seen high is still admitted at once', r.status === 201 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+
+  // Pure: riskLoweredOf orders by the signer's own sequence, never the portal's version numbers.
+  {
+    const hi = (seq, v) => ({ seq, scriptId: S1, versionId: `ver_p_${v}xxxx`, version: v, contentSha256: String(v).repeat(64).slice(0, 64), basis: 'declared', via: 'proposal', at: '2026-12-16T00:00:00.000Z' });
+    const rv = (seq, v) => ({ seq, scriptId: S1, versionId: `ver_p_${v}xxxx`, version: v, contentSha256: String(v).padStart(64, 'e'), userId: rob.userId, requestId: null, via: 'attestation', at: '2026-12-16T00:00:00.000Z' });
+    const code = (fn) => { try { fn(); return null; } catch (e) { return e.code ?? e.message; } };
+    check('§216 pure: no high mark, nothing lowered', core.riskLoweredOf({ scriptId: S1 }, { highs: [], reviews: [rv(1, 2)] }) === null);
+    check('§216 pure: a review after the newest high mark covers; one before it does not, whatever the version numbers say', core.riskLoweredOf({ scriptId: S1 }, { highs: [hi(1, 1)], reviews: [rv(2, 2)] }).coveredBy?.seq === 2 && core.riskLoweredOf({ scriptId: S1 }, { highs: [hi(1, 1), hi(3, 3)], reviews: [rv(2, 99)] }).coveredBy === null);
+    check('§216 pure: another script\'s review never covers', core.riskLoweredOf({ scriptId: S1 }, { highs: [hi(1, 1)], reviews: [{ ...rv(2, 2), scriptId: S3 }] }).coveredBy === null);
+    const low = prop(S1, 8, 'low', ROB);
+    const att = { userId: rob.userId, credentialSha256: 'c'.repeat(64), challengeId: 'x'.repeat(43), requestId: 'd'.repeat(32) };
+    check('§216 pure: assertRiskLowered refuses uncovered without the attestation in direct mode, passes with it, and passes in signed mode for the roster to decide', code(() => core.assertRiskLowered(low, true, null, { highs: [hi(1, 1)], reviews: [] })) === 'review_attestation_required' && core.assertRiskLowered(low, true, att, { highs: [hi(1, 1)], reviews: [] })?.coveredBy === null && core.assertRiskLowered(low, false, null, { highs: [hi(1, 1)], reviews: [] })?.since.seq === 1);
+  }
+  await sg.close();
+  rmSync(d7, { recursive: true, force: true });
 }
 
 // ── 0.220 (§215): approver enrolment on the signer's own page ─────────────

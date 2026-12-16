@@ -18924,6 +18924,60 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /unit-approval-signer\.mjs/.test(read('.github/workflows/ci.yml')) && /§215: the passkey enrolled on the signer\\'s page approves a plan/.test(unit) && /§215: replaying the registration is refused/.test(unit), 'docs / ci.yml / unit-approval-signer.mjs');
 }
 
+// ── §216 (0.221): the approval signer's per-script risk history ────────────
+//     A version below high of a script the signer has seen high needs an
+//     independent review the signer verified since the newest high mark, or its
+//     own (every mode) with the reviewer's attestation (direct mode). The marks
+//     are write-once, ordered by the signer's own sequence, and checked only when
+//     a new entry is added, never on a resend or a run.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const fnBody = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n}\n', i)); };
+  const core = strip(read('apps/api/src/approval-signer/core.ts'));
+  const srv = strip(read('apps/api/src/approval-signer/server.ts'));
+  const store = strip(read('apps/api/src/approval-signer/store.ts'));
+  const main = strip(read('apps/api/src/approval-signer/main.ts'));
+  const of = fnBody(core, 'export function riskLoweredOf(');
+  const as = fnBody(core, 'export function assertRiskLowered(');
+  check('§216: riskLoweredOf takes the newest high mark by the signer\'s sequence and a review marked after it, of no version or content marked high; assertRiskLowered refuses an uncovered version without an independent reviewer (every mode) or the attestation (direct)',
+    /const since = highs\.reduce\(\(a, b\) => \(b\.seq > a\.seq \? b : a\)\);/.test(of) && /r\.scriptId === p\.scriptId && r\.seq > since\.seq/.test(of) && /!highs\.some\(\(x\) => x\.versionId === r\.versionId \|\| x\.contentSha256 === r\.contentSha256\)/.test(of) && !/version\s*[<>]|Date/.test(of)
+      && /if \(!l \|\| l\.coveredBy\) return l;/.test(as)
+      && /if \(p\.reviewedBy\.userId === LIBRARY_AUTO_APPROVER_ID \|\| p\.contributors\.some\(\(c\) => c\.userId === p\.reviewedBy\.userId\)\) \{\s*throw new Refused\('independent_review_required'/.test(as)
+      && /if \(direct && \(!attested \|\| attested\.userId !== p\.reviewedBy\.userId\)\) \{\s*throw new Refused\('review_attestation_required'/.test(as),
+    'approval-signer/core.ts riskLoweredOf / assertRiskLowered');
+  const internalScript = srv.slice(srv.indexOf('async function internalScript('), srv.indexOf('async function internalReview('));
+  const helper = srv.slice(srv.indexOf('function rememberHighRisk('), srv.indexOf('async function internalScript('));
+  const iExisting = internalScript.indexOf('return existing;'), iLowered = internalScript.indexOf('assertRiskLowered('), iSave = internalScript.indexOf('store.saveScriptEntry(r)');
+  check('§216: the server checks a new entry judged below high against the script\'s history, after a resend returns the existing entry and before the entry is saved; runs never reach it',
+    /const lowered = own\.high \? null : assertRiskLowered\(r\.proposal, direct, attested, store\.scriptHistory\(r\.proposal\.scriptId\)\);/.test(internalScript)
+      && iExisting > 0 && iLowered > iExisting && iSave > iLowered && [...srv.matchAll(/assertRiskLowered\(|store\.scriptHistory\(/g)].length === 2,
+    'approval-signer/server.ts internalScript');
+  check('§216: the script is marked high by the same remembering that runs before anything is decided (proposal and review request), and a review only when the signer records the passkey attestation, of a version it judges below high',
+    /const risk = contentRiskOf\(p, \(sha\) => !!store\.highRiskContent\(sha\)\);\s*if \(risk\.high && store\.rememberScriptHigh\(/.test(helper)
+      && /recordReviewAttestation\(cur, member, c, b\.assertion!, now\(\)\);\s*store\.saveScriptReview\(cur\);\s*rememberScriptReview\(cur\);/.test(srv)
+      && /if \(!a \|\| contentRiskOf\(r\.request, \(sha\) => !!store\.highRiskContent\(sha\)\)\.high\) return false;/.test(srv)
+      && [...srv.matchAll(/store\.rememberScriptReview\(/g)].length === 2 && /seedScriptHistory\(\);/.test(srv),
+    'approval-signer/server.ts rememberHighRisk / publicReview / rememberScriptReview');
+  check('§216: the history is write-once and never removed (wx, its own directory, a sequence the store assigns), the seed is written once, and the CLI only lists it',
+    /writeFileSync\(f, JSON\.stringify\(\{ seq, \.\.\.m \}, null, 2\), \{ mode: 0o600, flag: 'wx' \}\)/.test(store) && /if \(\(e as NodeJS\.ErrnoException\)\.code === 'EEXIST'\) return false;/.test(store) && !/existsSync\(f\)/.test(store.slice(store.indexOf('private markScript('), store.indexOf('scriptHistories()')))
+      && /writeFileSync\(path\.join\(this\.dir, 'script-history', 'seeded\.json'\)[^;]*flag: 'wx' \}\)/.test(store)
+      && !/this\.write\([^)]*'script-history', m\./.test(store) && !/rmSync|rmdirSync/.test(store) && [...store.matchAll(/unlinkSync\(([^;]*)\)/g)].every((m) => /^path\.join\(this\.dir, 'device-keys', /.test(m[1]))
+      && !/rememberScript(High|Review)|markScriptHistorySeeded/.test(main) && /store\.scriptHistory\(sid\)/.test(main),
+    'approval-signer/store.ts / main.ts');
+  const md = read('docs/security-invariants.md');
+  const unit = read('apps/api/scripts/unit-approval-signer.mjs');
+  check('§216: the paragraph is in docs/security-invariants.md, the library page describes it, and CI runs the unit that proves it',
+    md.includes('§216 (0.221) is the approval signer\'s per-script risk history') && md.includes('**No real portal or authenticator has run it;\nnot deployed.**')
+      && read('docs/script-library.md').includes('### The signer remembers a script\'s risk history (0.221)')
+      && /unit-approval-signer\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /§216: lowered with no attestation, in direct mode: refused/.test(unit) && /§216: lowered with a verified attestation by its independent reviewer: admitted/.test(unit)
+      && /§216: a subsequent low version approved automatically is admitted at once/.test(unit) && /§216: a script never seen high/.test(unit)
+      && /§216: a run of the previously approved lowered version is signed/.test(unit) && /§216: after a restart, a lowered version/.test(unit)
+      && /0\.221 \(§216\): the signer admits it as covered by the downgrade review/.test(read('apps/api/scripts/e2e-script-high-risk.mjs')) && /\bscript-high-risk\b/.test(read('scripts/run-e2e.sh')),
+    'docs / ci.yml / unit-approval-signer.mjs');
+  console.log('\n§216 the approval signer\'s per-script risk history (0.221)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

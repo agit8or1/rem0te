@@ -5,6 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.221.0] — 2026-12-16 · *Annals*
+
+The approval signer now keeps its own history of each script's risk, so it asks for the library's *second person once* itself when a new version lowers a script's risk from high. Until now that rule was the portal's alone.
+
+### Security — the signer's per-script risk history (§216, `sec.script-risk-lowered-signer`)
+
+**What was wrong.** The library holds a version that lowers a script's risk from high **In review** until someone who wrote none of it approves it (`risk_lowered`). The signer checked that rule nowhere. §211 (0.216) made it catch high-risk bytes relabelled low (its memory of content hashes) and content its rules classify high. But a new version of a high-risk script, with new bytes no rule matches, labelled low and approved automatically, was admitted in direct mode with no attestation. That is exactly what a portal under an attacker's control would send. Nothing failed and nothing was logged: the entry was simply ACTIVE.
+
+**What changed.** The signer keeps its own history per script id, write-once and never removed, in `script-history/<scriptId>/` in its directory:
+
+- `high/<versionId>.json` for every version it judges high (the label, its own classification or its content memory). It is written by the same step that §211 runs before anything else is decided, so a refused proposal and a review request count too;
+- `reviewed/<versionId>.json` for every independent review it verified itself. It is written on its own page when the reviewer's passkey attestation is recorded, and only for a version it judges below high.
+
+Each mark takes a sequence number the signer assigns (`seq.json`), so *since* is the signer's own order of events. It never relies on the portal's version numbers, which a lying portal could choose, or on a clock. A **new** entry below high for a script with a high mark is admitted when a review was marked after the newest high mark. One review covers every later low version, as the library's rule does, and a script made high again needs a new one. Otherwise the entry needs its own review: an independent reviewer in every mode (`independent_review_required`) and, in direct mode, that reviewer's verified attestation (`review_attestation_required`). The refusal names the version the signer saw high, and an admitted entry records `riskLowered`.
+
+Why it is built this way. The review mark is taken when the reviewer signs, not when the version is proposed, because the portal proposes only the newest approved version: after a lowered v2 and a low v3 are both approved, only v3 reaches the signer, and the library rightly sends it without a review. Resends of an admitted entry are returned before the check, and run plans never reach it, so scheduled automation and re-runs of approved versions keep working. At its first start the signer fills the history once (`seeded.json`) from its own records, so scripts made high before the upgrade are recognised. Those records are entries and review requests it judges high, attested reviews, and ACTIVE entries below high whose reviewer was independent (the rule those entries were admitted under). `script history [--script <id>]` lists the history (read only). There is no migration: the history is the signer's, on its own disk.
+
+**What it does not cover.** The script id is the portal's word. A version sent under a new script id is a new script to the signer, as it would be to the library's rule.
+
+**Tests.** `unit-approval-signer.mjs` adds the §216 block, a signer in direct mode and then signed, with synthetic passkeys through the real WebAuthn verification. It covers: a lowered version approved automatically, by its author, or by an independent reviewer with no attestation (all refused); the same with a verified attestation (admitted); a later low version (admitted at once); a script never seen high (unaffected); resends and runs of admitted versions (signed); a script seen high only in a refused proposal or a review request (recognised); all of it after a restart; a script made high again; the seed from a 0.220 directory; and the pure ordering by sequence. Two existing checks that put a genuinely low or medium script under a script id that had high-risk versions now use their own script id: the same proposal is now, correctly, a lowered version. 465 passed, 0 failed (430 before). `e2e-script-high-risk.mjs` adds two portal-side checks (the library's newest version after a signed downgrade, low and approved automatically, is admitted by the signer as covered by the review it remembered, though the downgrade itself was never proposed; and a low version of a script the signer saw high, with new bytes and approved automatically, sent straight to the signer, is refused); its revoked-content and orphan fixtures, which were exactly such versions of a script the signer had seen high, now use script ids of their own. On a scratch database: e2e-script-high-risk 156 passed, 0 failed; e2e-script-library 135 passed, 0 failed (each run on its own database: run one after the other on the same database, the high-risk suite's sweep proposes starter scripts and the library suite's "nothing was proposed" check fails, whatever the release). **No real portal or authenticator has run it; not deployed.**
+
+**Pull request #376 (the stack's first full CI run).** CodeQL `js/file-system-race` (high): `markScript()` checked `existsSync` before its write. The write already used `flag: 'wx'`, which fails with `EEXIST` and returned false, so the check was a redundant second test of the same fact. It is removed, and the atomic create is the only test. The behaviour is unchanged: a mark already present returns false and the sequence number does not move. The §216 invariant pinned the removed `if (existsSync(f)) return false;` line. It now asserts the same write-once guarantee from the code that provides it: the `'wx'` create, `EEXIST` returning false, and no `existsSync` pre-check in `markScript`.
+
+Roadmap: `sec.script-risk-lowered-signer` (complete)
+
+---
+
 ## [0.220.0] — 2026-12-15 · *Sallyport*
 
 An approver can now create their approval passkey on the approval signer's own page, so a signer on a sibling domain of the portal (`approve.example.com` beside `remote.example.com`) can have a roster at all. The operator issues a one-time invite with the signer's CLI, the approver proves its code on the signer's page and creates the passkey there, and the operator confirms it after the approver reads its fingerprint aloud. `roster add --export` keeps working where the portal and the signer share a parent RP ID, and now refuses a portal passkey that could never sign on the signer's page.

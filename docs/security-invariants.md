@@ -7700,4 +7700,63 @@ accepting the same one). The 18 e2e suites that run `roster add --export`
 give the portal the signer's RP ID (`WEBAUTHN_RP_ID=127.0.0.1`), the
 shared-RP-ID deployment.
 
+§216 (0.221) is the approval signer's per-script risk history
+(`sec.script-risk-lowered-signer`). It closes the gap §211 named: the
+library asks for a second person once when a version lowers a script's
+risk from high (`risk_lowered`), and the signer did not keep the script's
+history, so in direct mode a lying portal could send a new version of a
+high-risk script, with new bytes no rule matches, labelled low and approved
+automatically, and the signer would add it. The checks hold:
+- the signer remembers, per script id, write-once and never removed, in
+  `script-history/<scriptId>/`: `high/<versionId>.json` for every version
+  it judges high (`contentRiskOf`: the label, its classification or its
+  content memory), written by the same `rememberHighRisk` that §211 runs
+  before anything is decided, so a refused proposal and a review request
+  count too; and `reviewed/<versionId>.json` for every independent review
+  it verified itself, written on its own page when the reviewer's passkey
+  attestation is recorded, only for a version it judges below high. Each
+  mark takes a sequence number from `seq.json`, so *since* is the signer's
+  own order, never the portal's version numbers or a clock;
+- `riskLoweredOf` finds the newest high mark of the script and a review
+  marked after it, of no version or content marked high; `assertRiskLowered`
+  then refuses an uncovered version whose reviewer is the automatic
+  approver or a contributor, in every mode (`independent_review_required`),
+  and in direct mode one without that reviewer's verified attestation
+  (`review_attestation_required`). One covering review admits every later
+  low version, as the library's rule does; a new high mark needs a new one;
+- the server applies it to a **new** entry judged below high, after a
+  resend of an existing entry has been returned and before the entry is
+  saved. Admitted entries, their resends and every run plan are unchanged
+  (the signer checks risk when it adds an entry, never when it signs a
+  run). The entry records `riskLowered`;
+- at its first start the signer fills the history once (`seeded.json`,
+  `wx`) from its own records: entries and review requests it judges high,
+  attested reviews of versions below high, and ACTIVE entries below high
+  whose reviewer was neither the automatic approver nor a contributor (the
+  rule those entries were admitted under), in the order they happened. The
+  CLI only lists the history (`script history`).
+
+What it does not cover: the script id is the portal's word, so a version
+sent under a new script id is a new script to the signer, as it would be to
+the library's rule; content no rule matches and never declared high is
+still judged by its label (§211); the seed takes the reviewer an entry
+admitted before 0.221 named. **No real portal or authenticator has run it;
+not deployed.**
+
+Proof: `unit-approval-signer.mjs` (a signer in direct mode, then signed,
+with synthetic passkeys through the real WebAuthn verification: a lowered
+version approved automatically, by its author, or by an independent
+reviewer with no attestation is refused; with a verified attestation it is
+admitted; a later low version is admitted at once; a script never seen high
+is unaffected; resends and runs of admitted versions are unchanged; a
+script seen high only in a refused proposal or a review request is
+recognised; all of it after a restart; made high again it needs a review
+again; the seed from a 0.220 directory; the pure ordering by sequence)
+and `e2e-script-high-risk.mjs` (port 4896; after the portal's downgrade of
+a high-risk script, reviewed and signed by Rae, the next low version,
+approved automatically, is admitted as covered by the review the signer
+remembered, though the downgrade itself was never proposed; a low version of a script the signer saw high, with
+new bytes and approved automatically, sent straight to the signer, is
+refused).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

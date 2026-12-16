@@ -580,6 +580,12 @@ approvals, the agent's checks, the journal, the dispatch rechecks, containment, 
   needs an independent library review in every mode and, in direct mode, the reviewer's passkey attestation,
   whatever its label. `script high-risk` lists the remembered hashes. See
   [Script library → The signer judges the risk itself](script-library.md#the-signer-judges-the-risk-itself-0216).
+- **The signer remembers a script's risk history (0.221).** Per script id, write-once in `script-history/`, the
+  versions it has seen high and the independent reviews it verified on its own page since. A new entry below high
+  for a script it has seen high needs an independent review verified after the newest high mark, or its own (with
+  the passkey attestation in direct mode): the library's *a second person once* rule for a risk lowered from high.
+  `script history` lists it. See
+  [Script library → The signer remembers a script's risk history](script-library.md#the-signer-remembers-a-scripts-risk-history-0221).
 - **Revocation reaches signed runs (0.36).** The signer publishes a signed revocation statement (every revoked script
   hash and archived software entry), the portal relays it at `GET /api/v1/public/approval/revocations.json`, and a
   0.36 signed agent refuses a revoked run before journaling it, and runs nothing signed after the newest statement it
