@@ -7531,4 +7531,50 @@ without the parameters refusing them, the console's command carrying them),
 the current bootstrap and for one re-signed without the parameters, the
 bootstrap verifying with the relay from the info route).
 
+
+§213 (0.218) is the credential rotation monitor raising, without waiting the
+overdue hours, when the server refuses a device's confirmation of a rotation
+and when a rotation after access was revoked could not be staged
+(`sec.rotation-notify-refusals`, docs/monitoring.md "Credential rotation",
+docs/connecting.md "Rotate after use"). Until 0.218 a confirmation refused
+for a wrong digest (`ENDPOINT_CREDENTIAL_ROTATION_FAILED`, §201) raised
+nothing until the rotation was 24 hours overdue, and a revocation rotation
+that could not be staged was on the offboarding case only and raised nothing
+at all. Two causes on the same `CREDENTIAL_ROTATION` monitor, same alert per
+computer and lifecycle (§206); the checks hold:
+- **Toggles, on by default, still opt-in.** `refused` and `notStaged` are
+  booleans in the kind's strict params, defaulting on (a 0.211 monitor
+  raises them too, documented). No code or migration creates the monitor;
+  there is no migration in 0.218.
+- **Refused counts for the rotation staged now only.** A refusal older than
+  `pendingPasswordAt` raises nothing, and with nothing pending (acknowledged)
+  nothing is raised. The sweep reads the refusals from the audit log only
+  for computers with a rotation pending, selecting the time and the reason
+  word (`digest_mismatch`, `decrypt_failed`), never a digest.
+- **Not staged ends only in an acknowledgement.** Raised for a failed
+  staging, a remote containment pause, no device secret and the read-only
+  standard agent (`REVOCATION_ALERT_REASONS`), from the newest open
+  offboarding case whose rotation row for the computer was not staged. It
+  ends when the device acknowledges at or after the revocation; a rotation
+  staged since holds it open. Linux, macOS, Managed Secure Access, archived
+  and unassigned computers are not raised: nothing the server records could
+  ever end that alert (`sec.rotation-notify-unrotatable`).
+- **Nothing secret.** `revocationAlertReason` reads a staging error only as
+  present or not, so its text cannot reach an alert; the case read selects
+  the start time and the rotation rows only. The pure module still names no
+  password, digest field, device secret or RustDesk ID.
+- The §206 params check was rewritten in the same release to allow the two
+  boolean toggles after `failed`; the 24-hour floor it asserts is unchanged.
+
+Proof: `unit-rotation-alerts.mjs` (CI) and `e2e-rotation-alerts.mjs` (port
+4906, its SMTP sink 4907, in `run-e2e.sh` before `device-secret-rotation`;
+run for 0.218 on ports 4920 and 4921): a wrong digest through the real
+confirm-rotation route raises cause *refused* an hour after staging and mails
+the NOC; the owner suspending a member through the real route records a
+computer without a device secret as not staged on an automatic case, which
+raises cause *not staged*; a rotation staged after that holds the alert; the
+acknowledgements through confirm-rotation resolve both as acknowledged; no
+password, secret or RustDesk ID in either alert, its API view or the mail.
+**No real device, mail server or webhook receiver has been through it.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -12,6 +12,7 @@ import {
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
+import { revocationAlertReason, ROTATION_REFUSAL_REASONS, type RevocationAlertReason, type RotationRefusalReason } from './rotation-alerts';
 import { AlertEventsService } from './alert-events.service';
 import { EmailService } from '../email/email.service';
 import { alertMail } from '../email/mail-content';
@@ -562,17 +563,30 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
    * and never raises; a clear resolves with a note that names an
    * acknowledgement only when the device made one. The select names no
    * password, ciphertext, secret or RustDesk ID: none can reach an alert.
+   *
+   * 0.218 (sec.rotation-notify-refusals, §213): two more facts, each read
+   * only for computers in this pass. The newest revocation whose rotation of
+   * a computer could not be staged, from the open offboarding cases' rotation
+   * rows (startedAt and the reason only; the staging error's text is never
+   * read past revocationAlertReason), and, for a computer with a rotation
+   * pending, the server's newest refusal of its confirmation since that
+   * staging (ENDPOINT_CREDENTIAL_ROTATION_FAILED, its time and reason word).
    */
   private async evaluateRotationRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date) {
     const ids = work.map((w) => w.ep.id);
     const keys = new Set(work.flatMap((w) => w.rules.map((r) => dedupKeyOf(r.key, w.ep.id))));
     const openEps = new Set([...open.keys()].filter((k) => keys.has(k)).map((k) => k.slice(k.indexOf(':') + 1)));
     type Node = { endpointId: string | null; pendingPasswordAt: Date | null; rotationDeliveredAt: Date | null; rotationAckAt: Date | null; passwordDisclosedAt: Date | null; afterUseJob: { state: string; disclosedAt: Date; attempts: number; lastAttemptAt: Date | null } | null };
+    const idSet = new Set(ids);
+    // 0.218: revocation rotations not staged. A case with such a row never
+    // completes (offboarding.service.ts get), so only open ones are read,
+    // newest first and bounded.
+    const revocation = await this.revocationsNotStaged(idSet);
     const byEp = new Map<string, Node>();
     for (let i = 0; i < ids.length; i += 200) {
       const chunk = ids.slice(i, i + 200);
       const rows: Node[] = await this.prisma.rustdeskNode.findMany({
-        where: { endpointId: { in: chunk }, OR: [{ pendingPasswordAt: { not: null } }, { afterUseJob: { state: 'failed' } }, { endpointId: { in: chunk.filter((id) => openEps.has(id)) } }] },
+        where: { endpointId: { in: chunk }, OR: [{ pendingPasswordAt: { not: null } }, { afterUseJob: { state: 'failed' } }, { endpointId: { in: chunk.filter((id) => openEps.has(id) || revocation.has(id)) } }] },
         select: {
           endpointId: true, pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true,
           afterUseJob: { select: { state: true, disclosedAt: true, attempts: true, lastAttemptAt: true } },
@@ -580,6 +594,21 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         take: 1000,
       });
       for (const r of rows) if (r.endpointId) byEp.set(r.endpointId, r);
+    }
+    // 0.218: the server's refusals of a pending rotation's confirmation.
+    const refusal = new Map<string, { at: number; reason: RotationRefusalReason }>();
+    const pendingAt = new Map([...byEp].filter(([, n]) => n.pendingPasswordAt).map(([id, n]) => [id, n.pendingPasswordAt!.getTime()]));
+    if (pendingAt.size) {
+      const since = new Date(Math.min(...pendingAt.values()));
+      const refused = await this.prisma.activityLog.findMany({
+        where: { action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED', resourceId: { in: [...pendingAt.keys()] }, createdAt: { gte: since } },
+        select: { resourceId: true, createdAt: true, metadata: true }, orderBy: { createdAt: 'desc' }, take: 5000,
+      });
+      for (const f of refused) {
+        if (!f.resourceId || refusal.has(f.resourceId) || f.createdAt.getTime() < pendingAt.get(f.resourceId)!) continue;
+        const word = (f.metadata as { reason?: unknown } | null)?.reason;
+        refusal.set(f.resourceId, { at: f.createdAt.getTime(), reason: (ROTATION_REFUSAL_REASONS as readonly unknown[]).includes(word) ? word as RotationRefusalReason : 'digest_mismatch' });
+      }
     }
     const t = (d: Date | null | undefined) => (d ? d.getTime() : null);
     for (const { ep, rules } of work) {
@@ -591,6 +620,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
           const v = evaluateRotation(r, {
             name: ep.name, pendingAt: t(n?.pendingPasswordAt), deliveredAt: t(n?.rotationDeliveredAt), ackAt: t(n?.rotationAckAt), disclosedAt: t(n?.passwordDisclosedAt),
             job: n?.afterUseJob ? { state: n.afterUseJob.state, disclosedAt: n.afterUseJob.disclosedAt.getTime(), attempts: n.afterUseJob.attempts, lastAttemptAt: t(n.afterUseJob.lastAttemptAt) } : null,
+            refusal: refusal.get(ep.id) ?? null, revocation: revocation.get(ep.id) ?? null,
             open: !!cur, now: now.getTime(),
           });
           if (v.verdict === 'breach') {
@@ -606,6 +636,27 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
+  }
+
+  /**
+   * 0.218 (§213): for each of these computers, the newest revocation (its
+   * offboarding case's start) whose rotation of it could not be staged, with
+   * the reason as revocationAlertReason words it. Read only; nothing but the
+   * case's start and its rotation rows' ids and reason fields is used.
+   */
+  private async revocationsNotStaged(ids: Set<string>) {
+    const out = new Map<string, { at: number; reason: RevocationAlertReason }>();
+    const cases = await this.prisma.offboardingCase.findMany({ where: { completedAt: null }, select: { startedAt: true, steps: true }, orderBy: { startedAt: 'desc' }, take: 2000 });
+    for (const c of cases) {
+      const rows = (c.steps as { rotations?: { endpointId?: unknown; stagedAt?: unknown; error?: unknown; notStaged?: unknown }[] } | null)?.rotations;
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        if (typeof row?.endpointId !== 'string' || !ids.has(row.endpointId) || out.has(row.endpointId)) continue;
+        const reason = revocationAlertReason(row);
+        if (reason) out.set(row.endpointId, { at: c.startedAt.getTime(), reason });
+      }
+    }
+    return out;
   }
 
   /**

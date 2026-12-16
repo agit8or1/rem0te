@@ -252,18 +252,37 @@ been ([connecting.md](connecting.md#rotate-after-use-0194)). Two causes, one ale
   credential*) and the device has not acknowledged it for `hours` (default 24, at least 24 — the console's
   own overdue window — and at most 720);
 - **failed**: rotate after use gave up on the password in force after five failed stagings, and the device
-  has not acknowledged a rotation since the password was handed out (`failed`, default on).
+  has not acknowledged a rotation since the password was handed out (`failed`, default on);
+- **refused** (0.218): the device confirmed the rotation staged now and the server refused the
+  confirmation, because its digest did not match the staged password or the server could not read the
+  staged password (`ENDPOINT_CREDENTIAL_ROTATION_FAILED`). Raised on the next monitoring pass (every 5
+  minutes), not after `hours`. The rotation stays staged and is offered again (`refused`, default on);
+- **not staged** (0.218): access was revoked from someone the device's permanent password had been shown
+  to, and the rotation that had to follow could not be staged ([connecting.md](connecting.md)): the staging
+  failed, a remote containment pause held it, the device has no device secret, or it runs the read-only
+  standard agent (`notStaged`, default on). It ends only when the device acknowledges a rotation at or after
+  that revocation: remove the cause (retry, lift the pause, re-run the installer, migrate to the signed
+  agent), then *Rotate credential*. A Linux or macOS device, a Managed Secure Access one, and an archived or
+  unassigned one are **not** raised: the server can never stage a rotation there nor hear one acknowledged,
+  so the alert could never end honestly. The offboarding case lists them.
+
+`refused` and `notStaged` arrived in 0.218 and are on by default, so a monitor added in 0.211 raises them
+too; untick them on the monitor to keep the 0.211 behaviour. When several causes hold, the alert names the
+first of overdue, refused, failed, not staged.
 
 It is not in *Add recommended* and has its own kind set; it runs on the same cadence as the kinds above and
-reads only what the server already stores (the rotation columns and the rotate-after-use job), so nothing
+reads only what the server already stores (the rotation columns, the rotate-after-use job, the server's
+refusals of a confirmation and the open offboarding cases' rotation rows), so nothing
 is asked of the agent. **Staged is not done**: while an open alert's device has a rotation staged again,
 the alert stays open and its title says a new rotation is staged and not acknowledged. It clears when the
 device acknowledges a new password (*Cleared: the device acknowledged a new password*), or when nothing is
-pending or given up any more (*Cleared: no rotation is overdue or given up …*, which says no acknowledgement
-was recorded). Its evidence is the server's stored record, never fresh telemetry.
+pending, refused, given up or left unstaged any more (*Cleared: no rotation is overdue, refused, given up or
+left unstaged …*, which says no acknowledgement was recorded). Its evidence is the server's stored record, never fresh telemetry.
 
 The alert carries the device's name, the cause, when the rotation was staged or the password handed out,
-whether it reached the device, the last acknowledgement and the attempt count. **Never a password, its
+whether it reached the device, the last acknowledgement, the attempt count, when a confirmation was
+refused and why (`digest_mismatch` or `decrypt_failed`), and when access was revoked and the reason the
+rotation was not staged (one of four fixed words). **Never a password, its
 ciphertext, the device secret, the RustDesk ID or the staging error** (an exception's text is not under
 the monitor's control; it is on the device's audit history). The same holds for the email and webhook it
 sends. **No real device or mail server has been through it**: the proof is `unit-rotation-alerts.mjs` and

@@ -5,6 +5,83 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.218.0] — 2026-12-15 · *Alarum*
+
+The Credential rotation monitor no longer waits a day to say a handed-out RustDesk password still works when the server already knows it: a device's confirmation the server refused, and a rotation after someone lost access that could not be staged, now raise on the next monitoring pass.
+
+### Added — refused and not-staged rotations raise at once (§213, `sec.rotation-notify-refusals`)
+
+**What was missing.** 0.211's `CREDENTIAL_ROTATION` monitor (§206) raised
+when a staged rotation went unacknowledged for 24 hours or rotate after use
+gave up. Two things the server already recorded raised nothing sooner:
+
+- a device that confirmed a rotation with a digest that did not match the
+  staged password (`ENDPOINT_CREDENTIAL_ROTATION_FAILED`, §201). The
+  rotation stays staged and is offered again, so the monitor said nothing
+  until it was 24 hours overdue, while the device was actively failing;
+- a rotation that had to follow someone losing access (§201) and could not
+  be staged: a failed staging, a remote containment pause, no device secret,
+  or the read-only standard agent (§194). That was on the automatic
+  offboarding case only, which is read when someone opens it, and the
+  monitor never raised for it at all, because nothing was ever staged.
+
+**What it does now.** Two more causes on the same monitor, one alert per
+device as before, through the same raise and resolve lifecycle, so
+notification policies (email, webhook), maintenance windows, alert quality
+rules and automatic tickets apply unchanged:
+
+- **refused**: the server refused the device's confirmation of the rotation
+  staged now (a refusal older than the staging does not count). Raised on
+  the next inventory pass, every 5 minutes, not after `hours`. Toggle
+  `refused`.
+- **not staged**: the newest open offboarding case (automatic or by hand)
+  recorded this device's rotation as not staged for one of the four reasons
+  above. Toggle `notStaged`.
+
+Both toggles default **on**, as `failed` does: someone who added this monitor
+asked to be told when a handed-out password still works. So a monitor added
+in 0.211 raises them too; untick them on the monitor to keep the 0.211
+behaviour. Either clears only when the device acknowledges a new password (for
+not staged, at or after the revocation); a rotation staged in the meantime
+keeps the alert open and says so, because staged is not done. When causes
+overlap the alert names the first of overdue, refused, failed, not staged.
+
+**What it deliberately does not raise.** A Linux or macOS device, a Managed
+Secure Access device, and an archived or unassigned one are not raised for a
+revocation: the server can never stage a rotation there nor hear one
+acknowledged, so the alert could never end honestly. They stay on the
+offboarding case. Telling someone about those needs an end condition the
+server can record, filed as `sec.rotation-notify-unrotatable`. A device with
+no RustDesk node at all is not recorded by revocation rotation either (§201),
+and so is not raised.
+
+**Nothing secret.** The alert adds the refusal's time and reason word
+(`digest_mismatch`, `decrypt_failed`) and the revocation's time and reason
+word. A failed staging's error text is read only as present or absent
+(`revocationAlertReason`), so it cannot reach an alert, an email or a
+webhook. No password, digest, device secret or RustDesk ID.
+
+**Changed checks.** §206's params check pinned the kind's schema to exactly
+`hours` and `failed`; it now allows boolean toggles after `failed` and still
+asserts the same 24-hour floor. `unit-rotation-alerts.mjs`'s "defaults" and
+"detail keys are exactly the documented ones" checks list the new defaults and
+keys (`reason`, `refusedAt`, `revokedAt`). The resolve note for a clear with
+no acknowledgement now names the new causes. No migration, no new route.
+
+**Proof.** `unit-rotation-alerts.mjs` (CI) and `e2e-rotation-alerts.mjs`
+(`run-e2e.sh`): a wrong digest through the real confirm-rotation route on a
+rotation staged an hour earlier raises cause *refused* and mails the NOC; the
+owner suspending a member through the real route records a device without a
+device secret as not staged on an automatic case, which raises cause *not
+staged*; a rotation staged after that holds it; both acknowledgements through
+confirm-rotation resolve them as acknowledged; no secret in either alert, its
+API view or the mail. **No real device, mail server or webhook receiver has
+been through it.**
+
+Roadmap: `sec.rotation-notify-refusals` (complete, automated), `sec.rotation-notify-unrotatable` (new, not started)
+
+---
+
 ## [0.217.0] — 2026-12-15 · *Fiducial*
 
 The verified Windows command now carries the RustDesk relay host and key, as the Linux and macOS one does, and the signed agent pins those rather than the relay the portal names, so a portal that is not the real one can no longer choose which relay a new Windows computer registers with.

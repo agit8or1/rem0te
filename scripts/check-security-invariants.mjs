@@ -18377,7 +18377,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const SECURITY_KINDS: ReadonlySet<MonitorKind> = new Set\(\['SECURITY_POLICY_DRIFT'\]\);/.test(eng),
     `creators: ${creators.join(', ')}; migrations: ${migInserts.join(', ')}`);
   check('§206: the threshold is never under the console\'s 24-hour overdue window (params floor and the verdict\'s clamp)',
-    /CREDENTIAL_ROTATION: z\.object\(\{\s*hours: ints\(ROTATION_ALERT_HOURS\.min, ROTATION_ALERT_HOURS\.max\)\.default\(ROTATION_ALERT_HOURS\.def\), failed: z\.boolean\(\)\.default\(true\),\s*\}\)\.strict\(\),/.test(eng)
+    // 0.218 (§213): boolean toggles may follow `failed`; the hours floor is the same.
+    /CREDENTIAL_ROTATION: z\.object\(\{\s*hours: ints\(ROTATION_ALERT_HOURS\.min, ROTATION_ALERT_HOURS\.max\)\.default\(ROTATION_ALERT_HOURS\.def\), failed: z\.boolean\(\)\.default\(true\),(?:\s*\w+: z\.boolean\(\)\.default\((?:true|false)\),)*\s*\}\)\.strict\(\),/.test(eng)
       && /export const ROTATION_ALERT_HOURS = \{ min: 24, max: 720, def: 24 \} as const;/.test(ra)
       && /export const ROTATION_OVERDUE_HOURS = 24;/.test(read('apps/api/src/remote-access/rotation-evidence.ts'))
       && /Math\.max\(ROTATION_ALERT_HOURS\.min, Math\.min\(ROTATION_ALERT_HOURS\.max, Math\.floor\(i\.hours\)\)\)/.test(ra),
@@ -18786,6 +18787,46 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /section\('The relay is the command\\'s \(0\.217, §212\)'\)/.test(read('apps/api/scripts/e2e-windows-verified-install.mjs'))
       && /unit-posix-verified\.mjs/.test(read('.github/workflows/ci.yml')) && /go test/.test(read('.github/workflows/ci.yml')),
     'docs / tests / ci.yml');
+}
+
+{
+  // §213 (0.218): the credential rotation monitor also raises for a refused
+  // confirmation and a revocation rotation not staged (sec.rotation-notify-refusals).
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  const ra = code(read('apps/api/src/monitoring/rotation-alerts.ts'));
+  const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  check('§213: refused and notStaged are boolean toggles defaulting on, passed from the monitor\'s params only',
+    /failed: z\.boolean\(\)\.default\(true\),\s*refused: z\.boolean\(\)\.default\(true\), notStaged: z\.boolean\(\)\.default\(true\),\s*\}\)\.strict\(\),/.test(eng)
+      && /rotationAlertVerdict\(\{ \.\.\.i, hours: P\.hours, failed: P\.failed, refused: P\.refused, notStaged: P\.notStaged \}\)/.test(eng)
+      && /Omit<RotationAlertInput, 'hours' \| 'failed' \| 'refused' \| 'notStaged'>/.test(eng), 'engine.ts');
+  check('§213: a refusal counts only for the rotation staged now; not staged ends only in an acknowledgement at or after the revocation, and a staging since holds',
+    /const refusal = pending && i\.refusal && Number\.isFinite\(i\.refusal\.at\) && i\.refusal\.at >= i\.pendingAt! \? i\.refusal : null;/.test(ra)
+      && /const unstaged = !!i\.notStaged && !!rev && !\(i\.ackAt !== null && i\.ackAt >= rev\.at\) && !\(pending && i\.pendingAt! >= rev\.at\) \? rev : null;/.test(ra)
+      && /if \(i\.open && pending\) \{\s*return \{\s*verdict: 'hold'/.test(ra), 'rotation-alerts.ts');
+  const reasons = (ra.match(/export const REVOCATION_ALERT_REASONS = \{([\s\S]*?)\n\} as const;/) ?? [])[1] ?? '';
+  const keys = [...reasons.matchAll(/^\s*(\w+): \{/gm)].map((m) => m[1]);
+  check('§213: exactly four revocation reasons raise; Linux/macOS, Managed Secure Access, archived and unassigned do not; the staging error is read only as present',
+    JSON.stringify(keys) === JSON.stringify(['staging_failed', 'remote_pause', 'no_device_secret', 'standard_agent_read_only'])
+      && /if \(typeof row\.error === 'string' && row\.error\.length > 0\) return 'staging_failed';/.test(ra)
+      && !/row\.error(?!\.length| === | !== |\))/.test(ra.replace(/typeof row\.error/g, '')), JSON.stringify(keys));
+  const rf = code((mon.match(/\n  private async evaluateRotationRules\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  const rv = code((mon.match(/\n  private async revocationsNotStaged\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  check('§213: the sweep reads refusals for pending computers only (time and reason word) and open cases\' start and rows only; it writes nothing new',
+    /action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED', resourceId: \{ in: \[\.\.\.pendingAt\.keys\(\)\] \}, createdAt: \{ gte: since \} \},\s*select: \{ resourceId: true, createdAt: true, metadata: true \}/.test(rf)
+      && /f\.createdAt\.getTime\(\) < pendingAt\.get\(f\.resourceId\)!/.test(rf)
+      && /offboardingCase\.findMany\(\{ where: \{ completedAt: null \}, select: \{ startedAt: true, steps: true \}/.test(rv)
+      && /const reason = revocationAlertReason\(row\);/.test(rv)
+      && !/\.(create|update|upsert|delete)\w*\(/.test(rv + rf.replace(/this\.raise\(|this\.resolveOpen\(/g, '')), 'monitoring.service.ts');
+  const e2e = read('apps/api/scripts/e2e-rotation-alerts.mjs');
+  check('§213: e2e-rotation-alerts proves a refused confirmation and a not-staged revocation raise and resolve on acknowledgement through the real routes; the settings page offers both toggles',
+    /\/enrollment\/confirm-rotation/.test(e2e) && /\/users\/\$\{member\.id\}\/suspend/.test(e2e) && /cause === 'refused'/.test(e2e) && /cause === 'not_staged'/.test(e2e)
+      && /\{ k: 'refused', [^}]*type: 'bool', def: true \}/.test(read('apps/web/app/(app)/settings/monitoring/page.tsx'))
+      && /\{ k: 'notStaged', [^}]*type: 'bool', def: true \}/.test(read('apps/web/app/(app)/settings/monitoring/page.tsx')), 'e2e / settings');
+  const md = read('docs/security-invariants.md');
+  const p213 = md.indexOf('§213 (0.218)');
+  check('§213: docs/security-invariants.md has the paragraph, and it says no real device or mail server has been through it',
+    p213 > 0 && md.slice(p213, p213 + 5000).includes('**No real device, mail server or webhook receiver has been through it.**'), 'docs/security-invariants.md');
 }
 
 if (failures.length > 0) {
