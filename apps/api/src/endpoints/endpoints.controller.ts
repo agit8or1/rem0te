@@ -381,6 +381,24 @@ export class EndpointsController {
     return { success: true, data: await this.svc.acceptDeviceSecret(actor, id) };
   }
 
+  // Ask the agent to rotate its device secret (0.201, §198); the agent makes
+  // the new one at its next heartbeat. See EndpointsService.requestSecretRotation.
+  @Post(':id/rotate-device-secret')
+  @RequireCapability(CAP.COMPUTERS_EDIT)
+  @RateLimit(10)
+  @HttpCode(HttpStatus.OK)
+  async requestSecretRotation(@Actor() actor: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.svc.requestSecretRotation(actor, id) };
+  }
+
+  // Withdraw a rotation that has not completed.
+  @Delete(':id/rotate-device-secret')
+  @RequireCapability(CAP.COMPUTERS_EDIT)
+  @RateLimit(10)
+  async cancelSecretRotation(@Actor() actor: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.svc.cancelSecretRotation(actor, id) };
+  }
+
   // The last query run against this computer, so returning to the tab shows
   // what was already fetched instead of an empty form.
   @Get(':id/event-log/latest')

@@ -1048,6 +1048,14 @@ const SECTIONS: Section[] = [
           cannot reach it, then accept it as above. A device archived by mistake
           comes back with <strong>Restore</strong> on the same page.
         </p>
+        <p className="font-medium text-foreground">If a device&apos;s secret may have leaked (0.201)</p>
+        <p>
+          Press <strong>Rotate device secret</strong> on its Overview tab. At its next heartbeat the agent makes a new
+          secret itself and proves it holds it; the old one stops working then, and if anyone offers it again the
+          page says so. Nothing is re-enrolled. Approved patch policies, automation schedules and restart windows skip
+          the device afterwards until they are approved again. The device needs an agent from 0.201 or later; the
+          page says when it cannot rotate yet.
+        </p>
         <p className="font-medium text-foreground">Reinstalling a device that is already here (0.48.2)</p>
         <p>
           Update agent and Reinstall agent at next check-in wait for the agent to check in, so they cannot reach a device whose

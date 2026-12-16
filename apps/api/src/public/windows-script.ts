@@ -239,6 +239,62 @@ export function assertPaletteBlockSafe(script: string): string {
   return script;
 }
 
+// ── Build-time guard for the 0.201 device-secret rotation blocks (§198) ──────
+//
+// The two blocks of the heartbeat that touch the device secret beyond sending
+// it. Refused at build time, so a mistake throws here rather than on someone
+// else's computer:
+//   - any command but the few the protocol needs (ConvertTo-Json, Set-Content
+//     to the temporary file only, Remove-Item, Add-Member, New-Object for the
+//     random bytes, Invoke-RestMethod once, and the block's own helpers);
+//   - anything that prints, logs or copies: Write-*, Out-*, Add-Content,
+//     Tee-Object, Export-*, Start-Transcript, the installer's Log;
+//   - Invoke-Expression, iex, script blocks, the environment;
+//   - a call to any route but /enrollment/rotate-secret and its /confirm;
+//   - reading anything from the heartbeat's answer but `rotateSecret`;
+//   - a new secret from anywhere but RandomNumberGenerator, 32 bytes.
+export const SECRET_ROTATION_FINISH_START = '# ---- Device-secret rotation (0.201, §198): finish one an earlier run started';
+export const SECRET_ROTATION_FINISH_END = '# ---- End of device-secret rotation (finish)';
+export const SECRET_ROTATION_ASKED_START = '# ---- Device-secret rotation (0.201, §198): asked for by the server';
+export const SECRET_ROTATION_ASKED_END = '# ---- End of device-secret rotation (asked)';
+const ROT_ALLOWED_COMMANDS = /^(ConvertTo-Json|Set-Content|Remove-Item|Add-Member|New-Object|Invoke-RestMethod|Save-Rem0teState|Send-Rem0teSecretCall|Complete-Rem0teSecretRotation)$/;
+const ROT_FORBIDDEN = /\bWrite-|\bOut-(File|String|Host|Default)\b|Add-Content|Tee-Object|Export-|Start-Transcript|\bLog\b|Invoke-Expression|\biex\b|\[scriptblock\]|\$env:|Start-Process|DownloadString|WebClient/;
+
+export function secretRotationBlocks(script: string): { finish: string; asked: string } {
+  const one = (a: string, b: string) => {
+    const i = script.indexOf(a);
+    const j = script.indexOf(b, i);
+    if (i < 0 || j < 0 || script.indexOf(a, i + 1) >= 0) throw new Error(`heartbeat: the device-secret rotation block "${a}" is missing or repeated`);
+    return script.slice(i, j + b.length);
+  };
+  return { finish: one(SECRET_ROTATION_FINISH_START, SECRET_ROTATION_FINISH_END), asked: one(SECRET_ROTATION_ASKED_START, SECRET_ROTATION_ASKED_END) };
+}
+
+export function assertSecretRotationBlockSafe(script: string): string {
+  const { finish, asked } = secretRotationBlocks(script);
+  const fail = (why: string) => { throw new Error(`heartbeat device-secret rotation block refused: ${why}`); };
+  const strip = (t: string) => t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const code = strip(finish) + '\n' + strip(asked);
+  const bad = ROT_FORBIDDEN.exec(code);
+  if (bad) fail(`forbidden construct "${bad[0]}"`);
+  const bare = code.replace(/'[^'\n]*'/g, "''");
+  for (const m of bare.matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)) {
+    if (!ROT_ALLOWED_COMMANDS.test(m[0])) fail(`"${m[0]}" is not a command the rotation may run`);
+  }
+  if ((code.match(/Invoke-RestMethod/g) ?? []).length !== 1 || !/Invoke-RestMethod -Uri \(\$R0_API \+ \$route\) -Method Post/.test(code)) fail('Invoke-RestMethod once, in Send-Rem0teSecretCall');
+  const routes = [...code.matchAll(/Send-Rem0teSecretCall '([^']*)'/g)].map((m) => m[1]).sort();
+  if (routes.join(',') !== '/enrollment/rotate-secret,/enrollment/rotate-secret/confirm') fail(`routes ${routes.join(', ')}: only /enrollment/rotate-secret and its /confirm, once each`);
+  if ((code.match(/Set-Content/g) ?? []).length !== 1 || !/Set-Content -LiteralPath \$tmp /.test(code) || !/\$tmp = \$STATE_FILE \+ '\.new'/.test(code)) fail('Set-Content once, to heartbeat.dat\'s temporary copy');
+  if (!/\[IO\.File\]::Replace\(\$tmp, \$STATE_FILE, \[NullString\]::Value\)/.test(code)) fail('heartbeat.dat is replaced whole from its temporary copy');
+  if ((code.match(/'\*S-1-5-18:\(F\)' '\*S-1-5-32-544:\(F\)'/g) ?? []).length !== 2 || /S-1-5-32-545|S-1-1-0|S-1-5-11/.test(code)) fail('the copy and heartbeat.dat are locked to SYSTEM and Administrators, as the installer locks it');
+  if ([...code.matchAll(/\$resp\.data\.([A-Za-z]+)/g)].some((m) => m[1] !== 'rotateSecret')) fail('only rotateSecret is read from the heartbeat\'s answer');
+  if (!/\$nrnd = New-Object byte\[\] 32\n\s*\[Security\.Cryptography\.RandomNumberGenerator\]::Create\(\)\.GetBytes\(\$nrnd\)/.test(code)) fail('the new secret is 32 bytes from RandomNumberGenerator');
+  if ((code.match(/New-Object/g) ?? []).length !== 1) fail('New-Object once, for the random bytes');
+  // The new secret leaves only as the confirm's authenticator; the proposal carries its digest.
+  if (!/@\{ rustdeskId = \$id; agentSecret = \$state\.agentSecret; newSecretSha256 = \$nsha \}/.test(code) || !/@\{ rustdeskId = \$id; agentSecret = \$next \}/.test(code)) fail('the proposal sends the digest under the current secret; the confirm sends the new secret alone');
+  return script;
+}
+
 function assertSafe(value: string, re: RegExp, what: string): string {
   if (!value) return '';
   if (!re.test(value)) throw new Error(`${what} is not valid for an installer script`);
@@ -642,7 +698,12 @@ function template(v: Variant, host: string | null): string {
   return assertPaletteBlockSafe(templateText(v, host));
 }
 
+// 0.201.0 (§198): every served script also passes the device-secret rotation guard.
 function templateText(v: Variant, host: string | null): string {
+  return assertSecretRotationBlockSafe(templateBody(v, host));
+}
+
+function templateBody(v: Variant, host: string | null): string {
   return `# Rem0te Managed Agent — Windows installer
 # Server: ${host ?? 'NOT CONFIGURED'}
 # Safe to re-run; existing installs will be reconfigured, not duplicated.
@@ -809,12 +870,22 @@ if ($locked.Count -gt 0) {
     exit 3
 }
 $PRIOR_SECRET = ''
+# 0.201.0 (§198): a device-secret rotation the heartbeat started and has not
+# heard the end of. Kept beside the secret, as the heartbeat keeps it, so the
+# next heartbeat can still finish it: dropping it could lose the secret the
+# server has already switched to. Never with a claim token (the claim binds
+# the current secret, and the server forgets the proposal).
+$PRIOR_PENDING = ''
 try {
     $hbPrior = Get-Item -LiteralPath (Join-Path $STATEDIR 'heartbeat.dat') -Force -ErrorAction Stop
     $hbUntrusted = ($planted -contains '*') -or ($planted -contains $hbPrior.FullName)
     if (-not ($hbPrior.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (-not $hbUntrusted -or -not $CLAIM_TOKEN)) {
-        $c = [string](Get-Content -LiteralPath $hbPrior.FullName -Raw -ErrorAction Stop | ConvertFrom-Json).agentSecret
+        $hbPriorState = Get-Content -LiteralPath $hbPrior.FullName -Raw -ErrorAction Stop | ConvertFrom-Json
+        $c = [string]$hbPriorState.agentSecret
         if ($c -match '^[A-Za-z0-9_-]{20,128}$') { $PRIOR_SECRET = $c }
+        $c = [string]$hbPriorState.pendingAgentSecret
+        if ($PRIOR_SECRET -and -not $CLAIM_TOKEN -and -not $hbUntrusted -and $c -cmatch '^[A-Za-z0-9_-]{32,128}$') { $PRIOR_PENDING = $c }
+        $hbPriorState = $null
     }
 } catch {}
 # A directory someone else created may hold anything, so none of it is kept.
@@ -1258,6 +1329,7 @@ $hbFile = "$STATEDIR\\heartbeat.dat"
 $hbState = [ordered]@{ host = $REM0TE_HOST; password = $PERM_PW; agentSecret = $AGENT_SECRET; agentVersion = $AGENT_VERSION }
 # Set only when this install was run for a staged update (see UPDATE_NONCE).
 if ($UPDATE_NONCE) { $hbState['updateNonce'] = $UPDATE_NONCE }
+if ($PRIOR_PENDING -and $AGENT_SECRET -eq $PRIOR_SECRET) { $hbState['pendingAgentSecret'] = $PRIOR_PENDING }
 $hbPayload = [PSCustomObject]$hbState | ConvertTo-Json -Compress
 try { Set-Content -Path $hbFile -Value $hbPayload -Encoding UTF8; icacls $hbFile /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>$null } catch {}
 
@@ -1270,11 +1342,65 @@ try { \$state = Get-Content \$STATE_FILE -Raw | ConvertFrom-Json } catch { exit 
 \$id = ''
 try { \$out = & \$RDEXE --get-id 2>\$null | Out-String; if (\$out -match '([0-9]{6,15})') { \$id = \$Matches[1] } } catch {}
 if (-not \$id) { exit 0 }
+# ---- Device-secret rotation (0.201, §198): finish one an earlier run started
+# A rotation keeps the new secret beside the current one (pendingAgentSecret)
+# until the server confirms it, so a lost answer never locks this computer
+# out. Neither secret is ever printed or logged; heartbeat.dat stays SYSTEM
+# and Administrators only, and is replaced whole, never half-written.
+\$R0_API = 'https://' + \$state.host + '/api/v1'
+function Save-Rem0teState {
+    \$tmp = \$STATE_FILE + '.new'
+    try {
+        \$state | ConvertTo-Json -Compress | Set-Content -LiteralPath \$tmp -Encoding UTF8 -ErrorAction Stop
+        try { & icacls.exe \$tmp /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>\$null } catch {}
+        [IO.File]::Replace(\$tmp, \$STATE_FILE, [NullString]::Value)
+        try { & icacls.exe \$STATE_FILE /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>\$null } catch {}
+        return \$true
+    } catch {
+        Remove-Item -LiteralPath \$tmp -Force -ErrorAction SilentlyContinue
+        return \$false
+    }
+}
+function Send-Rem0teSecretCall([string]\$route, \$payload) {
+    \$json = \$payload | ConvertTo-Json -Compress
+    try {
+        \$r = Invoke-RestMethod -Uri (\$R0_API + \$route) -Method Post -Body \$json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+        return @{ code = 200; data = \$r.data }
+    } catch {
+        \$c = 0
+        try { \$c = [int]\$_.Exception.Response.StatusCode } catch {}
+        return @{ code = \$c; data = \$null }
+    }
+}
+function Complete-Rem0teSecretRotation {
+    # Confirmed: the new secret is this computer's from now on. Refused (401):
+    # the server does not know it, so it is dropped and the current one kept.
+    # No answer, a throttle or a server error: both kept, tried next run.
+    \$next = [string]\$state.pendingAgentSecret
+    if (\$next -cnotmatch '^[A-Za-z0-9_-]{32,128}\$') {
+        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+        [void](Save-Rem0teState)
+        return
+    }
+    \$r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = \$id; agentSecret = \$next }
+    if (\$r.code -eq 200 -and \$r.data -and \$r.data.confirmed -eq \$true) {
+        \$state.agentSecret = \$next
+        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+        [void](Save-Rem0teState)
+    } elseif (\$r.code -eq 401) {
+        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+        [void](Save-Rem0teState)
+    }
+}
+if (\$state.agentSecret -and \$state.pendingAgentSecret) { Complete-Rem0teSecretRotation }
+# ---- End of device-secret rotation (finish)
 \$body = @{ rustdeskId = \$id; hostname = \$env:COMPUTERNAME; platform = 'Windows' }
 # Identifies this machine to the server. Without it the heartbeat is treated as
 # an anonymous liveness ping: online state is refreshed and nothing else, no
 # credential rotation is handed back, and no inventory is written.
 if (\$state.agentSecret) { \$body['agentSecret'] = \$state.agentSecret }
+# This heartbeat can rotate its device secret (0.201, §198; the block above).
+\$body['agentSecretRotation'] = 1
 # Which Rem0te agent this is - the platform version whose installer wrote this
 # script. Read from state rather than hardcoded into the body so a machine that
 # upgraded reports the new version without this line changing.
@@ -1405,6 +1531,35 @@ try {
         }
     }
 } catch {}
+# ---- Device-secret rotation (0.201, §198): asked for by the server
+# The answer is a flag and nothing else. The new secret is made here, from
+# this computer's own random source, as the installer made the first one; it
+# is on disk before the server hears of it, and only its SHA-256 is sent,
+# authenticated by the current secret. Then it is presented to be confirmed.
+try {
+    if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.rotateSecret -eq \$true) {
+        if (-not \$state.pendingAgentSecret) {
+            \$nrnd = New-Object byte[] 32
+            [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes(\$nrnd)
+            \$nsec = [Convert]::ToBase64String(\$nrnd).Replace('+','-').Replace('/','_').Replace('=','')
+            \$state | Add-Member -NotePropertyName pendingAgentSecret -NotePropertyValue \$nsec -Force
+            if (-not (Save-Rem0teState)) { \$state.PSObject.Properties.Remove('pendingAgentSecret') }
+            \$nsec = \$null
+        }
+        if (\$state.pendingAgentSecret) {
+            \$nb = [Text.Encoding]::UTF8.GetBytes([string]\$state.pendingAgentSecret)
+            \$nsha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(\$nb)).Replace('-','').ToLower()
+            \$p = Send-Rem0teSecretCall '/enrollment/rotate-secret' @{ rustdeskId = \$id; agentSecret = \$state.agentSecret; newSecretSha256 = \$nsha }
+            if (\$p.code -eq 200 -and \$p.data -and \$p.data.accepted -eq \$true) {
+                Complete-Rem0teSecretRotation
+            } elseif (\$p.code -eq 200) {
+                \$state.PSObject.Properties.Remove('pendingAgentSecret')
+                [void](Save-Rem0teState)
+            }
+        }
+    }
+} catch {}
+# ---- End of device-secret rotation (asked)
 # ---- Collection commands -------------------------------------------------
 # There is no push channel to this machine, so the server stages work and the
 # heartbeat response carries it. Every command is one of three fixed, read-only

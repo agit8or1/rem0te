@@ -145,6 +145,7 @@ device**) now installs the **standard Linux agent** alongside RustDesk:
 | `/etc/systemd/system/rem0te-agent.timer` / `.service` | Runs it every 3 minutes (first run 2 minutes after boot), as a oneshot with `ProtectSystem=full`, `ProtectHome=read-only`, `NoNewPrivileges` |
 | `/etc/rem0te-agent.conf` | `API_BASE=https://<server>/api/v1`, read with `sed`, never sourced |
 | `/etc/rem0te-agent.secret` | The device secret, root-only (`0600`); the agent refuses to run if it is any looser |
+| `/var/lib/rem0te-agent/` | From 0.201, only after a rotation: the rotated secret (`secret.current`) and one being confirmed (`secret.next`), root-only (`0700`, files `0600`). `/etc` is read-only to the agent, so this is where it writes; re-running the installer folds `secret.current` back into `/etc/rem0te-agent.secret` |
 
 It authenticates exactly as the Windows agent does: the installer generates the
 device secret, the enrolment claim binds its hash to the device, and every
@@ -249,6 +250,7 @@ same POSIX `sh` (`apps/api/src/public/posix-agent.ts`), and only the measuring d
 | `/Library/LaunchDaemons/com.rem0te.agent.plist` | Runs it as root every 180 seconds and at load, at background priority, with `PATH=/usr/bin:/bin:/usr/sbin:/sbin` |
 | `/Library/Rem0te/agent.conf` | `API_BASE=https://<server>/api/v1`, read with `sed`, never sourced |
 | `/Library/Rem0te/agent.secret` | The device secret, `root:wheel 0600`; the agent refuses it if it is any looser or owned by anyone but root |
+| `/Library/Rem0te/rotation/` | From 0.201, only after a rotation: the rotated secret and one being confirmed, root-only; the installer folds it back into `agent.secret` |
 | `/var/log/rem0te-agent.log` | What it says, one line a run; rotated by `/etc/newsyslog.d/rem0te-agent.conf` (three 512 KB files) |
 
 Everything is under `/Library/Rem0te`, not `/usr/local`: on an Intel Mac with Homebrew, `/usr/local` belongs to an

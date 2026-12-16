@@ -13,6 +13,7 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CANDIDATE_LIVE_MS } from '../enrollment/device-secret';
+import { rotationRefusal } from '../enrollment/secret-rotation';
 import { ConfigService } from '@nestjs/config';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
@@ -515,6 +516,7 @@ export class EndpointsService {
       select: {
         id: true, candidateSecretHash: true, candidateSecretSeenAt: true,
         candidateSecretIp: true, candidateSecretConflict: true, candidatePassword: true,
+        retiredSecretHash: true,
       },
     });
     if (!node?.candidateSecretHash || !node.candidateSecretSeenAt) {
@@ -524,6 +526,11 @@ export class EndpointsService {
       throw new BadRequestException(
         'The new device secret has not been seen recently. Make sure the device is on, wait for its next heartbeat, and try again.',
       );
+    }
+    // 0.201.0 (§198): never the secret a rotation retired (the heartbeat does
+    // not record it as a candidate; this holds even if one was).
+    if (node.retiredSecretHash && node.retiredSecretHash === node.candidateSecretHash) {
+      throw new ConflictException('This device is offering the device secret a rotation retired. It is not accepted again: re-run the installer on the computer from an enrollment link made for it.');
     }
     if (node.candidateSecretConflict) {
       throw new ConflictException(
@@ -540,6 +547,8 @@ export class EndpointsService {
       data: {
         agentSecretHash: node.candidateSecretHash,
         agentSecretSetAt: new Date(),
+        // 0.201.0 (§198): a rotation proposed under the secret this replaces is moot.
+        pendingSecretHash: null, pendingSecretAt: null,
         candidateSecretHash: null, candidateSecretSeenAt: null, candidateSecretFirstAt: null,
         candidateSecretIp: null, candidateSecretConflict: false, candidatePassword: null,
         // The password the machine reported alongside this secret is the one
@@ -557,6 +566,70 @@ export class EndpointsService {
       meta: { offeredFrom: node.candidateSecretIp, passwordUpdated: !!node.candidatePassword },
     });
     return { accepted: true, passwordUpdated: !!node.candidatePassword };
+  }
+
+  /**
+   * Ask this computer's agent to rotate its device secret (0.201, §198;
+   * enrollment/secret-rotation.ts). Whoever may edit the computer may ask —
+   * the same right as rotating its RustDesk password or accepting a new
+   * device secret, and like them no step-up: this takes access away from a
+   * leaked secret, it releases nothing. The agent makes the new secret
+   * itself at its next heartbeat; the server never holds it, and nothing
+   * here or in the answer carries a secret or a digest. Asking twice is one
+   * request.
+   */
+  async requestSecretRotation(actor: ActorContext, id: string) {
+    const endpoint = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_EDIT);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
+    await this.admitWrite(actor, id);
+    const node = await this.prisma.rustdeskNode.findUnique({
+      where: { endpointId: id },
+      select: { id: true, agentSecretHash: true, secretRotationProtocol: true, secretRotationRequestedAt: true },
+    });
+    const refusal = rotationRefusal(node);
+    if (refusal || !node) throw new BadRequestException(refusal ?? { code: 'NO_DEVICE_SECRET', message: 'This computer has no device secret to rotate.' });
+    if (node.secretRotationRequestedAt) return { requested: true, requestedAt: node.secretRotationRequestedAt, alreadyRequested: true };
+    const requestedAt = new Date();
+    const r = await this.prisma.rustdeskNode.updateMany({
+      where: { id: node.id, secretRotationRequestedAt: null },
+      data: { secretRotationRequestedAt: requestedAt, secretRotationRequestedById: actor.userId },
+    });
+    if (r.count !== 1) throw new ConflictException('A rotation was asked for at the same moment. Reload and try again.');
+    await this.audit.log({
+      tenantId: endpoint.tenantId ?? undefined, customerId: endpoint.customerId ?? undefined,
+      actorId: actor.userId, actorIp: actor.ip,
+      action: 'ENDPOINT_DEVICE_SECRET_ROTATION_REQUESTED', resource: 'endpoint', resourceId: id,
+    });
+    return { requested: true, requestedAt, alreadyRequested: false };
+  }
+
+  /**
+   * Withdraw a rotation that has not completed (0.201, §198). A digest the
+   * agent already proposed goes with it, so its confirm is refused and the
+   * agent keeps the secret it has. A rotation that completed is not undone:
+   * there is nothing to cancel.
+   */
+  async cancelSecretRotation(actor: ActorContext, id: string) {
+    const endpoint = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_EDIT);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
+    await this.admitWrite(actor, id);
+    const node = await this.prisma.rustdeskNode.findUnique({
+      where: { endpointId: id },
+      select: { id: true, secretRotationRequestedAt: true, pendingSecretHash: true },
+    });
+    if (!node?.secretRotationRequestedAt) return { canceled: false };
+    const r = await this.prisma.rustdeskNode.updateMany({
+      where: { id: node.id, secretRotationRequestedAt: node.secretRotationRequestedAt },
+      data: { secretRotationRequestedAt: null, secretRotationRequestedById: null, pendingSecretHash: null, pendingSecretAt: null },
+    });
+    if (r.count !== 1) return { canceled: false };
+    await this.audit.log({
+      tenantId: endpoint.tenantId ?? undefined, customerId: endpoint.customerId ?? undefined,
+      actorId: actor.userId, actorIp: actor.ip,
+      action: 'ENDPOINT_DEVICE_SECRET_ROTATION_CANCELED', resource: 'endpoint', resourceId: id,
+      meta: { proposed: !!node.pendingSecretHash },
+    });
+    return { canceled: true };
   }
 
   async addTag(actor: ActorContext, id: string, tag: string) {
@@ -1454,6 +1527,8 @@ export class EndpointsService {
           agentSecretHash: true, reinstallRequestedAt: true, reinstallDispatchedAt: true,
           candidateSecretSeenAt: true, candidateSecretFirstAt: true,
           candidateSecretIp: true, candidateSecretConflict: true,
+          agentSecretSetAt: true, secretRotationRequestedAt: true, pendingSecretAt: true,
+          retiredSecretHash: true, retiredSecretSeenAt: true, secretRotationProtocol: true,
         },
       }),
       this.inventory.listCommands(id, 10),
@@ -1508,6 +1583,18 @@ export class EndpointsService {
             conflict: node.candidateSecretConflict,
             acceptable: !node.candidateSecretConflict &&
               Date.now() - node.candidateSecretSeenAt.getTime() < CANDIDATE_LIVE_MS,
+          }
+        : null,
+      // 0.201.0 (§198): device-secret rotation, as times and flags. Never a
+      // secret or a digest: `rotatedAway` says one was retired, not which.
+      secretRotation: node?.agentSecretHash
+        ? {
+            supported: (node.secretRotationProtocol ?? 0) >= 1,
+            requestedAt: node.secretRotationRequestedAt,
+            proposedAt: node.pendingSecretAt,
+            boundAt: node.agentSecretSetAt,
+            rotatedAway: !!node.retiredSecretHash,
+            retiredSecretSeenAt: node.retiredSecretSeenAt,
           }
         : null,
       commands,

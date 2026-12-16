@@ -4858,10 +4858,36 @@
       "area": "security",
       "title": "Rotate an agent's device secret without re-enrolling",
       "docs": "docs/rustdesk-security.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "0.189 residual risk: the device secret was generated once, kept under a SYSTEM/Administrators ACL (heartbeat.dat also holds the RustDesk password in clear) and never rotated; a leaked secret meant re-enrolling the computer. Built in 0.201.0 (§198) for every agent that holds a secret: the standard and signed Windows heartbeat (one template), the signed agent's tray host (leaves when heartbeat.dat's secret changes), and the Linux and macOS agents (one shared POSIX fragment). Someone with computers:edit asks from the device page (audited, no step-up, like rotating the RustDesk password); the next authenticated agent heartbeat that can rotate, with no signed plan in flight, is told rotateSecret; the agent makes the new secret itself, sends only its SHA-256 under the current secret, then presents it once to be confirmed; the old secret is refused everywhere after the confirm and never becomes a candidate. Tested in CI: e2e-device-secret-rotation runs the real API, the real generated Linux agent under sh (lost confirm answers before and after the server's swap, an unknown and a world-readable pending secret) and the Windows heartbeat's rotation blocks under pwsh on Linux, plus permission refusals and a leak check over answers, audit rows and the API log; §198 holds the code. Not validated: it has never run on a real Windows, Linux or Mac computer, the macOS shasum path has not run at all, and the tray-host change has only been through go vet, not a signed release. Standing approvals naming the computer must be approved again after a rotation (sec.agent-secret-rotation-approvals).",
+      "tests": [
+        "apps/api/scripts/e2e-device-secret-rotation.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.agent-secret-rotation-approvals",
+      "area": "security",
+      "title": "Keep standing approvals valid across a device-secret rotation",
+      "docs": "docs/rustdesk-security.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "0.189 residual risk: the device secret is generated once, kept under a SYSTEM/Administrators ACL (heartbeat.dat also holds the RustDesk password in clear) and never rotated; a leaked secret means re-enrolling the computer."
+      "note": "Found building sec.agent-device-secret-rotation (0.201, §198): signed plans, patch policies, automation schedules, restart windows and the agent's signed scan and result statements name a computer by the SHA-256 of its device secret (deviceSecretSha256), and the signed agent refuses a plan naming another digest. A rotation therefore makes every standing approval skip the computer ('re-enrolled since approved') until it is approved again, and the heartbeat holds a rotation while a plan is in flight. Fixing it needs a stable computer identity separate from the authenticator, in the plan schema, the approval signer and the signed agent."
+    },
+    {
+      "id": "sec.agent-secret-rotation-bulk",
+      "area": "security",
+      "title": "Rotate device secrets in bulk or on a schedule",
+      "docs": "docs/rustdesk-security.md",
+      "scope": "future",
+      "scopeReason": "Waits on sec.agent-secret-rotation-approvals: a fleet-wide or periodic rotation would make every standing approval skip its computers until approved again. Rotation is per computer, from the device page, until then.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Considered and left out of 0.201.0 (§198): a Platform Admin 'rotate all' and a rotation schedule in the settings. Per-computer rotation answers a leak from one computer; the server stores only digests, so a database leak does not call for a fleet-wide rotation."
     },
     {
       "id": "sec.posix-install-trust",

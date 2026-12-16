@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { CardHeading } from './card-heading';
 import { WarrantyCard } from './warranty-card';
+import { DeviceSecretRotation, type SecretRotationState } from './device-secret-rotation';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { updateSourceLabel, updateSourcePhrase } from '@/lib/platform-wording';
@@ -87,6 +88,8 @@ export interface InventoryPayload {
     firstSeenAt: string | null; lastSeenAt: string; fromIp: string | null;
     conflict: boolean; acceptable: boolean;
   } | null;
+  /** 0.201.0 (§198): device-secret rotation; absent from an older API, null with no secret bound. */
+  secretRotation?: SecretRotationState | null;
   commands: {
     id: string; type: string; status: string; error: string | null;
     requestedById: string | null; createdAt: string; completedAt: string | null;
@@ -505,6 +508,10 @@ export function EndpointSpecs({
             </Button>
           </div>
         </div>
+      )}
+
+      {data?.secretRotation && (
+        <DeviceSecretRotation endpointId={endpointId} state={data.secretRotation} ago={ago} />
       )}
 
       {data?.agentBound && !inv?.collectedAt && (

@@ -1044,7 +1044,33 @@ check(
 // comment lines dropped (they name what the agent does NOT do).
 const shellCode = (...files) => files.map((f) => [...read(f).matchAll(/String\.raw`([\s\S]*?)`;/g)].map((m) => m[1]).join('\n')).join('\n')
   .split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
-const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX_COMMANDS'];
+const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_ROTATE', 'POSIX_HEARTBEAT', 'POSIX_COMMANDS'];
+// 0.201.0 (§198): every line of a POSIX agent that reads a server response. The
+// heartbeat's is read for "authenticated":true, for command ids and three
+// fixed names, and for the rotateSecret flag (one case pattern); the two
+// rotation answers are matched, whole, for "accepted":true and
+// "confirmed":true. Nothing else reads a response, and nothing in one is
+// written or run.
+const POSIX_RESPONSE_READS = [
+  /^CODE=\$\(curl -sS --max-time 60 --max-redirs 0 -o "\$TMPD\/resp" -w '%\{http_code\}' \\$/,
+  /^resp=\$\(cat "\$TMPD\/resp" 2>\/dev\/null\)$/,
+  /^case "\$resp" in$/,
+  /^case "\$resp" in \*'"rotateSecret":true'\*\) ;; \*\) return 0;; esac$/,
+  /^case "\$\(cat "\$TMPD\/resp" 2>\/dev\/null\)" in$/,
+  /^printf '%s' "\$resp" \| grep -oE '\\\{"id":"\[A-Za-z0-9_-\]\{1,64\}","type":"\(INVENTORY_REFRESH\|UPDATE_SCAN\|EVENT_LOG_QUERY\)"' \\$/,
+];
+const posixResponseReadsOk = (code) => {
+  const lines = code.split('\n').filter((l) => /\$resp\b|\$TMPD\/resp\b/.test(l)).map((l) => l.trim());
+  return lines.length === 7 && lines.every((l) => POSIX_RESPONSE_READS.some((re) => re.test(l)))
+    && (code.match(/"rotateSecret":true/g) ?? []).length === 1
+    && (code.match(/\*'"accepted":true'\*\) rotate_finish;;/g) ?? []).length === 1
+    && (code.match(/\*'"confirmed":true'\*\)/g) ?? []).length === 1;
+};
+// The heartbeat fields and routes a POSIX agent never reads or calls: the
+// password rotation ("rotate"), RustDesk and agent updates, and the Windows
+// agent's report routes. (Until 0.201 this was /rotate/ itself; the device-
+// secret rotation's own names are held by posixResponseReadsOk and §198.)
+const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-rotation|diagnostic-result|monitor-report/;
 {
   const la = read('apps/api/src/public/linux-agent.ts');
   const code = shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts');
@@ -1058,9 +1084,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/\brustdesk\s+--|\bsystemctl\b|(^|[\s;&|(])(reboot|shutdown|poweroff)(\s|;|$)|\bapt-get\b|\bapt (update|upgrade|install|remove|full-upgrade)\b|\bdpkg -i\b|\bdnf (-[a-zA-Z]+ )*(install|upgrade|update|makecache|remove)\b|\bzypper\b[^\n]*(?<![-\w])(refresh|ref|update|up|install|in|patch|remove|dup)(?![-\w])|\brpm -[iUe]/m.test(code)
       && (code.match(/\bcurl -/g) ?? []).length === 1,
     'the agent must stay read-only: one curl (in post()), and nothing that changes the machine');
-  check('the Linux agent reads only command ids and three fixed types from the response',
+  check('the Linux agent reads only command ids, three fixed types and the rotateSecret flag from the response (§198)',
     /grep -oE '\\\{"id":"\[A-Za-z0-9_-\]\{1,64\}","type":"\(INVENTORY_REFRESH\|UPDATE_SCAN\|EVENT_LOG_QUERY\)"'/.test(code)
-      && !/rotate|updateRustdesk|reinstallAgent|confirm-rotation|diagnostic-result|monitor-report/.test(code),
+      && !POSIX_NEVER.test(code) && posixResponseReadsOk(code),
     'no other field of the heartbeat response may be read');
   check('the Linux agent never refreshes a repository to list updates',
     /apt list --upgradable/.test(code) && /dnf -q -C check-update/.test(code) && /zypper --non-interactive --no-refresh list-updates/.test(code),
@@ -1615,8 +1641,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'PATH fixed in the script and the LaunchDaemon; no /usr/local anywhere (Homebrew makes it admin-writable)');
   check('the macOS agent bounds system_profiler and reads nothing else from the response',
     /bounded "\$TMPD\/sp" system_profiler SPHardwareDataType/.test(code) && (code.match(/system_profiler/g) ?? []).length === 1
-      && !/rotate|updateRustdesk|reinstallAgent|confirm-rotation|diagnostic-result|monitor-report/.test(code),
-    'system_profiler only through bounded(); no other heartbeat field read');
+      && !POSIX_NEVER.test(code) && posixResponseReadsOk(code),
+    'system_profiler only through bounded(); no other heartbeat field read but the rotateSecret flag (§198)');
   const pc = read('apps/api/src/public/public.controller.ts');
   const mac = pc.slice(pc.indexOf('private buildMacosScript('));
   check('the macOS installer writes the secret root-only and adopts an old one only from a root-written copy',
@@ -17604,6 +17630,113 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /run: cargo test --locked --lib/.test(lr)
       && at > 0 && md.slice(at, at + 5000).includes('**No real launcher, RustDesk client or technician computer has sent a report.**'),
     'run-e2e.sh / ci.yml / docs/security-invariants.md');
+}
+
+{
+  // §198 (0.201): device-secret rotation without re-enrolling.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const fnOf = (src, start, end) => { const i = src.indexOf(start); return i < 0 ? '' : src.slice(i, src.indexOf(end, i + start.length)); };
+  const hb = fnOf(enr, 'async heartbeat(', '\n  async ');
+  const retiredAt = hb.indexOf('node.retiredSecretHash && this.secretMatches(node.retiredSecretHash, dto.agentSecret)');
+  check('§198: a heartbeat offering the retired secret is refused as secret_retired before anything could record it as a candidate',
+    retiredAt > 0 && retiredAt < hb.indexOf('await this.recordCandidateSecret(')
+      && /'secret_retired'\);\s*throw new UnauthorizedException/.test(hb.slice(retiredAt, retiredAt + 600)), 'EnrollmentService.heartbeat');
+  check('§198: the heartbeat says rotateSecret only through rotationSignal, counting signed plans in flight (DISPATCHED targets)',
+    /this\.prisma\.actionTarget\.count\(\{ where: \{ endpointId: node\.endpointId, status: 'DISPATCHED' \} \}\)/.test(hb)
+      && /rotateSecret = rotationSignal\(\{\s*authenticated, mayAct, live: carriesLiveSample\(dto\), requested: true,\s*protocol: dto\.agentSecretRotation, inFlight,/.test(hb)
+      && /\.\.\.\(rotateSecret \? \{ rotateSecret: true \} : \{\}\)/.test(hb), 'EnrollmentService.heartbeat');
+  const rules = strip(read('apps/api/src/enrollment/secret-rotation.ts'));
+  check('§198: rotationSignal needs an authenticated agent heartbeat that may act, a request, the protocol and nothing in flight',
+    /return f\.authenticated && f\.mayAct && f\.live && f\.requested\s*&& \(f\.protocol \?\? 0\) >= SECRET_ROTATION_PROTOCOL && f\.inFlight === 0;/.test(rules)
+      && !/^import /m.test(rules), 'secret-rotation.ts (pure)');
+  const prop = fnOf(enr, 'async proposeSecretRotation(', '\n  async ');
+  check('§198: a proposal is authenticated by the current secret first, needs a request, and writes only the digest, conditionally',
+    prop.indexOf('this.secretMatches(node.agentSecretHash, dto.agentSecret)') > 0
+      && prop.indexOf('this.secretMatches(node.agentSecretHash, dto.agentSecret)') < prop.indexOf('updateMany(')
+      && /if \(!node\.secretRotationRequestedAt\) return \{ accepted: false, reason: 'not_requested' \};/.test(prop)
+      && /where: \{ id: node\.id, agentSecretHash: node\.agentSecretHash, secretRotationRequestedAt: \{ not: null \} \},\s*data: \{ pendingSecretHash: digest, pendingSecretAt: new Date\(\) \},/.test(prop),
+    'EnrollmentService.proposeSecretRotation');
+  const conf = fnOf(enr, 'async confirmSecretRotation(', '\n  async ');
+  check('§198: the confirm binds only the pending secret, in one update conditional on the bound and pending digests, and retires the old one',
+    /if \(!node\?\.agentSecretHash \|\| !node\.pendingSecretHash \|\| !node\.endpointId \|\| !this\.secretMatches\(node\.pendingSecretHash, dto\.agentSecret\)\) \{[\s\S]{0,200}throw new UnauthorizedException/.test(conf)
+      && /where: \{ id: node\.id, agentSecretHash: node\.agentSecretHash, pendingSecretHash: node\.pendingSecretHash \},/.test(conf)
+      && /agentSecretHash: node\.pendingSecretHash,[\s\S]{0,120}retiredSecretHash: node\.agentSecretHash,/.test(conf)
+      && (enr.match(/agentSecretHash: node\.pendingSecretHash/g) ?? []).length === 1, 'EnrollmentService.confirmSecretRotation');
+  const metas = [...(prop + conf).matchAll(/meta: \{([^}]*)\}/g)].map((m) => m[1]);
+  check('§198: no rotation audit row carries a secret or a digest',
+    metas.length === 2 && metas.every((m) => !/dto\.agentSecret|newSecretSha256|\bdigest\b|(?<!!!)node\.[A-Za-z]*Hash\b/.test(m)), metas.join(' | '));
+  const dto = read('apps/api/src/enrollment/dto/enrollment.dto.ts');
+  check('§198: the confirm takes a new secret of 32 to 128 URL-safe characters; the proposal a lowercase SHA-256',
+    /export class RotateSecretConfirmDto \{[\s\S]*?@Matches\(\/\^\[A-Za-z0-9_-\]\{32,128\}\$\//.test(dto)
+      && /export class RotateSecretProposeDto \{[\s\S]*?@Matches\(\/\^\[0-9a-f\]\{64\}\$\/, \{ message: 'newSecretSha256 must be a lowercase hex SHA-256 digest' \}\)\s*newSecretSha256!: string;/.test(dto), 'enrollment.dto.ts');
+  const ra = read('apps/api/src/common/route-access.ts');
+  check('§198: both agent routes are declared device-authenticated', /rotateSecret: 'device',\s*rotateSecretConfirm: 'device',/.test(ra), 'route-access.ts');
+  const eps = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  for (const name of ['requestSecretRotation', 'cancelSecretRotation']) {
+    const b = fnOf(eps, `async ${name}(`, '\n  async ');
+    check(`§198: ${name} scopes the computer for computers:edit and passes admitWrite before it writes, and audits as the person`,
+      /await this\.acl\.assertEndpointInScope\(actor, id, CAP\.COMPUTERS_EDIT\);\s*this\.acl\.assertCapability\(actor, CAP\.COMPUTERS_EDIT\);\s*await this\.admitWrite\(actor, id\);/.test(b)
+        && b.indexOf('admitWrite') < b.indexOf('updateMany(') && /actorId: actor\.userId, actorIp: actor\.ip,/.test(b), `EndpointsService.${name}`);
+  }
+  const ctl = read('apps/api/src/endpoints/endpoints.controller.ts');
+  check('§198: the console routes require computers:edit',
+    /@Post\(':id\/rotate-device-secret'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl) && /@Delete\(':id\/rotate-device-secret'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl), 'endpoints.controller.ts');
+  const view = fnOf(eps, 'secretRotation: node?.agentSecretHash', ': null,');
+  check('§198: the device page gets times and flags, never a digest', view.length > 0 && /rotatedAway: !!node\.retiredSecretHash,/.test(view)
+    && !/: node\.(agentSecretHash|pendingSecretHash|retiredSecretHash)\b/.test(view), view.slice(0, 200));
+  check('§198: accepting a candidate refuses the retired secret',
+    /if \(node\.retiredSecretHash && node\.retiredSecretHash === node\.candidateSecretHash\) \{\s*throw new ConflictException/.test(fnOf(eps, 'async acceptDeviceSecret(', '\n  async ')), 'acceptDeviceSecret');
+  const m168 = read('apps/api/prisma/migrations/0169_device_secret_rotation/migration.sql');
+  const cols = [...m168.matchAll(/ADD COLUMN "([A-Za-z]+)"/g)].map((m) => m[1]);
+  check('§198: 0169 adds only times, an id, a protocol and digests, and checks the digests\' shape',
+    JSON.stringify(cols) === JSON.stringify(['secretRotationRequestedAt', 'secretRotationRequestedById', 'pendingSecretHash', 'pendingSecretAt', 'retiredSecretHash', 'retiredSecretSeenAt', 'secretRotationProtocol'])
+      && /CHECK \("pendingSecretHash" IS NULL OR "pendingSecretHash" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(m168) && /CHECK \("retiredSecretHash" IS NULL OR "retiredSecretHash" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(m168), cols.join(', '));
+  // Windows: one guard over the served scripts, and the blocks it holds.
+  const ws = read('apps/api/src/public/windows-script.ts');
+  check('§198: every served Windows script passes assertSecretRotationBlockSafe, and the heartbeat says it can rotate',
+    /function templateText\(v: Variant, host: string \| null\): string \{\s*return assertSecretRotationBlockSafe\(templateBody\(v, host\)\);\s*\}/.test(ws)
+      && /const ROT_ALLOWED_COMMANDS = \/\^\(ConvertTo-Json\|Set-Content\|Remove-Item\|Add-Member\|New-Object\|Invoke-RestMethod\|Save-Rem0teState\|Send-Rem0teSecretCall\|Complete-Rem0teSecretRotation\)\$\/;/.test(ws)
+      && /const ROT_FORBIDDEN = \/\\bWrite-\|/.test(ws) && /\\\$body\['agentSecretRotation'\] = 1/.test(ws), 'windows-script.ts');
+  // The blocks themselves, in the heartbeat body (the last copy of each marker: the first is the guard's constant).
+  const blockOf = (a, b) => { const i = ws.lastIndexOf(a); return i < 0 ? '' : ws.slice(i, ws.indexOf(b, i)); };
+  const asked = blockOf('# ---- Device-secret rotation (0.201, §198): asked for by the server', '# ---- End of device-secret rotation (asked)');
+  const finish = blockOf('# ---- Device-secret rotation (0.201, §198): finish one an earlier run started', '# ---- End of device-secret rotation (finish)');
+  check('§198: Windows keeps the new secret beside the current one until the server confirmed it, and drops it only on a 401 or a refused proposal',
+    /if \(\\\$r\.code -eq 200 -and \\\$r\.data -and \\\$r\.data\.confirmed -eq \\\$true\) \{\s*\\\$state\.agentSecret = \\\$next/.test(finish)
+      && /\} elseif \(\\\$r\.code -eq 401\) \{\s*\\\$state\.PSObject\.Properties\.Remove\('pendingAgentSecret'\)/.test(finish)
+      && /if \(-not \(Save-Rem0teState\)\) \{ \\\$state\.PSObject\.Properties\.Remove\('pendingAgentSecret'\) \}/.test(asked)
+      && asked.indexOf('Save-Rem0teState') < asked.indexOf("Send-Rem0teSecretCall '/enrollment/rotate-secret'"), 'windows-script.ts rotation blocks');
+  check('§198: a re-run installer carries a pending secret only for the secret it keeps, never with a claim token',
+    /if \(\$PRIOR_SECRET -and -not \$CLAIM_TOKEN -and -not \$hbUntrusted -and \$c -cmatch '\^\[A-Za-z0-9_-\]\{32,128\}\$'\) \{ \$PRIOR_PENDING = \$c \}/.test(ws)
+      && /if \(\$PRIOR_PENDING -and \$AGENT_SECRET -eq \$PRIOR_SECRET\) \{ \$hbState\['pendingAgentSecret'\] = \$PRIOR_PENDING \}/.test(ws), 'windows-script.ts installer');
+  const th = read('tools/windows-installer/trayhost_windows.go');
+  check('§198: the signed tray host leaves when heartbeat.dat\'s secret changes, and reads only agentSecret',
+    /if cur, err := readDeviceSecret\(h\.paths\); err == nil && cur != h\.secret \{\s*h\.logf\("tray-host: the device secret was rotated; starting a fresh host"\)\s*return tray\.HostExitReplaced/.test(th)
+      && /func readDeviceSecret\(p agent\.Paths\) \(string, error\) \{[\s\S]*?AgentSecret string `json:"agentSecret"`[\s\S]*?\n\}/.test(th) && !/pendingAgentSecret"/.test(th), 'trayhost_windows.go');
+  // POSIX: the shared fragment, in both agents.
+  const pa = read('apps/api/src/public/posix-agent.ts');
+  const rot = (pa.match(/export const POSIX_ROTATE = String\.raw`([\s\S]*?)`;/) ?? [])[1] ?? '';
+  check('§198: both POSIX agents run POSIX_ROTATE after the transport and before the heartbeat',
+    /POSIX_TRANSPORT, POSIX_ROTATE, LINUX_LIVE, POSIX_HEARTBEAT/.test(read('apps/api/src/public/linux-agent.ts'))
+      && /POSIX_TRANSPORT, POSIX_ROTATE, MACOS_LIVE, POSIX_HEARTBEAT/.test(read('apps/api/src/public/macos-agent.ts')) && /\nrotate_asked\n# ---- Collections/.test(pa), 'linux-agent.ts / macos-agent.ts');
+  check('§198: the POSIX agent makes the secret from /dev/urandom, writes it 0600 in its own 0700 directory first, and replaces its secret only after "confirmed":true',
+    /NEW=\$\(LC_ALL=C tr -dc 'A-Za-z0-9_-' < \/dev\/urandom 2>\/dev\/null \| head -c 43\)/.test(rot)
+      && /\( umask 077; printf '%s' "\$NEW" > "\$ROT_NEXT\.tmp" \) && mv -f "\$ROT_NEXT\.tmp" "\$ROT_NEXT"/.test(rot)
+      && /\*'"confirmed":true'\*\)\s*if mv -f "\$ROT_NEXT" "\$ROT_CUR"; then SECRET=\$NEXT;/.test(rot)
+      && /401\) rm -f "\$ROT_NEXT";/.test(rot) && (rot.match(/\bmv -f /g) ?? []).length === 2
+      && /rot_dir_ok\(\) \{\n  \[ -d "\$ROT_DIR" \] && \[ ! -L "\$ROT_DIR" \] && \[ "\$\(file_owner "\$ROT_DIR"\)" = "\$\(id -u\)" \] && \[ "\$\(file_mode "\$ROT_DIR"\)" = 700 \]/.test(pa)
+      && /newSecretSha256\\":\\"\$NSHA\\"/.test(rot) && !/\$NEXT[^\n]*rotate-secret\\"|rotate-secret"[^\n]*\$NEXT/.test(rot.replace(/post \/enrollment\/rotate-secret\/confirm [^\n]*/, '')), 'posix-agent.ts POSIX_ROTATE');
+  const pc = read('apps/api/src/public/public.controller.ts');
+  check('§198: the POSIX installers fold a rotated secret back only from a root-owned 0600 copy, and --uninstall removes the rotation directory',
+    /\[ "\$\(stat -c '%u %a' "\\\$\{AGENT_ROTATED\}" 2>\/dev\/null\)" = "0 600" \]/.test(pc) && /\[ "\$\(stat -f '%u %Lp' "\\\$\{AGENT_ROTATED\}" 2>\/dev\/null\)" = "0 600" \]/.test(pc)
+      && /rm -rf \$\{LINUX_AGENT_ROT_DIR\}/.test(pc) && /rm -rf \$\{MACOS_AGENT_ROT_DIR\}/.test(pc), 'public.controller.ts');
+  check('§198: the behavioural proof runs in scripts/run-e2e.sh',
+    /for t in [^\n]* device-secret-rotation; do run/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, 'apps/api/scripts/e2e-device-secret-rotation.mjs')), 'run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§198 (0.201)');
+  check('§198: docs/security-invariants.md has the paragraph, and it says it has never run on a real computer',
+    at > 0 && md.slice(at, at + 6000).includes('**It has never run on a real computer.**'), 'docs/security-invariants.md');
 }
 
 if (failures.length > 0) {

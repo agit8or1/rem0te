@@ -158,6 +158,10 @@ export class HeartbeatDto {
   // parses it (msa/preflight.ts) and drops whatever does not parse, and it is
   // read only from an authenticated signed heartbeat that may act (§80).
   @Allow() rustdeskPreflight?: unknown;
+
+  // Device-secret rotation (0.201, §198): the protocol this agent's heartbeat
+  // supports (1), so the console asks only an agent that can. Absent: none.
+  @IsOptional() @IsInt() @Min(0) @Max(99) agentSecretRotation?: number;
 }
 
 /**
@@ -273,6 +277,35 @@ export class ConfirmRotationDto {
   @IsString()
   @Length(16, 128)
   @Matches(/^[A-Za-z0-9_-]+$/, { message: 'agentSecret must be URL-safe base64' })
+  agentSecret!: string;
+}
+
+// ── Device-secret rotation (0.201, §198; enrollment/secret-rotation.ts) ─────
+
+/** Step 3: the CURRENT secret authenticates; only the new one's digest is sent. */
+export class RotateSecretProposeDto {
+  @IsString()
+  @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
+  rustdeskId!: string;
+
+  @IsString()
+  @Length(16, 128)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'agentSecret must be URL-safe base64' })
+  agentSecret!: string;
+
+  @IsString()
+  @Matches(/^[0-9a-f]{64}$/, { message: 'newSecretSha256 must be a lowercase hex SHA-256 digest' })
+  newSecretSha256!: string;
+}
+
+/** Step 4: the NEW secret authenticates; at least 32 characters, as both agents make 43. */
+export class RotateSecretConfirmDto {
+  @IsString()
+  @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
+  rustdeskId!: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{32,128}$/, { message: 'agentSecret must be 32 to 128 URL-safe base64 characters' })
   agentSecret!: string;
 }
 

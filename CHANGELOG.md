@@ -5,6 +5,120 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.201.0] — 2026-12-15 · *Locksmith*
+
+A device's secret can be rotated without re-enrolling it.
+
+### Added
+
+- **Rotate a device's secret (§198).** Until now the secret an agent proves
+  itself with was made once, at install. It is kept in `heartbeat.dat` on
+  Windows (SYSTEM and Administrators only, beside the RustDesk password in
+  clear) and in a root-only file on Linux and macOS, and it was never
+  rotated, so a copy that leaked (a backup, an image, a support bundle)
+  meant re-enrolling the computer. The device page's Overview tab now has
+  **Rotate device secret**, for anyone who may edit the computer
+  (`POST /endpoints/:id/rotate-device-secret`, withdrawn with `DELETE`).
+  It is audited as `ENDPOINT_DEVICE_SECRET_ROTATION_REQUESTED` /
+  `_CANCELED`.
+  - **No step-up.** Neither comparable credential action asks for one
+    (rotating the RustDesk password, accepting a new device secret), and
+    this one takes access away rather than releasing anything.
+  - **Not for an unassigned computer** (`admitWrite`, §70), and not for one
+    whose agent has not said it can rotate (`AGENT_CANNOT_ROTATE`). The
+    agent says so with `agentSecretRotation: 1` on its heartbeat, from
+    this release on.
+- **How it works** (`enrollment/secret-rotation.ts`):
+  1. The agent's next authenticated heartbeat carries one flag,
+     `rotateSecret`. It goes only to a real heartbeat from the agent that
+     may act, never to an installer's check-in, and not while a signed plan
+     is in flight to the computer.
+  2. The agent makes the new secret itself, the way its installer made the
+     first: 32 random bytes on Windows, 43 characters of `/dev/urandom` on
+     Linux and macOS. It keeps the new secret beside the current one, on
+     disk, before the server hears of it.
+  3. It sends only the new secret's SHA-256 to
+     `POST /enrollment/rotate-secret`, authenticated by the current secret.
+  4. It presents the new secret once to `/enrollment/rotate-secret/confirm`
+     (32 characters at least). Only there, and only while it is the pending
+     digest, is the new secret accepted. One conditional update binds it and
+     retires the old one (`ENDPOINT_DEVICE_SECRET_ROTATED`).
+- **The old secret keeps working until the confirm, and is refused
+  everywhere after it.** A heartbeat that offers it is audited as
+  `secret_retired`. It is never recorded as a candidate an operator could
+  accept, and the device page shows when it was last offered.
+- **A lost answer does not lock the computer out.** On its next run the
+  agent first presents the secret it was confirming:
+  - one the server already bound is confirmed again;
+  - one still pending is confirmed then;
+  - one the server does not know is refused (401), and the agent drops it
+    and keeps the secret it has.
+- **No secret or digest leaves the server.** The database keeps only
+  digests (checked as 64 hex characters in migration 0169). No console
+  answer, audit row or log line carries a secret or a digest of one.
+- **Every agent that holds a secret:**
+  - **Windows, standard and signed (one heartbeat template).** The two
+    rotation blocks pass a build-time guard (`assertSecretRotationBlockSafe`).
+    It allows only the two routes and one temporary copy of `heartbeat.dat`,
+    locked to SYSTEM and Administrators and swapped in whole. Nothing may
+    print or log, and nothing is read from the answer but the flag. A
+    re-run installer keeps a rotation in progress, except with a claim
+    token.
+  - **The signed agent's tray host** leaves when the secret in
+    `heartbeat.dat` changes, so the next host speaks with the new one.
+  - **Linux and macOS** (one shared fragment, `POSIX_ROTATE`). The rotated
+    secret is kept root-only in `/var/lib/rem0te-agent`, which is writable
+    under the unit's `ProtectSystem=full` (`/etc` is not), and in
+    `/Library/Rem0te/rotation` on macOS. It is the one thing these
+    read-only agents write besides their temporary directory, and only
+    their own secret. Re-running the installer folds it back into the
+    installed secret, and `--uninstall` removes it. §24 and §32 now name
+    `rotateSecret` as the one read added to the response's command ids.
+
+### Known limits
+
+- **Approvals need renewing after a rotation.** Signed plans, patch
+  policies, automation schedules and restart windows name a computer by its
+  secret's SHA-256, so after a rotation they skip it until they are approved
+  again. The console says so before you confirm. For the same reason there
+  is no bulk or scheduled rotation.
+- **It has never run on a real computer.** The Windows blocks have run only
+  under pwsh on Linux, and the macOS `shasum` path not at all. The tray-host
+  change has only been through `go vet`, and reaches signed computers with
+  the next signed release.
+
+### Deploying
+
+- **Migration 0169** adds seven nullable columns to `RustdeskNode` and four
+  audit actions: `prisma migrate deploy`, then regenerate the client at the
+  target.
+- **Agents pick it up when updated.** Windows standard agents get it when
+  they are reinstalled or updated, signed agents with the next signed
+  release, and Linux and macOS agents when their installer is re-run.
+
+### Tests
+
+- `apps/api/scripts/e2e-device-secret-rotation.mjs` (in `run-e2e.sh`) runs
+  against a scratch API:
+  - the permission refusals (a viewer, another business, no session) and
+    the absence of a step-up;
+  - the heartbeat's flag and its holds;
+  - proposal, confirm and replay, lost answers at both steps, withdrawal,
+    and a short or unknown secret;
+  - the real Linux agent under `sh`, with a curl that loses the confirm's
+    answer before and after the server's swap;
+  - the Windows heartbeat's rotation blocks under pwsh;
+  - a leak check over every answer, audit row and the API log.
+- §198's checks hold the code.
+
+`e2e-device-secret-rotation.mjs` archives the computers it enrolled when it ends. Two of them are standard Windows agents that heartbeat, and `e2e-auto-migration`, later on the same database in `run-e2e.sh`, refuses to run while standard Windows computers are checking in. CI's first run of this release failed that way (#371).
+
+Roadmap: `sec.agent-device-secret-rotation` (complete, automated),
+`sec.agent-secret-rotation-approvals` (new, planned),
+`sec.agent-secret-rotation-bulk` (new, future)
+
+---
+
 ## [0.200.0] — 2026-12-15 · *Semaphore*
 
 The desktop launcher now reports what it saw after it opens RustDesk: whether

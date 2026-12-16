@@ -1,4 +1,4 @@
-import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEAT, POSIX_SETUP, POSIX_TRANSPORT } from './posix-agent';
+import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEAT, POSIX_ROTATE, POSIX_SETUP, POSIX_TRANSPORT } from './posix-agent';
 
 /**
  * The standard Linux agent (0.32): a POSIX sh script run every three minutes
@@ -55,12 +55,14 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
 export const LINUX_AGENT_PATH = '/usr/local/lib/rem0te/rem0te-agent';
 export const LINUX_AGENT_CONF = '/etc/rem0te-agent.conf';
 export const LINUX_AGENT_SECRET = '/etc/rem0te-agent.secret';
+/** Where a rotated device secret is kept (0.201, §198); the installer folds it back into LINUX_AGENT_SECRET. */
+export const LINUX_AGENT_ROT_DIR = '/var/lib/rem0te-agent';
 /** The heredoc delimiter the installer embeds the agent with. */
 export const LINUX_AGENT_HEREDOC = POSIX_AGENT_HEREDOC;
 
 export function buildLinuxAgentScript(agentVersion: string): string {
   return assemblePosixAgent('linux', [
-    LINUX_HEAD, POSIX_SETUP, LINUX_IDENTITY, POSIX_TRANSPORT, LINUX_LIVE, POSIX_HEARTBEAT, LINUX_COLLECT, POSIX_COMMANDS,
+    LINUX_HEAD, POSIX_SETUP, LINUX_IDENTITY, POSIX_TRANSPORT, POSIX_ROTATE, LINUX_LIVE, POSIX_HEARTBEAT, LINUX_COLLECT, POSIX_COMMANDS,
   ], agentVersion);
 }
 
@@ -78,7 +80,8 @@ TimeoutStartSec=300
 Nice=10
 # The agent only reads. These make the operating system hold it to that for
 # the parts of the filesystem that matter; /var stays writable because apt,
-# dnf and zypper keep their caches and locks there even for a read.
+# dnf and zypper keep their caches and locks there even for a read, and
+# because a rotated device secret (0.201) is kept in /var/lib/rem0te-agent.
 ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=yes
@@ -117,6 +120,9 @@ export LC_ALL
 AGENT_VERSION='__AGENT_VERSION__'
 CONF=/etc/rem0te-agent.conf
 SECRET_FILE=/etc/rem0te-agent.secret
+# Where a rotated device secret is kept (0.201, §198): writable under the unit's
+# ProtectSystem=full, which makes /etc read-only to this agent.
+ROT_DIR=/var/lib/rem0te-agent
 RD_CONFIGS='/root/.config/rustdesk/RustDesk.toml /root/.config/rustdesk/RustDesk2.toml /var/lib/rustdesk/RustDesk.toml /var/lib/rustdesk/RustDesk2.toml'
 AGENT_PLATFORM=linux
 OS_LABEL=Linux
@@ -126,6 +132,7 @@ APT_STATES=/var/lib/apt/extended_states
 if [ -n "$REM0TE_APT_STATES" ]; then APT_STATES=$REM0TE_APT_STATES; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
 if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FILE; fi
+if [ -n "$REM0TE_AGENT_ROT_DIR" ]; then ROT_DIR=$REM0TE_AGENT_ROT_DIR; fi
 if [ -n "$REM0TE_RUSTDESK_CONFIG" ]; then RD_CONFIGS=$REM0TE_RUSTDESK_CONFIG; fi
 if [ -n "$REM0TE_OS_RELEASE" ]; then OS_RELEASE=$REM0TE_OS_RELEASE; fi
 if [ -n "$REM0TE_DMI_DIR" ]; then DMI_DIR=$REM0TE_DMI_DIR; fi

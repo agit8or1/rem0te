@@ -159,7 +159,10 @@ scheduled task: a `sh` script under a systemd timer, every 3 minutes, with the
 device secret in `/etc/rem0te-agent.secret` (0600). It reports heartbeat,
 inventory and pending package updates and acts on nothing the server sends, so
 password rotation, reinstall and client updates are done by re-running the
-installer on the device. Run the installer as root; `--uninstall` removes the
+installer on the device. The one exception is its own device secret (0.201):
+asked from the device page, the agent makes a new one itself and keeps it in
+`/var/lib/rem0te-agent` (root-only, 0700), which a re-run installer folds
+back into `/etc/rem0te-agent.secret`. Run the installer as root; `--uninstall` removes the
 agent. See [inventory.md](inventory.md#linux-devices-032).
 
 On **macOS** (0.33+), run with `sudo`, the installer adds the same read-only
@@ -168,8 +171,20 @@ LaunchDaemon every 3 minutes, with the device secret in
 `/Library/Rem0te/agent.secret` (`root:wheel`, 0600). Pending updates are the
 ones macOS itself last found; the agent never runs `softwareupdate`. Without
 `sudo` the installer registers the device once, as before. `--uninstall`
-removes the agent and leaves RustDesk. See
+removes the agent and leaves RustDesk. A rotated device secret (0.201) is kept
+in `/Library/Rem0te/rotation`. See
 [inventory.md](inventory.md#macos-devices-033).
+
+**Rotating a device secret (0.201).** On the device page, *Rotate device
+secret* asks the agent (Windows standard or signed, Linux, macOS) to replace
+its device secret at its next heartbeat, without re-enrolling: it makes the
+new secret itself, the server records only its SHA-256, and the old one stops
+working once the agent proves it holds the new one. It needs an agent from
+0.201 or later (the page says when the agent cannot), and anyone who may edit
+the computer can ask or withdraw it. Approved patch policies, automation
+schedules and restart windows skip the computer afterwards until they are
+approved again, because they name it by its secret's digest.
+[rustdesk-security.md](rustdesk-security.md#the-agents) has the detail.
 
 > **Installs from before v0.8.2 need to be re-run.** They wrote the RustDesk
 > service config to a path the service never reads, so the service ran on

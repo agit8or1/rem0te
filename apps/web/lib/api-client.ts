@@ -323,6 +323,9 @@ export const endpointsApi = {
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).
   acceptDeviceSecret: (id: string) => api.post(`/endpoints/${id}/accept-device-secret`, {}),
+  // 0.201.0 (§198): ask the agent to rotate its device secret, or withdraw the request.
+  rotateDeviceSecret: (id: string) => api.post(`/endpoints/${id}/rotate-device-secret`, {}),
+  cancelDeviceSecretRotation: (id: string) => api.delete(`/endpoints/${id}/rotate-device-secret`),
   requestEventLog: (
     id: string,
     query: { logName: string; levels?: number[]; maxEvents?: number; sinceHours?: number; providerName?: string },

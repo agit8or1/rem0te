@@ -6334,4 +6334,61 @@ Proof: `e2e-launcher-report.mjs` (port 4871, 4872–4879 reserved, in
 `cargo test` (the `launcher-rust` job).
 **No real launcher, RustDesk client or technician computer has sent a report.**
 
+§198 (0.201) is device-secret rotation without re-enrolling
+(`sec.agent-device-secret-rotation`). Until now a device secret was made
+once, at install, and a leaked one meant re-enrolling the computer.
+Whoever may edit a computer (`computers:edit`, through `admitWrite`, so
+never an unassigned one) can now ask its agent to rotate
+(`POST /endpoints/:id/rotate-device-secret`, withdrawn with `DELETE`),
+audited as `ENDPOINT_DEVICE_SECRET_ROTATION_REQUESTED` / `_CANCELED`. No
+step-up is asked: none of the comparable credential actions (rotating the
+RustDesk password, accepting a new device secret) asks for one, and this
+one takes access away rather than releasing anything. Only an agent whose
+heartbeat says `agentSecretRotation` is asked. The protocol
+(`enrollment/secret-rotation.ts`): the agent's next authenticated
+heartbeat, a real one from the agent that may act and with no signed plan
+in flight to the computer, carries the flag `rotateSecret` and nothing
+else. The agent makes the new secret itself from its own random source
+(32 bytes on Windows, 43 characters of `/dev/urandom` on Linux and macOS,
+as the installers do), stores it beside the current one before the server
+hears of it, and sends only its SHA-256 to `/enrollment/rotate-secret`,
+authenticated by the current secret. It then presents the new secret,
+once, to `/enrollment/rotate-secret/confirm` (at least 32 characters).
+Only there, and only while it is the pending digest, is it accepted. One
+update, conditional on both the bound and the pending digest, makes it
+the bound secret and retires the old one (`ENDPOINT_DEVICE_SECRET_ROTATED`).
+Until then the old secret is the only one any route accepts. After it, the
+old secret is refused everywhere. A heartbeat that offers it is audited as
+`secret_retired` and is never recorded as a candidate, and
+`acceptDeviceSecret` refuses it too. A lost answer is safe at either step.
+The agent presents the pending secret first on its next run: a bound one
+is confirmed again, a pending one is confirmed then, and an unknown one is
+a 401, after which the agent drops it and keeps the current secret. No
+column holds a secret (only digests, checked as 64 hex characters in
+0169), and no answer, audit row or log line carries a secret or a digest.
+On Windows, standard and signed alike, the heartbeat's two rotation blocks
+pass a build-time guard (`assertSecretRotationBlockSafe`). It allows only
+the two routes, one temporary copy of `heartbeat.dat` locked to SYSTEM and
+Administrators and swapped in whole, nothing that prints or logs, and
+nothing read from the answer but the flag. The signed agent's tray host
+leaves when the secret in `heartbeat.dat` changes, so the next one speaks
+with the new secret. The Linux and macOS agents keep a rotated secret in
+a root-only 0700 directory (`/var/lib/rem0te-agent`, writable under the
+unit's `ProtectSystem=full`; `/Library/Rem0te/rotation`). That makes this
+the one thing besides their temporary directory these read-only agents
+write, and only their own secret. Their installers fold it back into the
+installed secret from a root-owned 0600 copy, and `--uninstall` removes
+it. §24 and §32 now name `rotateSecret` as the one read added to the
+response's command ids. Approvals are a known cost: signed plans, patch
+policies, automation schedules and restart windows name a computer by its
+secret's SHA-256, so after a rotation they skip it until approved again
+(`sec.agent-secret-rotation-approvals`). That is why there is no bulk or
+scheduled rotation (`sec.agent-secret-rotation-bulk`). The behavioural
+proof is `apps/api/scripts/e2e-device-secret-rotation.mjs`, in
+`scripts/run-e2e.sh`. It runs the real Linux agent and, under pwsh, the
+Windows heartbeat's blocks, against a scratch API.
+**It has never run on a real computer.** The Windows blocks have run only
+under pwsh on Linux, the macOS agent's `shasum` path not at all, and the
+tray-host change only through `go vet`.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

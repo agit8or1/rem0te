@@ -1,4 +1,4 @@
-import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEAT, POSIX_SETUP, POSIX_TRANSPORT } from './posix-agent';
+import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEAT, POSIX_ROTATE, POSIX_SETUP, POSIX_TRANSPORT } from './posix-agent';
 
 /**
  * The standard macOS agent (0.33): a POSIX sh script run every three minutes
@@ -55,6 +55,8 @@ export const MACOS_AGENT_DIR = '/Library/Rem0te';
 export const MACOS_AGENT_PATH = `${MACOS_AGENT_DIR}/rem0te-agent`;
 export const MACOS_AGENT_CONF = `${MACOS_AGENT_DIR}/agent.conf`;
 export const MACOS_AGENT_SECRET = `${MACOS_AGENT_DIR}/agent.secret`;
+/** Where a rotated device secret is kept (0.201, §198); the installer folds it back into MACOS_AGENT_SECRET. */
+export const MACOS_AGENT_ROT_DIR = `${MACOS_AGENT_DIR}/rotation`;
 export const MACOS_AGENT_LABEL = 'com.rem0te.agent';
 export const MACOS_AGENT_PLIST = `/Library/LaunchDaemons/${MACOS_AGENT_LABEL}.plist`;
 export const MACOS_AGENT_LOG = '/var/log/rem0te-agent.log';
@@ -65,7 +67,7 @@ const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 
 export function buildMacosAgentScript(agentVersion: string): string {
   return assemblePosixAgent('macos', [
-    MACOS_HEAD, POSIX_SETUP, MACOS_IDENTITY, POSIX_TRANSPORT, MACOS_LIVE, POSIX_HEARTBEAT, MACOS_COLLECT, POSIX_COMMANDS,
+    MACOS_HEAD, POSIX_SETUP, MACOS_IDENTITY, POSIX_TRANSPORT, POSIX_ROTATE, MACOS_LIVE, POSIX_HEARTBEAT, MACOS_COLLECT, POSIX_COMMANDS,
   ], agentVersion);
 }
 
@@ -142,6 +144,8 @@ AGENT_PLATFORM=macos
 OS_LABEL=macOS
 CONF=/Library/Rem0te/agent.conf
 SECRET_FILE=/Library/Rem0te/agent.secret
+# Where a rotated device secret is kept (0.201, §198).
+ROT_DIR=/Library/Rem0te/rotation
 RD_CONFIG=''
 RD_APP=/Applications/RustDesk.app
 SU_DOMAIN=/Library/Preferences/com.apple.SoftwareUpdate
@@ -168,6 +172,7 @@ if [ -n "$REM0TE_XPROTECT_NEW" ]; then XP_PLIST_NEW=$REM0TE_XPROTECT_NEW; fi
 if [ -n "$REM0TE_APPS_DIR" ]; then APPS_DIR=$REM0TE_APPS_DIR; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
 if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FILE; fi
+if [ -n "$REM0TE_AGENT_ROT_DIR" ]; then ROT_DIR=$REM0TE_AGENT_ROT_DIR; fi
 if [ -n "$REM0TE_RUSTDESK_CONFIG" ]; then RD_CONFIG=$REM0TE_RUSTDESK_CONFIG; fi
 if [ -n "$REM0TE_RUSTDESK_APP" ]; then RD_APP=$REM0TE_RUSTDESK_APP; fi
 `;
