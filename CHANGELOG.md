@@ -5,6 +5,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.199.2] — 2026-12-15 · *Palisade*
+
+A production dependency fix: `semver` moves to 7.8.6 everywhere, for GHSA-rfgr-cjwv-66j6.
+
+### Security
+
+- **GHSA-rfgr-cjwv-66j6, ReDoS in `semver`'s range parsing** (moderate; 6.x before 6.3.2 and 7.x before 7.8.6). The advisory was published on 2026-12-15, and CI's `audit` job failed on it for every pull request from then on (it first showed on #368).
+  - `semver` 7.8.5 reaches the API in production through `jsonwebtoken` (`@nestjs/jwt`, `passport-jwt`), and Next through `@babel/core` and `sharp`.
+  - 6.3.1 reached only the web lint toolchain (`eslint-plugin-import`, `eslint-plugin-react`).
+  - Nothing in Rem0te parses a range an outside party supplies, so this was a denial-of-service risk on paper, not a known exploit path. It is fixed because the audit gate holds every release to zero known advisories.
+- **One override, `'semver': '>=7.8.6 <8.0.0'`, in `pnpm-workspace.yaml`.**
+  - Two scoped pins (`semver@>=6 <6.3.2` and `semver@>=7 <7.8.6`) were tried first.
+  - `make-prod-manifest.mjs` gives npm its overrides by package name, so the two collapsed into the last one, and npm at the deploy target would have installed 6.3.2 for the API.
+  - `check-target-manifest.mjs` (§185) caught that, and the security invariant that every pin survives into the production manifest failed with it.
+  - A single bounded pin keeps npm and pnpm on the same line. The lint plugins now run on 7.x, whose API they call unchanged, and both lints pass.
+- `semver@6.3.1` leaves `trustPolicyExclude`, as that list's rule requires once a version leaves the tree.
+- `pnpm audit` and `pnpm audit --prod`: no known vulnerabilities. Supply-chain policies pass.
+
+### Deploying
+
+This moves a production dependency, so the target's manifest is regenerated and npm reinstalls there (CLAUDE.md, *The API's runtime dependencies live at the target*).
+
+Roadmap: no item moved
+
+---
+
 ## [0.199.1] — 2026-12-15 · *Palisade*
 
 The dashboard overview at 25,000 devices answers in about 1.7–1.9 s instead of
