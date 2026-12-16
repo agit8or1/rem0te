@@ -114,6 +114,17 @@ type fakeWin struct {
 	opts      agent.Options // for the in-process "exec" of stage 2
 	exitCode  int
 	agentArgs []string // what stage 1 passed to the installed binary
+	// Who runs the process (0.219, §214, agent.LocalOperator).
+	opName     string
+	opElevated bool
+	opSystem   bool
+	opErr      error
+	opCalls    int
+}
+
+func (f *fakeWin) Operator() (string, bool, bool, error) {
+	f.opCalls++
+	return f.opName, f.opElevated, f.opSystem, f.opErr
 }
 
 func (f *fakeWin) RustdeskVersion() string      { return f.rdVersion }
@@ -610,5 +621,243 @@ func TestInstallWithoutRelayFlagsUnchanged(t *testing.T) {
 	}
 	if st := readStatus(t, o); st.RelayChangeAsked {
 		t.Fatalf("status %+v", st)
+	}
+}
+
+// ------------------------------------------------- repin (0.219, §214)
+
+// installed: a computer installed with the verified command's relay, then an
+// administrator at it, ready to re-pin.
+func installed(t *testing.T) (*portal, *fakeWin, agent.Options) {
+	t.Helper()
+	p, f, o := setup(t, agent.ModeInstall)
+	o = withRelay(f, o, "relay.example.com", relayKey)
+	if code, err := agent.Run(o, f); err != nil || code != 0 {
+		t.Fatalf("install: %d %v", code, err)
+	}
+	f.opName, f.opElevated = `CONTOSO\admin`, true
+	return p, f, o
+}
+
+func repinOpts(f *fakeWin, o agent.Options, host, key string) agent.Options {
+	o.Mode, o.ClaimToken, o.Nonce, o.RelayHost, o.RelayKey = agent.ModeRepin, "", "", host, key
+	f.opts = o
+	return o
+}
+
+// The deliberate move: the portal now names the new relay (so the installed
+// pin is reported as differing), an administrator re-pins to it, and the pin,
+// the signed script's parameters and the status all follow.
+func TestRepinMovesPinAndReconfigures(t *testing.T) {
+	p, f, o := installed(t)
+	p.params.Host, p.params.Key = "new-relay.example.org", relayKey2
+	u := o
+	u.Mode, u.ClaimToken, u.RelayHost, u.RelayKey = agent.ModeUpdate, "", "", ""
+	f.opts = u
+	if _, err := agent.Run(u, f); err != nil {
+		t.Fatal(err)
+	}
+	if st := readStatus(t, o); !st.RelayChangeAsked {
+		t.Fatalf("before the repin the difference should be reported: %+v", st)
+	}
+	f.ranScript, f.params = "", agent.ScriptParams{}
+
+	r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+	if code, err := agent.Run(r, f); err != nil || code != 0 {
+		t.Fatalf("repin: %d %v", code, err)
+	}
+	got := strings.Join(f.agentArgs, " ")
+	if !strings.HasPrefix(got, "repin --stage2") || !strings.Contains(got, "--relay-host new-relay.example.org --relay-key "+relayKey2) || strings.Contains(got, "--token") {
+		t.Fatalf("stage 1 args %q", got)
+	}
+	if f.ranScript != "# signed installer v1" || f.params.Host != "new-relay.example.org" || f.params.Key != relayKey2 || f.params.Mode != agent.ModeUpdate || f.params.ClaimToken != "" {
+		t.Fatalf("the signed script was not run as an update with the new relay: %q %+v", f.ranScript, f.params)
+	}
+	pin := readPinFile(t, o)
+	if pin.Host != "new-relay.example.org" || pin.Key != relayKey2 || pin.Source != agent.PinSourceRepin || pin.RepinnedBy != `CONTOSO\admin` {
+		t.Fatalf("pin %+v", pin)
+	}
+	if pin.Previous == nil || pin.Previous.Host != "relay.example.com" || pin.Previous.Key != relayKey || pin.Previous.Source != agent.PinSourceCommand || pin.Previous.PinnedAt.IsZero() {
+		t.Fatalf("previous pin not recorded: %+v", pin.Previous)
+	}
+	st := readStatus(t, o)
+	if st.RelayChangeAsked {
+		t.Fatalf("relayChangeRequested not cleared once the pin matches the portal: %+v", st)
+	}
+	want := "installer exit 0; " + agent.RepinMarker + `CONTOSO\admin: relay.example.com -> new-relay.example.org`
+	if st.LastResult != want {
+		t.Fatalf("lastResult %q, want %q", st.LastResult, want)
+	}
+	if f.opCalls < 3 {
+		t.Fatalf("the operator was not checked in both stages (%d calls)", f.opCalls)
+	}
+
+	// The heartbeat's next update keeps the new pin.
+	f.opts = u
+	if _, err := agent.Run(u, f); err != nil {
+		t.Fatal(err)
+	}
+	if f.params.Host != "new-relay.example.org" || readStatus(t, o).RelayChangeAsked {
+		t.Fatalf("update after repin: %+v", f.params)
+	}
+}
+
+// Repin takes the relay from its command line only: a portal naming another
+// (hostile or malformed) relay neither refuses it nor reaches the script, and
+// the difference is still reported.
+func TestRepinIgnoresPortalRelay(t *testing.T) {
+	p, f, o := installed(t)
+	p.params.Host, p.params.Key = "evil.example.net'; iex", "not base64 !"
+	r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+	if code, err := agent.Run(r, f); err != nil || code != 0 {
+		t.Fatalf("repin: %d %v", code, err)
+	}
+	if f.params.Host != "new-relay.example.org" || readPinFile(t, o).Host != "new-relay.example.org" {
+		t.Fatalf("params %+v", f.params)
+	}
+	st := readStatus(t, o)
+	if !st.RelayChangeAsked || !strings.Contains(st.LastResult, agent.RepinMarker) || !strings.Contains(st.LastResult, "relay pin kept") {
+		t.Fatalf("status %+v", st)
+	}
+	if strings.Index(st.LastResult, agent.RepinMarker) > strings.Index(st.LastResult, "relay pin kept") {
+		t.Fatalf("the repin line must come first: %q", st.LastResult)
+	}
+}
+
+// Only an elevated administrator, never SYSTEM, and never on a platform that
+// cannot say who runs it. Nothing is fetched, written or run otherwise.
+func TestRepinOperatorRefused(t *testing.T) {
+	for i, c := range []struct {
+		elevated, system bool
+		err              error
+		plain            bool
+	}{
+		{elevated: false},
+		{elevated: true, system: true},
+		{elevated: true, err: errors.New("token unreadable")},
+		{elevated: true, plain: true},
+	} {
+		_, f, o := installed(t)
+		before, _ := os.ReadFile(o.Paths.PinFile())
+		f.opElevated, f.opSystem, f.opErr = c.elevated, c.system, c.err
+		f.ranScript, f.stage2Ran = "", false
+		r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+		var pl agent.Platform = f
+		if c.plain {
+			pl = struct{ agent.Platform }{f}
+		}
+		if _, err := agent.Run(r, pl); !errors.Is(err, agent.ErrRefuse) {
+			t.Fatalf("case %d accepted: %v", i, err)
+		}
+		if f.stage2Ran || f.ranScript != "" {
+			t.Fatalf("case %d ran something", i)
+		}
+		if after, _ := os.ReadFile(o.Paths.PinFile()); string(after) != string(before) {
+			t.Fatalf("case %d changed the pin", i)
+		}
+	}
+}
+
+// Stage 2 checks again: a stage 2 started as SYSTEM refuses on its own.
+func TestRepinStage2ChecksOperator(t *testing.T) {
+	_, f, o := installed(t)
+	r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+	r.Stage2 = true
+	f.self = o.Paths.AgentExe()
+	f.opSystem = true
+	f.ranScript = ""
+	before, _ := os.ReadFile(o.Paths.PinFile())
+	if _, err := agent.Run(r, f); !errors.Is(err, agent.ErrRefuse) || !strings.Contains(err.Error(), "SYSTEM") {
+		t.Fatalf("got %v", err)
+	}
+	if after, _ := os.ReadFile(o.Paths.PinFile()); string(after) != string(before) || f.ranScript != "" {
+		t.Fatal("stage 2 as SYSTEM changed something")
+	}
+}
+
+func TestRepinFlagValidation(t *testing.T) {
+	for i, c := range []struct {
+		host, key, token, nonce string
+	}{
+		{"", "", "", ""},
+		{"new-relay.example.org", "", "", ""},
+		{"", relayKey2, "", ""},
+		{"new-relay.example.org:21117", relayKey2, "", ""},
+		{"relay..example.org", relayKey2, "", ""},
+		{"new-relay.example.org", "not base64 !", "", ""},
+		{"new-relay.example.org", relayKey2, token, ""},
+		{"new-relay.example.org", relayKey2, "", nonce},
+	} {
+		_, f, o := installed(t)
+		f.ranScript, f.stage2Ran = "", false
+		r := repinOpts(f, o, c.host, c.key)
+		r.ClaimToken, r.Nonce = c.token, c.nonce
+		if _, err := agent.Run(r, f); !errors.Is(err, agent.ErrRefuse) {
+			t.Fatalf("case %d accepted: %v", i, err)
+		}
+		if f.stage2Ran || f.ranScript != "" {
+			t.Fatalf("case %d ran something", i)
+		}
+	}
+}
+
+// Nothing to move: a computer without a pin is told to install.
+func TestRepinWithoutPinRefused(t *testing.T) {
+	_, f, o := setup(t, agent.ModeInstall)
+	f.opName, f.opElevated = "admin", true
+	r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+	if _, err := agent.Run(r, f); !errors.Is(err, agent.ErrRefuse) || !strings.Contains(err.Error(), "no relay pin") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(o.Paths.PinFile()); !os.IsNotExist(err) || f.ranScript != "" {
+		t.Fatal("a pin was written or the script ran")
+	}
+}
+
+// The new pin is written only after every check passed: a RustDesk build the
+// release did not sign stops the repin with the old pin in place.
+func TestRepinWritesPinOnlyAfterVerification(t *testing.T) {
+	p, f, o := installed(t)
+	p.params.RustdeskVersion = "1.9.9"
+	f.ranScript = ""
+	r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+	if _, err := agent.Run(r, f); !errors.Is(err, agent.ErrRefuse) {
+		t.Fatalf("got %v", err)
+	}
+	if pin := readPinFile(t, o); pin.Host != "relay.example.com" || pin.Source != agent.PinSourceCommand {
+		t.Fatalf("pin moved before verification: %+v", pin)
+	}
+}
+
+// Re-pinning to the relay already pinned rewrites nothing and is not reported
+// as a move; the script still runs (a repair).
+func TestRepinSameRelayIsNotAMove(t *testing.T) {
+	_, f, o := installed(t)
+	before, _ := os.ReadFile(o.Paths.PinFile())
+	r := repinOpts(f, o, "relay.example.com", relayKey)
+	if code, err := agent.Run(r, f); err != nil || code != 0 {
+		t.Fatalf("repin: %d %v", code, err)
+	}
+	if after, _ := os.ReadFile(o.Paths.PinFile()); string(after) != string(before) {
+		t.Fatal("the pin was rewritten")
+	}
+	st := readStatus(t, o)
+	if strings.Contains(st.LastResult, agent.RepinMarker) || !strings.Contains(st.LastResult, "relay re-applied locally by") || f.params.Host != "relay.example.com" {
+		t.Fatalf("status %+v params %+v", st, f.params)
+	}
+}
+
+// A name the operator's account carries is made inert before it reaches
+// lastResult (which the heartbeat sends).
+func TestRepinOperatorNameInert(t *testing.T) {
+	_, f, o := installed(t)
+	f.opName = "EVIL\\x;\u001b[31m" + strings.Repeat("a", 100)
+	r := repinOpts(f, o, "new-relay.example.org", relayKey2)
+	if _, err := agent.Run(r, f); err != nil {
+		t.Fatal(err)
+	}
+	by := readPinFile(t, o).RepinnedBy
+	if len(by) > 64 || strings.ContainsAny(by, ";\x1b[") {
+		t.Fatalf("operator name %q", by)
 	}
 }

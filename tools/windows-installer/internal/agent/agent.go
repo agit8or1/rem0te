@@ -54,6 +54,12 @@ const (
 	ModeInstall Mode = "install" // new machine, with a claim token
 	ModeUpdate  Mode = "update"  // heartbeat-triggered or scheduled
 	ModeMigrate Mode = "migrate" // legacy agent → signed chain, keeps enrolment
+	// ModeRepin (0.219, §214, sec.windows-relay-repin): an administrator at
+	// the computer moves its pin to another relay on purpose. Never run by
+	// the heartbeat or anything else the portal drives (they run as SYSTEM,
+	// which repin refuses), and it takes the relay only from its own command
+	// line, never from the portal.
+	ModeRepin Mode = "repin"
 )
 
 // Platform is everything that touches Windows. main.go implements it; tests fake it.
@@ -74,6 +80,16 @@ type Platform interface {
 	// PriorRelay reads the relay host/key a legacy install left behind
 	// (heartbeat.dat / RustDesk2.toml) for migration; "" if unknown.
 	PriorRelay() (host, key string)
+}
+
+// LocalOperator (0.219, §214) is implemented by a Platform that can say who
+// runs this process. `repin` needs it: a Platform without it cannot re-pin
+// (fail closed).
+type LocalOperator interface {
+	// Operator is the account running this process (DOMAIN\user, "" when it
+	// cannot be named), whether its token is elevated, and whether it is
+	// LocalSystem.
+	Operator() (name string, elevated, system bool, err error)
 }
 
 // TrayInstaller is implemented by a Platform that can place the tray (0.36)
@@ -172,13 +188,23 @@ func (o *Options) validate() error {
 		return fmt.Errorf("%w: update nonce has an invalid format", ErrRefuse)
 	}
 	switch o.Mode {
-	case ModeInstall, ModeUpdate, ModeMigrate:
+	case ModeInstall, ModeUpdate, ModeMigrate, ModeRepin:
 	default:
 		return fmt.Errorf("%w: unknown mode %q", ErrRefuse, o.Mode)
 	}
+	// 0.219 (§214): repin takes the relay from its command line and nothing
+	// else — both flags, no claim token, no update nonce.
+	if o.Mode == ModeRepin {
+		if o.RelayHost == "" || o.RelayKey == "" {
+			return fmt.Errorf("%w: repin needs both --relay-host and --relay-key (the relay to pin, as Settings → General → RustDesk shows it)", ErrRefuse)
+		}
+		if o.ClaimToken != "" || o.Nonce != "" {
+			return fmt.Errorf("%w: repin takes no claim token and no update nonce", ErrRefuse)
+		}
+	}
 	if o.RelayHost != "" || o.RelayKey != "" {
-		if o.Mode != ModeInstall {
-			return fmt.Errorf("%w: --relay-host and --relay-key are for install only (an installed agent keeps the relay it pinned)", ErrRefuse)
+		if o.Mode == ModeUpdate || o.Mode == ModeMigrate {
+			return fmt.Errorf("%w: --relay-host and --relay-key are for install and repin only (update and migrate keep the relay this computer pinned)", ErrRefuse)
 		}
 		if !ValidRelayHost(o.RelayHost) {
 			return fmt.Errorf("%w: --relay-host must be a host name with no scheme, port or path", ErrRefuse)
@@ -219,6 +245,13 @@ func (o *Options) trustClient(p Platform) (*trust.Client, error) {
 func Run(o Options, p Platform) (int, error) {
 	if err := o.validate(); err != nil {
 		return 0, err
+	}
+	// 0.219 (§214): both stages check who runs a re-pin, before anything is
+	// fetched or written. Stage 2 is what writes the pin.
+	if o.Mode == ModeRepin {
+		if _, err := repinOperator(p); err != nil {
+			return 0, err
+		}
 	}
 	c, err := o.trustClient(p)
 	if err != nil {
@@ -293,12 +326,34 @@ type Pin struct {
 	PinnedAt   time.Time `json:"pinnedAt"`
 	// Source (0.217, §212) is "command" when the install's command line
 	// gave the relay; empty when it came from the portal (or, on migrate,
-	// from the legacy install), as every pin before 0.217.
+	// from the legacy install), as every pin before 0.217; "repin" (0.219,
+	// §214) when an administrator moved it with `rem0te-agent.exe repin`.
 	Source string `json:"source,omitempty"`
+	// RepinnedBy and Previous (0.219, §214): set by repin only — the local
+	// account that ran it and the pin it replaced (one level: the replaced
+	// pin's own Previous is not kept).
+	RepinnedBy string    `json:"repinnedBy,omitempty"`
+	Previous   *PinPrior `json:"previous,omitempty"`
+}
+
+// PinPrior is the pin a repin replaced.
+type PinPrior struct {
+	Host     string    `json:"host"`
+	Key      string    `json:"key"`
+	Source   string    `json:"source,omitempty"`
+	PinnedAt time.Time `json:"pinnedAt"`
 }
 
 // PinSourceCommand marks a pin taken from --relay-host/--relay-key.
 const PinSourceCommand = "command"
+
+// PinSourceRepin marks a pin an administrator moved with `repin` (0.219, §214).
+const PinSourceRepin = "repin"
+
+// RepinMarker begins the part of lastResult that says a repin moved the pin.
+// The portal looks for it (enrollment.service.ts) to write
+// AGENT_RELAY_REPINNED; keep the two the same.
+const RepinMarker = "relay re-pinned locally by "
 
 // ScriptParams is written for the signed installer script.
 type ScriptParams struct {
@@ -367,9 +422,19 @@ func stage2(o Options, p Platform, c *trust.Client) (int, error) {
 		return 0, err
 	}
 
-	// 3. Relay pin.
-	pin, relayChange, err := resolvePin(o, p, prm)
-	if err != nil {
+	// 3. Relay pin. A repin (0.219, §214) plans its new pin here and writes
+	//    it only after everything below has verified, just before the script.
+	var pin Pin
+	var relayChange bool
+	var rp *repinPlan
+	if o.Mode == ModeRepin {
+		rp, err = planRepin(o, p)
+		if err != nil {
+			return 0, err
+		}
+		pin = rp.pin
+		relayChange = pin.Host != prm.Host || pin.Key != prm.Key
+	} else if pin, relayChange, err = resolvePin(o, p, prm); err != nil {
 		return 0, err
 	}
 
@@ -414,9 +479,25 @@ func stage2(o Options, p Platform, c *trust.Client) (int, error) {
 		}
 	}
 
-	// 6. Parameters for the script, then run it.
+	// 5c. A repin's new pin is written now, after every check above passed
+	//     and before the script reconfigures RustDesk with it. A script that
+	//     then fails leaves the new pin, which the next update applies again.
+	if rp != nil && rp.changed {
+		raw, _ := json.Marshal(rp.pin)
+		if err := os.WriteFile(o.Paths.PinFile(), raw, 0o600); err != nil {
+			return 0, fmt.Errorf("writing the new relay pin: %w", err)
+		}
+	}
+
+	// 6. Parameters for the script, then run it. A repin runs the signed
+	//    script exactly as an update does: same script, same RustDesk
+	//    configuration, from the (new) pin.
+	scriptMode := o.Mode
+	if scriptMode == ModeRepin {
+		scriptMode = ModeUpdate
+	}
 	sp := ScriptParams{
-		Schema: ParamsSchema, Mode: o.Mode, Host: pin.Host, Key: pin.Key, ClaimToken: o.ClaimToken,
+		Schema: ParamsSchema, Mode: scriptMode, Host: pin.Host, Key: pin.Key, ClaimToken: o.ClaimToken,
 		RustdeskVersion: prm.RustdeskVersion, RustdeskExe: rdExe, RustdeskSHA256: rdT.SHA256,
 		UpdateNonce: prm.UpdateNonce, TrustRoot: c.RootVersion(), TargetsVersion: c.TargetsVersion(), AgentSHA256: selfSum,
 	}
@@ -426,6 +507,9 @@ func stage2(o Options, p Platform, c *trust.Client) (int, error) {
 		return 0, err
 	}
 	code, err := p.RunInstaller(script, pf)
+	// 0.219 (§214): a repin's line (who ran it, old and new relay) goes right
+	// after the exit code, before the relay note below, so the 200
+	// characters the portal keeps always carry it.
 	res := fmt.Sprintf("installer exit %d", code)
 	if err != nil {
 		res = "installer failed: " + err.Error()
@@ -434,6 +518,9 @@ func stage2(o Options, p Platform, c *trust.Client) (int, error) {
 	// here too, not only in relayChangeRequested: lastResult is what the
 	// heartbeat sends (agentUpdateResult), so the console sees it. First after
 	// the exit code, which the portal reads as a prefix.
+	if rp != nil {
+		res += "; " + rp.summary()
+	}
 	if relayChange {
 		res += "; relay pin kept: the portal's relay host or key differs from it"
 	}
@@ -548,6 +635,77 @@ func resolvePin(o Options, p Platform, prm *Params) (Pin, bool, error) {
 		return Pin{}, false, err
 	}
 	return pin, pin.Host != prm.Host || pin.Key != prm.Key, nil
+}
+
+// repinPlan is what a repin will write (0.219, §214).
+type repinPlan struct {
+	pin     Pin
+	prior   Pin
+	changed bool
+}
+
+func (r *repinPlan) summary() string {
+	if !r.changed {
+		return "relay re-applied locally by " + r.pin.RepinnedBy + ": the pin already names this relay"
+	}
+	return RepinMarker + r.pin.RepinnedBy + ": " + r.prior.Host + " -> " + r.pin.Host
+}
+
+// planRepin: the new pin is the command's relay (validate checked both), with
+// the pin it replaces recorded. A computer with no pin is refused: there is
+// nothing to re-pin, and `install` with --relay-host/--relay-key pins one.
+func planRepin(o Options, p Platform) (*repinPlan, error) {
+	who, err := repinOperator(p)
+	if err != nil {
+		return nil, err
+	}
+	existing, ok := readPin(o.Paths.PinFile())
+	if !ok {
+		return nil, fmt.Errorf("%w: this computer has no relay pin to move; install it with the verified command (or `rem0te-agent.exe install --relay-host … --relay-key …`)", ErrRefuse)
+	}
+	if existing.Host == o.RelayHost && existing.Key == o.RelayKey {
+		same := existing
+		same.RepinnedBy = who
+		return &repinPlan{pin: same, prior: existing, changed: false}, nil
+	}
+	pin := Pin{
+		Host: o.RelayHost, Key: o.RelayKey, PortalHost: o.PortalHost, PinnedAt: o.now().UTC(),
+		Source: PinSourceRepin, RepinnedBy: who,
+		Previous: &PinPrior{Host: existing.Host, Key: existing.Key, Source: existing.Source, PinnedAt: existing.PinnedAt},
+	}
+	return &repinPlan{pin: pin, prior: existing, changed: true}, nil
+}
+
+var operatorUnsafe = regexp.MustCompile(`[^A-Za-z0-9 ._@$\\-]`)
+
+// repinOperator: who may re-pin. An elevated administrator, never SYSTEM —
+// the heartbeat task and everything it starts (updates, approved actions,
+// the background terminal) run as SYSTEM, so refusing it keeps every
+// portal-driven path away from this command. Fail closed: a Platform that
+// cannot say who runs it cannot re-pin. The name is made inert and short:
+// it ends up in lastResult, which the heartbeat sends.
+func repinOperator(p Platform) (string, error) {
+	lo, ok := p.(LocalOperator)
+	if !ok {
+		return "", fmt.Errorf("%w: repin cannot tell who is running it on this platform", ErrRefuse)
+	}
+	name, elevated, system, err := lo.Operator()
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%w: repin cannot tell who is running it: %v", ErrRefuse, err)
+	case system:
+		return "", fmt.Errorf("%w: repin is run by an administrator at the computer, never as SYSTEM (the heartbeat and everything the portal starts run as SYSTEM)", ErrRefuse)
+	case !elevated:
+		return "", fmt.Errorf("%w: repin needs an elevated administrator (Run as administrator)", ErrRefuse)
+	}
+	name = operatorUnsafe.ReplaceAllString(name, "_")
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	if name == "" {
+		name = "an unnamed administrator"
+	}
+	return name, nil
 }
 
 // commandDiffers: an install's --relay-host/--relay-key name another relay

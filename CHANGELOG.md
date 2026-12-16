@@ -5,6 +5,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.219.0] — 2026-12-15 · *Theodolite*
+
+An administrator at a signed Windows computer can now move its relay pin on purpose with `rem0te-agent.exe repin`, instead of deleting `agent-pin.json` by hand. The portal still cannot move it: the command refuses SYSTEM, which is what everything the portal drives runs as.
+
+### Security — the local relay re-pin (§214, `sec.windows-relay-repin`)
+
+**What was missing.** The pin in `C:\ProgramData\Rem0te\agent-pin.json` exists so the portal cannot choose a computer's relay, and `resolvePin` keeps an existing pin for every mode. So after a deliberate relay move nothing re-pinned a computer: `migrate`, which `docs/update-signing.md` named until 0.217, keeps the pin like `install` and `update`. The symptom was a device whose *Agent* card said `relay pin kept: the portal's relay host or key differs from it` on every update after the move, and `relayChangeRequested: true` that nothing cleared. The only fix was for an administrator to delete the pin file and run the verified command again. Nothing recorded that this happened.
+
+**What changed.**
+
+- **Agent** (a new signed build): `rem0te-agent.exe repin --relay-host <h> --relay-key <k> [--portal <p>]`.
+  - **Who can run it.** Both stages ask who runs the process before anything is fetched or written (`LocalOperator`; on Windows the process token's `IsElevated` and the LocalSystem SID). The command refuses a token that is not elevated, refuses LocalSystem, and refuses a platform that cannot say who is running it. The heartbeat task and everything it starts (`update`, approved actions, the background terminal) run as SYSTEM and pass only fixed argument lists, so no path the portal drives can re-pin.
+  - **What it accepts.** It validates like install: both flags with the same patterns, no claim token, no nonce. It refuses a computer with no pin. It never takes the portal's relay for the pin: it doesn't even validate it, only compares it.
+  - **When the pin is written.** It runs the signed chain the way an update does: it stops under a signed pause, stage 2 verifies its own digest, and it refuses an unsigned RustDesk build. Only after all of that does it write the new pin (`"source": "repin"`, `repinnedBy`, `previous`), and then it runs the signed `install.ps1` with that pin (mode `update`), which reconfigures RustDesk as an install does. If a check fails, the old pin stays.
+- **Reported and audited.** The last result reads `installer exit 0; relay re-pinned locally by <DOMAIN\user>: <old> -> <new>`, placed before any `relay pin kept` note so it fits in the 200 characters the portal keeps. `relayChangeRequested` clears once the new pin matches the portal's relay. The device page's *Agent* card shows the result. The API writes `AGENT_RELAY_REPINNED` (migration 0182) once, for an authenticated signed heartbeat whose update check is newer than the stored one. It is recorded as the computer's own report, with no actor. Re-running with the same relay rewrites nothing and reports `relay re-applied locally`.
+- **Docs.** `docs/update-signing.md` has a new section, *Moving a computer to another relay*, that replaces "delete the pin file" with the new procedure, and has new troubleshooting rows. `docs/clients.md` points to it.
+- **The §212 check on `validate` changed form.** The relay flags used to be refused for every mode except install. They are now refused for `update` and `migrate`, which is the same guarantee for every mode that existed before, and `repin` requires them. The §212 check's line 1 asserts the new form. Separately, §212's window between the exit code and the relay note still holds: the repin line's comment sits above `res :=`.
+
+**Not covered.** The optional bootstrap `-Repin` switch was not built (`sec.windows-repin-bootstrap`, future): the bootstrap keeps its single `& $exe` line. Moving a fleet through GPO or Intune runs as SYSTEM, so `repin` refuses it on purpose. The account name and the report come from the computer. The command reaches a computer only after a signed agent built from 0.219 is published (`sudo rem0te-signed-publish`); an older agent answers `usage: …`. None of it has run on a real Windows endpoint. The Windows `Operator` (token elevation, the SYSTEM SID) is compiled by `GOOS=windows go vet` and has never been executed.
+
+### Tests
+
+- `internal/agent/agent_test.go`, `TestRepin*`:
+  - the move: the new pin with the previous pin and the account, the signed script run as an update with the new relay, the flags passed to stage 2, `relayChangeRequested` cleared, the exact last result, the operator checked in both stages, and a later update keeping the new pin;
+  - a hostile or malformed portal relay ignored and still reported;
+  - a non-elevated operator, SYSTEM, an operator error and an unnamed platform refused with nothing run or written; SYSTEM refused in stage 2 on its own;
+  - eight malformed flag sets refused;
+  - a computer with no pin refused;
+  - the pin left unchanged when a later check (an unsigned RustDesk build) fails;
+  - the same relay not treated as a move;
+  - the account name made inert.
+- `e2e-agent-upgrade.mjs`, new section: the audit is written once with no actor, not again for the same report or an ordinary update, and not for an unauthenticated heartbeat (401) or a standard agent.
+- `go test ./...` and `GOOS=windows go vet ./...` in `tools/windows-installer`.
+
+Roadmap: `sec.windows-relay-repin` (complete, automated), `sec.windows-repin-bootstrap` (new, future)
+
 ## [0.218.0] — 2026-12-15 · *Alarum*
 
 The Credential rotation monitor no longer waits a day to say a handed-out RustDesk password still works when the server already knows it: a device's confirmation the server refused, and a rotation after someone lost access that could not be staged, now raise on the next monitoring pass.

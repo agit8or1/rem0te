@@ -18745,7 +18745,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const s1 = fn('stage1');
   const s2 = fn('stage2');
   check('§212: the agent takes --relay-host/--relay-key for install only, both or neither, each against the pattern the portal stores and the signed script checks',
-    /if o\.Mode != ModeInstall \{\s*return fmt\.Errorf\("%w: --relay-host and --relay-key are for install only/.test(v)
+    // 0.219 (§214): the form changed with repin; update and migrate still refuse the flags.
+    /if o\.Mode == ModeUpdate \|\| o\.Mode == ModeMigrate \{\s*return fmt\.Errorf\("%w: --relay-host and --relay-key are for install and repin only/.test(v)
       && /if !ValidRelayHost\(o\.RelayHost\) \{/.test(v) && /if !ValidRelayKey\(o\.RelayKey\) \{/.test(v)
       && /func ValidRelayHost\(h string\) bool \{ return ValidHost\(h\) \}/.test(ag) && /func ValidRelayKey\(k string\) bool \{ return keyRE\.MatchString\(k\) \}/.test(ag)
       && /keyRE\s+= regexp\.MustCompile\(`\^\[A-Za-z0-9\+\/\]\{16,512\}=\{0,2\}\$`\)/.test(ag)
@@ -18827,6 +18828,59 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const p213 = md.indexOf('§213 (0.218)');
   check('§213: docs/security-invariants.md has the paragraph, and it says no real device or mail server has been through it',
     p213 > 0 && md.slice(p213, p213 + 5000).includes('**No real device, mail server or webhook receiver has been through it.**'), 'docs/security-invariants.md');
+}
+
+{
+  // §214 (0.219): the local relay re-pin — an elevated administrator at the computer, never SYSTEM, never the portal.
+  const ag = read('tools/windows-installer/internal/agent/agent.go');
+  const fn = (name) => ag.slice(ag.indexOf(`func ${name}(`), ag.indexOf('\n}\n', ag.indexOf(`func ${name}(`)));
+  const v = ag.slice(ag.indexOf('func (o *Options) validate('), ag.indexOf('func ValidRelayHost('));
+  const run = fn('Run');
+  const op = fn('repinOperator');
+  const plan = fn('planRepin');
+  const s2 = fn('stage2');
+  check('§214: repin needs both flags and takes no claim token or nonce; update and migrate still refuse the flags',
+    /if o\.Mode == ModeRepin \{\s*if o\.RelayHost == "" \|\| o\.RelayKey == "" \{\s*return fmt\.Errorf/.test(v)
+      && /if o\.ClaimToken != "" \|\| o\.Nonce != "" \{\s*return fmt\.Errorf\("%w: repin takes no claim token and no update nonce"/.test(v)
+      && /if !ValidRelayHost\(o\.RelayHost\) \{/.test(v) && /if !ValidRelayKey\(o\.RelayKey\) \{/.test(v),
+    'agent.go validate');
+  check('§214: both stages check the operator before anything is fetched: a platform that cannot say, an error, SYSTEM and an unelevated token are refused',
+    run.indexOf('if o.Mode == ModeRepin {') > 0 && run.indexOf('repinOperator(p)') > 0 && run.indexOf('repinOperator(p)') < run.indexOf('o.trustClient(p)')
+      && /lo, ok := p\.\(LocalOperator\)\s*if !ok \{\s*return "", fmt\.Errorf\("%w: repin cannot tell who is running it/.test(op)
+      && /case err != nil:\s*return "", fmt\.Errorf/.test(op) && /case system:\s*return "", fmt\.Errorf/.test(op) && /case !elevated:\s*return "", fmt\.Errorf/.test(op)
+      && /name = operatorUnsafe\.ReplaceAllString\(name, "_"\)/.test(op)
+      && /system := u\.User\.Sid\.IsWellKnown\(windows\.WinLocalSystemSid\)/.test(read('tools/windows-installer/platform_windows.go'))
+      && /return name, tok\.IsElevated\(\), system, nil/.test(read('tools/windows-installer/platform_windows.go')),
+    'agent.go Run / repinOperator / platform_windows.go Operator');
+  check('§214: the new pin is the command\'s with the old one recorded, a computer with no pin is refused, and the pin is written only after every check, right before the script',
+    /existing, ok := readPin\(o\.Paths\.PinFile\(\)\)\s*if !ok \{\s*return nil, fmt\.Errorf/.test(plan)
+      && /Host: o\.RelayHost, Key: o\.RelayKey,/.test(plan) && /Source: PinSourceRepin, RepinnedBy: who,/.test(plan) && /Previous: &PinPrior\{/.test(plan)
+      && !/os\.WriteFile/.test(plan)
+      && s2.indexOf('if rp != nil && rp.changed {') > s2.indexOf('c.Fetch(rdName, rdExe)') && s2.indexOf('if rp != nil && rp.changed {') < s2.indexOf('p.RunInstaller(script, pf)')
+      && /if scriptMode == ModeRepin \{\s*scriptMode = ModeUpdate\s*\}/.test(s2) && /Mode: scriptMode, Host: pin\.Host, Key: pin\.Key,/.test(s2),
+    'agent.go planRepin / stage2');
+  check('§214: the re-pin is reported before the relay note, and the portal audits it once, from an authenticated signed report, with no actor',
+    /if rp != nil \{\s*res \+= "; " \+ rp\.summary\(\)\s*\}\s*if relayChange \{/.test(s2)
+      && /const RepinMarker = "relay re-pinned locally by "/.test(ag)
+      && (() => {
+        const es = read('apps/api/src/enrollment/enrollment.service.ts');
+        return /export const RELAY_REPIN_MARKER = 'relay re-pinned locally by ';/.test(es)
+          && /if \(authenticated && mayAct && dto\.updateChannel === 'signed' && relayRepinReported\(dto, identity\?\.agentUpdateCheckedAt \?\? null\)\) \{\s*await this\.audit\.log\(\{/.test(es)
+          && /action: 'AGENT_RELAY_REPINNED', resource: 'endpoint'/.test(es)
+          && /return !storedCheckedAt \|\| new Date\(dto\.agentUpdateCheckedAt as string\)\.getTime\(\) > storedCheckedAt\.getTime\(\);/.test(es);
+      })()
+      && /ADD VALUE 'AGENT_RELAY_REPINNED'/.test(read('apps/api/prisma/migrations/0182_agent_relay_repinned/migration.sql')),
+    'agent.go stage2 / enrollment.service.ts / migration 0182');
+  check('§214: the heartbeat never runs repin (its agent calls are fixed argument lists)',
+    !/'repin'|"repin"|\brepin\b/.test(read('apps/api/src/public/windows-script.ts')), 'windows-script.ts');
+  const md = read('docs/security-invariants.md');
+  const p214 = md.indexOf('§214 (0.219)');
+  check('§214: the paragraph is in docs/security-invariants.md and says it has never run on a real Windows endpoint; CI runs the Go tests and the e2e',
+    p214 > 0 && md.slice(p214, p214 + 8000).includes('**It has never run on a\nreal Windows endpoint**')
+      && /func TestRepinOperatorRefused/.test(read('tools/windows-installer/internal/agent/agent_test.go')) && /func TestRepinMovesPinAndReconfigures/.test(read('tools/windows-installer/internal/agent/agent_test.go'))
+      && /section\('A local relay re-pin is audited once/.test(read('apps/api/scripts/e2e-agent-upgrade.mjs')) && /\bagent-upgrade\b/.test(read('scripts/run-e2e.sh'))
+      && /go test/.test(read('.github/workflows/ci.yml')) && /repin --relay-host/.test(read('docs/update-signing.md')),
+    'docs / tests / ci.yml / run-e2e.sh');
 }
 
 if (failures.length > 0) {

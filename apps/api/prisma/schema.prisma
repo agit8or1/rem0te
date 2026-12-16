@@ -298,6 +298,8 @@ enum ActivityAction {
   AGENT_MIGRATION_CANCELLED
   AGENT_MIGRATION_COMPLETED
   AGENT_DUAL_REPORT
+  // 0.219 (§214): a signed Windows agent reported an administrator's local relay re-pin.
+  AGENT_RELAY_REPINNED
   // 0.37: automatic migration to the signed agent, canary first.
   AGENT_AUTO_MIGRATION_SETTINGS_CHANGED
   AGENT_AUTO_MIGRATION_CANARY_CHOSEN

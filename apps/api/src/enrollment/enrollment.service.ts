@@ -909,7 +909,7 @@ export class EnrollmentService {
     // heartbeat — keeps liveness and nothing else.
     const now = new Date();
     const identity = authenticated && node.endpointId
-      ? await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { updateChannel: true, signedSeenAt: true, legacySeenAt: true, customerId: true, tenantId: true } })
+      ? await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { updateChannel: true, signedSeenAt: true, legacySeenAt: true, customerId: true, tenantId: true, agentUpdateCheckedAt: true } })
       : null;
     // 0.57 (§70): a computer in the unassigned pool reports and is inspected,
     // and is handed nothing to do until it is adopted.
@@ -1044,6 +1044,20 @@ export class EnrollmentService {
       where: { id: node.endpointId },
       data: updateData,
     });
+
+    // 0.219 (§214, sec.windows-relay-repin): an administrator at a signed
+    // Windows computer moved its relay pin with `rem0te-agent.exe repin`.
+    // The agent says so in its last result; the first heartbeat carrying that
+    // result (a check newer than the one stored) is recorded once. It is the
+    // computer's own report — the portal neither asked for nor can cause a
+    // re-pin — so it is audited as reported, never acted on.
+    if (authenticated && mayAct && dto.updateChannel === 'signed' && relayRepinReported(dto, identity?.agentUpdateCheckedAt ?? null)) {
+      await this.audit.log({
+        tenantId: node.tenantId ?? undefined,
+        action: 'AGENT_RELAY_REPINNED', resource: 'endpoint', resourceId: node.endpointId,
+        meta: { rustdeskId: dto.rustdeskId, reportedResult: deviceText(dto.agentUpdateResult, 200) ?? null, checkedAt: dto.agentUpdateCheckedAt ?? null, reportedBy: 'device' },
+      }).catch((e) => this.logger.warn(`Relay re-pin audit failed for ${node.endpointId}: ${String(e)}`));
+    }
 
     // 0.51 (§64): a report that does not say signed, from a computer the
     // signed agent reports from, is answered with liveness and nothing else —
@@ -2005,6 +2019,22 @@ export class EnrollmentService {
 function signedCheckedSince(dto: { updateChannel?: string; agentUpdateCheckedAt?: string }, dispatchedAt: Date): boolean {
   if (dto.updateChannel !== 'signed' || !dto.agentUpdateCheckedAt || !plausibleCheck(dto.agentUpdateCheckedAt)) return false;
   return new Date(dto.agentUpdateCheckedAt).getTime() > dispatchedAt.getTime();
+}
+
+/**
+ * What the signed agent's `repin` writes into its last result (0.219, §214):
+ * RepinMarker in tools/windows-installer/internal/agent/agent.go. Keep the two
+ * the same.
+ */
+export const RELAY_REPIN_MARKER = 'relay re-pinned locally by ';
+
+/**
+ * A heartbeat reporting a re-pin it has not reported before: a plausible
+ * update check newer than the stored one, whose result carries the marker.
+ */
+export function relayRepinReported(dto: { agentUpdateCheckedAt?: string; agentUpdateResult?: string }, storedCheckedAt: Date | null): boolean {
+  if (!dto.agentUpdateResult || !dto.agentUpdateResult.includes(RELAY_REPIN_MARKER) || !plausibleCheck(dto.agentUpdateCheckedAt)) return false;
+  return !storedCheckedAt || new Date(dto.agentUpdateCheckedAt as string).getTime() > storedCheckedAt.getTime();
 }
 
 /** A reported check time worth storing: not Go's zero time, not from the future. */
