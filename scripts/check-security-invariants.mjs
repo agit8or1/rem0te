@@ -4799,7 +4799,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'monitoring/monitoring.controller.ts': ['monitoring.autoticket', 'monitoring.notify'],
     'monitoring/alert-quality.controller.ts': ['monitoring.qualityrule'],
     'offboarding/offboarding.controller.ts': ['permissions.change'],
-    'offboarding/offboarding.service.ts': ['credential.rotate'],
+    // 0.222 (§217): attesting that a password the server cannot rotate was changed on the device.
+    'offboarding/offboarding.service.ts': ['credential.attest', 'credential.rotate'],
     'passkeys/passkeys.controller.ts': ['passkey.manage'],
     'patching/patching.controller.ts': ['patching.policy'],
     'patching/series.service.ts': ['patching.override'],
@@ -18976,6 +18977,61 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /0\.221 \(§216\): the signer admits it as covered by the downgrade review/.test(read('apps/api/scripts/e2e-script-high-risk.mjs')) && /\bscript-high-risk\b/.test(read('scripts/run-e2e.sh')),
     'docs / ci.yml / unit-approval-signer.mjs');
   console.log('\n§216 the approval signer\'s per-script risk history (0.221)');
+}
+
+{
+  // §217 (0.222): the credential rotation monitor raises for a password the server can never rotate,
+  // and only a person's audited, stepped-up attestation (or the device) ends it (sec.rotation-notify-unrotatable).
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const ra = code(read('apps/api/src/monitoring/rotation-alerts.ts'));
+  const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  const reasons = (ra.match(/export const UNROTATABLE_ALERT_REASONS = \{([\s\S]*?)\n\} as const;/) ?? [])[1] ?? '';
+  const keys = [...reasons.matchAll(/^\s{2}(\w+): \{/gm)].map((m) => m[1]);
+  check('§217: exactly two unrotatable reasons (Linux/macOS, Managed Secure Access); an attested or staged row does not count',
+    JSON.stringify(keys) === JSON.stringify(['read_only_agent', 'msa_managed'])
+      && /if \(row\.stagedAt \|\| row\.attestedAt\) return null;/.test(ra), JSON.stringify(keys));
+  check('§217: governed by notStaged; ends on an acknowledgement after the revocation, a staging since holds, the Managed agent\'s report after the disclosure ends it',
+    /const unrotatable = !!i\.notStaged && !!unrot && !\(i\.ackAt !== null && i\.ackAt >= unrot\.at\) && !\(pending && i\.pendingAt! >= unrot\.at\)\s*&& msaK\?\.knowledge !== 'replaced_reported' \? unrot : null;/.test(ra)
+      && /if \(m\.securedAt !== null && Number\.isFinite\(m\.securedAt\) && m\.securedAt >= shownBy\)/.test(ra), 'rotation-alerts.ts');
+  const breach = (ra.match(/if \(unrotatable\) \{[\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  const clear = ra.slice(ra.indexOf('export function attestedClearNote('), ra.indexOf('export function rotationAlertVerdict('));
+  check('§217: the alert says change it on the device and never "rotated"; the clear says "attested by" and that the server did not change or verify it',
+    breach.includes('password must be changed on the device after access was revoked') && breach.includes('does not verify the change') && breach.includes('does not end a session already open')
+      && !/\brotated\b/i.test(breach) && /Cleared: attested by \$\{by\} at /.test(clear) && clear.includes('The server did not change it and cannot verify it') && !/\brotated\b/i.test(clear), 'rotation-alerts.ts');
+  const rf = code((mon.match(/\n  private async evaluateRotationRules\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  check('§217: the sweep reads the Managed rows and, for an open unrotatable alert only, the attestation rows; it writes nothing new',
+    /msaManagedComputer\.findMany\(\{ where: \{ endpointId: \{ in: msaIds \} \}, select: \{ endpointId: true, state: true, legacySecuredAt: true \} \}\)/.test(rf)
+      && /action: 'ENDPOINT_PASSWORD_CHANGE_ATTESTED', resourceId: \{ in: attestFor \}/.test(rf)
+      && /\?\.cause === 'unrotatable'\)\.map/.test(rf)
+      && !/\.(create|update|upsert|delete)\w*\(/.test(rf.replace(/this\.raise\(|this\.resolveOpen\(/g, '')), 'monitoring.service.ts');
+  const svc = read('apps/api/src/offboarding/offboarding.service.ts');
+  const att = svc.slice(svc.indexOf('  async attestPasswordChanged('), svc.indexOf('  /**', svc.indexOf('  async attestPasswordChanged(')));
+  const order = (src, ...xs) => { let at = -1; for (const x of xs) { const i = src.indexOf(x, at + 1); if (i < 0 || i < at) return false; at = i; } return true; };
+  check('§217: attest: not a technician, computers:edit, the case visible, the computer visible, attestable, then assertFresh(credential.attest), then the audit with logOrFail, then the write',
+    order(att, 'actor.technician', 'CAP.COMPUTERS_EDIT', "NotFoundException('Offboarding case not found')", 'endpointVisibilityWhere(', "code: 'NOT_ATTESTABLE'", "code: 'ALREADY_ATTESTED'",
+      "assertFresh(freshMethod, { action: 'credential.attest'", 'this.audit.logOrFail(', "action: 'ENDPOINT_PASSWORD_CHANGE_ATTESTED'", 'verifiedByServer: false', 'offboardingCase.updateMany(')
+      && /where: \{ id, steps: \{ equals: cur\.steps as Prisma\.InputJsonValue \} \}/.test(att), 'offboarding.service.ts attestPasswordChanged');
+  const ctl = read('apps/api/src/offboarding/offboarding.controller.ts');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  check('§217: the route names its step-up and computers:edit; credential.attest is a catalog key defaulting to off; 0183 adds only the audit action',
+    /@StepUp\('credential\.attest'\)\s*@ObjectScope\('filtered', 'owner'\)\s*@Post\('offboarding\/:id\/rotations\/:endpointId\/attest'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl)
+      && /\{ key: 'credential\.attest', group: 'Devices & enrolment', label: '[^']+', default: 'off',/.test(cat)
+      && /^ALTER TYPE "ActivityAction" ADD VALUE 'ENDPOINT_PASSWORD_CHANGE_ATTESTED';$/m.test(read('apps/api/prisma/migrations/0183_password_change_attested/migration.sql'))
+      && !/CREATE TABLE|ADD COLUMN|DROP /i.test(read('apps/api/prisma/migrations/0183_password_change_attested/migration.sql').replace(/^--.*$/gm, '')), 'controller / catalog / 0183');
+  const rr = read('apps/api/src/offboarding/revocation-rotation.ts');
+  const attText = (rr.match(/case 'attested':[\s\S]*?return `([^`]*)`;/) ?? [])[1] ?? '';
+  check('§217: the case row for an attested password says "attested by", never rotated or verified',
+    attText.startsWith('Changed on the device, attested by ') && !/\brotated\b/i.test(attText) && attText.includes('cannot verify the change'), attText.slice(0, 120));
+  const e2e = read('apps/api/scripts/e2e-rotation-alerts.mjs');
+  const web = read('apps/web/app/(app)/offboarding/[id]/page.tsx');
+  check('§217: e2e-rotation-alerts proves raise, refusal without permission and without step-up, the audited attestation resolving it, the Windows path unchanged; the case page asks with useConfirm and a StatusBadge',
+    /cause === 'unrotatable'/.test(e2e) && /STEP_UP_REQUIRED/.test(e2e) && /'credential\.attest': 'ask'/.test(e2e) && /ENDPOINT_PASSWORD_CHANGE_ATTESTED/.test(e2e) && /NOT_ATTESTABLE/.test(e2e) && /Cleared: attested by /.test(e2e)
+      && /\brotation-alerts\b/.test(read('scripts/run-e2e.sh')) && /unit-rotation-alerts\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /useConfirm\(\)/.test(web) && /<StatusBadge tone="warning" label="Change on the device"/.test(web) && /offboardingApi\.attest\(/.test(web) && !/window\.confirm/.test(web), 'e2e / run-e2e.sh / ci.yml / case page');
+  const md = read('docs/security-invariants.md');
+  const p217 = md.indexOf('§217 (0.222)');
+  check('§217: docs/security-invariants.md has the paragraph, and it says no real device has been through it and the server never checks the change',
+    p217 > 0 && md.slice(p217, p217 + 7000).includes('**No real device, mail server or webhook receiver has been\nthrough it, and the server never checks a password changed on a device.**'), 'docs/security-invariants.md');
 }
 
 if (failures.length > 0) {

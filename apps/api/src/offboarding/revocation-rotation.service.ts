@@ -203,6 +203,8 @@ export class RevocationRotationService implements OnModuleInit {
     const tenantId = customerId ? (await this.prisma.customer.findUnique({ where: { id: customerId }, select: { tenantId: true } }))?.tenantId ?? fallbackTenantId : fallbackTenantId;
     const rotations = rows.map((r) => ({
       endpointId: r.endpointId, name: r.name, stagedAt: r.outcome === 'staged' ? r.stagedAt : null,
+      // 0.222 (§217): when this person was last shown it, for what the server knows afterwards.
+      disclosedAt: r.disclosedToPersonAt,
       ...(r.outcome === 'failed' ? { error: r.error } : {}),
       ...(r.outcome === 'held' || r.outcome === 'not_rotatable' ? { notStaged: r.reason, notStagedText: r.text } : {}),
     }));

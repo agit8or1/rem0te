@@ -747,6 +747,8 @@ export const offboardingApi = {
   disclosedCredentials: (businessId?: string) =>
     api.get('/offboarding/disclosed-credentials', { params: businessId ? { businessId } : {} }),
   rotateDisclosed: (data: { businessId?: string; endpointIds?: string[] }) => api.post('/offboarding/rotate-disclosed', data),
+  /** 0.222 (§217): attest that a password the server cannot rotate was changed on the device. */
+  attest: (caseId: string, endpointId: string) => api.post(`/offboarding/${encodeURIComponent(caseId)}/rotations/${encodeURIComponent(endpointId)}/attest`, {}),
 };
 
 /** 0.162 (§153): Settings → Security → Remote access. */

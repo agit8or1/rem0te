@@ -2343,6 +2343,13 @@ const SECTIONS: Section[] = [
           device&apos;s agent confirms it; until then the old password still works.
         </p>
         <p>
+          On a Linux, macOS or Managed Secure Access device Rem0te cannot rotate the password at all. From 0.222 the
+          Credential rotation monitor raises an alert saying the password must be changed on the device. Change it
+          there, then choose <strong className="text-foreground">Attest password changed</strong> on the offboarding
+          case. The alert clears on that attestation, which is audited under your name. Rem0te does not check the
+          change, and the case reads &ldquo;attested by&rdquo; you, never &ldquo;rotated&rdquo;.
+        </p>
+        <p>
           <strong className="text-foreground">Legacy sessions already open are not ended.</strong> A RustDesk connection
           made with a permanent password continues until it ends; only Unlock remote desktop (an approved action) ends
           every session on that device at once. A Managed Secure Access session is revoked and shown as ended only when

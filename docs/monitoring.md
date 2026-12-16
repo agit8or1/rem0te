@@ -245,7 +245,7 @@ automatically, and a Business User does not see it but still sees each device's 
 ### Credential rotation (0.211)
 
 **Credential rotation** alerts when a device's RustDesk password should have been replaced and has not
-been ([connecting.md](connecting.md#rotate-after-use-0194)). Two causes, one alert per device, keyed
+been ([connecting.md](connecting.md#rotate-after-use-0194)). Five causes, one alert per device, keyed
 `<monitor>:<computer>`:
 
 - **overdue**: a rotation was staged (by rotate after use, by someone losing access, or with *Rotate
@@ -262,13 +262,30 @@ been ([connecting.md](connecting.md#rotate-after-use-0194)). Two causes, one ale
   failed, a remote containment pause held it, the device has no device secret, or it runs the read-only
   standard agent (`notStaged`, default on). It ends only when the device acknowledges a rotation at or after
   that revocation: remove the cause (retry, lift the pause, re-run the installer, migrate to the signed
-  agent), then *Rotate credential*. A Linux or macOS device, a Managed Secure Access one, and an archived or
-  unassigned one are **not** raised: the server can never stage a rotation there nor hear one acknowledged,
-  so the alert could never end honestly. The offboarding case lists them.
+  agent), then *Rotate credential*. An archived or unassigned device is **not** raised. Until 0.222 a Linux,
+  macOS or Managed Secure Access device was not raised either;
+- **cannot be rotated** (0.222, cause `unrotatable`): the same revocation on a Linux or macOS device, or one in
+  Managed Secure Access, where the server can never stage a rotation. The alert says so plainly: someone must
+  change the RustDesk permanent password **on the device**. Its end is one the server can record: a person
+  with `computers:edit` on the device opens the offboarding case and chooses *Attest password changed*
+  (asking to confirm it is you when *Attesting a password changed on the device*, `credential.attest`, is on
+  under *Settings → Confirm it is you*; off by default, like every key but two). The attestation is audited
+  first (`ENDPOINT_PASSWORD_CHANGE_ATTESTED`, with the person's address and `verifiedByServer: false`) and
+  written on the case's row, and on every other open case's row for that device; the alert then clears on
+  the next monitoring pass with *Cleared: attested by &lt;person&gt; at &lt;time&gt; that the password was changed on
+  the device. The server did not change it and cannot verify it.* The server never says it rotated or
+  verified anything here. It also ends if the device acknowledges a rotation after the revocation (a Managed
+  device rolled back to Legacy is rotated), and a rotation staged since holds it. For a **Managed Secure
+  Access** device the alert says what the server knows about the disclosed password, from the agent's own
+  report only: if the agent reported replacing the permanent password with one nobody is told after it was
+  shown, the alert is not raised (or clears) because, as far as the server knows, it no longer opens the
+  device. If it did not, as far as the server knows the password still opens the device. The server never
+  reads RustDesk's password back, so it cannot tell whether someone changed it there. Changing a password does not end a session
+  already open with it. Governed by the same `notStaged` toggle.
 
 `refused` and `notStaged` arrived in 0.218 and are on by default, so a monitor added in 0.211 raises them
 too; untick them on the monitor to keep the 0.211 behaviour. When several causes hold, the alert names the
-first of overdue, refused, failed, not staged.
+first of overdue, refused, failed, not staged, cannot be rotated.
 
 It is not in *Add recommended* and has its own kind set; it runs on the same cadence as the kinds above and
 reads only what the server already stores (the rotation columns, the rotate-after-use job, the server's
@@ -277,7 +294,8 @@ is asked of the agent. **Staged is not done**: while an open alert's device has 
 the alert stays open and its title says a new rotation is staged and not acknowledged. It clears when the
 device acknowledges a new password (*Cleared: the device acknowledged a new password*), or when nothing is
 pending, refused, given up or left unstaged any more (*Cleared: no rotation is overdue, refused, given up or
-left unstaged …*, which says no acknowledgement was recorded). Its evidence is the server's stored record, never fresh telemetry.
+left unstaged …*, which says no acknowledgement was recorded), or, for a password the server cannot rotate,
+when a person attests the change (*Cleared: attested by …*). Its evidence is the server's stored record, never fresh telemetry.
 
 The alert carries the device's name, the cause, when the rotation was staged or the password handed out,
 whether it reached the device, the last acknowledgement, the attempt count, when a confirmation was

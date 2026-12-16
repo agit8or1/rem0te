@@ -39,6 +39,24 @@
  *     alert, and the device's acknowledgement resolves it. Neither alert,
  *     view or mail carries a password, secret or RustDesk ID.
  *
+ *   - 0.222 (§217, sec.rotation-notify-unrotatable): LINUX (a Linux
+ *     computer) and MANAGED (in Managed Secure Access, pending) were shown to
+ *     a second member, and WIN2 (Windows, with a device secret) too. The
+ *     owner suspends that member through the real route: WIN2 is staged as
+ *     before (no unrotatable alert, not attestable), LINUX and MANAGED are
+ *     recorded not rotatable and raise (cause unrotatable), saying the
+ *     password must be changed on the device, MANAGED with what the server
+ *     knows (still opens), and the NOC is mailed. A Business User without
+ *     computers:edit is refused (403), one with it but not the case's owner
+ *     sees no case (404); with credential.attest set to ask, the owner without
+ *     a fresh step-up is refused (STEP_UP_REQUIRED) and nothing is written;
+ *     with one, the attestation is audited (ENDPOINT_PASSWORD_CHANGE_ATTESTED,
+ *     verifiedByServer false), written on the case row ("attested by"), a
+ *     second one is refused, and the alert resolves "attested by <owner>".
+ *     MANAGED's agent then reports replacing the permanent password (as
+ *     MsaManagedService writes it) and its alert resolves naming that report.
+ *     No alert, case view or note says "rotated".
+ *
  * Rows are synthetic: the staged rotations and the rotate-after-use job are
  * written to the database the way EndpointsService and RotateAfterUseService
  * write them; the acknowledgement goes through the API's own
@@ -143,6 +161,7 @@ const msg = (r) => `HTTP ${r.status} ${(typeof r.body === 'string' ? r.body : J(
 const waitFor = async (fn, ms = 30_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(500); } };
 const created = { businesses: [], users: [], endpoints: [] };
 let setGlobalPolicy = false;
+let savedAttest; // 0.222: the credential.attest confirm row as found (run-e2e.sh sets every key to ask)
 
 async function all() {
   await new Promise((r, j) => { server.once('error', j); server.listen(SINK_PORT, '127.0.0.1', r); });
@@ -171,11 +190,11 @@ async function all() {
   const userA = await mkUser('user-a', A, roleUser, { capabilities: ['computers:view', 'monitoring:alerts'] });
   const pcs = {};
   const secrets = [];
-  const mkPc = async (tag, biz, rot, { noSecret = false } = {}) => {
+  const mkPc = async (tag, biz, rot, { noSecret = false, platform = 'Windows 11 Pro' } = {}) => {
     const permanent = `${tag}-permanent-${sfx}-PWMARK`; const staged = `${tag}-staged-${sfx}-PWMARK`; const secret = randomBytes(32).toString('base64url'); const r = rid();
     const permanentCt = enc(permanent), stagedCt = rot.pendingAt ? enc(staged) : null;
     const ep = await prisma.endpoint.create({ data: {
-      tenantId: tenant.id, customerId: biz.id, name: `RA-${tag}-${sfx}`, hostname: `RA-${tag}`, platform: 'Windows 11 Pro', status: 'ACTIVE',
+      tenantId: tenant.id, customerId: biz.id, name: `RA-${tag}-${sfx}`, hostname: `RA-${tag}`, platform, status: 'ACTIVE',
       isOnline: true, isManaged: true, accessMode: 'ASSIGNED_USERS', lastSeenAt: new Date(), deviceClass: 'WORKSTATION',
       rustdeskNode: { create: {
         tenantId: tenant.id, rustdeskId: r, permanentPassword: permanentCt, agentSecretHash: noSecret ? null : sha(secret),
@@ -199,6 +218,16 @@ async function all() {
   const revokePc = await mkPc('REVOKE', A, { disclosedAt: new Date(Date.now() - 3 * HOUR) }, { noSecret: true });
   const member = await mkUser('member-a', A, roleUser, { capabilities: ['computers:view', 'computers:connect'] });
   await prisma.activityLog.create({ data: { tenantId: tenant.id, customerId: A.id, actorId: member.id, action: 'ENDPOINT_PASSWORD_REVEALED', resource: 'endpoint', resourceId: revokePc.id, createdAt: new Date(Date.now() - 3 * HOUR) } });
+  // 0.222: LINUX, MANAGED and WIN2, each shown to a second member.
+  const linuxPc = await mkPc('LINUX', A, { disclosedAt: new Date(Date.now() - 3 * HOUR) }, { platform: 'Linux (Ubuntu 24.04)' });
+  const msaPc = await mkPc('MANAGED', A, { disclosedAt: new Date(Date.now() - 3 * HOUR) });
+  const win2Pc = await mkPc('WIN2', A, { disclosedAt: new Date(Date.now() - 3 * HOUR) });
+  await prisma.msaManagedComputer.create({ data: { endpointId: msaPc.id, state: 'pending', requestedById: admin.id } });
+  // WIN2 runs the signed agent, so revocation rotation stages it (a standard agent is not staged, §205).
+  await prisma.endpoint.update({ where: { id: win2Pc.id }, data: { updateChannel: 'signed', signedSeenAt: new Date() } });
+  const member2 = await mkUser('member2-a', A, roleUser, { capabilities: ['computers:view', 'computers:connect'] });
+  for (const pc of [linuxPc, msaPc, win2Pc]) await prisma.activityLog.create({ data: { tenantId: tenant.id, customerId: A.id, actorId: member2.id, action: 'ENDPOINT_PASSWORD_REVEALED', resource: 'endpoint', resourceId: pc.id, createdAt: new Date(Date.now() - 2 * HOUR) } });
+  const userEdit = await mkUser('user-edit-a', A, roleUser, { capabilities: ['computers:view', 'computers:edit', 'monitoring:alerts'] });
   // Rotate after use gave up on FAIL's release: five failed stagings (RotateAfterUseService's row, with its error text).
   await prisma.rotateAfterUseJob.create({ data: { nodeId: failPc.rustdeskNode.id, endpointId: failPc.id, disclosedAt: failPc.rustdeskNode.passwordDisclosedAt, state: 'failed', attempts: 5, lastError: ERROR_MARKER, lastAttemptAt: new Date(Date.now() - HOUR) } });
   secrets.push(ERROR_MARKER);
@@ -207,7 +236,7 @@ async function all() {
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
   await waitUp();
-  const s = { admin: await login(admin.email), ownerA: await login(ownerA.email), userA: await login(userA.email) };
+  const s = { admin: await login(admin.email), ownerA: await login(ownerA.email), userA: await login(userA.email), userEdit: await login(userEdit.email) };
   const up = { admin: await stepUp(s.admin), ownerA: await stepUp(s.ownerA) };
   const rotAlerts = () => prisma.monitorAlert.findMany({ where: { kind: 'CREDENTIAL_ROTATION', customerId: { in: created.businesses } }, orderBy: { firstSeenAt: 'asc' } });
 
@@ -317,6 +346,78 @@ async function all() {
     check(/^Cleared: the device acknowledged a new password/.test(done?.resolveNote ?? '') && done.resolvedById === null, `${tag} resolved by the monitor, naming the acknowledgement`, J(done));
   }
 
+  section('0.222: a password the server cannot rotate raises; an attestation with a step-up, audited, ends it');
+  const noRotated = (x) => !/\brotated\b/i.test(typeof x === 'string' ? x : J(x));
+  r = await req('PATCH', `/users/${member2.id}/suspend`, { s: up.ownerA });
+  check([200, 201].includes(r.status), 'owner A suspends the second member LINUX, MANAGED and WIN2 were shown to (the real route)', msg(r));
+  const kase2 = await waitFor(async () => prisma.offboardingCase.findFirst({ where: { subjectUserId: member2.id, customerId: A.id }, orderBy: { startedAt: 'desc' } }), 15_000);
+  const row2 = (pc) => kase2?.steps?.rotations?.find((x) => x.endpointId === pc.id);
+  check(row2(linuxPc)?.notStaged === 'read_only_agent' && row2(msaPc)?.notStaged === 'msa_managed' && !!row2(win2Pc)?.stagedAt && !!row2(linuxPc)?.disclosedAt,
+    'revocation rotation records LINUX (Linux) and MANAGED (Managed Secure Access) as not rotatable, with the disclosure time, and stages WIN2 as before', J(kase2?.steps?.rotations));
+  const aLinux = await waitFor(async () => prisma.monitorAlert.findFirst({ where: { endpointId: linuxPc.id, kind: 'CREDENTIAL_ROTATION', state: { not: 'RESOLVED' } } }), 20_000);
+  const aMsa = await waitFor(async () => prisma.monitorAlert.findFirst({ where: { endpointId: msaPc.id, kind: 'CREDENTIAL_ROTATION', state: { not: 'RESOLVED' } } }), 20_000);
+  check(aLinux?.detail?.cause === 'unrotatable' && aLinux.detail.reason === 'read_only_agent' && aLinux.title === `${linuxPc.name}: password must be changed on the device after access was revoked (Linux or macOS)`
+      && aLinux.detail.revokedAt === kase2?.startedAt?.toISOString() && /change the password on the device/.test(aLinux.detail.note) && /does not verify/.test(aLinux.detail.note) && aLinux.dedupKey === `rotation:${linuxPc.id}`,
+    'LINUX raises: cause unrotatable, it says the server cannot change it and someone must change it on the device', J(aLinux));
+  check(aMsa?.detail?.cause === 'unrotatable' && aMsa.detail.reason === 'msa_managed' && aMsa.detail.managedSecureAccess?.stillOpens === 'still_opens' && aMsa.detail.managedSecureAccess.state === 'pending'
+      && /As far as the server knows, the disclosed password still opens the device/.test(aMsa.detail.note) && /cannot read the RustDesk password back/.test(aMsa.detail.note),
+    'MANAGED raises and states what the server knows: as far as it knows the disclosed password still opens the device, and it cannot read it back', J(aMsa));
+  check(noRotated(aLinux) && noRotated(aMsa) && /does not end a session already open/.test(aLinux?.detail?.note ?? ''), 'neither alert says "rotated", and neither claims a session ended');
+  await sleep(4000);
+  check(!(await prisma.monitorAlert.count({ where: { endpointId: win2Pc.id } })), 'Windows path unchanged: WIN2 is staged and raises no alert');
+  const mLinux = await waitMail((m) => m.to.includes(noc) && m.subject.includes(linuxPc.name), 20_000);
+  check(!!mLinux && noRotated(`${mLinux.subject}\n${mLinux.text}`), 'the NOC is mailed LINUX\'s alert, which does not say rotated', J(mLinux?.subject));
+  {
+    const views = [];
+    for (const a of [aLinux, aMsa].filter(Boolean)) views.push((await req('GET', `/monitoring/alerts/${a.id}`, { s: s.ownerA })).text);
+    const hay = [J(await rotAlerts()), ...views, ...mailTo(noc).map((m) => `${m.subject}\n${m.text}`)].join('\n');
+    const leak = secrets.filter((x) => hay.includes(x));
+    check(views.length === 2 && leak.length === 0 && !/PWMARK|SECRETMARK/.test(hay), 'no password, ciphertext, device secret or RustDesk ID in these alerts, their API views or the mail', `${leak.length} leaked`);
+  }
+  r = await req('GET', `/offboarding/${kase2?.id}`, { s: s.ownerA });
+  const vLinux = r.data?.rotations?.find((x) => x.endpointId === linuxPc.id);
+  const vMsa = r.data?.rotations?.find((x) => x.endpointId === msaPc.id);
+  check(r.status === 200 && vLinux?.state === 'not_staged' && vLinux.unrotatable === true && vLinux.canAttest === true && vMsa?.managedSecureAccess?.stillOpens === 'still_opens' && r.data.rotationSummary.awaitingAttestation === 2,
+    'the case shows both as to change on the device, attestable, MANAGED with what the server knows', msg(r));
+  const attestUrl = (pc) => `/offboarding/${kase2?.id}/rotations/${pc.id}/attest`;
+  const attestRows = () => prisma.activityLog.count({ where: { action: 'ENDPOINT_PASSWORD_CHANGE_ATTESTED', resourceId: { in: [linuxPc.id, msaPc.id, win2Pc.id] } } });
+  r = await req('POST', attestUrl(linuxPc), { s: s.userA });
+  check(r.status === 403, 'a Business User without computers:edit cannot attest (403)', msg(r));
+  r = await req('POST', attestUrl(linuxPc), { s: s.userEdit });
+  check(r.status === 404, 'a Business User with computers:edit who is not the case\'s owner sees no case (404)', msg(r));
+  r = await req('POST', attestUrl(win2Pc), { s: await stepUp(s.ownerA) });
+  check(r.status === 409 && r.body?.code === 'NOT_ATTESTABLE', 'WIN2 (Windows, rotated by the server) cannot be attested (409 NOT_ATTESTABLE)', msg(r));
+  savedAttest = (await prisma.confirmPolicy.findUnique({ where: { key: 'credential.attest' } })) ?? null;
+  r = await req('PUT', '/security/confirm-policy', { s: await stepUp(s.admin), body: { values: { 'credential.attest': 'ask' } } });
+  check(r.status === 200, 'the Platform Admin sets "Attesting a password changed on the device" to ask', msg(r));
+  r = await req('POST', attestUrl(linuxPc), { s: s.ownerA });
+  check(r.status === 403 && r.body?.code === 'STEP_UP_REQUIRED' && r.body?.action === 'credential.attest', 'owner A without a fresh step-up is refused (STEP_UP_REQUIRED, credential.attest)', msg(r));
+  check((await attestRows()) === 0 && !(await prisma.offboardingCase.findUnique({ where: { id: kase2?.id ?? '' } }))?.steps?.rotations?.some((x) => x.attestedAt), 'nothing was audited or written by the refused attempts');
+  check((await prisma.monitorAlert.findUnique({ where: { id: aLinux?.id ?? '' } }))?.state !== 'RESOLVED', 'LINUX\'s alert is still open');
+  const tAttest = new Date(Date.now() - 1000);
+  r = await req('POST', attestUrl(linuxPc), { s: await stepUp(s.ownerA) });
+  const vAtt = r.data?.rotations?.find((x) => x.endpointId === linuxPc.id);
+  check(r.status === 200 && vAtt?.state === 'attested' && vAtt.attestedBy === ownerA.email && /^Changed on the device, attested by /.test(vAtt.status ?? '') && noRotated(vAtt.status) && vAtt.canAttest === false,
+    'with a step-up, owner A attests: the case row reads "attested by" them, never rotated', msg(r));
+  const attRow = await prisma.activityLog.findFirst({ where: { action: 'ENDPOINT_PASSWORD_CHANGE_ATTESTED', resourceId: linuxPc.id, createdAt: { gte: tAttest } } });
+  check(attRow?.actorId === ownerA.id && attRow.metadata?.verifiedByServer === false && attRow.metadata?.attestedBy === ownerA.email && attRow.metadata?.reason === 'read_only_agent' && attRow.metadata?.caseIds?.includes(kase2?.id),
+    'audited: ENDPOINT_PASSWORD_CHANGE_ATTESTED, by owner A, verifiedByServer false, naming the case', J({ actorId: attRow?.actorId, metadata: attRow?.metadata }));
+  const stored = (await prisma.offboardingCase.findUnique({ where: { id: kase2?.id ?? '' } }))?.steps?.rotations?.find((x) => x.endpointId === linuxPc.id);
+  check(stored?.attestedById === ownerA.id && stored.attestedBy === ownerA.email && !!stored.attestedAt && stored.notStaged === 'read_only_agent' && !stored.stagedAt, 'recorded on the offboarding case\'s row (who, when), still not staged', J(stored));
+  r = await req('POST', attestUrl(linuxPc), { s: await stepUp(s.ownerA) });
+  check(r.status === 409 && r.body?.code === 'ALREADY_ATTESTED', 'a second attestation is refused (409 ALREADY_ATTESTED)', msg(r));
+  const okLinux = await waitFor(async () => { const a = await prisma.monitorAlert.findUnique({ where: { id: aLinux?.id ?? '' } }); return a?.state === 'RESOLVED' ? a : null; });
+  check(okLinux?.resolveNote?.startsWith(`Cleared: attested by ${ownerA.email} at `) && /did not change it and cannot verify it/.test(okLinux.resolveNote) && noRotated(okLinux.resolveNote) && okLinux.resolvedById === null,
+    'LINUX\'s alert resolves on the attestation: "attested by" owner A, and the server says it did not change or verify it', J(okLinux));
+  await sleep(4000);
+  check(!(await prisma.monitorAlert.count({ where: { endpointId: linuxPc.id, state: { not: 'RESOLVED' } } })), 'and it is not raised again');
+  // MANAGED's agent reports replacing the permanent password (MsaManagedService writes verified, then legacySecuredAt).
+  await prisma.msaManagedComputer.update({ where: { endpointId: msaPc.id }, data: { state: 'verified', verifiedAt: new Date(), verifiedById: admin.id, legacySecuredAt: new Date() } });
+  const okMsa = await waitFor(async () => { const a = await prisma.monitorAlert.findUnique({ where: { id: aMsa?.id ?? '' } }); return a?.state === 'RESOLVED' ? a : null; });
+  check(/^Cleared: the Managed Secure Access agent reported replacing the permanent password/.test(okMsa?.resolveNote ?? '') && noRotated(okMsa?.resolveNote ?? ''), 'MANAGED\'s alert resolves when its agent reports replacing the permanent password, naming that report', J(okMsa));
+  r = await req('GET', `/offboarding/${kase2?.id}`, { s: s.ownerA });
+  check(r.data?.rotations?.find((x) => x.endpointId === msaPc.id)?.managedSecureAccess?.stillOpens === 'replaced_reported', 'the case says, as far as the server knows, MANAGED\'s disclosed password no longer opens it', msg(r));
+
   section('Lifecycle: staged again is not done; the device acknowledging resolves');
   // A rotation is staged for FAIL (as EndpointsService.stagePendingPassword writes it).
   const failStaged = `FAIL-restaged-${sfx}-PWMARK`;
@@ -363,6 +464,11 @@ async function cleanup() {
     await prisma.monitorNotifyPolicy.deleteMany({ where: { scopeKey: { in: ids.map((i) => `b:${i}`) } } }).catch(() => undefined);
     if (setGlobalPolicy) await prisma.monitorNotifyPolicy.deleteMany({ where: { scopeKey: 'global' } });
     await prisma.rotateAfterUseJob.deleteMany({ where: { endpointId: { in: eps } } });
+    await prisma.msaManagedComputer.deleteMany({ where: { endpointId: { in: eps } } }).catch(() => undefined);
+    if (savedAttest !== undefined) {
+      await prisma.confirmPolicy.deleteMany({ where: { key: 'credential.attest' } }).catch(() => undefined);
+      if (savedAttest) await prisma.confirmPolicy.create({ data: { key: 'credential.attest', value: savedAttest.value, updatedById: savedAttest.updatedById } }).catch(() => undefined);
+    }
     await prisma.offboardingCase.deleteMany({ where: { subjectUserId: { in: created.users } } });
     await prisma.emailRecipient.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.smtpSettings.deleteMany({});

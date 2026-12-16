@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -13,10 +13,21 @@ import { AccessRevocationEvents } from './access-revocation-events';
 import { RevocationRotationService, type RevocationRotationResult } from './revocation-rotation.service';
 import { LEGACY_SESSION_WARNING, MANAGED_SESSION_NOTE, NOT_ROTATABLE_TEXT, rotationStatusText, type RotationRowState } from './revocation-rotation';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { msaPasswordKnowledge, UNROTATABLE_ALERT_REASONS } from '../monitoring/rotation-alerts';
 import { NOT_DELIVERED_STANDARD, NOT_DELIVERED_STANDARD_TEXT } from '../update-trust/standard-agent';
 
-/** One rotation as recorded on a case: staged (stagedAt), refused (error), or not staged with the reason. */
-interface CaseRotation { endpointId: string; name: string; stagedAt: string | null; error?: string; notStaged?: string; notStagedText?: string }
+/**
+ * One rotation as recorded on a case: staged (stagedAt), refused (error), or
+ * not staged with the reason. 0.222 (§217): `disclosedAt` (when this person
+ * was last shown the password, from new cases on), and for a row the server
+ * can never stage (UNROTATABLE_ALERT_REASONS) a person's attestation that
+ * the password was changed on the device: who and when. Never "rotated".
+ */
+interface CaseRotation {
+  endpointId: string; name: string; stagedAt: string | null; error?: string; notStaged?: string; notStagedText?: string;
+  disclosedAt?: string;
+  attestedAt?: string; attestedById?: string; attestedBy?: string;
+}
 
 export type StepState = 'done' | 'pending' | 'skipped' | 'failed';
 export interface OffboardingStep { key: string; label: string; state: StepState; detail?: string; count?: number }
@@ -335,7 +346,7 @@ export class OffboardingService {
     for (const r of auto) {
       if (r.outcome === 'staged') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: r.stagedAt });
       else if (r.outcome === 'failed') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: null, error: r.error });
-      else if (r.outcome === 'held' || r.outcome === 'not_rotatable') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: null, notStaged: r.reason, notStagedText: r.text });
+      else if (r.outcome === 'held' || r.outcome === 'not_rotatable') rotations.push({ endpointId: r.endpointId, name: r.name, stagedAt: null, notStaged: r.reason, notStagedText: r.text, disclosedAt: r.disclosedToPersonAt });
       if (r.outcome !== 'still_has_access') handled.add(r.endpointId);
     }
     for (const c of eligible) {
@@ -428,7 +439,11 @@ export class OffboardingService {
     const [nodes, confirmed, refused] = await Promise.all([
       this.prisma.endpoint.findMany({
         where: { id: { in: rotations.map((x) => x.endpointId) } },
-        select: { id: true, isOnline: true, lastSeenAt: true, platform: true, updateChannel: true, signedSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true } } },
+        select: {
+          id: true, isOnline: true, lastSeenAt: true, platform: true, updateChannel: true, signedSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true } },
+          // 0.222 (§217): what the server knows of a Managed computer's permanent password.
+          msaManaged: { select: { state: true, legacySecuredAt: true } },
+        },
       }),
       this.prisma.activityLog.findMany({
         where: { action: 'ENDPOINT_CREDENTIAL_ROTATED', resourceId: { in: ids }, createdAt: { gte: r.startedAt } },
@@ -458,8 +473,15 @@ export class OffboardingService {
       const ev = rotationEvidence(n?.rustdeskNode ?? { pendingPasswordAt: null }, Date.now());
       const refusal = staged ? lastRefusal.get(x.endpointId) : undefined;
       const deviceFailed = !at && !!refusal && refusal.at >= staged!;
-      const state: RotationRowState = x.error ? 'failed' : x.notStaged ? 'not_staged' : at ? 'confirmed' : deviceFailed ? 'failed'
+      // 0.222 (§217): a row the server can never stage, and a person's attestation of it.
+      const unrotatable = !!x.notStaged && Object.prototype.hasOwnProperty.call(UNROTATABLE_ALERT_REASONS, x.notStaged);
+      const attested = unrotatable && !!x.attestedAt;
+      const state: RotationRowState = x.error ? 'failed' : attested ? 'attested' : x.notStaged ? 'not_staged' : at ? 'confirmed' : deviceFailed ? 'failed'
         : undeliverable(n) ? 'not_delivered' : 'pending';
+      const shownBy = x.disclosedAt && Number.isFinite(Date.parse(x.disclosedAt)) ? Date.parse(x.disclosedAt) : r.startedAt.getTime();
+      const msa = unrotatable && x.notStaged === 'msa_managed'
+        ? msaPasswordKnowledge(n?.msaManaged ? { state: n.msaManaged.state, securedAt: n.msaManaged.legacySecuredAt?.getTime() ?? null } : null, shownBy)
+        : null;
       const online = n?.isOnline ?? false;
       const deliveredAt = state === 'pending' || state === 'failed' ? ev.deliveredAt : null;
       const overdue = (state === 'pending' || deviceFailed) && ev.overdue;
@@ -468,11 +490,15 @@ export class OffboardingService {
         deliveredAt, lastAcknowledgedAt: ev.acknowledgedAt, overdue,
         failedAt: deviceFailed ? refusal!.at.toISOString() : null, failReason: deviceFailed ? refusal!.reason : null,
         online, lastSeenAt: n?.lastSeenAt?.toISOString() ?? null,
+        unrotatable, canAttest: unrotatable && !attested,
+        attestedAt: attested ? x.attestedAt! : null, attestedBy: attested ? x.attestedBy ?? null : null,
+        managedSecureAccess: msa ? { stillOpens: msa.knowledge, statement: msa.text } : null,
         note: state === 'pending' ? (online ? 'Waiting for the computer\'s next check-in (every 3 minutes).' : 'The computer is offline. The old password keeps working on it until it comes back and acknowledges the new one.') : undefined,
         status: rotationStatusText({
           state, stagedAt: x.stagedAt, deliveredAt, confirmedAt: at?.toISOString() ?? null,
           failedAt: deviceFailed ? refusal!.at.toISOString() : null, failReason: deviceFailed ? refusal!.reason : null,
           error: x.error ?? null, overdue, online, notStagedText: x.notStagedText ?? null,
+          attestedAt: attested ? x.attestedAt! : null, attestedBy: attested ? x.attestedBy ?? null : null,
         }),
       };
     });
@@ -483,6 +509,8 @@ export class OffboardingService {
         failed: items.filter((i) => i.state === 'failed').length, notStaged: items.filter((i) => i.state === 'not_staged').length,
         overdue: items.filter((i) => i.overdue).length, offlinePending: items.filter((i) => i.state === 'pending' && !i.online).length,
         notDelivered: items.filter((i) => i.state === 'not_delivered').length,
+        attested: items.filter((i) => i.state === 'attested').length,
+        awaitingAttestation: items.filter((i) => i.canAttest).length,
       },
     };
   }
@@ -656,6 +684,74 @@ export class OffboardingService {
       notDeliverable: items.filter((i) => i.standardAgent).length,
       max: BULK_ROTATE_MAX,
     };
+  }
+
+  /**
+   * 0.222 (§217, sec.rotation-notify-unrotatable): a person attests that the
+   * permanent password of a computer the server can never rotate (Linux,
+   * macOS, Managed Secure Access: UNROTATABLE_ALERT_REASONS), recorded as not
+   * staged on this case, was changed on the device. In order: not a
+   * technician context, computers:edit, the case visible to this person (as
+   * `get`), the computer among those they can see, the row attestable (not
+   * staged for one of those reasons, not attested yet), then `assertFresh`
+   * naming credential.attest, then ENDPOINT_PASSWORD_CHANGE_ATTESTED with
+   * logOrFail, and only then the attestation (who, when) written on this
+   * case's row and on every other open case's unattested row for the same
+   * computer: one change on the device answers every revocation before it.
+   * The Credential rotation alert clears on the monitor's next pass because
+   * the row no longer counts. Nothing here says the server rotated or
+   * verified anything: it records a person's word.
+   */
+  async attestPasswordChanged(actor: ActorContext, caseId: string, endpointId: string, freshMethod: string | null) {
+    if (actor.technician) throw new ForbiddenException('Switch back to your own customer');
+    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
+    const r = await this.prisma.offboardingCase.findUnique({ where: { id: caseId } });
+    const allowed = !!r && (actor.isPlatformAdmin
+      || (!!r.customerId && this.acl.isBusinessOwner(actor) && actor.businessId === r.customerId)
+      || (!r.customerId && this.acl.hasPlatformPermission(actor, PLATFORM_PERM.TECHNICIANS_MANAGE)));
+    if (!r || !allowed) throw new NotFoundException('Offboarding case not found');
+    const ep = await this.prisma.endpoint.findFirst({
+      where: { AND: [{ id: endpointId }, this.acl.endpointVisibilityWhere(actor, r.customerId ?? undefined)] },
+      select: { id: true, name: true, tenantId: true, customerId: true },
+    });
+    if (!ep) throw new NotFoundException('Device not found');
+    const rows = ((r.steps as { rotations?: CaseRotation[] } | null)?.rotations ?? []);
+    const row = rows.find((x) => x.endpointId === ep.id);
+    const attestable = (x: CaseRotation | undefined) => !!x && !x.stagedAt && !!x.notStaged && Object.prototype.hasOwnProperty.call(UNROTATABLE_ALERT_REASONS, x.notStaged);
+    if (!attestable(row)) {
+      throw new ConflictException({ code: 'NOT_ATTESTABLE', message: 'Only a device the server cannot rotate (Linux, macOS or Managed Secure Access), recorded as not staged on this case, can be attested here.' });
+    }
+    if (row!.attestedAt) {
+      throw new ConflictException({ code: 'ALREADY_ATTESTED', message: `Already attested by ${row!.attestedBy ?? 'a person'} at ${row!.attestedAt}.` });
+    }
+    assertFresh(freshMethod, { action: 'credential.attest', message: 'This records, under your name, that the password was changed on the device. Confirm it is you.' });
+    const me = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { email: true } });
+    const by = me?.email ?? actor.userId;
+    const at = new Date();
+    // Every open case with an unattested row for this computer (this one included).
+    const open = await this.prisma.offboardingCase.findMany({ where: { completedAt: null, customerId: r.customerId }, select: { id: true, steps: true }, orderBy: { startedAt: 'desc' }, take: 200 });
+    const caseIds = [r.id, ...open.filter((c) => c.id !== r.id && ((c.steps as { rotations?: CaseRotation[] } | null)?.rotations ?? []).some((x) => x.endpointId === ep.id && attestable(x) && !x.attestedAt)).map((c) => c.id)];
+    await this.audit.logOrFail({
+      tenantId: ep.tenantId ?? actor.tenantId ?? undefined, customerId: ep.customerId ?? undefined, actorId: actor.userId, actorIp: actor.ip,
+      action: 'ENDPOINT_PASSWORD_CHANGE_ATTESTED', resource: 'endpoint', resourceId: ep.id,
+      meta: { caseIds, reason: row!.notStaged, attestedBy: by, subjectUserId: r.subjectUserId, verifiedByServer: false },
+    });
+    for (const id of caseIds) {
+      // A conditional write: the row is changed only on the steps this read saw.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const cur = id === r.id && attempt === 0 ? r : await this.prisma.offboardingCase.findUnique({ where: { id } });
+        if (!cur) break;
+        const steps = (cur.steps ?? {}) as { rotations?: CaseRotation[] } & Record<string, unknown>;
+        const next = (steps.rotations ?? []).map((x) => (x.endpointId === ep.id && attestable(x) && !x.attestedAt
+          ? { ...x, attestedAt: at.toISOString(), attestedById: actor.userId, attestedBy: by } : x));
+        const w = await this.prisma.offboardingCase.updateMany({
+          where: { id, steps: { equals: cur.steps as Prisma.InputJsonValue } },
+          data: { steps: { ...steps, rotations: next } as unknown as Prisma.InputJsonValue },
+        });
+        if (w.count === 1) break;
+      }
+    }
+    return this.get(actor, r.id);
   }
 
   /**

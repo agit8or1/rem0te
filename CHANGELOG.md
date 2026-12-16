@@ -5,6 +5,105 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.222.0] — 2026-12-16 · *Affidavit*
+
+When access is revoked from someone who was shown the permanent password of a Linux, macOS or Managed Secure Access computer, the Credential rotation monitor now says so: the server cannot rotate that password, so someone must change it on the device. The alert ends when a person with permission attests, with a step-up, that they did. The attestation is audited and recorded on the offboarding case, and it reads "attested by" that person, never "rotated".
+
+### Added — tell someone about a password the server can never rotate (§217, `sec.rotation-notify-unrotatable`)
+
+**What was missing.** Revocation rotation (0.207, §201) stages a new
+password on every computer whose permanent RustDesk password was shown to a
+person who lost access. On a Linux or macOS computer (the agent only
+reports) or one in Managed Secure Access it cannot. The automatic
+offboarding case recorded it *not staged* with the reason, and nothing
+raised. 0.218 (§213) left these out of the monitor on purpose: the server
+can never stage a rotation there nor hear one acknowledged, so an alert
+would never end honestly. The person who lost access could keep using the
+password, and nobody was told unless they opened the case.
+
+**What it does now.** A fifth cause on the same `CREDENTIAL_ROTATION`
+monitor, `unrotatable` (*cannot be rotated*). It uses the same alert per
+device and the same lifecycle, so notification policies, maintenance
+windows, alert quality rules and automatic tickets apply unchanged. Its
+title says the password *must be changed on the device after access was
+revoked*. The note says the server cannot change it, will not hear of a
+change made there, and does not verify an attestation. It also says that
+changing a password does not end a session already open with it. The cause
+is governed by the existing `notStaged` toggle (it is a revocation rotation
+not staged), so a monitor that already raises not-staged rotations raises
+these too. Archived and unassigned computers still raise nothing.
+
+**How it ends: an attestation the server records.** On the offboarding case
+the row reads *Change on the device* (a `StatusBadge` with the word), with
+*Alert open* beside it when the alert is open. **Attest password changed**
+asks with `useConfirm()`, then calls
+`POST offboarding/:id/rotations/:endpointId/attest`. The server checks, in
+order: not a technician context, `computers:edit`, the case visible to the
+person (as viewing it decides), the device among those they can see, and a
+row not staged for one of the two reasons and not already attested (409
+`NOT_ATTESTABLE` or `ALREADY_ATTESTED`). Then it asks for a step-up on a new
+key, `credential.attest` (*Attesting a password changed on the device*,
+*Settings → Confirm it is you*). The key defaults to **off** like every key
+but two, per the owner's "just on login"; set it to *ask* to require a fresh
+confirmation. Next the server writes `ENDPOINT_PASSWORD_CHANGE_ATTESTED`
+with `logOrFail` (the person's address, the case ids, `verifiedByServer:
+false`). Only then does it write the attestation (who and when) on this
+case's row and on every other open case's unattested row for that device,
+each a conditional write. An attested row no longer counts, so the alert
+clears on the next monitoring pass with *Cleared: attested by (person) at
+(time) that the password was changed on the device. The server did not
+change it and cannot verify it.* The case row reads *Changed on the device,
+attested by …* and counts as done.
+
+The alert also ends without an attestation if the device acknowledges a
+rotation at or after the revocation (for example, a Managed computer rolled
+back to Legacy is rotated). A rotation staged since holds it, because staged
+is not done.
+
+**Managed Secure Access: what the server knows, and nothing more.** The
+alert and the case row say whether the disclosed permanent password still
+opens the device as far as the server knows. The only evidence is the
+agent's own report that it set a permanent password nobody is told
+(`MsaManagedComputer.legacySecuredAt`). If that report came after the
+password was shown, the password no longer opens the device as far as the
+server knows: no alert is raised, and an open one clears naming the agent's
+report. "After the password was shown" uses the disclosure time the case now
+records (`disclosedAt` on new rows); without one, it uses the revocation
+time. In every other case (pending, not yet secured, rolling back, or
+secured before the disclosure), the alert says the password still opens the
+device as far as the server knows, and that the server cannot read the
+RustDesk password back.
+
+**Nothing secret.** The sweep reads the open cases' rows (the same read as
+0.218), the Managed rows' state and report time, and, for an open
+unrotatable alert only, the newest attestation's time and person. It writes
+nothing new. No password, digest, device secret or RustDesk ID reaches the
+alert, its view, the email or the webhook.
+
+**Schema.** Migration 0183 adds the audit action `ENDPOINT_PASSWORD_CHANGE_ATTESTED`
+and nothing else; the attestation lives in the case's JSON. One new route
+(the route inventory and API reference regenerated).
+
+**Proof.** `unit-rotation-alerts.mjs` (CI) and `e2e-rotation-alerts.mjs`
+(`run-e2e.sh`). The owner suspends a member through the real route. A Linux
+and a Managed computer in that revocation are recorded not rotatable, both
+raise cause *unrotatable* (the Managed one saying it still opens the device
+as far as the server knows), and the NOC is mailed. A signed Windows
+computer in the same revocation is staged as before, raises nothing, and
+cannot be attested. A Business User without `computers:edit` is refused, and
+one with it who is not the case's owner sees no case. With
+`credential.attest` set to *ask*, the owner without a fresh step-up is
+refused and nothing is written. With a step-up, the attestation is audited
+and on the case row, a second one is refused, and the alert resolves
+*attested by* the owner. The Managed computer's agent report resolves its
+alert. No alert, view, note or mail says *rotated*. **No real device, mail
+server or webhook receiver has been through it, and the server never checks
+a password changed on a device.**
+
+Roadmap: `sec.rotation-notify-unrotatable` (complete)
+
+---
+
 ## [0.221.0] — 2026-12-16 · *Annals*
 
 The approval signer now keeps its own history of each script's risk, so it asks for the library's *second person once* itself when a new version lowers a script's risk from high. Until now that rule was the portal's alone.

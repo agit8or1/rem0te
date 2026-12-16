@@ -12,7 +12,7 @@ import {
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
-import { revocationAlertReason, ROTATION_REFUSAL_REASONS, type RevocationAlertReason, type RotationRefusalReason } from './rotation-alerts';
+import { revocationAlertReason, ROTATION_REFUSAL_REASONS, unrotatableAlertReason, type RevocationAlertReason, type RotationRefusalReason, type UnrotatableAlertReason } from './rotation-alerts';
 import { AlertEventsService } from './alert-events.service';
 import { EmailService } from '../email/email.service';
 import { alertMail } from '../email/mail-content';
@@ -572,7 +572,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
    * pending, the server's newest refusal of its confirmation since that
    * staging (ENDPOINT_CREDENTIAL_ROTATION_FAILED, its time and reason word).
    */
-  private async evaluateRotationRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date) {
+  private async evaluateRotationRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string; detail?: unknown }>, now: Date) {
     const ids = work.map((w) => w.ep.id);
     const keys = new Set(work.flatMap((w) => w.rules.map((r) => dedupKeyOf(r.key, w.ep.id))));
     const openEps = new Set([...open.keys()].filter((k) => keys.has(k)).map((k) => k.slice(k.indexOf(':') + 1)));
@@ -581,12 +581,15 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     // 0.218: revocation rotations not staged. A case with such a row never
     // completes (offboarding.service.ts get), so only open ones are read,
     // newest first and bounded.
-    const revocation = await this.revocationsNotStaged(idSet);
+    // 0.222 (§217): and, from the same rows, the newest unattested revocation
+    // the server can never stage (Linux, macOS, Managed Secure Access).
+    const unrotatable = new Map<string, { at: number; reason: UnrotatableAlertReason; disclosedAt: number | null }>();
+    const revocation = await this.revocationsNotStaged(idSet, unrotatable);
     const byEp = new Map<string, Node>();
     for (let i = 0; i < ids.length; i += 200) {
       const chunk = ids.slice(i, i + 200);
       const rows: Node[] = await this.prisma.rustdeskNode.findMany({
-        where: { endpointId: { in: chunk }, OR: [{ pendingPasswordAt: { not: null } }, { afterUseJob: { state: 'failed' } }, { endpointId: { in: chunk.filter((id) => openEps.has(id) || revocation.has(id)) } }] },
+        where: { endpointId: { in: chunk }, OR: [{ pendingPasswordAt: { not: null } }, { afterUseJob: { state: 'failed' } }, { endpointId: { in: chunk.filter((id) => openEps.has(id) || revocation.has(id) || unrotatable.has(id)) } }] },
         select: {
           endpointId: true, pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true,
           afterUseJob: { select: { state: true, disclosedAt: true, attempts: true, lastAttemptAt: true } },
@@ -610,6 +613,30 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         refusal.set(f.resourceId, { at: f.createdAt.getTime(), reason: (ROTATION_REFUSAL_REASONS as readonly unknown[]).includes(word) ? word as RotationRefusalReason : 'digest_mismatch' });
       }
     }
+    // 0.222 (§217): for a Managed Secure Access computer, its row's state and
+    // the agent's report of replacing the permanent password; for an open
+    // unrotatable alert, the newest attestation that the password was changed
+    // on the device (who and when, for the resolve note). Read only.
+    const msaIds = [...unrotatable].filter(([, u]) => u.reason === 'msa_managed').map(([id]) => id);
+    const msa = new Map<string, { state: string; securedAt: number | null }>();
+    if (msaIds.length) {
+      for (const m of await this.prisma.msaManagedComputer.findMany({ where: { endpointId: { in: msaIds } }, select: { endpointId: true, state: true, legacySecuredAt: true } })) {
+        msa.set(m.endpointId, { state: m.state, securedAt: m.legacySecuredAt ? m.legacySecuredAt.getTime() : null });
+      }
+    }
+    const attestFor = [...open].filter(([k, a]) => keys.has(k) && (a.detail as { cause?: unknown } | null | undefined)?.cause === 'unrotatable').map(([k]) => k.slice(k.indexOf(':') + 1));
+    const attested = new Map<string, { at: number; by: string }>();
+    if (attestFor.length) {
+      const rows = await this.prisma.activityLog.findMany({
+        where: { action: 'ENDPOINT_PASSWORD_CHANGE_ATTESTED', resourceId: { in: attestFor } },
+        select: { resourceId: true, createdAt: true, metadata: true }, orderBy: { createdAt: 'desc' }, take: 1000,
+      });
+      for (const a of rows) {
+        if (!a.resourceId || attested.has(a.resourceId)) continue;
+        const by = (a.metadata as { attestedBy?: unknown } | null)?.attestedBy;
+        attested.set(a.resourceId, { at: a.createdAt.getTime(), by: typeof by === 'string' && by ? by : 'a person' });
+      }
+    }
     const t = (d: Date | null | undefined) => (d ? d.getTime() : null);
     for (const { ep, rules } of work) {
       const n = byEp.get(ep.id) ?? null;
@@ -621,6 +648,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             name: ep.name, pendingAt: t(n?.pendingPasswordAt), deliveredAt: t(n?.rotationDeliveredAt), ackAt: t(n?.rotationAckAt), disclosedAt: t(n?.passwordDisclosedAt),
             job: n?.afterUseJob ? { state: n.afterUseJob.state, disclosedAt: n.afterUseJob.disclosedAt.getTime(), attempts: n.afterUseJob.attempts, lastAttemptAt: t(n.afterUseJob.lastAttemptAt) } : null,
             refusal: refusal.get(ep.id) ?? null, revocation: revocation.get(ep.id) ?? null,
+            unrotatable: unrotatable.has(ep.id) ? { ...unrotatable.get(ep.id)!, msa: msa.get(ep.id) ?? null } : null,
+            attestation: (cur as { detail?: { cause?: unknown } } | undefined)?.detail?.cause === 'unrotatable' ? attested.get(ep.id) ?? null : null,
             open: !!cur, now: now.getTime(),
           });
           if (v.verdict === 'breach') {
@@ -644,14 +673,21 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
    * the reason as revocationAlertReason words it. Read only; nothing but the
    * case's start and its rotation rows' ids and reason fields is used.
    */
-  private async revocationsNotStaged(ids: Set<string>) {
+  private async revocationsNotStaged(ids: Set<string>, unrotatable?: Map<string, { at: number; reason: UnrotatableAlertReason; disclosedAt: number | null }>) {
     const out = new Map<string, { at: number; reason: RevocationAlertReason }>();
     const cases = await this.prisma.offboardingCase.findMany({ where: { completedAt: null }, select: { startedAt: true, steps: true }, orderBy: { startedAt: 'desc' }, take: 2000 });
     for (const c of cases) {
-      const rows = (c.steps as { rotations?: { endpointId?: unknown; stagedAt?: unknown; error?: unknown; notStaged?: unknown }[] } | null)?.rotations;
+      const rows = (c.steps as { rotations?: { endpointId?: unknown; stagedAt?: unknown; error?: unknown; notStaged?: unknown; attestedAt?: unknown; disclosedAt?: unknown }[] } | null)?.rotations;
       if (!Array.isArray(rows)) continue;
       for (const row of rows) {
-        if (typeof row?.endpointId !== 'string' || !ids.has(row.endpointId) || out.has(row.endpointId)) continue;
+        if (typeof row?.endpointId !== 'string' || !ids.has(row.endpointId)) continue;
+        // 0.222 (§217): the newest unattested row the server can never stage.
+        const u = unrotatable && !unrotatable.has(row.endpointId) ? unrotatableAlertReason(row) : null;
+        if (u) {
+          const d = typeof row.disclosedAt === 'string' ? Date.parse(row.disclosedAt) : NaN;
+          unrotatable!.set(row.endpointId, { at: c.startedAt.getTime(), reason: u, disclosedAt: Number.isFinite(d) ? d : null });
+        }
+        if (out.has(row.endpointId)) continue;
         const reason = revocationAlertReason(row);
         if (reason) out.set(row.endpointId, { at: c.startedAt.getTime(), reason });
       }

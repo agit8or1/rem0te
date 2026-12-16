@@ -135,6 +135,10 @@ export const CONFIRM_CATALOG = [
   { key: 'credential.rotate', group: 'Devices & enrolment', label: 'Rotating disclosed passwords', default: 'off',
     prompt: 'rotate previously disclosed passwords',
     description: 'Staging a new RustDesk password, in one request, on every device whose permanent password was handed out since its last acknowledged rotation (0.162). Rotating one device from its own page never asks.' },
+  // 0.222 (§217): the attestation that clears an unrotatable credential rotation alert.
+  { key: 'credential.attest', group: 'Devices & enrolment', label: 'Attesting a password changed on the device', default: 'off',
+    prompt: 'attest that the password was changed on the device',
+    description: 'Recording on an offboarding case that a Linux, macOS or Managed Secure Access device\'s permanent password, which the server cannot rotate, was changed on the device after access was revoked (0.222). It clears the Credential rotation alert and is audited under your name.' },
   { key: 'msa.grant', group: 'Devices & enrolment', label: 'Managed Secure Access test grants', default: 'off',
     prompt: 'issue a test session grant',
     description: 'Issuing a Managed Secure Access test grant to a device, or making the grant key (Platform Admin; only while the server runs with MSA_GRANTS=on, which is off by default).' },
