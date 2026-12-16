@@ -116,7 +116,9 @@ const go = (f) => readFileSync(join(ROOT, 'tools', 'windows-installer', f), 'utf
   check('rem0te-signed-grant-key writes that schema', addKey.includes(`const SCHEMA = "${gk.MSA_GRANT_KEYS_SCHEMA}"`));
   check('the console\'s commands name the installed commands', gk.MSA_GRANT_KEY_ADD_COMMAND === 'sudo rem0te-signed-grant-key add' && gk.MSA_GRANT_KEY_PUBLISH_COMMAND === 'sudo rem0te-signed-publish --republish');
   const setup = readFileSync(join(ROOT, 'deploy', 'release', 'rem0te-signed-setup.sh'), 'utf8');
-  check('setup installs rem0te-signed-grant-key', /for c in [^;]*rem0te-signed-grant-key; do/.test(setup));
+  // 0.223 (§218): setup's list of commands is lib.sh's SIGNED_COMMANDS, which publish also checks against.
+  const relLib = readFileSync(join(ROOT, 'deploy', 'release', 'lib.sh'), 'utf8');
+  check('setup installs rem0te-signed-grant-key', /for c in \$SIGNED_COMMANDS; do/.test(setup) && /^SIGNED_COMMANDS="[^"]*\brem0te-signed-grant-key\b[^"]*"$/m.test(relLib));
 }
 
 console.log(`unit-msa-managed: ${passed} passed, ${failures.length} failed`);

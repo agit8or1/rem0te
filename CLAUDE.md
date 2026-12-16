@@ -230,6 +230,12 @@ sudo chown -R reboot:reboot /opt/reboot-remote/api/prisma /opt/reboot-remote/api
 sudo rem0te-signed-publish     # builds HEAD via git archive, signs, verifies, publishes
 ```
 
+**When a release changes `deploy/release/`**, re-install the signing commands
+first: `sudo ./deploy/release/rem0te-signed-setup.sh --no-publish` (it keeps
+every key and the repository). From 0.223 publish refuses until you do (§218);
+before that an old command published without the new targets — 0.204's Linux
+and macOS installers went unsigned that way.
+
 It builds the agent from the checkout's **committed** HEAD, so commit (and
 bump the version) before deploying. The same version and commit again is a
 no-op; an older version is refused. `sudo rem0te-signed-status` shows what is

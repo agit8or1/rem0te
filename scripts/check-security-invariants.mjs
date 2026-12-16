@@ -19034,6 +19034,33 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     p217 > 0 && md.slice(p217, p217 + 7000).includes('**No real device, mail server or webhook receiver has been\nthrough it, and the server never checks a password changed on a device.**'), 'docs/security-invariants.md');
 }
 
+{
+  // §218 (0.223): publish refuses when the installed signing commands are not HEAD's (ops.signed-tools-current).
+  const lib = read('deploy/release/lib.sh');
+  const setupSh = read('deploy/release/rem0te-signed-setup.sh');
+  const pubSh = read('deploy/release/rem0te-signed-publish');
+  check('§218: lib.sh holds the one list of commands and library files, and setup installs exactly those with render_command',
+    /^SIGNED_COMMANDS="rem0te-signed-publish rem0te-signed-status rem0te-signed-export-root rem0te-signed-refresh rem0te-signed-grant-key"$/m.test(lib)
+      && /^SIGNED_LIB_FILES="lib\.sh promote-stage\.sh repo-info\.mjs rustdesk-asset\.mjs portal-pin\.mjs"$/m.test(lib)
+      && /for f in \$SIGNED_LIB_FILES; do install -m 0755 "\$R\/\$f" "\$LIB_DIR\/\$f"; done/.test(setupSh)
+      && /for c in \$SIGNED_COMMANDS; do\n  render_command "\$R" "\$c" "\$LIB_DIR" "\$CONF_PATH" > "\$BIN_DIR\/\.\$c\.new"/.test(setupSh), 'deploy/release/lib.sh / rem0te-signed-setup.sh');
+  const ex = pubSh.indexOf('extract_head "$BUILD/src"');
+  const chk = pubSh.indexOf('stale_install "$BUILD/src/deploy/release" "$BIN_DIR" "$INSTALLED_LIB" "$INSTALLED_CONF"');
+  const firstBuild = pubSh.indexOf('gobuild ');
+  check('§218: an installed publish checks HEAD\'s deploy/release right after extracting it, before building or signing, and dies naming setup',
+    ex > 0 && chk > ex && (firstBuild < 0 || chk < firstBuild) && chk < pubSh.indexOf('"$BUILD/src/apps/api/scripts/build-signed-installer.mjs"')
+      && /\(\( \$\{#stale\[@\]\} == 0 \)\) \|\| die "the installed signing commands are not this release's/.test(pubSh)
+      && pubSh.includes("rem0te-signed-setup.sh --no-publish") && /installed=1; \[\[ \$CONF == @\*@ \]\] && installed=0/.test(pubSh), 'deploy/release/rem0te-signed-publish');
+  const e2e = read('apps/api/scripts/e2e-signed-release.mjs');
+  const md = read('docs/security-invariants.md');
+  const p218 = md.indexOf('§218 (0.223)');
+  check('§218: e2e-signed-release proves both refusals with the repository unchanged; the paragraph is in docs/security-invariants.md',
+    e2e.includes("commands installed from an older release: refused, the stale file named, setup asked for, nothing published")
+      && e2e.includes("and an older installed rem0te-signed-publish itself: refused") && /\bsigned-release\b/.test(read('scripts/run-e2e.sh'))
+      && p218 > 0 && /Nothing was\s+published/.test(md.slice(p218, p218 + 4000)), 'e2e-signed-release.mjs / docs');
+  console.log('\n§218 the installed signing commands are the release\'s own (0.223)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

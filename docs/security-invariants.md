@@ -7829,4 +7829,33 @@ computer's agent report resolves its alert; no alert, view, note or mail says
 *rotated*. **No real device, mail server or webhook receiver has been
 through it, and the server never checks a password changed on a device.**
 
+§218 (0.223) is the signing commands being the release's own
+(`ops.signed-tools-current`, docs/update-signing.md "Updating the signing
+commands"). `rem0te-signed-setup.sh` installs the `rem0te-signed-*` commands
+and their library from the checkout once; `rem0te-signed-publish` then
+builds and signs whatever targets the *installed* command knows. Until
+0.223 nothing compared the two. On the production host they dated from
+0.40 (2026-11-13) while the checkout was at 0.204, so the deploy of 0.204
+published no Linux or macOS installer and the console kept offering the
+unverified one-liner, with no error anywhere. The checks hold:
+- **One list.** `SIGNED_COMMANDS` and `SIGNED_LIB_FILES` in `lib.sh` are what
+  setup installs, and `render_command` is how it renders `@LIB_DIR@` and
+  `@CONF@`; setup and the check use the same three.
+- **Publish refuses, before anything is built or signed.** Right after
+  extracting HEAD, an installed `rem0te-signed-publish` runs `stale_install`
+  over HEAD's `deploy/release` with the values it was installed with, and any
+  command or library file that differs stops it: *the installed signing
+  commands are not this release's (… differ)*, naming setup with
+  `--no-publish` (which keeps every key and the repository), and *Nothing was
+  published*. A copy run straight from a checkout has nothing installed to
+  compare and skips it.
+
+Proof: `e2e-signed-release.mjs` (in `run-e2e.sh`) installs into a prefix,
+then commits a change to HEAD's `repo-info.mjs` and, separately, to
+`rem0te-signed-publish` itself: each publish is refused with the file named
+and setup asked for, and the published repository is byte-identical. The
+check was also run read-only against the production host's install after
+setup was re-run there on 2026-12-16 (nothing stale) and against the copy
+of the 0.40 commands kept from before (every changed command named).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

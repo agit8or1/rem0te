@@ -394,6 +394,20 @@ async function main() {
     check(r.code !== 0 && /staged repository failed verification; the published repository was not changed/.test(r.out) && sameTree(tree(PUB), before),
       'a corrupted staging copy: refused by verify, the published repository never replaced', r.out.slice(-800));
     check(!readdirSync(PUB).some((n) => n.startsWith('.staging')), 'and the damaged staging copy is removed', readdirSync(PUB).join(' '));
+    // 0.223 (§218): HEAD's deploy/release is not what setup installed (a host
+    // whose commands were never re-installed): refused, nothing published, and
+    // the message names the file and says to re-run setup.
+    const ri = path.join(SRC, 'deploy/release/repo-info.mjs');
+    writeFileSync(ri, `${readFileSync(ri, 'utf8')}// a newer release's helper\n`); commit('deploy/release changed after setup');
+    r = note(await publish());
+    check(r.code !== 0 && /installed signing commands are not this release's \(repo-info\.mjs differ/.test(r.out) && /rem0te-signed-setup\.sh --no-publish/.test(r.out) && sameTree(tree(PUB), before),
+      'commands installed from an older release: refused, the stale file named, setup asked for, nothing published', r.out.slice(-600));
+    const pub = path.join(SRC, 'deploy/release/rem0te-signed-publish');
+    git('reset', '-q', '--hard', vNext);
+    writeFileSync(pub, `${readFileSync(pub, 'utf8')}# a newer release's publish\n`); commit('publish changed after setup');
+    r = note(await publish());
+    check(r.code !== 0 && /\(rem0te-signed-publish differ/.test(r.out) && sameTree(tree(PUB), before), 'and an older installed rem0te-signed-publish itself: refused', r.out.slice(-600));
+    git('reset', '-q', '--hard', vNext);
     const v = verifyMirror();
     check(/verified: root v1/.test(v) && servedTargets()['windows/rem0te-agent.exe'].custom.version === v1, 'the API still serves the previous release, verifiably', v);
   }

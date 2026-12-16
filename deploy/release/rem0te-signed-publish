@@ -46,6 +46,10 @@ set -euo pipefail
 LIB=@LIB_DIR@
 [[ $LIB == @*@ ]] && LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CONF=@CONF@
+# Installed by setup (the placeholders were rendered), and with which values:
+# the check below compares the installed commands as setup rendered them.
+installed=1; [[ $CONF == @*@ ]] && installed=0
+INSTALLED_LIB=$LIB INSTALLED_CONF=$CONF
 [[ $CONF == @*@ ]] && CONF=/etc/rem0te-release/release.conf
 # shellcheck source=lib.sh
 source "$LIB/lib.sh"
@@ -92,6 +96,14 @@ while IFS='=' read -r k v; do PUBL[$k]=$v; done < <(repo_info "$PUB_DIR" summary
 
 new_build_dir
 extract_head "$BUILD/src"
+# 0.223 (§218): publish with this release's commands, or not at all. The
+# signed targets are whatever the installed command builds, so an old one
+# silently signs an old set (0.204's POSIX installers were not signed for
+# that reason). Setup re-installs them and keeps every key and the repository.
+# Run from a checkout rather than installed, there is nothing installed to check.
+stale=()
+if (( installed )); then mapfile -t stale < <(stale_install "$BUILD/src/deploy/release" "$BIN_DIR" "$INSTALLED_LIB" "$INSTALLED_CONF"); fi
+(( ${#stale[@]} == 0 )) || die "the installed signing commands are not this release's (${stale[*]} differ from HEAD's deploy/release). Run 'sudo deploy/release/rem0te-signed-setup.sh --no-publish' from the checkout (it keeps every key and the signing repository), then publish again. Nothing was published."
 # The approval key list goes into the build directory first; it replaces the
 # kept copy only after the release that carries it is published.
 approval_build=''

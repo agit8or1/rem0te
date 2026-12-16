@@ -4255,6 +4255,20 @@
       "note": "Recorded in 0.199.0; found and fixed in 0.208.1 (§203). CI's e2e job on main at 0.198.1 (run 49358252721) failed e2e-software-catalog with 'the scratch database already holds a winget index'. Cause: e2e-credential-release.mjs (0.164) removed every inherited *_SWEEP switch and turned only four back off, so its API ran the winget index sweep, which 30 s after start downloaded the real index from the internet; the suite runs about 40 s, so the read sometimes finished and left the index in the shared database. Fixed by turning every sweep off in that suite; §203 fails any script that strips the switches without turning WINGET_INDEX_SWEEP off again. Proof: CI's e2e runs e2e-software-catalog after e2e-credential-release on the same database, and it refuses a leftover index."
     },
     {
+      "id": "ops.signed-tools-current",
+      "area": "releases",
+      "title": "Publishing refuses when the host's installed signing commands are not the release's own",
+      "docs": "docs/update-signing.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-signed-release.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.223.0",
+      "note": "Found deploying 0.204 on 2026-12-16: the production host's rem0te-signed-* commands dated from 0.40 (2026-11-13), so rem0te-signed-publish published 0.204 without its POSIX targets and /public/install/posix/info stayed unverified, with no error. Setup was re-run there with the owner's approval (keys, root and configuration verified unchanged; backup kept under /root) and 0.204 republished; a verify-only bootstrap run against the portal then verified linux/install.sh 0.204.0. 0.223 (§218): an installed publish compares HEAD's deploy/release, rendered as setup renders it, with what is installed and refuses before building, naming the files and setup --no-publish. Proof: e2e-signed-release.mjs (93/0 locally) commits a changed repo-info.mjs and, separately, a changed publish after setup; both are refused and the published repository is byte-identical. Readiness none: not deployed."
+    },
+    {
       "id": "ops.upgrade-from-0103",
       "area": "releases",
       "title": "Upgrade from v0.103.0, and back up and restore, on disposable databases",
