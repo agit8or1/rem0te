@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.219.0",
+  "version": "0.220.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 422,
   "levels": {
     "implementation": {
-      "complete": 394,
+      "complete": 395,
       "substantial": 0,
       "partial": 0,
       "early": 1,
-      "not_started": 27
+      "not_started": 26
     },
     "testing": {
       "validated": 67,
-      "automated": 312,
-      "none": 43
+      "automated": 313,
+      "none": 42
     },
     "readiness": {
       "production": 52,
@@ -86,6 +86,7 @@
     "sec.script-proposal-queue",
     "sec.script-proposal-orphans",
     "sec.script-review-attestation",
+    "sec.approval-rp-id-portal-passkeys",
     "sec.script-risk-relabel-signer",
     "sc.e2e-script-library-you-keys",
     "sc.flag-edit-delete",
@@ -367,7 +368,6 @@
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
     "patch.pilot-real-windows",
-    "sec.approval-rp-id-portal-passkeys",
     "sec.script-risk-lowered-signer",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
@@ -692,7 +692,7 @@
       "id": "security",
       "title": "Security",
       "items": 178,
-      "development": 90,
+      "development": 91,
       "testing": 48,
       "readiness": 7
     },
@@ -1284,8 +1284,8 @@
       "id": "sec.approval-rp-id-portal-passkeys",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

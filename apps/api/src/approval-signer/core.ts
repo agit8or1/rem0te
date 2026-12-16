@@ -25,7 +25,7 @@
  * normally allows — and what still bounds it is this process's catalog,
  * pauses, allowlist and revocations, and the agent's own checks.
  */
-import { createHash, createPrivateKey, createPublicKey, randomBytes, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, randomBytes, randomInt, sign as edSign, timingSafeEqual, verify as edVerify, type KeyObject } from 'node:crypto';
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { canonicalJson } from '../integration/crypto';
 import {
@@ -61,6 +61,14 @@ export interface RosterMember {
   customer: string[];
   addedAt: string;
   disabled?: boolean;
+  /**
+   * 0.220 (§215): the RP ID the passkey was created for, when known: the
+   * signer's own (enrolled on its page) or the portal's (from an export that
+   * names it). A passkey signs only for that RP ID.
+   */
+  rpId?: string;
+  /** 0.220: 'invite' when enrolled on this signer's page; absent for an export. */
+  enrolledVia?: 'invite' | 'export';
 }
 export interface Roster { members: RosterMember[] }
 /** One business's rules. `approval` (0.40) is 'direct' or 'signed'; absent is 'signed'. */
@@ -94,9 +102,11 @@ export interface JobRecord {
  * decision and `kind: 'script'` (0.34) an allowlist decision; `jobId` is then
  * the policy's or the entry's id; `kind: 'automation'` (0.58) an automation
  * policy decision, `jobId` its id; `kind: 'review'` (0.213, §208) a
- * reviewer's attestation of a library version, `jobId` the review request.
+ * reviewer's attestation of a library version, `jobId` the review request;
+ * `kind: 'enrol'` (0.220, §215) an approver creating a passkey on this
+ * process's page, `jobId` the invite.
  */
-export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
+export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
 
 export class Refused extends Error { constructor(public code: string, msg?: string) { super(msg ?? code); } }
 
@@ -1010,4 +1020,140 @@ export function verifyRevocations(env: unknown, k: { kid: string; publicKey: Key
   try { st = JSON.parse(bytes.toString('utf8')) as RevocationStatement; } catch { return null; }
   if (st.schema !== REVOCATION_SCHEMA || !Array.isArray(st.scripts) || !Array.isArray(st.software) || st.seq !== st.scripts.length + st.software.length || Number.isNaN(Date.parse(st.asOf))) return null;
   return st;
+}
+
+// ── Approver enrolment on this signer's own page (0.220, §215) ────────────
+// sec.approval-rp-id-portal-passkeys. A WebAuthn credential signs only for
+// the RP ID it was created for. A passkey made on the portal (its RP ID, e.g.
+// remote.example.com) therefore cannot sign on this process's page when
+// APPROVAL_RP_ID is a sibling (approve.example.com). So an approver can
+// create one here, under this process's RP ID, through an operator-gated
+// ceremony that never involves the portal:
+//
+//   1. the operator CLI writes an invite: exactly one person (user id, name)
+//      and exactly their roles, a single-use code (only its hash is kept),
+//      and an expiry of at most a day;
+//   2. the approver opens /enrol/<invite> on this origin, proves the code,
+//      and creates a user-verified, discoverable passkey under this RP ID.
+//      This process verifies the registration and records it on the invite,
+//      never on the roster (the serving process does not write roster.json);
+//   3. the approver reads the fingerprint shown on that page to the
+//      operator, who confirms it with the CLI; only then is the member on the
+//      roster, with the invite's roles.
+//
+// A compromised portal has no route to any of it. Someone without the code
+// cannot register; someone who intercepts the code and registers first uses
+// up the invite (the approver's own attempt then fails, and they say so) and
+// their fingerprint is not the one the approver reads out.
+
+export const INVITE_DEFAULT_MINUTES = 30;
+export const INVITE_MAX_MINUTES = 24 * 60;
+/** Wrong codes before an invite is locked for good. */
+export const INVITE_MAX_FAILURES = 5;
+/** How long after the passkey was created the operator may confirm it. */
+export const INVITE_CONFIRM_MS = 24 * 3_600_000;
+/** 32 symbols, none of them easily misread (no I, O, 0 or 1): 5 bits each. */
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const INVITE_CODE_CHARS = 20;
+export const INVITE_ID = /^[a-f0-9]{32}$/;
+export const ROSTER_USER_ID = /^[A-Za-z0-9_-]{4,64}$/;
+
+export type InviteStatus = 'OPEN' | 'REGISTERED' | 'CONFIRMED' | 'CANCELLED' | 'LOCKED' | 'EXPIRED';
+export interface EnrolRegistration { credentialId: string; publicKey: string; rpId: string; origin: string; at: string; fingerprint: string; aaguid: string }
+export interface EnrolInvite {
+  id: string;
+  userId: string;
+  name: string;
+  approve: string[];
+  customer: string[];
+  /** sha256 of the invite id and the normalised code; the code itself is never written. */
+  codeSha256: string;
+  createdAt: string;
+  expiresAt: string;
+  createdBy: string;
+  failures: number;
+  registration: EnrolRegistration | null;
+}
+/** The operator's last word on an invite: a write-once file of its own. */
+export interface InviteOutcome { outcome: 'confirmed' | 'cancelled'; at: string; by: string; reason?: string }
+
+export function newInviteCode(): string {
+  let s = '';
+  for (let i = 0; i < INVITE_CODE_CHARS; i++) s += INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)];
+  return s.replace(/(.{5})(?!$)/g, '$1-');
+}
+export const normaliseInviteCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function inviteCodeHash(inviteId: string, code: string): string {
+  return createHash('sha256').update(`rem0te-enrol-v1\n${inviteId}\n${normaliseInviteCode(code)}`).digest('hex');
+}
+export function inviteCodeMatches(inv: Pick<EnrolInvite, 'id' | 'codeSha256'>, code: unknown): boolean {
+  if (typeof code !== 'string' || code.length > 64) return false;
+  const a = Buffer.from(inviteCodeHash(inv.id, code), 'hex');
+  const b = Buffer.from(inv.codeSha256, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function inviteStatus(inv: EnrolInvite, outcome: InviteOutcome | null, now: Date): InviteStatus {
+  if (outcome) return outcome.outcome === 'confirmed' ? 'CONFIRMED' : 'CANCELLED';
+  if (inv.registration) return 'REGISTERED';
+  if (inv.failures >= INVITE_MAX_FAILURES) return 'LOCKED';
+  return Date.parse(inv.expiresAt) <= now.getTime() ? 'EXPIRED' : 'OPEN';
+}
+
+/** The digest an enrolment challenge binds (with webauthnChallenge): the invite and the one person it is for. */
+export function enrolDigest(inv: Pick<EnrolInvite, 'id' | 'userId'>): string {
+  return createHash('sha256').update(`rem0te-enrol-v1\n${inv.id}\n${inv.userId}`).digest('hex');
+}
+/** The WebAuthn user handle for an approver on this signer: stable per person, so a second passkey on the same authenticator replaces the first there. */
+export const enrolUserHandle = (userId: string) => createHash('sha256').update(`rem0te-approver-v1\n${userId}`).digest('base64url');
+
+/** The roles an invite grants, checked as `roster add` checks them. Returns a refusal message or null. */
+export function inviteRolesProblem(approve: string[], customer: string[]): string | null {
+  if (customer.includes('*')) return 'customer sign-off is per business; "*" is not allowed';
+  if (!approve.length && !customer.length) return 'give --approve and/or --customer';
+  const bad = [...approve.filter((b) => b !== '*'), ...customer].find((b) => !/^[A-Za-z0-9_-]{4,64}$/.test(b));
+  return bad ? `${bad} is not a business id` : null;
+}
+
+export function newInvite(p: { userId: string; name: string; approve: string[]; customer: string[]; minutes: number; createdBy: string }, now: Date): { invite: EnrolInvite; code: string } {
+  if (!ROSTER_USER_ID.test(p.userId)) throw new Refused('bad_request', '--user must be the approver\'s portal user id');
+  const name = p.name.trim().slice(0, 120);
+  if (!name) throw new Refused('bad_request', '--name is required');
+  const roles = inviteRolesProblem(p.approve, p.customer);
+  if (roles) throw new Refused('bad_request', roles);
+  if (!Number.isInteger(p.minutes) || p.minutes < 5 || p.minutes > INVITE_MAX_MINUTES) throw new Refused('bad_request', `--minutes is 5 to ${INVITE_MAX_MINUTES}`);
+  const id = randomBytes(16).toString('hex');
+  const code = newInviteCode();
+  return {
+    code,
+    invite: {
+      id, userId: p.userId, name, approve: p.approve, customer: p.customer, codeSha256: inviteCodeHash(id, code),
+      createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + p.minutes * 60_000).toISOString(), createdBy: p.createdBy,
+      failures: 0, registration: null,
+    },
+  };
+}
+
+/** The roster member a confirmed invite adds: the invite's person and roles, the passkey created on this signer's page. */
+export function memberFromInvite(inv: EnrolInvite, now: Date): RosterMember {
+  const r = inv.registration;
+  if (!r) throw new Refused('not_registered', 'no passkey has been created for this invite yet');
+  return {
+    userId: inv.userId, name: inv.name, credentialId: r.credentialId, publicKey: r.publicKey, counter: 0,
+    approve: inv.approve, customer: inv.customer, addedAt: now.toISOString(), rpId: r.rpId, enrolledVia: 'invite',
+  };
+}
+
+/**
+ * Can a passkey created for `credentialRpId` sign on a page whose RP ID is
+ * `signerRpId`? Only when they are the same: the browser asks the
+ * authenticator for the page's RP ID, and this process checks the assertion
+ * against its own. A shared parent domain works by both being that parent
+ * (WEBAUTHN_RP_ID = APPROVAL_RP_ID = example.com). Returns why not, or null.
+ */
+export function rpIdProblem(credentialRpId: string, signerRpId: string): string | null {
+  const a = credentialRpId.trim().toLowerCase(), b = signerRpId.trim().toLowerCase();
+  if (a === b) return null;
+  return `this passkey was created for the RP ID ${a} (the portal's), and the approval signer's page asks for ${b}. A passkey signs only for the RP ID it was created for, so it could never approve anything here. `
+    + 'Either enrol the approver on the signer\'s own page (roster invite), or give the portal and the signer the same RP ID (a parent domain both share; changing the portal\'s invalidates its existing passkeys). See docs/approved-actions.md, "Sibling domains".';
 }

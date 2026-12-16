@@ -8,6 +8,10 @@
  *   node dist/approval-signer/main.js roster add --export '<json from the approver's Passkeys page>' \
  *        --approve '*'|<businessId,...> [--customer <businessId,...>] --confirm-fingerprint XXXX-XXXX-XXXX-XXXX
  *   node dist/approval-signer/main.js roster disable --user <id>
+ *   node dist/approval-signer/main.js roster invite --user <id> --name '<name>' --approve '*'|<businessId,...> [--customer <businessId,...>] [--minutes 30]
+ *   node dist/approval-signer/main.js roster invites
+ *   node dist/approval-signer/main.js roster confirm --invite <id> --confirm-fingerprint XXXX-XXXX-XXXX-XXXX
+ *   node dist/approval-signer/main.js roster cancel --invite <id> --reason '<why>'
  *   node dist/approval-signer/main.js policy show
  *   node dist/approval-signer/main.js policy set --business <id>|default [--customer-signoff required|not_required] [--approval direct|signed]
  *   node dist/approval-signer/main.js pause list
@@ -38,7 +42,8 @@ import { writeFileSync } from 'node:fs';
 import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import * as path from 'node:path';
 import {
-  approvalsOf, effectivePolicyStatus, effectiveScriptStatus, fingerprint, keysDocument, loadSigningKey, mergeRevocations, resultKeyFingerprint, revocationStatement,
+  approvalsOf, effectivePolicyStatus, effectiveScriptStatus, fingerprint, keysDocument,
+  INVITE_CONFIRM_MS, INVITE_DEFAULT_MINUTES, INVITE_ID, inviteStatus, memberFromInvite, newInvite, Refused, rpIdProblem, loadSigningKey, mergeRevocations, resultKeyFingerprint, revocationStatement,
   SOFTWARE_ENTRY_ID, verifyPolicy, automationApprovalsOf, effectiveAutomationStatus, verifyAutomation, type RosterMember,
 } from './core';
 import { SignerStore } from './store';
@@ -88,17 +93,31 @@ switch (cmd) {
     break;
   case 'roster': {
     const r = store.roster();
+    // 0.220 (§215): the RP ID this signer's page asks passkeys for: APPROVAL_RP_ID
+    // here, else what the serving process last started with.
+    const signerRp = process.env.APPROVAL_RP_ID || store.rpConfig()?.rpId || null;
     if (sub === 'list') {
-      for (const m of r.members) console.log(`${m.disabled ? '(disabled) ' : ''}${m.name} <${m.userId}>  ${fingerprint(m)}  approve=${m.approve.join(',') || '-'} customer=${m.customer.join(',') || '-'}`);
+      for (const m of r.members) console.log(`${m.disabled ? '(disabled) ' : ''}${m.name} <${m.userId}>  ${fingerprint(m)}  approve=${m.approve.join(',') || '-'} customer=${m.customer.join(',') || '-'}  rp=${m.rpId ?? '?'}${m.rpId && signerRp && rpIdProblem(m.rpId, signerRp) ? ' (CANNOT SIGN ON THIS SIGNER\'S PAGE)' : ''}`);
       break;
     }
     if (sub === 'add') {
-      let ex: { userId?: string; name?: string; credentialId?: string; publicKey?: string };
+      let ex: { userId?: string; name?: string; credentialId?: string; publicKey?: string; rpId?: string };
       try { ex = JSON.parse(arg('export') || die('--export is required')); } catch { die('--export is not JSON'); }
       if (!ex!.userId || !ex!.name || !ex!.credentialId || !ex!.publicKey) die('--export must carry userId, name, credentialId, publicKey');
+      // A passkey signs only for the RP ID it was created for (§215). From
+      // 0.220 the portal's export names it; an older export does not.
+      if (ex!.rpId !== undefined) {
+        if (typeof ex!.rpId !== 'string' || !ex!.rpId) die('--export carries an rpId that is not a domain');
+        if (!signerRp) die('Cannot check this passkey\'s RP ID: set APPROVAL_RP_ID (as in signer.env), or start the signer once so it records its own.');
+        const why = rpIdProblem(ex!.rpId!, signerRp!);
+        if (why) die(`Refused: ${why}`);
+      } else {
+        console.error(`Warning: this export does not say which RP ID its passkey was created for (a portal older than 0.220). It can sign on this signer only if the portal's WEBAUTHN_RP_ID is ${signerRp ?? 'this signer\'s APPROVAL_RP_ID'}; otherwise use roster invite.`);
+      }
       const m: RosterMember = {
         userId: ex!.userId!, name: ex!.name!.slice(0, 120), credentialId: ex!.credentialId!, publicKey: ex!.publicKey!, counter: 0,
         approve: list(arg('approve')), customer: list(arg('customer')), addedAt: new Date().toISOString(),
+        ...(ex!.rpId ? { rpId: ex!.rpId.toLowerCase() } : {}), enrolledVia: 'export',
       };
       if (m.customer.includes('*')) die('customer sign-off is per business; "*" is not allowed');
       if (!m.approve.length && !m.customer.length) die('give --approve and/or --customer');
@@ -109,13 +128,66 @@ switch (cmd) {
       console.log(`added ${m.name} ${fp}`);
       break;
     }
+    if (sub === 'invite') {
+      // 0.220 (§215): an approver creates their passkey on this signer's own
+      // page, under its RP ID. The code is printed once and never stored.
+      const minutes = arg('minutes') === undefined ? INVITE_DEFAULT_MINUTES : Number(arg('minutes'));
+      let made: ReturnType<typeof newInvite>;
+      try {
+        made = newInvite({ userId: arg('user') || die('--user is required (the approver\'s portal user id)'), name: arg('name') || die('--name is required'), approve: list(arg('approve')), customer: list(arg('customer')), minutes, createdBy: process.env.SUDO_USER || process.env.USER || 'unknown' }, new Date());
+      } catch (e) { die(e instanceof Refused ? e.message : String(e)); }
+      store.createInvite(made!.invite);
+      const origin = process.env.APPROVAL_ORIGIN || store.rpConfig()?.origin || null;
+      const inv = made!.invite;
+      console.log(`invite ${inv.id} for ${inv.name} <${inv.userId}>  approve=${inv.approve.join(',') || '-'} customer=${inv.customer.join(',') || '-'}  expires ${inv.expiresAt}`);
+      console.log(`page: ${origin ? `${origin}/enrol/${inv.id}` : `/enrol/${inv.id} on the signer's origin`}`);
+      console.log(`code: ${made!.code}`);
+      console.error('Give the code to the approver yourself, apart from the link (in person or by phone). It is shown only now. After they create the passkey, they read you its fingerprint: roster confirm --invite <id> --confirm-fingerprint <it>.');
+      break;
+    }
+    if (sub === 'invites') {
+      const now = new Date();
+      for (const id of store.invites()) {
+        const inv = store.invite(id)!; const o = store.inviteOutcome(id);
+        console.log(`${inv.id}  ${inviteStatus(inv, o, now)}  ${inv.name} <${inv.userId}>  approve=${inv.approve.join(',') || '-'} customer=${inv.customer.join(',') || '-'}  created ${inv.createdAt} by ${inv.createdBy}, expires ${inv.expiresAt}${inv.failures ? `  wrong codes ${inv.failures}` : ''}${inv.registration ? `  passkey ${inv.registration.fingerprint} at ${inv.registration.at}` : ''}${o ? `  ${o.outcome} ${o.at} by ${o.by}${o.reason ? `: ${o.reason}` : ''}` : ''}`);
+      }
+      break;
+    }
+    if (sub === 'confirm') {
+      const id = arg('invite') || die('--invite is required');
+      if (!INVITE_ID.test(id)) die('--invite is an invite id');
+      const inv = store.invite(id) || die(`no invite ${id}`);
+      const st = inviteStatus(inv, store.inviteOutcome(id), new Date());
+      if (st !== 'REGISTERED') die(`invite ${id} is ${st.toLowerCase()}: ${st === 'OPEN' ? 'no passkey has been created with it yet' : 'there is nothing to confirm'}`);
+      const reg = inv.registration!;
+      if (Date.parse(reg.at) + INVITE_CONFIRM_MS <= Date.now()) die(`the passkey was created more than ${INVITE_CONFIRM_MS / 3_600_000} hours ago (${reg.at}); cancel this invite and issue a new one`);
+      if (signerRp) { const why = rpIdProblem(reg.rpId, signerRp); if (why) die(`Refused: the signer's RP ID has changed since this passkey was created. ${why}`); }
+      if (arg('confirm-fingerprint') !== reg.fingerprint) die(`Fingerprint check failed. Ask ${inv.name} to read the fingerprint shown on the signer's enrolment page when they created the passkey, and pass it as --confirm-fingerprint. If they did not create one, cancel this invite: someone else used its code.`);
+      if (r.members.some((x) => x.credentialId === reg.credentialId)) die('that passkey is already on the roster');
+      const m = memberFromInvite(inv, new Date());
+      // The outcome first: a second confirm cannot add the member twice.
+      if (!store.setInviteOutcome(id, { outcome: 'confirmed', at: new Date().toISOString(), by: process.env.SUDO_USER || process.env.USER || 'unknown' })) die(`invite ${id} was confirmed or cancelled a moment ago`);
+      r.members.push(m); store.saveRoster(r);
+      console.log(`added ${m.name} ${reg.fingerprint} (enrolled on the signer's page, RP ID ${reg.rpId})`);
+      break;
+    }
+    if (sub === 'cancel') {
+      const id = arg('invite') || die('--invite is required');
+      const reason = arg('reason') || die('--reason is required');
+      const inv = store.invite(id) || die(`no invite ${id}`);
+      const st = inviteStatus(inv, store.inviteOutcome(id), new Date());
+      if (st === 'CONFIRMED') die(`invite ${id} was confirmed; use roster disable --user ${inv.userId} to remove the passkey`);
+      if (!store.setInviteOutcome(id, { outcome: 'cancelled', at: new Date().toISOString(), by: process.env.SUDO_USER || process.env.USER || 'unknown', reason })) die(`invite ${id} was already ${st.toLowerCase()}`);
+      console.log(`cancelled ${id}`);
+      break;
+    }
     if (sub === 'disable') {
       const u = arg('user') || die('--user is required');
       let n = 0; for (const m of r.members) if (m.userId === u) { m.disabled = true; n++; }
       store.saveRoster(r); console.log(`disabled ${n} passkey(s)`);
       break;
     }
-    die('roster list|add|disable');
+    die('roster list|add|disable|invite|invites|confirm|cancel');
     break;
   }
   case 'policy': {
@@ -318,5 +390,5 @@ switch (cmd) {
     break;
   }
   default:
-    die('usage: main.js serve|keygen|keys|roster list|roster add|roster disable|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
+    die('usage: main.js serve|keygen|keys|roster list|add|disable|invite|invites|confirm|cancel|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
 }

@@ -98,7 +98,7 @@ delete signerEnv.DATABASE_URL;
 
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo, MONITOR_SWEEP: 'off',
-  APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
+  WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   // The retry sweep, on and fast, for this API only (run-e2e.sh exports it off).
   ACTION_RETRY_SWEEP: 'on', ACTION_RETRY_SWEEP_SECONDS: '2', ACTION_RETRY_DELAY_SECONDS: '1',
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),

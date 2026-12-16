@@ -120,7 +120,7 @@ const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORI
 delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
-  APPROVAL_SIGNER_INTERNAL_URL: INTERNAL,
+  WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: INTERNAL,
   // The patch policy sweep carries the reminders: on and fast, for this API only.
   PATCH_POLICY_SWEEP: 'on', PATCH_POLICY_SWEEP_SECONDS: '2',
   MONITOR_SWEEP: 'off', AUTOMATION_SWEEP: 'off', RESTART_WINDOW_SWEEP: 'off', ACTION_RETRY_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off',

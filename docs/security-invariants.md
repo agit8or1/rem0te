@@ -7642,4 +7642,62 @@ same report, not for an ordinary update, an unauthenticated heartbeat or a
 standard agent). The Windows `Operator` (token elevation, the LocalSystem
 SID) is compiled by `GOOS=windows go vet` and has not run.
 
+§215 (0.220) is approver enrolment on the approval signer's own page
+(`sec.approval-rp-id-portal-passkeys`, `docs/approved-actions.md` step 3a).
+A WebAuthn passkey signs only for the RP ID it was created for, so a
+passkey from the portal's Passkeys page (its `WEBAUTHN_RP_ID`) can never
+sign on the signer's page when `APPROVAL_RP_ID` is a sibling domain. An
+approver can now create one under the signer's RP ID, and the roster stays
+the operator's alone. The checks hold:
+- **only the operator CLI makes an invite or a roster member.** `roster
+  invite` writes the invite with `createInvite` (`wx`), holding exactly one
+  person (user id, name) and their roles, checked as `roster add` checks
+  them, an expiry of at most a day, and only the hash of its single-use
+  code (`inviteCodeHash`). The serving process never calls `saveRoster` or
+  `createInvite`, and no internal route reaches an invite: the public
+  listener's `/enrol/<id>` records wrong codes and the passkey on the
+  invite file only. `roster confirm` adds the member, with the invite's
+  person and roles and nothing from the request, after the write-once
+  outcome (`setInviteOutcome`, `wx`) and only with the fingerprint the
+  approver reads from the signer's page (`--confirm-fingerprint`), within
+  24 hours of the passkey being created;
+- **without the code, nothing.** Both POST routes check the origin, then
+  `inviteStatus` (only `OPEN` proceeds: not expired, not locked by
+  `INVITE_MAX_FAILURES` wrong codes, not registered, confirmed or
+  cancelled), then the code in constant time (`inviteCodeMatches`), each
+  wrong one counted, all inside `store.exclusive`. The page names nobody
+  before the code is proven;
+- **the registration is the signer's to verify.** A `kind: 'enrol'`
+  challenge bound to the invite (`enrolDigest`), single use and consumed
+  before verification; `verifyRegistrationResponse` with the signer's
+  origin and RP ID and user verification required; a discoverable
+  credential is requested (the approval pages list no credentials). A
+  passkey already on the roster is refused;
+- **the RP ID is checked where a portal passkey enters.** From 0.220 the
+  portal's `approvalExport` names its RP ID, and `roster add` refuses one
+  for which `rpIdProblem` (equality, case aside) objects against
+  `APPROVAL_RP_ID` or the `rp.json` the serving process writes at start,
+  naming both RP IDs and the way out. An export with no RP ID (an older
+  portal) is added with a warning.
+
+What it does not cover: an approver who gives away both the link and the
+code and then reads out the other person's fingerprint defeats it, as any
+ceremony; the code travels however the operator sends it. **No real
+authenticator has been enrolled through the page**; the passkeys are
+synthetic, and the browsers' handling of the discoverable credential has
+not been checked on a real device.
+
+Proof: `unit-approval-signer.mjs` (a signer with its own directory and
+clock: the CLI's refusals, the code stored only as a hash, the page naming
+nobody, a wrong code counted, a cross-origin call, a forged origin, RP ID
+and user verification, a wrong code with a live challenge, the passkey
+recorded on the invite and not the roster, a replayed registration, single
+use, an unconfirmed passkey approving nothing, a wrong read-back, a second
+confirm, then the enrolled passkey approving a plan and attesting a 0.213
+review that is admitted; expiry, lockout, cancellation, an intercepted
+code, the confirm window; `roster add` refusing a sibling RP ID and
+accepting the same one). The 18 e2e suites that run `roster add --export`
+give the portal the signer's RP ID (`WEBAUTHN_RP_ID=127.0.0.1`), the
+shared-RP-ID deployment.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

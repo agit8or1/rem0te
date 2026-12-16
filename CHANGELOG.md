@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.220.0] — 2026-12-15 · *Sallyport*
+
+An approver can now create their approval passkey on the approval signer's own page, so a signer on a sibling domain of the portal (`approve.example.com` beside `remote.example.com`) can have a roster at all. The operator issues a one-time invite with the signer's CLI, the approver proves its code on the signer's page and creates the passkey there, and the operator confirms it after the approver reads its fingerprint aloud. `roster add --export` keeps working where the portal and the signer share a parent RP ID, and now refuses a portal passkey that could never sign on the signer's page.
+
+### Added — approver enrolment on the approval signer's page (§215, `sec.approval-rp-id-portal-passkeys`)
+
+**What was wrong.** The signer's roster was filled only from the portal's Passkeys page export (`roster add --export`). A WebAuthn credential signs only for the RP ID it was created for, and the signer checks an assertion's RP ID hash against `APPROVAL_RP_ID`. A passkey made on the portal (`WEBAUTHN_RP_ID`, e.g. `remote.example.com`) therefore could never approve on the signer's page when `APPROVAL_RP_ID` is a sibling (`approve.example.com`), which is the layout `docs/approved-actions.md` recommends. `roster add` accepted such a passkey without a word; the symptom would have come later, on the approval page, as the browser offering no passkey at all, or the signer refusing with "Unexpected RP ID hash". On the owner's server the two are siblings and the roster is empty (direct mode), so nothing failed yet, but from 0.213 a high-risk script needs a roster member's attestation, so a roster had become necessary.
+
+**What changed.** Option one of the two the roadmap named, the one that needs no domain change:
+
+- `roster invite --user <portal user id> --name '<name>' --approve …|--customer … [--minutes 30]` writes an invite for exactly one person and their roles and prints the page (`<APPROVAL_ORIGIN>/enrol/<invite>`) and a 20-character code, once. Only the code's hash is kept. Lifetime 30 minutes by default, 5 to 1440.
+- On `/enrol/<invite>` the approver enters the code and creates a user-verified, discoverable passkey under the signer's RP ID. The signer verifies the registration itself (`@simplewebauthn/server`: its origin, its RP ID, user verification, a single-use five-minute challenge bound to the invite) and records the passkey **on the invite file**, never on the roster. Each wrong code is counted and the fifth locks the invite. The invite is single use, and the page names nobody until the code is proven.
+- The page shows the passkey's fingerprint. The approver reads it to the operator, who runs `roster confirm --invite <id> --confirm-fingerprint …` within 24 hours. Only then is the person on the roster, with the invite's roles. `roster invites` lists invites and their state; `roster cancel --invite <id> --reason …` ends one.
+
+Why it is built this way: the serving process still never writes `roster.json`, and no internal route reaches an invite, so a compromised portal can add nobody. Someone who intercepts the code and registers first uses up the invite. The real approver's attempt then fails with "a passkey has already been created with this invite", and the fingerprint they read out cannot match, so `roster confirm` refuses it.
+
+### Changed — `roster add` checks the passkey's RP ID
+
+The portal's `approvalExport` now names the RP ID its passkey was created for (`rpId`). `roster add` compares it with the signer's (`APPROVAL_RP_ID`, otherwise `rp.json`, which the serving process now writes each time it starts). If they differ it refuses, naming both RP IDs and the two ways out: enrol on the signer's page, or a shared parent RP ID. An export from an older portal has no `rpId`; it is still added, with a warning saying what to check. `roster list` shows each member's RP ID and flags any that cannot sign here, and the signer logs those at start. The Account page's export note says when to expect an enrolment code instead. `docs/approved-actions.md` step 3a covers the setup for sibling domains.
+
+**Tests.** `unit-approval-signer.mjs` adds the §215 block: a signer with its own directory and clock and synthetic passkeys through the real registration and assertion verification (`scripts/lib/synthetic-passkey.mjs` gains `register()`, a `none` attestation). It covers wrong code, lockout, cross-origin, forged origin, RP ID and user verification, expiry, replay, single use, cancellation, an intercepted code and the confirm window, then the enrolled passkey approving a plan and attesting a 0.213 script review that the signer admits. It also covers `roster add` refusing a sibling RP ID and accepting the same one. The 18 e2e suites that run `roster add --export` with the portal's export (`e2e-approved-action` and the other signer suites) gave the portal `localhost` and the signer `127.0.0.1` as RP IDs, a pairing that could never work with a real authenticator and that the new check refuses. They now set `WEBAUTHN_RP_ID=127.0.0.1` for the portal, which models the shared-RP-ID deployment. **No real authenticator has been enrolled through the page.**
+
+**Pull request #376 (the stack's first full CI run).** ESLint `no-useless-assignment`: `unit-approval-signer.mjs` ran `roster cancel` and never read its result. The result is now asserted (*the operator cancels the stolen invite*), so the suite has one more check.
+
+Roadmap: `sec.approval-rp-id-portal-passkeys` (not started → complete, automated; readiness none)
+
+---
+
 ## [0.219.0] — 2026-12-15 · *Theodolite*
 
 An administrator at a signed Windows computer can now move its relay pin on purpose with `rem0te-agent.exe repin`, instead of deleting `agent-pin.json` by hand. The portal still cannot move it: the command refuses SYSTEM, which is what everything the portal drives runs as.

@@ -486,7 +486,7 @@ function PasskeysTab() {
                         Approval fingerprint <span className="font-mono text-foreground">{p.approvalFingerprint}</span>
                       </summary>
                       <p className="text-xs text-muted-foreground mt-1">
-                        To approve actions, give the operator the export below and read this fingerprint to them yourself. It holds only your passkey&apos;s public key.
+                        To approve actions, give the operator the export below and read this fingerprint to them yourself. It holds only your passkey&apos;s public key. It works on the approval signer only when the signer uses this site&apos;s passkey domain; if your operator sends you an enrolment code instead, create your approval passkey on the signer&apos;s own page.
                       </p>
                       <div className="flex items-center gap-2 mt-1">
                         <code className="text-xs break-all bg-muted rounded px-1.5 py-1 max-w-md">{p.approvalExport}</code>
