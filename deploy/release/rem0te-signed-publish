@@ -18,7 +18,9 @@
 #      windows/bootstrap.ps1, the verified Windows first install, from the
 #      same script;
 #   4. fetch the RustDesk build the portal pins (else the latest), checked
-#      against the SHA-256 GitHub publishes, cached;
+#      against the SHA-256 GitHub publishes, cached; and (0.212, §207) write
+#      that version and GitHub's SHA-256 for each Linux .deb and macOS .dmg
+#      as posix/rustdesk.txt, which the verified POSIX install reads;
 #   5. sign a copy of the signing repository with rem0te-release, adding
 #      {"version","commit"} to the agent and tray targets, and verify it with
 #      the agents' own client;
@@ -198,6 +200,17 @@ if [[ ! -f $cache/$rd_name ]] || [[ $(sum_of "$cache/$rd_name") != "${A[SHA256]}
 fi
 say "RustDesk $RD: sha256 ${A[SHA256]} (matches GitHub's published digest)"
 
+# 0.212 (§207, sec.posix-rustdesk-signed-digest): the same RustDesk version
+# for Linux and macOS, as posix/rustdesk.txt — the version and the SHA-256
+# GitHub publishes for each .deb and .dmg, from the release document read
+# above. The verified install takes them from this signed file, never from
+# the portal, so a portal cannot choose an older genuine package.
+rd_posix=$("$NODE" "$LIB/rustdesk-asset.mjs" posix "$BUILD/tmp/rd.json" "$RD" "$api") \
+  || die "no Linux or macOS RustDesk digests could be signed for $RD (see above); nothing was signed"
+printf '%s\n' "$rd_posix" | as_release 022 /bin/sh -c 'cat > "$0"' "$BUILD/out/posix-rustdesk.txt"
+grep -qx "version=$RD" "$BUILD/out/posix-rustdesk.txt" || die "posix/rustdesk.txt was not written; nothing was signed"
+say "RustDesk $RD for Linux and macOS: $(grep -c '_[a-z0-9]*=[0-9a-f]\{64\}$' "$BUILD/out/posix-rustdesk.txt") of 4 package digests signed in as posix/rustdesk.txt"
+
 # ── Sign a copy, verify it ──────────────────────────────────────────────────
 as_release 022 cp -a "$WORK_REPO" "$BUILD/repo"
 custom="{\"version\":\"$VERSION\",\"commit\":\"$COMMIT\"}"
@@ -209,6 +222,7 @@ args=(release -repo "$BUILD/repo"
   -add "linux/install.sh=$BUILD/out/posix-linux-install.sh" -custom "linux/install.sh=$custom"
   -add "macos/install.sh=$BUILD/out/posix-macos-install.sh" -custom "macos/install.sh=$custom"
   -add "posix/bootstrap.sh=$BUILD/out/posix-bootstrap.sh" -custom "posix/bootstrap.sh=$custom"
+  -add "posix/rustdesk.txt=$BUILD/out/posix-rustdesk.txt" -custom "posix/rustdesk.txt=$custom"
   -add "windows/bootstrap.ps1=$BUILD/out/posix-windows-bootstrap.ps1" -custom "windows/bootstrap.ps1=$custom")
 [[ -n $approval_build ]] && args+=(-add "approval/keys.json=$approval_build")
 [[ -n $msa_build ]] && args+=(-add "msa/grant-keys.json=$msa_build")

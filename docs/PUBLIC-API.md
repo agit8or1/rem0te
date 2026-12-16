@@ -388,12 +388,32 @@ device or through the tool that manages it.
       "install": {
         "platform": "windows",
         "url":      "https://.../api/v1/public/install/win/<token>",
-        "command":  "irm https://.../api/v1/public/install/win/<token> | iex"
+        "command":  "irm https://.../api/v1/public/install/win/<token> | iex",
+        "commandVerified": false,
+        "verifiedCommand": null
       }
     }
   }
   ```
   Pass the `command` to your RMM script deployer or Intune Win32-app payload.
+
+  **Linux and macOS: the verified command (0.212, §207).** Two fields were
+  added to `install`; nothing was removed or renamed, and a client that reads
+  only `command` keeps working:
+
+  | Field | Meaning |
+  |---|---|
+  | `verifiedCommand` | For `linux` and `macos`: the command that downloads the signed bootstrap (`rem0te-install-verified.sh`), refuses it unless its SHA-256 is the one in the command, and runs only an installer the server's signed release names, checked from the pinned root of trust, with the RustDesk version and package digest that release signs (`docs/rustdesk-security.md`). `null` for Windows, and when this server publishes no verified install (no signed release, or one from before 0.204), or the relay host and key are not set |
+  | `commandVerified` | `true` when `command` *is* `verifiedCommand` |
+  | `command` | Unchanged where the unverified one-liner is offered (`curl … \| sudo bash`, which trusts this portal's address and TLS). With the update trust mode **signed_only** and the verified command available, `command` is the verified command, as the console offers only that one there |
+  | `url` | Unchanged: the address of the plain (unverified) script |
+
+  Prefer `verifiedCommand` whenever it is not null. It is a multi-line shell
+  command (`\`-continued); run it as one. The two values it pins (the root of
+  trust's and the bootstrap's SHA-256) are what `sudo rem0te-signed-status`
+  prints on the server: compare them once, since this answer reaches you over
+  the same TLS the command guards against. On a Mac it needs OpenSSL 3
+  (`brew install openssl@3`); without it the bootstrap stops before installing.
 
 - `GET /pub/v1/enrollment/tokens` — scope `enrollment:write` — list active tokens.
 

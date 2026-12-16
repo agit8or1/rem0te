@@ -60,6 +60,8 @@ if [[ ${P[CONFIGURED]} == 1 ]]; then
     line "  Linux/macOS" "verified install published (linux/install.sh${P[POSIX_LINUX_SHA256]:+ ✓}, macos/install.sh${P[POSIX_MACOS_SHA256]:+ ✓})"
     line "    root pin" "--root-sha256 ${P[POSIX_ROOT_SHA256]}"
     line "    bootstrap" "rem0te-install-verified.sh sha256 ${P[POSIX_BOOTSTRAP_SHA256]}"
+    # 0.212 (§207): the RustDesk version the verified install takes from the signed release.
+    line "    RustDesk" "${P[POSIX_RUSTDESK]:-not signed (published before 0.212): verified installs are refused until sudo rem0te-signed-publish --republish}"
   else
     line "  Linux/macOS" "no verified install yet (publish a release that includes it: sudo rem0te-signed-publish --republish)"
   fi

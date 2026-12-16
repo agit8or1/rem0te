@@ -93,6 +93,15 @@ if (cmd === 'summary') {
     const t = entry(name);
     lines[`${k}_SHA256`] = SHA_RE.test(t?.hashes?.sha256 ?? '') ? t.hashes.sha256 : '';
   }
+  // 0.212 (§207): the RustDesk version the verified install reads, from the
+  // published posix/rustdesk.txt (its first lines; checked, shown only).
+  lines.POSIX_RUSTDESK = '';
+  const rd = entry('posix/rustdesk.txt');
+  if (SHA_RE.test(rd?.hashes?.sha256 ?? '')) {
+    let v = '';
+    try { v = /^version=(\d+\.\d+\.\d+)$/m.exec(readFileSync(path.join(dir, 'targets', 'posix', `${rd.hashes.sha256}.rustdesk.txt`), 'utf8'))?.[1] ?? ''; } catch { v = ''; }
+    lines.POSIX_RUSTDESK = v || 'unreadable';
+  }
   let rootPin = '';
   try { rootPin = createHash('sha256').update(readFileSync(path.join(dir, 'metadata', '1.root.json'))).digest('hex'); } catch { rootPin = ''; }
   lines.POSIX_ROOT_SHA256 = rootPin;

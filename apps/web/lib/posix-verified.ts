@@ -26,6 +26,8 @@ export interface PosixInstallInfo {
   platforms: { linux: boolean; macos: boolean };
   relayHost: string | null;
   relayKey: string | null;
+  /** 0.212 (§207): the RustDesk version the signed release names for Linux and macOS; null before a 0.212 release is published. */
+  rustdeskVersion?: string | null;
   /** 0.208 (§202): whether this server publishes the signed Windows agent, the only thing a new Windows computer is given. */
   windowsSignedAgent?: boolean;
   /** 0.209 (§204): the verified Windows first install is published (root, windows/bootstrap.ps1, the signed agent). */
@@ -59,19 +61,22 @@ export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
 
 /**
  * The command, one step per line. `token` is the enrolment token or a
- * deployment key (or a placeholder on a page that has none yet). macOS checks
+ * deployment key (or a placeholder on a page that has none yet); null (0.212,
+ * the public /download page) leaves --token out, as the bootstrap allows.
+ * The server builds the same text for the public API
+ * (apps/api/src/public/posix-verified-command.ts; §207). macOS checks
  * with `shasum -a 256` (it has no sha256sum); the bootstrap itself needs an
  * openssl that verifies Ed25519, which macOS's own does not (Homebrew's
  * openssl@3 does), and says so before installing anything.
  */
-export function verifiedCommand(origin: string, info: PosixInstallInfo, os: PosixOs, token: string, opts: { sudo?: boolean } = {}): string {
+export function verifiedCommand(origin: string, info: PosixInstallInfo, os: PosixOs, token: string | null, opts: { sudo?: boolean } = {}): string {
   const sudo = opts.sudo === false ? '' : 'sudo ';
   const check = os === 'macos' ? 'shasum -a 256 -c -' : 'sha256sum -c -';
   return [
     `curl -fsSLo ${BOOTSTRAP_FILE} '${origin}/api/v1/public/install/posix/bootstrap.sh' \\`,
     `  && echo '${info.bootstrapSha256}  ${BOOTSTRAP_FILE}' | ${check} \\`,
     `  && ${sudo}sh ${BOOTSTRAP_FILE} --portal '${origin}' --root-sha256 ${info.rootSha256} \\`,
-    `     --relay-host '${info.relayHost}' --relay-key '${info.relayKey}' --token '${token}'`,
+    `     --relay-host '${info.relayHost}' --relay-key '${info.relayKey}'${token === null ? '' : ` --token '${token}'`}`,
   ].join('\n');
 }
 

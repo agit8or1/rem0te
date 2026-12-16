@@ -5,6 +5,101 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.212.0] — 2026-12-15 · *Hallmark*
+
+The verified Linux and macOS install now takes the RustDesk version and package digests from the signed release, so a portal can no longer pick an older genuine RustDesk; and the verified command is offered on the public download page and in the public API's enrolment answer.
+
+### Security — the RustDesk version is signed into the release (§207, `sec.posix-rustdesk-signed-digest`)
+
+**What was wrong.** 0.204's verified install (§197) checked the signed
+installer from the pinned root of trust, then read the RustDesk version and
+GitHub's package digests from `GET /public/install/posix/params/<platform>`,
+which the portal answers from its own pin. The package comes from
+github.com and must match GitHub's digest, so whoever served the portal's
+address could not install other bytes, but could pick any genuine older
+RustDesk release: a downgrade, with whatever that release's bugs are.
+
+**What changed.** `rem0te-signed-publish` signs a new target,
+`posix/rustdesk.txt`, with `{version, commit}`: the RustDesk version it
+already pins for the Windows build (Settings → Updates, else the latest) and
+the SHA-256 GitHub publishes for each Linux `.deb` and macOS `.dmg` of it
+(x86_64 and aarch64), from the release document it already reads
+(`rustdesk-asset.mjs posix`). Nothing is downloaded; the installer checks the
+package against that digest on the computer, as before. An asset published
+without a digest, or at an unexpected URL, refuses the whole publish (as for
+the Windows build); an asset RustDesk did not publish is an empty line with
+a warning, and verified installs on that platform and architecture are then
+refused. The bootstrap fetches `posix/rustdesk.txt` by its signed length and
+SHA-256 after the installer and before it records versions or runs anything,
+passes the version and this platform's digests to the installer, and never
+asks the params route. The version is in signed targets metadata, so the
+bootstrap's version floor covers it: replaying an older release's metadata
+to bring an older RustDesk back is refused as a rollback. `sudo
+rem0te-signed-status` shows the signed version under *Linux/macOS*;
+`GET /public/install/posix/info` carries it as `rustdeskVersion`.
+
+**Releases published before 0.212** have no `posix/rustdesk.txt`. Their own
+bootstrap (0.204–0.211) is what such a server serves and what the console's
+command pins, and it keeps reading the params route, which stays for that
+reason. The 0.212 bootstrap is published together with the file; should it
+ever meet a release without it, it stops before installing and says to run
+`sudo rem0te-signed-publish --republish`. It never falls back to the portal.
+**After deploying 0.212, publish it** (`sudo rem0te-signed-publish`) for
+Linux and macOS installs to get this; until then they behave as in 0.204.
+
+### Added — the verified command on the download page and in the public API (§207, `sec.posix-verified-everywhere`)
+
+The public `/download` page shows the verified Linux and macOS command (with
+no `--token`, which the bootstrap allows: the computer appears under
+Unassigned Devices, as with the tokenless one-liner there), and the
+unverified one-liner only where the console still offers it, labelled
+unverified; in *signed only* it shows only the verified one.
+
+`POST /pub/v1/enrollment/tokens` adds two fields to `install` (additive; the
+contract is in `docs/PUBLIC-API.md` and `docs/contracts/public-api/openapi.json`):
+`verifiedCommand`, the console's verified command for that token (built by
+`apps/api/src/public/posix-verified-command.ts`, null for Windows or when the
+server publishes no verified install), and `commandVerified`. `command` and
+`url` are unchanged, except that in *signed only* with the verified command
+available `command` is the verified command, as the console offers only that
+one there. A client that reads `command` keeps working.
+
+### Tests
+
+`unit-posix-verify.mjs` (dash, bash, BusyBox sh × mawk, gawk, BusyBox awk):
+the bootstrap uses the signed 1.4.6 while the portal's params name 1.4.1 and
+are never requested; refused are a release without the file, an older
+genuine file served in its place, one changed digest character, a hostile
+signed version, no digest for this architecture and no schema line;
+`--uninstall` needs none. `e2e-posix-verified-install.mjs` (Go-signed
+repository, scratch API): the signed 1.4.6 is used while the portal pins
+1.4.5; an older file is refused; a second release signs 1.4.7 and the first
+release's replayed metadata is refused as a rollback; the public API's
+`verifiedCommand` is the console's text, is `command` in signed_only, and,
+run as returned (without sudo, `--verify-only`), verifies. `e2e-signed-release.mjs`:
+the publish signs `posix/rustdesk.txt` with GitHub's digests and fetches no
+package, a `.deb` without a digest refuses the publish, a missing `.dmg` is an
+empty line. New `apps/web/scripts/unit-posix-verified.mjs` (CI): the
+browser's and the server's command are identical, hostile values give no
+command, and the download page is wired to them. Existing assertions
+changed: e2e-signed-release counts 8 signed targets (was 7) and its fake
+GitHub releases list `.deb` and `.dmg` assets; e2e-posix-verified-install
+counts 4 (was 3) and its portal pin is 1.4.5, to show it is not used.
+
+**Not proven:** nothing has run on a real Linux or macOS endpoint, no real
+GitHub RustDesk release has been signed by it (the GitHub documents are
+loopback stand-ins), and the download page has not been rendered in a
+browser test. `docs/security-invariants.md` §207, `docs/clients.md`,
+`docs/rustdesk-security.md`, `docs/PUBLIC-API.md`.
+
+Stacked on 0.209, which also signs `windows/bootstrap.ps1`: `e2e-signed-release` expects nine signed targets, and `posix/info` carries both the Windows fields and `rustdeskVersion`. `sec.posix-install-trust`'s note no longer says the RustDesk version is chosen by the portal.
+
+**Pull request #376 (the stack's first full CI run).** CodeQL `js/polynomial-redos` (high): `portalOrigin()` trimmed trailing slashes with `/\/+$/`, which backtracks quadratically on a long run of `/` that does not end the string. The slashes are now trimmed with a loop that gives the same result.
+
+Roadmap: `sec.posix-rustdesk-signed-digest` (complete, automated), `sec.posix-verified-everywhere` (complete, automated), `sec.posix-install-trust` (note updated)
+
+---
+
 ## [0.211.0] — 2026-12-15 · *Tocsin*
 
 A credential rotation that is overdue, or that rotate after use gave up on, can now be emailed or sent to a webhook: an opt-in monitor, *Credential rotation*, raises an ordinary alert that clears only when the device acknowledges a new password.

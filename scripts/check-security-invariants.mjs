@@ -18410,6 +18410,85 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§206 Credential rotation alerts (0.211): opt-in, never under the 24-hour overdue window, staged is not done, nothing secret in an alert');
 }
 
+// ── §207 (0.212): the RustDesk version signed into the release; the verified command everywhere ──
+// sec.posix-rustdesk-signed-digest: 0.204's bootstrap took the RustDesk version
+// and digests from the portal's params route, so a portal could choose an
+// older genuine release. The checks hold:
+//   - the bootstrap fetches posix/rustdesk.txt by its signed length and
+//     SHA-256 after the installer and before it records versions or runs
+//     anything, refuses a release without it, and never asks the params route;
+//   - every publish signs it (with {version, commit}), from GitHub's release
+//     document, refusing an asset with no digest and a release with none;
+// sec.posix-verified-everywhere: the public /download page and the public
+// API's enrolment answer offer the verified command, the API additively
+// (verifiedCommand, commandVerified), with `command` the verified one in
+// signed_only, by the same rule the console uses.
+{
+  const boot = read('tools/posix-installer/rem0te-install-verified.sh');
+  const code = boot.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const at = (t) => code.indexOf(t);
+  const order = [
+    '[ "$GOT" = "$T_SHA" ] || die',                                     // the installer, by its signed digest
+    'RD_NAME=posix/rustdesk.txt',
+    'only "$R_SHA" "$HEX" 64 64 || die',                                // no signed file: refused
+    'must_fetch "public/updates/targets/posix/$R_SHA.rustdesk.txt" "$WORK/rustdesk.txt" "$R_LEN"',
+    '[ "$(size_of "$WORK/rustdesk.txt")" = "$R_LEN" ] || die',
+    '[ "$GOT" = "$R_SHA" ] || die',
+    '[ "$(rd_get schema)" = rem0te-posix-rustdesk/1 ] || die',
+    'only "$RD_VERSION" "$DIGITS." 5 32 || die',
+    '[ -n "$RD_WANT" ] || die',
+    "printf 'root=%s\\ntimestamp=%s",                                  // only then the state file
+    'REM0TE_RUSTDESK_VERSION=$RD_VERSION REM0TE_RD_SHA_x86_64=$RD_X REM0TE_RD_SHA_aarch64=$RD_A',
+    'bash "$WORK/install.sh"\n',
+  ];
+  const pos = order.map(at);
+  check('§207: the bootstrap takes the RustDesk version and digests only from the signed posix/rustdesk.txt (by its signed length and digest), before it records or runs anything',
+    pos.every((p, i) => p > 0 && (i === 0 || p > pos[i - 1])),
+    `out of order or missing: ${order.filter((t, i) => pos[i] < 0 || (i > 0 && pos[i] < pos[i - 1])).join(' | ')}`);
+  check('§207: the bootstrap never asks the portal\'s params route and has no fallback to it',
+    !/install\/posix\/params|p_get\b|\$WORK\/params/.test(code) && (code.match(/RD_VERSION=\$\(/g) ?? []).length === 1, 'rem0te-install-verified.sh');
+  const pub = read('deploy/release/rem0te-signed-publish');
+  const asset = read('deploy/release/rustdesk-asset.mjs');
+  const posixBranch = asset.slice(asset.indexOf("} else if (cmd === 'posix') {"), asset.indexOf("fail('usage: rustdesk-asset.mjs tag FILE"));
+  check('§207: every publish signs posix/rustdesk.txt with {version, commit}, from GitHub\'s release document, and stops when it cannot',
+    pub.includes('-add "posix/rustdesk.txt=$BUILD/out/posix-rustdesk.txt" -custom "posix/rustdesk.txt=$custom"')
+      && /rd_posix=\$\("\$NODE" "\$LIB\/rustdesk-asset\.mjs" posix "\$BUILD\/tmp\/rd\.json" "\$RD" "\$api"\) \\\n\s*\|\| die/.test(pub)
+      && posixBranch.length > 0 && /if \(!sha\) fail\(/.test(posixBranch) && /if \(!allowed\) fail\(/.test(posixBranch) && /if \(!found\) fail\(/.test(posixBranch)
+      && /'schema=rem0te-posix-rustdesk\/1'/.test(posixBranch) && !/fetch\(|https?\.(get|request)|node:https?|child_process|execFile/.test(asset),
+    'rem0te-signed-publish / rustdesk-asset.mjs');
+  check('§207: the portal names the target and reports its version as served (display only)',
+    /rustdesk: 'posix\/rustdesk\.txt',/.test(read('apps/api/src/update-trust/update-trust.service.ts')), 'update-trust.service.ts POSIX_INSTALL_TARGETS');
+  const svc = read('apps/api/src/update-trust/update-trust.service.ts');
+  const pcf = svc.slice(svc.indexOf('async posixCommandFor('), svc.indexOf('async posixCommandFor(') + 1400);
+  const pac = read('apps/api/src/public-api/public-api.controller.ts');
+  check('§207: the public API adds verifiedCommand and commandVerified, and `command` is the verified one only when the one-liner is not offered (signed_only), by the console\'s rule',
+    /return \{ verifiedCommand, legacyOffered: !\(verifiedCommand !== null && trust\.mode === 'signed_only'\) \};/.test(pcf)
+      && /if \(!v\.available \|\| !v\[os\]\) return \{ verifiedCommand: null, legacyOffered: true \};/.test(pcf)
+      && /const command = !posix\.legacyOffered && posix\.verifiedCommand \? posix\.verifiedCommand : p\.cmd;/.test(pac)
+      && /install: \{ platform, url: `\$\{base\}\$\{p\.path\}`, command, commandVerified: command === posix\.verifiedCommand, verifiedCommand: posix\.verifiedCommand \},/.test(pac),
+    'update-trust.service.ts posixCommandFor / public-api.controller.ts mintEnrollment');
+  const vc = read('apps/api/src/public/posix-verified-command.ts');
+  check('§207: the server\'s verified command is pure, and every value passes the bootstrap\'s own patterns or there is no command',
+    !/^\s*import\s/m.test(vc) && /if \(!origin \|\| !HEX64\.test\(pins\.rootSha256 \?\? ''\) \|\| !HEX64\.test\(pins\.bootstrapSha256 \?\? ''\)\s*\|\| !HOST\.test\(pins\.relayHost \?\? ''\) \|\| !KEY\.test\(pins\.relayKey \?\? ''\) \|\| \(token !== null && !TOKEN\.test\(token\)\)\) return null;/.test(vc)
+      && /const PORTAL_HOST = \/\^\[A-Za-z0-9\.-\]\{1,253\}\$\/;/.test(vc) && /return rest\.length === 0 && PORTAL_HOST\.test\(host\)/.test(vc), 'public/posix-verified-command.ts');
+  const dl = read('apps/web/app/download/page.tsx');
+  check('§207: the public /download page offers the verified command, and the one-liner only where the console would (labelled unverified)',
+    /verifiedAvailable\(info, os\) \? verifiedCommand\(apiBase, info, os, null\) : null/.test(dl) && /const showLegacy = legacyOffered\(info\);/.test(dl)
+      && /fetch\('\/api\/v1\/public\/install\/posix\/info'\)/.test(dl) && /Unverified: it runs whatever this server/.test(dl)
+      && (dl.match(/<PosixCommands os="(linux|macos)"/g) ?? []).length === 2 && !/command=\{`curl -fsSL \$\{installBase\}\/(linux|macos)\.sh/.test(dl), 'apps/web/app/download/page.tsx');
+  const md = read('docs/security-invariants.md');
+  const p207 = md.indexOf('§207 (0.212)');
+  check('§207: docs/security-invariants.md has the paragraph, and it says it has never run on a real Linux or macOS endpoint',
+    p207 > 0 && md.slice(p207, p207 + 9000).includes('**It has never run on a real Linux or macOS endpoint'), 'docs/security-invariants.md');
+  check('§207: the public API change is documented in the contract (verifiedCommand, commandVerified)',
+    /"verifiedCommand"/.test(read('docs/contracts/public-api/openapi.json')) && /"commandVerified"/.test(read('docs/contracts/public-api/openapi.json'))
+      && /`verifiedCommand`/.test(read('docs/PUBLIC-API.md')), 'docs/contracts/public-api/openapi.json / docs/PUBLIC-API.md');
+  check('§207: CI runs the two unit suites; run-e2e.sh runs the e2e with the release tool and the signed-release suite',
+    /run: node apps\/api\/scripts\/unit-posix-verify\.mjs/.test(read('.github/workflows/ci.yml')) && /run: node apps\/web\/scripts\/unit-posix-verified\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /run posix-verified-install node scripts\/e2e-posix-verified-install\.mjs/.test(read('scripts/run-e2e.sh'))
+      && /run signed-release node scripts\/e2e-signed-release\.mjs/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

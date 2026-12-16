@@ -12,6 +12,7 @@ import { isWindowsPlatform } from '../common/platform';
 import { runsSignedAgent } from '../common/agent-identity';
 import { createHash } from 'crypto';
 import { posixMetaParts, posixMetaSource } from './posix-meta';
+import { posixVerifiedCommand, type PosixOs } from '../public/posix-verified-command';
 
 /**
  * The portal's side of the signed update chain: a read-only mirror.
@@ -47,7 +48,11 @@ const INSTALLER_TARGET = 'windows/install.ps1';
  * the signed fleet-wide installers and the verifying bootstrap, all signed by
  * the release signer's publish from the release commit.
  */
-export const POSIX_INSTALL_TARGETS = { linux: 'linux/install.sh', macos: 'macos/install.sh', bootstrap: 'posix/bootstrap.sh' } as const;
+export const POSIX_INSTALL_TARGETS = {
+  linux: 'linux/install.sh', macos: 'macos/install.sh', bootstrap: 'posix/bootstrap.sh',
+  /** 0.212 (§207, sec.posix-rustdesk-signed-digest): the RustDesk version and GitHub's digest per .deb and .dmg, which the bootstrap reads instead of the portal's params. */
+  rustdesk: 'posix/rustdesk.txt',
+} as const;
 /**
  * The verified Windows first install (0.209, sec.windows-install-pinned-bootstrap,
  * §204): the PowerShell bootstrap that walks the same chain from the same
@@ -69,6 +74,13 @@ export interface PosixInstallView {
   windowsAgent: boolean;
   /** True when the root, the Windows bootstrap and the signed agent are all published. */
   windowsAvailable: boolean;
+  /**
+   * 0.212 (§207): the RustDesk version the published posix/rustdesk.txt
+   * names, read as served (display only: the bootstrap verifies the file
+   * itself). Null when the release does not sign one (published before
+   * 0.212), or it cannot be read.
+   */
+  rustdeskVersion: string | null;
 }
 
 interface Role { version: number; expires: string }
@@ -242,7 +254,7 @@ export class UpdateTrustService implements OnApplicationBootstrap {
    * the same file without the portal's TLS in between.
    */
   posixInstall(): PosixInstallView {
-    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null, windowsBootstrap: null, windowsAgent: false, windowsAvailable: false };
+    const none: PosixInstallView = { available: false, rootSha256: null, bootstrap: null, linux: null, macos: null, windowsBootstrap: null, windowsAgent: false, windowsAvailable: false, rustdeskVersion: null };
     if (!this.isConfigured()) return none;
     let rootSha256: string | null;
     try { rootSha256 = createHash('sha256').update(fs.readFileSync(this.metadataPath('1.root.json'))).digest('hex'); } catch { rootSha256 = null; }
@@ -258,12 +270,39 @@ export class UpdateTrustService implements OnApplicationBootstrap {
     const bootstrap = view(POSIX_INSTALL_TARGETS.bootstrap);
     const linux = view(POSIX_INSTALL_TARGETS.linux);
     const macos = view(POSIX_INSTALL_TARGETS.macos);
+    let rustdeskVersion: string | null = null;
+    const rd = this.targetFile(POSIX_INSTALL_TARGETS.rustdesk);
+    if (rd && rd.length <= 4096) {
+      try { rustdeskVersion = /^version=(\d{1,6}\.\d{1,6}\.\d{1,6})$/m.exec(fs.readFileSync(rd.path, 'utf8'))?.[1] ?? null; } catch { rustdeskVersion = null; }
+    }
     const windowsBootstrap = view(WINDOWS_BOOTSTRAP_TARGET);
     const windowsAgent = !!this.agentTarget();
     return {
       available: !!(rootSha256 && bootstrap && (linux || macos)), rootSha256, bootstrap, linux, macos,
-      windowsBootstrap, windowsAgent, windowsAvailable: !!(rootSha256 && windowsBootstrap && windowsAgent),
+      windowsBootstrap, windowsAgent, windowsAvailable: !!(rootSha256 && windowsBootstrap && windowsAgent), rustdeskVersion,
     };
+  }
+
+  /**
+   * The verified Linux and macOS command for an enrolment token, as the
+   * public API returns it (0.212, sec.posix-verified-everywhere, §207). The
+   * same decision as GET /public/install/posix/info (public.controller.ts
+   * posixInfo), which the console reads: verified when the release publishes
+   * the bootstrap and this platform's installer and the relay is set; the
+   * unverified one-liner is offered except in signed_only with the verified
+   * command available. The relay host and key are the first tenant
+   * settings', as rustdesk-config and posixInfo read them (public values).
+   */
+  async posixCommandFor(base: string, os: PosixOs, token: string): Promise<{ verifiedCommand: string | null; legacyOffered: boolean }> {
+    const v = this.posixInstall();
+    if (!v.available || !v[os]) return { verifiedCommand: null, legacyOffered: true };
+    const t = await this.prisma.tenantSettings.findFirst({ select: { rustdeskRelayHost: true, rustdeskPublicKey: true }, orderBy: { createdAt: 'asc' } });
+    const verifiedCommand = posixVerifiedCommand(base, {
+      rootSha256: v.rootSha256, bootstrapSha256: v.bootstrap?.sha256 ?? null,
+      relayHost: t?.rustdeskRelayHost ?? null, relayKey: t?.rustdeskPublicKey ?? null,
+    }, os, token);
+    const trust = await this.mode();
+    return { verifiedCommand, legacyOffered: !(verifiedCommand !== null && trust.mode === 'signed_only') };
   }
 
   /**

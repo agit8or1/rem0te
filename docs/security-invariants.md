@@ -7104,4 +7104,80 @@ monitor closes the rest. **No real device, mail server or webhook receiver has b
 through it.** The rotation rows are synthetic, written the way the services
 write them.
 
+
+§207 (0.212) is the RustDesk version signed into the release for the
+verified Linux and macOS install (`sec.posix-rustdesk-signed-digest`), and
+the verified command offered on the public download page and in the public
+API's enrolment answer (`sec.posix-verified-everywhere`).
+
+- **The finding was real.** 0.204's bootstrap (§197) verified the signed
+  installer and then took the RustDesk version and GitHub's package digests
+  from `GET /public/install/posix/params/<platform>`, which the portal
+  answers from its own pin. The package comes from github.com and must match
+  GitHub's digest, so a portal that is not the real one could not choose
+  other bytes, but it could choose any genuine older RustDesk release.
+- **Now every publish signs them.** `rem0te-signed-publish` writes
+  `posix/rustdesk.txt` from the GitHub release document it already reads for
+  the Windows build (same version: the portal's pin, else the latest;
+  `rustdesk-asset.mjs posix`): `schema=rem0te-posix-rustdesk/1`, `version=`,
+  and `linux_x86_64`, `linux_aarch64`, `macos_x86_64`, `macos_aarch64`, each
+  GitHub's SHA-256 for that `.deb` or `.dmg`. It is signed with
+  `{version, commit}` like the installers. Nothing is downloaded: the
+  signature covers GitHub's own digest, which the installer checks the
+  package against on the computer. An asset RustDesk did not publish is an
+  empty line (with a warning; installs on that platform and architecture are
+  refused); one published with no digest, or at another URL, refuses the
+  publish, as for the Windows build; a release with none at all refuses it.
+- **The bootstrap reads only the signed file.** After the installer, and
+  before the state file is written, it finds `posix/rustdesk.txt` in the
+  signed targets, fetches it by its signed length and SHA-256, checks the
+  schema line, the version (`x.y.z`, closed character set) and the digest
+  for this computer's architecture (`uname -m`, as the installer picks it),
+  and passes those to the installer. It never fetches the params route. A
+  release without the file is refused with the command to republish; there
+  is no fallback to the portal's values. `--uninstall` installs no RustDesk
+  and does not need it.
+- **Rollback.** The version is in signed targets metadata, so the
+  bootstrap's version floor (§197: timestamp, snapshot and targets never
+  older than last time on this computer) covers it: replaying an earlier
+  release's metadata to bring an older RustDesk back is refused. With no
+  state file, the first install, a replay is bounded by the timestamp's
+  lifetime (7 days), as for every other target. The owner can still pin an
+  older RustDesk deliberately and republish; that is a signed choice.
+- **Releases published before 0.212.** Their bootstrap (0.204–0.211) is what
+  such a server serves and what the console's command pins, and it keeps
+  reading the params route, which stays for that reason. The 0.212
+  bootstrap and `posix/rustdesk.txt` are always published together; `sudo
+  rem0te-signed-status` and `GET /public/install/posix/info`
+  (`rustdeskVersion`) say whether the release signs a RustDesk version.
+- **The verified command everywhere.** The public `/download` page shows it
+  (without `--token`, which the bootstrap allows; the computer appears as
+  Unassigned, as with the tokenless one-liner there) and shows the
+  unverified one-liner only where the console would (`legacyOffered`), labelled
+  *unverified*. `POST /pub/v1/enrollment/tokens` adds two fields to
+  `install`: `verifiedCommand` (the console's text, built server-side by
+  `public/posix-verified-command.ts`, every value checked against the
+  bootstrap's own patterns, else null) and `commandVerified`. `command` and
+  `url` are unchanged, except that in signed_only with the verified command
+  available `command` is the verified command, as the console offers only
+  that one there. The contract change is additive and documented in
+  `docs/PUBLIC-API.md` and `docs/contracts/public-api/openapi.json`.
+
+The proof: `unit-posix-verify.mjs` (the bootstrap under dash, bash and
+BusyBox sh with three awks takes the signed version and digests while the
+portal's params name an older release and are never requested; refused: a
+release without the file, an older genuine file served in its place, one
+changed digest character, a hostile signed version, no digest for this
+architecture, no schema line), `e2e-posix-verified-install.mjs` (a
+Go-signed repository through a scratch API: the signed 1.4.6 is used while
+the portal pins 1.4.5; an older file is refused; release 2 signs 1.4.7 and
+the replayed release-1 metadata is refused as a rollback; the public API's
+answer is the console's command, is `command` in signed_only, and runs to a
+verified result) and `e2e-signed-release.mjs` (the publish signs
+`posix/rustdesk.txt` with GitHub's digests and downloads no package, an
+asset without a digest refuses the publish, a missing one is an empty
+line). **It has never run on a real Linux or macOS endpoint, and no real
+GitHub RustDesk release has been signed by it**: the GitHub release
+documents in the tests are loopback stand-ins.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

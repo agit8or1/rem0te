@@ -130,13 +130,20 @@ let allOutput = '';
 const note = (r) => { allOutput += r.out; return r; };
 
 // ── The stand-in for GitHub's RustDesk releases ─────────────────────────────
-const rdBytes = { '9.9.1': randomBytes(200_000), '9.9.2': randomBytes(150_000), '9.9.3': randomBytes(100_000), '9.9.4': randomBytes(120_000) };
+const rdBytes = { '9.9.1': randomBytes(200_000), '9.9.2': randomBytes(150_000), '9.9.3': randomBytes(100_000), '9.9.4': randomBytes(120_000), '9.9.5': randomBytes(110_000) };
 const ghBase = `http://127.0.0.1:${GH_PORT}`;
+const posixDigest = (v, a, e) => sha(Buffer.from(`rustdesk ${v} ${a} ${e}`));
 const releaseDoc = (v) => {
   const name = `rustdesk-${v}-x86_64.exe`;
   // 9.9.2 publishes a digest that does not match the file; 9.9.3 publishes none.
   const digest = v === '9.9.2' ? `sha256:${sha(Buffer.from('something else'))}` : v === '9.9.3' ? undefined : `sha256:${sha(rdBytes[v])}`;
-  return { tag_name: v, assets: [{ name, ...(digest ? { digest } : {}), browser_download_url: `${ghBase}/download/${v}/${name}` }] };
+  // 0.212 (§207): the Linux packages and macOS images, whose digests publish signs in as posix/rustdesk.txt
+  // (never downloaded). 9.9.4 publishes no aarch64 .dmg: that line is empty, the publish goes on.
+  const posix = [['x86_64', 'deb'], ['aarch64', 'deb'], ['x86_64', 'dmg'], ['aarch64', 'dmg']]
+    .filter(([a, e]) => !(v === '9.9.4' && a === 'aarch64' && e === 'dmg'))
+    // 9.9.5 publishes its x86_64 .deb with no digest: the publish is refused (nothing vouches for it).
+    .map(([a, e]) => ({ name: `rustdesk-${v}-${a}.${e}`, ...(v === '9.9.5' && a === 'x86_64' && e === 'deb' ? {} : { digest: `sha256:${posixDigest(v, a, e)}` }), browser_download_url: `${ghBase}/download/${v}/rustdesk-${v}-${a}.${e}` }));
+  return { tag_name: v, assets: [{ name, ...(digest ? { digest } : {}), browser_download_url: `${ghBase}/download/${v}/${name}` }, ...posix] };
 };
 const ghHits = [];
 const gh = createServer((req, res) => {
@@ -285,14 +292,14 @@ async function main() {
       console.log('  (psql is not on PATH: the portal pin cannot be read, so publish takes the latest release; the pin check is not run)');
     }
     const v = execFileSync(TOOL, ['verify', '-repo', PUB, '-trusted-root', path.join(STATE, 'repo/metadata/1.root.json')], { encoding: 'utf8' });
-    check(/verified: root v1, targets v\d+, 8 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk, the Linux and macOS installers and bootstrap, and (0.209) the Windows bootstrap', v);
+    check(/verified: root v1, targets v\d+, 9 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk, the Linux and macOS installers and bootstrap, posix/rustdesk.txt (0.212) and (0.209) the Windows bootstrap', v);
     // 0.163 (§154): release-evidence.mjs's own verifier, read only, against what go-tuf signed.
     {
       const { verifyRepo } = await import(path.join(ROOT, 'scripts', 'release-evidence.mjs'));
       const readMeta = (f, raw = false) => { try { const b = readFileSync(path.join(PUB, 'metadata', f), 'utf8'); return raw ? b : JSON.parse(b); } catch { return null; } };
       const ev = verifyRepo(readMeta, JSON.parse(readFileSync(path.join(STATE, 'repo/metadata/1.root.json'), 'utf8')));
       const evAgent = ev.targets?.find((x) => x.name === 'windows/rem0te-agent.exe');
-      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 8, 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
+      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 9, 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
     }
     const t = servedTargets();
     check(t['windows/rem0te-agent.exe']?.custom?.version === v1 && t['windows/rem0te-agent.exe']?.custom?.commit === c1
@@ -300,6 +307,17 @@ async function main() {
       `agent and tray targets carry {"version":"${v1}","commit":"<HEAD>"}`, JSON.stringify(t['windows/rem0te-agent.exe']?.custom));
     const rdV = HAVE_PSQL ? '9.9.1' : '9.9.4';
     check(t[`windows/rustdesk/rustdesk-${rdV}-x86_64.exe`]?.hashes?.sha256 === sha(rdBytes[rdV]), 'the RustDesk target is the downloaded build', JSON.stringify(Object.keys(t)));
+    // 0.212 (§207): the same RustDesk version for Linux and macOS, with GitHub's digest for each package, signed in.
+    {
+      const want = `schema=rem0te-posix-rustdesk/1\nversion=${rdV}\nlinux_x86_64=${posixDigest(rdV, 'x86_64', 'deb')}\nlinux_aarch64=${posixDigest(rdV, 'aarch64', 'deb')}\n`
+        + `macos_x86_64=${posixDigest(rdV, 'x86_64', 'dmg')}\nmacos_aarch64=${rdV === '9.9.4' ? '' : posixDigest(rdV, 'aarch64', 'dmg')}\n`;
+      const rd = t['posix/rustdesk.txt'];
+      check(rd?.hashes?.sha256 === sha(Buffer.from(want)) && rd?.length === Buffer.byteLength(want) && rd?.custom?.version === v1 && rd?.custom?.commit === c1
+        && readFileSync(path.join(PUB, 'targets', 'posix', `${rd.hashes.sha256}.rustdesk.txt`), 'utf8') === want
+        && /RustDesk \d+\.\d+\.\d+ for Linux and macOS: [34] of 4 package digests signed in as posix\/rustdesk\.txt/.test(r.out)
+        && !ghHits.some((u) => /\.(deb|dmg)$/.test(u)),
+      `posix/rustdesk.txt: RustDesk ${rdV} and GitHub's digest for each .deb and .dmg, signed with {version, commit}; no package downloaded`, JSON.stringify(rd ?? null) + r.out.slice(-800));
+    }
     const dirs = [], filesM = [];
     const walk = (d) => { for (const n of readdirSync(d)) { const a = path.join(d, n); if (statSync(a).isDirectory()) { dirs.push(a); walk(a); } else filesM.push(a); } };
     walk(PUB);
@@ -325,7 +343,7 @@ async function main() {
   section('The portal serves it, and the migration preconditions now see a published signed agent');
   {
     const v = verifyMirror();
-    check(/verified: root v1, targets v\d+, 8 target\(s\)/.test(v), 'the agents\' client accepts what the API serves (verify -mirror)', v);
+    check(/verified: root v1, targets v\d+, 9 target\(s\)/.test(v), 'the agents\' client accepts what the API serves (verify -mirror)', v);
     const st = await req('GET', '/admin/update-trust', { s: S.admin });
     const tg = st.data?.mirror?.targets ?? [];
     const ag = tg.find((x) => x.name === 'windows/rem0te-agent.exe');
@@ -368,6 +386,10 @@ async function main() {
     check(r.code !== 0 && /does not match the digest GitHub publishes/.test(r.out) && sameTree(tree(PUB), before), 'a RustDesk build that does not match GitHub\'s digest: refused, nothing signed', r.out.slice(-600));
     r = note(await publish(['--rustdesk-version', '9.9.3']));
     check(r.code !== 0 && /publishes no SHA-256 digest/.test(r.out) && sameTree(tree(PUB), before), 'a RustDesk release with no published digest: refused', r.out.slice(-600));
+    // 0.212 (§207): a Linux package with no published digest refuses the whole publish; nothing is filled in.
+    r = note(await publish(['--rustdesk-version', '9.9.5']));
+    check(r.code !== 0 && /GitHub publishes no SHA-256 digest for rustdesk-9\.9\.5-x86_64\.deb/.test(r.out) && /no Linux or macOS RustDesk digests could be signed for 9\.9\.5/.test(r.out) && sameTree(tree(PUB), before),
+      'a RustDesk release whose .deb has no published digest: refused, nothing signed', r.out.slice(-600));
     r = note(await publish([], { REM0TE_SIGNED_TEST_CORRUPT_STAGING: '1' }));
     check(r.code !== 0 && /staged repository failed verification; the published repository was not changed/.test(r.out) && sameTree(tree(PUB), before),
       'a corrupted staging copy: refused by verify, the published repository never replaced', r.out.slice(-800));
@@ -501,6 +523,11 @@ async function main() {
     check(/RustDesk 9\.9\.4: the latest release \(the portal pins none\)/.test(p.out) && t['windows/rustdesk/rustdesk-9.9.4-x86_64.exe']?.hashes?.sha256 === sha(rdBytes['9.9.4'])
       && t['windows/rustdesk/rustdesk-9.9.4-x86_64.exe']?.custom?.version === '9.9.4' && (!HAVE_PSQL || !!t['windows/rustdesk/rustdesk-9.9.1-x86_64.exe']),
       'no pin: the latest RustDesk release is added (digest checked), and earlier builds stay listed', JSON.stringify(Object.keys(t)));
+    const rdT = t['posix/rustdesk.txt'];
+    const rdText = rdT ? readFileSync(path.join(PUB, 'targets', 'posix', `${rdT.hashes.sha256}.rustdesk.txt`), 'utf8') : '';
+    check(/^version=9\.9\.4$/m.test(rdText) && /^macos_aarch64=$/m.test(rdText) && /warning: RustDesk 9\.9\.4 has no rustdesk-9\.9\.4-aarch64\.dmg; verified macos aarch64 installs will be refused/.test(p.out)
+      && /3 of 4 package digests signed/.test(p.out),
+      'posix/rustdesk.txt follows to 9.9.4 (only one RustDesk version for Linux and macOS); an asset RustDesk did not publish is an empty line, with a warning', rdText + p.out.slice(-800));
   }
 
   section('No key material anywhere it should not be');

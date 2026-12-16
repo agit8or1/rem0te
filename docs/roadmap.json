@@ -5085,17 +5085,22 @@
         "apps/api/scripts/e2e-posix-verified-install.mjs"
       ],
       "readiness": "none",
-      "note": "0.204 (§197): every publish signs linux/install.sh, macos/install.sh and posix/bootstrap.sh with {version, commit}, built from the release commit; nothing per server or computer is in them. The console's verified command pins the bootstrap's SHA-256 and the SHA-256 of 1.root.json (both printed by rem0te-signed-status); the bootstrap proves its openssl verifies Ed25519 (RFC 8032 vector), walks root -> timestamp -> snapshot -> targets with thresholds, expiry, version links and a per-computer rollback floor, checks the installer's length and digest, then runs it with relay, key and token in the environment. signed_only offers only that command. Proven by a Node-signed repository under dash, bash and BusyBox sh with three awks (unit) and a Go-signed repository through a scratch API (e2e: Go cjson matches, tampered installer, wrong pin, expired and rolled-back timestamp refused, root rotation followed). Never run on a real Linux or macOS endpoint; macOS needs Homebrew OpenSSL 3 (sec.posix-install-macos-verifier); the RustDesk version is still portal-chosen data (sec.posix-rustdesk-signed-digest)."
+      "note": "0.204 (§197): every publish signs linux/install.sh, macos/install.sh and posix/bootstrap.sh with {version, commit}, built from the release commit; nothing per server or computer is in them. The console's verified command pins the bootstrap's SHA-256 and the SHA-256 of 1.root.json (both printed by rem0te-signed-status); the bootstrap proves its openssl verifies Ed25519 (RFC 8032 vector), walks root -> timestamp -> snapshot -> targets with thresholds, expiry, version links and a per-computer rollback floor, checks the installer's length and digest, then runs it with relay, key and token in the environment. signed_only offers only that command. Proven by a Node-signed repository under dash, bash and BusyBox sh with three awks (unit) and a Go-signed repository through a scratch API (e2e: Go cjson matches, tampered installer, wrong pin, expired and rolled-back timestamp refused, root rotation followed). Never run on a real Linux or macOS endpoint; macOS needs Homebrew OpenSSL 3 (sec.posix-install-macos-verifier); from 0.212 the RustDesk version and package digests come from the signed posix/rustdesk.txt, not the portal (sec.posix-rustdesk-signed-digest, §207)."
     },
     {
       "id": "sec.posix-rustdesk-signed-digest",
       "area": "security",
       "title": "Sign the Linux and macOS RustDesk package digests in the release, so the portal cannot choose an older genuine package",
       "docs": "docs/rustdesk-security.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-posix-verify.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs",
+        "apps/api/scripts/e2e-signed-release.mjs"
+      ],
       "readiness": "none",
-      "note": "Found building sec.posix-install-trust (0.204, §197). The verified install takes the RustDesk version and GitHub's digests from GET /public/install/posix/params as data. The package comes from github.com over HTTPS and must match GitHub's digest, so a portal that is not the real one can choose only another genuine RustDesk release (a downgrade), not other bytes. The Windows install avoids this by signing the RustDesk build into the release; the POSIX packages (.deb, .dmg per architecture) could be signed the same way, as digests in a signed target."
+      "note": "Found building sec.posix-install-trust (0.204, §197): the verified install took the RustDesk version and GitHub's digests from GET /public/install/posix/params, so a portal could choose any older genuine release. 0.212 (§207): every rem0te-signed-publish signs posix/rustdesk.txt ({version, commit}) with the RustDesk version it pins for Windows and GitHub's SHA-256 per .deb and .dmg (rustdesk-asset.mjs posix; nothing downloaded; an asset without a digest or a release with none refuses the publish, a missing asset is an empty line). The bootstrap fetches it by its signed length and digest and never asks the params route; a release without it is refused with the republish command, no fallback. Rollback is the targets version floor. Proven by unit-posix-verify (signed values used while params name an older release; missing, older, changed, hostile files refused), e2e-posix-verified-install (Go-signed: older file refused, release-1 metadata replay refused) and e2e-signed-release (the publish signs it; no-digest refused). Never run on a real Linux or macOS endpoint, and no real GitHub RustDesk release has been signed by it (the tests use loopback GitHub stand-ins). Releases published before 0.212 keep their own bootstrap, which still reads params."
     },
     {
       "id": "sec.posix-install-macos-verifier",
@@ -5112,10 +5117,14 @@
       "area": "security",
       "title": "Offer the verified Linux and macOS command on the public download page and in the public API's install answer",
       "docs": "docs/clients.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/unit-posix-verified.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs"
+      ],
       "readiness": "none",
-      "note": "Found building sec.posix-install-trust (0.204, §197). Add device and Deploy agents show the verified command (and only it in signed_only); the public /download page and POST /public-api enrolment tokens' install.command still give the curl | sudo bash one-liner. Changing the public API's answer is a contract change (docs/contracts/public-api)."
+      "note": "Found building sec.posix-install-trust (0.204, §197). 0.212 (§207): the public /download page shows the verified command (no --token; the computer appears Unassigned, as with the tokenless one-liner) and the one-liner only where legacyOffered, labelled unverified. POST /pub/v1/enrollment/tokens adds install.verifiedCommand (built server-side by public/posix-verified-command.ts, null for Windows or when nothing is published) and install.commandVerified; command and url are unchanged except that in signed_only with the verified command available command is the verified one. Contract documented in docs/PUBLIC-API.md and openapi.json. Proven by unit-posix-verified (browser and server text identical, hostile values give no command, page wiring) and e2e-posix-verified-install (the API's answer in both modes, and the returned command run to a verified result). The download page itself has not been rendered in a browser test, and nothing has run on a real Linux or macOS endpoint."
     },
     {
       "id": "sec.standard-agent-portal-trust",

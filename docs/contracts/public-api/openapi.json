@@ -1968,7 +1968,7 @@
       "post": {
         "operationId": "mintEnrollment",
         "summary": "Mint a one-time install command",
-        "description": "The token is bound to the key's own business and returned once.",
+        "description": "The token is bound to the key's own business and returned once. Linux and macOS (0.212): `install.verifiedCommand` is the command that checks the signed release; prefer it to `command` whenever `commandVerified` is false and it is not null.",
         "tags": [
           "enrollment"
         ],
@@ -2065,13 +2065,27 @@
                               "type": "string"
                             },
                             "command": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "The command to run. In signed_only with the verified Linux or macOS install published, this is the verified command"
+                            },
+                            "commandVerified": {
+                              "type": "boolean",
+                              "description": "0.212: true when `command` is the verified Linux or macOS command (it checks the signed release before running anything)"
+                            },
+                            "verifiedCommand": {
+                              "description": "0.212: the Linux or macOS command that downloads the signed bootstrap, checks its SHA-256 and the pinned root of trust, and runs only a signed installer. Null for Windows, or when this server publishes no verified install",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "platform",
                             "url",
-                            "command"
+                            "command",
+                            "commandVerified",
+                            "verifiedCommand"
                           ],
                           "additionalProperties": {}
                         }
