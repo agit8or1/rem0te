@@ -186,6 +186,10 @@ export function applySessionEvent(s: SessionSnapshot, ev: SessionEventInput): Tr
 
     case 'client_launch_failed':
     case 'technician_failed':
+      // 0.200.0 (§195): RustDesk failing to start on the technician's computer
+      // says nothing about a connection the device's agent (or the
+      // technician) already confirmed; it is recorded, and ends nothing.
+      if (confirmed && ev.type === 'client_launch_failed') return { applied: false, reason: 'already_confirmed', patch: {} };
       if (confirmed) {
         // A connection was confirmed; "failed" afterwards is an end, not a
         // failed launch, and never erases the confirmation.

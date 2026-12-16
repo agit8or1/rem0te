@@ -203,7 +203,7 @@ export class SessionsService {
         const t = legacyTimeline(s, s.events);
         return {
           kind: 'session' as const, id: s.id, at: s.createdAt.toISOString(), technician: s.technician, status: s.status,
-          stage: t.status, current: t.current, failure: t.failure, transport: t.transport, atLaunch: t.atLaunch,
+          stage: t.status, current: t.current, failure: t.failure, transport: t.transport, client: t.client, atLaunch: t.atLaunch,
         };
       }),
       ...refusals

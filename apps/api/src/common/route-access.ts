@@ -923,8 +923,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
     routes: { accept: 'token', setup: 'token', confirm: 'token' },
   },
   LauncherController: {
-    why: 'The launcher redeems its token: hashed, short-lived, consumed atomically (§155).',
-    routes: { validateToken: 'token' },
+    why: 'The launcher redeems its token: hashed, short-lived, consumed atomically (§155). Its reports carry the report credential that redemption handed out: hashed, five minutes, bound to the token\'s one session (§195).',
+    routes: { validateToken: 'token', report: 'token' },
   },
   MsaAgentController: {
     why: 'The Managed Secure Access poll and report call authenticateDevice before reading anything (§81, §82).',

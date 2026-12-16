@@ -1898,6 +1898,12 @@ model LauncherToken {
   targetRustdeskId String?
   targetAlias      String?
   launchMode       String    @default("control")
+  // 0.200.0 (§195): SHA-256 of the report credential handed to the launcher
+  // when it redeems this token, for this token's one support session's stage
+  // reports only (POST /launcher/report). Five minutes from usedAt (0168's
+  // CHECK). Never a session or API credential.
+  reportTokenHash  String?   @unique
+  reportExpiresAt  DateTime?
 
   createdAt DateTime @default(now())
 

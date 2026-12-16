@@ -194,6 +194,38 @@ is one line and printing it would put the credential in the log.
 
 ---
 
+## The launcher opened RustDesk, and the session says nothing more (0.200)
+
+From 0.200 the desktop launcher reports what it saw on your computer to the
+session's details ([connecting.md](connecting.md#what-the-launcher-reports-0199)).
+Read them from the bottom up:
+
+- **Transport: could not reach this server's relay (hbbr, TCP 21117)** or
+  **rendezvous (hbbs, TCP 21116)**, *said by the launcher*: your computer got
+  no TCP answer from this server in two seconds. A firewall, VPN or captive
+  network on your side is the usual cause; RustDesk cannot connect through
+  this server until it can reach both.
+- **RustDesk: … exited within N s with code 0**: usual. `rustdesk --connect`
+  handed the request to a RustDesk that was already running. Look at that
+  RustDesk's window for what it says.
+- **RustDesk: … exited with code N** (not 0): RustDesk stopped almost at once.
+  Start it by hand; if it will not start, reinstall it.
+- **Failed: RustDesk could not be started**, *said by the launcher*: the
+  launcher found no RustDesk to run. Install it, or check it is at
+  `C:\Program Files\RustDesk\rustdesk.exe`.
+- **Pointing RustDesk at this server first … failed / did not finish**: the
+  launcher started RustDesk with whatever server it already had. If RustDesk
+  then says the device is offline or does not exist, see the first section of
+  this page.
+
+None of these is a connection, and the launcher never says whether the person
+at the device was asked or answered: RustDesk does not tell it. If nothing
+from the launcher appears at all, the launcher is older than 0.200, the link
+named no session, or its report did not arrive within five minutes; the
+session still shows *Launcher opened*.
+
+---
+
 ## A session says "Connection state unknown"
 
 (Called "Status unknown" before 0.91.)

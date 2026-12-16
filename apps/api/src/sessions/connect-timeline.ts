@@ -25,12 +25,19 @@
  * lists. Pure: no imports, no clock.
  */
 
-/** What a Connect script reports when it cannot start RustDesk. */
+/** What a Connect script or the launcher (0.200, §195) reports when it cannot start RustDesk. */
 export const LAUNCH_FAILURE_REASONS = ['client_download_failed', 'client_start_failed'] as const;
 /** What a technician may say went wrong ("It failed"), from what RustDesk showed them. */
 export const TECHNICIAN_FAILURE_REASONS = ['peer_offline', 'wrong_password', 'consent_declined', 'key_mismatch', 'relay_failed', 'other'] as const;
-/** What a Connect script reports about reaching this server from the technician's computer. */
+/** What a Connect script or the launcher (0.200, §195) reports about reaching this server from the technician's computer. */
 export const TRANSPORT_REASONS = ['rendezvous_unreachable', 'relay_unreachable'] as const;
+/**
+ * 0.200.0 (§195): what the desktop launcher says about `rustdesk --config`
+ * before it starts RustDesk, and what it saw of the RustDesk process it
+ * started. Closed lists; the launcher sees nothing more of RustDesk.
+ */
+export const LAUNCHER_CONFIG_STATES = ['applied', 'failed', 'timed_out', 'not_sent'] as const;
+export const LAUNCHER_PROCESS_STATES = ['running', 'exited'] as const;
 export type LaunchFailureReason = (typeof LAUNCH_FAILURE_REASONS)[number];
 export type TechnicianFailureReason = (typeof TECHNICIAN_FAILURE_REASONS)[number];
 export type TransportReason = (typeof TRANSPORT_REASONS)[number];
@@ -55,10 +62,10 @@ export function parseReason<T extends string>(list: readonly T[], raw: unknown):
 
 /** Said on every Legacy timeline. */
 export const LEGACY_CANNOT_SEE = [
-  'Whether RustDesk reached the device through this server: hbbs and hbbr record nothing Rem0te can read about one connection. Transport reports come only from the technician\'s Connect script.',
+  'Whether RustDesk reached the device through this server: hbbs and hbbr record nothing Rem0te can read about one connection. Transport reports come only from the technician\'s Connect script or launcher, and test that hbbs and hbbr answer, not a connection.',
   'Consent: Legacy Connect enforces none, and whether RustDesk showed the person at the device a prompt, or what they answered, is not reported. Only Managed Secure Access enforces consent.',
   'Who is at the other end, and what happened inside the session.',
-  'When RustDesk closed on the technician\'s computer: a client exiting is not the end of a session.',
+  'What RustDesk showed the technician, and when it closed: the launcher watches the process it started for a few seconds only, and a client exiting is not the end of a session.',
 ] as const;
 
 /** Said with every Legacy timeline: consent there is RustDesk's, never Rem0te's. */
@@ -104,7 +111,12 @@ export interface LegacyTimeline {
   current: LegacyStep;
   steps: LegacyEntry[];
   failure: null | { reason: string | null; text: string; by: string | null };
-  transport: { reason: TransportReason; text: string; at: string }[];
+  transport: { reason: TransportReason; text: string; at: string; by: string | null }[];
+  /**
+   * 0.200.0 (§195): what the launcher saw of the RustDesk process it started
+   * (and of `rustdesk --config` before it). Never a connection.
+   */
+  client: null | { process: 'running' | 'exited' | null; exitCode: number | null; config: string | null; text: string; by: string };
   /** What hbbs said about the device when the Connect was made, if recorded. */
   atLaunch: null | { state: 'registered' | 'not_registered' | 'unknown'; text: string };
   consent: { enforced: false; text: string };
@@ -141,9 +153,11 @@ export function legacyTimeline(r: LegacyRow, events: LegacyEvent[]): LegacyTimel
     if (e.event !== 'transport_reported') continue;
     const reason = parseReason(TRANSPORT_REASONS, meta(e.metadata).reason);
     if (!reason) continue;
-    transport.push({ reason, text: REASON_TEXT[reason], at: iso(evAt(e)) });
+    transport.push({ reason, text: REASON_TEXT[reason], at: iso(evAt(e)), by: by(e.source) });
     push('transport', evAt(e), by(e.source), REASON_TEXT[reason], reason);
   }
+
+  const client = launcherClient(events);
 
   let atLaunch: LegacyTimeline['atLaunch'] = null;
   const al = firstEv('transport_at_launch');
@@ -173,7 +187,7 @@ export function legacyTimeline(r: LegacyRow, events: LegacyEvent[]): LegacyTimel
     failure = {
       reason,
       text: reason ? REASON_TEXT[reason as keyof typeof REASON_TEXT] : failEv.event === 'client_launch_failed'
-        ? 'The Connect script reported a failure without a listed reason.' : 'The technician reported a failure without a reason.',
+        ? `${failEv.source === 'launcher' ? 'The launcher' : 'The Connect script'} reported a failure without a listed reason.` : 'The technician reported a failure without a reason.',
       by: by(failEv.source),
     };
   }
@@ -212,10 +226,47 @@ export function legacyTimeline(r: LegacyRow, events: LegacyEvent[]): LegacyTimel
   steps.sort((a, b) => a.at.localeCompare(b.at) || LEGACY_STEPS.indexOf(a.step) - LEGACY_STEPS.indexOf(b.step));
 
   return {
-    status, current, steps, failure, transport, atLaunch,
+    status, current, steps, failure, transport, client, atLaunch,
     consent: LEGACY_CONSENT,
     cannotSee: LEGACY_CANNOT_SEE,
   };
+}
+
+const CONFIG_TEXT: Record<(typeof LAUNCHER_CONFIG_STATES)[number], string> = {
+  applied: 'It pointed RustDesk at this server first (rustdesk --config).',
+  failed: 'Pointing RustDesk at this server first (rustdesk --config) failed; it started RustDesk anyway.',
+  timed_out: 'Pointing RustDesk at this server first (rustdesk --config) did not finish in 10 s; it started RustDesk anyway.',
+  not_sent: 'This server has no relay host set, so RustDesk was started with whatever server it already had.',
+};
+
+/**
+ * 0.200.0 (§195): the launcher's own observations of RustDesk, in words. Only
+ * events whose source is the launcher are read, and only listed values: an
+ * exit code is a number the operating system gave, never a meaning.
+ */
+function launcherClient(events: LegacyEvent[]): LegacyTimeline['client'] {
+  const opened = events.find((e) => e.event === 'client_opened' && e.source === 'launcher');
+  const watched = events.find((e) => e.event === 'client_process_observed' && e.source === 'launcher');
+  if (!opened && !watched) return null;
+  const cfgRaw = opened ? meta(opened.metadata).config : undefined;
+  const config = parseReason(LAUNCHER_CONFIG_STATES, cfgRaw);
+  const w = watched ? meta(watched.metadata) : {};
+  const process = parseReason(LAUNCHER_PROCESS_STATES, w.process);
+  const exitCode = process === 'exited' && Number.isInteger(w.exitCode) ? (w.exitCode as number) : null;
+  const secs = Number.isInteger(w.observedMs) ? Math.round((w.observedMs as number) / 1000) : null;
+  const within = secs !== null ? ` within ${secs} s` : '';
+  const parts: string[] = [];
+  if (config) parts.push(CONFIG_TEXT[config]);
+  if (process === 'running') {
+    parts.push(`RustDesk was still running${secs !== null ? ` ${secs} s` : ''} after the launcher started it. What it showed the technician is not reported.`);
+  } else if (process === 'exited') {
+    parts.push(exitCode === 0
+      ? `RustDesk exited${within} with code 0. That is usual when it hands the connection to a RustDesk that was already running; the launcher cannot see what that one did.`
+      : `RustDesk exited${within}${exitCode !== null ? ` with code ${exitCode}` : ' without an exit code'}. The launcher cannot tell why, or whether a connection was tried.`);
+  } else if (opened) {
+    parts.push('The launcher started RustDesk. It did not report what became of the process.');
+  }
+  return { process, exitCode, config, text: parts.join(' '), by: 'the launcher' };
 }
 
 /** Words for a refused Connect's policy reason (the `reason` an authorizeConnect refusal audited). */

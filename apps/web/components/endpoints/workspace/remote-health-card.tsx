@@ -155,7 +155,7 @@ export function RemoteHealthCard({ endpointId, canSeeSessions }: { endpointId: s
                       </p>
                     ) : (
                       <ConnectTimelineNotes t={{
-                        status: a.stage, current: a.current, failure: a.failure, transport: a.transport, atLaunch: a.atLaunch,
+                        status: a.stage, current: a.current, failure: a.failure, transport: a.transport, client: a.client, atLaunch: a.atLaunch,
                         consent: attempts.data!.consent, cannotSee: attempts.data!.cannotSee,
                       }} />
                     )}

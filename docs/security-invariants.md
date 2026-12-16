@@ -6283,4 +6283,55 @@ given, production's own logo included), or nothing.
 The checks hold the policy, the pattern, both DTOs, every reader and both
 forms.
 
+§195 (0.200.0) is the desktop launcher's report credential
+(`ra.launcher-transport-report`; `docs/connecting.md` "What the launcher
+reports"). The launcher's single-use launcher token is spent on redemption,
+so until now it could say nothing afterwards. Redemption now hands it a
+second, narrower credential, and the rules that keep it narrow are these:
+
+- **Minted once, with the spend.** `LauncherService.validateToken` writes
+  `reportTokenHash` and `reportExpiresAt` in the same conditional
+  `updateMany` that sets `usedAt` (`where: usedAt null, revokedAt null`), so a
+  second redemption mints nothing. Only for a token that names a session
+  still open; never for a link with no session or a closed one.
+- **Bound to one session, stored hashed, five minutes.** 32 random bytes, 64
+  hex characters; only the SHA-256 is stored, on the launcher token's row,
+  whose `supportSessionId` is unique. `REPORT_TTL_MS` is five minutes, and
+  0168's `LauncherToken_report_bounded` CHECK refuses a hash without a
+  session or a spend, and an expiry past `usedAt` plus five minutes.
+  Revoking the launcher token revokes it.
+- **One route, the header only.** `POST /launcher/report` (`@Public`, listed
+  as `token` in `PUBLIC_ROUTES`, `@RateLimit(30)`) reads the bearer header,
+  refuses anything not 64 lower-case hex, looks it up by hash and refuses it
+  expired, revoked or unspent. The body names no session; the session is the
+  row's. Nothing else accepts it: the Connect script's telemetry takes 48 hex
+  on the session, validate takes a JWT signed with the launcher key, and the
+  session guard takes a JWT signed with `JWT_SECRET`.
+- **The Connect script's closed lists, and only what the launcher can see.**
+  `LauncherReportDto` takes four events: `client_opened`,
+  `client_launch_failed`, `transport_reported` and `client_process_observed`.
+  Its reasons are `LAUNCH_FAILURE_REASONS` and `TRANSPORT_REASONS`, and
+  `SessionEventsService.recordLauncherReport` parses them exactly per event
+  and refuses a reason or field the event does not take. Every event is kept
+  once per session (`launcher:` dedupe keys). The transport and process
+  reports are facts (`applied: false`) and move no state; 0168's
+  `SupportSessionEvent_client_process_listed` CHECK holds the process fact to
+  the launcher, its two states and `applied` false.
+- **No connection, consent or end from the launcher.** `ALLOWED_SOURCES`
+  lets the launcher say only `launcher_acknowledged`, `client_opened` and
+  `client_launch_failed`, and `applySessionEvent` now refuses a
+  `client_launch_failed` after a confirmed connection (`already_confirmed`)
+  instead of ending it. The timeline reads the launcher's observations only
+  from events whose source is the launcher, in words from closed lists.
+- **The launcher's side.** `report.rs` sends to `allowed_api_base()` (the
+  launcher's own server, never the link's `api=`, which is still refused when
+  it names another origin) and probes only the `relayHost` that server
+  returned, held to a hostname's characters. Each probe, the watch and each
+  send is bounded (2 s, 4 s, 5 s), and none of them can fail the launch.
+
+Proof: `e2e-launcher-report.mjs` (port 4871, 4872–4879 reserved, in
+`run-e2e.sh`). Unit: `unit-launcher-report.mjs` (in CI) and `report.rs`'s
+`cargo test` (the `launcher-rust` job).
+**No real launcher, RustDesk client or technician computer has sent a report.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

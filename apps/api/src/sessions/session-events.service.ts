@@ -7,7 +7,7 @@ import {
   applySessionEvent, OPEN_STATUSES, type SessionEventInput, type SessionSnapshot,
   type SessionStatusValue, type TransitionResult,
 } from './session-state';
-import { LAUNCH_FAILURE_REASONS, TRANSPORT_REASONS, parseReason } from './connect-timeline';
+import { LAUNCH_FAILURE_REASONS, LAUNCHER_CONFIG_STATES, TRANSPORT_REASONS, parseReason } from './connect-timeline';
 
 class StaleSnapshot extends Error {}
 
@@ -25,7 +25,8 @@ class StaleSnapshot extends Error {}
  *                 timeline shows it arrived
  *   cross-session the caller resolves the session from an authenticated
  *                 credential bound to it (telemetry token, launcher token,
- *                 device secret + endpoint) — never from a request body id
+ *                 launcher report credential, device secret + endpoint) —
+ *                 never from a request body id
  */
 @Injectable()
 export class SessionEventsService {
@@ -168,6 +169,82 @@ export class SessionEventsService {
       metadata: Object.keys(metadata).length ? metadata : undefined,
     });
     return { accepted: true, applied: r.applied, status: r.status };
+  }
+
+  /**
+   * 0.200.0 (§195): a report from the desktop launcher, for the one session its
+   * report credential names (LauncherService.recordReport resolves it; nothing
+   * in the body can name another). The same closed reason lists as the
+   * Connect script, parsed exactly; a reason on an event that takes none, or
+   * a field that does not belong to the event, is refused, never dropped.
+   *
+   *   client_opened            RustDesk's process started (state: Client opened)
+   *   client_launch_failed     it could not be started (state: Failed), reason
+   *                            client_start_failed or client_download_failed
+   *   transport_reported       hbbs or hbbr did not answer a TCP connect from
+   *                            the technician's computer: a fact, no state
+   *   client_process_observed  the process was still running, or had exited
+   *                            (with its code), when the launcher stopped
+   *                            watching: a fact, no state
+   *
+   * None of these is a connection, consent or an end, and none can make one.
+   * Each is kept once per session (dedupeKey).
+   */
+  async recordLauncherReport(
+    sessionId: string,
+    r: { event: string; reason?: string; detail?: string; config?: string; process?: string; exitCode?: number; observedMs?: number },
+  ): Promise<{ ok: true; applied: boolean; status?: SessionStatusValue } | { ok: false; code: 'BAD_REASON' | 'BAD_REPORT' }> {
+    const has = (k: 'reason' | 'detail' | 'config' | 'process' | 'exitCode' | 'observedMs') => r[k] !== undefined && r[k] !== null;
+    const only = (...allowed: string[]) => (['reason', 'detail', 'config', 'process', 'exitCode', 'observedMs'] as const)
+      .every((k) => allowed.includes(k) || !has(k));
+    const fact = async (event: string, dedupeKey: string, metadata: Record<string, unknown>) => {
+      await this.prisma.supportSessionEvent.create({
+        data: {
+          supportSessionId: sessionId, event, source: 'launcher', occurredAt: new Date(),
+          applied: false, dedupeKey, metadata: metadata as Prisma.InputJsonValue,
+        },
+      }).catch((e) => { if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e; });
+      return { ok: true as const, applied: false };
+    };
+
+    switch (r.event) {
+      case 'transport_reported': {
+        if (!only('reason')) return { ok: false, code: 'BAD_REPORT' };
+        const t = parseReason(TRANSPORT_REASONS, r.reason);
+        if (!t) return { ok: false, code: 'BAD_REASON' };
+        return fact('transport_reported', `launcher:transport:${t}`, { reason: t });
+      }
+      case 'client_process_observed': {
+        if (!only('process', 'exitCode', 'observedMs')) return { ok: false, code: 'BAD_REPORT' };
+        if (r.process !== 'running' && r.process !== 'exited') return { ok: false, code: 'BAD_REPORT' };
+        if (r.process === 'running' && has('exitCode')) return { ok: false, code: 'BAD_REPORT' };
+        if (!Number.isInteger(r.observedMs)) return { ok: false, code: 'BAD_REPORT' };
+        return fact('client_process_observed', 'launcher:client_process', {
+          process: r.process, observedMs: r.observedMs, ...(r.process === 'exited' ? { exitCode: has('exitCode') ? r.exitCode : null } : {}),
+        });
+      }
+      case 'client_opened': {
+        if (has('reason')) return { ok: false, code: 'BAD_REASON' };
+        if (!only('config')) return { ok: false, code: 'BAD_REPORT' };
+        if (has('config') && !(LAUNCHER_CONFIG_STATES as readonly unknown[]).includes(r.config)) return { ok: false, code: 'BAD_REPORT' };
+        const x = await this.record(sessionId, { type: 'client_opened', source: 'launcher', receivedAt: new Date() }, {
+          dedupeKey: 'launcher:client_opened', metadata: { ...(r.config ? { config: r.config } : {}) },
+        });
+        return { ok: true, applied: x.applied, status: x.status };
+      }
+      case 'client_launch_failed': {
+        if (!only('reason', 'detail')) return { ok: false, code: 'BAD_REPORT' };
+        const reason = parseReason(LAUNCH_FAILURE_REASONS, r.reason);
+        if (!reason) return { ok: false, code: 'BAD_REASON' };
+        const clean = r.detail ? String(r.detail).replace(/[^\x20-\x7e]/g, '').slice(0, 200) : '';
+        const x = await this.record(sessionId, { type: 'client_launch_failed', source: 'launcher', receivedAt: new Date() }, {
+          dedupeKey: 'launcher:client_launch_failed', metadata: { reason, ...(clean ? { detail: clean } : {}) },
+        });
+        return { ok: true, applied: x.applied, status: x.status };
+      }
+      default:
+        return { ok: false, code: 'BAD_REPORT' };
+    }
   }
 
   /**

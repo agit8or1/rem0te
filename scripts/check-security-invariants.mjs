@@ -17528,6 +17528,84 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§193: docs/security-invariants.md has the paragraph', md.includes('§193 (0.199.0) is the console\'s closed image origins'), 'docs/security-invariants.md');
 }
 
+{
+  // §195 (0.200.0): the launcher's report credential is minted once, bound to one session, short-lived and accepted only by its route.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const body = (src, sig) => { const i = src.indexOf(sig); const j = src.indexOf('\n  }\n', i); return i < 0 ? '' : src.slice(i, j); };
+  const svc = strip(read('apps/api/src/launcher/launcher.service.ts'));
+  const val = body(svc, 'async validateToken(');
+  const rep = body(svc, 'async recordReport(');
+  const m168 = read('apps/api/prisma/migrations/0168_launcher_report_credential/migration.sql');
+  check('§195: the report credential is written only in the conditional update that spends the launcher token, only for an open session, 32 random bytes hashed, five minutes',
+    /static readonly REPORT_TTL_MS = 5 \* 60_000;/.test(svc)
+      && /const claimed = await this\.prisma\.launcherToken\.updateMany\(\{\s*where: \{ id: record\.id, usedAt: null, revokedAt: null \},\s*data: \{\s*usedAt,\s*\.\.\.\(reportToken \? \{\s*reportTokenHash: createHash\('sha256'\)\.update\(reportToken\)\.digest\('hex'\),\s*reportExpiresAt: new Date\(usedAt\.getTime\(\) \+ LauncherService\.REPORT_TTL_MS\),/.test(val)
+      && /const reportToken = open > 0 \? randomBytes\(32\)\.toString\('hex'\) : null;/.test(val)
+      && /status: \{ in: OPEN_STATUSES \}/.test(val)
+      && (svc.match(/reportTokenHash:/g) ?? []).length === 2,
+    'launcher.service.ts validateToken');
+  const others = [];
+  const walk = (d) => { for (const e of readdirSync(join(ROOT, d), { withFileTypes: true })) { const f = `${d}/${e.name}`; if (e.isDirectory()) walk(f); else if (f.endsWith('.ts') && f !== 'apps/api/src/launcher/launcher.service.ts' && /reportTokenHash|reportExpiresAt/.test(read(f))) others.push(f); } };
+  walk('apps/api/src');
+  check('§195: nothing outside LauncherService reads or writes the report credential', others.length === 0, others.join(', '));
+  check('§195: the report route takes 64 lower-case hex from the bearer header only, by its hash, and refuses it expired, revoked or unspent; the session is the row\'s, never the body\'s',
+    /if \(!rawToken \|\| !\/\^\[0-9a-f\]\{64\}\$\/\.test\(rawToken\)\) throw new UnauthorizedException/.test(rep)
+      && /where: \{ reportTokenHash: createHash\('sha256'\)\.update\(rawToken\)\.digest\('hex'\) \}/.test(rep)
+      && /if \(!row\?\.supportSessionId \|\| !row\.usedAt \|\| row\.revokedAt \|\| !row\.reportExpiresAt \|\| row\.reportExpiresAt\.getTime\(\) <= Date\.now\(\)\) \{/.test(rep)
+      && /this\.sessionEvents\.recordLauncherReport\(row\.supportSessionId, dto\)/.test(rep),
+    'launcher.service.ts recordReport');
+  const ctl = strip(read('apps/api/src/launcher/launcher.controller.ts'));
+  const ra = read('apps/api/src/common/route-access.ts');
+  check('§195: POST launcher/report is public, throttled, reads the Authorization header (no query string) and is reviewed as a token route',
+    /@Post\('report'\)\s*@Public\(\)\s*@HttpCode\(HttpStatus\.OK\)\s*@RateLimit\(30\)\s*async report\(@Req\(\) req: Request, @Body\(\) dto: LauncherReportDto\)/.test(ctl)
+      && /const authHeader = req\.headers\['authorization'\];[\s\S]{0,200}this\.launcher\.recordReport\(token, dto\)/.test(body(ctl, 'async report('))
+      && !/req\.query/.test(body(ctl, 'async report('))
+      && /routes: \{ validateToken: 'token', report: 'token' \}/.test(ra),
+    'launcher.controller.ts / route-access.ts');
+  const dto = read('apps/api/src/launcher/dto/launcher.dto.ts');
+  const ev = strip(read('apps/api/src/sessions/session-events.service.ts'));
+  const rl = body(ev, 'async recordLauncherReport(');
+  check('§195: the DTO takes four events the launcher can see and the Connect script\'s reason lists; the service parses each exactly and refuses a misplaced reason or field',
+    /export const LAUNCHER_REPORT_EVENTS = \['client_opened', 'client_launch_failed', 'transport_reported', 'client_process_observed'\] as const;/.test(dto)
+      && /@IsIn\(\[\.\.\.LAUNCH_FAILURE_REASONS, \.\.\.TRANSPORT_REASONS\]\)\s*reason\?: string;/.test(dto)
+      && /parseReason\(TRANSPORT_REASONS, r\.reason\)/.test(rl) && /parseReason\(LAUNCH_FAILURE_REASONS, r\.reason\)/.test(rl)
+      && /if \(has\('reason'\)\) return \{ ok: false, code: 'BAD_REASON' \};/.test(rl)
+      && (rl.match(/source: 'launcher'/g) ?? []).length === 3
+      && /applied: false, dedupeKey/.test(rl) && /default:\s*return \{ ok: false, code: 'BAD_REPORT' \};/.test(rl)
+      && !/connection_confirmed|disconnected|technician_/.test(rl),
+    'launcher.dto.ts / session-events.service.ts recordLauncherReport');
+  const st = strip(read('apps/api/src/sessions/session-state.ts'));
+  const launcherEvents = [...st.matchAll(/^\s*([a-z_]+): \[([^\]]*)\],$/gm)].filter((m) => m[2].includes("'launcher'")).map((m) => m[1]).sort().join();
+  check('§195: the launcher may say only that it opened, that RustDesk started or that it did not; a launch failure after a confirmed connection ends nothing',
+    launcherEvents === 'client_launch_failed,client_opened,launcher_acknowledged'
+      && /if \(confirmed && ev\.type === 'client_launch_failed'\) return \{ applied: false, reason: 'already_confirmed', patch: \{\} \};/.test(st),
+    launcherEvents);
+  check('§195: 0168 bounds the credential to a spent token with a session and five minutes, and the process fact to the launcher',
+    /CREATE UNIQUE INDEX "LauncherToken_reportTokenHash_key"/.test(m168)
+      && /"reportTokenHash" IS NULL\s*OR \(\s*"supportSessionId" IS NOT NULL\s*AND "usedAt" IS NOT NULL\s*AND "reportExpiresAt" IS NOT NULL\s*AND "reportExpiresAt" <= "usedAt" \+ interval '5 minutes'\s*\)/.test(m168)
+      && /"event" <> 'client_process_observed'\s*OR \(\s*"source" = 'launcher'\s*AND "applied" = false[\s\S]*?IN \('running', 'exited'\)/.test(m168),
+    '0168_launcher_report_credential');
+  const launch = read('apps/launcher/src-tauri/src/launch.rs');
+  const rs = read('apps/launcher/src-tauri/src/report.rs');
+  check('§195: the launcher reports only to its own server, probes only the host that server named, and still refuses a link naming another origin',
+    /let api_base = allowed;/.test(launch) && /Reporter::new\(&api_base, t\)/.test(launch)
+      && /report::probe_host\(data\.relay_host\.as_deref\(\)\)/.test(launch)
+      && /if !same_origin\(&candidate, &allowed_url\) \{\s*return Err\(/.test(launch)
+      && /url: format!\("\{\}\/api\/v1\/launcher\/report", api_base\.trim_end_matches\('\/'\)\)/.test(rs)
+      && /\.bearer_auth\(&self\.token\)/.test(rs)
+      && /pub const PROBE: Duration = Duration::from_secs\(2\);/.test(rs) && /pub const WATCH: Duration = Duration::from_secs\(4\);/.test(rs) && /pub const SEND: Duration = Duration::from_secs\(5\);/.test(rs)
+      && /reqwest::Client::builder\(\)\.timeout\(SEND\)/.test(rs),
+    'launch.rs / report.rs');
+  const ciy = read('.github/workflows/ci.yml');
+  const lr = ciy.split(/\n  (?=[a-z-]+:\n)/).find((b) => b.startsWith('launcher-rust:')) ?? '';
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§195 (0.200.0)');
+  check('§195: CI runs the e2e, the unit and the launcher\'s Rust tests, and the paragraph says no real launcher has reported',
+    /\blauncher-report\b/.test(read('scripts/run-e2e.sh')) && /node apps\/api\/scripts\/unit-launcher-report\.mjs/.test(ciy)
+      && /run: cargo test --locked --lib/.test(lr)
+      && at > 0 && md.slice(at, at + 5000).includes('**No real launcher, RustDesk client or technician computer has sent a report.**'),
+    'run-e2e.sh / ci.yml / docs/security-invariants.md');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
