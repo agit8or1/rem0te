@@ -16,6 +16,8 @@ overrides:
   postcss: '>=8.5.23'
   file-type: '>=21.3.1'
   path-to-regexp: '>=8.4.0 <9.0.0'
+  strtok3: '>=10.8.0 <10.10.1'
+  token-types: '>=6.1.2 <6.2.1'
   lodash: '>=4.18.1'
   multer: '>=2.5.0'
   esbuild: '>=0.25.0 <0.27.3'

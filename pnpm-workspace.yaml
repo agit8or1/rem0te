@@ -144,6 +144,15 @@ overrides:
   # failed to load. scripts/check-target-manifest.mjs (CI) now compares the
   # two resolvers.
   'path-to-regexp': '>=8.4.0 <9.0.0'
+  # 0.204.1: strtok3 10.10.1 and token-types 6.2.1 were published on
+  # 2026-12-16 and moved to @tokenizer/token 1.0.0. pnpm's 7-day release age
+  # keeps the lockfile on what CI tested (strtok3 10.8.0, token-types 6.1.2 /
+  # 6.2.0, @tokenizer/token 0.3.0), but npm at the deploy target resolves
+  # fresh and took the new ones (check-target-manifest.mjs). Bounded below
+  # them so both resolvers install the tested code; lift these when the
+  # lockfile moves past them.
+  'strtok3': '>=10.8.0 <10.10.1'
+  'token-types': '>=6.1.2 <6.2.1'
   'lodash': '>=4.18.1'
   'multer': '>=2.5.0'
   # Pinned into a window that clears both esbuild advisories while still
