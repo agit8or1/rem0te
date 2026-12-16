@@ -7759,4 +7759,74 @@ remembered, though the downgrade itself was never proposed; a low version of a s
 new bytes and approved automatically, sent straight to the signer, is
 refused).
 
+§217 (0.222) is the credential rotation monitor raising for a password the
+server can never rotate, and the attestation that ends it
+(`sec.rotation-notify-unrotatable`, docs/monitoring.md "Credential
+rotation", docs/offboarding.md "A password the server cannot rotate").
+Until 0.222, when access was revoked from someone a Linux, macOS or Managed
+Secure Access computer's permanent password had been shown to, revocation
+rotation (§201) recorded it *not rotatable* on the offboarding case and
+nothing raised (§213 left it out because nothing the server records could
+end the alert). Now a fifth cause, `unrotatable`, on the same
+`CREDENTIAL_ROTATION` monitor, same alert per computer and lifecycle
+(§206), with an end the server can record. The checks hold:
+- **Exactly two reasons, apart from §213's four.** `UNROTATABLE_ALERT_REASONS`
+  is `read_only_agent` (Linux, macOS) and `msa_managed`; archived and
+  unassigned still raise nothing, and `REVOCATION_ALERT_REASONS` is
+  unchanged. It is governed by the existing `notStaged` toggle (it is a
+  revocation rotation not staged); the params are unchanged and there is no
+  new monitor.
+- **The alert says the password must be changed on the device, never that
+  it was rotated.** Title *password must be changed on the device after
+  access was revoked*, a note that the server cannot change it, will not hear
+  of a change made there and does not verify an attestation, and that
+  changing a password does not end a session already open with it.
+- **The end is a person's attestation, with the right permission, a step-up
+  and the audit first.** `POST offboarding/:id/rotations/:endpointId/attest`:
+  not a technician context, `computers:edit`, the case visible as `get`
+  decides, the computer among `endpointVisibilityWhere`, a row not staged for
+  one of the two reasons and not attested (`NOT_ATTESTABLE`,
+  `ALREADY_ATTESTED`), then `assertFresh` naming `credential.attest` (a new
+  catalog key, defaulting to off like every key but two, the owner's "just on
+  login"), then `ENDPOINT_PASSWORD_CHANGE_ATTESTED` with `logOrFail`
+  (`verifiedByServer: false`, the person's address), and only then the
+  attestation (`attestedAt`, `attestedById`, `attestedBy`) written, with a
+  conditional write, on this case's row and every other open case's
+  unattested row for that computer. `unrotatableAlertReason` returns null for
+  an attested row, so the sweep stops raising it, and the clear reads
+  *attested by &lt;person&gt; at &lt;time&gt; … The server did not change it and cannot
+  verify it*, from the audit row, read only for an open unrotatable alert.
+  The case row reads *Changed on the device, attested by …*.
+- **Managed Secure Access: only what the agent reported.**
+  `msaPasswordKnowledge` reads the Managed row's state and `legacySecuredAt`
+  (the agent's report that it set a permanent password nobody is told). A
+  report at or after the disclosure (or the revocation, when the case did
+  not record the disclosure) is *replaced_reported* and ends the alert,
+  named as the agent's report; otherwise the alert says that, as far as the
+  server knows, the disclosed password still opens the device, and that the
+  server cannot read the RustDesk password back.
+- **Also ended by the device.** An acknowledgement at or after the
+  revocation ends it (a Managed computer rolled back to Legacy is rotated);
+  a rotation staged since holds it.
+- **Read only, nothing secret.** The sweep reads the open cases' rows (the
+  same `revocationsNotStaged` read), the Managed rows' state and report time
+  and the attestation rows' time and person; it writes nothing new. No
+  password, digest, device secret or RustDesk ID reaches the alert.
+- 0183 adds the audit action only.
+
+Proof: `unit-rotation-alerts.mjs` (CI) and `e2e-rotation-alerts.mjs` (port
+4906, its SMTP sink 4907, in `run-e2e.sh`): the owner suspending a member
+through the real route records a Linux and a Managed computer not rotatable,
+and both raise cause *unrotatable* (the Managed one stating it still opens
+the device as far as the server knows) and the NOC is mailed, while a signed
+Windows computer in the same revocation is staged and raises nothing and
+cannot be attested; a Business User without `computers:edit` is refused, one
+with it who is not the case's owner sees no case; with `credential.attest`
+set to ask, the owner without a fresh step-up is refused and nothing is
+written; with one, the attestation is audited and on the case row, a second
+is refused, and the alert resolves *attested by* the owner; the Managed
+computer's agent report resolves its alert; no alert, view, note or mail says
+*rotated*. **No real device, mail server or webhook receiver has been
+through it, and the server never checks a password changed on a device.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

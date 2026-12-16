@@ -189,6 +189,8 @@ enum ActivityAction {
   ENDPOINT_CREDENTIAL_ROTATION_FAILED
   // 0.207 (§201): what was staged, held or not rotatable after a person lost access.
   ACCESS_REVOCATION_ROTATIONS
+  // 0.222 (§217): a person attested that a password the server cannot rotate was changed on the device.
+  ENDPOINT_PASSWORD_CHANGE_ATTESTED
   ENDPOINT_HEARTBEAT_REJECTED
   ENDPOINT_INVENTORY_REFRESH_REQUESTED
   ENDPOINT_EVENT_LOG_REQUESTED

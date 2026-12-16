@@ -87,6 +87,24 @@ export class OffboardingController {
     return { success: true, data: await this.svc.rotateDisclosed(actor, dto, this.freshMethod(req)) };
   }
 
+  /**
+   * 0.222 (§217): attest that the permanent password of a device the server
+   * cannot rotate (Linux, macOS, Managed Secure Access), recorded as not
+   * staged on this case, was changed on the device. computers:edit, the case
+   * and the device visible to this person, then (credential.attest) asking
+   * to confirm it is you, audited first. Clears the Credential rotation
+   * alert; it records a person's word, never a rotation.
+   */
+  @StepUp('credential.attest')
+  @ObjectScope('filtered', 'owner')
+  @Post('offboarding/:id/rotations/:endpointId/attest')
+  @RequireCapability(CAP.COMPUTERS_EDIT)
+  @RateLimit(10)
+  @HttpCode(HttpStatus.OK)
+  async attest(@Actor() actor: ActorContext, @Param('id') id: string, @Param('endpointId') endpointId: string, @Req() req: Request) {
+    return { success: true, data: await this.svc.attestPasswordChanged(actor, id, endpointId, this.freshMethod(req)) };
+  }
+
   private freshMethod(req: Request): string | null {
     const u = req.user as { sub?: string; iat?: number } | undefined;
     return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;

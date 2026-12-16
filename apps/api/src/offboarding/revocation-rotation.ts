@@ -81,7 +81,7 @@ export const NOT_ROTATABLE_TEXT: Record<NotRotatableReason, string> = {
  * confirmations (a wrong digest: ENDPOINT_CREDENTIAL_ROTATION_FAILED).
  * Nothing here says "done" or "rotated" without an acknowledgement.
  */
-export type RotationRowState = 'pending' | 'confirmed' | 'failed' | 'not_staged' | 'not_delivered';
+export type RotationRowState = 'pending' | 'confirmed' | 'failed' | 'not_staged' | 'not_delivered' | 'attested';
 
 export function rotationStatusText(r: {
   state: RotationRowState;
@@ -94,8 +94,13 @@ export function rotationStatusText(r: {
   overdue?: boolean;
   online?: boolean;
   notStagedText?: string | null;
+  attestedAt?: string | null;
+  attestedBy?: string | null;
 }): string {
   switch (r.state) {
+    case 'attested':
+      // 0.222 (§217): a person's word, recorded and audited. Never "rotated", never "verified".
+      return `Changed on the device, attested by ${r.attestedBy ?? 'a person'} at ${r.attestedAt}. The server did not change this password and cannot verify the change; it records the attestation. Changing a password does not end a session already open with it.`;
     case 'confirmed':
       return `Confirmed by the agent at ${r.confirmedAt}. The password this person was shown no longer works for new connections.`;
     case 'failed':

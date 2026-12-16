@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **884** of them across
+integration, under `/api/integration/v1`). There are **885** of them across
 **150** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -927,6 +927,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/offboarding` | signed in | — |
 | `POST` | `/api/v1/offboarding` | signed in | — |
 | `GET` | `/api/v1/offboarding/:id` | signed in | — |
+| `POST` | `/api/v1/offboarding/:id/rotations/:endpointId/attest` | signed in, throttled | `COMPUTERS_EDIT` |
 | `GET` | `/api/v1/offboarding/disclosed-credentials` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/offboarding/pending-rotations` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/offboarding/preview` | signed in | — |
