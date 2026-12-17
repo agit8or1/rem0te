@@ -1,0 +1,184 @@
+name: Weekly quality
+
+# The weekly comprehensive run (0.233, §225; docs/quality-metrics.md).
+#
+# The whole tree, once a week and on demand: the security scans (by calling
+# security-scans.yml, never a copy of its jobs: CodeQL, Gitleaks over all
+# history, OSV-Scanner, Trivy, Semgrep, govulncheck, ShellCheck, cargo-audit,
+# Bandit, Ruff, the remediation clock and the SBOM), then what only runs here:
+#
+#   dependencies     pnpm audit of production and of development dependencies,
+#                    recorded separately; deprecated packages in the lockfile;
+#                    Node, Go and Rust toolchain support from the repo's pins
+#   maintainability  duplication (jscpd) and complexity / oversized modules
+#                    (ESLint in a run of its own), against docs/quality-baseline.json
+#   regression       every unit suite CI's check job runs, under coverage of
+#                    apps/api/dist (c8); the web client bundle size from the
+#                    build; API start-up time is NOT RUN (the reason is in the baseline)
+#   report           scripts/quality-report.mjs: quality-report.json (an
+#                    artifact, 30 days) and the step summary. A job that did
+#                    not finish is NOT RUN or UNAVAILABLE there, never PASS.
+#
+# Measuring steps continue on error: one that crashes leaves no result, which
+# the report shows as UNAVAILABLE, and the other measurements still run. The
+# report job fails the run when any check is FAIL.
+#
+# The Go, Cargo and Python dependencies are covered by the called scans:
+# govulncheck and OSV-Scanner for go.mod, cargo-audit and OSV-Scanner for the
+# launcher's Cargo.lock. The only pinned Python requirements are Bandit's own
+# (.github/bandit-requirements.txt, hash-pinned); Trivy's filesystem scan is
+# the one that would read them, which has not been verified for that path.
+#
+# Nothing here uses a secret beyond GITHUB_TOKEN, uploads source anywhere, or
+# runs on pull_request_target. Every action is pinned by commit SHA.
+
+on:
+  schedule:
+    - cron: '37 6 * * 6'   # weekly, Saturday 06:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-quality-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scans:
+    name: Security scans
+    uses: ./.github/workflows/security-scans.yml
+    permissions:
+      contents: read
+      security-events: write   # the scans upload SARIF to code scanning
+      actions: read            # CodeQL reads the workflow run
+
+  dependencies:
+    name: Dependencies, deprecations and toolchains
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Audit, deprecations, toolchains
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs dependencies --out "$RUNNER_TEMP/quality/dependencies.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-dependencies
+          path: ${{ runner.temp }}/quality/
+          if-no-files-found: warn
+          retention-days: 30
+
+  maintainability:
+    name: Duplication and complexity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Duplication (jscpd)
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs duplication --out "$RUNNER_TEMP/quality/duplication.json"
+      - name: Complexity and oversized modules (ESLint)
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs complexity --out "$RUNNER_TEMP/quality/complexity.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-maintainability
+          path: ${{ runner.temp }}/quality/
+          if-no-files-found: warn
+          retention-days: 30
+
+  regression:
+    name: Regression suites, coverage, bundle size
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # unit-roadmap-reconcile.mjs and unit-dev-status.mjs read history.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Build
+        run: pnpm build
+      # As in CI's check job: the Windows Installer suite needs wixl and msitools.
+      - name: Windows Installer tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y wixl msitools
+      - name: Unit suites under coverage
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs regression --out "$RUNNER_TEMP/quality/regression.json"
+      - name: Web client bundle size
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs bundle --out "$RUNNER_TEMP/quality/bundle.json"
+      - name: API start-up time
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs startup --out "$RUNNER_TEMP/quality/startup.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-regression
+          path: ${{ runner.temp }}/quality/
+          if-no-files-found: warn
+          retention-days: 30
+
+  report:
+    name: Quality report
+    needs: [scans, dependencies, maintainability, regression]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # No results at all is a report of NOT RUN, not an error here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: quality-*
+          path: ${{ runner.temp }}/quality
+      - name: Report
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node scripts/quality-report.mjs --results "$RUNNER_TEMP/quality" --out "$RUNNER_TEMP/quality-report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: quality-report
+          path: ${{ runner.temp }}/quality-report.json
+          if-no-files-found: error
+          retention-days: 30

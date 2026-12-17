@@ -8198,4 +8198,43 @@ errors, 313 warnings and 176 information notes; the live
 and `update` reproduced them. Dependency review and clippy did not run here.
 **None of the four has run on GitHub yet.**
 
+
+§225 (0.233) is the weekly comprehensive run and the report it writes
+(`quality.weekly-workflow`; `docs/quality-metrics.md`). Until 0.233 the
+security scans ran weekly on their own and nothing measured coverage,
+duplication, complexity or bundle size at all, so nothing could say whether
+any of them was getting worse.
+- **The workflow.** `.github/workflows/weekly-quality.yml` runs on a
+  weekend cron that is not on the hour, and by hand, and on nothing else. It
+  reads the repository only (`contents: read`; the called scans get
+  `security-events: write` and `actions: read` for code scanning, as they
+  have on their own). It calls `security-scans.yml` through `workflow_call`
+  rather than copying its jobs, then measures dependencies (pnpm audit of
+  production and development dependencies separately, deprecated packages
+  in the lockfile, toolchain support), duplication and complexity, and runs
+  every unit suite CI's `check` job runs under coverage, with the web
+  bundle size from the same build.
+- **The report never invents a pass.** `scripts/quality-report.mjs` gives
+  a check PASS only when its job's result is `success` and the check itself
+  wrote PASS. A job that was cancelled, skipped or is missing from `needs`
+  is NOT RUN whatever file it left; one that failed is FAIL; one that
+  succeeded without writing its result is UNAVAILABLE, as is an unknown
+  state. The overall state is PASS only when every check is PASS or NOT
+  APPLICABLE. The report job runs `if: always()`, is given `toJSON(needs)`,
+  and keeps `quality-report.json` for 30 days.
+- **The baselines are measured, not set.** `docs/quality-baseline.json`
+  holds coverage, duplication, complexity and bundle figures, each with the
+  date, the commit and how it was measured; API start-up time is NOT RUN
+  with its reason. Coverage counts every compiled API file whether a suite
+  loaded it or not, with c8's default exclusions replaced, and a run whose
+  denominator is smaller than the compiled tree fails.
+
+Proof: `unit-quality-report.mjs` (CI) runs every job result against every
+file state, the overall rule, an empty run, a cancelled job, the report's
+fields, the suite list against `ci.yml`'s check job, and each baseline
+judgement at its boundary; this script runs the same matrix against the
+module itself. **The workflow has not run on GitHub**: the baselines were
+measured on the development host (`docs/quality-metrics.md` says how), and
+the first scheduled run is the first evidence from a runner.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -1,6 +1,6 @@
 {
   "tool": "clippy",
-  "about": "cargo clippy --locked --all-targets warnings in the launcher crate (0.232, §224; docs/security-scans.md). The count may fall, never rise: scripts/scan-gate.mjs blocks a run with more. null means never measured, and then any warning blocks: the first CI run's count, read and recorded here with its date, starts the baseline.",
-  "measured": null,
-  "warnings": null
+  "about": "cargo clippy --locked --all-targets warnings in the launcher crate (0.232, \u00a7224; docs/security-scans.md). The count may fall, never rise: scripts/scan-gate.mjs blocks a run with more. null means never measured, and then any warning blocks: the first CI run's count, read and recorded here with its date, starts the baseline.",
+  "measured": "2026-12-17",
+  "warnings": 0
 }

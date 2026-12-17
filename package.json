@@ -1,6 +1,6 @@
 {
   "name": "reboot-remote",
-  "version": "0.232.0",
+  "version": "0.233.0",
   "private": true,
   "packageManager": "pnpm@11.27.0",
   "engines": {
@@ -20,6 +20,8 @@
     "deploy:manifest": "node scripts/make-prod-manifest.mjs"
   },
   "devDependencies": {
+    "c8": "12.0.0",
+    "jscpd": "5.4.3",
     "typescript": "^5"
   }
 }

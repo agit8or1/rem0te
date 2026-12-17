@@ -71,8 +71,9 @@ and why (standards §13.5):
 - [ ] Zero new unexplained warnings or lint violations.
 - [ ] Install, upgrade and migration tests pass (`installer`, `e2e`, the
       compatibility jobs).
-- [ ] No unexplained drop in coverage. Coverage is not yet measured, so
-      record this as not measured rather than as met.
+- [ ] No unexplained drop in coverage: the last weekly quality run's
+      coverage is not below `docs/quality-baseline.json` (API unit suites
+      only; anything it does not measure is recorded as not measured).
 
 ## 5. Deploy (only when the owner says so)
 
