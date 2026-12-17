@@ -67,6 +67,14 @@ type Waiter = { wake: (why: 'grant' | 'superseded' | 'shutdown') => void };
  * every one is signed, audited first and stored here. 0.73 adds the signed
  * revocations (MsaRevocation), also written only here.
  */
+/**
+ * 0.228 (§201): why the system revoked when no person ended the session:
+ * the access-revocation trigger, whose access went and who caused it (null
+ * for an expiry). It goes into the MSA_SESSION_REVOKED row and nowhere else.
+ */
+export type RevokeCause = { trigger: string; subjectUserId: string; causedById: string | null };
+const causeMeta = (c?: RevokeCause) => (c ? { trigger: c.trigger, subjectUserId: c.subjectUserId, causedById: c.causedById } : {});
+
 @Injectable()
 export class MsaGrantService implements OnModuleDestroy {
   private readonly logger = new Logger('MsaGrants');
@@ -615,7 +623,7 @@ export class MsaGrantService implements OnModuleDestroy {
    */
   async revoke(
     actor: ActorContext | null, endpointId: string,
-    sel: { grantIds?: string[]; technicianId?: string; all?: boolean; reason: RevokeReason; states?: ('issued' | 'delivered' | 'applied')[] }, now = Date.now(),
+    sel: { grantIds?: string[]; technicianId?: string; all?: boolean; reason: RevokeReason; states?: ('issued' | 'delivered' | 'applied')[]; cause?: RevokeCause }, now = Date.now(),
   ): Promise<{ revoked: number; revocationId: string | null }> {
     this.assertEnabled();
     if (!ENTITY_ID_RE.test(endpointId)) return { revoked: 0, revocationId: null };
@@ -672,7 +680,7 @@ export class MsaGrantService implements OnModuleDestroy {
     }
     await this.audit.log({
       action: 'MSA_SESSION_REVOKED', actorId: actor?.userId, actorIp: actor?.ip, tenantId: ep?.tenantId ?? undefined, customerId: ep?.customerId ?? undefined,
-      resource: 'endpoint', resourceId: endpointId, meta: { endpointId, grantIds: ids, reason: sel.reason, all: !!sel.all, revocationId },
+      resource: 'endpoint', resourceId: endpointId, meta: { endpointId, grantIds: ids, reason: sel.reason, all: !!sel.all, revocationId, ...causeMeta(sel.cause) },
     });
     this.waiters.get(endpointId)?.wake('grant');
     return { revoked, revocationId };

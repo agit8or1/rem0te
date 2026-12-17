@@ -73,7 +73,9 @@ export class MsaSessionService implements OnModuleInit {
    * reason `technician`, through MsaGrantService.revoke: the grants move to
    * `revoked` at once (nothing more is delivered or released) and a signed
    * revocation waits for the agent's next poll. A session counts as ended
-   * only when the agent reports it (endedAt). Inside the MSA module and
+   * only when the agent reports it (endedAt). From 0.228 its
+   * MSA_SESSION_REVOKED row carries the trigger, the person and who caused
+   * it (e2e-msa-revocation.mjs drives every trigger). Inside the MSA module and
    * listening, because nothing outside it may revoke a grant (§81–§83). Only
    * with MSA_GRANTS=on. A computer the person still reaches another way is
    * left alone.
@@ -96,7 +98,9 @@ export class MsaSessionService implements OnModuleInit {
     for (const r of rows) {
       const ep = await this.prisma.endpoint.findUnique({ where: { id: r.endpointId }, select: { id: true, tenantId: true, customerId: true, accessMode: true } });
       if (ep && await this.personStillReaches(e.userId, ep)) continue;
-      const n = (await this.grants.revoke(null, r.endpointId, { technicianId: e.userId, reason: 'technician' })).revoked;
+      // 0.228: the audit row says which loss of access did it, whose, and who caused it.
+      const cause = { trigger: e.trigger, subjectUserId: e.userId, causedById: e.actorId ?? null };
+      const n = (await this.grants.revoke(null, r.endpointId, { technicianId: e.userId, reason: 'technician', cause })).revoked;
       revoked += n;
       if (n) computers++;
     }

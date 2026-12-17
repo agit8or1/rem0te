@@ -5,6 +5,53 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.228.0] — 2026-12-17 · *Quietus*
+
+**Losing access revokes a person's live Managed Secure Access sessions: now proven end to end, for every trigger (`sec.offboarding-msa-revocation-proof`, §201).** 0.207 (§201) made every path that takes a person's access away emit an `AccessRevokedEvent`. The MSA module listens for it: `MsaSessionService.revokeForLostAccess` revokes that person's live session grants on the computers they lost, with reason `technician`. It only runs with `MSA_GRANTS=on`. `e2e-revocation-rotation` runs with MSA off, so until now only `unit-revocation-rotation`'s shape checks covered this path.
+
+The new `apps/api/scripts/e2e-msa-revocation.mjs` (port 4941, 4942 reserved; in `run-e2e.sh`) starts a scratch API with `MSA_GRANTS=on`. It makes a grant key through the real route and publishes it in a stand-in signed repository. It also retires the live keys and puts them back afterwards. Members and L2 technicians each get a real signed grant through the real Connect on a verified managed computer. A simulated agent polls for each grant, verifies the signature, acks it and reports it applied. Then the suite drives all ten triggers through their own routes:
+
+- `user_suspended`: `PATCH /users/:id/suspend`
+- `membership_suspended`: `PATCH /businesses/:id/users/:userId/active`
+- `user_removed`: both `DELETE /users/:id` and `DELETE /businesses/:id/users/:userId`
+- `user_moved`: `PATCH /users/:id/business`
+- `assignment_revoked`, `group_member_removed`, `computer_access_revoked` and `offboarding`
+- `assignment_expired` and `computer_access_expired`: through the expiry sweep, with `expiresAt` written into the past
+
+For each trigger the suite checks:
+- the grant is `revoked`, with reason `technician`, by the system;
+- `MSA_SESSION_REVOKED` names the grant;
+- the computer's next poll carries a signed revocation that the agent's verifier accepts and that ends exactly that grant;
+- the poll never hands over the grant itself, and a grant revoked before the agent collected it was never delivered;
+- once the revocation is acked, nothing is handed over again;
+- every other grant in the database is exactly as it was.
+
+Some grants must survive, and do: a company-wide computer the member still reaches, the same technician's grant in a business whose assignment stands, and the owner's and another technician's sessions. The offboarding case reads *waiting for the agent* until the simulated agent reports the session ended, then *ended*, and it never says terminated.
+
+With `MSA_GRANTS` unset, a suspension and an assignment revoke still succeed. No grant, revocation or MSA audit row changes, and the poll returns 404.
+
+The suite also checks its own clean-up. It counts the rows in every table before and after, and fails if any table other than the sealed `ActivityLog` (whose references it nulls) has a row more or fewer. A leftover fixture broke other suites in 0.215.
+
+**A defect it found, fixed here.** The `MSA_SESSION_REVOKED` row written for a lost-access revocation had no actor and no reason beyond `technician`. Nothing in the audit log tied it to the suspension, removal or offboarding that caused it, and an owner's manual *end this technician's sessions* uses the same reason. `MsaGrantService.revoke` now takes an optional `cause` (`RevokeCause`). `revokeForLostAccess` passes the trigger, the person and the event's actor. The audit row carries them as `trigger`, `subjectUserId` and `causedById`, which is null for an expiry. The revocation stays the system's: there is still no `actorId` on the row and `revokedById` is still null. Nothing else in the grant, the signed revocation or the agent's view changed.
+
+§201's check pins the new call and audit shape. §81's pin of the exact `MSA_SESSION_REVOKED` metadata now includes the cause, which is ids and a trigger name only. A new §201 (0.228) check requires an e2e case for every trigger in `REVOCATION_TRIGGERS`, read from that list, so a new trigger cannot ship untested.
+
+**Found, not fixed.** Several paths also narrow a person's access but emit nothing, so they neither revoke a live managed grant nor stage a disclosed password's rotation:
+- deleting a technician group, or narrowing its capabilities;
+- narrowing a member's capabilities;
+- demoting a Business Owner;
+- switching a computer to assigned users only;
+- archiving a business;
+- removing a Platform Admin or their platform permissions.
+
+These were found by reading the source, not by running them (`sec.access-loss-event-gaps`).
+
+Run here: `e2e-msa-revocation` 111/0 three times on fresh scratch databases, and 111/0 both before and after `e2e-msa-sessions` (116/0), `e2e-revocation-rotation` (61/0), `e2e-msa-grants` (69/0) and `e2e-msa-managed` (113/0) on one shared scratch database. Also `unit-revocation-rotation` 53/0 (its shape pin follows the new call), `unit-msa-sessions` 70/0, `unit-msa-grants` 89/0, `unit-msa-managed` 45/0 and `check-security-invariants` (all hold). No dependency changed.
+
+**What this does not show.** The suite shows only what the portal records and what a simulated agent's poll returns. It does not show that a RustDesk session on a device ended. No real device has been through it, and `MSA_GRANTS` stays off in production.
+
+Roadmap: `sec.offboarding-msa-revocation-proof` (complete, automated), `sec.access-loss-event-gaps` (new, not started)
+
 ## [0.227.0] — 2026-12-17 · *Hourglass*
 
 **Findings are measured against the standards' remediation targets, from when they were first raised (§222, standards §9).** The standards set targets of 48 hours for a critical finding, 7 days for high, 30 for medium and 90 for low. Until now nothing recorded when a finding appeared. A fixable high or critical one blocked a scan gate outright; everything else (a medium advisory with no fix, a Semgrep warning, an entropy match in history) sat in code scanning or a job summary with no clock, however long it stayed.
@@ -97,6 +144,7 @@ Tests: e2e-patch-assignment 77 passed, 0 failed, on separate scratch databases.
 Roadmap: `ops.e2e-patch-assignment-window` (new, complete)
 
 ||||||| parent of 9371a9ac (v0.225.0 Concordance: Semgrep, Trivy and Gitleaks exceptions carry a justification, evidence, scope, owner and review date in the one register (§220, sec.scan-exceptions-unified))
+||||||| parent of ecb87155 (v0.228.0 Quietus: losing access revokes live Managed Secure Access sessions, proven end to end for every trigger; the revocation's audit row names its cause (§201, sec.offboarding-msa-revocation-proof, sec.access-loss-event-gaps))
 ## [0.224.0] — 2026-12-16 · *Rubric*
 
 **The owner's engineering standards, and the four scanners they require that this repository lacked (§219).** The owner issued engineering, security and code-quality standards on 2026-12-16. They are committed verbatim as `ENGINEERING_STANDARDS.md` at the repository root (not under `docs/`, so the in-app docs bundle is unchanged), with one added subsection under section 12, *In this repository*, mapping each standard to where Rem0te already enforces it and saying plainly what is not in place: no ExploitHound integration or results exist here; the daily, weekly and monthly reviews are external processes this repository cannot evidence; nothing tracks the section 9 remediation targets. `CLAUDE.md` and `AGENTS.md` now point every change at the standards and ask for the section 11 report.

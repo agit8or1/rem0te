@@ -116,7 +116,9 @@ const J = JSON.stringify;
   const lost = ses.slice(ses.indexOf('async revokeForLostAccess('), ses.indexOf('private async personStillReaches('));
   check('managed sessions are revoked inside the MSA module (which exports nothing), only with MSA_GRANTS on, reason technician',
     !/exports:/.test(msaMod) && /this\.revocations\?\.on\('msa', \(e\) => this\.revokeForLostAccess\(e\)\)/.test(ses)
-      && /if \(!msaGrantsEnabled\(\)\) return/.test(lost) && /this\.grants\.revoke\(null, r\.endpointId, \{ technicianId: e\.userId, reason: 'technician' \}\)/.test(lost));
+      && /if \(!msaGrantsEnabled\(\)\) return/.test(lost) && /this\.grants\.revoke\(null, r\.endpointId, \{ technicianId: e\.userId, reason: 'technician', cause \}\)/.test(lost)
+      // 0.228: the cause is the event's own trigger, person and actor (e2e-msa-revocation.mjs proves the audit row).
+      && /const cause = \{ trigger: e\.trigger, subjectUserId: e\.userId, causedById: e\.actorId \?\? null \};/.test(lost));
   const app = read('apps', 'api', 'src', 'app.module.ts');
   check('AccessRevocationEventsModule is imported by the app', /AccessRevocationEventsModule,/.test(app));
 }

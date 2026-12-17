@@ -6884,7 +6884,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /meta: \{ grantId: g\.id, endpointId: ep\.id \}/.test(auditCalls.join('\n'))
       && /meta: \{ grantId: grant\.grantId, endpointId: ep\.id, mode: grant\.mode, consent: grant\.consent, keyId: key\.keyId, source, managed: true, launchMode, permissions: grant\.permissions, maxMinutes: grant\.maxMinutes \}/.test(auditCalls.join('\n'))
       && /meta: \{ grantId: g\.id, endpointId: ep\.id, via: 'connect_script' \}/.test(auditCalls.join('\n'))
-      && /meta: \{ endpointId, grantIds: ids, reason: sel\.reason, all: !!sel\.all, revocationId \}/.test(auditCalls.join('\n'))
+      // 0.228 (§201): plus the lost-access cause (ids and a trigger name only), pinned in §201.
+      && /meta: \{ endpointId, grantIds: ids, reason: sel\.reason, all: !!sel\.all, revocationId, \.\.\.causeMeta\(sel\.cause\) \}/.test(auditCalls.join('\n'))
       && logLines.length >= 1 && logLines.every((l) => !/password|privatePem|envelope\b|envelopeEnc|passwordEnc/i.test(l))
       && !/password/.test(issueRet) && !/envelopeEnc: true|passwordEnc: true/.test(listSel)
       && !/privateKeyEnc/.test(svc.slice(svc.indexOf('  async publicKeys('), svc.indexOf('// ── Issuing'))),
@@ -18138,7 +18139,24 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const lost = ses.slice(ses.indexOf('async revokeForLostAccess('), ses.indexOf('private async personStillReaches('));
   check('§201: managed sessions are revoked by MsaSessionService inside the MSA module (which exports nothing), only with MSA_GRANTS on',
     !/exports:/.test(msaMod) && /this\.revocations\?\.on\('msa', \(e\) => this\.revokeForLostAccess\(e\)\)/.test(ses)
-      && /if \(!msaGrantsEnabled\(\)\) return/.test(lost) && /this\.grants\.revoke\(null, r\.endpointId, \{ technicianId: e\.userId, reason: 'technician' \}\)/.test(lost), 'msa-sessions.service.ts revokeForLostAccess');
+      && /if \(!msaGrantsEnabled\(\)\) return/.test(lost)
+      // 0.228: the same call, now carrying the cause for the audit row.
+      && /const cause = \{ trigger: e\.trigger, subjectUserId: e\.userId, causedById: e\.actorId \?\? null \};/.test(lost)
+      && /this\.grants\.revoke\(null, r\.endpointId, \{ technicianId: e\.userId, reason: 'technician', cause \}\)/.test(lost), 'msa-sessions.service.ts revokeForLostAccess');
+  // §201 (0.228): the MSA_SESSION_REVOKED row of a lost-access revocation says why, whose and who caused it; nothing else changed.
+  const gsvc = read('apps/api/src/msa/msa-grant.service.ts');
+  const grev = gsvc.slice(gsvc.indexOf('  async revoke('), gsvc.indexOf('private async timeoutDue('));
+  check('§201 (0.228): a lost-access revocation is audited with its trigger, the person and who caused it, and stays the system\'s (no actor)',
+    /export type RevokeCause = \{ trigger: string; subjectUserId: string; causedById: string \| null \};\nconst causeMeta = \(c\?: RevokeCause\) => \(c \? \{ trigger: c\.trigger, subjectUserId: c\.subjectUserId, causedById: c\.causedById \} : \{\}\);/.test(gsvc)
+      && /cause\?: RevokeCause \}, now = Date\.now\(\),/.test(grev) && /revocationId, \.\.\.causeMeta\(sel\.cause\) \}/.test(grev)
+      && /action: 'MSA_SESSION_REVOKED', actorId: actor\?\.userId,/.test(grev) && /revokedById: actor\?\.userId \?\? null, revokeReason: sel\.reason/.test(grev), 'msa-grant.service.ts revoke');
+  const e2eRev = read('apps/api/scripts/e2e-msa-revocation.mjs');
+  check('§201 (0.228): e2e-msa-revocation drives every trigger through its own route with MSA_GRANTS on, proves the negative with it off, and run-e2e.sh runs it',
+    /\bmsa-revocation\b/.test(read('scripts/run-e2e.sh'))
+      // every trigger AccessRevokedEvent can carry, read from its own list, so a new one needs its e2e case
+      && (() => { const src = read('apps/api/src/offboarding/access-revocation-events.ts'); const list = src.slice(src.indexOf('REVOCATION_TRIGGERS = ['), src.indexOf('] as const'));
+        const ts = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]); return ts.length === 10 && ts.every((t) => new RegExp(`expectRevoked\\([^\\n]*'${t}'|\\['[a-zA-Z]+', '${t}'\\]`).test(e2eRev)); })()
+      && /startApi\(\{ MSA_GRANTS: 'on' \}\)/.test(e2eRev) && /startApi\(\{\}\)/.test(e2eRev) && /nothing left behind/.test(e2eRev), 'e2e-msa-revocation.mjs / run-e2e.sh');
   const off = read('apps/api/src/offboarding/offboarding.service.ts');
   check('§201: the case says confirmed only from the device, failed from its record, ended only from the agent\'s endedAt, and carries the Legacy warning',
     /ENDPOINT_CREDENTIAL_ROTATION_FAILED/.test(off) && /const at = staged \? \(conf\.get\(x\.endpointId\) \?\? \(ack && ack >= staged \? ack : undefined\)\) : undefined;/.test(off)
@@ -18154,6 +18172,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§201: docs/security-invariants.md has the paragraph, and it says none of it has run on a real Windows computer or RustDesk session',
     md.indexOf('§201 (0.207)') > 0 && p201.includes('**None of it has run\non a real Windows computer or a real RustDesk session**')
       && p201.includes('**Nothing says a rotation is done before the\nagent\'s confirmation, and nothing says a session ended unless the agent\nreported it**'), 'docs/security-invariants.md');
+  const p201b = md.indexOf('§201 (0.228)');
+  check('§201 (0.228): docs/security-invariants.md has the paragraph, and it says no real device or RustDesk session has been through it',
+    p201b > 0 && md.slice(p201b, p201b + 3000).includes('**It proves what the portal and a\nsimulated agent\'s poll show; no real device or RustDesk session has been\nthrough it.**'), 'docs/security-invariants.md');
   check('§201: CI runs the unit suite and the e2e',
     /run: node apps\/api\/scripts\/unit-revocation-rotation\.mjs/.test(read('.github/workflows/ci.yml')) && /\brevocation-rotation\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
 }
