@@ -5,6 +5,67 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.231.0] — 2026-12-17 · *Testament*
+
+**A public "Security & Code Quality" statement, and the owner's program behind it written into the standards (`docs.security-quality-statement`, `docs.contributor-guides`).** The owner's directive of 2026-12-17 asks for the same section in three places — the README, the docs landing page and the console's About page — and for every claim in it to be verifiable from this repository. This release is the statement and the documents; it changes no workflow, scanner or test gate.
+
+**`ENGINEERING_STANDARDS.md` is the single authority.** The directive is merged in as §13: the engineering requirements (13.1), the Rem0te-specific ones (agent identity and enrollment, session authorization, customer isolation, approvals, signed updates, agent and OS compatibility, audit logging; 13.2), the automation constraints (13.3), the quality and performance checks (13.4), the release targets (13.5), the coverage targets (13.6), audit reporting with its six states — PASS, FAIL, WARNING, NOT RUN, NOT APPLICABLE, UNAVAILABLE, where nothing that did not run is ever PASS (13.7) — and the rules for public statements (13.8). §6 now holds the prepared ExploitHound line, marked unpublished until the repository holds evidence that ExploitHound runs for it; today it has none, so the line appears nowhere else. Sections 1 to 12 stay the owner's text; the only addition inside them is that marked paragraph in §6.
+
+The mapping (*In this repository*) is now the last top-level section, with a row for each part of §13 that says plainly what 0.231 does **not** have: no coverage measurement, no single six-state audit result, no dependency-review step or actionlint on pull requests, no weekly comprehensive run, no automated complexity, duplication, bundle-size or startup measure, and no check that a shipped migration is never edited. A future reader who finds one of those claimed elsewhere should check that table first: when it and the file it names disagree, the file is right.
+
+**README.** The section sits right after *What makes Rem0te different* and is linked from the top navigation. Each of the ten bullets was checked against the workflows and the mapping before it was written. Where the evidence is weaker than the owner's wording suggests, the bullet says so: the security reviews are the project's own, internal reviews (`docs/SECURITY-AUDIT.md`), not a third-party audit, and performance is measured by hand with the `bench-*.mjs` scripts, not in CI. Nothing in it names an exact schedule, a configuration, an exception, a finding, infrastructure or a certification.
+
+The badge row:
+- **CI** is kept.
+- **Security scans** is added, and links to its workflow.
+- **License** is now the live shields badge, which reads MIT from GitHub.
+- **Version** is unchanged; `check-versions.mjs` maintains it.
+
+Every badge URL returned 200 with an SVG. The section says in words that CodeQL runs as a job of `security-scans.yml`, so it has no badge of its own; none was invented. It also says the dependency audits are jobs of CI, and that there is no coverage badge because coverage is not measured.
+
+The **Latest Release** badge was checked and left out. Shields reads GitHub's latest *published* release, which on 2026-12-17 is v0.191.2, while the code is at 0.231.0 and everything since sits as drafts awaiting the owner (`ops.release-drafts`). A badge reading "release v0.191.2" next to "version 0.231.0" would mislead. Add it once published releases keep up.
+
+**About page.** A compact *Security & Code Quality* card, shown to everyone signed in, between the version card and the admin panels. It has:
+- the owner's intro;
+- eight practices, each a lucide icon and a word: a list, not statuses, with no pass, score or percentage;
+- links to the security policy, GitHub's private vulnerability reporting (enabled on the repository, checked), the repository, and the Actions page.
+
+There is no ExploitHound link. Design tokens only. `e2e-ui.mjs` (`updatesPageUi`, run in every desktop and phone, light and dark combination in CI) now checks:
+- the section and its eight words;
+- that no status or score wording appears;
+- the four links, their targets and `noopener`;
+- that ExploitHound is absent.
+
+axe scans the page as before. `UI_SECTIONS=about` runs only that part; like every narrowed run, it counts as partial and fails.
+
+**Docs landing (`docs/README.md`).** A short version of the section. This page is bundled into the app at `/docs`, where a relative link to a file outside `docs/` would break, so its links to the policy, standards, contributing guide and release checklist are GitHub URLs.
+
+**New pages:**
+- `CONTRIBUTING.md` (root): the branch and pull request flow, the version and roadmap rules in brief with links, the standards, tests on scratch only, and private security reports.
+- `docs/TESTING.md`: every test layer as CI defines it, how to run each against scratch only, and the coverage targets with every baseline *not yet measured*.
+- `docs/RELEASE_CHECKLIST.md`: the release in order. Version files, changelog and Roadmap line, dev-status, checks, pull request and CI, the release targets, deploy (manifest regeneration for production dependencies, the signing-tool re-install when `deploy/release/` changed, `rem0te-signed-publish`), then `release-evidence.mjs` and the draft release the owner publishes.
+
+The last two are maintainer pages, so they go in `gen-docs-bundle.mjs`'s `NOT_IN_APP`.
+
+`.github/SECURITY.md` keeps all of its text. It gains the triage steps (acknowledged, reproduced and rated, fixed with a regression test, disclosed in coordination) and the remediation targets table: actively exploited at once, critical 48 hours, high 7 days, medium 30, low 90. Both are stated as targets, not guarantees. `AGENTS.md` and `CLAUDE.md` each gain one paragraph pointing at §13, without repeating it.
+
+**Gaps recorded:**
+- `docs.markdown-link-check`: nothing in CI checks markdown links. This release's links were checked once by a throwaway script; the script is not kept, because the check belongs in `ci.yml`, which this release does not touch.
+- `quality.migration-integrity`: nothing refuses an edit to a migration that has already shipped. Such an edit would apply on fresh installs and never on upgraded ones.
+
+**Checks run here:**
+- `check-versions`, `dev-status --check`, `roadmap-reconcile`, `check-security-invariants`: all pass.
+- `check-design-tokens`: 160/0. `unit-a11y`: 143/0.
+- ESLint (`--max-warnings 0`) clean on `about/page.tsx` and `e2e-ui.mjs`. `tsc --noEmit` for the web app clean.
+- Browser suite, `UI_SECTIONS=about` on a scratch stack (database `rr_scratch_sqpdocs`, its own API and web ports, the web built with `next build --webpack` because Turbopack refuses a worktree's symlinked `node_modules`): 69 passed, 3 failed. All 24 checks for this section passed, at desktop 1440 px and phone 375 px in the light and dark themes: the section, no status wording, the links, no ExploitHound, no sideways scroll, no console error, and axe clean on `/about` in all four combinations. The 3 failures are what any narrowed run produces, and none is about this change: the run is marked partial by design; axe scanned 8 page views where a full run needs 40; and the MSA readiness check found no device page visited. The full suite was **not run** here; CI runs it.
+- The throwaway link check: 273 relative links and anchors across the nine changed markdown files, 0 broken. Every external URL added was fetched: each returned 200, except private reporting, which redirects to GitHub's sign-in as expected.
+
+No dependency changed. No API or database change.
+
+Roadmap: `docs.security-quality-statement` (new, complete, automated), `docs.contributor-guides` (new, complete), `docs.markdown-link-check` (new, not started), `quality.migration-integrity` (new, not started), `sec.engineering-standards` (note: section 13 merged)
+
+---
+
 ## [0.230.0] — 2026-12-17 · *Straits*
 
 **Narrowing someone's access now counts as losing it (`sec.access-loss-event-gaps`, §201 (0.230)).** 0.207 (§201) made ten paths emit an `AccessRevokedEvent`: suspension, removal, moving someone, assignment and per-computer revocation and expiry, leaving a group, and offboarding. Two listeners act on it. Rotation stages a new password on devices whose password the person was shown. Managed Secure Access revokes the person's live session grants. 0.228 found, by reading the code, that several other paths also take access away without emitting anything. On those paths a live managed session kept running and a disclosed password was never rotated. Each path was read again here before it was wired. Twelve triggers are new:

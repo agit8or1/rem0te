@@ -15,7 +15,8 @@ import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import {
   Shield, Server, Package, Cpu, HardDrive, MemoryStick,
   ExternalLink, CheckCircle2, XCircle, RefreshCw, ArrowUpCircle,
-  GitBranch, Loader2, Dog,
+  GitBranch, Loader2, Dog, ScanSearch, PackageSearch, CodeXml, KeyRound,
+  FlaskConical, Gauge, ClipboardList, Bot, type LucideIcon,
 } from 'lucide-react';
 
 function bytes(n: number) {
@@ -244,6 +245,66 @@ function ChangelogPanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
   );
 }
 
+// ─── Security & Code Quality ─────────────────────────────────────────────────
+
+// 0.231 (the owner's directive of 2026-12-17): the practices this project can
+// evidence from its repository (ENGINEERING_STANDARDS.md §13.8 and its "In
+// this repository" rows). They are practices, not results: a word and an
+// icon, never a status, a score or a pass. ExploitHound is left out until the
+// repository holds evidence that it runs (§6).
+const PRACTICES: { label: string; icon: LucideIcon }[] = [
+  { label: 'Automated Security Analysis', icon: ScanSearch },
+  { label: 'CVE & Dependency Monitoring', icon: PackageSearch },
+  { label: 'Code Quality Reviews', icon: CodeXml },
+  { label: 'Credential Protection', icon: KeyRound },
+  { label: 'Regression Testing', icon: FlaskConical },
+  { label: 'Performance Reviews', icon: Gauge },
+  { label: 'Routine Security Audits', icon: ClipboardList },
+  { label: 'AI-Assisted Code Review', icon: Bot },
+];
+const REPO = 'https://github.com/agit8or1/rem0te';
+const SECURITY_LINKS = [
+  { label: 'Security Policy', href: `${REPO}/blob/main/.github/SECURITY.md` },
+  { label: 'Report a vulnerability', href: `${REPO}/security/advisories/new` },
+  { label: 'GitHub repository', href: REPO },
+  { label: 'View automated checks', href: `${REPO}/actions` },
+];
+
+function SecurityQualityPanel() {
+  return (
+    <Card data-testid="about-security-quality">
+      <CardHeader>
+        <CardTitle className="text-sm flex items-center gap-2">
+          <Shield className="h-4 w-4" aria-hidden="true" />
+          Security &amp; Code Quality
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Security and reliability are built into our development process through routine code reviews, automated
+          security analysis, vulnerability monitoring and continuous testing.
+        </p>
+        <ul aria-label="Development practices" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {PRACTICES.map(({ label, icon: Icon }) => (
+            <li key={label} className="flex items-center gap-2 rounded border bg-muted/30 p-2.5 text-xs">
+              <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+          {SECURITY_LINKS.map(({ label, href }) => (
+            <a key={label} href={href} target="_blank" rel="noopener noreferrer"
+               className="flex items-center gap-1 underline hover:text-foreground">
+              <ExternalLink className="h-3 w-3" aria-hidden="true" /> {label}
+            </a>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ─── About Page ───────────────────────────────────────────────────────────────
 
 export default function AboutPage() {
@@ -323,6 +384,8 @@ export default function AboutPage() {
 
         </CardContent>
       </Card>
+
+      <SecurityQualityPanel />
 
       {/* Versions and the release check — platform admin only */}
       <VersionsPanel isPlatformAdmin={isPlatformAdmin} />
