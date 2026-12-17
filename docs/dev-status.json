@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.228.0",
+  "version": "0.229.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 422,
-    "development": 93,
+    "development": 94,
     "testing": 52,
     "readiness": 12
   },
@@ -15,16 +15,16 @@
   "grades": 436,
   "levels": {
     "implementation": {
-      "complete": 410,
+      "complete": 411,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 26
+      "not_started": 25
     },
     "testing": {
       "validated": 67,
-      "automated": 326,
-      "none": 43
+      "automated": 327,
+      "none": 42
     },
     "readiness": {
       "production": 52,
@@ -289,6 +289,7 @@
     "sec.agent-secret-rotation-approvals",
     "sec.posix-install-trust",
     "sec.posix-rustdesk-signed-digest",
+    "sec.posix-install-macos-verifier",
     "sec.posix-verified-everywhere",
     "sec.standard-agent-portal-trust",
     "sec.standard-agent-undeliverable-staging",
@@ -396,7 +397,6 @@
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "sec.rustdesk-real-proof",
-    "sec.posix-install-macos-verifier",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
@@ -710,7 +710,7 @@
       "id": "security",
       "title": "Security",
       "items": 190,
-      "development": 91,
+      "development": 92,
       "testing": 48,
       "readiness": 7
     },
@@ -3480,8 +3480,8 @@
       "id": "sec.posix-install-macos-verifier",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

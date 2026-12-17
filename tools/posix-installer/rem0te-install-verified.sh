@@ -11,7 +11,9 @@
 # whatever the portal or the network hand it:
 #
 #   1. it checks that this computer's openssl verifies Ed25519 correctly (a
-#      known RFC 8032 signature passes and a damaged one fails) — no
+#      known RFC 8032 signature passes, and a damaged one and one over
+#      another message fail), or, with none that does, that its own
+#      JavaScript verifier under osascript passes the same checks — no
 #      verifier, no install;
 #   2. it fetches the signed repository's first root (1.root.json) and
 #      refuses it unless its SHA-256 is the --root-sha256 you gave: that is
@@ -41,9 +43,13 @@
 #
 # POSIX sh, curl, openssl (1.1.1 or later, or LibreSSL 3.7 or later: the
 # check in step 1 decides), awk, od, tr, sed, mktemp. Tested with dash, bash
-# and BusyBox sh on Linux; macOS's stock /usr/bin/openssl (LibreSSL 3.3)
-# cannot verify Ed25519, so on a Mac it uses Homebrew's openssl@3 if
-# present, or --openssl PATH, and otherwise stops before installing.
+# and BusyBox sh on Linux. macOS's stock /usr/bin/openssl (LibreSSL 3.3)
+# cannot verify Ed25519: on a Mac this uses Homebrew's openssl@3 if present,
+# or --openssl PATH, and otherwise (0.229, sec.posix-install-macos-verifier)
+# the Ed25519 verifier written into this file, in JavaScript, run by macOS's
+# own /usr/bin/osascript (JavaScript for Automation, macOS 11 or later), with
+# LibreSSL computing only the SHA-512. It must pass the same RFC 8032 checks
+# first; if it cannot, the bootstrap stops before installing, as before.
 set -eu
 umask 077
 LC_ALL=C
@@ -142,13 +148,140 @@ hex2bin() { # HEX FILE — a hex string to its bytes (printf octal escapes: POSI
   printf "$_esc" > "$2"
 }
 
+# Which verifier: openssl pkeyutl, or (macOS's LibreSSL) the JavaScript one
+# below under osascript. Either must pass verifier_works first.
+VERIFIER=openssl OSASCRIPT=''
 ed25519_ok() { # PUBHEX SIGHEX MSGFILE
   # The key as DER SubjectPublicKeyInfo: the fixed Ed25519 prefix, then the 32 bytes.
   hex2bin "302a300506032b6570032100$1" "$WORK/key.der" || return 1
   [ "$(wc -c < "$WORK/key.der" | tr -d ' ')" = 44 ] || return 1
   hex2bin "$2" "$WORK/sig.bin" || return 1
   [ "$(wc -c < "$WORK/sig.bin" | tr -d ' ')" = 64 ] || return 1
-  "$OPENSSL" pkeyutl -verify -pubin -keyform DER -inkey "$WORK/key.der" -rawin -in "$3" -sigfile "$WORK/sig.bin" > /dev/null 2>&1
+  if [ "$VERIFIER" = openssl ]; then
+    "$OPENSSL" pkeyutl -verify -pubin -keyform DER -inkey "$WORK/key.der" -rawin -in "$3" -sigfile "$WORK/sig.bin" > /dev/null 2>&1
+    return
+  fi
+  [ "$VERIFIER" = jxa ] && [ -n "$OSASCRIPT" ] || return 1
+  # RFC 8032 5.1.7: k = SHA-512(R || A || M). R is the signature's first 32 bytes.
+  hex2bin "$(printf '%s' "$2" | cut -c1-64)$1" "$WORK/ram.bin" || return 1
+  [ "$(wc -c < "$WORK/ram.bin" | tr -d ' ')" = 64 ] || return 1
+  cat "$3" >> "$WORK/ram.bin" || return 1
+  _h=$("$OPENSSL" dgst -sha512 < "$WORK/ram.bin" | awk '{ print $NF }')
+  only "$_h" "$HEX" 128 128 || return 1
+  [ "$("$OSASCRIPT" -l JavaScript "$WORK/ed25519.js" "$1" "$2" "$_h" 2> /dev/null)" = 'rem0te-ed25519: valid' ]
+}
+
+# The JavaScript verifier, written out only when no openssl verifies Ed25519.
+# Lines between the markers are exactly what unit-posix-ed25519-js.mjs runs
+# under Node against Node's own Ed25519 (OpenSSL).
+ed25519_js() { # FILE
+  cat > "$1" <<'REM0TE_ED25519_JS'
+// Ed25519 signature verification (RFC 8032 section 5.1.7) for
+// rem0te-install-verified.sh, when no openssl here verifies Ed25519 (macOS's
+// own /usr/bin/openssl is LibreSSL 3.3). Run by /usr/bin/osascript as
+// JavaScript for Automation (JavaScriptCore; BigInt needs macOS 11 or later).
+// The same text runs under Node in unit-posix-ed25519-js.mjs, against Node's
+// crypto.verify (OpenSSL): it uses only the language, no engine's library.
+//
+// The caller computes SHA-512(R || A || M) (openssl dgst -sha512, which
+// LibreSSL does) and passes it as hex with the key and the signature, so no
+// message bytes pass through here. Strict: the key and the signature are
+// exactly 32 and 64 bytes of lower-case hex, S is below L, A decodes (y below
+// p, on the curve, no negative zero), and the encoding of [S]B - [k]A must be
+// exactly R's 32 bytes (cofactorless, as OpenSSL and Go verify; a
+// non-canonical R can never equal an encoding). Every refusal returns false;
+// the one true is the last comparison. Public values: nothing here needs to
+// be constant-time.
+var REM0TE_ED25519 = (function () {
+  'use strict';
+  var P = (1n << 255n) - 19n;
+  var L = (1n << 252n) + 27742317777372353535851937790883648493n;
+  function md(a) { a %= P; return a < 0n ? a + P : a; }
+  function pw(b, e) {
+    var r = 1n;
+    b = md(b);
+    while (e > 0n) { if (e & 1n) r = md(r * b); b = md(b * b); e >>= 1n; }
+    return r;
+  }
+  var D = md(-121665n * pw(121666n, P - 2n));
+  var D2 = md(2n * D);
+  var SQRTM1 = pw(2n, (P - 1n) / 4n);
+  function isHex(h, n) { return typeof h === 'string' && h.length === n && /^[0-9a-f]+$/.test(h); }
+  // Lower-case hex of little-endian bytes to a number, and back (32 bytes).
+  function fromLe(h) {
+    var r = '';
+    for (var i = h.length - 2; i >= 0; i -= 2) r += h.substr(i, 2);
+    return BigInt('0x' + r);
+  }
+  function toLe32(n) {
+    var s = '';
+    for (var i = 0; i < 32; i++) { var b = Number(n & 255n); s += (b < 16 ? '0' : '') + b.toString(16); n >>= 8n; }
+    return s;
+  }
+  // Points: extended coordinates [X, Y, Z, T], x = X/Z, y = Y/Z, xy = T/Z.
+  // The unified addition (add-2008-hwcd-3, a = -1) is complete on this curve,
+  // so it also doubles and adds the neutral element.
+  function add(p, q) {
+    var a = md((p[1] - p[0]) * (q[1] - q[0]));
+    var b = md((p[1] + p[0]) * (q[1] + q[0]));
+    var c = md(md(p[3] * D2) * q[3]);
+    var d = md(2n * p[2] * q[2]);
+    var e = b - a, f = d - c, g = d + c, h = b + a;
+    return [md(e * f), md(g * h), md(f * g), md(e * h)];
+  }
+  function decode(hex) {
+    var n = fromLe(hex);
+    var sign = n >> 255n;
+    var y = n & ((1n << 255n) - 1n);
+    if (y >= P) return null;
+    var y2 = md(y * y), u = md(y2 - 1n), v = md(D * y2 + 1n);
+    var v3 = md(v * v * v);
+    var x = md(u * v3 * pw(md(u * v3 * v3 * v), (P - 5n) / 8n));
+    var vx2 = md(v * x * x);
+    if (vx2 !== u) {
+      if (vx2 === md(-u)) x = md(x * SQRTM1);
+      else return null;
+    }
+    if (x === 0n && sign === 1n) return null;
+    if ((x & 1n) !== sign) x = P - x;
+    return [x, y, 1n, md(x * y)];
+  }
+  function encode(p) {
+    var zi = pw(p[2], P - 2n);
+    var x = md(p[0] * zi), y = md(p[1] * zi);
+    return toLe32(y | ((x & 1n) << 255n));
+  }
+  var B = decode(toLe32(md(4n * pw(5n, P - 2n))));
+  // verify(public key hex, signature hex, SHA-512(R || A || M) hex) -> boolean.
+  function verify(pubHex, sigHex, digestHex) {
+    if (!isHex(pubHex, 64) || !isHex(sigHex, 128) || !isHex(digestHex, 128)) return false;
+    var A = decode(pubHex);
+    if (A === null) return false;
+    var S = fromLe(sigHex.substr(64, 64));
+    if (S >= L) return false;
+    var k = fromLe(digestHex) % L;
+    // [S]B + [k](-A), one doubling chain (Straus).
+    var negA = [md(-A[0]), A[1], A[2], md(-A[3])];
+    var BnA = add(B, negA);
+    var Q = [0n, 1n, 1n, 0n];
+    for (var i = 255; i >= 0; i--) {
+      Q = add(Q, Q);
+      var bs = (S >> BigInt(i)) & 1n, bk = (k >> BigInt(i)) & 1n;
+      if (bs === 1n && bk === 1n) Q = add(Q, BnA);
+      else if (bs === 1n) Q = add(Q, B);
+      else if (bk === 1n) Q = add(Q, negA);
+    }
+    return encode(Q) === sigHex.substr(0, 64);
+  }
+  return { verify: verify, decode: decode, encode: encode, add: add, base: B, P: P, L: L };
+})();
+// osascript -l JavaScript THIS-FILE PUBLIC-HEX SIGNATURE-HEX DIGEST-HEX
+// prints exactly "rem0te-ed25519: valid" for a valid signature; anything else
+// (another word, an error, no output) is a refusal to the bootstrap.
+function run(argv) {
+  return (argv && argv.length === 3 && REM0TE_ED25519.verify(argv[0], argv[1], argv[2])) ? 'rem0te-ed25519: valid' : 'rem0te-ed25519: invalid';
+}
+REM0TE_ED25519_JS
 }
 
 sha256_of() { "$OPENSSL" dgst -sha256 < "$1" | awk '{ print $NF }'; }
@@ -161,9 +294,12 @@ KAT_BAD=92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e4
 verifier_works() {
   OPENSSL=$1
   printf 'r' > "$WORK/kat.msg"
+  printf 's' > "$WORK/kat.other"
   [ "$(sha256_of "$WORK/kat.msg")" = 454349e422f05297191ead13e21d3db520e5abef52055e4964b82fb213f593a1 ] || return 1
   ed25519_ok "$KAT_PUB" "$KAT_SIG" "$WORK/kat.msg" || return 1
   if ed25519_ok "$KAT_PUB" "$KAT_BAD" "$WORK/kat.msg"; then return 1; fi
+  # The genuine signature over another message must fail too: the message counts.
+  if ed25519_ok "$KAT_PUB" "$KAT_SIG" "$WORK/kat.other"; then return 1; fi
   return 0
 }
 FOUND=''
@@ -176,10 +312,29 @@ else
     [ -n "$cand" ] && [ -x "$cand" ] || continue
     if verifier_works "$cand"; then FOUND=$cand; break; fi
   done
-  [ -n "$FOUND" ] || die "no openssl on this computer verifies Ed25519 signatures. On a Mac, macOS's own openssl (LibreSSL) cannot: install OpenSSL 3 (brew install openssl@3) and run this again, or pass --openssl PATH."
+  # No openssl here verifies Ed25519 (macOS's own is LibreSSL 3.3): the
+  # JavaScript verifier under osascript, with an openssl that computes SHA-256
+  # and SHA-512, if together they pass the same known answers. Otherwise stop.
+  if [ -z "$FOUND" ]; then
+    for osa in /usr/bin/osascript "$(command -v osascript 2>/dev/null || true)"; do
+      [ -n "$osa" ] && [ -x "$osa" ] || continue
+      ed25519_js "$WORK/ed25519.js" || continue
+      VERIFIER=jxa OSASCRIPT=$osa
+      for cand in "$(command -v openssl 2>/dev/null || true)" /usr/bin/openssl; do
+        [ -n "$cand" ] && [ -x "$cand" ] || continue
+        if verifier_works "$cand"; then FOUND=$cand; break 2; fi
+      done
+      VERIFIER=openssl OSASCRIPT=''
+    done
+  fi
+  [ -n "$FOUND" ] || die "no openssl on this computer verifies Ed25519 signatures, and neither does this installer's own verifier under osascript (macOS 11 or later). On a Mac, install OpenSSL 3 (brew install openssl@3) and run this again, or pass --openssl PATH."
 fi
 OPENSSL=$FOUND
-say "verifier: $OPENSSL ($("$OPENSSL" version 2>/dev/null | head -1))"
+if [ "$VERIFIER" = jxa ]; then
+  say "verifier: this installer's Ed25519 (JavaScript) under $OSASCRIPT, SHA-512 by $OPENSSL ($("$OPENSSL" version 2>/dev/null | head -1)); RFC 8032 vectors pass"
+else
+  say "verifier: $OPENSSL ($("$OPENSSL" version 2>/dev/null | head -1))"
+fi
 
 # ── Fetching (the portal is a mirror; nothing it sends is trusted unchecked) ─
 fetch() { # PATH FILE MAXBYTES → 0 fetched, 4 not found (404), 1 anything else; $_code says which

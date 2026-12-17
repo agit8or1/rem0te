@@ -69,7 +69,9 @@ export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
  * (apps/api/src/public/posix-verified-command.ts; §207). macOS checks
  * with `shasum -a 256` (it has no sha256sum); the bootstrap itself needs an
  * openssl that verifies Ed25519, which macOS's own does not (Homebrew's
- * openssl@3 does), and says so before installing anything.
+ * openssl@3 does), or from 0.229 its own JavaScript verifier under macOS's
+ * osascript (sec.posix-install-macos-verifier), and with neither says so
+ * before installing anything.
  */
 export function verifiedCommand(origin: string, info: PosixInstallInfo, os: PosixOs, token: string | null, opts: { sudo?: boolean } = {}): string {
   const sudo = opts.sudo === false ? '' : 'sudo ';

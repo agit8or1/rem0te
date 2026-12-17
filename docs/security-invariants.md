@@ -6611,7 +6611,8 @@ sign them). With no state file — the first install on a computer — a replay 
 older signed metadata is bounded by the timestamp's lifetime (7 days), as for
 any TUF client's first update. macOS's own `/usr/bin/openssl` (LibreSSL 3.3)
 cannot verify Ed25519: the bootstrap uses Homebrew's `openssl@3` or `--openssl`,
-and otherwise stops before installing (`sec.posix-install-macos-verifier`).
+and otherwise, from 0.229, its own JavaScript verifier under `osascript`
+(below); with neither it stops before installing.
 **It has never run on a real Linux or macOS endpoint**: the proof is
 `unit-posix-verify.mjs` (no database, no Go: a repository signed with Node's
 Ed25519, the bootstrap under dash, bash and BusyBox sh with mawk, gawk and
@@ -6623,6 +6624,55 @@ a rolled-back timestamp are refused, a root rotation is followed). The checks
 hold the order of the bootstrap's steps, that it evaluates nothing it fetched,
 the parameter checks, the purity of `posix-meta.ts`, the three signed targets,
 `legacyOffered`, and that CI runs both suites.
+
+§197 (0.229) adds macOS's verifier (`sec.posix-install-macos-verifier`). A
+Mac without Homebrew's OpenSSL had no Ed25519 verifier, so the verified
+install stopped there. Neither alternative was available: a notarised helper
+needs an Apple Developer ID, and Swift/CryptoKit needs the Command Line
+Tools, which stock macOS lacks. Stock macOS does have `/usr/bin/osascript`,
+whose JavaScript for Automation is JavaScriptCore with BigInt (macOS 11 and
+later). So the bootstrap carries an Ed25519 verifier in JavaScript, written
+out from between its `REM0TE_ED25519_JS` markers, inside the bytes its pinned
+SHA-256 covers. It is used only when no openssl passes the known-answer
+check. `ed25519_ok` gives it the key, the signature and SHA-512(R || A || M)
+as hex: LibreSSL computes the SHA-512, and no message byte passes through
+`osascript`. A signature counts only when the output is exactly
+`rem0te-ed25519: valid`. The verifier is strict RFC 8032. Key and signature
+must be lower-case hex of exact length. S must be below L. A must decode: y
+below p, on the curve, and not negative zero. The encoding of [S]B - [k]A
+must equal R's 32 bytes, which is cofactorless, as OpenSSL and Go verify; a
+non-canonical R can never equal an encoding. The one `true` is that final
+comparison. Before use, the verifier, `osascript` and the openssl computing
+the SHA-512 must together pass `verifier_works`, the same known answers as
+openssl: RFC 8032 TEST 2 accepted, a damaged signature refused, and, new in
+0.229 for both paths, the genuine signature over another message refused.
+An `osascript` that accepts anything, one that errors, or a wrong SHA-512
+is never used. `--openssl PATH` that fails is refused, with no fallback.
+None of this changes the chain: every refusal above holds through either
+verifier.
+
+It differs from OpenSSL in one class only: keys that are not canonical (y
+at or above p, or x = 0 with the sign bit). RFC 8032 5.1.3 refuses those and
+so does this verifier, as the Windows bootstrap's does (§204). OpenSSL 3
+accepts them, so this verifier is stricter there, never looser, and no
+release key is one. The proof is `unit-posix-ed25519-js.mjs` (CI). It takes
+the bootstrap's own lines and runs them under Node in an empty context,
+against Node's crypto.verify. The cases are all five RFC 8032 Ed25519
+vectors, 400 random keys and messages with a damaged copy of each, S = L, S
++ L, S + 2L, 2^256 - 1, the eight small-order points, mixed-order keys
+(valid only cofactored, and valid cofactorless), non-canonical and off-curve
+A and R, and malformed input. Every disagreement must be in that one class.
+`unit-posix-verify.mjs` and `e2e-posix-verified-install.mjs` (the release
+tool's signatures) run the bootstrap with a LibreSSL stand-in first on PATH
+and Node standing in for `osascript` (`lib/posix-jxa-standin.mjs`): a
+genuine install under every shell, and the refusals through it. **Node is not
+`osascript`: the JavaScript has never run under real `osascript` on a real
+Mac.** It ran once by hand under JavaScriptCore (Bun 1.2.21, all cases
+agreeing, about 7 ms a verification). That is not osascript's JavaScriptCore,
+and TCC and headless root have not been tried. The reasons they should not
+bite: nothing here sends Apple events or touches a protected folder, and
+`osascript -l JavaScript` is commonly run as root by MDM scripts. They are
+reasons, not evidence.
 
 
 §199 (0.205) is the rotate-after-use queue: every due computer is reached,

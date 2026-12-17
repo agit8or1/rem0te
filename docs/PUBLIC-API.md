@@ -412,8 +412,11 @@ device or through the tool that manages it.
   command (`\`-continued); run it as one. The two values it pins (the root of
   trust's and the bootstrap's SHA-256) are what `sudo rem0te-signed-status`
   prints on the server: compare them once, since this answer reaches you over
-  the same TLS the command guards against. On a Mac it needs OpenSSL 3
-  (`brew install openssl@3`); without it the bootstrap stops before installing.
+  the same TLS the command guards against. On a Mac, macOS's own openssl
+  cannot verify the signatures: from 0.229 the bootstrap uses its own
+  verifier under `osascript` (macOS 11 or later), and otherwise needs OpenSSL
+  3 (`brew install openssl@3`); with no verifier that passes its known-answer
+  checks it stops before installing.
 
 - `GET /pub/v1/enrollment/tokens` — scope `enrollment:write` — list active tokens.
 

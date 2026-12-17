@@ -626,7 +626,7 @@ export function AddDeviceFlow() {
                       <span className="font-mono break-all">{posix.bootstrapSha256}</span>. This page reaches you over the same connection
                       the command guards against, so compare these once with <span className="font-mono">sudo rem0te-signed-status</span> on
                       the server and keep them; they change only when the root of trust or the bootstrap does.
-                      {os === 'macos' && ' macOS’s own openssl cannot check these signatures: the Mac needs OpenSSL 3 (brew install openssl@3), and the script stops before installing anything without it.'}
+                      {os === 'macos' && ' macOS’s own openssl cannot check these signatures, so on macOS 11 or later the script checks them with its own verifier, run by osascript. If it says no verifier works, install OpenSSL 3 (brew install openssl@3): it stops before installing anything unchecked.'}
                     </p>
                   </div>
                 )}

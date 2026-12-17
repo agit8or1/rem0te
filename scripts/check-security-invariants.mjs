@@ -17978,6 +17978,42 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     md.indexOf('§197 (0.204)') > 0 && p197.includes('**It has never run on a real Linux or macOS endpoint**'), 'docs/security-invariants.md');
   check('§197: CI runs the unit suite and the e2e (with the release tool)',
     /run: node apps\/api\/scripts\/unit-posix-verify\.mjs/.test(read('.github/workflows/ci.yml')) && /\bposix-verified-install\b/.test(read('scripts/run-e2e.sh')), 'ci.yml / run-e2e.sh');
+
+  // §197 (0.229, sec.posix-install-macos-verifier): with no openssl that verifies Ed25519
+  // (macOS's LibreSSL 3.3), the bootstrap's own JavaScript verifier under osascript.
+  const jsAt = boot.indexOf("<<'REM0TE_ED25519_JS'\n");
+  const js = boot.slice(jsAt, boot.indexOf('\nREM0TE_ED25519_JS\n', jsAt));
+  const jsCode = js.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  const sel = [
+    'verifier_works "$OPENSSL_ARG" || die',                       // --openssl named: that one or nothing
+    'if verifier_works "$cand"; then FOUND=$cand; break; fi',      // an openssl that verifies Ed25519 first
+    'if [ -z "$FOUND" ]; then',                                     // only then the JavaScript one
+    'for osa in /usr/bin/osascript "$(command -v osascript 2>/dev/null || true)"; do',
+    'VERIFIER=jxa OSASCRIPT=$osa',
+    'if verifier_works "$cand"; then FOUND=$cand; break 2; fi',   // through the same known answers
+    '[ -n "$FOUND" ] || die',
+  ].map((t) => code.indexOf(t));
+  check('§197 (0.229): the JavaScript verifier is tried only when no openssl verifies Ed25519 and none was named, and only after the same known answers',
+    sel.every((p, i) => p > 0 && (i === 0 || p > sel[i - 1])) && code.indexOf('else', sel[0]) < sel[1]
+      && /if ed25519_ok "\$KAT_PUB" "\$KAT_SIG" "\$WORK\/kat\.other"; then return 1; fi/.test(code), 'rem0te-install-verified.sh');
+  check('§197 (0.229): a signature counts only on the exact word "valid" from the JavaScript in the work folder, over a SHA-512 that is 128 hex characters',
+    /only "\$_h" "\$HEX" 128 128 \|\| return 1/.test(code)
+      && /\[ "\$\("\$OSASCRIPT" -l JavaScript "\$WORK\/ed25519\.js" "\$1" "\$2" "\$_h" 2> \/dev\/null\)" = 'rem0te-ed25519: valid' \]/.test(code)
+      && /hex2bin "\$\(printf '%s' "\$2" \| cut -c1-64\)\$1" "\$WORK\/ram\.bin"/.test(code) && (code.match(/<<'REM0TE_ED25519_JS'/g) ?? []).length === 1, 'rem0te-install-verified.sh');
+  check('§197 (0.229): the JavaScript verifier is strict RFC 8032 and accepts in one place only',
+    jsAt > 0 && /if \(y >= P\) return null;/.test(jsCode) && /if \(x === 0n && sign === 1n\) return null;/.test(jsCode) && /else return null;/.test(jsCode)
+      && /if \(A === null\) return false;/.test(jsCode) && /if \(S >= L\) return false;/.test(jsCode)
+      && /if \(!isHex\(pubHex, 64\) \|\| !isHex\(sigHex, 128\) \|\| !isHex\(digestHex, 128\)\) return false;/.test(jsCode)
+      && /return encode\(Q\) === sigHex\.substr\(0, 64\);/.test(jsCode) && !/return true|\bObjC\b|\bApplication\b|doShellScript|\beval\b/.test(jsCode)
+      && /'rem0te-ed25519: valid' : 'rem0te-ed25519: invalid'/.test(jsCode), 'rem0te-install-verified.sh REM0TE_ED25519_JS');
+  const ci197 = read('.github/workflows/ci.yml');
+  check('§197 (0.229): CI proves the JavaScript against OpenSSL, and both bootstrap suites run its path with a stand-in for osascript',
+    /run: node apps\/api\/scripts\/unit-posix-ed25519-js\.mjs/.test(ci197)
+      && ['apps/api/scripts/unit-posix-verify.mjs', 'apps/api/scripts/e2e-posix-verified-install.mjs'].every((f) => /import \{ jxaStandin \} from '\.\/lib\/posix-jxa-standin\.mjs';/.test(read(f)) && /pathPrefix: /.test(read(f)))
+      && /const lenient = results\.filter/.test(read('apps/api/scripts/unit-posix-ed25519-js.mjs')), 'ci.yml / unit-posix-verify.mjs / e2e-posix-verified-install.mjs / unit-posix-ed25519-js.mjs');
+  const p197b = md.indexOf('§197 (0.229)');
+  check('§197 (0.229): docs/security-invariants.md has the paragraph, and it says the JavaScript has never run under real osascript on a real Mac',
+    p197b > 0 && md.slice(p197b, p197b + 6000).includes('**Node is not\n`osascript`: the JavaScript has never run under real `osascript` on a real\nMac.**'), 'docs/security-invariants.md');
 }
 
 // ── §199 (0.205): the rotate-after-use queue ────────────────────────────────

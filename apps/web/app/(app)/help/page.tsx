@@ -302,8 +302,9 @@ const SECTIONS: Section[] = [
             <strong className="text-foreground">Verified command</strong> tab gives a command that downloads a signed
             bootstrap, refuses it unless its SHA-256 matches, and runs the installer only if the signed release names it,
             checked from the pinned root of trust. The relay and the token are passed to it, never signed into it. Compare
-            the two pinned values once with <code>sudo rem0te-signed-status</code> on the server and keep them. A Mac needs
-            OpenSSL 3 (<code>brew install openssl@3</code>) for the check. The one-line <code>curl … | sudo bash</code>{' '}
+            the two pinned values once with <code>sudo rem0te-signed-status</code> on the server and keep them. macOS&apos;s own
+            openssl cannot check the signatures: from 0.229 the bootstrap checks them on macOS 11 or later with its own
+            verifier, run by <code>osascript</code>, and otherwise needs OpenSSL 3 (<code>brew install openssl@3</code>). The one-line <code>curl … | sudo bash</code>{' '}
             trusts this portal&apos;s connection and is labelled unverified; on a signed-only server it is not offered.
           </li>
           <li>Keep the page open. It checks every few seconds and says the device enrolled only when it has.</li>

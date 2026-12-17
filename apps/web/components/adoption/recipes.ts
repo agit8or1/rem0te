@@ -108,7 +108,7 @@ export function deploymentRecipes(origin: string, key: string, posix: PosixInsta
         ...(oneLinerVerified ? [{ text: 'Windows, verified (run as SYSTEM):', code: oneLinerVerified }] : []),
         ...(winLegacy ? [{ text: `Windows (run as SYSTEM)${oneLinerVerified ? ', unverified: trusts this portal’s TLS' : ''}:`, code: oneLinerWin }] : []),
         ...(vLinuxRoot ? [{ text: 'Linux, verified (run as root):', code: vLinuxRoot }] : []),
-        ...(vMacRoot ? [{ text: 'macOS, verified (run as root; needs OpenSSL 3, e.g. brew install openssl@3):', code: vMacRoot }] : []),
+        ...(vMacRoot ? [{ text: 'macOS, verified (run as root; macOS 11 or later checks the signatures with the script’s own verifier, otherwise install OpenSSL 3, e.g. brew install openssl@3):', code: vMacRoot }] : []),
         ...(legacy ? [
           { text: `Linux (run as root)${vLinuxRoot ? ', unverified: trusts this portal’s TLS' : ''}:`, code: `curl -fsSL '${linux}' | bash` },
           { text: `macOS (run as root)${vMacRoot ? ', unverified: trusts this portal’s TLS' : ''}:`, code: `curl -fsSL '${mac}' | bash` },
@@ -151,7 +151,7 @@ export function deploymentRecipes(origin: string, key: string, posix: PosixInsta
       intro: 'A shell script run as root — from Terminal, or as a script in your MDM (Jamf Pro, Kandji, Mosyle, Intune for macOS).',
       steps: [
         ...(vMac && vMacRoot ? [
-          { text: 'Verified, in Terminal (the Mac needs OpenSSL 3: brew install openssl@3; macOS’s own openssl cannot check the signatures, and the script stops without it):', code: vMac },
+          { text: 'Verified, in Terminal (macOS’s own openssl cannot check the signatures, so on macOS 11 or later the script uses its own verifier through osascript; if it says no verifier works, install OpenSSL 3: brew install openssl@3. It never installs unchecked):', code: vMac },
           { text: 'Verified, as an MDM script payload (runs as root):', code: `#!/bin/sh\nset -eu\ncd "$(mktemp -d)"\n${vMacRoot}` },
         ] : []),
         ...(legacy ? [
