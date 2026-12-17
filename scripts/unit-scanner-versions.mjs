@@ -183,6 +183,20 @@ t('publishedChecksums: Ruff\'s own .sha256 file is read beside GitHub\'s digest'
   const p = await publishedChecksums('ruff', '0.17.7', rel, fakeNet({ 'https://dl/ruff-x86_64-unknown-linux-musl.tar.gz.sha256': `${sha(body)}  ruff-x86_64-unknown-linux-musl.tar.gz\n` }));
   assert.deepEqual(p.list.map((x) => x.sha256), [sha(body), sha(body)]);
 });
+t('0.232: actionlint is checked against its digest and its own checksums file; PSScriptAnalyzer\'s .nupkg against its digest, and an update writes its two lines', async () => {
+  const al = 'actionlint 1.7.13';
+  const alRel = { tag_name: 'v1.7.13', assets: [asset('actionlint_1.7.13_linux_amd64.tar.gz', al), asset('actionlint_1.7.13_checksums.txt', 'x')] };
+  const p = await publishedChecksums('actionlint', '1.7.13', alRel, fakeNet({ 'https://dl/actionlint_1.7.13_checksums.txt': `${sha('other')}  actionlint_1.7.13_darwin_amd64.tar.gz\n${sha(al)}  actionlint_1.7.13_linux_amd64.tar.gz\n` }));
+  assert.deepEqual(p.list.map((x) => x.source), ['GitHub asset digest', 'actionlint_1.7.13_checksums.txt']);
+  assert.equal(versionFromTag('actionlint', 'v1.7.13'), '1.7.13');
+  const ps = 'PSScriptAnalyzer 1.26.0';
+  const psRel = { tag_name: '1.26.0', draft: false, prerelease: false, assets: [asset('PSScriptAnalyzer.1.26.0.nupkg', ps)] };
+  const plan = await planUpdate('psscriptanalyzer', '1.26.0', wf, fakeNet({
+    'https://api.github.com/repos/PowerShell/PSScriptAnalyzer/releases/tags/1.26.0': psRel, 'https://dl/PSScriptAnalyzer.1.26.0.nupkg': Buffer.from(ps) }));
+  assert.deepEqual(plan.text.split('\n').filter((l, i) => l !== wf.split('\n')[i]), ["  PSSA_VERSION: '1.26.0'", `  PSSA_SHA256: '${sha(ps)}'`]);
+  await assert.rejects(planUpdate('psscriptanalyzer', '1.26.0', wf, fakeNet({
+    'https://api.github.com/repos/PowerShell/PSScriptAnalyzer/releases/tags/1.26.0': psRel, 'https://dl/PSScriptAnalyzer.1.26.0.nupkg': Buffer.from('substituted') })), /nothing written/);
+});
 
 t('the live fetcher refuses plain http and sends the token to api.github.com only (fetch stubbed: no network)', async () => {
   const real = globalThis.fetch;

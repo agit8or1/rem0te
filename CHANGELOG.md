@@ -5,6 +5,60 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.232.0] — 2026-12-17 · *Tollgate*
+
+**Four checks every pull request now runs that it did not before: actionlint, PSScriptAnalyzer, dependency review and clippy (§224 (0.232); `sec.scan-actionlint`, `sec.scan-psscriptanalyzer`, `sec.dependency-review`, `quality.clippy`).** The owner's Security & Code Quality directive of 2026-12-17 lists what a pull request must check. Workflow validation, a linter for the PowerShell the product ships, a review of the dependencies a pull request changes, and a linter for the launcher's Rust were missing. Each is new here with `contents: read` only, pinned like the scanners before it. None had run on GitHub when this was written.
+
+- **actionlint** (`security-scans.yml`, job `actionlint`): every tracked workflow, with the pinned ShellCheck v0.12.0 over each `run:` block. Any finding blocks. There is no config file and no `-ignore`. Its first run here found four findings, and all four are fixed, none excepted:
+  - `lab-screen-reader.yml`: an unused loop variable (SC2034).
+  - `ci.yml`: three separate `>> "$GITHUB_ENV"` redirects (SC2129), now one grouped redirect.
+  - `ci.yml`: the `pg_dump`/`pg_restore` wrapper's `printf` (SC2016). The wrapper's `$(id -u):$(id -g)` and `"$@"` are now escaped arguments, not single-quoted text. The written wrapper is byte-identical, checked with `cmp`.
+  - `dev-status.yml`: the summary step's `node -e '…'` (SC2016). Its JavaScript template literals looked like shell to ShellCheck. It is now a quoted heredoc to `node -`, and run here it writes the same summary.
+- **PSScriptAnalyzer** (job `psscriptanalyzer`): the five tracked `*.ps1`, the new runner `scripts/psscriptanalyzer.ps1`, and the PowerShell the server generates for Windows. `scripts/powershell-files.mjs --generated` builds that from `windows-script.ts` with no Nest build:
+  - the signed installer, through `build-signed-installer.mjs --from-source`, so it is the same bytes the release host signs;
+  - the legacy installer, with a synthetic host, key and token;
+  - the heartbeat each installer writes, cut from its here-string with the byte-order mark Windows PowerShell 5.1 gives it.
+
+  An Error or ParseError blocks. Warnings may not rise above `.psscriptanalyzer-baseline.json`. A scan that left out the bootstrap, `wua.ps1` or a generated script blocks, and so does a report that skipped a listed file. The module is the release's `.nupkg`, checksum verified and imported by path. Nothing is installed from PSGallery at run time.
+
+  First run here (PowerShell 7.7.1): 10 files, 0 errors, 0 parse errors, 313 warnings, 176 information notes. The baseline is 313. Of those, 252 are in the four generated scripts. The largest groups are empty `catch` blocks (166) and `Write-Host` (54). None was triaged as a vulnerability. They are recorded, not fixed: any fix changes the signed installer's bytes, so it is its own change (`quality.psscriptanalyzer-warnings`).
+- **Dependency review** (job `dependency-review`, pull requests only): `actions/dependency-review-action` v5.0.1, pinned to `bbc44d14a204704ccc493733616cd1e93a0321ec`, the commit `gh api repos/actions/dependency-review-action/git/ref/tags/v5.0.1` returns.
+  - A new or changed dependency with a high or critical advisory blocks, in runtime, development and unknown scope.
+  - Licences are listed. None is denied, because no licence policy exists yet (`sec.dependency-review-licence-policy`, the owner's decision).
+  - It posts no PR comment and does no OpenSSF Scorecard lookup.
+  - On a push or a schedule it reports NOT APPLICABLE.
+
+  It does not repeat the `audit` job. `pnpm audit` and OSV-Scanner read the whole tree. Dependency review reads only what the pull request changes, covers npm, Go, Cargo, pip and Actions in that diff (the repository's dependency graph lists all five), and shows licences, which nothing else here does.
+- **clippy** (`ci.yml`, job `launcher-rust`, after `cargo test`): `cargo clippy --locked --all-targets --message-format=json`.
+  - A compile error blocks.
+  - Warnings are counted once each, because `--all-targets` reports a library warning once per target. The count may not rise above `apps/launcher/src-tauri/clippy-baseline.json`.
+  - That baseline is `null`: clippy could not run here, since this host has no Rust toolchain or Tauri system libraries. Until a CI run's count is read and recorded with its date, **any warning fails the job.** If the first run is red with warnings, that is what is happening, and the summary names them by lint.
+  - `launcher-rust` is not a required check.
+- **Six states** (`sec.check-result-states`). Each new check ends in `scripts/check-result.mjs` with `if: always()`. It writes PASS, FAIL, WARNING, NOT RUN, NOT APPLICABLE or UNAVAILABLE to the job summary. It also writes a JSON record (repository, commit, ref, event, run, date, tool, state), kept as the `check-result-<check>` artifact.
+  - A failed install (a download, a checksum, the runner's `pwsh`, `pnpm install`) is UNAVAILABLE and fails the job.
+  - A skipped step is NOT RUN and fails it.
+  - Only PASS, WARNING and NOT APPLICABLE exit 0.
+  - WARNING means a baseline that can be lowered.
+- **Pins.** actionlint 1.7.12 is pinned with SHA-256 `8aca8db9…a3d8`, which GitHub's asset digest and `actionlint_1.7.12_checksums.txt` both give. PSScriptAnalyzer 1.25.0 is pinned with `14e634c8…5d60`, GitHub's asset digest. The same `.nupkg`'s SHA-512 equals PowerShell Gallery's `PackageHash`. Both pins are in `security-scans.yml`'s `env:` block and in `scripts/scanner-versions.mjs`, so the weekly staleness check and `update` cover them. The live `check` matched both pins to every published checksum, and `update` reproduced both pins byte for byte.
+- **The gates** live in `scripts/scan-gate.mjs` (`--actionlint`, `--psscriptanalyzer`, `--clippy`, `--result-out`), next to the others. §177's count of checksum-verified downloads moves from six to nine: actionlint, PSScriptAnalyzer, and ShellCheck again for actionlint's job.
+
+**Not covered** (`sec.psscriptanalyzer-runtime-powershell`): RustdeskService's `joinPs()` command strings and the diagnostics, monitoring and script-library bodies. They are assembled inside the running API. Their own unit suites parse them under `pwsh`, but PSScriptAnalyzer does not read them.
+
+**Tests.** `unit-security-scans.mjs` (CI) gains 15 checks: every gate's blocking, passing and malformed cases, every `check-result.mjs` state (end to end for a failed install), the heartbeat extraction, and the workflows' shape. `unit-scanner-versions.mjs` updates both new pins from fixtures and refuses a substituted download. §224's paragraph and checks are in `docs/security-invariants.md` and `check-security-invariants.mjs`.
+
+Run here:
+- `unit-security-scans` 81/0.
+- `unit-scanner-versions` 21/0.
+- `check-security-invariants`: all hold.
+- actionlint: 0 findings.
+- The PSScriptAnalyzer gate: PASS at 313/313.
+
+**Not run here**: dependency review (it needs a pull request on GitHub) and clippy (no toolchain).
+
+No dependency changed. Development-only dependencies: none moved.
+
+Roadmap: `sec.scan-actionlint` (new, complete, automated), `sec.scan-psscriptanalyzer` (new, complete, automated), `sec.dependency-review` (new, complete, automated), `quality.clippy` (new, complete, automated), `sec.check-result-states` (new, complete, automated), `sec.psscriptanalyzer-runtime-powershell` (new, not started), `quality.psscriptanalyzer-warnings` (new, not started), `sec.dependency-review-licence-policy` (new, not started)
+
 ## [0.231.0] — 2026-12-17 · *Testament*
 
 **A public "Security & Code Quality" statement, and the owner's program behind it written into the standards (`docs.security-quality-statement`, `docs.contributor-guides`).** The owner's directive of 2026-12-17 asks for the same section in three places — the README, the docs landing page and the console's About page — and for every claim in it to be verifiable from this repository. This release is the statement and the documents; it changes no workflow, scanner or test gate.
@@ -66,6 +120,7 @@ Roadmap: `docs.security-quality-statement` (new, complete, automated), `docs.con
 
 ---
 
+||||||| parent of 184c9cd6 (v0.232.0 Tollgate: actionlint, PSScriptAnalyzer, dependency review and clippy on every pull request, each reporting one of six states (§224 (0.232), sec.scan-actionlint, sec.scan-psscriptanalyzer, sec.dependency-review, quality.clippy, sec.check-result-states))
 ## [0.230.0] — 2026-12-17 · *Straits*
 
 **Narrowing someone's access now counts as losing it (`sec.access-loss-event-gaps`, §201 (0.230)).** 0.207 (§201) made ten paths emit an `AccessRevokedEvent`: suspension, removal, moving someone, assignment and per-computer revocation and expiry, leaving a group, and offboarding. Two listeners act on it. Rotation stages a new password on devices whose password the person was shown. Managed Secure Access revokes the person's live session grants. 0.228 found, by reading the code, that several other paths also take access away without emitting anything. On those paths a live managed session kept running and a disclosed password was never rotated. Each path was read again here before it was wired. Twelve triggers are new:

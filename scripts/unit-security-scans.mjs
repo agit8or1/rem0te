@@ -564,5 +564,151 @@ console.log('\nSemgrep, Trivy and Gitleaks exceptions in the register (0.225, §
   });
 }
 
+console.log('\nPer-pull-request checks: actionlint, PSScriptAnalyzer, dependency review, clippy (0.232, §224)');
+{
+  const { gateActionlint, gatePsscriptanalyzer, gateClippy, readWarningsBaseline, MIN_WORKFLOWS } = await import('./scan-gate.mjs');
+  const { resolveState, parseArgs, record, summaryLine, STATES, PASSING } = await import('./check-result.mjs');
+  const pf = await import('./powershell-files.mjs');
+  const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
+  const wfs = ['.github/workflows/ci.yml', '.github/workflows/security-scans.yml', ...Array.from({ length: MIN_WORKFLOWS }, (_, i) => `.github/workflows/w${i}.yml`)];
+
+  t('actionlint: every error blocks, a shellcheck finding in a run: block included; a clean report passes only with the workflow list', () => {
+    const rows = gateActionlint([{ message: 'shellcheck reported issue in this script: SC2034:warning:4:1: i appears unused', filepath: '.github/workflows/a.yml', line: 9, kind: 'shellcheck' },
+      { message: 'property "x" is not defined', filepath: '.github/workflows/b.yml', line: 3, kind: 'expression' }], wfs);
+    assert.deepEqual(blocks(rows), ['shellcheck', 'expression']);
+    assert.deepEqual(gateActionlint([], wfs), []);
+    assert.throws(() => gateActionlint([]), /list of scanned workflows/);
+    assert.throws(() => gateActionlint([], wfs.filter((f) => !f.endsWith('/ci.yml'))), /ci\.yml/);
+    assert.throws(() => gateActionlint([], wfs.slice(0, 2)), /only 2 workflow/);
+    assert.throws(() => gateActionlint({}, wfs), /JSON array/);
+  });
+
+  const base = (warnings, measured = '2026-12-17') => readWarningsBaseline(JSON.stringify({ tool: 'psscriptanalyzer', warnings, measured }), 'psscriptanalyzer');
+  t('a warnings baseline is a whole number with its date, or null; anything else, or another tool\'s, is refused', () => {
+    assert.equal(base(3).warnings, 3);
+    assert.equal(base(null, null).warnings, null);
+    assert.throws(() => base(-1), /whole number/);
+    assert.throws(() => base('3'), /whole number/);
+    assert.throws(() => base(3, null), /its date/);
+    assert.throws(() => readWarningsBaseline(JSON.stringify({ tool: 'clippy', warnings: 0, measured: '2026-12-17' }), 'psscriptanalyzer'), /not psscriptanalyzer's/);
+  });
+
+  const psFiles = [...pf.REQUIRED_POWERSHELL_FILES, 'x/a.ps1', ...pf.GENERATED.map((n) => `/tmp/gen/${n}`)];
+  const d = (severity, rule = 'PSAvoidUsingWriteHost', file = 'x/a.ps1') => ({ file, line: 1, column: 1, rule, severity, message: 'm' });
+  const report = (diagnostics, files = psFiles) => ({ tool: 'PSScriptAnalyzer', version: '1.25.0', files, diagnostics });
+  t('PSScriptAnalyzer: an Error or ParseError blocks; Warnings within the baseline pass; Information is counted, not gated', () => {
+    const rows = gatePsscriptanalyzer(report([d('Error', 'PSAvoidUsingConvertToSecureStringWithPlainText'), d('ParseError', 'MissingEndCurlyBrace'), d('Warning'), d('Information', 'PSAvoidUsingPositionalParameters')]), psFiles, base(1));
+    assert.deepEqual(blocks(rows), ['PSAvoidUsingConvertToSecureStringWithPlainText', 'MissingEndCurlyBrace']);
+    assert.ok(rows.some((r) => r.id === 'information' && /1 information/.test(r.why)));
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([d('Warning'), d('Information')]), psFiles, base(1))), []);
+  });
+  t('PSScriptAnalyzer: warnings above the baseline block; below it is a WARNING to lower it; an unmeasured baseline blocks any warning', () => {
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([d('Warning'), d('Warning', 'PSUseSingularNouns')]), psFiles, base(1))), ['warnings-baseline']);
+    const fell = gatePsscriptanalyzer(report([]), psFiles, base(2)).find((r) => r.id === 'warnings-baseline');
+    assert.ok(!fell.blocking && fell.warn && /lower it to 0/.test(fell.why));
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([d('Warning')]), psFiles, base(null, null))), ['warnings-baseline']);
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([]), psFiles, base(null, null))), []);
+  });
+  t('PSScriptAnalyzer: a scan without the bootstrap, wua.ps1 or a generated script, or a report that skipped a listed file, cannot pass', () => {
+    assert.throws(() => gatePsscriptanalyzer(report([]), undefined, base(0)), /list of scanned files/);
+    assert.throws(() => gatePsscriptanalyzer(report([]), psFiles.filter((f) => !f.endsWith('/windows-heartbeat.ps1')), base(0)), /windows-heartbeat\.ps1/);
+    assert.throws(() => gatePsscriptanalyzer(report([]), psFiles.filter((f) => f !== 'tools/windows-installer/internal/patch/wua.ps1'), base(0)), /wua\.ps1/);
+    assert.throws(() => gatePsscriptanalyzer(report([], psFiles.slice(1)), psFiles, base(0)), /does not cover/);
+    assert.throws(() => gatePsscriptanalyzer({ diagnostics: [] }, psFiles, base(0)), /files array/);
+  });
+
+  const cm = (level, code, file = 'src/main.rs', line = 1) => ({ reason: 'compiler-message', message: { level, message: 'm', code: code ? { code } : null, spans: [{ file_name: file, line_start: line, column_start: 1, is_primary: true }] } });
+  const stream = (...m) => [{ reason: 'compiler-artifact' }, ...m, { reason: 'build-finished', success: true }];
+  const cbase = (warnings, measured = '2026-12-17') => readWarningsBaseline(JSON.stringify({ tool: 'clippy', warnings, measured }), 'clippy');
+  t('clippy: a compile error blocks; a warning reported for two targets counts once; the summary line without a span is not a warning', () => {
+    const rows = gateClippy(stream(cm('warning', 'clippy::needless_return'), cm('warning', 'clippy::needless_return'), cm('error', 'E0308', 'src/report.rs'),
+      { reason: 'compiler-message', message: { level: 'warning', message: '2 warnings emitted', code: null, spans: [] } }), cbase(1));
+    assert.deepEqual(blocks(rows), ['E0308']);
+    assert.match(rows.find((r) => r.id === 'warnings-baseline').why, /^1 warning\(s\), the baseline's 1/);
+  });
+  t('clippy: warnings above the baseline, or any with none measured, block; a stream that did not finish or compiled nothing cannot pass', () => {
+    assert.deepEqual(blocks(gateClippy(stream(cm('warning', 'clippy::a'), cm('warning', 'clippy::b', 'src/x.rs')), cbase(1))), ['warnings-baseline']);
+    assert.deepEqual(blocks(gateClippy(stream(cm('warning', 'clippy::a')), cbase(null, null))), ['warnings-baseline']);
+    assert.deepEqual(blocks(gateClippy(stream(), cbase(null, null))), []);
+    assert.throws(() => gateClippy([{ reason: 'compiler-artifact' }], cbase(0)), /did not finish/);
+    assert.throws(() => gateClippy([{ reason: 'build-finished' }], cbase(0)), /nothing was compiled/);
+  });
+
+  const st = (...o) => o.map(([name, outcome, install]) => ({ name, outcome, install: !!install }));
+  t('check-result: six states; only PASS, WARNING and NOT APPLICABLE pass', () => {
+    assert.deepEqual(STATES, ['PASS', 'FAIL', 'WARNING', 'NOT RUN', 'NOT APPLICABLE', 'UNAVAILABLE']);
+    assert.deepEqual([...PASSING].sort(), ['NOT APPLICABLE', 'PASS', 'WARNING']);
+  });
+  t('check-result: a failed install is UNAVAILABLE, never PASS; a later failure is FAIL; a skipped or cancelled step is NOT RUN', () => {
+    assert.equal(resolveState({ steps: st(['install', 'failure', 1], ['scan', 'skipped'], ['gate', 'skipped']) }).state, 'UNAVAILABLE');
+    assert.equal(resolveState({ steps: st(['deps', 'failure', 1], ['install', 'skipped', 1]) }).state, 'UNAVAILABLE');
+    assert.equal(resolveState({ steps: st(['install', 'success', 1], ['scan', 'failure'], ['gate', 'skipped']) }).state, 'FAIL');
+    assert.equal(resolveState({ steps: st(['install', 'success', 1], ['scan', 'success'], ['gate', 'failure']), gate: { state: 'FAIL' }, gateExpected: true }).state, 'FAIL');
+    assert.equal(resolveState({ steps: st(['install', 'cancelled', 1]) }).state, 'NOT RUN');
+    assert.equal(resolveState({ steps: st(['install', '', 1]) }).state, 'NOT RUN');
+    assert.equal(resolveState({ steps: st(['review', 'skipped']) }).state, 'NOT RUN');
+    assert.equal(resolveState({ steps: [] }).state, 'NOT RUN');
+    assert.equal(resolveState({ steps: st(['x', 'bogus']) }).state, 'FAIL');
+  });
+  t('check-result: with every step green the gate decides PASS or WARNING; a missing or unknown gate result is not a pass', () => {
+    const ok = st(['install', 'success', 1], ['scan', 'success'], ['gate', 'success']);
+    assert.equal(resolveState({ steps: ok, gate: { state: 'PASS' }, gateExpected: true }).state, 'PASS');
+    assert.equal(resolveState({ steps: ok, gate: { state: 'WARNING', detail: 'lower it' }, gateExpected: true }).state, 'WARNING');
+    assert.equal(resolveState({ steps: ok, gateExpected: true }).state, 'NOT RUN');
+    assert.equal(resolveState({ steps: ok, gate: { state: 'NOT APPLICABLE' }, gateExpected: true }).state, 'FAIL');
+    assert.equal(resolveState({ steps: st(['review', 'success']) }).state, 'PASS');
+  });
+  t('check-result: NOT APPLICABLE carries its reason; the record names the repository, commit and date; bad arguments are refused', () => {
+    const r = resolveState({ notApplicable: 'no pull request', steps: st(['review', 'skipped']) });
+    assert.deepEqual(r, { state: 'NOT APPLICABLE', detail: 'no pull request' });
+    const rec = record('dependency-review', 'x v1', r, { GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'a'.repeat(40), GITHUB_EVENT_NAME: 'push' }, new Date('2026-12-17T00:00:00Z'));
+    assert.equal(rec.repository, 'o/r'); assert.equal(rec.sha, 'a'.repeat(40)); assert.equal(rec.date, '2026-12-17T00:00:00.000Z'); assert.equal(rec.state, 'NOT APPLICABLE');
+    assert.match(summaryLine('actionlint', 'actionlint 1.7.12', { state: 'UNAVAILABLE', detail: 'install failed' }), /\*\*UNAVAILABLE\*\*/);
+    assert.deepEqual(parseArgs(['--check', 'a', '--install', 'deps=failure', '--install', 'success', '--step', 'scan=success']).steps.map((s) => [s.name, s.install]), [['deps', true], ['install', true], ['scan', false]]);
+    assert.throws(() => parseArgs(['--install', 'success']), /--check NAME/);
+    assert.throws(() => parseArgs(['--check', 'a', '--step', 'success']), /NAME=OUTCOME/);
+    assert.throws(() => parseArgs(['--check', 'a', '--bogus', 'x']), /unknown flag/);
+  });
+  t('check-result: end to end, a failed install exits 1 and says UNAVAILABLE; NOT APPLICABLE exits 0', () => {
+    let out = '';
+    try { execFileSync(process.execPath, [join(ROOT, 'scripts/check-result.mjs'), '--check', 'x', '--install', 'failure', '--step', 'scan=skipped'], { encoding: 'utf8', env: { PATH: process.env.PATH } }); assert.fail('exited 0'); }
+    catch (e) { assert.equal(e.status, 1); out = e.stdout; }
+    assert.match(out, /\*\*UNAVAILABLE\*\*/);
+    assert.match(execFileSync(process.execPath, [join(ROOT, 'scripts/check-result.mjs'), '--check', 'x', '--step', 'review=skipped', '--not-applicable', 'a push'], { encoding: 'utf8', env: { PATH: process.env.PATH } }), /NOT APPLICABLE/);
+  });
+
+  t('powershell-files: the tracked PowerShell includes the bootstrap and wua.ps1; the heartbeat comes out of its here-string with a BOM', () => {
+    const files = pf.trackedPowerShellFiles(ROOT);
+    for (const f of pf.REQUIRED_POWERSHELL_FILES) assert.ok(files.includes(f), f);
+    assert.ok(files.length >= pf.MIN_POWERSHELL_FILES);
+    const body = `Write-Output 1\n${'# x\n'.repeat(300)}`;
+    assert.equal(pf.extractHeartbeat(`a\n$hbBody = @'\n${body}\n'@\nb`), `﻿${body}\n`);
+    assert.throws(() => pf.extractHeartbeat("$hbBody = @'\nshort\n'@"), /plausible size/);
+    assert.throws(() => pf.extractHeartbeat('nothing'), /plausible size/);
+  });
+
+  t('the workflows: the three new jobs and clippy each end in check-result.mjs, read-only, with no soft failure', () => {
+    const ss = readFileSync(join(ROOT, '.github/workflows/security-scans.yml'), 'utf8');
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const jobOf = (text, name) => (text.match(new RegExp(`\\n  ${name}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`)) ?? [''])[0];
+    for (const [text, job, check] of [[ss, 'actionlint', 'actionlint'], [ss, 'psscriptanalyzer', 'psscriptanalyzer'], [ss, 'dependency-review', 'dependency-review'], [ci, 'launcher-rust', 'clippy']]) {
+      const b = jobOf(text, job);
+      assert.ok(b, `no ${job} job`);
+      assert.match(b, /\n    permissions:\n      contents: read\n/, job);
+      assert.ok(!/:\s*write\b|continue-on-error/.test(b), `${job}: writes or soft-fails`);
+      assert.ok(b.includes(`node scripts/check-result.mjs --check ${check} `), `${job}: no check-result`);
+    }
+    assert.match(jobOf(ss, 'dependency-review'), /fail-on-severity: high\n/);
+  });
+  t('the repository: the PSScriptAnalyzer baseline is measured; clippy\'s reads as a count or as never measured', () => {
+    const p = readWarningsBaseline(readFileSync(join(ROOT, '.psscriptanalyzer-baseline.json'), 'utf8'), 'psscriptanalyzer');
+    assert.ok(Number.isInteger(p.warnings));
+    const sum = Object.values(p.byRule ?? {}).reduce((a, b) => a + b, 0);
+    assert.equal(sum, p.warnings, 'byRule adds up to warnings');
+    const c = readWarningsBaseline(readFileSync(join(ROOT, 'apps/launcher/src-tauri/clippy-baseline.json'), 'utf8'), 'clippy');
+    assert.ok(c.warnings === null || Number.isInteger(c.warnings));
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -6,6 +6,11 @@
  *                              [--govulncheck FILE]... [--semgrep FILE]
  *                              [--shellcheck FILE --shellcheck-files LIST]
  *                              [--cargo-audit FILE] [--bandit FILE] [--ruff FILE]
+ *                              [--actionlint FILE --actionlint-files LIST]
+ *                              [--psscriptanalyzer FILE --psscriptanalyzer-files LIST
+ *                               --psscriptanalyzer-baseline FILE]
+ *                              [--clippy FILE --clippy-baseline FILE]
+ *                              [--result-out FILE]
  *
  * Reads the scanners' JSON reports (as security-scans.yml writes them),
  * prints one table, and exits 1 when anything blocks:
@@ -50,6 +55,16 @@
  *   syntax, pyflakes, bugbear, pylint errors). Inline `noqa` and `nosec` are
  *   one rule each and listed in .scan-exceptions.json (§219).
  *
+ * - actionlint (0.232, §224): every error, the shellcheck findings it
+ *   reports for run: blocks included. The workflow list must be given.
+ * - PSScriptAnalyzer (0.232): an Error or ParseError blocks; Warnings are
+ *   counted against .psscriptanalyzer-baseline.json and block when they
+ *   rise. The file list must hold the bootstrap, wua.ps1 and the four
+ *   generated Windows scripts (scripts/powershell-files.mjs).
+ * - clippy (0.232): a compile error blocks; warnings are counted against
+ *   apps/launcher/src-tauri/clippy-baseline.json and block when they rise.
+ *   A baseline never measured (null) blocks on any warning.
+ *
  * Everything else (CodeQL, Semgrep below that bar, Trivy misconfigurations, unfixable or
  * lower-severity vulnerabilities, imported-but-not-called Go vulnerabilities)
  * is reported, never blocking. A report that cannot be read blocks: a scan
@@ -64,6 +79,7 @@ import { findingsReport } from './lib/findings.mjs';
 import { fileURLToPath } from 'node:url';
 import { readScanExceptions, semgrepGateProblems } from './lib/scan-exceptions.mjs';
 import { MIN_SHELL_FILES, REQUIRED_SHELL_FILES, SHIPPED } from './shell-files.mjs';
+import { GENERATED as GENERATED_POWERSHELL, REQUIRED_POWERSHELL_FILES } from './powershell-files.mjs';
 
 const SEMGREP_EXCEPTIONS = process.env.SEMGREP_EXCEPTIONS ?? '.semgrep-gate.json';
 const SCAN_EXCEPTIONS = process.env.SCAN_EXCEPTIONS ?? '.scan-exceptions.json';
@@ -298,6 +314,100 @@ export function gateRuff(report) {
   return report.map((r) => row('ruff', r.code ?? 'syntax-error', `${r.filename}:${r.location?.row ?? '?'}`, 'error', true, String(r.message ?? '').slice(0, 100)));
 }
 
+/** actionlint's JSON report (0.232, §224): every error blocks, its shellcheck findings included. */
+export function gateActionlint(report, files) {
+  if (!Array.isArray(report)) throw new Error('actionlint: not a JSON array of errors');
+  if (!Array.isArray(files)) throw new Error('actionlint: the list of scanned workflows is required (--actionlint-files)');
+  if (files.length < MIN_WORKFLOWS || !files.includes('.github/workflows/ci.yml') || !files.includes('.github/workflows/security-scans.yml')) {
+    throw new Error(`actionlint: only ${files.length} workflow(s) scanned, or ci.yml or security-scans.yml missing`);
+  }
+  return report.map((e) => row('actionlint', e.kind ?? 'error', `${e.filepath}:${e.line}`, 'error', true, String(e.message ?? '').slice(0, 140), 'scan'));
+}
+export const MIN_WORKFLOWS = 5;
+
+/**
+ * A warnings baseline (0.232, §224): { warnings: N } where N is a whole
+ * number, or null while it has never been measured (then any warning
+ * blocks: an unmeasured baseline is not a clean one). Throws on anything else.
+ */
+export function readWarningsBaseline(text, tool) {
+  const b = JSON.parse(text);
+  if (!b || b.tool !== tool) throw new Error(`the baseline is not ${tool}'s`);
+  if (!(b.warnings === null || (Number.isInteger(b.warnings) && b.warnings >= 0))) throw new Error('the baseline\'s warnings is not a whole number or null');
+  if (b.warnings !== null && !/^\d{4}-\d{2}-\d{2}$/.test(b.measured ?? '')) throw new Error('a measured baseline needs its date (measured: YYYY-MM-DD)');
+  return b;
+}
+
+/** One row for a warnings count against its baseline; `warn` marks a count that fell (lower the baseline). */
+function baselineRow(tool, count, baseline, byRule) {
+  const where = Object.entries(byRule).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}`).join(', ') || 'none';
+  if (baseline.warnings === null) {
+    return { ...row(tool, 'warnings-baseline', where, 'warning', count > 0, count > 0
+      ? `${count} warning(s) and no measured baseline: record ${count} in the baseline file with today's date, after reading them`
+      : 'no warnings, and no baseline recorded yet: record 0'), kind: 'scan', warn: count === 0 };
+  }
+  if (count > baseline.warnings) return { ...row(tool, 'warnings-baseline', where, 'warning', true, `${count} warning(s), more than the baseline's ${baseline.warnings} (${baseline.measured}): fix the new ones`), kind: 'scan' };
+  if (count < baseline.warnings) return { ...row(tool, 'warnings-baseline', where, 'warning', false, `${count} warning(s), fewer than the baseline's ${baseline.warnings}: lower it to ${count}`), kind: 'scan', warn: true };
+  return { ...row(tool, 'warnings-baseline', where, 'warning', false, `${count} warning(s), the baseline's ${baseline.warnings} (${baseline.measured})`), kind: 'scan' };
+}
+
+/**
+ * PSScriptAnalyzer's report (0.232, §224), as scripts/psscriptanalyzer.ps1
+ * writes it: an Error or a ParseError blocks; Warnings are counted against
+ * the committed baseline and block when they rise; Information is counted.
+ */
+export function gatePsscriptanalyzer(report, files, baseline) {
+  if (!Array.isArray(report?.diagnostics) || !Array.isArray(report?.files)) throw new Error('psscriptanalyzer: no diagnostics or files array');
+  if (!Array.isArray(files)) throw new Error('psscriptanalyzer: the list of scanned files is required (--psscriptanalyzer-files)');
+  const missing = [...REQUIRED_POWERSHELL_FILES.filter((f) => !files.includes(f)), ...GENERATED_POWERSHELL.filter((n) => !files.some((f) => f.endsWith(`/${n}`)))];
+  if (missing.length) throw new Error(`psscriptanalyzer: the scan did not include ${missing.join(', ')}`);
+  const unread = files.filter((f) => !report.files.includes(f));
+  if (unread.length) throw new Error(`psscriptanalyzer: the report does not cover ${unread.join(', ')}`);
+  const rows = [];
+  const byRule = {};
+  let warnings = 0, info = 0;
+  for (const d of report.diagnostics) {
+    const sev = String(d.severity);
+    if (sev === 'Error' || sev === 'ParseError') {
+      rows.push(row('psscriptanalyzer', d.rule ?? sev, `${d.file}:${d.line}`, sev.toLowerCase(), true, String(d.message ?? '').slice(0, 120)));
+    } else if (sev === 'Warning') { warnings++; byRule[d.rule] = (byRule[d.rule] ?? 0) + 1; }
+    else if (sev === 'Information') info++;
+    else rows.push(row('psscriptanalyzer', d.rule ?? '?', `${d.file}:${d.line}`, sev, true, `unknown severity ${JSON.stringify(sev)}`, 'scan'));
+  }
+  rows.push(baselineRow('psscriptanalyzer', warnings, baseline, byRule));
+  if (info) rows.push({ ...row('psscriptanalyzer', 'information', `${files.length} files`, 'information', false, `${info} information note(s), listed in the report`), kind: 'scan' });
+  return rows;
+}
+
+/**
+ * cargo clippy --message-format=json (0.232, §224): a compile error blocks;
+ * warnings, counted once each (--all-targets reports a lib warning for
+ * every target), against the committed baseline.
+ */
+export function gateClippy(messages, baseline) {
+  if (!Array.isArray(messages)) throw new Error('clippy: not a JSON message stream');
+  if (!messages.some((m) => m.reason === 'build-finished')) throw new Error('clippy: the build did not finish');
+  if (!messages.some((m) => m.reason === 'compiler-artifact')) throw new Error('clippy: nothing was compiled');
+  const rows = [];
+  const seen = new Set();
+  const byRule = {};
+  for (const m of messages) {
+    if (m.reason !== 'compiler-message' || !m.message) continue;
+    const msg = m.message;
+    const span = (msg.spans ?? []).find((s) => s.is_primary) ?? (msg.spans ?? [])[0];
+    if (!span) continue; // "N warnings emitted" and the like
+    const code = msg.code?.code ?? msg.level;
+    const key = `${code}|${span.file_name}|${span.line_start}|${span.column_start}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (msg.level === 'error' || msg.level === 'error: internal compiler error') rows.push(row('clippy', code, `${span.file_name}:${span.line_start}`, 'error', true, String(msg.message ?? '').slice(0, 120)));
+    else if (msg.level === 'warning') byRule[code] = (byRule[code] ?? 0) + 1;
+  }
+  const warnings = Object.values(byRule).reduce((a, b) => a + b, 0);
+  rows.push(baselineRow('clippy', warnings, baseline, byRule));
+  return rows;
+}
+
 function main(argv) {
   const rows = [];
   const errors = [];
@@ -322,6 +432,23 @@ function main(argv) {
     catch (e) { errors.push(`--shellcheck-files: ${e.message} (a scan whose files are unknown blocks)`); }
     argv = [...argv.slice(0, scFilesAt), ...argv.slice(scFilesAt + 2)];
   }
+  const resultOut = opt('--result-out');
+  // The same for the other scanners given a list of files (0.232).
+  const listOpt = (name) => {
+    const v = opt(name);
+    if (v === undefined) return undefined;
+    try { return readFileSync(resolve(v), 'utf8').split('\n').filter(Boolean); }
+    catch (e) { errors.push(`${name}: ${e.message} (a scan whose files are unknown blocks)`); return undefined; }
+  };
+  // 0.232 (§224): actionlint, PSScriptAnalyzer and clippy.
+  const alFiles = listOpt('--actionlint-files');
+  const psFiles = listOpt('--psscriptanalyzer-files');
+  const psBaseline = opt('--psscriptanalyzer-baseline');
+  const clippyBaseline = opt('--clippy-baseline');
+  const baselineOf = (file, tool) => {
+    if (!file) throw new Error(`--${tool}-baseline FILE is required`);
+    return readWarningsBaseline(readFileSync(resolve(file), 'utf8'), tool);
+  };
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i], file = argv[i + 1];
     if (!file) { errors.push(`${flag} needs a file`); continue; }
@@ -340,6 +467,9 @@ function main(argv) {
       }
       else if (flag === '--bandit') rows.push(...gateBandit(JSON.parse(text)));
       else if (flag === '--ruff') rows.push(...gateRuff(JSON.parse(text)));
+      else if (flag === '--actionlint') rows.push(...gateActionlint(JSON.parse(text), alFiles));
+      else if (flag === '--psscriptanalyzer') rows.push(...gatePsscriptanalyzer(JSON.parse(text.replace(/^\uFEFF/, '')), psFiles, baselineOf(psBaseline, 'psscriptanalyzer')));
+      else if (flag === '--clippy') rows.push(...gateClippy(parseJsonStream(text), baselineOf(clippyBaseline, 'clippy')));
       else { errors.push(`unknown flag ${flag}`); continue; }
       read.add(flag.slice(2));
     } catch (e) {
@@ -358,6 +488,14 @@ function main(argv) {
     const out = findingsReport(rows, [...read].map((t) => ({ tool: t, scope: t === 'gitleaks' ? scope : 'full' })), new Date());
     mkdirSync(dirname(resolve(findingsOut)), { recursive: true });
     writeFileSync(resolve(findingsOut), `${JSON.stringify(out, null, 2)}\n`);
+  }
+  if (resultOut) {
+    // For scripts/check-result.mjs (0.232): FAIL when anything blocks or a
+    // report was unreadable, WARNING when a row asks for attention.
+    const state = blocking.length || errors.length ? 'FAIL' : rows.some((r) => r.warn) ? 'WARNING' : 'PASS';
+    const detail = state === 'FAIL' ? `${blocking.length} blocking, ${errors.length} unreadable` : rows.filter((r) => r.warn || r.kind === 'scan').map((r) => r.why).join('; ');
+    mkdirSync(dirname(resolve(resultOut)), { recursive: true });
+    writeFileSync(resolve(resultOut), `${JSON.stringify({ state, detail })}\n`);
   }
   return blocking.length || errors.length ? 1 : 0;
 }

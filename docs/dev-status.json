@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.231.0",
+  "version": "0.232.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 428,
-    "development": 93,
+    "items": 436,
+    "development": 92,
     "testing": 51,
     "readiness": 12
   },
-  "tracked": 472,
+  "tracked": 480,
   "futureItems": 44,
-  "grades": 442,
+  "grades": 450,
   "levels": {
     "implementation": {
-      "complete": 414,
+      "complete": 419,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 28
+      "not_started": 31
     },
     "testing": {
       "validated": 67,
-      "automated": 329,
-      "none": 46
+      "automated": 334,
+      "none": 49
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 375
+      "none": 383
     }
   },
   "builtUntested": [
@@ -379,7 +379,12 @@
     "sec.scan-exceptions-register",
     "sec.scan-exceptions-unified",
     "sec.remediation-targets",
-    "sec.scanner-version-updates"
+    "sec.scanner-version-updates",
+    "sec.scan-actionlint",
+    "sec.scan-psscriptanalyzer",
+    "sec.dependency-review",
+    "quality.clippy",
+    "sec.check-result-states"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -409,7 +414,10 @@
     "docs.markdown-link-check",
     "quality.migration-integrity",
     "sec.remediation-other-sources",
-    "sec.semgrep-large-files"
+    "sec.semgrep-large-files",
+    "sec.psscriptanalyzer-runtime-powershell",
+    "quality.psscriptanalyzer-warnings",
+    "sec.dependency-review-licence-policy"
   ],
   "future": [
     {
@@ -715,9 +723,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 193,
-      "development": 91,
-      "testing": 48,
+      "items": 199,
+      "development": 90,
+      "testing": 47,
       "readiness": 6
     },
     {
@@ -747,10 +755,10 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 33,
-      "development": 90,
-      "testing": 39,
-      "readiness": 3
+      "items": 35,
+      "development": 88,
+      "testing": 38,
+      "readiness": 2
     }
   ],
   "items": [
@@ -4397,6 +4405,70 @@
       "id": "sec.exploithound",
       "area": "security",
       "scope": "future"
+    },
+    {
+      "id": "sec.scan-actionlint",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-psscriptanalyzer",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.dependency-review",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.clippy",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.check-result-states",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.psscriptanalyzer-runtime-powershell",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.psscriptanalyzer-warnings",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.dependency-review-licence-policy",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

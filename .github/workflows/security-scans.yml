@@ -25,6 +25,16 @@ name: Security scans
 # against the standards' remediation targets, from when .scan-findings.json
 # first recorded it.
 #
+# From 0.232 (§224): actionlint over every workflow (any finding blocks, its
+# ShellCheck findings in run: blocks included); PSScriptAnalyzer over the
+# tracked PowerShell and the Windows installer and heartbeat the server
+# generates (an error blocks, warnings may not rise above
+# .psscriptanalyzer-baseline.json); and, on pull requests, GitHub's dependency
+# review of the dependency changes (a high or critical advisory blocks). Each
+# ends with scripts/check-result.mjs: PASS, FAIL, WARNING, NOT RUN,
+# NOT APPLICABLE or UNAVAILABLE, and a tool that could not be installed is
+# UNAVAILABLE and fails its job.
+#
 # Every tool is a pinned release checked against its published SHA-256, or an
 # action or image pinned by commit SHA or digest. Nothing here uses a secret
 # beyond GITHUB_TOKEN, and nothing runs on pull_request_target.
@@ -60,6 +70,13 @@ env:
   CARGO_AUDIT_SHA256: '4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811'
   RUFF_VERSION: '0.17.6'
   RUFF_SHA256: '3c8d5a4264558df8b1587ce32409b658069b6a1ef5bfe4d279431eb1db62a183'
+  # 0.232 (§224). actionlint: GitHub's asset digest and the project's
+  # checksums file agree. PSScriptAnalyzer: GitHub's asset digest; the same
+  # .nupkg's SHA-512 matches PowerShell Gallery's published PackageHash.
+  ACTIONLINT_VERSION: '1.7.12'
+  ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
+  PSSA_VERSION: '1.25.0'
+  PSSA_SHA256: '14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60'
 
 jobs:
   codeql:
@@ -530,6 +547,166 @@ jobs:
           category: ruff
       - name: Gate
         run: node scripts/scan-gate.mjs --ruff "$RUNNER_TEMP/ruff.json"
+
+  # 0.232 (§224): every workflow, by actionlint, with the pinned ShellCheck
+  # reading each run: block. Any finding blocks; there is no config file and
+  # no ignore. No workflow step runs Python, so its pyflakes pass is off.
+  actionlint:
+    name: actionlint (workflows)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install actionlint ${{ env.ACTIONLINT_VERSION }} and ShellCheck ${{ env.SHELLCHECK_VERSION }} (checksum verified)
+        id: install
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tgz" | sha256sum -c -
+          tar xzf actionlint.tgz actionlint
+          curl -sSfLo shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
+          tar xJf shellcheck.tar.xz --strip-components=1 "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
+          ./actionlint --version
+          ./shellcheck --version
+      # Exit 1 is "found something"; anything else (a bad option, a file it
+      # could not read) fails here. The gate decides what blocks.
+      - name: Scan
+        id: scan
+        run: |
+          git ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml' > "$RUNNER_TEMP/actionlint-files.txt"
+          mapfile -t wf < "$RUNNER_TEMP/actionlint-files.txt"
+          "$RUNNER_TEMP/actionlint" -shellcheck "$RUNNER_TEMP/shellcheck" -pyflakes= -format '{{json .}}' "${wf[@]}" \
+            > "$RUNNER_TEMP/actionlint.json" || [ $? -eq 1 ]
+      - name: Gate
+        id: gate
+        run: node scripts/scan-gate.mjs --actionlint "$RUNNER_TEMP/actionlint.json" --actionlint-files "$RUNNER_TEMP/actionlint-files.txt" --result-out "$RUNNER_TEMP/gate-result.json"
+      - name: Result
+        if: ${{ always() }}
+        env:
+          INSTALL: ${{ steps.install.outcome }}
+          SCAN: ${{ steps.scan.outcome }}
+          GATE: ${{ steps.gate.outcome }}
+        run: node scripts/check-result.mjs --check actionlint --tool "actionlint ${ACTIONLINT_VERSION}, ShellCheck ${SHELLCHECK_VERSION}" --install "$INSTALL" --step "scan=$SCAN" --step "gate=$GATE" --gate-result "$RUNNER_TEMP/gate-result.json" --out "$RUNNER_TEMP/check-result/actionlint.json"
+      - name: Keep the result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-result-actionlint
+          path: ${{ runner.temp }}/check-result/actionlint.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 0.232 (§224): PSScriptAnalyzer over every tracked PowerShell file and the
+  # PowerShell the server generates for a Windows computer: the signed
+  # installer as the release host builds it, the legacy installer (synthetic
+  # host, key and token) and the heartbeat each writes
+  # (scripts/powershell-files.mjs, from windows-script.ts with no build).
+  # An Error or ParseError blocks; the Warning count blocks when it rises
+  # above .psscriptanalyzer-baseline.json. The module is the release's .nupkg,
+  # checksum verified, imported by path: nothing from PSGallery at run time.
+  psscriptanalyzer:
+    name: PSScriptAnalyzer (PowerShell, generated Windows scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      # Only for TypeScript: the installer is built --from-source.
+      - name: Install TypeScript
+        id: deps
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install PSScriptAnalyzer ${{ env.PSSA_VERSION }} (checksum verified)
+        id: install
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo pssa.nupkg "https://github.com/PowerShell/PSScriptAnalyzer/releases/download/${PSSA_VERSION}/PSScriptAnalyzer.${PSSA_VERSION}.nupkg"
+          echo "${PSSA_SHA256}  pssa.nupkg" | sha256sum -c -
+          mkdir PSScriptAnalyzer
+          unzip -q pssa.nupkg -d PSScriptAnalyzer
+          pwsh -NoProfile -NonInteractive -Command "Import-Module ./PSScriptAnalyzer/PSScriptAnalyzer.psd1; 'PSScriptAnalyzer ' + (Get-Module PSScriptAnalyzer).Version; 'PowerShell ' + \$PSVersionTable.PSVersion"
+      - name: Scan
+        id: scan
+        run: |
+          mkdir -p "$RUNNER_TEMP/generated"
+          node scripts/powershell-files.mjs --generated "$RUNNER_TEMP/generated" --typescript node_modules/typescript > "$RUNNER_TEMP/psscriptanalyzer-files.txt"
+          pwsh -NoProfile -NonInteractive -File scripts/psscriptanalyzer.ps1 -ModulePath "$RUNNER_TEMP/PSScriptAnalyzer/PSScriptAnalyzer.psd1" \
+            -List "$RUNNER_TEMP/psscriptanalyzer-files.txt" -Out "$RUNNER_TEMP/psscriptanalyzer.json"
+      - name: Gate
+        id: gate
+        run: node scripts/scan-gate.mjs --psscriptanalyzer "$RUNNER_TEMP/psscriptanalyzer.json" --psscriptanalyzer-files "$RUNNER_TEMP/psscriptanalyzer-files.txt" --psscriptanalyzer-baseline .psscriptanalyzer-baseline.json --result-out "$RUNNER_TEMP/gate-result.json"
+      - name: Result
+        if: ${{ always() }}
+        env:
+          DEPS: ${{ steps.deps.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          SCAN: ${{ steps.scan.outcome }}
+          GATE: ${{ steps.gate.outcome }}
+        run: node scripts/check-result.mjs --check psscriptanalyzer --tool "PSScriptAnalyzer ${PSSA_VERSION}" --install "deps=$DEPS" --install "$INSTALL" --step "scan=$SCAN" --step "gate=$GATE" --gate-result "$RUNNER_TEMP/gate-result.json" --out "$RUNNER_TEMP/check-result/psscriptanalyzer.json"
+      - name: Keep the report and the result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-result-psscriptanalyzer
+          path: |
+            ${{ runner.temp }}/check-result/psscriptanalyzer.json
+            ${{ runner.temp }}/psscriptanalyzer.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 0.232 (§224): GitHub's dependency review of what a pull request changes in
+  # the dependency graph (npm, Go, Cargo, pip, Actions): a new or changed
+  # dependency with a high or critical advisory blocks, in any scope; each
+  # change's licence is listed. It reads only the diff, so it complements
+  # ci.yml's `pnpm audit` and OSV-Scanner above (the whole tree) rather than
+  # repeating them. No PR comment (read-only token) and no OpenSSF Scorecard
+  # lookup (no outside service). On a push or a schedule there is no pull
+  # request to compare: NOT APPLICABLE.
+  dependency-review:
+    name: Dependency review (pull request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Review
+        id: review
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          vulnerability-check: true
+          license-check: true
+          comment-summary-in-pr: never
+          show-openssf-scorecard: false
+          show-patched-versions: true
+      - name: Result
+        if: ${{ always() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          REVIEW: ${{ steps.review.outcome }}
+        run: |
+          na=()
+          if [ "$EVENT" != pull_request ]; then na=(--not-applicable "a dependency review compares a pull request's base and head; this run is a $EVENT"); fi
+          node scripts/check-result.mjs --check dependency-review --tool "actions/dependency-review-action v5.0.1" --step "review=$REVIEW" "${na[@]}" --out "$RUNNER_TEMP/check-result/dependency-review.json"
+      - name: Keep the result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-result-dependency-review
+          path: ${{ runner.temp }}/check-result/dependency-review.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # 0.227 (§222): the remediation targets (ENGINEERING_STANDARDS.md §9).
   # Each gated job above keeps what it reported; this measures every finding

@@ -19,6 +19,8 @@ import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.m
 import { trackedShellFiles } from './shell-files.mjs';
 import { inlineScannedFiles, repositoryExceptionProblems } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
+import { readWarningsBaseline } from './scan-gate.mjs';
+import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
 import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -16935,9 +16937,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   }
   check('§177: CodeQL uses security-extended for javascript-typescript and go', /queries: security-extended/.test(ss) && /language: javascript-typescript/.test(ss) && /language: go/.test(ss), 'security-scans.yml codeql');
   check('§177: every downloaded scanner is checked against its SHA-256 before it runs',
-    (ss.match(/sha256sum -c -/g) ?? []).length === 6 && /GITLEAKS_SHA256: '[0-9a-f]{64}'/.test(ss) && /OSV_SHA256: '[0-9a-f]{64}'/.test(ss) && /TRIVY_SHA256: '[0-9a-f]{64}'/.test(ss)
+    // 0.232 (§224): nine checked downloads, from six: actionlint, PSScriptAnalyzer, and ShellCheck again for actionlint's job.
+    (ss.match(/sha256sum -c -/g) ?? []).length === 9 && /GITLEAKS_SHA256: '[0-9a-f]{64}'/.test(ss) && /OSV_SHA256: '[0-9a-f]{64}'/.test(ss) && /TRIVY_SHA256: '[0-9a-f]{64}'/.test(ss)
       // 0.224 (§219) adds three downloaded scanners to the list: ShellCheck, cargo-audit and Ruff.
       && /SHELLCHECK_SHA256: '[0-9a-f]{64}'/.test(ss) && /CARGO_AUDIT_SHA256: '[0-9a-f]{64}'/.test(ss) && /RUFF_SHA256: '[0-9a-f]{64}'/.test(ss)
+      && /ACTIONLINT_SHA256: '[0-9a-f]{64}'/.test(ss) && /PSSA_SHA256: '[0-9a-f]{64}'/.test(ss)
       && /image: semgrep\/semgrep@sha256:[0-9a-f]{64}/.test(ss), 'security-scans.yml downloads');
   check('§177: the gates run on the scanners\' JSON (gitleaks, OSV, Trivy, govulncheck)',
     ['--gitleaks', '--osv', '--trivy', '--govulncheck'].every((f) => ss.includes(`node scripts/scan-gate.mjs ${f}`)), 'security-scans.yml gates');
@@ -19293,6 +19297,63 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /## Remediation targets \(0\.227\)/.test(read('docs/security-scans.md')) && /not CodeQL, Dependabot alerts/.test(lib)
       && !/The remediation targets \(48 hours, 7, 30 and 90 days\) are not tracked by anything in this repository/.test(read('ENGINEERING_STANDARDS.md')), 'docs');
   console.log('\n§222 Findings against the remediation targets (0.227)');
+}
+
+{
+  // §224 (0.232): the per-pull-request checks the owner's directive of 2026-12-17 found missing: actionlint,
+  // PSScriptAnalyzer, dependency review and clippy, each pinned, least-privilege and ending in one of six states.
+  const wf = read('.github/workflows/security-scans.yml');
+  const ci = read('.github/workflows/ci.yml');
+  const jobOf = (text, name) => (text.match(new RegExp(`\\n  ${name}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`)) ?? [''])[0];
+  const readOnly = (b) => /\n    permissions:\n      contents: read\n    steps:/.test(b) && !/:\s*write\b|continue-on-error|warn-only/.test(b);
+  const resultStep = (b, name) => new RegExp(`- name: Result\\n {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n[\\s\\S]*?node scripts/check-result\\.mjs --check ${name} `).test(b);
+  const al = jobOf(wf, 'actionlint');
+  check('§224: actionlint reads every workflow with the pinned ShellCheck, checksum verified, read-only; any finding blocks, with no ignore and no config file',
+    readOnly(al) && /echo "\$\{ACTIONLINT_SHA256\}  actionlint\.tgz" \| sha256sum -c -/.test(al) && /echo "\$\{SHELLCHECK_SHA256\}  shellcheck\.tar\.xz" \| sha256sum -c -/.test(al)
+      && /git ls-files '\.github\/workflows\/\*\.yml' '\.github\/workflows\/\*\.yaml'/.test(al) && /actionlint" -shellcheck "\$RUNNER_TEMP\/shellcheck" -pyflakes= -format/.test(al)
+      && !/-ignore\b|-config-file/.test(al) && /scan-gate\.mjs --actionlint "[^"]+" --actionlint-files/.test(al) && resultStep(al, 'actionlint')
+      && !existsSync(join(ROOT, '.github/actionlint.yaml')) && !existsSync(join(ROOT, '.github/actionlint.yml')), 'security-scans.yml actionlint');
+  const ps = jobOf(wf, 'psscriptanalyzer');
+  check('§224: PSScriptAnalyzer reads the tracked and the generated Windows PowerShell with the release .nupkg, checksum verified and imported by path, read-only',
+    readOnly(ps) && /echo "\$\{PSSA_SHA256\}  pssa\.nupkg" \| sha256sum -c -/.test(ps) && /releases\/download\/\$\{PSSA_VERSION\}\/PSScriptAnalyzer\.\$\{PSSA_VERSION\}\.nupkg/.test(ps)
+      && !/Install-Module|Install-PSResource|Register-PSRepository/.test(ps) && /node scripts\/powershell-files\.mjs --generated "\$RUNNER_TEMP\/generated" --typescript node_modules\/typescript/.test(ps)
+      && /-File scripts\/psscriptanalyzer\.ps1/.test(ps) && /--psscriptanalyzer-baseline \.psscriptanalyzer-baseline\.json/.test(ps) && resultStep(ps, 'psscriptanalyzer'), 'security-scans.yml psscriptanalyzer');
+  const gate = read('scripts/scan-gate.mjs');
+  check('§224: an Error or ParseError blocks, warnings above the baseline block, an unmeasured baseline blocks any warning, and a scan missing a listed or generated file blocks',
+    /if \(sev === 'Error' \|\| sev === 'ParseError'\) \{\n\s+rows\.push\(row\('psscriptanalyzer', [^\n]+, true,/.test(gate)
+      && /if \(count > baseline\.warnings\) return \{ \.\.\.row\(tool, 'warnings-baseline', where, 'warning', true,/.test(gate)
+      && /if \(baseline\.warnings === null\) \{\n\s+return \{ \.\.\.row\(tool, 'warnings-baseline', where, 'warning', count > 0,/.test(gate)
+      && /the report does not cover/.test(gate) && /the scan did not include/.test(gate), 'scripts/scan-gate.mjs');
+  let psb = null, clb = null;
+  try { psb = readWarningsBaseline(read('.psscriptanalyzer-baseline.json'), 'psscriptanalyzer'); } catch { /* reported below */ }
+  try { clb = readWarningsBaseline(read('apps/launcher/src-tauri/clippy-baseline.json'), 'clippy'); } catch { /* reported below */ }
+  check('§224: the PSScriptAnalyzer baseline is a measured count with its date, and clippy\'s is a count or null (never measured)',
+    !!psb && Number.isInteger(psb.warnings) && !!clb && (clb.warnings === null || Number.isInteger(clb.warnings)), '.psscriptanalyzer-baseline.json / clippy-baseline.json');
+  const dr = jobOf(wf, 'dependency-review');
+  check('§224: dependency review is pinned by commit, runs only on a pull request, blocks high and critical in every scope, read-only, no PR comment and no Scorecard lookup',
+    readOnly(dr) && /uses: actions\/dependency-review-action@[0-9a-f]{40} # v\d/.test(dr) && /if: \$\{\{ github\.event_name == 'pull_request' \}\}/.test(dr)
+      && /fail-on-severity: high\n/.test(dr) && /fail-on-scopes: runtime, development, unknown\n/.test(dr) && /comment-summary-in-pr: never\n/.test(dr)
+      && /show-openssf-scorecard: false\n/.test(dr) && /vulnerability-check: true\n/.test(dr) && resultStep(dr, 'dependency-review')
+      && /--not-applicable "a dependency review compares a pull request's base and head/.test(dr), 'security-scans.yml dependency-review');
+  const lr = jobOf(ci, 'launcher-rust');
+  check('§224: the launcher-rust job runs clippy over every target, locked, gated against its baseline, and reports its state',
+    /run: cargo clippy --locked --all-targets --message-format=json > "\$RUNNER_TEMP\/clippy\.json"\n/.test(lr)
+      && /scan-gate\.mjs --clippy "\$RUNNER_TEMP\/clippy\.json" --clippy-baseline apps\/launcher\/src-tauri\/clippy-baseline\.json/.test(lr)
+      && /- name: Clippy result\n {8}if: \$\{\{ always\(\) \}\}\n[\s\S]*?check-result\.mjs --check clippy /.test(lr) && !/continue-on-error|\|\| true/.test(lr.slice(lr.indexOf('Install clippy'))), 'ci.yml launcher-rust');
+  check('§224: check-result.mjs has the six states; only PASS, WARNING and NOT APPLICABLE pass; a failed install is UNAVAILABLE, a skipped step NOT RUN, never PASS',
+    JSON.stringify(RESULT_STATES) === JSON.stringify(['PASS', 'FAIL', 'WARNING', 'NOT RUN', 'NOT APPLICABLE', 'UNAVAILABLE'])
+      && JSON.stringify([...RESULT_PASSING].sort()) === JSON.stringify(['NOT APPLICABLE', 'PASS', 'WARNING'])
+      && resolveState({ steps: [{ name: 'install', outcome: 'failure', install: true }] }).state === 'UNAVAILABLE'
+      && resolveState({ steps: [{ name: 'install', outcome: 'success', install: true }, { name: 'scan', outcome: 'skipped' }] }).state === 'NOT RUN'
+      && resolveState({ steps: [{ name: 'scan', outcome: 'success' }], gateExpected: true }).state === 'NOT RUN', 'scripts/check-result.mjs');
+  const sv = read('scripts/scanner-versions.mjs');
+  check('§224: the update path knows where actionlint and PSScriptAnalyzer come from',
+    /actionlint: \{ env: 'ACTIONLINT', source: 'github', repo: 'rhysd\/actionlint'/.test(sv) && /psscriptanalyzer: \{ env: 'PSSA', source: 'github', repo: 'PowerShell\/PSScriptAnalyzer'/.test(sv), 'scripts/scanner-versions.mjs');
+  const md = read('docs/security-invariants.md');
+  const p224 = md.indexOf('§224 (0.232)');
+  check('§224: docs/security-invariants.md and docs/security-scans.md describe it, and say what has not run on GitHub',
+    p224 > 0 && md.slice(p224, p224 + 7000).includes('**None of the four has run on GitHub yet.**') && /## Per-pull-request checks: actionlint, PSScriptAnalyzer, dependency review, clippy \(0\.232\)/.test(read('docs/security-scans.md')), 'docs');
+  console.log('\n§224 Per-pull-request checks: actionlint, PSScriptAnalyzer, dependency review, clippy (0.232)');
 }
 
 if (failures.length > 0) {

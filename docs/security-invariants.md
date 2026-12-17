@@ -8147,4 +8147,55 @@ and partial runs, recording and reopening, and runs `scan-gate.mjs
 on main will fail listing every current finding as unrecorded, until a
 maintainer records that run's artifacts.
 
+
+§224 (0.232) adds the per-pull-request checks the owner's directive of
+2026-12-17 asks for and this repository did not have: workflow validation, a
+linter for the PowerShell the product ships, a review of the dependencies a
+pull request changes, and a linter for the launcher's Rust. Each holds
+`contents: read` and nothing else, and none soft-fails.
+- **actionlint** (`security-scans.yml`) reads every tracked workflow with
+  the pinned ShellCheck over each `run:` block; any finding blocks, and there
+  is no actionlint config file or `-ignore`. Its first run here found four
+  ShellCheck findings in three workflows; all four are fixed, none excepted.
+- **PSScriptAnalyzer** reads the tracked PowerShell and what the server
+  generates for Windows, built without a build by
+  `scripts/powershell-files.mjs`: the signed installer as the release host
+  signs it, the legacy installer and both heartbeats. An Error or
+  ParseError blocks; the Warning count blocks when it rises above
+  `.psscriptanalyzer-baseline.json` (313, measured here); a scan that left
+  out a required or generated file, or a report that skipped one, blocks.
+- **Dependency review** (`actions/dependency-review-action`, pinned by
+  commit) runs on pull requests only and blocks a new or changed dependency
+  with a high or critical advisory in any scope; no comment, no Scorecard
+  lookup. It reads the diff, which `pnpm audit` and OSV-Scanner (the whole
+  tree) do not, across npm, Go, Cargo, pip and Actions, and lists licences.
+- **clippy** runs in `ci.yml`'s `launcher-rust` job over every target,
+  locked. A compile error blocks; warnings may not rise above
+  `apps/launcher/src-tauri/clippy-baseline.json`, which is `null` (never
+  measured) in 0.232, and then any warning blocks.
+- **Six states.** Each ends in `scripts/check-result.mjs`: PASS, FAIL,
+  WARNING, NOT RUN, NOT APPLICABLE or UNAVAILABLE, in the job summary and a
+  JSON artifact naming the repository, commit, date and tool. A failed
+  install (a download, a checksum, the runner's `pwsh`) is UNAVAILABLE and
+  fails the job; a skipped step is NOT RUN and fails it; only PASS, WARNING
+  and NOT APPLICABLE exit 0.
+- **Pinned like the rest.** actionlint and PSScriptAnalyzer are downloaded
+  by version and SHA-256 from `security-scans.yml`'s `env:` block and known to
+  `scanner-versions.mjs`, so §221's weekly check and `update` cover them;
+  §177's count of checksum-verified downloads goes from six to nine
+  (actionlint, PSScriptAnalyzer, and ShellCheck again for actionlint).
+
+Proof: `unit-security-scans.mjs` (CI) feeds each gate blocking, passing and
+malformed reports (an Error and a ParseError, a rise, a fall and an
+unmeasured baseline, a missing generated file, a clippy warning reported for
+two targets, a build that did not finish) and every state of
+`check-result.mjs`, end to end for a failed install; `unit-scanner-versions.mjs`
+updates both new pins from fixtures and refuses a substituted download.
+Here, on 2026-12-17: actionlint 1.7.12 (checksum verified) found 4 and then
+0; PSScriptAnalyzer 1.25.0 under PowerShell 7.7.1 read 10 files with 0
+errors, 313 warnings and 176 information notes; the live
+`scanner-versions.mjs check` matched both pins to every published checksum
+and `update` reproduced them. Dependency review and clippy did not run here.
+**None of the four has run on GitHub yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

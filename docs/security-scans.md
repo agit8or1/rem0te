@@ -31,6 +31,10 @@ security, and nothing below is marked clean that was not scanned.
 | cargo-audit 0.23.0 (from 0.224) | `apps/launcher/src-tauri/Cargo.lock` (2026-12-16) | Same, against a freshly fetched RustSec database | A vulnerability with a patched version not accepted in `.scan-exceptions.json`; a report with no database or lockfile |
 | Bandit 1.9.4 (from 0.224) | Every tracked `*.py` (2026-12-16) | Same, from hash-pinned wheels | Medium or high severity at medium or high confidence; a file it could not parse |
 | Ruff 0.17.6 (from 0.224) | Every tracked `*.py`, `ruff.toml`'s rules (2026-12-16) | Same | Any result |
+| actionlint 1.7.12 (from 0.232) | Every workflow, with ShellCheck v0.12.0 over each `run:` block (2026-12-17) | Same | Any finding |
+| PSScriptAnalyzer 1.25.0 (from 0.232) | The tracked PowerShell and the generated Windows installers and heartbeats, under PowerShell 7.7.1 (2026-12-17) | Same, under the runner's `pwsh` | An Error or ParseError; more Warnings than `.psscriptanalyzer-baseline.json` |
+| Dependency review (`actions/dependency-review-action` v5.0.1, from 0.232) | **Not run** (it needs a pull request on GitHub) | Pull requests only: the dependency graph's diff between base and head | A new or changed dependency with a high or critical advisory, any scope |
+| clippy (from 0.232; `ci.yml`, `launcher-rust`) | **Not run** (no Rust toolchain or Tauri system libraries on this host) | The launcher crate, `--locked --all-targets`, the runner's stable toolchain | A compile error; more warnings than `apps/launcher/src-tauri/clippy-baseline.json` (none measured yet: any warning) |
 
 Why the gate is drawn there: a secret in a commit cannot be taken back by a
 later commit, so it must stop the merge; a high or critical vulnerability with
@@ -228,6 +232,8 @@ which installs the new release through the same `sha256sum -c` step.
 | Ruff | GitHub asset digest; `<asset>.sha256` |
 | ShellCheck | GitHub asset digest only (the project publishes no checksums file) |
 | cargo-audit | GitHub asset digest only (the project publishes no checksums file) |
+| actionlint (0.232) | GitHub asset digest; `actionlint_<v>_checksums.txt` |
+| PSScriptAnalyzer (0.232) | GitHub asset digest only. The same `.nupkg` is what PowerShell Gallery serves; its published SHA-512 `PackageHash` was compared by hand when 1.25.0 was pinned, and matched |
 | govulncheck | none here: `go install` checks the Go checksum database |
 | Bandit | Dependabot's pip pull request regenerates the wheel hashes from PyPI |
 
@@ -316,6 +322,141 @@ matches, six findings by id, all in test files
 `unit-posix-verify.mjs`, `unit-windows-verify.mjs`, `unit-posix-verified.mjs`,
 `identity_test.go`). They are not triaged here; once recorded, each is due for
 triage in 30 days. The other tracked scanners were not run here.
+
+## Per-pull-request checks: actionlint, PSScriptAnalyzer, dependency review, clippy (0.232)
+
+The owner's directive of 2026-12-17 lists what every pull request must check.
+Against what already ran, four were missing and applicable: workflow
+validation, a linter for the PowerShell the product ships, a review of the
+dependencies a pull request changes, and a linter for the launcher's Rust.
+From 0.232 (§224) each is a job, or steps of one, with only `contents: read`.
+
+**What each reads, and what blocks.**
+
+- *actionlint* (`security-scans.yml`, job `actionlint`): every tracked
+  workflow, given by name (`git ls-files '.github/workflows/*.yml'`), with the
+  pinned ShellCheck reading each `run:` block. Any finding blocks. There is
+  no `.github/actionlint.yaml` and no `-ignore`: a false positive would get a
+  narrowly scoped entry with its reason, owner and review date, as §219's
+  register asks, and none was needed. No workflow step runs Python, so
+  actionlint's pyflakes pass is off (`-pyflakes=`).
+- *PSScriptAnalyzer* (job `psscriptanalyzer`), the default rules at every
+  severity, over the five tracked `*.ps1` and this repository's own runner
+  (`scripts/psscriptanalyzer.ps1`), and over what the server generates for a
+  Windows computer: `scripts/powershell-files.mjs --generated` builds the
+  signed installer exactly as the release host does
+  (`build-signed-installer.mjs --from-source`, the bytes that are signed),
+  the legacy installer with synthetic host, key and token, and the heartbeat
+  each one writes, cut from its here-string with the byte-order mark
+  `Set-Content -Encoding UTF8` gives it on Windows PowerShell 5.1. An Error or
+  ParseError blocks. Warnings are counted, and the count may fall, never
+  rise above `.psscriptanalyzer-baseline.json`; a fall is a WARNING asking
+  for the baseline to be lowered. Information is counted, not gated. The
+  gate also refuses a scan whose file list lacks the bootstrap, `wua.ps1` or
+  a generated script, or a report that skipped a listed file. The module is
+  the release's `.nupkg`, checksum verified and imported by path; nothing is
+  installed from PowerShell Gallery at run time.
+- *Dependency review* (job `dependency-review`, pull requests only):
+  `actions/dependency-review-action` compares the dependency graph at the
+  pull request's base and head (npm, Go, Cargo, pip and Actions: the
+  repository's graph lists all five). A new or changed dependency with a
+  high or critical advisory blocks, in runtime, development and unknown
+  scope; each change's licence is listed in the job summary. No licence is
+  denied: no licence policy has been set, and choosing one is the owner's
+  decision. It posts no comment (the token is read-only) and looks nothing up
+  in OpenSSF Scorecard (no outside service). On a push or a schedule there is
+  nothing to compare, and the job says NOT APPLICABLE.
+  **It does not repeat the audit job.** `pnpm audit` (ci.yml) and OSV-Scanner
+  read the whole tree as it is; dependency review reads only what a pull
+  request changes, adds Go, Cargo, pip and Actions to npm in that diff, and
+  reports licences, which nothing else here does. A vulnerable dependency
+  already on `main` is theirs to report.
+- *clippy* (`ci.yml`, job `launcher-rust`, after `cargo test`):
+  `cargo clippy --locked --all-targets --message-format=json` with clippy's
+  default lints. A compile error blocks. Warnings are counted once each
+  (`--all-targets` reports a library warning for every target) against
+  `apps/launcher/src-tauri/clippy-baseline.json`, which may fall, never rise.
+  That baseline is `null` in 0.232 because clippy could not run here; until
+  a run's count is read and recorded with its date, **any warning blocks**:
+  an unmeasured baseline is not a clean one. Clippy is the runner's stable
+  toolchain's, as `cargo check`'s compiler already is, so a new Rust release
+  can bring new lints; they show as a rise, to be fixed or, read and
+  justified, recorded.
+
+**One result per check.** Each ends with `scripts/check-result.mjs`, run
+whatever happened before it, which writes one of six states to the job
+summary and a JSON record (repository, commit, ref, event, run, date, tool
+and version, state, detail) kept as the `check-result-<check>` artifact for
+30 days:
+
+| State | When |
+|---|---|
+| PASS | Every step succeeded and the gate passed |
+| WARNING | Every step succeeded; nothing blocks, but the gate asks for attention (a baseline that can be lowered) |
+| FAIL | The scan or its gate failed |
+| UNAVAILABLE | An install step failed: the tool, or what it needs, could not be downloaded, verified or started |
+| NOT RUN | A step was skipped or cancelled, or the gate wrote no result |
+| NOT APPLICABLE | Not meaningful for this event (dependency review outside a pull request), with the reason |
+
+Only PASS, WARNING and NOT APPLICABLE exit 0. A download that fails its
+checksum is UNAVAILABLE and fails the job; it is never a pass.
+
+**Pinning.** actionlint and PSScriptAnalyzer are in `security-scans.yml`'s
+`env:` block by version and SHA-256 and in `scripts/scanner-versions.mjs`, so
+the weekly staleness check and `update` cover them (§221). actionlint's
+SHA-256 is GitHub's asset digest and its own checksums file, both of which
+agreed with the download. PSScriptAnalyzer's is GitHub's asset digest for the
+release's `.nupkg`; the same file's SHA-512 equals PowerShell Gallery's
+published `PackageHash`. ShellCheck for actionlint is the existing
+`SHELLCHECK_*` pin. The dependency review action is pinned to commit
+`bbc44d14a204704ccc493733616cd1e93a0321ec`, which
+`gh api repos/actions/dependency-review-action/git/ref/tags/v5.0.1` gives
+for the tag (a lightweight tag on a commit).
+
+### 2026-12-17 — the first run (0.232)
+
+Tree: `stack-1217` at 6ff38087 (v0.230.0) plus this change.
+
+| Tool | Result here | Verdict |
+|---|---|---|
+| actionlint 1.7.12 + ShellCheck v0.12.0 | 4 findings on 9 workflows before 0.232, 0 after | All four fixed, none excepted (below) |
+| PSScriptAnalyzer 1.25.0 (PowerShell 7.7.1) | 10 files: 0 Error, 0 ParseError, 313 Warning, 176 Information | Baseline recorded at 313 |
+| Dependency review | Not run | Needs a pull request on GitHub |
+| clippy | Not run | No Rust toolchain here; baseline `null` |
+
+**actionlint's four findings**, all ShellCheck findings in `run:` blocks:
+
+| Finding | Where | Level | Verdict |
+|---|---|---|---|
+| SC2034 | `lab-screen-reader.yml`, the PostgreSQL wait loop | warning | **fixed**: the unused loop variable is `_` |
+| SC2129 | `ci.yml`, the `e2e` job's simulator build | style | **fixed**: the three `>> "$GITHUB_ENV"` lines are one grouped redirect |
+| SC2016 | `ci.yml`, the `pg_dump`/`pg_restore` wrapper | info | **fixed**: the wrapper's `$(id -u):$(id -g)` and `"$@"` (for the wrapper, not this shell, to expand) are passed as escaped `printf` arguments instead of sitting in single quotes. The written wrapper is byte-identical (compared with `cmp` here) |
+| SC2016 | `dev-status.yml`, the summary step | info | **fixed**: the JavaScript, whose template literals ShellCheck took for shell, is a quoted heredoc to `node -`; run here, it writes the same summary |
+
+**PSScriptAnalyzer's warnings by rule**: PSAvoidUsingEmptyCatchBlock 166,
+PSAvoidUsingWriteHost 54, PSUseSingularNouns 40, PSReviewUnusedParameter 21,
+PSAvoidOverwritingBuiltInCmdlets 9, PSUseApprovedVerbs 9,
+PSUseShouldProcessForStateChangingFunctions 6,
+PSUseDeclaredVarsMoreThanAssignments 6, PSUseBOMForUnicodeEncodedFile 2. By
+file, 252 of the 313 are in the four generated scripts (the signed installer
+54, its heartbeat 81, the legacy installer 52, its heartbeat 65) and 61 in
+the five tracked scripts (the compat capture prelude 24, the bootstrap 17,
+`wua.ps1` 6, the two RustDesk lab scripts 14); the runner has none. None was
+triaged as a vulnerability: the empty `catch` blocks are the installers'
+best-effort clean-ups and probes, `Write-Host` is their console output. They
+are recorded, not fixed: changing the generated scripts changes the signed
+installer's bytes, and that is its own change. No Error-level rule (for
+example a plain-text password converted to a secure string) fired.
+
+**Not covered.** The PowerShell the API assembles at run time rather than
+from a module that builds on its own: RustdeskService's `joinPs()` command
+strings and the diagnostics, monitoring and script-library bodies. Their own
+unit suites parse them under `pwsh`; PSScriptAnalyzer does not read them.
+
+**Not run on GitHub.** None of the four jobs had run on GitHub when 0.232 was
+written. Their first run there is the evidence that the downloads, the runner's
+`pwsh`, the dependency graph comparison and clippy work, and clippy's first
+count is what its baseline is to record.
 
 ## Not scanned
 

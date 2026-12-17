@@ -1388,6 +1388,40 @@ jobs:
       - name: cargo test --locked --lib
         working-directory: apps/launcher/src-tauri
         run: cargo test --locked --lib
+      # 0.232 (§224): clippy's default lints over every target. A compile
+      # error fails; warnings, each counted once, may not rise above
+      # clippy-baseline.json (null until the first run's count is recorded,
+      # and until then any warning fails). Clippy is the runner's stable
+      # toolchain's, as cargo check's compiler is; a new Rust release can
+      # bring new lints, which then show as a rise to be fixed or recorded.
+      - name: Install clippy
+        id: clippy-install
+        run: |
+          rustup component add clippy
+          rustc --version
+          cargo clippy --version
+      - name: cargo clippy --locked --all-targets
+        id: clippy
+        working-directory: apps/launcher/src-tauri
+        run: cargo clippy --locked --all-targets --message-format=json > "$RUNNER_TEMP/clippy.json"
+      - name: Clippy gate
+        id: clippy-gate
+        run: node scripts/scan-gate.mjs --clippy "$RUNNER_TEMP/clippy.json" --clippy-baseline apps/launcher/src-tauri/clippy-baseline.json --result-out "$RUNNER_TEMP/clippy-gate.json"
+      - name: Clippy result
+        if: ${{ always() }}
+        env:
+          INSTALL: ${{ steps.clippy-install.outcome }}
+          SCAN: ${{ steps.clippy.outcome }}
+          GATE: ${{ steps.clippy-gate.outcome }}
+        run: node scripts/check-result.mjs --check clippy --tool "$(cargo clippy --version 2>/dev/null || echo clippy)" --install "$INSTALL" --step "scan=$SCAN" --step "gate=$GATE" --gate-result "$RUNNER_TEMP/clippy-gate.json" --out "$RUNNER_TEMP/check-result/clippy.json"
+      - name: Keep the clippy result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-result-clippy
+          path: ${{ runner.temp }}/check-result/clippy.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # The end-to-end suites, against a disposable Postgres. Until 0.30.1 these
   # ran only by hand while .github/SECURITY.md said CI ran them. Each suite
@@ -1441,9 +1475,11 @@ jobs:
           go build -o "$RUNNER_TEMP/rem0te-release" ./cmd/rem0te-release
           go build -o "$RUNNER_TEMP/rem0te-action-sim" ./cmd/rem0te-action-sim
           go build -o "$RUNNER_TEMP/rem0te-remote-sim" ./cmd/rem0te-remote-sim
-          echo "RELEASE_BIN=$RUNNER_TEMP/rem0te-release" >> "$GITHUB_ENV"
-          echo "ACTION_SIM=$RUNNER_TEMP/rem0te-action-sim" >> "$GITHUB_ENV"
-          echo "REMOTE_SIM=$RUNNER_TEMP/rem0te-remote-sim" >> "$GITHUB_ENV"
+          {
+            echo "RELEASE_BIN=$RUNNER_TEMP/rem0te-release"
+            echo "ACTION_SIM=$RUNNER_TEMP/rem0te-action-sim"
+            echo "REMOTE_SIM=$RUNNER_TEMP/rem0te-remote-sim"
+          } >> "$GITHUB_ENV"
       # The own Apple MDM suite (0.84): mdmb, a simulated iPhone (MIT), pinned
       # by commit, and step-ca v0.30.2, pinned by the release tarball's SHA-256
       # (the same pin as deploy/mdm-ca/rem0te-mdm-ca-setup.sh).
@@ -1481,7 +1517,9 @@ jobs:
           sudo apt-get install -y wixl msitools
           sudo install -d /usr/lib/postgresql/16/bin
           for t in pg_dump pg_restore; do
-            printf '#!/bin/sh\nexec docker run --rm -i --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp -w /tmp postgres:16 %s "$@"\n' "$t" \
+            # The wrapper's $(id …) and "$@" are for the wrapper to expand, so
+            # they are passed escaped, as arguments (actionlint: SC2016).
+            printf '#!/bin/sh\nexec docker run --rm -i --network host --user "%s" -v /tmp:/tmp -w /tmp postgres:16 %s "%s"\n' "\$(id -u):\$(id -g)" "$t" "\$@" \
               | sudo tee /usr/lib/postgresql/16/bin/$t >/dev/null
             sudo chmod 755 /usr/lib/postgresql/16/bin/$t
           done
