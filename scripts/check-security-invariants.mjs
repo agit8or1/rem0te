@@ -17,6 +17,7 @@ import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory
 import { auditWorkflow } from './lib/workflow-audit.mjs';
 import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
+import { inlineScannedFiles, repositoryExceptionProblems } from './lib/scan-exceptions-repo.mjs';
 import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19104,11 +19105,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /^select = \[[^\]]+\]$/m.test(ruffToml) && !/^\s*(ignore|extend-ignore|per-file-ignores|extend-per-file-ignores|unfixable|exclude|extend-exclude)\s*=|\[lint\.per-file-ignores\]/m.test(ruffToml), 'ruff.toml');
   let reg = { entries: [], problems: ['unreadable'] };
   try { reg = readScanExceptions(read('.scan-exceptions.json')); } catch (e) { reg.problems = [e.message]; }
-  const pyFiles = execFileSync('git', ['ls-files', '-z', '*.py'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
-  const pubTs = readdirSync(join(ROOT, 'apps/api/src/public')).filter((n) => n.endsWith('.ts')).map((n) => `apps/api/src/public/${n}`);
-  const scanned = [...trackedShellFiles(ROOT), ...pubTs].map((p) => ({ tool: 'shellcheck', path: p }))
-    .concat(pyFiles.flatMap((p) => [{ tool: 'ruff', path: p }, { tool: 'bandit', path: p }]))
-    .map((f) => ({ ...f, text: read(f.path) }));
+  // From 0.225 (§220) the files are gathered in one place, the files Semgrep reads included.
+  const scanned = inlineScannedFiles(ROOT);
   const recon = reconcileExceptions(reg.entries, scanned, { pathExists: (p) => existsSync(join(ROOT, p)) });
   check('§219: every exception the four tools use is in .scan-exceptions.json with a reason, evidence, owner and a review date not passed; none is a blanket; none is stale',
     reg.problems.length === 0 && recon.length === 0 && reg.entries.length >= 1, [...reg.problems, ...recon].join('\n      '));
@@ -19121,6 +19119,33 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && p219 > 0 && md.slice(p219, p219 + 6000).includes('.scan-exceptions.json') && /## ShellCheck, cargo-audit, Bandit and Ruff \(0\.224\)/.test(read('docs/security-scans.md')),
     'unit-security-scans.mjs / docs');
   console.log('\n§219 ShellCheck, cargo-audit, Bandit and Ruff, and the exception register (0.224)');
+}
+
+{
+  // §220 (0.225): Semgrep, Trivy and Gitleaks exceptions carry the standards' §9 fields, in the one register (ENGINEERING_STANDARDS.md §9).
+  const lib = read('scripts/lib/scan-exceptions.mjs');
+  const repo = repositoryExceptionProblems(ROOT);
+  const byTool = (t) => repo.entries.filter((e) => e?.tool === t).length;
+  check('§220: every inline Semgrep suppression, .trivyignore.yaml entry, .gitleaks.toml allowlist and .semgrepignore pattern is in .scan-exceptions.json with a reason, evidence, owner and a review date not passed, one to one; .semgrep-gate.json\'s entries carry the same fields',
+    repo.problems.length === 0 && ['semgrep', 'trivy', 'gitleaks', 'semgrepignore'].every((t) => byTool(t) >= 1), repo.problems.join('\n      '));
+  check('§220: a Semgrep suppression is found wherever Semgrep reads (any file .semgrepignore does not exclude), and one naming no rule is a blanket',
+    /const SEMGREP_MARK = \/\[ \]nosem\(\?:grep\)\?\/gi;/.test(lib) && /a Semgrep suppression with no rule id is a blanket suppression/.test(lib)
+      && /'--exclude-from=\.semgrepignore'/.test(read('scripts/lib/scan-exceptions-repo.mjs')), 'scripts/lib/scan-exceptions.mjs');
+  check('§220: one shared validator (governanceProblems) for the register and .semgrep-gate.json, and scan-gate refuses an exceptions file that fails it',
+    /export function governanceProblems\(/.test(lib) && /for \(const p of governanceProblems\(e, today\)\) bad\(p\);/.test(lib)
+      && /for \(const p of governanceProblems\(e, today\)\) problems\.push/.test(lib)
+      && /const problems = semgrepGateProblems\(cfg, today\);\n  if \(problems\.length\) throw/.test(read('scripts/scan-gate.mjs')), 'scan-exceptions.mjs / scan-gate.mjs');
+  check('§220: Trivy\'s review date is its expired_at, one date in both files; the native files Trivy and Gitleaks read are parsed strictly (an unreadable one is a problem, not empty)',
+    /is not the file's expired_at/.test(lib) && /not understood/.test(lib) && /targets no rules \(it would apply to every rule\)/.test(lib), 'scripts/lib/scan-exceptions.mjs');
+  const unit = read('scripts/unit-security-scans.mjs');
+  const md = read('docs/security-invariants.md');
+  const p220 = md.indexOf('§220 (0.225)');
+  check('§220: unit-security-scans (CI) proves each reconciliation and refusal; docs/security-invariants.md and docs/security-scans.md describe them',
+    unit.includes("console.log('\\nSemgrep, Trivy and Gitleaks exceptions in the register (0.225, §220)');")
+      && unit.includes('the repository: every Semgrep, Trivy, Gitleaks and .semgrepignore exception is registered with its §9 fields, and nothing is stale')
+      && p220 > 0 && md.slice(p220, p220 + 6000).includes('.scan-exceptions.json') && /## One register for every scanner's exceptions \(0\.225\)/.test(read('docs/security-scans.md')),
+    'unit-security-scans.mjs / docs');
+  console.log('\n§220 Semgrep, Trivy and Gitleaks exceptions in the register (0.225)');
 }
 
 if (failures.length > 0) {

@@ -1,38 +1,62 @@
 {
-  "$comment": "Semgrep's blocking exceptions (0.195; scripts/scan-gate.mjs, docs/security-scans.md). scan-gate blocks an unsuppressed Semgrep result at error level that is not tagged LOW or MEDIUM CONFIDENCE, and any error notification (a file Semgrep could not scan). An entry here accepts one rule at one path, or one known parse error, and must say why. A false positive in shipped code is an inline `nosemgrep: <rule-id> -- <reason>` on its line instead. Never a directory, never a wildcard.",
+  "$comment": "Semgrep's blocking exceptions (0.195; scripts/scan-gate.mjs, docs/security-scans.md). scan-gate blocks an unsuppressed Semgrep result at error level that is not tagged LOW or MEDIUM CONFIDENCE, and any error notification (a file Semgrep could not scan). An entry here accepts one rule at one path, or one known parse error, and must say why. A false positive in shipped code is an inline `nosemgrep: <rule-id> -- <reason>` on its line instead, registered in .scan-exceptions.json. Never a directory, never a wildcard. From 0.225 (§220, ENGINEERING_STANDARDS.md §9) every entry also carries its evidence, an owner and a review date at most a year ahead; scan-gate refuses the file, and check-security-invariants fails, when one is missing or has passed.",
   "accepted": [],
   "knownParseErrors": [
     {
       "path": ".github/workflows/ci.yml",
-      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full."
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full.",
+      "evidence": "The parse error is in the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); §177's workflow audit (scripts/lib/workflow-audit.mjs, run by check-security-invariants.mjs and unit-security-scans.mjs in CI) reads every workflow in full.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": ".github/workflows/lab-posix.yml",
-      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full."
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full.",
+      "evidence": "The parse error is in the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); §177's workflow audit (scripts/lib/workflow-audit.mjs, run by check-security-invariants.mjs and unit-security-scans.mjs in CI) reads every workflow in full.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": ".github/workflows/lab-screen-reader.yml",
-      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full. Also an internal matching error in two curl rules (2026-12-10)."
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full. Also an internal matching error in two curl rules (2026-12-10).",
+      "evidence": "The parse error is in the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); §177's workflow audit (scripts/lib/workflow-audit.mjs, run by check-security-invariants.mjs and unit-security-scans.mjs in CI) reads every workflow in full.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": ".github/workflows/lab-windows.yml",
-      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full. Also an internal matching error in two curl rules (2026-12-10)."
+      "reason": "Semgrep 1.189 cannot parse a GitHub `${{ }}` expression inside this workflow's run steps, so it scans the file partly; the workflow audit (§177, scripts/lib/workflow-audit.mjs) reads every workflow in full. Also an internal matching error in two curl rules (2026-12-10).",
+      "evidence": "The parse error is in the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); §177's workflow audit (scripts/lib/workflow-audit.mjs, run by check-security-invariants.mjs and unit-security-scans.mjs in CI) reads every workflow in full.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": "deploy/release/lib.sh",
-      "reason": "Valid Bash that Semgrep 1.189's parser rejects (base-8 arithmetic, `8#$mode`), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (base-8 arithmetic, `8#$mode`), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI).",
+      "evidence": "Listed by the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); unit-security-scans.mjs (CI) runs bash -n on the file, and ShellCheck reads it in full from 0.224.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": "deploy/release/rem0te-signed-setup.sh",
-      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a command substitution inside a parameter default), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a command substitution inside a parameter default), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI).",
+      "evidence": "Listed by the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); unit-security-scans.mjs (CI) runs bash -n on the file, and ShellCheck reads it in full from 0.224.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": "deploy/release/rem0te-signed-status",
-      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a command substitution inside a parameter default), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a command substitution inside a parameter default), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI).",
+      "evidence": "Listed by the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); unit-security-scans.mjs (CI) runs bash -n on the file, and ShellCheck reads it in full from 0.224.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     },
     {
       "path": "scripts/run-e2e.sh",
-      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a `/dev/tcp` redirection in a subshell), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI)."
+      "reason": "Valid Bash that Semgrep 1.189's parser rejects (a `/dev/tcp` redirection in a subshell), so it scans the file partly; `bash -n` accepts it (unit-security-scans.mjs, in CI).",
+      "evidence": "Listed by the gate's first run on GitHub (PR #350, run 49044578500, docs/security-scans.md 0.195); unit-security-scans.mjs (CI) runs bash -n on the file, and ShellCheck reads it in full from 0.224.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
     }
   ]
 }
