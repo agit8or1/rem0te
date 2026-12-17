@@ -259,6 +259,14 @@ jobs:
       - name: Verified Linux and macOS install (unit)
         run: node apps/api/scripts/unit-posix-verify.mjs
 
+      # macOS's verifier (0.229, §197, sec.posix-install-macos-verifier): the
+      # bootstrap's own JavaScript Ed25519, its exact lines, under Node against
+      # Node's crypto.verify (OpenSSL): RFC 8032 vectors, 400 random
+      # signatures and damaged copies, S >= L, small- and mixed-order points,
+      # non-canonical encodings. Node is not osascript: no Mac runs it here.
+      - name: Verified macOS install's own Ed25519 verifier (unit)
+        run: node apps/api/scripts/unit-posix-ed25519-js.mjs
+
       # The verified Windows first install (0.209, §204): the PowerShell
       # bootstrap's own Ed25519 verifier against RFC 8032 vectors, Node
       # signatures and forgeries, then the bootstrap against a loopback portal

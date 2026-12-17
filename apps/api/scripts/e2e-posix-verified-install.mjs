@@ -37,6 +37,15 @@
  *   RELEASE_BIN=/path/to/rem0te-release \
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-posix-verified-install.mjs
  *
+ *   - 0.229 (sec.posix-install-macos-verifier): macOS's case — no openssl
+ *     that verifies Ed25519 (a stand-in for LibreSSL 3.3 first on PATH), so
+ *     the bootstrap's own JavaScript verifier, run by a Node stand-in for
+ *     osascript (lib/posix-jxa-standin.mjs), verifies the release tool's
+ *     signatures: a genuine installer verifies and runs under every shell, a
+ *     changed one and a wrong root pin are refused, a root rotation is
+ *     followed. **Node is not osascript: real osascript on a real Mac has
+ *     not run this.**
+ *
  * Scratch databases only; port 4887 (POSIX_INSTALL_API_PORT). Never runs the
  * installer as root: as root it only verifies (--verify-only). macOS is not
  * exercised: there is no Mac here, and the macOS installer is only verified.
@@ -49,6 +58,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearTimeout } from 'node:timers';
+import { jxaStandin } from './lib/posix-jxa-standin.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -129,13 +139,13 @@ let stateN = 0;
 // the bootstrap once, but this suite runs it back to back, so each run waits
 // out the previous one's second rather than meeting a 429 the bootstrap refuses on.
 const pace = () => new Promise((r) => setTimeout(r, 1100));
-async function boot({ shell = shells[0][1], pin = ROOT_PIN, args = [], state = path.join(work, `state-${++stateN}`) } = {}) {
+async function boot({ shell = shells[0][1], pin = ROOT_PIN, args = [], state = path.join(work, `state-${++stateN}`), pathPrefix = '' } = {}) {
   const [cmd, ...pre] = shell.split(' ');
   await pace();
   return new Promise((resolve) => {
     const c = spawn(cmd, [...pre, BOOT, '--portal', PORTAL, '--root-sha256', pin, '--relay-host', RELAY, '--relay-key', RKEY, '--token', TOKEN,
       '--platform', 'linux', '--state-file', state, ...(IS_ROOT ? ['--verify-only'] : []), ...args],
-    { cwd: work, env: { PATH: process.env.PATH, HOME: work, TMPDIR: work } });
+    { cwd: work, env: { PATH: pathPrefix ? `${pathPrefix}:${process.env.PATH}` : process.env.PATH, HOME: work, TMPDIR: work } });
     let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
     const t = setTimeout(() => c.kill('SIGKILL'), 180_000);
     c.on('close', (code) => { clearTimeout(t); resolve({ code, out, state }); });
@@ -325,12 +335,39 @@ async function main() {
       'the API\'s verified command runs: the bootstrap\'s digest checks, then the signed chain and the signed RustDesk version verify', out.o);
   }
 
+  section('macOS\'s case: no openssl verifies Ed25519, so the bootstrap\'s own JavaScript verifier (Node standing in for osascript)');
+  {
+    const JXA = jxaStandin(path.join(work, 'jxa'));
+    const JXA_LINE = /verifier: this installer's Ed25519 \(JavaScript\) under \S*osascript, SHA-512 by \S*openssl/;
+    for (const [n, sp] of shells) {
+      const r = await boot({ shell: sp, pathPrefix: JXA });
+      const ok = JXA_LINE.test(r.out) && /verified: linux\/install\.sh, release 99\.1\.0/.test(r.out) && /verified: RustDesk 1\.4\.7/.test(r.out);
+      if (IS_ROOT) check(r.code === 0 && ok, `${n}: the JavaScript verifier verifies the release tool's signatures (as root this suite only verifies)`, r.out);
+      else check(ok && /ERROR: Run as root/.test(r.out) && !/Nothing was changed/.test(r.out), `${n}: the JavaScript verifier verifies the release tool's signatures, then the signed linux/install.sh ran as far as its root check`, r.out);
+    }
+    const linuxTarget2 = path.join(repo, 'targets', 'linux', `${sha(linuxBytes)}.install.sh`);
+    const orig = readFileSync(linuxTarget2);
+    const marker = path.join(work, 'm-jxa');
+    const line = '# Re-run this script at any time to update the server config.';
+    writeFileSync(linuxTarget2, Buffer.from(orig.toString('utf8').replace(line, `touch ${marker} #`.padEnd(line.length, 'x'))));
+    let r = await boot({ pathPrefix: JXA });
+    check(r.code !== 0 && JXA_LINE.test(r.out) && /refused: linux\/install\.sh does not match signed targets metadata/.test(r.out) && !existsSync(marker), 'through it: a changed installer is refused, the marker never created', r.out);
+    writeFileSync(linuxTarget2, orig);
+    r = await boot({ pathPrefix: JXA, pin: sha('another root') });
+    check(r.code !== 0 && /refused: the portal's root of trust/.test(r.out), 'through it: a root that is not the pinned one is refused', r.out);
+    r = await boot({ pathPrefix: jxaStandin(path.join(work, 'jxa-accept-all'), 'accept-all'), args: ['--verify-only'] });
+    check(r.code !== 0 && /refused: no openssl on this computer verifies Ed25519 signatures, and neither does this installer's own verifier/.test(r.out) && !/verified:/.test(r.out),
+      'an osascript that says "valid" to everything is never used: refused before anything is verified', r.out);
+  }
+
   section('Root rotation by the release tool');
   {
     rel('rotate-root', '-repo', repo, '-old-root-key', K('r1'), '-old-root-key', K('r2'));
     rel('refresh', '-repo', repo, '-snapshot-key', K('snapshot'), '-timestamp-key', K('timestamp'));
     const r = await boot({ args: ['--verify-only'] });
     check(r.code === 0 && /root v2/.test(r.out), 'root v2, signed by the old and new root keys, is followed from the pinned v1', r.out);
+    const j = await boot({ args: ['--verify-only'], pathPrefix: jxaStandin(path.join(work, 'jxa-rot')) });
+    check(j.code === 0 && /root v2/.test(j.out) && /\(JavaScript\) under/.test(j.out), 'and with the JavaScript verifier (Node standing in for osascript)', j.out);
   }
 }
 

@@ -215,9 +215,23 @@ guards against, so **compare them once with `sudo rem0te-signed-status` on
 the server** (it prints `root pin` and `bootstrap` under *Linux/macOS*) and
 keep them. On a **signed only** server (Settings → Security → Update signing)
 the console offers only the verified command; otherwise it also shows the
-one-liner, labelled *unverified*. A Mac needs OpenSSL 3 for the check
-(`brew install openssl@3`): macOS's own `openssl` cannot verify the
-signatures, and the bootstrap stops before installing anything without it.
+one-liner, labelled *unverified*.
+
+**On a Mac (0.229).** macOS's own `/usr/bin/openssl` is LibreSSL 3.3, which
+cannot verify Ed25519. The bootstrap uses Homebrew's `openssl@3` when it is
+there (or `--openssl PATH`); otherwise it now uses its own Ed25519 verifier,
+written in JavaScript inside the bootstrap (so the bootstrap's pinned SHA-256
+covers it) and run by macOS's `/usr/bin/osascript`, with LibreSSL computing
+only the SHA-512. **macOS 11 or later** is needed (the verifier uses
+JavaScript's BigInt). Like openssl, it must first accept an RFC 8032
+signature and refuse a damaged one and one over another message; if it
+cannot, or `osascript` is missing or fails, the bootstrap stops before
+installing anything, exactly as before, and `brew install openssl@3` is the
+way forward. The output's `verifier:` line says which was used. **Honest
+caveat:** the JavaScript is proved against OpenSSL on Linux in CI (under
+Node; once by hand under JavaScriptCore, by way of Bun), and the whole
+install path has run with Node standing in for `osascript`; real `osascript`
+on a real Mac has not run it yet.
 `--verify-only` checks and runs nothing; `--uninstall` checks and then runs
 the signed installer's uninstall. It has not yet run on a real Linux or macOS
 endpoint; see `docs/security-invariants.md` §197.

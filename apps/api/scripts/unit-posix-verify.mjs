@@ -26,6 +26,17 @@
  * against hostile environments, as this user: it stops at "Run as root"
  * with good values and before that with bad ones. macOS paths (Homebrew
  * openssl, /Library/Rem0te) are not exercised here: there is no Mac.
+ *
+ * 0.229 (sec.posix-install-macos-verifier): macOS's case, with no openssl
+ * that verifies Ed25519 (a stand-in for LibreSSL 3.3 first on PATH) and the
+ * bootstrap's own JavaScript verifier run by a stand-in for osascript that is
+ * Node (lib/posix-jxa-standin.mjs): a genuine installer verifies and runs
+ * under every shell, and the refusals hold through it — a changed installer,
+ * a signature by the wrong key, bytes one space off, a threshold not met, a
+ * newer root not signed by the old one; a verifier that accepts anything, one
+ * that errors, a wrong SHA-512, and no osascript at all stop before anything
+ * is fetched. **Node is not osascript: real osascript on a real Mac has not
+ * run this.** unit-posix-ed25519-js.mjs proves the JavaScript itself.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto';
@@ -36,6 +47,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearTimeout } from 'node:timers';
+import { jxaStandin } from './lib/posix-jxa-standin.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..', '..', '..');
@@ -253,6 +265,53 @@ console.log('\nRefused before anything runs');
   const fake = path.join(work, 'fake-openssl'); mkdirSync(fake, { recursive: true });
   writeFileSync(path.join(fake, 'openssl'), '#!/bin/sh\ncase "$1" in dgst) exec /usr/bin/env openssl "$@" ;; base64) exec /usr/bin/env openssl "$@" ;; esac\nexit 0\n'); chmodSync(path.join(fake, 'openssl'), 0o755);
   check(refused(await boot({ args: ['--openssl', path.join(fake, 'openssl')] }), /cannot verify Ed25519/), 'an openssl that "verifies" anything is not used');
+}
+
+// ── macOS's case: no openssl verifies Ed25519; the bootstrap's own verifier ─
+console.log('\nNo openssl verifies Ed25519 (macOS\'s LibreSSL 3.3): the bootstrap\'s JavaScript verifier, under a Node stand-in for osascript');
+{
+  const JXA = jxaStandin(path.join(work, 'jxa-good'));
+  const jx = (o = {}) => boot({ ...o, pathPrefix: JXA });
+  const JXA_LINE = /verifier: this installer's Ed25519 \(JavaScript\) under \S*osascript, SHA-512 by \S*openssl/;
+  for (const [sn, sp] of shells) {
+    W = world();
+    const r = await jx({ shell: sp });
+    check(r.code === 0 && JXA_LINE.test(r.out) && r.ran?.includes(`REM0TE_RELAY_HOST=${RELAY}`) && r.ran.includes('REM0TE_RUSTDESK_VERSION=1.4.6')
+      && /verified: linux\/install\.sh, release 9\.9\.9/.test(r.out), `${sn}: the JavaScript verifier is chosen, the chain verifies, the installer runs`, r.out);
+  }
+  W = world(); W.serveInstaller = Buffer.concat([STANDIN, Buffer.from('touch /tmp/pwned\n')]);
+  check(refused(await jx(), /length|does not match|could not fetch/), 'through it: a changed installer is refused');
+  W = world({ tsSigner: K.targets });
+  check(refused(await jx(), /timestamp metadata is not signed by a threshold of the timestamp keys/), 'through it: a timestamp signed by the targets key is refused');
+  W = world(); W.mangleSigned = true;
+  check(refused(await jx(), /not signed/), 'through it: canonical bytes one space off what was signed are refused');
+  W = world(); W.extraSigs = `${K.timestamp.id} ${'0'.repeat(128)}\n`;
+  check((await jx()).code === 0, 'through it: a bad signature next to the real one changes nothing');
+  W = world(); W.meta['timestamp.json'] = JSON.stringify({ ...JSON.parse(W.meta['timestamp.json']), signatures: [] });
+  check(refused(await jx(), /not signed/), 'through it: a timestamp with no signatures is refused');
+  const v2 = rootSigned(2, [K.r2, K.r3, K.r4], K.timestamp2);
+  W = world({ rootV2: signDoc(v2, [K.r1, K.r2, K.r3, K.r4]), tsKey: K.timestamp2 });
+  check((await jx()).code === 0, 'through it: a root rotation signed by both roots is followed');
+  W = world({ rootV2: signDoc(v2, [K.r4, K.r2]), tsKey: K.timestamp2 });
+  check(refused(await jx(), /root version 2 is not signed by a threshold of root version 1/), 'through it: a newer root signed by only one old root key is refused');
+  // A verifier that does not work is never used, and nothing is fetched.
+  W = world();
+  for (const [variant, why] of [['accept-all', 'an osascript that says "valid" to everything'], ['error', 'an osascript that fails (as one without BigInt would)']]) {
+    const r = await boot({ pathPrefix: jxaStandin(path.join(work, `jxa-${variant}`), variant) });
+    check(refused(r, /no openssl on this computer verifies Ed25519 signatures, and neither does this installer's own verifier under osascript/) && requests.length === 0,
+      `${why}: refused before any request, nothing run`, r.out);
+  }
+  // The first openssl on PATH computing a wrong SHA-512 is passed over: /usr/bin/openssl (macOS's own) if it is right, otherwise nothing.
+  const bad = await boot({ pathPrefix: jxaStandin(path.join(work, 'jxa-bad-sha512'), 'bad-sha512'), args: ['--verify-only'] });
+  if (existsSync('/usr/bin/openssl')) check(bad.code === 0 && /SHA-512 by \/usr\/bin\/openssl/.test(bad.out), 'an openssl first on PATH whose SHA-512 is wrong is passed over for /usr/bin/openssl', bad.out);
+  else check(refused(bad, /neither does this installer's own verifier/) && requests.length === 0, 'an openssl whose SHA-512 is wrong, and no other: refused before any request', bad.out);
+  // No osascript at all (Linux without an Ed25519 openssl, or a Mac where it is missing): stops as before 0.229.
+  const noOsa = path.join(work, 'jxa-none'); jxaStandin(noOsa); rmSync(path.join(noOsa, 'osascript'));
+  const r = await boot({ pathPrefix: noOsa });
+  check(refused(r, /no openssl on this computer verifies Ed25519 signatures.*brew install openssl@3/) && requests.length === 0, 'no osascript and no Ed25519 openssl: refused before any request, as before', r.out);
+  // --openssl names one: no fallback to the JavaScript verifier.
+  const lib = await boot({ pathPrefix: JXA, args: ['--openssl', path.join(JXA, 'openssl')] });
+  check(refused(lib, /cannot verify Ed25519/) && !JXA_LINE.test(lib.out), '--openssl naming one that cannot verify Ed25519: refused, the JavaScript verifier is not tried instead', lib.out);
 }
 
 // ── Root rotation ───────────────────────────────────────────────────────────

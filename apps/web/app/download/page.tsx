@@ -163,7 +163,7 @@ function PosixCommands({ os, info, apiBase, legacy }: { os: PosixOs; info: Posix
             release signs{info.rustdeskVersion ? ` (RustDesk ${info.rustdeskVersion})` : ''}. Pinned: root of trust{' '}
             <span className="font-mono break-all">{info.rootSha256}</span>, bootstrap{' '}
             <span className="font-mono break-all">{info.bootstrapSha256}</span>. Your technician can confirm both.
-            {os === 'macos' && ' A Mac needs OpenSSL 3 (brew install openssl@3) to check the signatures; without it the script stops before installing anything.'}
+            {os === 'macos' && ' On macOS 11 or later the script checks the signatures with its own verifier; if it says no verifier works, install OpenSSL 3 (brew install openssl@3). It stops before installing anything unchecked.'}
           </p>
         </>
       )}
