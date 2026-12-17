@@ -46,12 +46,19 @@ on:
   schedule:
     - cron: '17 4 * * 1'   # weekly, Monday 04:17 UTC: the full-history secret scan
   workflow_dispatch:
+  # 0.233 (§225): weekly-quality.yml runs these jobs as they are, rather than a
+  # copy. github.event_name there is the caller's (schedule or
+  # workflow_dispatch), so Gitleaks reads all history and the remediation
+  # clock is strict, as on a scheduled run here.
+  workflow_call:
 
 permissions:
   contents: read
 
+# github.workflow is the caller's name when weekly-quality.yml calls this, so a
+# push to main does not cancel the weekly run's scans, nor they the push's.
 concurrency:
-  group: security-scans-${{ github.ref }}
+  group: security-scans-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

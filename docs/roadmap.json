@@ -6934,7 +6934,7 @@
         "scripts/check-security-invariants.mjs"
       ],
       "readiness": "none",
-      "note": "0.232 (§224): ci.yml launcher-rust runs cargo clippy --locked --all-targets --message-format=json after cargo test; a compile error blocks and warnings, counted once each, may not rise above apps/launcher/src-tauri/clippy-baseline.json. NOT RUN here (no Rust toolchain or Tauri system libraries on this host), so the baseline is null and any warning blocks until the first CI run's count is read and recorded. Clippy is the runner's stable toolchain's. unit-security-scans.mjs proves the gate (dedupe across targets, the baseline, an unfinished build). Readiness none: it has not run on GitHub."
+      "note": "0.232 (§224): ci.yml launcher-rust runs cargo clippy --locked --all-targets --message-format=json after cargo test; a compile error blocks and warnings, counted once each, may not rise above apps/launcher/src-tauri/clippy-baseline.json. NOT RUN here (no Rust toolchain or Tauri system libraries on this host), so the baseline is null and any warning blocks until the first CI run's count is read and recorded. Clippy is the runner's stable toolchain's. unit-security-scans.mjs proves the gate (dedupe across targets, the baseline, an unfinished build). 0.233: the first CI run on GitHub (pull request #377, 2026-12-17, clippy 0.1.100) reported 0 warnings; the baseline records 0 with its date, so any warning now blocks. Readiness none: CI on GitHub is not a lab or production machine."
     },
     {
       "id": "sec.check-result-states",
@@ -6980,6 +6980,155 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.232 (§224): the dependency review lists each changed dependency's licence but denies none, because no licence policy has been set; which licences to allow or deny is the owner's decision."
+    },
+    {
+      "id": "quality.weekly-workflow",
+      "area": "releases",
+      "title": "A weekly comprehensive quality run with one report that never counts a check that did not run as passed",
+      "docs": "docs/quality-metrics.md",
+      "release": "0.233.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.233 (§225): .github/workflows/weekly-quality.yml, Saturday off the hour and workflow_dispatch, contents: read. Calls security-scans.yml through workflow_call (its jobs, not a copy), then jobs for dependencies (pnpm audit --prod and --dev recorded separately, deprecated packages in pnpm-lock.yaml marked production or not, Node support from the CI pins against the release schedule; Go and Rust UNAVAILABLE offline), maintainability (jscpd, ESLint complexity and max-lines in a run of their own) and regression (pnpm build, every unit suite ci.yml's check job runs, parsed from it, under NODE_V8_COVERAGE and c8; bundle size; start-up NOT RUN). scripts/quality-report.mjs writes quality-report.json (artifact, 30 days) and the step summary; a cancelled, skipped, missing or failed job is never PASS. Measured here: 182/184 suites passed. The weekly workflow has not run on GitHub; the figures were measured on the development host, so readiness none."
+    },
+    {
+      "id": "quality.coverage-baseline",
+      "area": "releases",
+      "title": "API line coverage under the unit suites is measured and may not fall",
+      "docs": "docs/quality-metrics.md",
+      "release": "0.233.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.233 (§225): c8 12.0.0 over a fresh nest build of apps/api, --all so every compiled file counts whether loaded or not, c8's default exclusions replaced; source maps put it on apps/api/src. Baseline 63.9% of lines overall (713 files) and 64.01% in the security-sensitive directories (137 files: auth, mfa, passkeys, sso, sessions, apikeys, rbac, effective-permissions, msa, offboarding, enrollment, approval-signer, update-trust, audit, containment, remote-access, launcher, config). The weekly run fails on a fall of more than 0.5 points and warns while a target is unmet. The web app and the Go agent have no coverage figure (quality.coverage-web-agent). The weekly workflow has not run on GitHub; the figures were measured on the development host, so readiness none."
+    },
+    {
+      "id": "quality.duplication-baseline",
+      "area": "releases",
+      "title": "Duplicated code is measured and may not rise",
+      "docs": "docs/quality-metrics.md",
+      "release": "0.233.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.233 (§225): jscpd 5.4.3 (a pinned devDependency) over the TypeScript and TSX of apps/api/src and apps/web/app, components and lib, *.generated.ts left out: 3.09% of lines duplicated (661 clones, 6805 of 219991 lines in 1047 files; jscpd leaves files under its 50-token minimum out of the denominator). Under the directive's 5% target. The weekly run fails above baseline plus 0.25 points. The weekly workflow has not run on GitHub; the figures were measured on the development host, so readiness none."
+    },
+    {
+      "id": "quality.complexity-baseline",
+      "area": "releases",
+      "title": "Functions over complexity 20 and files over 1000 code lines are counted and may not increase",
+      "docs": "docs/quality-metrics.md",
+      "release": "0.233.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.233 (§225): ESLint 10.16.0 (the API's) with an inline config of only complexity (max 20) and max-lines (1000, blank lines and comments not counted), inline directives ignored, not the lint config: 476 functions over 20 (highest 229, the heartbeat) and 6 files over 1000 code lines in 1077 files. Report only on the legacy figures; the weekly run fails when either count rises. Bringing them down is quality.complexity-reduction. The weekly workflow has not run on GitHub; the figures were measured on the development host, so readiness none."
+    },
+    {
+      "id": "quality.bundle-size-baseline",
+      "area": "releases",
+      "title": "The web client JavaScript size is measured weekly against a baseline",
+      "docs": "docs/quality-metrics.md",
+      "release": "0.233.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.233 (§225): the sum of every .js file under apps/web/.next/static after next build 16.5.1: 9935200 bytes (2819429 gzipped) in 168 files. The weekly run warns above +10%; it never fails on size. Per-route first-load size is not measured. The weekly workflow has not run on GitHub; the figures were measured on the development host, so readiness none."
+    },
+    {
+      "id": "quality.startup-time",
+      "area": "releases",
+      "title": "API start-up time is measured on a scratch stack in the weekly run",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building quality.weekly-workflow (0.233): the API does not start without PostgreSQL and its secrets, and the weekly run provisions neither, so start-up time is reported NOT RUN with that reason. Needs a Postgres service container, scratch secrets and a timed start to the health route, in the regression job."
+    },
+    {
+      "id": "quality.coverage-target-80",
+      "area": "releases",
+      "title": "API line coverage reaches the 80% overall target",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "The directive's overall target (2026-12-17). Measured in 0.233: 63.9% of API lines under the unit suites. No test was written toward it in 0.233; the weekly run reports the gap as a WARNING and fails only on a fall."
+    },
+    {
+      "id": "quality.coverage-target-90",
+      "area": "releases",
+      "title": "API line coverage reaches the 90% long-term target",
+      "docs": "docs/quality-metrics.md",
+      "scope": "future",
+      "scopeReason": "The directive's long-term target (2026-12-17); 80% overall (quality.coverage-target-80) comes first.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Measured in 0.233: 63.9% of API lines."
+    },
+    {
+      "id": "quality.coverage-security-95",
+      "area": "releases",
+      "title": "Security-sensitive API code reaches 95% line coverage",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "The directive's target for security-sensitive code. Measured in 0.233: 64.01% of lines in the security-sensitive directories (137 files). The end-to-end suites exercise much of this code against a real database, but they are not under coverage."
+    },
+    {
+      "id": "quality.coverage-new-code-90",
+      "area": "releases",
+      "title": "New code is held to 90% line coverage",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "The directive's new-code target. Nothing measures coverage of a change's own lines: the weekly run compares the whole API's figure with the baseline. Needs per-pull-request coverage of the changed lines, which means building and running the suites under coverage on every pull request."
+    },
+    {
+      "id": "quality.coverage-web-agent",
+      "area": "releases",
+      "title": "Coverage figures for the web app and the Go agent",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building quality.coverage-baseline (0.233): only the API is measured. The web unit suites test apps/web/lib through their own loaders, not under c8, and the agent's go test runs with no -cover profile."
+    },
+    {
+      "id": "quality.complexity-reduction",
+      "area": "releases",
+      "title": "Functions over complexity 20 and modules over 1000 lines are brought down",
+      "docs": "docs/quality-metrics.md",
+      "scope": "future",
+      "scopeReason": "Refactoring legacy functions is not this release's work; the weekly run only stops the counts rising (quality.complexity-baseline).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Measured in 0.233: 476 functions over 20 and 6 files over 1000 code lines; the largest are listed in docs/quality-metrics.md."
     }
   ]
 }

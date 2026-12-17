@@ -144,19 +144,24 @@ measured.
 
 ## Coverage
 
-Code coverage is **not yet measured**. The targets below come from the
-standards (§13.6) and are targets, not measurements:
+From 0.233 the weekly quality run (`weekly-quality.yml`,
+[quality-metrics.md](quality-metrics.md)) measures the API's unit suites
+under c8, with every compiled file in the denominator. The targets come from
+the standards (§13.6); the baselines are the committed figures in
+`docs/quality-baseline.json`, measured on 2026-12-17:
 
 | Scope | Target | Baseline |
 |---|---|---|
-| Overall | 80% | not yet measured |
-| Long term | 90% | not yet measured |
-| Security-sensitive code | 95% | not yet measured |
-| New code | 90% | not yet measured |
-| Duplication | under 5% | not yet measured |
+| Overall (API lines) | 80% | 63.9% — under target |
+| Long term | 90% | 63.9% — under target |
+| Security-sensitive code (API) | 95% | 64.01% — under target |
+| New code | 90% | not measured per change |
+| Duplication (API and web TypeScript) | under 5% | 3.09% |
 
-When measurement arrives, the first figures become the baseline before
-anything is enforced on existing code. No untested production file may be
+The web app, the Go agent and the end-to-end suites are not measured. The
+weekly run fails when coverage falls more than 0.5 points below the
+baseline or duplication rises more than 0.25 points above it; the legacy gap
+to the targets is reported, not enforced. No untested production file may be
 excluded from measurement, and no test may be weakened to reach a target.
 
 ## Reporting results

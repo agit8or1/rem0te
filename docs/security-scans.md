@@ -458,6 +458,23 @@ written. Their first run there is the evidence that the downloads, the runner's
 `pwsh`, the dependency graph comparison and clippy work, and clippy's first
 count is what its baseline is to record.
 
+## The weekly quality run (0.233)
+
+`weekly-quality.yml` (§225) runs these scans once more each weekend by
+calling this workflow (`workflow_call`), never a copy of its jobs, and adds
+what only runs weekly: pnpm audit of production and of development
+dependencies recorded separately, deprecated packages in the lockfile,
+toolchain support, every unit suite under coverage, duplication,
+complexity and the web bundle size, each against the measured figures in
+`docs/quality-baseline.json`. Its report, `quality-report.json`, states
+PASS, FAIL, WARNING, NOT RUN, NOT APPLICABLE or UNAVAILABLE per check and is
+kept for 30 days. What it measures, how, and the current figures are in
+[quality-metrics.md](quality-metrics.md).
+
+The Monday schedule here stays: §177 requires this workflow to keep its own
+weekly trigger, so until the owner agrees to change that rule the scans run
+twice a week (Monday on their own, Saturday inside the weekly run).
+
 ## Not scanned
 
 - **CodeQL** cannot run on this host. Its first run on GitHub (2026-12-11) is

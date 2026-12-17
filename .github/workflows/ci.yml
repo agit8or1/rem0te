@@ -99,6 +99,13 @@ jobs:
       - name: Findings ledger tests
         run: node scripts/unit-findings-ledger.mjs
 
+      # Weekly quality report (0.233, §225): a job that was cancelled, skipped,
+      # failed or never reported is never PASS, and the baselines' judgements
+      # (coverage, duplication, complexity, bundle). The measuring itself is
+      # weekly-quality.yml; this needs no build and no network.
+      - name: Quality report tests
+        run: node apps/api/scripts/unit-quality-report.mjs
+
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
       # component inventory tracks (hex literals, amber/yellow/orange/emerald

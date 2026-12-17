@@ -1,0 +1,158 @@
+{
+  "$comment": "Quality baselines (0.233, \u00a7225; docs/quality-metrics.md). Measured figures only, each with when, at which commit and how. weekly-quality.yml compares every run with these: coverage may not fall, nor duplication rise, by more than the tolerance; complexity counts may not rise at all; client JavaScript warns above the bundle tolerance. A figure moves only by a person committing a new measurement (node scripts/quality-measure.mjs <check> --record) with the reason in the changelog.",
+  "schema": 1,
+  "tolerances": {
+    "coveragePoints": 0.5,
+    "duplicationPoints": 0.25,
+    "complexityCount": 0,
+    "bundleWarnPercent": 10
+  },
+  "targets": {
+    "coverageOverall": 80,
+    "coverageLongTerm": 90,
+    "coverageSecurity": 95,
+    "coverageNewCode": 90,
+    "duplicationPercent": 5
+  },
+  "coverage": {
+    "overall": {
+      "files": 713,
+      "lines": {
+        "covered": 91912,
+        "total": 143835,
+        "pct": 63.9
+      },
+      "statements": {
+        "covered": 91912,
+        "total": 143835,
+        "pct": 63.9
+      },
+      "functions": {
+        "covered": 2512,
+        "total": 6460,
+        "pct": 38.89
+      },
+      "branches": {
+        "covered": 17629,
+        "total": 20252,
+        "pct": 87.05
+      }
+    },
+    "security": {
+      "files": 137,
+      "lines": {
+        "covered": 16601,
+        "total": 25933,
+        "pct": 64.01
+      },
+      "statements": {
+        "covered": 16601,
+        "total": 25933,
+        "pct": 64.01
+      },
+      "functions": {
+        "covered": 543,
+        "total": 1143,
+        "pct": 47.51
+      },
+      "branches": {
+        "covered": 3458,
+        "total": 4196,
+        "pct": 82.41
+      },
+      "dirs": [
+        "auth",
+        "mfa",
+        "passkeys",
+        "sso",
+        "sessions",
+        "apikeys",
+        "rbac",
+        "effective-permissions",
+        "msa",
+        "offboarding",
+        "enrollment",
+        "approval-signer",
+        "update-trust",
+        "audit",
+        "containment",
+        "remote-access",
+        "launcher",
+        "config"
+      ]
+    },
+    "tool": {
+      "name": "c8",
+      "version": "12.0.0"
+    },
+    "how": "node scripts/quality-measure.mjs regression: every unit suite CI's check job runs (parsed from ci.yml), each with NODE_V8_COVERAGE, against a fresh `nest build` of apps/api; then c8 report --all over apps/api/dist (every compiled file, loaded or not; c8's default exclusions replaced), mapped to apps/api/src by the build's source maps. Line coverage is the compared figure; security-sensitive is the same report restricted to the API directories in SECURITY_DIRS.",
+    "measuredAt": "2026-12-17",
+    "commit": "6ff38087ad2b7ceb01a1fa90993492819461c1ec",
+    "version": "0.233.0"
+  },
+  "duplication": {
+    "percent": 3.09,
+    "percentTokens": 2.77,
+    "clones": 661,
+    "duplicatedLines": 6805,
+    "lines": 219991,
+    "files": 1047,
+    "tool": {
+      "name": "jscpd",
+      "version": "5.4.3"
+    },
+    "paths": [
+      "apps/api/src",
+      "apps/web/app",
+      "apps/web/components",
+      "apps/web/lib"
+    ],
+    "ignore": "**/*.generated.ts",
+    "how": "node scripts/quality-measure.mjs duplication: jscpd (default detection: exact clones, 50 tokens minimum) over the TypeScript and TSX of apps/api/src, apps/web/app, apps/web/components and apps/web/lib, *.generated.ts left out; the figure is duplicated lines as a percentage of all lines.",
+    "measuredAt": "2026-12-17",
+    "commit": "6ff38087ad2b7ceb01a1fa90993492819461c1ec",
+    "version": "0.233.0"
+  },
+  "complexity": {
+    "filesLinted": 1077,
+    "functionsOverThreshold": 476,
+    "filesOverLines": 6,
+    "maxComplexity": 229,
+    "parseErrors": 0,
+    "tool": {
+      "name": "eslint",
+      "version": "10.16.0",
+      "rules": {
+        "complexity": 20,
+        "max-lines": 1000
+      }
+    },
+    "files": [
+      "apps/api/src/**/*.ts",
+      "apps/web/app/**/*.{ts,tsx}",
+      "apps/web/components/**/*.{ts,tsx}",
+      "apps/web/lib/**/*.{ts,tsx}"
+    ],
+    "how": "node scripts/quality-measure.mjs complexity: ESLint (the API's own version) with an inline config of two rules only, complexity > 20 per function and max-lines > 1000 code lines per file (blank lines and comments not counted), the typescript-eslint parser without type information, inline directives ignored, over apps/api/src and apps/web/{app,components,lib}, *.generated.ts left out.",
+    "measuredAt": "2026-12-17",
+    "commit": "6ff38087ad2b7ceb01a1fa90993492819461c1ec",
+    "version": "0.233.0"
+  },
+  "bundle": {
+    "clientJsBytes": 9935200,
+    "clientJsGzipBytes": 2819429,
+    "clientJsFiles": 168,
+    "tool": {
+      "name": "next build",
+      "version": "16.5.1"
+    },
+    "how": "node scripts/quality-measure.mjs bundle: after `next build` of apps/web, the sum of every .js file under apps/web/.next/static (all client JavaScript the browser can load), raw bytes and gzip -9 bytes. The compared figure is raw bytes. Measured on a copy of the 0.233 tree with its own `pnpm install --frozen-lockfile` (Turbopack does not follow the worktree's symlinked node_modules), `pnpm --filter @reboot-remote/web build` as CI runs it, prebuild included.",
+    "measuredAt": "2026-12-17",
+    "commit": "6ff38087ad2b7ceb01a1fa90993492819461c1ec",
+    "version": "0.233.0"
+  },
+  "startup": {
+    "state": "NOT RUN",
+    "reason": "The API does not start without PostgreSQL and its secrets, and the weekly run provisions neither; measured on this host it would share the CPU with production and say nothing repeatable. Needs a scratch database service in the regression job (roadmap quality.startup-time)."
+  }
+}

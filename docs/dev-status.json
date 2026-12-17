@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.232.0",
+  "version": "0.233.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 436,
-    "development": 92,
-    "testing": 51,
+    "items": 446,
+    "development": 91,
+    "testing": 50,
     "readiness": 12
   },
-  "tracked": 480,
-  "futureItems": 44,
-  "grades": 450,
+  "tracked": 492,
+  "futureItems": 46,
+  "grades": 460,
   "levels": {
     "implementation": {
-      "complete": 419,
+      "complete": 424,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 31
+      "not_started": 36
     },
     "testing": {
       "validated": 67,
-      "automated": 334,
-      "none": 49
+      "automated": 339,
+      "none": 54
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 383
+      "none": 393
     }
   },
   "builtUntested": [
@@ -384,7 +384,12 @@
     "sec.scan-psscriptanalyzer",
     "sec.dependency-review",
     "quality.clippy",
-    "sec.check-result-states"
+    "sec.check-result-states",
+    "quality.weekly-workflow",
+    "quality.coverage-baseline",
+    "quality.duplication-baseline",
+    "quality.complexity-baseline",
+    "quality.bundle-size-baseline"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -417,7 +422,12 @@
     "sec.semgrep-large-files",
     "sec.psscriptanalyzer-runtime-powershell",
     "quality.psscriptanalyzer-warnings",
-    "sec.dependency-review-licence-policy"
+    "sec.dependency-review-licence-policy",
+    "quality.startup-time",
+    "quality.coverage-target-80",
+    "quality.coverage-security-95",
+    "quality.coverage-new-code-90",
+    "quality.coverage-web-agent"
   ],
   "future": [
     {
@@ -643,6 +653,14 @@
     {
       "id": "sec.exploithound",
       "reason": "The standards (section 6) apply when ExploitHound results or an integration are available; none exist for this repository as of 2026-12-16."
+    },
+    {
+      "id": "quality.coverage-target-90",
+      "reason": "The directive's long-term target (2026-12-17); 80% overall (quality.coverage-target-80) comes first."
+    },
+    {
+      "id": "quality.complexity-reduction",
+      "reason": "Refactoring legacy functions is not this release's work; the weekly run only stops the counts rising (quality.complexity-baseline)."
     }
   ],
   "platforms": [
@@ -755,9 +773,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 35,
-      "development": 88,
-      "testing": 38,
+      "items": 45,
+      "development": 80,
+      "testing": 35,
       "readiness": 2
     }
   ],
@@ -4469,6 +4487,96 @@
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "quality.weekly-workflow",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.coverage-baseline",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.duplication-baseline",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.complexity-baseline",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.bundle-size-baseline",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.startup-time",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.coverage-target-80",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.coverage-target-90",
+      "area": "releases",
+      "scope": "future"
+    },
+    {
+      "id": "quality.coverage-security-95",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.coverage-new-code-90",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.coverage-web-agent",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.complexity-reduction",
+      "area": "releases",
+      "scope": "future"
     }
   ]
 }

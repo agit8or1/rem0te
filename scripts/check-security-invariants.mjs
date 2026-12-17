@@ -19356,6 +19356,61 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§224 Per-pull-request checks: actionlint, PSScriptAnalyzer, dependency review, clippy (0.232)');
 }
 
+{
+  // §225 (0.233): the weekly comprehensive run exists, on a weekend schedule and by hand; its report never turns a
+  // job that did not succeed into PASS; and the quality baselines it compares with are committed, measured figures.
+  const wq = existsSync(join(ROOT, '.github/workflows/weekly-quality.yml')) ? read('.github/workflows/weekly-quality.yml') : '';
+  const on = /^on:\n([\s\S]*?)\n(?=\S)/m.exec(wq)?.[1] ?? '';
+  const crons = [...on.matchAll(/- cron: '([^']+)'/g)].map((m) => m[1].trim().split(/\s+/));
+  check('§225: weekly-quality.yml runs on a weekend cron off the hour, and by hand, and on nothing else',
+    crons.length === 1 && crons.every((c) => c.length === 5 && /^(0|6|SAT|SUN)$/i.test(c[4]) && /^\d+$/.test(c[0]) && c[0] !== '0' && c[2] === '*' && c[3] === '*')
+      && /^ {2}schedule:\n/m.test(on) && /^ {2}workflow_dispatch:\s*$/m.test(on) && !/^ {2}(push|pull_request|pull_request_target|workflow_run|workflow_call):/m.test(on),
+    '.github/workflows/weekly-quality.yml on:');
+  const wqJob = (name) => (wq.match(new RegExp(`\\n  ${name}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`)) ?? [''])[0];
+  check('§225: it reads the repository only, calls security-scans.yml rather than copying it, and that workflow accepts the call',
+    /^permissions:\n {2}contents: read\n\n/m.test(wq) && /uses: \.\/\.github\/workflows\/security-scans\.yml/.test(wqJob('scans'))
+      && /^ {2}workflow_call:\s*$/m.test(/^on:\n([\s\S]*?)\n(?=\S)/m.exec(read('.github/workflows/security-scans.yml'))?.[1] ?? '')
+      && ['dependencies', 'maintainability', 'regression', 'report'].every((j) => /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(wqJob(j))),
+    'weekly-quality.yml jobs');
+  const rep = wqJob('report');
+  check('§225: the report job runs whatever happened before it, is given every job\'s result, and keeps quality-report.json for 30 days',
+    /needs: \[scans, dependencies, maintainability, regression\]/.test(rep) && /if: \$\{\{ always\(\) \}\}/.test(rep)
+      && /NEEDS_JSON: \$\{\{ toJSON\(needs\) \}\}/.test(rep) && /node scripts\/quality-report\.mjs --results/.test(rep)
+      && /name: quality-report\n[\s\S]*?retention-days: 30/.test(rep) && !/continue-on-error/.test(/- name: Report\n[\s\S]*?(?=\n {6}- |$)/.exec(rep)?.[0] ?? 'continue-on-error'),
+    'weekly-quality.yml report');
+  let qr = null;
+  try { qr = await import(new URL('./quality-report.mjs', import.meta.url).href); } catch (e) { qr = { error: e.message }; }
+  const neverPass = [];
+  if (qr?.resolveCheckState) {
+    for (const job of [undefined, null, '', 'cancelled', 'skipped', 'failure', 'timed_out']) {
+      for (const file of [undefined, { state: 'PASS' }]) for (const expectsFile of [true, false]) {
+        if (qr.resolveCheckState(job, file, { expectsFile }).state === 'PASS') neverPass.push(`${job} ${JSON.stringify(file)} ${expectsFile}`);
+      }
+    }
+    if (qr.resolveCheckState('success', undefined).state === 'PASS') neverPass.push('success with no result file');
+    if (qr.resolveCheckState('success', { state: 'passed' }).state === 'PASS') neverPass.push('an unknown state');
+    for (const s of ['WARNING', 'NOT RUN', 'UNAVAILABLE', 'FAIL']) if (qr.overallState(['PASS', s]) === 'PASS') neverPass.push(`overall with ${s}`);
+    if (qr.buildReport({}).overall === 'PASS') neverPass.push('an empty run');
+  } else neverPass.push(`scripts/quality-report.mjs did not load: ${qr?.error}`);
+  check('§225: quality-report.mjs never maps a missing, cancelled, skipped or failed job, a missing result or an unknown state to PASS',
+    neverPass.length === 0, neverPass.join('\n      '));
+  let qb = null;
+  try { qb = JSON.parse(read('docs/quality-baseline.json')); } catch { /* reported below */ }
+  check('§225: docs/quality-baseline.json holds measured coverage, duplication, complexity and bundle figures, each with when, at which commit and how',
+    !!qb && ['coverage', 'duplication', 'complexity', 'bundle'].every((k) => qb[k] && /^\d{4}-\d{2}-\d{2}$/.test(qb[k].measuredAt ?? '') && /^[0-9a-f]{40}$/.test(qb[k].commit ?? '') && (qb[k].how ?? '').length > 40)
+      && typeof qb.coverage?.overall?.lines?.pct === 'number' && typeof qb.coverage?.security?.lines?.pct === 'number' && typeof qb.duplication?.percent === 'number'
+      && typeof qb.complexity?.functionsOverThreshold === 'number' && typeof qb.complexity?.filesOverLines === 'number' && typeof qb.bundle?.clientJsBytes === 'number'
+      && qb.startup?.state === 'NOT RUN' && (qb.startup?.reason ?? '').length > 40,
+    'docs/quality-baseline.json');
+  const qm = read('scripts/quality-measure.mjs');
+  check('§225: coverage counts every compiled API file, loaded or not, and replaces c8\'s default exclusions',
+    /'--all', '--src', 'apps\/api\/dist'/.test(qm) && /'--exclude', '\*\*\/node_modules\/\*\*'/.test(qm) && /compiled files are in the denominator/.test(qm), 'scripts/quality-measure.mjs');
+  check('§225: CI runs the report\'s tests; docs/security-invariants.md and docs/quality-metrics.md describe it',
+    /run: node apps\/api\/scripts\/unit-quality-report\.mjs/.test(read('.github/workflows/ci.yml')) && read('docs/security-invariants.md').includes('§225 (0.233)')
+      && existsSync(join(ROOT, 'docs/quality-metrics.md')) && /never PASS/.test(read('docs/quality-metrics.md')), 'docs');
+  console.log('\n§225 The weekly quality run and its report (0.233)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

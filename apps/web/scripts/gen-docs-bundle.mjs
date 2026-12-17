@@ -134,6 +134,7 @@ const NOT_IN_APP = new Set([
   'security-invariants.md', // 0.194.1: the invariants script's sections (§13 on), moved out of CLAUDE.md, for maintainers and agents
   'TESTING.md', // 0.231: the test layers and how to run each on scratch only, for contributors and agents
   'RELEASE_CHECKLIST.md', // 0.231: the release steps in order, for the maintainer
+  'quality-metrics.md', // 0.233: the weekly quality run, its baselines and report, for maintainers
   // The GitHub gallery. Its images live in docs/images/github/, which this
   // script does not copy (it only mirrors docs/screenshots/), so bundling the
   // page would put 30 broken images inside /docs. It is a repository landing
