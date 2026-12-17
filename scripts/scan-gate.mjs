@@ -58,8 +58,9 @@
  * It never prints a secret: Gitleaks findings are named by rule, file, line
  * and commit only.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { findingsReport } from './lib/findings.mjs';
 import { fileURLToPath } from 'node:url';
 import { readScanExceptions, semgrepGateProblems } from './lib/scan-exceptions.mjs';
 import { MIN_SHELL_FILES, REQUIRED_SHELL_FILES, SHIPPED } from './shell-files.mjs';
@@ -89,7 +90,8 @@ export function parseJsonStream(text) {
   return out;
 }
 
-const row = (tool, id, where, severity, blocking, why) => ({ tool, id, where, severity, blocking, why });
+// kind (0.227): 'finding', or 'scan' for a row about the run itself (an unread file, an incomplete run), which the findings ledger does not track.
+const row = (tool, id, where, severity, blocking, why, kind = 'finding') => ({ tool, id, where, severity, blocking, why, kind });
 
 export function gateGitleaks(findings) {
   if (!Array.isArray(findings)) throw new Error('gitleaks: not a JSON array');
@@ -208,7 +210,7 @@ export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors
     if (rules.length === 0) throw new Error('semgrep: no rules ran (an empty configuration is not a scan)');
     const ruleById = new Map(rules.map((r) => [r.id, r]));
     for (const inv of run.invocations ?? []) {
-      if (inv.executionSuccessful === false) rows.push(row('semgrep', 'execution', 'run', 'error', true, 'Semgrep reported that the scan did not complete'));
+      if (inv.executionSuccessful === false) rows.push(row('semgrep', 'execution', 'run', 'error', true, 'Semgrep reported that the scan did not complete', 'scan'));
       for (const n of inv.toolExecutionNotifications ?? []) {
         const uri = n.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? '';
         const text = String(n.message?.text ?? '');
@@ -218,7 +220,7 @@ export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors
         const isError = n.level === 'error' || /syntax error|internal matching error|parse/i.test(`${n.descriptor?.id ?? ''} ${text}`);
         const where = (uri || text).replace(/\s+/g, ' ').slice(0, 140);
         rows.push(row('semgrep', n.descriptor?.id ?? 'notification', where, n.level ?? 'note', isError && !known,
-          isError ? (known ? `not fully scanned, known: ${known.reason}` : 'not fully scanned: an unlisted file blocks') : 'scanner note'));
+          isError ? (known ? `not fully scanned, known: ${known.reason}` : 'not fully scanned: an unlisted file blocks') : 'scanner note', 'scan'));
       }
     }
     for (const r of run.results) {
@@ -281,7 +283,7 @@ const BANDIT_GATED = new Set(['MEDIUM', 'HIGH']);
 export function gateBandit(report) {
   if (!report || !Array.isArray(report.results) || !Array.isArray(report.errors)) throw new Error('bandit: no results or errors array');
   if (!(Number(report.metrics?._totals?.loc) > 0)) throw new Error('bandit: the report scanned no code');
-  const rows = report.errors.map((e) => row('bandit', 'error', String(e.filename ?? '?'), 'error', true, `not scanned: ${String(e.reason ?? '').slice(0, 100)}`));
+  const rows = report.errors.map((e) => row('bandit', 'error', String(e.filename ?? '?'), 'error', true, `not scanned: ${String(e.reason ?? '').slice(0, 100)}`, 'scan'));
   for (const r of report.results) {
     const blocking = BANDIT_GATED.has(r.issue_severity) && BANDIT_GATED.has(r.issue_confidence);
     rows.push(row('bandit', r.test_id, `${r.filename}:${r.line_number}`, `${String(r.issue_severity).toLowerCase()}, ${String(r.issue_confidence).toLowerCase()} confidence`, blocking,
@@ -299,6 +301,20 @@ export function gateRuff(report) {
 function main(argv) {
   const rows = [];
   const errors = [];
+  const read = new Set();
+  // 0.227 (§222): --findings-out FILE writes what this run reported, for the
+  // findings ledger (scripts/findings-ledger.mjs); --scope partial marks a
+  // run that read only part of what the tool covers (Gitleaks on a commit range).
+  const opt = (name) => {
+    const at = argv.indexOf(name);
+    if (at < 0) return undefined;
+    const v = argv[at + 1];
+    argv = [...argv.slice(0, at), ...argv.slice(at + 2)];
+    return v ?? '';
+  };
+  const findingsOut = opt('--findings-out');
+  const scope = opt('--scope') ?? 'full';
+  if (scope !== 'full' && scope !== 'partial') errors.push(`--scope must be full or partial, not ${JSON.stringify(scope)}`);
   const scFilesAt = argv.indexOf('--shellcheck-files');
   let scFiles;
   if (scFilesAt >= 0) {
@@ -319,12 +335,13 @@ function main(argv) {
       else if (flag === '--shellcheck') rows.push(...gateShellcheck(JSON.parse(text), scFiles));
       else if (flag === '--cargo-audit') {
         const reg = readScanExceptions(readFileSync(resolve(SCAN_EXCEPTIONS), 'utf8'));
-        for (const p of reg.problems) rows.push(row('cargo-audit', 'exceptions', SCAN_EXCEPTIONS, 'error', true, p));
+        for (const p of reg.problems) rows.push(row('cargo-audit', 'exceptions', SCAN_EXCEPTIONS, 'error', true, p, 'scan'));
         rows.push(...gateCargoAudit(JSON.parse(text), reg.entries.filter((e) => e.tool === 'cargo-audit')));
       }
       else if (flag === '--bandit') rows.push(...gateBandit(JSON.parse(text)));
       else if (flag === '--ruff') rows.push(...gateRuff(JSON.parse(text)));
-      else errors.push(`unknown flag ${flag}`);
+      else { errors.push(`unknown flag ${flag}`); continue; }
+      read.add(flag.slice(2));
     } catch (e) {
       errors.push(`${flag} ${file}: ${e.message} (a report that cannot be read blocks)`);
     }
@@ -336,6 +353,12 @@ function main(argv) {
     ...(rows.length ? lines : []), ...errors.map((e) => `- ✗ ${e}`), ''].join('\n');
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  if (findingsOut) {
+    // Only the tools whose report was read: a tool that did not report has unknown findings, not none.
+    const out = findingsReport(rows, [...read].map((t) => ({ tool: t, scope: t === 'gitleaks' ? scope : 'full' })), new Date());
+    mkdirSync(dirname(resolve(findingsOut)), { recursive: true });
+    writeFileSync(resolve(findingsOut), `${JSON.stringify(out, null, 2)}\n`);
+  }
   return blocking.length || errors.length ? 1 : 0;
 }
 

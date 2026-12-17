@@ -1,0 +1,32 @@
+{
+  "$comment": "The findings ledger (0.227, §222; ENGINEERING_STANDARDS.md §9, docs/security-scans.md). One entry per finding CI's gated scanners report (Gitleaks, OSV-Scanner, Trivy, govulncheck, Semgrep, cargo-audit, Bandit), by a stable id (tool, rule, where without line, commit or installed version), with its severity on the standards' scale and when it was first recorded (firstSeen, the time of the run that reported it) and fixed (the time of the first full run that no longer reported it). Written by `node scripts/findings-ledger.mjs record` from a run's findings artifacts, never by hand. The remediation job of security-scans.yml fails when an open finding is past its target (critical 48 hours, high 7 days, medium 30, low 90) without a `finding` exception in .scan-exceptions.json. Started empty in 0.227: the first entries come from the first run on GitHub.",
+  "findings": [
+    {
+      "id": "semgrep javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp scripts/lib/route-controls-analysis.mjs",
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
+      "where": "scripts/lib/route-controls-analysis.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-17T18:45:17.078Z",
+      "fixed": null
+    },
+    {
+      "id": "semgrep semgrep-rules.no-new-function apps/api/scripts/build-signed-posix-installers.mjs",
+      "tool": "semgrep",
+      "rule": "semgrep-rules.no-new-function",
+      "where": "apps/api/scripts/build-signed-posix-installers.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-17T18:45:17.078Z",
+      "fixed": null
+    },
+    {
+      "id": "semgrep semgrep-rules.regex-dos scripts/lib/route-controls-analysis.mjs",
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "where": "scripts/lib/route-controls-analysis.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-17T18:45:17.078Z",
+      "fixed": null
+    }
+  ]
+}

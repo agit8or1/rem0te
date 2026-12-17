@@ -18,6 +18,7 @@ import { auditWorkflow } from './lib/workflow-audit.mjs';
 import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
 import { inlineScannedFiles, repositoryExceptionProblems } from './lib/scan-exceptions-repo.mjs';
+import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19176,6 +19177,39 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§221: docs/security-invariants.md and docs/security-scans.md describe it',
     p221 > 0 && md.slice(p221, p221 + 5000).includes('scanner-versions.mjs') && /## Keeping the scanners current \(0\.226\)/.test(read('docs/security-scans.md')), 'docs');
   console.log('\n§221 The pinned scanners have an update path that keeps the hash pinning (0.226)');
+}
+
+{
+  // §222 (0.227): findings are measured against the standards' remediation targets from when the ledger first recorded them (ENGINEERING_STANDARDS.md §9).
+  const lib = read('scripts/lib/findings.mjs');
+  const wf = read('.github/workflows/security-scans.yml');
+  const jobOf = (name) => (wf.match(new RegExp(`\\n  ${name}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`)) ?? [''])[0];
+  check('§222: the targets are the standards\' own: critical 48 hours, high 7 days, medium 30, low 90; an unknown severity counts as high',
+    /export const TARGET_HOURS = \{ critical: 48, high: 7 \* 24, medium: 30 \* 24, low: 90 \* 24 \};/.test(lib) && (lib.match(/\?\? 'high'/g) ?? []).length >= 2 && /: 'high';\n      break;\n    \}\n    case 'trivy'/.test(lib), 'scripts/lib/findings.mjs');
+  const tracked = [['gitleaks', 'gitleaks'], ['osv-scanner', 'osv-scanner'], ['trivy', 'trivy'], ['semgrep-gate', 'semgrep'], ['govulncheck', 'govulncheck'], ['cargo-audit', 'cargo-audit'], ['bandit', 'bandit']];
+  check('§222: every tracked scan job keeps what its gate reported, even when the gate fails',
+    tracked.every(([job, tool]) => { const b = jobOf(job); return b.includes(`--findings-out "$RUNNER_TEMP/findings/${tool}.json"`) && new RegExp(`- name: Keep the findings for the remediation clock\\n {8}if: \\$\\{\\{ !cancelled\\(\\) \\}\\}\\n[^\\n]+upload-artifact@[0-9a-f]{40}[^\\n]*\\n {8}with:\\n {10}name: findings-${tool}\\n`).test(b); }), 'security-scans.yml');
+  const rem = jobOf('remediation');
+  check('§222: the remediation job reads every tracked job\'s findings, read-only, never soft-failing, strict about unrecorded findings on a schedule, by hand and on main',
+    /needs: \[gitleaks, osv-scanner, trivy, semgrep-gate, govulncheck, cargo-audit, bandit\]/.test(rem) && /if: \$\{\{ !cancelled\(\) \}\}/.test(rem)
+      && /\n    permissions:\n      contents: read\n/.test(rem) && !/:\s*write\b|continue-on-error|\|\| true\b/.test(rem)
+      && /node scripts\/findings-ledger\.mjs check --findings "\$RUNNER_TEMP\/findings" "\$\{strict\[@\]\}"/.test(rem)
+      && /\[ "\$EVENT" = schedule \] \|\| \[ "\$EVENT" = workflow_dispatch \] \|\| \{ \[ "\$EVENT" = push \] && \[ "\$REF" = refs\/heads\/main \]; \}/.test(rem), 'security-scans.yml remediation');
+  check('§222: a tool with no report fails the check, an overdue finding needs a valid exception, and a partial Gitleaks run never marks a secret fixed',
+    /no findings report from this run, so its findings are unknown/.test(lib) && /if \(e && eProblems\.length === 0\) status = 'excepted';/.test(lib)
+      && /run\.tools\.get\(l\.tool\) === 'full'/.test(lib) && /t === 'gitleaks' \? scope : 'full'/.test(read('scripts/scan-gate.mjs')), 'scripts/lib/findings.mjs / scan-gate.mjs');
+  let led = { findings: [], problems: ['unreadable'] };
+  try { led = readLedger(read('.scan-findings.json')); } catch (e) { led.problems = [e.message]; }
+  let regEntries = [];
+  try { regEntries = readScanExceptions(read('.scan-exceptions.json')).entries; } catch { /* §219 reports it */ }
+  const stale = staleFindingExceptions(led.findings, regEntries.filter((e) => e?.tool === 'finding'));
+  check('§222: .scan-findings.json reads clean, and every finding exception in the register names an open finding',
+    led.problems.length === 0 && stale.length === 0, [...led.problems, ...stale].join('\n      '));
+  check('§222: CI runs the ledger\'s tests; docs/security-invariants.md, docs/security-scans.md and the standards\' map describe it, and say what it cannot see',
+    /run: node scripts\/unit-findings-ledger\.mjs/.test(read('.github/workflows/ci.yml')) && read('docs/security-invariants.md').includes('§222 (0.227)')
+      && /## Remediation targets \(0\.227\)/.test(read('docs/security-scans.md')) && /not CodeQL, Dependabot alerts/.test(lib)
+      && !/The remediation targets \(48 hours, 7, 30 and 90 days\) are not tracked by anything in this repository/.test(read('ENGINEERING_STANDARDS.md')), 'docs');
+  console.log('\n§222 Findings against the remediation targets (0.227)');
 }
 
 if (failures.length > 0) {

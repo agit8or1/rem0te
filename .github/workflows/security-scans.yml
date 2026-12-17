@@ -21,6 +21,9 @@ name: Security scans
 # .scan-exceptions.json with its reason, owner and review date. Everything else reports to code scanning
 # and the job summary: CodeQL, Semgrep below that bar, Trivy's misconfigurations, vulnerabilities without a fix or below
 # high. A scanner that fails to run fails its job: an unrun scan is not clean.
+# From 0.227 (§222) the remediation job measures every reported finding
+# against the standards' remediation targets, from when .scan-findings.json
+# first recorded it.
 #
 # Every tool is a pinned release checked against its published SHA-256, or an
 # action or image pinned by commit SHA or digest. Nothing here uses a secret
@@ -141,8 +144,20 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/gitleaks.sarif
           category: gitleaks
+      # A pull request or push reads a commit range, so its findings are
+      # partial: the ledger never takes a secret as fixed from one (0.227).
       - name: Gate
-        run: node scripts/scan-gate.mjs --gitleaks "$RUNNER_TEMP/gitleaks.json"
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/scan-gate.mjs --gitleaks "$RUNNER_TEMP/gitleaks.json" --findings-out "$RUNNER_TEMP/findings/gitleaks.json" --scope "$(case "$EVENT" in schedule|workflow_dispatch) echo full ;; *) echo partial ;; esac)"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-gitleaks
+          path: ${{ runner.temp }}/findings/gitleaks.json
+          if-no-files-found: warn
+          retention-days: 30
 
   osv-scanner:
     name: OSV-Scanner (lockfiles)
@@ -175,7 +190,15 @@ jobs:
           sarif_file: ${{ runner.temp }}/osv.sarif
           category: osv-scanner
       - name: Gate
-        run: node scripts/scan-gate.mjs --osv "$RUNNER_TEMP/osv.json"
+        run: node scripts/scan-gate.mjs --osv "$RUNNER_TEMP/osv.json" --findings-out "$RUNNER_TEMP/findings/osv-scanner.json"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-osv-scanner
+          path: ${{ runner.temp }}/findings/osv-scanner.json
+          if-no-files-found: warn
+          retention-days: 30
 
   trivy:
     name: Trivy (vulnerabilities, secrets, misconfigurations)
@@ -205,7 +228,15 @@ jobs:
           sarif_file: ${{ runner.temp }}/trivy.sarif
           category: trivy
       - name: Gate
-        run: node scripts/scan-gate.mjs --trivy "$RUNNER_TEMP/trivy.json"
+        run: node scripts/scan-gate.mjs --trivy "$RUNNER_TEMP/trivy.json" --findings-out "$RUNNER_TEMP/findings/trivy.json"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-trivy
+          path: ${{ runner.temp }}/findings/trivy.json
+          if-no-files-found: warn
+          retention-days: 30
 
   semgrep:
     name: Semgrep
@@ -265,7 +296,15 @@ jobs:
           name: semgrep-sarif
           path: ${{ runner.temp }}/semgrep
       - name: Gate
-        run: node scripts/scan-gate.mjs --semgrep "$RUNNER_TEMP/semgrep/semgrep.sarif"
+        run: node scripts/scan-gate.mjs --semgrep "$RUNNER_TEMP/semgrep/semgrep.sarif" --findings-out "$RUNNER_TEMP/findings/semgrep.json"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-semgrep
+          path: ${{ runner.temp }}/findings/semgrep.json
+          if-no-files-found: warn
+          retention-days: 30
 
   govulncheck:
     name: govulncheck (agent)
@@ -326,7 +365,15 @@ jobs:
           sarif_file: ${{ runner.temp }}/govulncheck.sarif
           category: govulncheck
       - name: Gate
-        run: node scripts/scan-gate.mjs --govulncheck "$RUNNER_TEMP/govulncheck-linux.json" --govulncheck "$RUNNER_TEMP/govulncheck-windows.json" --govulncheck "$RUNNER_TEMP/govulncheck-binary.json"
+        run: node scripts/scan-gate.mjs --govulncheck "$RUNNER_TEMP/govulncheck-linux.json" --govulncheck "$RUNNER_TEMP/govulncheck-windows.json" --govulncheck "$RUNNER_TEMP/govulncheck-binary.json" --findings-out "$RUNNER_TEMP/findings/govulncheck.json"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-govulncheck
+          path: ${{ runner.temp }}/findings/govulncheck.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # 0.224 (§219): every tracked shell script, found by name or shebang (the
   # extensionless release commands and deploy/sbin included), and what a
@@ -401,7 +448,15 @@ jobs:
           sarif_file: ${{ runner.temp }}/cargo-audit.sarif
           category: cargo-audit
       - name: Gate
-        run: node scripts/scan-gate.mjs --cargo-audit "$RUNNER_TEMP/cargo-audit.json"
+        run: node scripts/scan-gate.mjs --cargo-audit "$RUNNER_TEMP/cargo-audit.json" --findings-out "$RUNNER_TEMP/findings/cargo-audit.json"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-cargo-audit
+          path: ${{ runner.temp }}/findings/cargo-audit.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # 0.224 (§219): the Python host tools (deploy/scripts, the ClientSt0r
   # interop scripts). Bandit from hash-pinned wheels only.
@@ -433,7 +488,15 @@ jobs:
           sarif_file: ${{ runner.temp }}/bandit.sarif
           category: bandit
       - name: Gate
-        run: node scripts/scan-gate.mjs --bandit "$RUNNER_TEMP/bandit.json"
+        run: node scripts/scan-gate.mjs --bandit "$RUNNER_TEMP/bandit.json" --findings-out "$RUNNER_TEMP/findings/bandit.json"
+      - name: Keep the findings for the remediation clock
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-bandit
+          path: ${{ runner.temp }}/findings/bandit.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # 0.224 (§219): Ruff with ruff.toml's correctness rules (syntax, pyflakes,
   # bugbear, pylint errors) over the same Python files.
@@ -467,6 +530,41 @@ jobs:
           category: ruff
       - name: Gate
         run: node scripts/scan-gate.mjs --ruff "$RUNNER_TEMP/ruff.json"
+
+  # 0.227 (§222): the remediation targets (ENGINEERING_STANDARDS.md §9).
+  # Each gated job above keeps what it reported; this measures every finding
+  # against when .scan-findings.json first recorded it: critical 48 hours,
+  # high 7 days, medium 30, low 90. It fails on one past its target without
+  # a `finding` exception in .scan-exceptions.json, and on a tracked tool
+  # with no report. On a schedule, by hand and on main, a finding the ledger
+  # does not hold yet fails too (record it: scripts/findings-ledger.mjs).
+  # It sees only what these scanners report: not CodeQL, Dependabot alerts,
+  # DAST or anything found outside CI.
+  remediation:
+    name: Remediation targets (findings ledger)
+    needs: [gitleaks, osv-scanner, trivy, semgrep-gate, govulncheck, cargo-audit, bandit]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: findings-*
+          path: ${{ runner.temp }}/findings
+          merge-multiple: true
+      - name: Check
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          strict=()
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            strict=(--strict-unrecorded)
+          fi
+          node scripts/findings-ledger.mjs check --findings "$RUNNER_TEMP/findings" "${strict[@]}"
 
   sbom:
     name: SBOM (CycloneDX, production dependencies)

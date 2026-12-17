@@ -93,6 +93,12 @@ jobs:
       - name: Scanner version tooling tests
         run: node scripts/unit-scanner-versions.mjs
 
+      # Remediation targets (0.227, §222): the findings ledger and the clock,
+      # on fixture reports. The measuring itself is security-scans.yml's
+      # remediation job.
+      - name: Findings ledger tests
+        run: node scripts/unit-findings-ledger.mjs
+
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
       # component inventory tracks (hex literals, amber/yellow/orange/emerald

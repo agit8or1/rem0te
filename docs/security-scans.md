@@ -244,6 +244,79 @@ inside the cooldown, so nothing was stale. `update` re-run for the pinned
 Ruff, ShellCheck and cargo-audit versions downloaded each asset and
 reproduced the pinned hash.
 
+## Remediation targets (0.227)
+
+The engineering standards (§9) set remediation targets: critical 48 hours,
+high 7 days, medium 30 days, low 90 days. From 0.227 (§222) the clock is kept
+in `.scan-findings.json`, and the `remediation` job of `security-scans.yml`
+measures every finding against it.
+
+**What is measured, and how severe it counts** (`scripts/lib/findings.mjs`):
+
+| Tool | Finding | Severity |
+|---|---|---|
+| Gitleaks | a secret by format | critical |
+| Gitleaks | `generic-api-key` (an entropy guess) | medium: 30 days to triage it |
+| OSV-Scanner | an advisory | CVSS 9+ critical, 7+ high, 4+ medium, else low; none given: high |
+| Trivy | a vulnerability, secret or misconfiguration | Trivy's own; UNKNOWN: high |
+| govulncheck | a vulnerability the code calls / only imports | high / low |
+| Semgrep | a result | `error` high, `warning` medium, else low |
+| cargo-audit | a vulnerability / unmaintained, unsound or yanked | high (RustSec seldom scores) / low |
+| Bandit | an issue | Bandit's severity |
+
+A finding's id is its tool, rule and where, without the line, the commit or
+the installed version, so it keeps one id from run to run and one clock.
+When the same finding is reported more severe than recorded, the stricter
+target applies from the first date.
+
+**Not measured.** CodeQL (its alerts are in code scanning only), Dependabot
+alerts, the weekly DAST run, external audits and anything found by hand:
+none passes through `scan-gate.mjs`, and a finding from them is dated only
+if someone adds it to the ledger. Nothing here knows whether a vulnerability
+is actively exploited, which the standards ask to triage immediately.
+ShellCheck and Ruff are not tracked: their blocking results stop the merge,
+and their info and style notes are code quality, not vulnerabilities.
+
+**How it runs.** Each tracked job's gate writes what it reported
+(`--findings-out`) and keeps it as a `findings-<tool>` artifact for 30 days,
+even when the gate fails. The `remediation` job reads them all and fails
+when:
+
+- an open finding is past its target and has no valid `finding` exception
+  in `.scan-exceptions.json` (`{ "tool": "finding", "finding": "<id>" }` with
+  the reason, evidence, owner and review date every exception has);
+- a tracked tool sent no report (its findings are unknown, not none);
+- on a schedule, by hand or on a push to main: a reported finding is not in
+  the ledger yet. On a pull request it is listed, not failed.
+
+**Recording.** On a branch, from a run's artifacts:
+
+```bash
+gh run download <run-id> -p 'findings-*' -D /tmp/run-findings
+node scripts/findings-ledger.mjs record --findings /tmp/run-findings
+```
+
+New findings are dated from that run; an open finding a full run of its tool
+no longer reports is marked fixed with that run's time; a fixed finding that
+comes back is reopened with its first date kept. Gitleaks on a pull request
+or push reads only a commit range, so its runs are partial and mark nothing
+fixed; the weekly full-history run does. Give several runs at once and they
+are applied oldest first. The age is counted from the first run *recorded*,
+so recording late understates it: record from the earliest run that has the
+finding.
+
+**Start.** The ledger is empty in 0.227, so the first run on main will fail
+with every current finding unrecorded until that run is recorded. As a
+preview, OSV-Scanner and Gitleaks were run here on 2026-12-17 with the
+workflow's pinned releases (checksum verified) and options, and their
+reports passed through `scan-gate.mjs --findings-out`: OSV-Scanner reported
+nothing; Gitleaks over the full history reported ten `generic-api-key`
+matches, six findings by id, all in test files
+(`e2e-posix-verified-install.mjs`, `e2e-windows-verified-install.mjs`,
+`unit-posix-verify.mjs`, `unit-windows-verify.mjs`, `unit-posix-verified.mjs`,
+`identity_test.go`). They are not triaged here; once recorded, each is due for
+triage in 30 days. The other tracked scanners were not run here.
+
 ## Not scanned
 
 - **CodeQL** cannot run on this host. Its first run on GitHub (2026-12-11) is
@@ -310,6 +383,7 @@ commits (630 on the re-run).
 | 2026-12-10 | ZAP (API active scan) | 2.17.1 | no alert above informational | — | 26 public API routes from `openapi.json`, authenticated with a 12-scope fixture key | clean | Two runs. The second run checked first that the key opens the API (200, 401 without). 15-minute cap; about 2 minutes used. |
 | 2026-12-10 | systemd-analyze | 255 | `reboot-remote-web` exposure 5.8 | medium | `deploy/systemd/reboot-remote-web.service` | fixed (0.198.1) | The API unit scores 4.5 with `SystemCallFilter=@system-service`; the web unit had none (`sec.web-unit-syscall-filter`). From 0.198.1 it has the same filter and scores 4.5 on the production host. Before the filter went on, the server ran under `SystemCallLog=~@system-service` and logged nothing outside the set. API 4.5, worker 2.7, signer 1.3, release timestamp refresh 3.2 (placeholders substituted): OK. |
 | 2026-12-10 | caddy validate | 2.11.9 | none | — | `deploy/caddy/Caddyfile` | clean | Adapts; HSTS, nosniff, `X-Frame-Options DENY`, Referrer-Policy, Permissions-Policy, `-Server` present. |
+| 2026-12-17 | Gitleaks | 8.30.1 | `generic-api-key` ×10 | medium | `apps/api/scripts/{unit,e2e}-windows-verify*.mjs`, `apps/api/scripts/{unit-posix-verify,e2e-posix-verified-install}.mjs`, `apps/web/scripts/unit-posix-verified.mjs`, `tools/windows-installer/internal/action/identity_test.go` | false positive | A full-history run (every ref) of the pinned release. The matches are RustDesk's published relay public key, 32-character `abcdef…` placeholder tokens and literal words in a Go test. The six files were added, one anchored path each, to the "made-up values in test fixtures and test scripts" allowlist. A rerun found nothing (0.227). |
 
 ### Secrets in history
 
