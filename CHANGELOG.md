@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.224.1] — 2026-12-17 · *Rubric*
+
+A test fix: e2e-patch-assignment no longer fails when CI runs it late in the UTC day, and its new-computer check no longer races the patch-policy sweep.
+
+### Fixed
+
+- **e2e-patch-assignment failed on main and passed on every pull request** (CI run 49928911560 on main at 0.204.1: "the sweep starts a deployment of the running revision", "held: mid_ring, and revision 4 keeps running", then a crash reading `dep.id` of null). The cause was the time of day, not the product.
+  - The suite's install window was every day 00:00–23:59 UTC. The patch-policy sweep proposes nothing when under 15 minutes of the window are left (`MIN_WINDOW_MS`, so a ring is never handed over with no time to install). That run reached the section at 23:56 UTC.
+  - So no deployment started; putting computer C back to Inherit then went straight to revision 5 instead of being held mid-ring, and the next step read a deployment that did not exist. Pull-request runs happen at other hours, which is why only main's push runs failed.
+  - Reproduced on this host with a copy of the suite whose window closed ten minutes ahead: 55 passed, 3 failed, the same three checks and the same crash.
+  - The window now opens an hour before the suite starts and closes four hours after, as e2e-patch-policies' already did.
+- **"the new computer: joins at the next revision" failed once locally**, reading "Left out: runs the standard agent". A device's Patching tab reads why it is left out from the series' last sweep check, which is rewritten only when it changes. A sweep pass (every 2 s in this suite) that ran between creating the computer and its first heartbeat recorded it as a standard agent, and the tab said so until the next pass. The suite now waits for a check written after the heartbeat, or three sweep periods, before reading the tab. In production the same staleness lasts at most one sweep period and the check carries its time; nothing in the product changed.
+- No assertion was removed or loosened; both checks assert exactly what they did.
+
+Tests: e2e-patch-assignment 77 passed, 0 failed, on separate scratch databases.
+
+Roadmap: `ops.e2e-patch-assignment-window` (new, complete)
+
 ## [0.224.0] — 2026-12-16 · *Rubric*
 
 **The owner's engineering standards, and the four scanners they require that this repository lacked (§219).** The owner issued engineering, security and code-quality standards on 2026-12-16. They are committed verbatim as `ENGINEERING_STANDARDS.md` at the repository root (not under `docs/`, so the in-app docs bundle is unchanged), with one added subsection under section 12, *In this repository*, mapping each standard to where Rem0te already enforces it and saying plainly what is not in place: no ExploitHound integration or results exist here; the daily, weekly and monthly reviews are external processes this repository cannot evidence; nothing tracks the section 9 remediation targets. `CLAUDE.md` and `AGENTS.md` now point every change at the standards and ask for the section 11 report.

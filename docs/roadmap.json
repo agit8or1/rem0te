@@ -4255,6 +4255,20 @@
       "note": "Recorded in 0.199.0; found and fixed in 0.208.1 (§203). CI's e2e job on main at 0.198.1 (run 49358252721) failed e2e-software-catalog with 'the scratch database already holds a winget index'. Cause: e2e-credential-release.mjs (0.164) removed every inherited *_SWEEP switch and turned only four back off, so its API ran the winget index sweep, which 30 s after start downloaded the real index from the internet; the suite runs about 40 s, so the read sometimes finished and left the index in the shared database. Fixed by turning every sweep off in that suite; §203 fails any script that strips the switches without turning WINGET_INDEX_SWEEP off again. Proof: CI's e2e runs e2e-software-catalog after e2e-credential-release on the same database, and it refuses a leftover index."
     },
     {
+      "id": "ops.e2e-patch-assignment-window",
+      "area": "releases",
+      "title": "e2e-patch-assignment failed on main near midnight UTC, and its new-computer check raced the sweep",
+      "docs": "docs/releases.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-patch-assignment.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.224.1",
+      "note": "Found and fixed in 0.224.1. CI's e2e job on main at 0.204.1 (run 49928911560) failed three checks in 'Nothing is revised while a deployment is in progress' at 23:56 UTC while every pull-request run passed. Cause: the suite's install window was 00:00-23:59 UTC and the sweep proposes nothing with under 15 minutes of window left (MIN_WINDOW_MS), so a run reaching that section after 23:44 UTC started no deployment, C's change then went straight to revision 5, and the next step read a null deployment. Reproduced on this host by a copy whose window closed ten minutes ahead: 55 passed, 3 failed, the same three. The window now runs from an hour before the suite to four hours after, as e2e-patch-policies' does. A second intermittent failure, seen once locally ('the new computer: joins at the next revision' read left_out, standard agent): the tab reads the sweep's last check, and a pass between creating the computer and its first heartbeat recorded it as a standard agent until the next pass; the suite now waits for a check written after the heartbeat, or three sweep periods. Test-only; no product code and no assertion changed."
+    },
+    {
       "id": "ops.signed-tools-current",
       "area": "releases",
       "title": "Publishing refuses when the host's installed signing commands are not the release's own",
