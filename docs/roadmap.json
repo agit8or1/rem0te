@@ -6723,10 +6723,25 @@
       "area": "security",
       "title": "Track findings against the standards' remediation targets (critical 48 hours, high 7, medium 30, low 90 days)",
       "docs": "ENGINEERING_STANDARDS.md",
+      "release": "0.227.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-findings-ledger.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.227 (§222, standards §9): .scan-findings.json records when each finding CI's gated scanners report (Gitleaks, OSV-Scanner, Trivy, govulncheck, Semgrep, cargo-audit, Bandit) was first raised and when a full run stopped reporting it, by a stable id and a severity on the standards' scale (unknown counts as high). Each gated job keeps its findings (scan-gate --findings-out) as an artifact; security-scans.yml's remediation job fails when an open finding is past its target (critical 48 h, high 7 d, medium 30 d, low 90 d) without a valid `finding` exception in .scan-exceptions.json, when a tracked tool sent no report, and on schedule, by hand or on main when a finding is unrecorded. scripts/findings-ledger.mjs record writes the ledger from a run's artifacts; a partial Gitleaks run marks nothing fixed and a returning finding keeps its first date. Tested by unit-findings-ledger.mjs (CI, 17 checks, including scan-gate and the ledger end to end on fixture reports); the pipeline was also run here on real OSV-Scanner and full-history Gitleaks reports. It sees only those scanners: not CodeQL, Dependabot alerts, DAST, external audits or active exploitation (sec.remediation-other-sources); ShellCheck and Ruff are not tracked. Readiness none: the ledger starts empty and the job has not run on GitHub; its first run on main fails until that run's findings are recorded, and age is counted from the first recorded run."
+    },
+    {
+      "id": "sec.remediation-other-sources",
+      "area": "security",
+      "title": "CodeQL, Dependabot and DAST findings, and actively exploited vulnerabilities, on the remediation clock",
+      "docs": "docs/security-scans.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found adopting the standards (0.224): section 9 sets internal remediation targets, and nothing in this repository records when a finding was raised or measures it against them. Today a fixable high or critical finding blocks CI outright (scan-gate.mjs), and others are listed in code scanning or the job summary with no clock."
+      "note": "Found building sec.remediation-targets (0.227): the findings ledger dates only what scan-gate.mjs reports. CodeQL alerts (code scanning only), Dependabot alerts, the weekly ZAP run and external audits never reach it, so their findings have no clock unless someone adds them by hand; and nothing flags an actively exploited vulnerability (CISA KEV) for the standards' immediate triage. Reading code scanning and Dependabot alerts needs a token with security-events and Dependabot read access in a scheduled job."
     },
     {
       "id": "sec.scanner-version-updates",

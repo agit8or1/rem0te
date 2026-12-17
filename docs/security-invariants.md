@@ -7991,4 +7991,48 @@ Ruff 0.17.6, ShellCheck v0.12.0 and cargo-audit 0.23.0 reproduced the
 pinned hashes. **The scheduled workflow and Dependabot's pip entry have not
 run on GitHub yet.**
 
+
+§222 (0.227) measures findings against the remediation targets of
+ENGINEERING_STANDARDS.md §9: critical 48 hours, high 7 days, medium 30 days,
+low 90 days. Until 0.227 nothing recorded when a finding was raised: a
+fixable high or critical one blocked a scan gate outright, and everything
+else was listed in code scanning or a job summary with no clock.
+- **What is tracked.** Every row `scan-gate.mjs` reports for Gitleaks,
+  OSV-Scanner, Trivy, govulncheck, Semgrep, cargo-audit and Bandit becomes
+  a finding with a stable id (tool, rule, and where without the line,
+  commit or installed version) and a severity on the standards' scale
+  (`scripts/lib/findings.mjs`; an unknown severity counts as high, a
+  Gitleaks format match as critical, an entropy-only `generic-api-key`
+  match as medium). Each gated job writes them with `--findings-out` and
+  keeps them as an artifact even when its gate fails.
+- **The ledger.** `.scan-findings.json` records, per finding, when it was
+  first raised (the time of the run that reported it) and when a full run
+  no longer reported it. `scripts/findings-ledger.mjs record` writes it
+  from a run's artifacts, on a branch; a fixed finding that returns keeps
+  its first date. A partial run (Gitleaks on a pull request's or push's
+  commit range) never marks anything fixed.
+- **The check.** The `remediation` job of `security-scans.yml`, after every
+  tracked job, fails when an open finding is past its target without a
+  valid `finding` exception in `.scan-exceptions.json` (the §9 fields, a
+  review date not passed), and when a tracked tool sent no report: its
+  findings are unknown, not none. On a schedule, by hand and on pushes to
+  main a finding the ledger does not hold fails too, so none stays undated;
+  on a pull request it is listed. A register `finding` exception for a
+  finding that is not open fails this check as stale.
+- **What it cannot see**, said in the job summary as well: CodeQL (code
+  scanning only), Dependabot alerts, the DAST run, external audits and
+  anything found by hand; whether a vulnerability is actively exploited
+  (the standards' immediate triage); ShellCheck and Ruff, whose blocking
+  results stop the merge outright. A finding is dated from the first run
+  whose findings were recorded, so a late `record` understates its age.
+
+Proof: `unit-findings-ledger.mjs` (CI) maps each tool's rows, checks every
+target at its boundary, an exception valid, expired and incomplete, a
+severity that rose, unrecorded findings in both modes, a missing tool, full
+and partial runs, recording and reopening, and runs `scan-gate.mjs
+--findings-out` and `findings-ledger.mjs` end to end on fixture reports.
+**The ledger starts empty and the job has not run on GitHub**: its first run
+on main will fail listing every current finding as unrecorded, until a
+maintainer records that run's artifacts.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

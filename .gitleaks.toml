@@ -72,6 +72,14 @@ paths = [
   # 0.195 review: a password-change route path, and the scan gate's own fake finding.
   '''^apps/api/scripts/e2e-mfa-enrol\.mjs$''',
   '''^scripts/unit-security-scans\.mjs$''',
+  # 0.227 triage (2026-12-17): RustDesk's published relay public key, abcdef…
+  # placeholder tokens and literal words in a Go test.
+  '''^apps/api/scripts/unit-windows-verify\.mjs$''',
+  '''^apps/api/scripts/e2e-windows-verified-install\.mjs$''',
+  '''^apps/api/scripts/unit-posix-verify\.mjs$''',
+  '''^apps/api/scripts/e2e-posix-verified-install\.mjs$''',
+  '''^apps/web/scripts/unit-posix-verified\.mjs$''',
+  '''^tools/windows-installer/internal/action/identity_test\.go$''',
 ]
 
 # e2e-signed-release.mjs proves the release tool refuses a file holding key

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.226.0",
+  "version": "0.227.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 420,
+    "items": 421,
     "development": 93,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 464,
+  "tracked": 465,
   "futureItems": 44,
-  "grades": 434,
+  "grades": 435,
   "levels": {
     "implementation": {
-      "complete": 408,
+      "complete": 409,
       "substantial": 0,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 324,
+      "automated": 325,
       "none": 43
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 367
+      "none": 368
     }
   },
   "builtUntested": [
@@ -373,6 +373,7 @@
     "sec.scan-ruff",
     "sec.scan-exceptions-register",
     "sec.scan-exceptions-unified",
+    "sec.remediation-targets",
     "sec.scanner-version-updates"
   ],
   "incomplete": [
@@ -400,7 +401,7 @@
     "dm.apple-attested-identity-real",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
-    "sec.remediation-targets",
+    "sec.remediation-other-sources",
     "sec.semgrep-large-files"
   ],
   "future": [
@@ -707,7 +708,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 188,
+      "items": 189,
       "development": 91,
       "testing": 48,
       "readiness": 7
@@ -4299,6 +4300,14 @@
     },
     {
       "id": "sec.remediation-targets",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.remediation-other-sources",
       "area": "security",
       "scope": "current",
       "development": 0,

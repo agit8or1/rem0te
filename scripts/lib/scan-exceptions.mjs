@@ -15,7 +15,9 @@
  * files are in the register too, each reconciled one to one with that file:
  * every `.trivyignore.yaml` entry (by kind, id and path; its review date is
  * the file's `expired_at`), every `.gitleaks.toml` allowlist (by its
- * description and target rules) and every `.semgrepignore` pattern. The
+ * description and target rules) and every `.semgrepignore` pattern. From
+ * 0.227 a `finding` entry excepts one .scan-findings.json finding from the
+ * remediation targets (scripts/lib/findings.mjs). The
  * Semgrep gate's own exceptions (`.semgrep-gate.json`) carry the same fields
  * in that file, checked by governanceProblems() below. Every one has its
  * justification (reason), evidence, scope, owner and review date. This module
@@ -49,6 +51,8 @@ export const TOOLS = {
   trivy: /^[A-Za-z0-9][A-Za-z0-9_.-]*[A-Za-z0-9]$/,
   gitleaks: /^[a-z0-9][a-z0-9-]*[a-z0-9]$/,
   semgrepignore: null,
+  // 0.227 (§222): a finding the remediation clock should not count, by its .scan-findings.json id.
+  finding: null,
 };
 /** The tools whose exceptions are comments in the code, counted per rule and file. */
 export const INLINE_TOOLS = new Set(['shellcheck', 'ruff', 'bandit', 'semgrep']);
@@ -93,6 +97,7 @@ const badPath = (p) => typeof p !== 'string' || !p || /[*?[\]]/.test(p) || p.end
 export function entryKey(e) {
   if (e?.tool === 'gitleaks') return `gitleaks ${e.allowlist}`;
   if (e?.tool === 'semgrepignore') return `semgrepignore ${e.pattern}`;
+  if (e?.tool === 'finding') return `finding ${e.finding}`;
   if (e?.tool === 'trivy') return `trivy ${e.kind} ${e.rule} ${e.path}`;
   return `${e?.tool} ${e?.rule} ${e?.path}`;
 }
@@ -117,6 +122,10 @@ export function readScanExceptions(text, today = new Date().toISOString().slice(
       if (typeof e.allowlist !== 'string' || e.allowlist.trim().length < 10) bad('allowlist must be the .gitleaks.toml allowlist\'s description');
       if (!Array.isArray(e.rules) || e.rules.length === 0 || !e.rules.every((r) => typeof r === 'string' && TOOLS.gitleaks.test(r))) bad('rules must list the Gitleaks rules the allowlist targets');
       if (e.rule !== undefined || e.path !== undefined || e.count !== undefined) bad('a Gitleaks entry is scoped by its allowlist and rules, not rule, path or count');
+    } else if (e.tool === 'finding') {
+      // Scope: one finding of the ledger, by its id (tool, rule, where).
+      if (typeof e.finding !== 'string' || !/^(gitleaks|osv-scanner|trivy|govulncheck|semgrep|cargo-audit|bandit) \S+ \S/.test(e.finding)) bad('finding must be a .scan-findings.json id (tool, rule, where)');
+      if (e.rule !== undefined || e.path !== undefined || e.count !== undefined) bad('a finding entry is scoped by its ledger id alone');
     } else if (e.tool === 'semgrepignore') {
       if (typeof e.pattern !== 'string' || !e.pattern.trim() || e.pattern.startsWith('#') || e.pattern.startsWith('!')) bad('pattern must be one .semgrepignore line');
       else if (SEMGREPIGNORE_DEFAULTS.has(e.pattern)) bad('a Semgrep default (dependencies, build output) is not an exception');
