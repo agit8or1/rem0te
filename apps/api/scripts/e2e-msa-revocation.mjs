@@ -18,6 +18,25 @@
  *   assignment_expired     the expiry sweep (once a minute)
  *   computer_access_expired the expiry sweep (once a minute)
  *
+ * and, from 0.230 (sec.access-loss-event-gaps), every path that narrows access:
+ *
+ *   group_deleted          DELETE /technicians/groups/:id
+ *   group_narrowed         PATCH  /technicians/groups/:id (a custom group loses computers:connect)
+ *   capabilities_narrowed  PATCH  /users/:id/capabilities, and PATCH /businesses/:id/users/:userId/capabilities
+ *   owner_demoted          PATCH  /users/:id/level
+ *   platform_admin_removed PATCH  /users/:id/platform-admin
+ *   access_reset           POST   /businesses/:id/users/:userId/reset-access
+ *   access_mode_restricted PATCH  /endpoints/:id/access-mode
+ *   computer_access_narrowed POST /endpoints/:id/access (re-granted with a window that does not hold now)
+ *   computer_archived      PATCH  /endpoints/:id/archive
+ *   business_disabled      PATCH  /businesses/:id { isActive: false }
+ *   business_archived      PATCH  /businesses/:id/archive
+ *   preset_narrowed        PUT    /security-controls/presets/:id, and a reviewed change through
+ *                          POST   /security-controls/trust-changes/:id/decision
+ *
+ * Each of those is first driven as a widening or a no-op (or a narrowing of
+ * something reach does not depend on), which must change no grant at all.
+ *
  * For each: the person's grant is `revoked` with reason `technician`, an
  * MSA_SESSION_REVOKED row names it (with the trigger and who caused it), the
  * computer's next poll hands over a signed revocation the agent's verifier
@@ -161,7 +180,7 @@ const report = (ep, body) => req('POST', '/msa/agent/report', { body: { rustdesk
 const grantRow = (id) => prisma.msaGrant.findUnique({ where: { id } });
 
 const created = {
-  businesses: [], users: [], endpoints: [], groups: [], keys: [], retiredKeys: [],
+  businesses: [], users: [], endpoints: [], groups: [], presets: [], keys: [], retiredKeys: [],
   tenantSettings: null, platformPin: undefined, countsBefore: null,
 };
 
@@ -254,7 +273,48 @@ async function all() {
   await prisma.computerAccess.create({ data: { tenantId: T, userId: P.cau.id, endpointId: D.CA1.id, grantedBy: owner.id } });
   await prisma.computerAccess.create({ data: { tenantId: T, userId: P.cau.id, endpointId: D.CAW.id, grantedBy: owner.id } });
   const cxAccess = await prisma.computerAccess.create({ data: { tenantId: T, userId: P.cax.id, endpointId: D.CX1.id, grantedBy: owner.id } });
-  check(true, `${Object.keys(D).length} verified managed computers (signed agent 0.73.0), ${Object.keys(P).length + 2} people`);
+
+  // 0.230: the narrowing paths. Each grant is on its own computer (one person at a time per computer).
+  const bizC = await prisma.customer.create({ data: { tenantId: T, name: `MSA-Rev C ${sfx}` } });
+  const bizE = await prisma.customer.create({ data: { tenantId: T, name: `MSA-Rev E ${sfx}` } });
+  created.businesses.push(bizC.id, bizE.id);
+  Object.assign(P, {
+    techGD: await mkUser('tech-gd'), techGN: await mkUser('tech-gn'), techC: await mkUser('tech-c'), techE: await mkUser('tech-e'),
+    techP: await mkUser('tech-p'), techQ: await mkUser('tech-q'),
+    capu: await member('capu'), capb: await member('capb'), rst: await member('rst'), am: await member('am'), amg: await member('amg'),
+    cnw: await member('cnw'), arc: await member('arc'),
+    own2: await mkUser('own2', { biz: bizA, role: roleOwner }),
+    adminX: await mkUser('admin-x', { admin: true, biz: bizA, role: roleUser, caps: memberCaps }),
+    cm: await mkUser('cm', { biz: bizC, role: roleUser, caps: memberCaps }),
+    em: await mkUser('em', { biz: bizE, role: roleUser, caps: memberCaps }),
+  });
+  const adminR = await mkUser('admin-r', { admin: true });
+  const grpD = await prisma.technicianGroup.create({ data: { tenantId: T, name: `MSA-Rev group D ${sfx}` } });
+  const grpN = await prisma.technicianGroup.create({ data: { tenantId: T, name: `MSA-Rev group N ${sfx}`, capabilities: ['computers:view', 'computers:connect'] } });
+  created.groups.push(grpD.id, grpN.id);
+  await prisma.technicianGroupMember.create({ data: { groupId: grpD.id, userId: P.techGD.id, addedById: admin.id } });
+  await prisma.technicianGroupMember.create({ data: { groupId: grpN.id, userId: P.techGN.id, addedById: admin.id } });
+  await prisma.technicianAssignment.create({ data: { tenantId: T, customerId: bizA.id, groupId: grpD.id, presetId: l2.id, capabilities: [], reason: 'e2e msa revocation (group D)' } });
+  await assign(P.techGD, bizB);
+  // A custom group assignment with no capabilities of its own: the group's are the grant's.
+  await prisma.technicianAssignment.create({ data: { tenantId: T, customerId: bizA.id, groupId: grpN.id, capabilities: [], reason: 'e2e msa revocation (group N, custom)' } });
+  await assign(P.techC, bizC);
+  await assign(P.techC, bizB);
+  await assign(P.techE, bizE);
+  const mkPreset = (tag) => prisma.technicianPreset.create({ data: { key: `e2e-msarev-${tag}-${sfx}`, name: `MSA-Rev ${tag} ${sfx}`, tier: 'L2', policy: l2.policy, capabilities: l2.capabilities } });
+  const presetP = await mkPreset('p'), presetQ = await mkPreset('q');
+  created.presets.push(presetP.id, presetQ.id);
+  await assign(P.techP, bizA, { presetId: presetP.id });
+  await assign(P.techQ, bizA, { presetId: presetQ.id });
+  for (const t of ['GD1', 'GN1', 'CAPU', 'CAPB', 'OD2', 'XW', 'RST', 'AM1', 'AM3', 'AMG', 'ARC1', 'ARC2', 'P1', 'Q1']) D[t] = await mkEp(t, bizA);
+  for (const t of ['OD1', 'XA', 'CNW']) D[t] = await mkEp(t, bizA, { accessMode: 'ASSIGNED_USERS' });
+  D.B2 = await mkEp('B2', bizB);
+  D.B3 = await mkEp('B3', bizB);
+  for (const t of ['C1', 'C2']) D[t] = await mkEp(t, bizC);
+  for (const t of ['E1', 'E2']) D[t] = await mkEp(t, bizE);
+  await prisma.computerAccess.create({ data: { tenantId: T, userId: P.amg.id, endpointId: D.AMG.id, grantedBy: owner.id } });
+  await prisma.computerAccess.create({ data: { tenantId: T, userId: P.cnw.id, endpointId: D.CNW.id, grantedBy: owner.id } });
+  check(true, `${Object.keys(D).length} verified managed computers (signed agent 0.73.0), ${Object.keys(P).length + 3} people`);
 
 
   // ── On ────────────────────────────────────────────────────────────────────
@@ -275,6 +335,7 @@ async function all() {
 
   const sessions = {};
   for (const [k, u] of Object.entries(P)) sessions[k] = await login(u.email);
+  sessions.adminX = await stepUp(sessions.adminX);
 
   /** Connect as `who` and, unless `apply` is false, play the agent: poll, verify, ack, received, applied. */
   const grants = {};
@@ -317,6 +378,30 @@ async function all() {
   await connectAs('off', 'off', D.OFF);
   await connectAs('zed', 'zed', D.ZED);
   await connectAs('techOff', 'techOff', D.TOFF, { business: bizA.id, mode: 'view_only' });
+  // 0.230
+  await connectAs('techGD-a', 'techGD', D.GD1, { business: bizA.id, mode: 'view_only' });
+  await connectAs('techGD-b', 'techGD', D.B2, { business: bizB.id, mode: 'view_only' });
+  await connectAs('techGN', 'techGN', D.GN1, { business: bizA.id, mode: 'control' });
+  await connectAs('capu', 'capu', D.CAPU);
+  await connectAs('capb', 'capb', D.CAPB);
+  await connectAs('own2-assigned', 'own2', D.OD1);
+  await connectAs('own2-cw', 'own2', D.OD2);
+  await connectAs('adminX-assigned', 'adminX', D.XA);
+  await connectAs('adminX-cw', 'adminX', D.XW);
+  await connectAs('rst', 'rst', D.RST);
+  await connectAs('am-1', 'am', D.AM1);
+  await connectAs('am-3', 'am', D.AM3);
+  await connectAs('amg', 'amg', D.AMG);
+  await connectAs('cnw', 'cnw', D.CNW);
+  await connectAs('arc-1', 'arc', D.ARC1);
+  await connectAs('arc-2', 'arc', D.ARC2);
+  await connectAs('cm', 'cm', D.C1);
+  await connectAs('techC-c', 'techC', D.C2, { business: bizC.id, mode: 'view_only' });
+  await connectAs('techC-b', 'techC', D.B3, { business: bizB.id, mode: 'view_only' });
+  await connectAs('em', 'em', D.E1);
+  await connectAs('techE', 'techE', D.E2, { business: bizE.id, mode: 'view_only' });
+  await connectAs('techP', 'techP', D.P1, { business: bizA.id, mode: 'view_only' });
+  await connectAs('techQ', 'techQ', D.Q1, { business: bizA.id, mode: 'view_only' });
   const sus2Issued = (await grantRow(grants['sus-2-issued']?.id ?? ''))?.state;
   check(sus2Issued === 'issued', 'sus-2: issued and never polled (the agent has not collected it)', sus2Issued);
 
@@ -473,8 +558,135 @@ async function all() {
     }
   }
 
+  // ── 0.230: the paths that narrow access ──────────────────────────────────
+  /** Run `act`, which must widen, change nothing, or narrow only what reach does not depend on: no grant changes. */
+  const expectUnchanged = async (title, act) => {
+    const before = await snapshot();
+    const revBefore = await prisma.msaRevocation.count({ where: { endpointId: { in: created.endpoints } } });
+    await act();
+    const after = await snapshot();
+    const changed = Object.keys(after).filter((id) => after[id] !== before[id]);
+    check(changed.length === 0 && await prisma.msaRevocation.count({ where: { endpointId: { in: created.endpoints } } }) === revBefore,
+      `${title}: no grant changed and no revocation was written`, J(changed));
+  };
+  const okOr = (x, what) => check(ok(x), what, msg(x));
+  // Step-up lasts ten minutes: confirm again for this part, and again before the presets.
+  let SA2 = await stepUp(await login(admin.email));
+  const SO2 = await stepUp(await login(owner.email));
+
+  section('group_deleted / group_narrowed: technician groups');
+  await expectUnchanged('a group renamed and given one capability more (a widening)', async () => {
+    okOr(await req('PATCH', `/technicians/groups/${grpN.id}`, { s: SA2, body: { name: `MSA-Rev group N2 ${sfx}`, capabilities: ['computers:view', 'computers:connect', 'alerts:view'] } }), 'widened');
+  });
+  await expectUnchanged('the group loses a capability reach does not depend on', async () => {
+    okOr(await req('PATCH', `/technicians/groups/${grpN.id}`, { s: SA2, body: { capabilities: ['computers:view', 'computers:connect'] } }), 'alerts:view removed');
+  });
+  await expectRevoked('group_narrowed: a Platform Admin takes computers:connect from the custom group assigned to A (PATCH /technicians/groups/:id)', ['techGN'], 'group_narrowed', async () => {
+    okOr(await req('PATCH', `/technicians/groups/${grpN.id}`, { s: SA2, body: { capabilities: ['computers:view'] } }), 'computers:connect removed');
+  }, { causedBy: admin.id });
+  await expectRevoked('group_deleted: a Platform Admin deletes the group assigned to A (DELETE /technicians/groups/:id)', ['techGD-a'], 'group_deleted', async () => {
+    okOr(await req('DELETE', `/technicians/groups/${grpD.id}`, { s: SAd }), 'group deleted');
+  }, { causedBy: admin.id });
+  check((await grantRow(grants['techGD-b'].id)).state === 'applied', 'the same technician\'s grant in business B, through their own assignment, is untouched');
+
+  section('capabilities_narrowed: a member\'s capabilities');
+  await expectUnchanged('a member given one capability more (a widening)', async () => {
+    okOr(await req('PATCH', `/users/${P.capu.id}/capabilities`, { s: SO2, body: { capabilities: [...memberCaps, 'alerts:view'] } }), 'widened');
+  });
+  await expectUnchanged('the member loses a capability reach does not depend on', async () => {
+    okOr(await req('PATCH', `/users/${P.capu.id}/capabilities`, { s: SO2, body: { capabilities: memberCaps } }), 'alerts:view removed');
+  });
+  await expectRevoked('capabilities_narrowed: the owner takes Remote connect from a member (PATCH /users/:id/capabilities)', ['capu'], 'capabilities_narrowed', async () => {
+    okOr(await req('PATCH', `/users/${P.capu.id}/capabilities`, { s: SO2, body: { capabilities: ['computers:view'] } }), 'computers:connect removed');
+  }, { causedBy: owner.id });
+  await expectRevoked('capabilities_narrowed: the owner takes Remote connect from a member (PATCH /businesses/:id/users/:userId/capabilities)', ['capb'], 'capabilities_narrowed', async () => {
+    okOr(await req('PATCH', `/businesses/${bizA.id}/users/${P.capb.id}/capabilities`, { s: SO2, body: { capabilities: ['computers:view'] } }), 'computers:connect removed');
+  }, { causedBy: owner.id });
+
+  section('owner_demoted / platform_admin_removed / access_reset: a person\'s level');
+  await expectUnchanged('an owner set to Business Owner again (no change)', async () => {
+    okOr(await req('PATCH', `/users/${P.own2.id}/level`, { s: SA2, body: { level: 'BUSINESS_OWNER' } }), 'level set');
+  });
+  await expectRevoked('owner_demoted: a Platform Admin demotes a Business Owner (PATCH /users/:id/level)', ['own2-assigned'], 'owner_demoted', async () => {
+    okOr(await req('PATCH', `/users/${P.own2.id}/level`, { s: SA2, body: { level: 'BUSINESS_USER' } }), 'demoted');
+  }, { causedBy: admin.id });
+  check((await grantRow(grants['own2-cw'].id)).state === 'applied', 'the demoted owner\'s grant on a company-wide computer, which a Business User still reaches, is untouched');
+  await expectUnchanged('a Platform Admin made Platform Admin again (no change)', async () => {
+    okOr(await req('PATCH', `/users/${P.adminX.id}/platform-admin`, { s: SA2, body: { enabled: true } }), 'set');
+  });
+  await expectRevoked('platform_admin_removed: a Platform Admin removes another\'s Platform Admin (PATCH /users/:id/platform-admin)', ['adminX-assigned'], 'platform_admin_removed', async () => {
+    okOr(await req('PATCH', `/users/${P.adminX.id}/platform-admin`, { s: SA2, body: { enabled: false } }), 'removed');
+  }, { causedBy: admin.id });
+  check((await grantRow(grants['adminX-cw'].id)).state === 'applied', 'their grant on a company-wide computer of their own business, which they still reach as a member, is untouched');
+  await expectRevoked('access_reset: the owner resets a member\'s access (POST /businesses/:id/users/:userId/reset-access)', ['rst'], 'access_reset', async () => {
+    okOr(await req('POST', `/businesses/${bizA.id}/users/${P.rst.id}/reset-access`, { s: SO }), 'reset');
+  }, { causedBy: owner.id });
+
+  section('access_mode_restricted / computer_access_narrowed / computer_archived: one computer');
+  await expectUnchanged('a company-wide computer set company-wide again (no change)', async () => {
+    okOr(await req('PATCH', `/endpoints/${D.AM1.id}/access-mode`, { s: SO2, body: { accessMode: 'COMPANY_WIDE' } }), 'set');
+  });
+  await expectRevoked('access_mode_restricted: the owner switches a computer to assigned users only (PATCH /endpoints/:id/access-mode)', ['am-1'], 'access_mode_restricted', async () => {
+    okOr(await req('PATCH', `/endpoints/${D.AM1.id}/access-mode`, { s: SO2, body: { accessMode: 'ASSIGNED_USERS' } }), 'switched');
+  }, { causedBy: owner.id });
+  check((await grantRow(grants['am-3'].id)).state === 'applied', 'the same member\'s grant on another company-wide computer is untouched (the event named one computer)');
+  await expectUnchanged('a computer whose member holds a per-computer grant switched to assigned users only', async () => {
+    okOr(await req('PATCH', `/endpoints/${D.AMG.id}/access-mode`, { s: SO2, body: { accessMode: 'ASSIGNED_USERS' } }), 'switched');
+  });
+  await expectUnchanged('a per-computer grant re-granted with a later end (a widening)', async () => {
+    okOr(await req('POST', `/endpoints/${D.CNW.id}/access`, { s: SO2, body: { userId: P.cnw.id, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() } }), 're-granted');
+  });
+  await expectRevoked('computer_access_narrowed: the owner re-grants a per-computer grant starting tomorrow (POST /endpoints/:id/access)', ['cnw'], 'computer_access_narrowed', async () => {
+    okOr(await req('POST', `/endpoints/${D.CNW.id}/access`, { s: SO2, body: { userId: P.cnw.id, startsAt: new Date(Date.now() + 86_400_000).toISOString() } }), 're-granted from tomorrow');
+  }, { causedBy: owner.id });
+  await expectRevoked('computer_archived: the owner archives a computer (PATCH /endpoints/:id/archive)', ['arc-1'], 'computer_archived', async () => {
+    okOr(await req('PATCH', `/endpoints/${D.ARC1.id}/archive`, { s: SO }), 'archived');
+  }, { causedBy: owner.id });
+  check((await grantRow(grants['arc-2'].id)).state === 'applied', 'the same member\'s grant on another computer is untouched');
+
+  section('business_disabled / business_archived: a whole customer');
+  await expectUnchanged('a customer renamed (no change to anyone\'s access)', async () => {
+    okOr(await req('PATCH', `/businesses/${bizC.id}`, { s: SA2, body: { name: `MSA-Rev C2 ${sfx}` } }), 'renamed');
+  });
+  await expectRevoked('business_disabled: a Platform Admin disables customer C (PATCH /businesses/:id)', ['cm', 'techC-c'], 'business_disabled', async () => {
+    okOr(await req('PATCH', `/businesses/${bizC.id}`, { s: SA2, body: { isActive: false } }), 'disabled');
+  }, { causedBy: admin.id });
+  check((await grantRow(grants['techC-b'].id)).state === 'applied', 'the same technician\'s grant in business B is untouched');
+  await expectUnchanged('a disabled customer disabled again (no change)', async () => {
+    okOr(await req('PATCH', `/businesses/${bizC.id}`, { s: SA2, body: { isActive: false } }), 'disabled again');
+  });
+  await expectRevoked('business_archived: a Platform Admin archives customer E (PATCH /businesses/:id/archive)', ['em', 'techE'], 'business_archived', async () => {
+    okOr(await req('PATCH', `/businesses/${bizE.id}/archive`, { s: SAd }), 'archived');
+  }, { causedBy: admin.id });
+
+  section('preset_narrowed: a technician preset stops granting inventory view');
+  SA2 = await stepUp(await login(admin.email));
+  const SR2 = await stepUp(await login(adminR.email));
+  const pol = (p, over) => ({ ...p.policy, ...over });
+  await expectUnchanged('a preset narrowed in something reach does not depend on (a shorter session)', async () => {
+    okOr(await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SA2, body: { policy: pol(l2, { maxSessionMinutes: Math.max(5, l2.policy.maxSessionMinutes - 5) }) } }), 'shortened');
+  });
+  await expectRevoked('preset_narrowed: a Platform Admin turns inventory view off in a preset (PUT /security-controls/presets/:id)', ['techP'], 'preset_narrowed', async () => {
+    const x = await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SA2, body: { policy: pol(l2, { inventoryView: 'off', maxSessionMinutes: Math.max(5, l2.policy.maxSessionMinutes - 5) }) } });
+    check(ok(x) && x.data?.pendingReview === false, 'applied at once (a tightening)', msg(x));
+  }, { causedBy: admin.id });
+  {
+    // A change that widens something AND turns inventory view off goes to independent review; the reviewer's approval applies it.
+    const widen = l2.policy.eventLogs === 'off' ? { eventLogs: 'allowed' } : l2.policy.supportRequests === 'off' ? { supportRequests: 'allowed' } : { maxSessionMinutes: Math.min(480, l2.policy.maxSessionMinutes + 5) };
+    await expectUnchanged('the same change with a widening only requests a review', async () => {
+      const x = await req('PUT', `/security-controls/presets/${presetQ.id}`, { s: SA2, body: { policy: pol(l2, { inventoryView: 'off', ...widen }) } });
+      check(ok(x) && x.data?.pendingReview !== false, 'pending independent review', msg(x));
+    });
+    const tc = await prisma.trustChangeRequest.findFirst({ where: { kind: 'preset', target: presetQ.id, status: 'PENDING' } });
+    await expectRevoked('preset_narrowed: another Platform Admin approves it (POST /security-controls/trust-changes/:id/decision)', ['techQ'], 'preset_narrowed', async () => {
+      okOr(await req('POST', `/security-controls/trust-changes/${tc?.id}/decision`, { s: SR2, body: { decision: 'APPROVE' } }), 'approved and applied');
+    }, { causedBy: adminR.id });
+  }
+
+  check(!/failed after/i.test(api.log), 'no revocation listener logged a failure (MSA_GRANTS on)', api.log.match(/.*failed after.*/)?.[0] ?? '');
+
   section('Bystanders, at the end of it all');
-  for (const l of ['owner-by1', 'techBy-by2', 'techA-b1', 'cau-caw', 'zed', 'techOff']) {
+  for (const l of ['owner-by1', 'techBy-by2', 'techA-b1', 'cau-caw', 'zed', 'techOff', 'techGD-b', 'own2-cw', 'adminX-cw', 'am-3', 'amg', 'arc-2', 'techC-b']) {
     const row = await grantRow(grants[l].id);
     check(row.state === 'applied' && row.revokedAt === null, `${l}: still applied, never revoked`, row.state);
   }
@@ -482,7 +694,7 @@ async function all() {
     const p = await poll(D.BY1);
     check(ok(p) && (p.data?.revocations ?? []).length === 0, 'the owner\'s computer was never sent a revocation', msg(p));
     const revs = await prisma.msaRevocation.findMany({ where: { endpointId: { in: created.endpoints } }, select: { grantIds: true } });
-    const bystanders = ['owner-by1', 'techBy-by2', 'techA-b1', 'cau-caw', 'zed', 'techOff'].map((l) => grants[l].id);
+    const bystanders = ['owner-by1', 'techBy-by2', 'techA-b1', 'cau-caw', 'zed', 'techOff', 'techGD-b', 'own2-cw', 'adminX-cw', 'am-3', 'amg', 'arc-2', 'techC-b'].map((l) => grants[l].id);
     check(!revs.some((x) => x.grantIds.some((id) => bystanders.includes(id))), 'no revocation anywhere names a bystander\'s grant');
     check(!J(revs).match(/password/i), 'no revocation carries a password');
   }
@@ -501,6 +713,9 @@ async function all() {
     check(ok(x), 'suspending a member with a live grant row: succeeds', msg(x));
     x = await req('POST', `/technicians/assignments/${asgOff.id}/revoke`, { s: SAd2, body: { reason: 'e2e msa off' } });
     check(ok(x), 'revoking a technician\'s assignment: succeeds', msg(x));
+    // 0.230: a narrowing path, with the switch off.
+    x = await req('PATCH', `/users/${P.am.id}/capabilities`, { s: SO2, body: { capabilities: ['computers:view'] } });
+    check(ok(x), 'narrowing a member\'s capabilities (capabilities_narrowed): succeeds', msg(x));
     check((await prisma.user.findUnique({ where: { id: P.zed.id } })).status === 'SUSPENDED' && !!(await prisma.technicianAssignment.findUnique({ where: { id: asgOff.id } })).revokedAt,
       '…and both took effect');
     check(J(await snapshot()) === J(before), 'no grant changed (the MSA module does nothing with the switch off)');
@@ -525,7 +740,11 @@ async function cleanup() {
     await prisma.msaGrantKey.deleteMany({ where: { keyId: { in: created.keys } } });
   }
   if (created.retiredKeys.length) await prisma.msaGrantKey.updateMany({ where: { id: { in: created.retiredKeys } }, data: { retiredAt: null } });
-  await prisma.technicianAssignment.deleteMany({ where: { OR: [{ customerId: { in: created.businesses } }, { groupId: { in: created.groups } }] } });
+  await prisma.technicianAssignment.deleteMany({ where: { OR: [{ customerId: { in: created.businesses } }, { groupId: { in: created.groups } }, { presetId: { in: created.presets } }] } });
+  if (created.presets.length) {
+    await prisma.trustChangeRequest.deleteMany({ where: { target: { in: created.presets } } });
+    await prisma.technicianPreset.deleteMany({ where: { id: { in: created.presets } } });
+  }
   await prisma.technicianGroupMember.deleteMany({ where: { groupId: { in: created.groups } } });
   await prisma.technicianGroup.deleteMany({ where: { id: { in: created.groups } } });
   await prisma.computerAccess.deleteMany({ where: { OR: [{ endpointId: { in: ids } }, { userId: { in: created.users } }] } });
@@ -533,6 +752,9 @@ async function cleanup() {
   const identities = created.users.map((id) => `user:${id}`);
   await prisma.privilegedActivity.deleteMany({ where: { OR: [{ identity: { in: identities } }, { endpointId: { in: ids } }, { customerId: { in: created.businesses } }] } });
   await prisma.identityPause.deleteMany({ where: { identity: { in: identities } } });
+  await prisma.securityAlert.deleteMany({ where: { identity: { in: identities } } });
+  const emails = (await prisma.user.findMany({ where: { id: { in: created.users } }, select: { email: true } })).map((x) => x.email);
+  await prisma.invitation.deleteMany({ where: { email: { in: emails } } });
   await prisma.launcherToken.deleteMany({ where: { userId: { in: created.users } } });
   await prisma.supportSession.deleteMany({ where: { endpointId: { in: ids } } });
   await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: ids } } });

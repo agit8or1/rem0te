@@ -12,7 +12,10 @@
 //   works; nothing says "terminated" or "done";
 // - the Legacy session warning says Rem0te cannot end one and that it
 //   continues until it ends;
-// - every path that takes access away emits the event with its trigger, and
+// - every path that takes access away emits the event with its trigger (from
+//   0.230 also every path that narrows it, each only on a real narrowing:
+//   reachCapabilitiesLost is empty for a widening, a no-op or a loss reach
+//   does not depend on), and
 //   the listeners are wired (rotation in OffboardingModule, MSA in
 //   MsaSessionService inside the MSA module, which still exports nothing);
 // - the staging is audited with logOrFail and taken back if that fails; the
@@ -28,6 +31,7 @@ const ROOT = join(here, '..', '..', '..');
 const require = createRequire(import.meta.url);
 const P = require(join(here, '..', 'dist', 'offboarding', 'revocation-rotation.js'));
 const E = require(join(here, '..', 'dist', 'offboarding', 'access-revocation-events.js'));
+const L = require(join(here, '..', 'dist', 'offboarding', 'access-loss.js'));
 const read = (...p) => readFileSync(join(ROOT, ...p), 'utf8');
 
 let passed = 0;
@@ -85,7 +89,15 @@ const J = JSON.stringify;
 
 // ── The event and its emitters ───────────────────────────────────────────────
 {
-  check('the triggers are the ten named', E.REVOCATION_TRIGGERS.length === 10, J(E.REVOCATION_TRIGGERS));
+  check('the triggers are the ten of 0.207 and the twelve narrowing ones of 0.230', E.REVOCATION_TRIGGERS.length === 22 && new Set(E.REVOCATION_TRIGGERS).size === 22, J(E.REVOCATION_TRIGGERS));
+  // 0.230: a narrowing emits only when a capability reach depends on is lost.
+  const V = 'computers:view', C = 'computers:connect', ED = 'computers:edit';
+  check('reach capabilities are view, connect and edit', J(L.REACH_CAPABILITIES) === J([V, C, ED]));
+  check('a widening loses nothing', J(L.reachCapabilitiesLost([V], [V, C, 'alerts:view'])) === '[]');
+  check('a no-op loses nothing', J(L.reachCapabilitiesLost([V, C], [C, V])) === '[]');
+  check('losing a capability reach does not depend on loses nothing', J(L.reachCapabilitiesLost([V, C, 'alerts:view', 'reports:view'], [V, C])) === '[]');
+  check('losing connect is a loss', J(L.reachCapabilitiesLost([V, C, 'alerts:view'], [V, 'alerts:view'])) === J([C]));
+  check('losing everything names each reach capability once', J(L.reachCapabilitiesLost([ED, C, V, C], [])) === J([V, C, ED]));
   const bus = new E.AccessRevocationEvents();
   let heard = 0;
   bus.on('boom', async () => { throw new Error('listener failed'); });
@@ -104,6 +116,33 @@ const J = JSON.stringify;
     const src = read(...f.split('/'));
     check(`${f.split('/').pop()} emits ${trig}`, new RegExp(`emit\\(\\{[^}]*trigger: '${trig}'`, 's').test(src));
   }
+  // 0.230: the narrowing paths, each behind its own narrowing condition.
+  const narrowing = [
+    ['apps/api/src/technicians/technicians.service.ts', 'group_deleted'], ['apps/api/src/technicians/technicians.service.ts', 'group_narrowed'],
+    ['apps/api/src/users/users.service.ts', 'capabilities_narrowed'], ['apps/api/src/users/users.service.ts', 'owner_demoted'], ['apps/api/src/users/users.service.ts', 'platform_admin_removed'],
+    ['apps/api/src/businesses/businesses.service.ts', 'capabilities_narrowed'], ['apps/api/src/businesses/businesses.service.ts', 'access_reset'],
+    ['apps/api/src/businesses/businesses.service.ts', 'business_disabled'], ['apps/api/src/businesses/businesses.service.ts', 'business_archived'],
+    ['apps/api/src/endpoints/endpoints.service.ts', 'access_mode_restricted'], ['apps/api/src/endpoints/endpoints.service.ts', 'computer_access_narrowed'], ['apps/api/src/endpoints/endpoints.service.ts', 'computer_archived'],
+    ['apps/api/src/security-controls/policy-admin.service.ts', 'preset_narrowed'], ['apps/api/src/security-controls/trust-change.service.ts', 'preset_narrowed'],
+  ];
+  for (const [f, trig] of narrowing) {
+    const src = read(...f.split('/'));
+    check(`${f.split('/').pop()} emits ${trig}`, new RegExp(`(emit\\(\\{[^}]*trigger: [^}]*'${trig}'|emitLosses\\([^;]*'${trig}')`, 's').test(src));
+  }
+  const usersSrc = read('apps', 'api', 'src', 'users', 'users.service.ts');
+  check('demotion is owner → not owner; a level reset emits only on a reach loss', /const demoted = isOwnerRole\(membership\.role\.type\) && !isOwnerRole\(updated\.role\.type\);/.test(usersSrc) && /if \(demoted \|\| lost\.length\)/.test(usersSrc));
+  check('Platform Admin removal emits only for one who was', /if \(user\.isPlatformAdmin && !enabled\)/.test(usersSrc));
+  const bizSrc = read('apps', 'api', 'src', 'businesses', 'businesses.service.ts');
+  check('disabling or archiving emits only for a customer that was active', (bizSrc.match(/if \(existing\.isActive && !existing\.isArchived\)/g) ?? []).length === 2);
+  const epSrc = read('apps', 'api', 'src', 'endpoints', 'endpoints.service.ts');
+  check('access mode emits only company-wide → assigned users', /endpoint\.accessMode === 'COMPANY_WIDE' && updated\.accessMode === 'ASSIGNED_USERS'/.test(epSrc));
+  check('a re-grant emits only when the old window held now and the new one does not', /computerAccessActive\(prior, now\) && !computerAccessActive\(row, now\)/.test(epSrc));
+  check('archiving a computer emits only when it was not archived', /existing\.status !== 'ARCHIVED' && existing\.customerId/.test(epSrc));
+  const sesSrc = read('apps', 'api', 'src', 'msa', 'msa-sessions.service.ts');
+  const reach = sesSrc.slice(sesSrc.indexOf('private async personStillReaches('), sesSrc.indexOf('private assertEnabled('));
+  check('a managed session is kept only where the person could still start one (archived: nobody; member: view and connect; technician: a session-capable grant)',
+    /if \(!ep\.tenantId \|\| ep\.status === 'ARCHIVED'\) return false;/.test(reach) && /!this\.acl\.can\(actor, CAP\.COMPUTERS_VIEW\) \|\| !this\.acl\.can\(actor, CAP\.COMPUTERS_CONNECT\)/.test(reach)
+      && /!!s\.presetPolicy \|\| \(!s\.presetId && \(s\.capabilities as string\[\]\)\.includes\(CAP\.COMPUTERS_CONNECT\)\)/.test(reach));
   const rot = read('apps', 'api', 'src', 'offboarding', 'revocation-rotation.service.ts');
   check('rotation listens and skips offboarding (which calls stageFor itself)', /this\.events\?\.on\('rotation'/.test(rot) && /e\.trigger === 'offboarding'\) return/.test(rot));
   check('rotation stages only through stageRotationAfterRevocation', /this\.endpoints\.stageRotationAfterRevocation\(/.test(rot) && !/rustdeskNode\.update(Many)?\(\{[^)]*pendingPassword:/.test(rot));

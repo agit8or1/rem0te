@@ -5,6 +5,67 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.230.0] — 2026-12-17 · *Straits*
+
+**Narrowing someone's access now counts as losing it (`sec.access-loss-event-gaps`, §201 (0.230)).** 0.207 (§201) made ten paths emit an `AccessRevokedEvent`: suspension, removal, moving someone, assignment and per-computer revocation and expiry, leaving a group, and offboarding. Two listeners act on it. Rotation stages a new password on devices whose password the person was shown. Managed Secure Access revokes the person's live session grants. 0.228 found, by reading the code, that several other paths also take access away without emitting anything. On those paths a live managed session kept running and a disclosed password was never rotated. Each path was read again here before it was wired. Twelve triggers are new:
+
+- `group_deleted`: `DELETE /technicians/groups/:id`. The delete cascades to the group's members and assignments, so whoever reached what through the group is read before the delete.
+- `group_narrowed`: `PATCH /technicians/groups/:id` takes a reach capability away. A group's capabilities are what its custom assignments grant when they have none of their own (`TechnicianAccessService.toSource`).
+- `capabilities_narrowed`: `PATCH /users/:id/capabilities`, `PATCH /businesses/:id/users/:userId/capabilities`, and `PATCH /users/:id/level` on a Business User. Setting the level again resets a Business User's capabilities to the default.
+- `owner_demoted`: a Business Owner set to Business User. An owner reaches every device in the customer. A Business User reaches only company-wide devices and their own grants.
+- `platform_admin_removed`: `PATCH /users/:id/platform-admin` with `enabled: false`, only for someone who was a Platform Admin.
+- `access_reset`: `POST /businesses/:id/users/:userId/reset-access`. The account goes back to invited, so it reaches nothing. This one was not on 0.228's list. It fires before the audit row, which can refuse the new token but cannot undo the reset.
+- `access_mode_restricted`: a device switched from company-wide to assigned users only. It fires for the customer's Business Users.
+- `computer_access_narrowed`: `POST /endpoints/:id/access` re-granting with a window that does not hold now, such as a start tomorrow. New, and not on 0.228's list.
+- `computer_archived`: `PATCH /endpoints/:id/archive`. Nobody connects to an archived device, Platform Admins included (`authorizeConnect`). New.
+- `business_disabled`: `PATCH /businesses/:id` with `isActive: false`. It has the same effect as archiving. New.
+- `business_archived`: `PATCH /businesses/:id/archive`.
+- `preset_narrowed`: a technician preset stops granting inventory view. This fires both when the preset is tightened directly and when a reviewed trust change is approved. A change that widens one thing and narrows another goes to review, and the narrowing happens when it is applied.
+
+**Each trigger fires only on a real narrowing.** A capability change counts only if it loses `computers:view`, `computers:connect` or `computers:edit` (`reachCapabilitiesLost` in the new `offboarding/access-loss.ts`). Those are the only capabilities either listener's reach depends on. A level change counts only from owner to not-owner. An access-mode change counts only from company-wide to assigned users only. A customer or device counts only if it was not already disabled or archived. Widenings, no-ops and changes to anything else emit nothing.
+
+**The event names the person and the scope; the listeners still decide computer by computer.** They use the person's live access after the change. A device the person still reaches another way is left alone.
+
+Removing platform permissions is not a trigger. `technicians:manage`, `approvals:review` and `scripts:enable` reach no computer: `canReachEndpoint` and `endpointVisibilityWhere` never read them.
+
+**A fix the new paths needed.** `MsaSessionService.personStillReaches` asked only whether the person could see the device. For a member it ignored capabilities altogether. A member who lost Remote connect would therefore have kept their live session. It now asks what Connect asks of the person:
+- nobody keeps a session on an archived device;
+- a member needs `computers:view` and `computers:connect`;
+- a technician needs view from a grant on the device, plus a grant there that can start a session at all (a preset, or a custom grant with `computers:connect`).
+
+A refusal that applies only at the moment, such as a containment pause, an hour outside a schedule, or a mode, is not a loss of access and revokes nothing.
+
+**Tests.** `e2e-msa-revocation.mjs` drives every new trigger through its own route with `MSA_GRANTS=on`. Before each narrowing it runs the same route as a widening or a no-op, or as a narrowing of something reach does not depend on, and checks that no grant changed and no revocation was written. Each narrowing then gives:
+- the grant revoked, reason `technician`, by the system;
+- an `MSA_SESSION_REVOKED` row with the trigger, the person and who caused it (for the reviewed preset change, the reviewer);
+- a signed revocation on the device's next poll that the agent's verifier accepts and that ends exactly that grant;
+- no change to any other grant.
+
+Some grants must survive, and do: a demoted owner's grant on a company-wide device; a former Platform Admin's grant on a company-wide device of their own business; and the same person's grant on another device or in another customer. With `MSA_GRANTS` unset, a capability narrowing succeeds and nothing in MSA changes. The suite now also fails if a revocation listener logs a failure while MSA is on.
+
+`e2e-revocation-rotation.mjs` shows `owner_demoted`, `access_mode_restricted`, `capabilities_narrowed` and `group_deleted` staging the rotation of a disclosed password, each audited with its trigger. It also shows that a demoted owner's company-wide device is not staged, because they still reach it.
+
+`unit-revocation-rotation.mjs` pins `reachCapabilitiesLost`, every new emitter and its narrowing condition, and the new reach rule. §201's check now reads 22 triggers from `REVOCATION_TRIGGERS`. Each one needs an e2e case. A new §201 (0.230) check pins the emitters, the reach capabilities and `personStillReaches`.
+
+Run here, on scratch databases:
+- `e2e-msa-revocation`: 267/0 three times, on fresh databases.
+- Shared database, in this order: `e2e-msa-revocation` 267/0, `e2e-msa-sessions` 116/0, `e2e-revocation-rotation` 71/0, `e2e-msa-grants` 69/0, `e2e-msa-managed` 113/0, `e2e-revocation` 44/0, `e2e-endpoint-visibility` 114/0, `e2e-route-access` 34/0, `e2e-security-audit-0183` 79/0, `e2e-sso-identity` 128/0, then `e2e-msa-revocation` 267/0 again.
+- `e2e-offboarding` 63/0, against a scratch API on that database.
+- `e2e-presets`: 114 passed, 2 failed, both in shared and fresh databases. The same two checks (a dual user's member launch needs a step-up, and the grant carries the password) fail identically at 0.228.0 (ecb87155, before any change here) on its own fresh database, so they are pre-existing. They are recorded as `rbac.presets-dual-user-e2e-failure` and are not fixed here.
+- `e2e-business-access`: 83/0, run alone against a fresh scratch API. Run straight after `e2e-offboarding` on the same API, its login hit the throttle (429), which is a harness artefact, not a failure of this change.
+- Units: `unit-revocation-rotation` 80/0, `unit-msa-sessions` 70/0, `unit-msa-grants` 89/0, `unit-msa-managed` 45/0.
+- `check-security-invariants`: all hold. ESLint is clean on the changed API files.
+
+No dependency changed.
+
+**Limits.**
+- A no-op case shows only that no grant changed. That no event fired is pinned by the unit shape checks; it is not observed.
+- Only the portal and a simulated agent's poll are evidence. No real device or RustDesk session has been through any of this, and `MSA_GRANTS` stays off in production.
+- Archiving a device or customer, or disabling a customer, calls both listeners once per member, technician and (for a device) Platform Admin. That is fine for normal customer sizes, but it runs inside the request.
+- **Found, not fixed.** When launch policy narrows, nothing re-checks a live session. This covers a temporary control grant being revoked or expiring, a preset's session modes being tightened, and the access policy changing. A control session started under a temporary grant keeps its terms until it ends (`sec.live-session-policy-narrowing`).
+
+Roadmap: `sec.access-loss-event-gaps` (complete, automated), `sec.live-session-policy-narrowing` (new, not started), `rbac.presets-dual-user-e2e-failure` (new, not started)
+
 ## [0.229.0] — 2026-12-17 · *Isthmus*
 
 **The verified macOS install no longer needs Homebrew: the bootstrap carries its own Ed25519 verifier, run by macOS's `osascript` (§197 (0.229), `sec.posix-install-macos-verifier`).** Since 0.204 the verified Linux and macOS command (`rem0te-install-verified.sh`) has checked the signed release metadata with `openssl pkeyutl`. macOS's own `/usr/bin/openssl` is LibreSSL 3.3, which cannot verify Ed25519. On a Mac without Homebrew's `openssl@3`, then, the bootstrap printed *no openssl on this computer verifies Ed25519 signatures* and stopped before installing anything. It was safe, but the verified install did not work on a stock Mac. Two other ways were ruled out: a notarised helper binary needs an Apple Developer ID, which we do not have, and Swift/CryptoKit needs the Command Line Tools, which stock macOS does not ship.
@@ -33,6 +94,7 @@ Docs: `docs/clients.md` (*On a Mac (0.229)*, with the caveat), `docs/PUBLIC-API.
 
 Roadmap: `sec.posix-install-macos-verifier` (complete, automated; readiness none), `sec.posix-install-trust` (note: macOS no longer needs Homebrew OpenSSL)
 
+||||||| parent of 31bada3b (v0.230.0 Straits: narrowing access counts as losing it; twelve new AccessRevokedEvent triggers revoke live managed sessions and stage rotations (§201 (0.230), sec.access-loss-event-gaps))
 ## [0.228.0] — 2026-12-17 · *Quietus*
 
 **Losing access revokes a person's live Managed Secure Access sessions: now proven end to end, for every trigger (`sec.offboarding-msa-revocation-proof`, §201).** 0.207 (§201) made every path that takes a person's access away emit an `AccessRevokedEvent`. The MSA module listens for it: `MsaSessionService.revokeForLostAccess` revokes that person's live session grants on the computers they lost, with reason `technician`. It only runs with `MSA_GRANTS=on`. `e2e-revocation-rotation` runs with MSA off, so until now only `unit-revocation-rotation`'s shape checks covered this path.

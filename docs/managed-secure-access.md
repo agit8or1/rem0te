@@ -679,6 +679,24 @@ and a simulated polling agent, and shows that with `MSA_GRANTS` unset the
 same revocations succeed and touch nothing here. No real device or RustDesk
 session has been through it.
 
+**When access is narrowed (0.230).** The paths that narrow access rather than
+take it away do the same: deleting a technician group or taking a reach
+capability from it, taking `computers:view`, `computers:connect` or
+`computers:edit` from a member (or resetting their level, which resets their
+capabilities), demoting a Business Owner, removing Platform Admin, resetting
+a person's access, switching a computer from company-wide to assigned users
+only, re-granting a per-computer grant with a window that does not hold now,
+archiving a computer, disabling or archiving a customer, and a technician
+preset that stops granting inventory view. A widening, a no-op, or a change
+to something reach does not depend on revokes nothing. A session is kept
+only where the person could still start one: nobody keeps one on an archived
+computer, a member needs View and Remote connect, and a technician needs a
+grant on that computer that can start a session (a preset, or a custom one
+with Remote connect). A refusal of the moment (a containment pause, an hour
+outside a schedule) is not a loss of access. Removing platform permissions
+revokes nothing: none of them reaches a computer. The same suite drives each
+of these through its own route.
+
 ### 3.13 The remote access policy (0.162)
 
 The owner's decision of 2026-12-09 makes verified one-time access the

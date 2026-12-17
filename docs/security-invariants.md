@@ -6881,6 +6881,45 @@ and that audit, and requires an e2e case for every trigger in
 simulated agent's poll show; no real device or RustDesk session has been
 through it.**
 
+§201 (0.230) closes the gaps 0.228 found (`sec.access-loss-event-gaps`):
+the paths that narrow a person's access rather than take it away outright
+now emit `AccessRevokedEvent` too, twelve new triggers. `group_deleted`
+(the delete cascades, so the group's assignments and members are read
+first) and `group_narrowed` (a group's capabilities are what its custom
+assignments with none of their own grant); `capabilities_narrowed`, from
+both capability routes and from setting a Business User's level again, which
+resets them; `owner_demoted`; `platform_admin_removed`; `access_reset` (the
+account is back to invited); `access_mode_restricted` (company-wide to
+assigned users only, for the customer's Business Users); `computer_access_narrowed`
+(a per-computer grant re-granted with a window that does not hold now);
+`computer_archived` (nobody connects to an archived computer, a Platform
+Admin included); `business_disabled` and `business_archived` (for the
+customer's members and technicians); and `preset_narrowed` (a preset that
+stops granting inventory view, applied directly or through a reviewed trust
+change). Each fires only on a real narrowing: a capability change only when
+it loses `computers:view`, `computers:connect` or `computers:edit`
+(`reachCapabilitiesLost`, the only capabilities either listener's reach
+depends on), a level change only from owner to not, a mode change only from
+company-wide, a customer or computer only when it was not disabled or
+archived already. The event names whom and where; the listeners still decide
+computer by computer from the person's live access after the change. To make
+that decision right for a narrowing, `MsaSessionService.personStillReaches`
+now asks what Connect itself asks of the person: nobody keeps a session on an
+archived computer; a member needs `computers:view` and `computers:connect`;
+a technician needs view from a grant on the computer and a grant there that
+can start a session at all (a preset, or a custom grant with
+`computers:connect`). A launch-policy refusal of the moment (a pause, a
+schedule hour, a mode) is not a loss of access and revokes nothing.
+`e2e-msa-revocation.mjs` drives every new trigger through its own route, each
+first as a widening or a no-op that must change no grant, and shows what
+must survive (a demoted owner's company-wide computer, a former Platform
+Admin's company-wide computer of their own business, the same person's grant
+on another computer or customer); `e2e-revocation-rotation.mjs` shows four
+of them staging a disclosed password's rotation. Removing platform
+permissions is not a trigger: none of them (`technicians:manage`,
+`approvals:review`, `scripts:enable`) reaches a computer. **As in 0.228, only the portal and a simulated agent's poll are
+evidence; no real device or RustDesk session has been through it.**
+
 §202 (0.208) is the 2026-12-15 audit's findings 4 and 6: no new legacy
 enrolment, and the customer and endpoint isolation review
 (`sec.legacy-enrollment-closed`, `sec.isolation-review-1215`,

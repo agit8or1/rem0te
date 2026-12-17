@@ -4538,10 +4538,38 @@
       "area": "security",
       "title": "Fire AccessRevokedEvent on the other paths that narrow access (groups, capabilities, demotion, access mode, archive)",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building sec.offboarding-msa-revocation-proof (0.228). The ten AccessRevokedEvent triggers cover suspension, removal, moving, assignment and per-computer grant revocation and expiry, group membership removal and offboarding, but these paths also take access away and emit nothing, so neither a live Managed Secure Access grant is revoked nor a disclosed password's rotation staged: TechniciansService.deleteGroup (the cascade removes the group's members and assignments), updateGroup narrowing the group's capabilities, UsersService.setCapabilities and BusinessesService.setUserCapabilities narrowing a member's, UsersService.setLevel demoting a Business Owner, EndpointsService.setAccessMode to ASSIGNED_USERS, BusinessesService.archive, UsersService.setPlatformAdmin(false) and TechniciansService.setPlatformPermissions. Read from the source, not run. Each would need its own trigger (REVOCATION_TRIGGERS), its emit, the §201 emitter list and an e2e-msa-revocation case. Built in 0.230 (§201 (0.230)): twelve new triggers, each read from the source first and emitted only on a real narrowing (access-loss.ts; reachCapabilitiesLost counts only computers:view, computers:connect and computers:edit, the capabilities either listener's reach depends on): group_deleted (holders read before the cascade) and group_narrowed (custom group assignments with no capabilities of their own) in TechniciansService; capabilities_narrowed in UsersService.setCapabilities, BusinessesService.setUserCapabilities and UsersService.setLevel resetting a Business User's capabilities; owner_demoted; platform_admin_removed (only for one who was); and, found beyond the 0.228 list, access_reset (BusinessesService.resetUserAccess puts the account back to INVITED), business_disabled (BusinessesService.update isActive false, same effect as archiving), computer_access_narrowed (grantAccess re-granting with a window that does not hold now), computer_archived (EndpointsService.archive; nobody, a Platform Admin included, connects to an archived computer), plus access_mode_restricted, business_archived and preset_narrowed (PolicyAdminService.updatePreset and a reviewed TrustChangeService preset change that stop granting inventory view). setPlatformPermissions is not a trigger: technicians:manage, approvals:review and scripts:enable reach no computer (canReachEndpoint and endpointVisibilityWhere never read them). MsaSessionService.personStillReaches now asks what Connect asks of the person (archived: nobody; member: view and connect; technician: a session-capable grant on the computer), so a capability narrowing is not left standing. e2e-msa-revocation.mjs drives every new trigger through its own route, each first as a widening or no-op that changes no grant, with survivors (a demoted owner's company-wide computer, a former Platform Admin's company-wide computer in their own business, the same person's grant on another computer or customer); e2e-revocation-rotation.mjs shows owner_demoted, access_mode_restricted, capabilities_narrowed and group_deleted staging a disclosed password's rotation (and not on a computer still reached). Run counts are in the 0.230 changelog. A no-op proves only that no grant changed; that no event fired is pinned by unit-revocation-rotation's shape checks, not observed.",
+      "release": "0.230",
+      "tests": [
+        "apps/api/scripts/e2e-msa-revocation.mjs",
+        "apps/api/scripts/e2e-revocation-rotation.mjs",
+        "apps/api/scripts/unit-revocation-rotation.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "blockedBy": "Proved against scratch databases with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it. Launch-policy narrowing (a temporary control grant revoked or expired, a preset's remote-control mode tightened, the access policy) does not end a live session: sec.live-session-policy-narrowing."
+    },
+    {
+      "id": "sec.live-session-policy-narrowing",
+      "area": "security",
+      "title": "Re-check a live managed session when launch policy narrows (temporary control grant, preset modes)",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.offboarding-msa-revocation-proof (0.228). The ten AccessRevokedEvent triggers cover suspension, removal, moving, assignment and per-computer grant revocation and expiry, group membership removal and offboarding, but these paths also take access away and emit nothing, so neither a live Managed Secure Access grant is revoked nor a disclosed password's rotation staged: TechniciansService.deleteGroup (the cascade removes the group's members and assignments), updateGroup narrowing the group's capabilities, UsersService.setCapabilities and BusinessesService.setUserCapabilities narrowing a member's, UsersService.setLevel demoting a Business Owner, EndpointsService.setAccessMode to ASSIGNED_USERS, BusinessesService.archive, UsersService.setPlatformAdmin(false) and TechniciansService.setPlatformPermissions. Read from the source, not run. Each would need its own trigger (REVOCATION_TRIGGERS), its emit, the §201 emitter list and an e2e-msa-revocation case."
+      "note": "Found building sec.access-loss-event-gaps (0.230). AccessRevokedEvent is about reach: whether a person can still open a session on a computer at all. What a session may do is decided at Connect by AccessPolicyService.evaluateLaunch (a preset's remoteControl and remoteViewOnly, a temporary CONTROL grant, protected-class exceptions, the platform access policy), and nothing re-checks a live managed grant when that narrows: TemporaryAccessService.revoke, a temporary grant's expiry and a preset tightened in a session mode emit nothing, so a control session started under a temporary grant keeps its terms until it ends. Read from the source, not run."
+    },
+    {
+      "id": "rbac.presets-dual-user-e2e-failure",
+      "area": "security",
+      "title": "e2e-presets fails two dual-user member-launch checks (step-up, password in the grant) on a fresh scratch database",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found running neighbouring suites for sec.access-loss-event-gaps (0.230). e2e-presets.mjs fails 'dual user in their own business B: a member launch needs a step-up' and '…then member behaviour: the grant carries the password, the response does not' (114 passed, 2 failed). The failure is identical at ecb87155 (0.228.0, before any 0.230 change) on its own fresh scratch database: POST /endpoints/:id/connect answers 200 with passwordFallbackOff true and no step-up, so the suite's expectation looks older than the remote access policy's default (0.162) or the step-up rule it checks has moved. Not investigated further; which side is right is undecided."
     },
     {
       "id": "ra.launcher-token-same-second",

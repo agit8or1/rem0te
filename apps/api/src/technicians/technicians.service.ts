@@ -2,6 +2,7 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional,
 } from '@nestjs/common';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
+import { assignmentHolders, emitLosses, reachCapabilitiesLost } from '../offboarding/access-loss';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -489,6 +490,7 @@ export class TechniciansService {
 
   async updateGroup(actor: ActorContext, id: string, input: { name?: string; description?: string; capabilities?: string[] }) {
     this.assertManager(actor);
+    const prior = await this.prisma.technicianGroup.findUnique({ where: { id }, select: { capabilities: true } });
     const g = await this.prisma.technicianGroup.update({
       where: { id },
       data: {
@@ -502,16 +504,28 @@ export class TechniciansService {
       action: 'TECHNICIAN_GROUP_UPDATED', resource: 'technician_group', resourceId: g.id,
       meta: { name: g.name, capabilities: g.capabilities },
     });
+    // 0.230 (§201): a group's capabilities are what its custom assignments
+    // with none of their own grant (TechnicianAccessService.toSource), so
+    // losing a reach capability narrows every member's reach through them.
+    // A widening, a no-op or a loss of anything else emits nothing.
+    if (input.capabilities && reachCapabilitiesLost(sanitizeTechnicianCapabilities(prior?.capabilities ?? []), g.capabilities).length) {
+      const losses = await assignmentHolders(this.prisma, { groupId: g.id, presetId: null, capabilities: { isEmpty: true } });
+      await emitLosses(this.revocations, losses, 'group_narrowed', actor);
+    }
     return g;
   }
 
   async deleteGroup(actor: ActorContext, id: string) {
     this.assertManager(actor);
+    // 0.230 (§201): the delete cascades to the group's members and its
+    // assignments, so who reached what through it is read first.
+    const losses = await assignmentHolders(this.prisma, { groupId: id });
     const g = await this.prisma.technicianGroup.delete({ where: { id } });
     await this.audit.log({
       tenantId: g.tenantId, actorId: actor.userId, actorIp: actor.ip,
       action: 'TECHNICIAN_GROUP_DELETED', resource: 'technician_group', resourceId: id, meta: { name: g.name },
     });
+    await emitLosses(this.revocations, losses, 'group_deleted', actor);
     return { deleted: true };
   }
 

@@ -18191,8 +18191,34 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /\bmsa-revocation\b/.test(read('scripts/run-e2e.sh'))
       // every trigger AccessRevokedEvent can carry, read from its own list, so a new one needs its e2e case
       && (() => { const src = read('apps/api/src/offboarding/access-revocation-events.ts'); const list = src.slice(src.indexOf('REVOCATION_TRIGGERS = ['), src.indexOf('] as const'));
-        const ts = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]); return ts.length === 10 && ts.every((t) => new RegExp(`expectRevoked\\([^\\n]*'${t}'|\\['[a-zA-Z]+', '${t}'\\]`).test(e2eRev)); })()
+        // 0.230: ten triggers of 0.207 and twelve narrowing ones (sec.access-loss-event-gaps).
+        const ts = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]); return ts.length === 22 && ts.every((t) => new RegExp(`expectRevoked\\([^\\n]*'${t}'|\\['[a-zA-Z]+', '${t}'\\]`).test(e2eRev)); })()
       && /startApi\(\{ MSA_GRANTS: 'on' \}\)/.test(e2eRev) && /startApi\(\{\}\)/.test(e2eRev) && /nothing left behind/.test(e2eRev), 'e2e-msa-revocation.mjs / run-e2e.sh');
+  // §201 (0.230): every path that narrows access emits too, only on a real narrowing, and a managed session is kept only where it could still be started.
+  const narrowing = [
+    ['apps/api/src/technicians/technicians.service.ts', ['group_deleted', 'group_narrowed']],
+    ['apps/api/src/users/users.service.ts', ['capabilities_narrowed', 'owner_demoted', 'platform_admin_removed']],
+    ['apps/api/src/businesses/businesses.service.ts', ['capabilities_narrowed', 'access_reset', 'business_disabled', 'business_archived']],
+    ['apps/api/src/endpoints/endpoints.service.ts', ['access_mode_restricted', 'computer_access_narrowed', 'computer_archived']],
+    ['apps/api/src/security-controls/policy-admin.service.ts', ['preset_narrowed']],
+    ['apps/api/src/security-controls/trust-change.service.ts', ['preset_narrowed']],
+  ];
+  const missingN = narrowing.flatMap(([f, ts]) => ts.filter((t) => !new RegExp(`(emit\\(\\{[^}]*trigger: [^}]*'${t}'|emitLosses\\([^;]*'${t}')`, 's').test(read(f))).map((t) => `${f}:${t}`));
+  const loss = read('apps/api/src/offboarding/access-loss.ts');
+  const reachFn = ses.slice(ses.indexOf('private async personStillReaches('), ses.indexOf('private assertEnabled('));
+  check('§201 (0.230): every path that narrows access emits, only when a reach capability, a level or a scope is lost, and the listeners still decide computer by computer',
+    missingN.length === 0
+      && /export const REACH_CAPABILITIES = \['computers:view', 'computers:connect', 'computers:edit'\] as const;/.test(loss)
+      && /return REACH_CAPABILITIES\.filter\(\(c\) => before\.includes\(c\) && !after\.includes\(c\)\);/.test(loss)
+      && /revokedAt: null, approvalStatus: \{ in: \['APPROVED', 'NOT_REQUIRED'\] \}/.test(loss)
+      && /if \(!ep\.tenantId \|\| ep\.status === 'ARCHIVED'\) return false;/.test(reachFn)
+      && /if \(actor\.isPlatformAdmin\) return true;/.test(reachFn)
+      && /!this\.acl\.can\(actor, CAP\.COMPUTERS_VIEW\) \|\| !this\.acl\.can\(actor, CAP\.COMPUTERS_CONNECT\)/.test(reachFn),
+    missingN.join(', ') || 'access-loss.ts / msa-sessions.service.ts personStillReaches');
+  const md230 = read('docs/security-invariants.md');
+  const p201c = md230.indexOf('§201 (0.230)');
+  check('§201 (0.230): docs/security-invariants.md has the paragraph, and it says no real device or RustDesk session has been through it',
+    p201c > 0 && md230.slice(p201c, p201c + 4000).includes('**As in 0.228, only the portal and a simulated agent\'s poll are\nevidence; no real device or RustDesk session has been through it.**'), 'docs/security-invariants.md');
   const off = read('apps/api/src/offboarding/offboarding.service.ts');
   check('§201: the case says confirmed only from the device, failed from its record, ended only from the agent\'s endedAt, and carries the Legacy warning',
     /ENDPOINT_CREDENTIAL_ROTATION_FAILED/.test(off) && /const at = staged \? \(conf\.get\(x\.endpointId\) \?\? \(ack && ack >= staged \? ack : undefined\)\) : undefined;/.test(off)
