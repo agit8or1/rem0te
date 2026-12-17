@@ -6733,10 +6733,15 @@
       "area": "security",
       "title": "The pinned scanner downloads and Bandit's hashed requirements have an update path",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.226.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-scanner-versions.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.224: Dependabot updates the workflows' actions, but the scanners security-scans.yml downloads by version and SHA-256 (Gitleaks, OSV-Scanner, Trivy, and from 0.224 ShellCheck, cargo-audit and Ruff) and .github/bandit-requirements.txt have no automated update; a stale scanner keeps passing on old rules. Each is bumped by hand today."
+      "note": "0.226 (§221, standards §2): scripts/scanner-versions.mjs knows where each pinned scanner comes from upstream; the pins stay in security-scans.yml's env block (and .github/bandit-requirements.txt). scanner-versions.yml (weekly, by hand; contents: read only) runs `check`: it fails when a pinned SHA-256 disagrees with GitHub's asset digest or the project's checksums file, or a newer stable release has been out more than 14 days (7-day cooldown first). `update <tool> [<version>]` downloads the asset and writes version and hash only when the hash equals every published checksum; drafts, pre-releases and releases with no checksum are refused. Bandit's requirements are a grouped Dependabot pip entry with the 7-day cooldown. The required check job makes no network call: unit-scanner-versions.mjs (CI, 20 tests) feeds the decisions fixtures, and §221 holds the workflow's triggers and permissions, the pin-to-metadata coverage and the verify-before-write path. Run here against the real upstreams on 2026-12-17: every pin matched; re-downloading Ruff, ShellCheck and cargo-audit reproduced the pinned hashes. Readiness none: the scheduled workflow and Dependabot's pip entry have not run on GitHub. ShellCheck and cargo-audit publish no checksums file; for them GitHub's asset digest is the only published checksum."
     },
     {
       "id": "sec.semgrep-large-files",

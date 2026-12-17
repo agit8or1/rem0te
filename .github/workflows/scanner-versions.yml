@@ -1,0 +1,50 @@
+name: Scanner versions
+
+# Are the pinned security scanners current? (0.226, §221; docs/security-scans.md)
+#
+# security-scans.yml downloads Gitleaks, OSV-Scanner, Trivy, ShellCheck,
+# cargo-audit and Ruff by version and SHA-256, installs govulncheck by version
+# and Bandit from hash-pinned wheels. Dependabot sees none of the downloads.
+# This asks upstream, weekly, for each tool's latest release and for the
+# checksums it publishes for the pinned one (scripts/scanner-versions.mjs
+# check). It fails when a pinned SHA-256 disagrees with upstream, or when a
+# newer release has been out more than 14 days (a release under seven days
+# old, Dependabot's cooldown, is not counted). The table is in the job
+# summary; a failed scheduled run notifies the repository's owner.
+#
+# It only reads: no write permission, no issue or pull request opened, and
+# nothing changes a pin. A maintainer moves one with
+# `node scripts/scanner-versions.mjs update <tool>`, which writes the new hash
+# only when the downloaded file matches every checksum upstream publishes.
+# Network calls live here, never in ci.yml's required check job.
+
+on:
+  schedule:
+    - cron: '43 5 * * 2'   # weekly, Tuesday 05:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-versions
+  cancel-in-progress: true
+
+jobs:
+  staleness:
+    name: Pinned scanners against upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # GITHUB_TOKEN only raises the API rate limit; it is sent to
+      # api.github.com and nowhere else (liveNet in the script).
+      - name: Check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/scanner-versions.mjs check --max-behind-days 14

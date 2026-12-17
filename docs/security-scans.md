@@ -180,6 +180,70 @@ and `unit-security-scans.mjs`. Not changed: what any scanner reads, what
 blocks, and every exception's scope. Nothing was dropped or widened, and
 Trivy's expiries were not moved.
 
+## Keeping the scanners current (0.226)
+
+Every downloaded scanner is pinned by version and SHA-256 in the `env:` block
+of `security-scans.yml`; govulncheck by version (the Go checksum database
+checks it at `go install`); Bandit by `.github/bandit-requirements.txt`, every
+wheel hash-pinned. Until 0.226 nothing noticed when one fell behind.
+
+**Finding out.** `.github/workflows/scanner-versions.yml`, weekly on Tuesday
+and by hand, runs `node scripts/scanner-versions.mjs check --max-behind-days
+14`. For each tool it reads the latest stable release upstream (GitHub
+releases; for cargo-audit the newest `cargo-audit/v*` tag of the rustsec
+monorepo; PyPI for Bandit, yanked and pre-releases left out; the Go proxy
+for govulncheck), and every checksum upstream publishes for the pinned
+asset. The job fails, with a table in its summary, when:
+
+- a pinned SHA-256 disagrees with GitHub's asset digest or the project's own
+  checksums file (the pin no longer matches what upstream serves), or upstream
+  publishes no checksum to compare;
+- a newer release has been out more than 14 days. A release under seven days
+  old is not counted, the same cooldown Dependabot uses here.
+
+It holds `contents: read` and nothing else, opens no issue and changes no
+pin; a failed scheduled run notifies the repository's owner. CI's required
+`check` job makes no network call for any of this: it runs
+`unit-scanner-versions.mjs`, which feeds the same decisions fixtures.
+
+**Updating.** On a branch:
+
+```bash
+node scripts/scanner-versions.mjs update trivy            # the latest stable release
+node scripts/scanner-versions.mjs update ruff 0.17.7      # or a named one
+```
+
+It downloads the release asset, computes its SHA-256 and writes the new
+version and hash into `security-scans.yml` only when the hash equals every
+checksum upstream publishes for that file. Otherwise it writes nothing and
+says which source disagreed. Then: the version in the table at the top of
+this page, a changelog entry, and the pull request's own run of the scans,
+which installs the new release through the same `sha256sum -c` step.
+
+| Tool | Published checksums the update and check compare |
+|---|---|
+| Gitleaks | GitHub asset digest; `gitleaks_<v>_checksums.txt` |
+| OSV-Scanner | GitHub asset digest; `osv-scanner_SHA256SUMS` |
+| Trivy | GitHub asset digest; `trivy_<v>_checksums.txt` |
+| Ruff | GitHub asset digest; `<asset>.sha256` |
+| ShellCheck | GitHub asset digest only (the project publishes no checksums file) |
+| cargo-audit | GitHub asset digest only (the project publishes no checksums file) |
+| govulncheck | none here: `go install` checks the Go checksum database |
+| Bandit | Dependabot's pip pull request regenerates the wheel hashes from PyPI |
+
+**Bandit** is in `.github/dependabot.yml` as a `pip` entry for `/.github`, one
+group so the whole `--no-deps` set moves in one pull request, weekly on
+Friday with the seven-day cooldown. The bandit job runs on that pull request
+and installs with `--require-hashes`, so a set that does not install or
+does not run fails there.
+
+**First run, here, 2026-12-17** (not on GitHub; the scheduled workflow has
+not run yet): every pin matched every checksum upstream publishes. OSV-Scanner
+2.8.0 (published that day) and Ruff 0.17.7 (six days old) were newer but
+inside the cooldown, so nothing was stale. `update` re-run for the pinned
+Ruff, ShellCheck and cargo-audit versions downloaded each asset and
+reproduced the pinned hash.
+
 ## Not scanned
 
 - **CodeQL** cannot run on this host. Its first run on GitHub (2026-12-11) is

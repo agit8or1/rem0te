@@ -19148,6 +19148,36 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§220 Semgrep, Trivy and Gitleaks exceptions in the register (0.225)');
 }
 
+{
+  // §221 (0.226): the pinned scanners have an update path that keeps the hash pinning (ENGINEERING_STANDARDS.md §2).
+  const sv = read('.github/workflows/scanner-versions.yml');
+  const ss = read('.github/workflows/security-scans.yml');
+  const ci = read('.github/workflows/ci.yml');
+  const script = read('scripts/scanner-versions.mjs');
+  check('§221: scanner-versions.yml runs only on a schedule or by hand, with contents: read and nothing else, and runs the check',
+    /^on:\n {2}schedule:\n {4}- cron: '[^']+'[^\n]*\n {2}workflow_dispatch:\n\n/m.test(sv) && !/^\s+(push|pull_request|pull_request_target|workflow_run):/m.test(sv)
+      && /^permissions:\n {2}contents: read\n/m.test(sv) && !/:\s*write\b/.test(sv) && /run: node scripts\/scanner-versions\.mjs check --max-behind-days \d+/.test(sv), 'scanner-versions.yml');
+  check('§221: the required check job runs the offline tests and never the network check',
+    /run: node scripts\/unit-scanner-versions\.mjs/.test(ci) && !/scanner-versions\.mjs check/.test(ci), 'ci.yml');
+  const envTools = [...ss.matchAll(/^ {2}([A-Z0-9_]+)_VERSION: '/gm)].map((m) => m[1]).sort();
+  const known = [...script.matchAll(/\benv: '([A-Z0-9_]+)'/g)].map((m) => m[1]).sort();
+  check('§221: every scanner security-scans.yml pins by version is one scanner-versions.mjs knows where to check',
+    envTools.length >= 7 && JSON.stringify(envTools) === JSON.stringify(known), `workflow ${envTools.join(', ')} / script ${known.join(', ')}`);
+  check('§221: an update writes a hash only after the download matched every checksum upstream publishes; a draft, pre-release or unpublished checksum is refused',
+    /const got = createHash\('sha256'\)\.update\(bytes\)\.digest\('hex'\);\n  const wrong = pub\.list\.filter\(\(p\) => p\.sha256 !== got\);\n  if \(wrong\.length\) throw/.test(script)
+      && /a draft or pre-release is never pinned/.test(script) && /upstream publishes no checksum for/.test(script)
+      && /const plan = await planUpdate\(argv\[1\], argv\[2\], wf, liveNet\(\)\);\n    writeFileSync\(wfPath, plan\.text\);/.test(script)
+      && /refusing to write \$\{JSON\.stringify\(sha256\)\} as a SHA-256/.test(script), 'scripts/scanner-versions.mjs');
+  const dep = read('.github/dependabot.yml');
+  check('§221: Dependabot proposes Bandit\'s hashed requirements as one group with the seven-day cooldown',
+    /- package-ecosystem: pip\n {4}directory: "\/\.github"\n {4}cooldown:\n {6}default-days: 7\n[\s\S]*?groups:\n {6}bandit:\n {8}patterns:\n {10}- "\*"/.test(dep), 'dependabot.yml');
+  const md = read('docs/security-invariants.md');
+  const p221 = md.indexOf('§221 (0.226)');
+  check('§221: docs/security-invariants.md and docs/security-scans.md describe it',
+    p221 > 0 && md.slice(p221, p221 + 5000).includes('scanner-versions.mjs') && /## Keeping the scanners current \(0\.226\)/.test(read('docs/security-scans.md')), 'docs');
+  console.log('\n§221 The pinned scanners have an update path that keeps the hash pinning (0.226)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

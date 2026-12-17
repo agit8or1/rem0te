@@ -7947,4 +7947,48 @@ reads the repository's own files clean. Nothing was dropped or widened: the
 rule-and-file pairs covering 42 comment lines and 46 rule suppressions, 4
 Trivy, 9 Gitleaks, 15 `.semgrepignore` patterns), beside the nine of 0.224.
 
+
+§221 (0.226) gives the pinned scanners an update path that keeps the hash
+pinning (ENGINEERING_STANDARDS.md §2: current, supported versions;
+reproducible builds). `security-scans.yml` downloads Gitleaks, OSV-Scanner,
+Trivy, ShellCheck, cargo-audit and Ruff by version and SHA-256, installs
+govulncheck by version and Bandit from hash-pinned wheels; Dependabot saw
+none of them, so a scanner could age on old rules and keep passing.
+- **The pins stay where the workflow reads them**, the `env:` block of
+  `security-scans.yml` (and `.github/bandit-requirements.txt`), so §177's
+  and §219's checks on them are untouched. `scripts/scanner-versions.mjs`
+  holds, per tool, where it comes from upstream: the repository, tag and
+  asset, and the project's own checksums file where it publishes one. This
+  check requires that every `*_VERSION` pin in the workflow is one the
+  script knows.
+- **`scanner-versions.yml`** runs `scanner-versions.mjs check` weekly
+  (Tuesday 05:43 UTC) and by hand: schedule and `workflow_dispatch` only,
+  `contents: read` only, nothing written, no issue opened. It fails when a
+  pinned SHA-256 disagrees with anything upstream publishes for that asset,
+  or when a newer stable release has been out more than 14 days; a release
+  under seven days old (Dependabot's cooldown) is not counted. CI's
+  required `check` job runs only the offline unit tests: no network call.
+- **An update never writes an unverified hash.** `scanner-versions.mjs
+  update <tool> [<version>]` downloads the asset, hashes it, and writes the
+  version and hash only when the hash equals every checksum upstream
+  publishes: GitHub's asset digest, and Gitleaks', OSV-Scanner's, Trivy's and
+  Ruff's own checksums files. A draft or pre-release, a missing checksums
+  file, or a release with no checksum at all is refused. ShellCheck and
+  cargo-audit publish no checksums file of their own; for them GitHub's
+  asset digest is the only published checksum, as it was in 0.224.
+- **Bandit's requirements** get a Dependabot pip entry, one group so the
+  `--no-deps` set moves together, with the seven-day cooldown; the bandit
+  job in `security-scans.yml` runs on that pull request.
+
+Proof: `unit-scanner-versions.mjs` (CI) runs the decisions with every
+upstream answer a fixture: the pins read and rewritten line for line, the
+cooldown and window, a mismatched pin, a monorepo's tags, PyPI's yanked
+and pre-releases, and an update refused for a substituted download, a wrong
+checksums line, a wrong digest, a pre-release and a missing checksum. The
+live check and the update path were run here against the real upstreams on
+2026-12-17: every pin matched every published checksum, and re-downloading
+Ruff 0.17.6, ShellCheck v0.12.0 and cargo-audit 0.23.0 reproduced the
+pinned hashes. **The scheduled workflow and Dependabot's pip entry have not
+run on GitHub yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
