@@ -18,8 +18,10 @@ import { revocationInstant } from '../auth/session-revocation';
 import { CAP } from '../rbac/capabilities';
 import {
   DEFAULT_BUSINESS_USER_CAPABILITIES,
+  effectiveCapabilities,
   sanitizeCapabilities,
 } from '../rbac/capabilities';
+import { emitLosses, peopleOfCustomer, reachCapabilitiesLost } from '../offboarding/access-loss';
 import { refuseMachine } from '../common/machine-context';
 import { EmailService } from '../email/email.service';
 import { apiKeyInviteMail } from '../email/mail-content';
@@ -222,6 +224,13 @@ export class BusinessesService {
         tenantId: existing.tenantId, customerId: id, actorId: actor.userId, actorIp: actor.ip,
         action: 'BUSINESS_DISABLED', resource: 'business', resourceId: id,
       });
+      // 0.230 (§201): nobody but a Platform Admin connects into a disabled
+      // customer (EndpointsService.authorizeConnect), and its members and
+      // technicians lose it (ActorResolverService, TechnicianAccessService).
+      // Disabling one already disabled or archived narrows nothing.
+      if (existing.isActive && !existing.isArchived) {
+        await emitLosses(this.revocations, await peopleOfCustomer(this.prisma, id), 'business_disabled', actor);
+      }
     }
     if (dto.quickConnectEnabled !== undefined) {
       await this.audit.log({
@@ -253,6 +262,10 @@ export class BusinessesService {
       tenantId: existing.tenantId, customerId: id, actorId: actor.userId, actorIp: actor.ip,
       action: 'BUSINESS_DISABLED', resource: 'business', resourceId: id, meta: { archived: true },
     });
+    // 0.230 (§201): as disabling, for a customer that was not disabled already.
+    if (existing.isActive && !existing.isArchived) {
+      await emitLosses(this.revocations, await peopleOfCustomer(this.prisma, id), 'business_archived', actor);
+    }
     return updated;
   }
 
@@ -567,6 +580,13 @@ export class BusinessesService {
       action: 'USER_CAPABILITIES_UPDATED', resource: 'membership', resourceId: membership.id,
       meta: { userId: targetUserId, from: membership.capabilities, to: clean },
     });
+    // 0.230 (§201): a reach capability gone narrows what they reach here.
+    if (reachCapabilitiesLost(
+      effectiveCapabilities({ roleType: membership.role.type, capabilities: membership.capabilities }),
+      effectiveCapabilities({ roleType: membership.role.type, capabilities: clean }),
+    ).length) {
+      await this.revocations?.emit({ userId: targetUserId, customerId: businessId, trigger: 'capabilities_narrowed', actorId: actor.userId, actorIp: actor.ip });
+    }
 
     return updated;
   }
@@ -707,6 +727,12 @@ export class BusinessesService {
         data: { isActive: false },
       }),
     ]);
+
+    // 0.230 (§201): the account is back to invited (no password, no MFA,
+    // signed out), so it reaches nothing anywhere until it is accepted again.
+    // A Platform Admin's too: an invited account is not an active one.
+    // Before the audit row below, which can refuse the token but not undo the reset.
+    await this.revocations?.emit({ userId: targetUserId, customerId: null, trigger: 'access_reset', actorId: actor.userId, actorIp: actor.ip });
 
     // 0.164: the new invitation token is withheld, and removed, when its
     // record cannot be written (logOrFail). The reset itself has happened:

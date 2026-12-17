@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DeviceClass, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -13,6 +13,8 @@ import {
 } from './presets';
 import { validatePeerUrl } from '../integration/peers';
 import { assertIndependentReviewer } from './review';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
+import { assignmentHolders, emitLosses, reachCapabilitiesLost } from '../offboarding/access-loss';
 
 /**
  * Mutations behind Security → Technician access. Every one that
@@ -26,6 +28,7 @@ export class PolicyAdminService {
     private readonly acl: AccessControlService,
     private readonly controls: ControlsStore,
     private readonly trust: TrustChangeService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   private assertManager(actor: ActorContext) {
@@ -104,6 +107,12 @@ export class PolicyAdminService {
       data: { policy: after as unknown as Prisma.InputJsonValue, capabilities: presetCapabilities(after), version: { increment: 1 }, ...(input.name ? { name: input.name.slice(0, 100) } : {}), ...(input.description !== undefined ? { description: input.description.slice(0, 500) } : {}) },
     });
     await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, action: 'TECHNICIAN_PRESET_CHANGED', resource: 'technician_preset', resourceId: id, meta: { op: 'update', before, after } });
+    // 0.230 (§201): a preset's capabilities apply live to every assignment
+    // made from it (TechnicianAccessService.toSource), so a preset that stops
+    // granting inventory view takes those computers from every holder.
+    if (reachCapabilitiesLost(presetCapabilities(before), presetCapabilities(after)).length) {
+      await emitLosses(this.revocations, await assignmentHolders(this.prisma, { presetId: id }), 'preset_narrowed', actor);
+    }
     return { pendingReview: false, preset: updated };
   }
 

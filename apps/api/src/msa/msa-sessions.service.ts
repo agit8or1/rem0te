@@ -96,7 +96,7 @@ export class MsaSessionService implements OnModuleInit {
     });
     let revoked = 0, computers = 0;
     for (const r of rows) {
-      const ep = await this.prisma.endpoint.findUnique({ where: { id: r.endpointId }, select: { id: true, tenantId: true, customerId: true, accessMode: true } });
+      const ep = await this.prisma.endpoint.findUnique({ where: { id: r.endpointId }, select: { id: true, tenantId: true, customerId: true, accessMode: true, status: true } });
       if (ep && await this.personStillReaches(e.userId, ep)) continue;
       // 0.228: the audit row says which loss of access did it, whose, and who caused it.
       const cause = { trigger: e.trigger, subjectUserId: e.userId, causedById: e.actorId ?? null };
@@ -108,12 +108,28 @@ export class MsaSessionService implements OnModuleInit {
     return { revoked, computers };
   }
 
-  private async personStillReaches(userId: string, ep: { id: string; tenantId: string | null; customerId: string | null; accessMode: string }) {
-    if (!ep.tenantId) return false;
+  /**
+   * Could this person still start a managed session here (0.230: the parts of
+   * EndpointsService.authorizeConnect that are about who they are, not about
+   * this moment's policy)? An archived computer: nobody, a Platform Admin
+   * included. A member: computers:view (the route) and computers:connect,
+   * on a computer they reach. A technician: computers:view from a grant on
+   * this computer, and a grant on it that can start a session at all (a
+   * preset, or a custom one with computers:connect). A launch-policy refusal
+   * of the moment (a pause, a schedule hour, a mode) is not a loss of access.
+   */
+  private async personStillReaches(userId: string, ep: { id: string; tenantId: string | null; customerId: string | null; accessMode: string; status: string }) {
+    if (!ep.tenantId || ep.status === 'ARCHIVED') return false;
     const actor = await this.endpoints.liveActor(userId, ep.tenantId, ep.customerId);
     if (!actor) return false;
     if (actor.isPlatformAdmin) return true;
     if (!ep.customerId || actor.businessId !== ep.customerId) return false;
+    if (actor.technician) {
+      const covering = actor.technician.sources.filter((s) => s.endpointIds === null || s.endpointIds.includes(ep.id));
+      return covering.some((s) => !!s.presetPolicy || (!s.presetId && (s.capabilities as string[]).includes(CAP.COMPUTERS_CONNECT)))
+        && this.acl.canReachEndpoint(actor, ep, new Date(), CAP.COMPUTERS_VIEW);
+    }
+    if (!this.acl.can(actor, CAP.COMPUTERS_VIEW) || !this.acl.can(actor, CAP.COMPUTERS_CONNECT)) return false;
     return this.acl.canReachEndpoint(actor, ep, new Date(), CAP.COMPUTERS_VIEW);
   }
 

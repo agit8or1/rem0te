@@ -136,7 +136,7 @@ async function allowAudit() {
   await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${FN}()`);
 }
 
-const created = { businesses: [], users: [], endpoints: [] };
+const created = { businesses: [], users: [], endpoints: [], groups: [] };
 
 async function main() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -192,6 +192,12 @@ async function main() {
   const D9 = await mkPc('D9');                     // the launcher grant race
   const D10 = await mkPc('D10');                   // the leaver saw it (offboarding)
   const D11 = await mkPc('D11');                   // tech2 saw it, their assignment expires
+  // 0.230: the narrowing paths (sec.access-loss-event-gaps).
+  const D12 = await mkPc('D12');                   // owner2 saw it; owner2 is demoted (assigned users only: lost)
+  const D13 = await mkPc('D13', { accessMode: 'COMPANY_WIDE' }); // owner2 saw it; a Business User still reaches it
+  const D14 = await mkPc('D14', { accessMode: 'COMPANY_WIDE' }); // member3 saw it; switched to assigned users only
+  const D15 = await mkPc('D15', { accessMode: 'COMPANY_WIDE' }); // member4 saw it; member4 loses Remote connect
+  const D16 = await mkPc('D16');                   // tech3 saw it through a group; the group is deleted
   await prisma.msaManagedComputer.create({ data: { endpointId: D4.id, state: 'verified', requestedById: admin.id, verifiedAt: new Date(), verifiedById: admin.id } });
   for (const d of [D6, D7]) await prisma.computerAccess.create({ data: { tenantId: T, userId: member.id, endpointId: d.id } });
   await prisma.computerAccess.create({ data: { tenantId: T, userId: leaver.id, endpointId: D10.id } });
@@ -205,7 +211,23 @@ async function main() {
   await reveal(member, D7, minsAgo(13));
   await reveal(leaver, D10, minsAgo(12));
   await reveal(tech2, D11, minsAgo(11));
-  check(true, 'Acme: an owner, a Platform Admin, two technicians, a member, a leaver and eleven Windows devices (signed agent)');
+  const owner2 = await mkUser('owner2');
+  const member3 = await mkUser('member3');
+  const member4 = await mkUser('member4');
+  const tech3 = await mkUser('tech3');
+  await prisma.membership.create({ data: { userId: owner2.id, tenantId: T, customerId: A.id, roleId: roleOwner.id, capabilities: [] } });
+  await prisma.membership.create({ data: { userId: member3.id, tenantId: T, customerId: A.id, roleId: roleUser.id, capabilities: ['computers:view', 'computers:connect'] } });
+  await prisma.membership.create({ data: { userId: member4.id, tenantId: T, customerId: A.id, roleId: roleUser.id, capabilities: ['computers:view', 'computers:connect'] } });
+  const grp3 = await prisma.technicianGroup.create({ data: { tenantId: T, name: `RevRot group ${sfx}`, capabilities: caps } });
+  created.groups.push(grp3.id);
+  await prisma.technicianGroupMember.create({ data: { groupId: grp3.id, userId: tech3.id, addedById: admin.id } });
+  await prisma.technicianAssignment.create({ data: { tenantId: T, customerId: A.id, groupId: grp3.id, capabilities: [], reason: 'e2e revrot (group)' } });
+  await reveal(owner2, D12, minsAgo(10));
+  await reveal(owner2, D13, minsAgo(10));
+  await reveal(member3, D14, minsAgo(9));
+  await reveal(member4, D15, minsAgo(8));
+  await reveal(tech3, D16, minsAgo(7));
+  check(true, 'Acme: two owners, a Platform Admin, three technicians, three members, a leaver and sixteen Windows devices (signed agent)');
 
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
@@ -366,6 +388,33 @@ async function main() {
     check(pv.status === 200, 'the preview answers', msg(pv));
   }
 
+  section('0.230: the paths that narrow access stage the same');
+  {
+    const SA = await up(await login(admin.email));
+    const SO = await up(await login(owner.email));
+    const stagedAs = async (d, trigger, who) => {
+      const n = await node(d.id);
+      const row = await prisma.activityLog.findFirst({ where: { action: 'ENDPOINT_CREDENTIAL_ROTATION_STAGED', resourceId: d.id }, orderBy: { createdAt: 'desc' } });
+      check(!!n.pendingPassword && row?.metadata?.source === 'access_revoked' && row.metadata.trigger === trigger && row.metadata.subjectUserId === who.id,
+        `${d.name.split('-')[1]}: staged, audited as ${trigger} for that person`, JSON.stringify(row?.metadata));
+    };
+    let r = await req('PATCH', `/users/${owner2.id}/level`, { s: SA, body: { level: 'BUSINESS_USER' } });
+    check(r.status === 200, 'a Platform Admin demotes the second owner', msg(r));
+    await stagedAs(D12, 'owner_demoted', owner2);
+    check((await node(D13.id)).pendingPassword === null, 'D13 is not staged: as a Business User they still reach the company-wide computer');
+    r = await req('PATCH', `/endpoints/${D14.id}/access-mode`, { s: SO, body: { accessMode: 'ASSIGNED_USERS' } });
+    check(r.status === 200, 'the owner switches D14 to assigned users only', msg(r));
+    await stagedAs(D14, 'access_mode_restricted', member3);
+    r = await req('PATCH', `/users/${member4.id}/capabilities`, { s: SO, body: { capabilities: ['computers:view'] } });
+    check(r.status === 200, 'the owner takes Remote connect from member4', msg(r));
+    await stagedAs(D15, 'capabilities_narrowed', member4);
+    r = await req('DELETE', `/technicians/groups/${grp3.id}`, { s: SA });
+    check(r.status === 200, 'a Platform Admin deletes tech3\'s group', msg(r));
+    await stagedAs(D16, 'group_deleted', tech3);
+    const k = await prisma.offboardingCase.findFirst({ where: { subjectUserId: owner2.id, customerId: A.id }, orderBy: { startedAt: 'desc' } });
+    check(!!k && (k.steps)?.automatic?.trigger === 'owner_demoted', 'an automatic case is recorded for the demotion', JSON.stringify(k?.steps?.automatic));
+  }
+
   section('An expired assignment stages the same (the expiry sweep, once a minute)');
   {
     const a2 = await prisma.technicianAssignment.create({ data: { tenantId: T, customerId: A.id, userId: tech2.id, capabilities: caps, reason: 'e2e revrot expiry', expiresAt: new Date(Date.now() + 1500) } });
@@ -382,6 +431,7 @@ async function cleanup() {
   await allowAudit().catch(() => {});
   await prisma.offboardingCase.deleteMany({ where: { subjectUserId: { in: created.users } } });
   await prisma.technicianAssignment.deleteMany({ where: { customerId: { in: created.businesses } } });
+  await prisma.technicianGroup.deleteMany({ where: { id: { in: created.groups } } });
   await prisma.computerAccess.deleteMany({ where: { endpointId: { in: created.endpoints } } });
   await prisma.connectionGrant.deleteMany({ where: { userId: { in: created.users } } });
   await prisma.launcherToken.deleteMany({ where: { userId: { in: created.users } } });

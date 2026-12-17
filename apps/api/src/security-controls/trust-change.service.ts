@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -8,6 +8,8 @@ import { SecurityAlertService } from './alerts.service';
 import { ControlsStore } from './controls.store';
 import { AccessControls, PresetPolicy, presetCapabilities } from './presets';
 import { assertIndependentReviewer } from './review';
+import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
+import { assignmentHolders, emitLosses, reachCapabilitiesLost } from '../offboarding/access-loss';
 
 export type TrustKind = 'access_policy' | 'preset' | 'platform_permissions' | 'device_class' | 'managed_workstation' | 'update_trust';
 
@@ -30,6 +32,7 @@ export class TrustChangeService {
     private readonly audit: AuditService,
     private readonly alerts: SecurityAlertService,
     private readonly controls: ControlsStore,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   async request(actor: ActorContext, p: { kind: TrustKind; target: string; before: unknown; after: unknown; payload: unknown; widening: string[] }) {
@@ -82,7 +85,7 @@ export class TrustChangeService {
     if (claimed.count !== 1) throw new ConflictException('Request was decided by someone else');
 
     const previous = await this.controls.platform();
-    if (decision === 'APPROVE') await this.apply(row.kind as TrustKind, row.target, (row.payload as { value: unknown }).value);
+    if (decision === 'APPROVE') await this.apply(row.kind as TrustKind, row.target, (row.payload as { value: unknown }).value, actor);
 
     await this.audit.log({
       actorId: actor.userId, actorIp: actor.ip, action: 'TRUST_CHANGE_DECIDED', resource: 'trust_change', resourceId: id,
@@ -98,7 +101,7 @@ export class TrustChangeService {
     return { id, status: decision === 'APPROVE' ? 'APPLIED' : 'DENIED', kind: row.kind, target: row.target };
   }
 
-  private async apply(kind: TrustKind, target: string, value: unknown) {
+  private async apply(kind: TrustKind, target: string, value: unknown, actor: ActorContext) {
     switch (kind) {
       case 'access_policy': {
         const parsed = AccessControls.parse(value);
@@ -108,10 +111,16 @@ export class TrustChangeService {
       case 'preset': {
         const v = value as { policy: unknown; name?: string; description?: string };
         const policy = PresetPolicy.parse(v.policy);
+        const prior = PresetPolicy.safeParse((await this.prisma.technicianPreset.findUnique({ where: { id: target }, select: { policy: true } }))?.policy);
         await this.prisma.technicianPreset.update({
           where: { id: target },
           data: { policy: policy as unknown as Prisma.InputJsonValue, capabilities: presetCapabilities(policy), version: { increment: 1 }, ...(v.name ? { name: v.name } : {}), ...(v.description !== undefined ? { description: v.description } : {}) },
         });
+        // 0.230 (§201): a reviewed change widens something, and can still
+        // stop granting inventory view (PolicyAdminService.updatePreset).
+        if (prior.success && reachCapabilitiesLost(presetCapabilities(prior.data), presetCapabilities(policy)).length) {
+          await emitLosses(this.revocations, await assignmentHolders(this.prisma, { presetId: target }), 'preset_narrowed', actor);
+        }
         return;
       }
       case 'platform_permissions': {

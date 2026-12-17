@@ -14,7 +14,8 @@ import { policyRefusal } from '../auth/password-policy';
 import { passwordPolicyForUser } from '../auth/password-policy-read';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
-import { accessLevelLabel, DEFAULT_BUSINESS_USER_CAPABILITIES, sanitizeCapabilities } from '../rbac/capabilities';
+import { accessLevelLabel, DEFAULT_BUSINESS_USER_CAPABILITIES, effectiveCapabilities, isOwnerRole, sanitizeCapabilities } from '../rbac/capabilities';
+import { reachCapabilitiesLost } from '../offboarding/access-loss';
 
 /**
  * People.
@@ -296,6 +297,20 @@ export class UsersService {
       action: 'ROLE_CHANGED', resource: 'membership', resourceId: membership.id,
       meta: { userId, from: membership.role.type, to: level },
     });
+    // 0.230 (§201): an owner reaches every computer of the customer; demoted,
+    // only what a Business User's grants reach. Setting a Business User's
+    // level again resets their capabilities to the default, which can narrow
+    // them too. A promotion, or a reset that loses nothing, emits nothing.
+    if (membership.customerId) {
+      const demoted = isOwnerRole(membership.role.type) && !isOwnerRole(updated.role.type);
+      const lost = reachCapabilitiesLost(
+        effectiveCapabilities({ roleType: membership.role.type, capabilities: membership.capabilities }),
+        effectiveCapabilities({ roleType: updated.role.type, capabilities: updated.capabilities }),
+      );
+      if (demoted || lost.length) {
+        await this.revocations?.emit({ userId, customerId: membership.customerId, trigger: demoted ? 'owner_demoted' : 'capabilities_narrowed', actorId: actor.userId, actorIp: actor.ip });
+      }
+    }
     return updated;
   }
 
@@ -331,6 +346,13 @@ export class UsersService {
       action: 'USER_CAPABILITIES_UPDATED', resource: 'membership', resourceId: membership.id,
       meta: { userId, from: membership.capabilities, to: clean },
     });
+    // 0.230 (§201): a reach capability gone narrows what they reach here.
+    if (membership.customerId && reachCapabilitiesLost(
+      effectiveCapabilities({ roleType: membership.role.type, capabilities: membership.capabilities }),
+      effectiveCapabilities({ roleType: membership.role.type, capabilities: clean }),
+    ).length) {
+      await this.revocations?.emit({ userId, customerId: membership.customerId, trigger: 'capabilities_narrowed', actorId: actor.userId, actorIp: actor.ip });
+    }
     return updated;
   }
 
@@ -466,6 +488,12 @@ export class UsersService {
       action: 'USER_UPDATED', resource: 'user', resourceId: targetUserId,
       meta: { setPlatformAdmin: enabled, email: user.email },
     });
+    // 0.230 (§201): a Platform Admin reaches every computer of every
+    // customer; without it, only what their own membership and assignments
+    // reach. Every customer, so the listeners decide computer by computer.
+    if (user.isPlatformAdmin && !enabled) {
+      await this.revocations?.emit({ userId: targetUserId, customerId: null, trigger: 'platform_admin_removed', actorId: actor.userId, actorIp: actor.ip });
+    }
     return updated;
   }
 

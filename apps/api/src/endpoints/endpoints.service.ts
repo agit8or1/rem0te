@@ -8,6 +8,8 @@ import {
   InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional,
 } from '@nestjs/common';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
+import { emitLosses, peopleOfComputer, usersOfCustomer } from '../offboarding/access-loss';
+import { computerAccessActive } from '../rbac/technician-access.service';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -463,6 +465,7 @@ export class EndpointsService {
     const existing = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE);
     this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);
 
+    const grantees = (await this.prisma.computerAccess.findMany({ where: { endpointId: id }, select: { userId: true } })).map((g) => g.userId);
     const endpoint = await this.prisma.endpoint.update({ where: { id }, data: { status: 'ARCHIVED' } });
     // Revoke every standing grant — an archived computer nobody can reach is
     // the point of archiving it.
@@ -473,6 +476,12 @@ export class EndpointsService {
       tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
       resource: 'endpoint', resourceId: id,
     });
+    // 0.230 (§201): nobody connects to an archived computer, a Platform Admin
+    // included (authorizeConnect), so everyone who could reach it lost it.
+    // Archiving one already archived narrows nothing.
+    if (existing.status !== 'ARCHIVED' && existing.customerId) {
+      await emitLosses(this.revocations, await peopleOfComputer(this.prisma, existing.customerId, id, grantees), 'computer_archived', actor);
+    }
     return endpoint;
   }
 
@@ -1481,6 +1490,7 @@ export class EndpointsService {
       schedule: schedule ? (schedule as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
     };
 
+    const prior = await this.prisma.computerAccess.findUnique({ where: { userId_endpointId: { userId, endpointId } }, select: { startsAt: true, expiresAt: true, schedule: true } });
     const row = await this.prisma.computerAccess.upsert({
       where: { userId_endpointId: { userId, endpointId } },
       update: { grantedBy: actor.userId, ...windowData },
@@ -1494,6 +1504,14 @@ export class EndpointsService {
       action: 'ENDPOINT_ACCESS_GRANTED', resource: 'endpoint', resourceId: endpointId,
       meta: { userId, startsAt, expiresAt, schedule: describeSchedule(schedule) },
     });
+    // 0.230 (§201): re-granting with a window that does not hold now (a start
+    // in the future, an end in the past, a schedule outside this hour) takes
+    // away access the old window gave. A later end is the expiry sweep's
+    // (computer_access_expired); a new or a wider grant emits nothing.
+    const now = new Date();
+    if (computerAccessActive(prior, now) && !computerAccessActive(row, now)) {
+      await this.revocations?.emit({ userId, customerId: endpoint.customerId ?? null, endpointIds: [endpointId], trigger: 'computer_access_narrowed', actorId: actor.userId, actorIp: actor.ip });
+    }
     return row;
   }
 
@@ -1528,6 +1546,11 @@ export class EndpointsService {
       action: 'ENDPOINT_UPDATED', resource: 'endpoint', resourceId: endpointId,
       meta: { accessMode: mode },
     });
+    // 0.230 (§201): company-wide → assigned users only: every Business User
+    // without a grant on it lost it. The other way round widens.
+    if (endpoint.accessMode === 'COMPANY_WIDE' && updated.accessMode === 'ASSIGNED_USERS' && endpoint.customerId) {
+      await emitLosses(this.revocations, await usersOfCustomer(this.prisma, endpoint.customerId, [endpointId]), 'access_mode_restricted', actor);
+    }
     return updated;
   }
 

@@ -535,6 +535,20 @@ access and reports which RustDesk credentials they obtained, so those can be
 rotated. Revocation alone never changes a password someone already saw. See
 [offboarding.md](offboarding.md).
 
+**Narrowing access counts as losing it (0.230).** Every change on this page
+that takes reach away, not only removing or suspending someone, stages a
+rotation of the passwords the person was shown on the devices they no longer
+reach and, with Managed Secure Access on, revokes their live managed
+sessions there: a member losing View, Remote connect or Edit computers;
+setting a Business User's level again (it resets their permissions); a
+Business Owner demoted; Platform Admin removed; a person's access reset; a
+device switched to assigned users only, re-granted with a window that does
+not hold now, or archived; a customer disabled or archived; a technician
+group deleted or narrowed, or a preset that stops granting inventory view.
+Widening someone, or changing a permission no device reach depends on,
+changes nothing. Platform permissions reach no device, so removing one
+changes nothing either.
+
 ---
 
 ## Quick Connect
