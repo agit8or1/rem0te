@@ -221,6 +221,42 @@ page and search across all of it (press <kbd>/</kbd>).
   response shapes, errors, worked examples.
 - **[SECURITY-AUDIT.md](SECURITY-AUDIT.md)** — security posture and findings.
 
+## Security & Code Quality
+
+Security, reliability and code quality are ongoing priorities throughout Rem0te's
+development process. We use multiple layers of automated testing, code analysis
+and routine security reviews to help identify potential vulnerabilities, improve
+performance and maintain reliable software.
+
+- **Reviews and audits.** The project's own recorded security reviews (internal,
+  not an independent audit: [SECURITY-AUDIT.md](SECURITY-AUDIT.md)), static
+  security checks on every change, and a weekly dynamic scan of a disposable
+  copy of the application.
+- **Code analysis and dependencies.** CodeQL, Semgrep and linters on every
+  change; npm, Go and Rust dependencies checked against public advisory
+  databases; actions pinned and lockfiles frozen.
+- **Credentials.** Secret scanning on every change, credentials encrypted at
+  rest, and a server that refuses weak or reused secrets.
+- **Testing.** Unit, end-to-end and browser suites (with accessibility checks)
+  on every change, and benchmarks for performance-sensitive work
+  ([Testing](https://github.com/agit8or1/rem0te/blob/main/docs/TESTING.md)).
+- **AI-assisted review.** AI coding assistants help write and review changes,
+  which must pass the same required checks as any other.
+- **Responsible vulnerability management.** Private reports, triage by severity
+  against remediation targets, and every accepted exception recorded with its
+  reason, owner and review date.
+
+[Security Policy](https://github.com/agit8or1/rem0te/blob/main/.github/SECURITY.md) ·
+[Report a vulnerability](https://github.com/agit8or1/rem0te/security/advisories/new) ·
+[Engineering standards](https://github.com/agit8or1/rem0te/blob/main/ENGINEERING_STANDARDS.md) ·
+[Contributing](https://github.com/agit8or1/rem0te/blob/main/CONTRIBUTING.md) ·
+[Release checklist](https://github.com/agit8or1/rem0te/blob/main/docs/RELEASE_CHECKLIST.md)
+
+While no software can be guaranteed free of vulnerabilities, we are committed to
+continually improving its security, reliability and quality. If you discover a
+potential security concern, please follow the Security Policy to report it
+privately.
+
 ---
 
 ## The one thing worth knowing up front

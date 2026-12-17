@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.230.0",
+  "version": "0.231.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 424,
+    "items": 428,
     "development": 93,
-    "testing": 52,
+    "testing": 51,
     "readiness": 12
   },
-  "tracked": 468,
+  "tracked": 472,
   "futureItems": 44,
-  "grades": 438,
+  "grades": 442,
   "levels": {
     "implementation": {
-      "complete": 412,
+      "complete": 414,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 26
+      "not_started": 28
     },
     "testing": {
       "validated": 67,
-      "automated": 328,
-      "none": 43
+      "automated": 329,
+      "none": 46
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 371
+      "none": 375
     }
   },
   "builtUntested": [
@@ -370,6 +370,8 @@
     "security.semgrep-gate",
     "security.test-material",
     "sec.engineering-standards",
+    "docs.security-quality-statement",
+    "docs.contributor-guides",
     "sec.scan-shellcheck",
     "sec.scan-cargo-audit",
     "sec.scan-bandit",
@@ -404,6 +406,8 @@
     "dm.apple-attested-identity-real",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
+    "docs.markdown-link-check",
+    "quality.migration-integrity",
     "sec.remediation-other-sources",
     "sec.semgrep-large-files"
   ],
@@ -711,10 +715,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 192,
+      "items": 193,
       "development": 91,
       "testing": 48,
-      "readiness": 7
+      "readiness": 6
     },
     {
       "id": "integrations",
@@ -743,9 +747,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 30,
-      "development": 96,
-      "testing": 43,
+      "items": 33,
+      "development": 90,
+      "testing": 39,
       "readiness": 3
     }
   ],
@@ -4274,6 +4278,38 @@
       "area": "security",
       "scope": "current",
       "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "docs.security-quality-statement",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "docs.contributor-guides",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "docs.markdown-link-check",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "quality.migration-integrity",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
       "testing": 0,
       "readiness": 0
     },

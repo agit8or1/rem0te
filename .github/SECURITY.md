@@ -32,6 +32,36 @@ If a fix needs longer, for example because it depends on a third party, you will
 told why and given a new date before the 90 days run out. If a report turns out to
 be a duplicate or not a vulnerability, you will be told why rather than left waiting.
 
+## How a report is triaged
+
+1. **Acknowledged** within the times above, and kept private while it is
+   worked on.
+2. **Reproduced** against the current version, and given a severity from what
+   an attacker gains, what access they need to start, whether it is reachable in
+   a default installation, and whether it is known to be exploited.
+3. **Fixed** with a regression test that shows the original problem can no
+   longer happen, and released with a changelog entry.
+4. **Disclosed** in coordination with you.
+
+A finding is never closed silently. If it is not fixed, the reason is recorded,
+together with who is responsible and when it will be looked at again.
+
+### Remediation targets
+
+Once a report is confirmed, these are the project's targets for a fix, by
+severity (from 0.231, the owner's standards of 2026-12-16):
+
+| Severity | Target |
+|---|---|
+| Actively exploited | Triage at once |
+| Critical | 48 hours |
+| High | 7 days |
+| Medium | 30 days |
+| Low | 90 days |
+
+They are targets, not guarantees: a fix that depends on a third party can take
+longer, and you will be told why and given a new date, as above.
+
 ## Scope
 
 In scope: authentication and session handling, the business isolation boundary,
@@ -99,3 +129,8 @@ both. The dated record of every full scan, with the verdict on each finding
 and every suppression's reason, is
 [`docs/security-scans.md`](../docs/security-scans.md). A clean scan is the
 absence of what those tools look for, not a proof of security.
+
+How the project approaches security and quality more broadly, and the
+standards every change follows, are in the README's
+[Security & Code Quality](../README.md#security--code-quality) section and
+[`ENGINEERING_STANDARDS.md`](../ENGINEERING_STANDARDS.md).

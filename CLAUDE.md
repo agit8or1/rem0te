@@ -10,6 +10,15 @@ evidence, scope, owner and review date (`.scan-exceptions.json`, §219). Its
 last subsection maps each standard to where this repository enforces it and
 says what is not in place.
 
+The owner's Security & Code Quality program (2026-12-17) is binding and
+permanent, and lives in the same file, §13: the engineering requirements, the
+Rem0te-specific requirements, release and coverage targets, the six report
+states (a check that did not run is NOT RUN or UNAVAILABLE, never PASS) and
+the rules for public statements (only verifiable claims; never exact schedules,
+internal configuration, exceptions, findings, infrastructure, certifications
+or invented results). It is not repeated here. `CONTRIBUTING.md`,
+`docs/TESTING.md` and `docs/RELEASE_CHECKLIST.md` apply it.
+
 At the end of every meaningful task, report under its §11 headings: what
 changed; security implications; vulnerabilities found and fixed (confirmed
 vulnerabilities kept apart from potential issues and false positives);

@@ -6677,7 +6677,52 @@
       "implementation": "complete",
       "testing": "none",
       "readiness": "none",
-      "note": "0.224: the owner's standards (2026-12-16) committed verbatim as ENGINEERING_STANDARDS.md at the root (not docs/, so the in-app bundle is unchanged), with a subsection that maps each standard to where Rem0te enforces it and states what is not in place (ExploitHound, the remediation targets, the external daily/weekly/monthly reviews). CLAUDE.md and AGENTS.md point every change at it and ask for its section 11 report. The section 5 scanner gaps it exposed are sec.scan-shellcheck, sec.scan-cargo-audit, sec.scan-bandit and sec.scan-ruff. Nothing checks the document itself; testing none."
+      "note": "0.224: the owner's standards (2026-12-16) committed verbatim as ENGINEERING_STANDARDS.md at the root (not docs/, so the in-app bundle is unchanged), with a subsection that maps each standard to where Rem0te enforces it and states what is not in place (ExploitHound, the remediation targets, the external daily/weekly/monthly reviews). CLAUDE.md and AGENTS.md point every change at it and ask for its section 11 report. The section 5 scanner gaps it exposed are sec.scan-shellcheck, sec.scan-cargo-audit, sec.scan-bandit and sec.scan-ruff. Nothing checks the document itself; testing none. 0.231 (Testament): the owner's Security & Code Quality directive of 2026-12-17 merged in as section 13 (engineering and Rem0te-specific requirements, automation constraints, quality checks, release and coverage targets, the six report states, the public-statement rules); section 6 holds the prepared ExploitHound line, unpublished; the mapping is now the last top-level section, with a row per part of section 13 saying what is not in place in 0.231 (coverage, the six-state audit result, PR dependency review, actionlint, the weekly comprehensive run, complexity, duplication and bundle measures, migration integrity). Grades unchanged: still nothing checks the document itself."
+    },
+    {
+      "id": "docs.security-quality-statement",
+      "area": "security",
+      "title": "Security & Code Quality statement in the README, docs landing and About page, each claim backed by the repository",
+      "docs": "ENGINEERING_STANDARDS.md",
+      "release": "0.231.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.231 (Testament), the owner's directive of 2026-12-17. README: a Security & Code Quality section after What makes Rem0te different, the owner's intro and close, ten bullets each mapped to a row of ENGINEERING_STANDARDS.md's In this repository section (internal reviews called internal; no schedule, configuration, exception, finding, certification or result published); badges for CI and Security scans (live workflow badges, each linking to its workflow), a dynamic licence badge; CodeQL is a job of security-scans.yml, said in words rather than given an invented badge; no coverage badge (not measured). The Latest Release badge was checked and left out: shields reads GitHub's latest published release, v0.191.2 on 2026-12-17, while the code is at 0.231.0 and later releases are drafts (ops.release-drafts), so it would mislead. docs/README.md has a short version with GitHub links (it is bundled in the app). About page: a compact card with the intro, eight practices as icon and word (no status, score or pass) and links to the security policy, private reporting, the repository and the Actions page; no ExploitHound link (no evidence it runs). e2e-ui.mjs updatesPageUi checks the section, its eight words, no status or score wording, the four links and their targets, and no ExploitHound, at desktop and phone in both themes with axe on the page. Run here against a scratch stack with UI_SECTIONS=about: every About check passed at 1440 and 375 px in both themes, axe clean on /about in all four (69 passed, 3 failed, the 3 being the narrowed run's own partial-run, axe-count and MSA-readiness checks); the full browser suite was not run here and runs in CI. Readiness none until deployed."
+    },
+    {
+      "id": "docs.contributor-guides",
+      "area": "releases",
+      "title": "CONTRIBUTING.md, docs/TESTING.md and docs/RELEASE_CHECKLIST.md describe the real contribution, test and release process",
+      "docs": "CONTRIBUTING.md",
+      "release": "0.231.0",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.231 (Testament): CONTRIBUTING.md (branch and pull request flow, version and roadmap rules with links, the standards, tests on scratch only, private security reports); docs/TESTING.md (static checks, invariants, unit, agent and launcher, end-to-end through run-e2e.sh, the browser suite with axe, compatibility, labs, scans, benchmarks; coverage targets with every baseline 'not yet measured'); docs/RELEASE_CHECKLIST.md (version files, changelog and Roadmap line, dev-status, checks, PR and CI, release targets, deploy with manifest regeneration and signed publish, release-evidence and draft releases). TESTING and RELEASE_CHECKLIST are maintainer pages, listed in gen-docs-bundle.mjs NOT_IN_APP. .github/SECURITY.md gains the triage steps and the remediation targets table. Links were checked once by a throwaway script (every relative file and anchor exists); nothing checks them in CI (docs.markdown-link-check), so testing none."
+    },
+    {
+      "id": "docs.markdown-link-check",
+      "area": "releases",
+      "title": "CI checks that every relative link and anchor in the repository's markdown resolves",
+      "docs": "docs/TESTING.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.231: nothing checks markdown links. 0.231's new and changed pages were checked once by a throwaway script, but a renamed page or heading breaks a link silently. Needs a script with a unit test and a step in ci.yml's check job (the in-app docs bundle already refuses an unlisted page, not a broken link)."
+    },
+    {
+      "id": "quality.migration-integrity",
+      "area": "releases",
+      "title": "CI refuses an edit to a database migration that has already shipped",
+      "docs": "ENGINEERING_STANDARDS.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.231 while mapping standards section 13.1 (migration integrity): migrations are forward-only by convention and release-evidence.mjs classes each new one, but nothing compares a released migration's SQL with what it was when it shipped, so an edit after release would apply on fresh installs and never on upgraded ones. Needs a recorded hash per released migration and a check in CI."
     },
     {
       "id": "sec.scan-shellcheck",

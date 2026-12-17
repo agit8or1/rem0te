@@ -18,6 +18,15 @@ changed, security implications, vulnerabilities found and fixed (confirmed
 apart from potential and false positives), dependencies, tests and scans run
 with results, new warnings or debt, performance, remaining limitations.
 
+The owner's Security & Code Quality program (2026-12-17) is binding and
+permanent, and lives in the same file, §13: the engineering requirements, the
+Rem0te-specific requirements, release and coverage targets, the six report
+states (a check that did not run is NOT RUN or UNAVAILABLE, never PASS) and
+the rules for public statements (only verifiable claims; never exact schedules,
+internal configuration, exceptions, findings, infrastructure, certifications
+or invented results). It is not repeated here. `CONTRIBUTING.md`,
+`docs/TESTING.md` and `docs/RELEASE_CHECKLIST.md` apply it.
+
 ## Every change bumps the version
 
 Bump `version.json`, `package.json`, `apps/api/package.json` and

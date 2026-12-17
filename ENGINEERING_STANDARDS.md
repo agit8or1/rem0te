@@ -172,6 +172,20 @@ Do not treat ExploitHound as a replacement for dependency audits, static analysi
 
 Never claim an ExploitHound scan completed without actual evidence.
 
+**Prepared public line** *(added by 0.231, the owner's directive of
+2026-12-17)*. When, and only when, this repository holds evidence that
+ExploitHound is configured and operational for it (its results recorded, for
+example in `docs/security-scans.md`), this sentence may be added to the
+"Security & Code Quality" sections of `README.md` and `docs/README.md`, and an
+ExploitHound link to the About page:
+
+> Additional repository security analysis is performed using
+> [ExploitHound](https://exploithound.com), providing another layer of
+> automated vulnerability detection and code review.
+
+Until then it is not published anywhere. As of 0.231 there is no such evidence
+(see *In this repository*, §6 row), so it is not.
+
 ## 7. Testing and Regression Prevention
 
 Every meaningful code change must include appropriate tests.
@@ -296,12 +310,166 @@ Preserve existing architecture and functionality. Identify product-specific risk
 
 **Final principle: Security, maintainability, performance and reliability are mandatory characteristics of every feature, not optional improvements to be postponed until release.**
 
-### In this repository
+## 13. Security & Code Quality Program
 
-*Added by 0.224 (2026-12-16). Everything above is the owner's text, verbatim.
-This subsection only maps each standard to where Rem0te already enforces it,
-and says plainly what is not in place. When a mapping here and the file it
-names disagree, the file is right and this subsection is stale.*
+*Added by 0.231 from the owner's directive of 2026-12-17, condensed. It is
+permanent and binding like everything above, on human developers and on every
+AI agent. `AGENTS.md` and `CLAUDE.md` point here and do not repeat it.*
+
+Every claim this project makes about its security or quality must be
+verifiable from this repository. Anything not verified is said to be not
+verified.
+
+### 13.1 Engineering requirements
+
+Every new or changed piece of code must:
+
+- follow secure practices and the project's existing conventions;
+- use supported, maintained libraries;
+- validate its input and check authorization on the server;
+- keep customers (tenants) isolated, and protect credentials;
+- use encryption where data needs it, and never disable certificate
+  validation;
+- use the database efficiently: no N+1 queries, no unbounded reads;
+- add no duplication and no excess complexity;
+- handle errors, clean up resources, and use timeouts with retry limits;
+- stay backward compatible and preserve existing functionality;
+- carry regression tests, and document any significant change;
+- resolve every new warning instead of leaving it;
+- keep builds reproducible (lockfiles, pinned versions, pinned actions);
+- keep migrations intact: forward-only, applied in order, never edited after
+  they ship.
+
+### 13.2 Rem0te-specific requirements
+
+A change that touches one of these must preserve it and show that it still
+holds, with the tests that cover it:
+
+- **Agent identity and enrollment.** Enrollment is bound to one customer by a
+  single-use, expiring token; every heartbeat authenticates with the device's
+  own secret, never its RustDesk ID.
+- **Remote session authorization.** The server decides who may launch a
+  session to which computer, on every request (`docs/security-model.md`,
+  `docs/connecting.md`).
+- **Customer isolation.** A person or key of one customer never reads,
+  changes or learns of another customer's objects
+  (`apps/api/scripts/e2e-business-access.mjs`,
+  `apps/api/scripts/e2e-isolation-review.mjs`).
+- **Administrative approval requirements.** Changes on an endpoint run only
+  as approved and signed (`docs/approved-actions.md`); no outage, peer or
+  convenience relaxes approval, signing, revocation or containment.
+- **Signed software updates.** The agent and installers update only through
+  the signed chain (`docs/update-signing.md`,
+  `apps/api/scripts/e2e-signed-release.mjs`).
+- **Agent compatibility.** Older agents still installed keep working with a
+  new server (`docs/compatibility.md`, `scripts/compat/supported-agents.json`).
+- **Operating system compatibility.** What runs on Windows, Linux or macOS is
+  tested where it runs (`docs/lab-testing.md`, the lab workflows).
+- **Audit logging.** Security-relevant actions are recorded in the sealed
+  audit log, and a failure to record is never silent
+  (`docs/containment.md`).
+
+### 13.3 Automation
+
+Keep what already works, add only what is missing and applicable, and do not
+run the same scan twice.
+
+**On every pull request:** syntax, build, lint and type checks; the tests;
+review of dependency changes; the security regression tests; secret scanning;
+and validation of the workflows themselves.
+
+**Weekly**, a comprehensive run on a staggered weekend schedule that can also
+be started by hand: the whole tree; CVE review of runtime, development, CI and
+container dependencies; static analysis; quality and maintainability; the
+regression tests; coverage reporting; an SBOM; deprecated and unsupported
+components; and performance regressions where a measurement exists.
+
+**Constraints:** no paid services; no external accounts or integrations; no
+source code uploaded to third parties; actions pinned by commit SHA;
+least-privilege permissions; synthetic data only.
+
+### 13.4 Quality and performance
+
+Keep automated or documented checks for: complex functions and oversized
+modules; duplicate and dead code, and unused imports; deprecated APIs;
+compiler and runtime warnings; unnecessary dependencies; resource management;
+N+1 and excessive queries; excessive network calls or polling; unbounded
+background work; bundle size and startup time; and error handling.
+
+Establish measured baselines and track them over time. **Never invent a
+benchmark**: a figure is published only with the run that produced it.
+
+### 13.5 Release targets
+
+A release meets all of these, or says which it does not and why:
+
+- zero unresolved critical vulnerabilities;
+- zero unapproved high vulnerabilities (an approved one is a registered
+  exception, §9);
+- zero confirmed exposed credentials;
+- zero unexpected failures of required tests;
+- zero new unexplained warnings or lint violations;
+- install, upgrade and migration tests pass;
+- no unexplained drop in coverage.
+
+### 13.6 Coverage targets
+
+| Scope | Target |
+|---|---|
+| Overall | 80% |
+| Long term | 90% |
+| Security-sensitive code | 95% |
+| New code | 90% |
+| Duplication | under 5% |
+
+These are targets, not measurements. Measure a baseline before enforcing
+anything on legacy code, and make sure new work adds no debt. Never exclude an
+untested production file from measurement, and never weaken a test to reach a
+target.
+
+### 13.7 Audit reporting
+
+Every automated audit produces a machine-readable result (JSON) and a
+human-readable one (the job's step summary). Each result names the
+repository, version, commit SHA and date; the tools and their versions; tests
+passed, failed and skipped; coverage; dependency findings; quality warnings;
+performance; the checks that did not run; and the limitations.
+
+Each check reports exactly one of six states:
+
+| State | Meaning |
+|---|---|
+| PASS | The check ran to completion and found nothing that blocks. |
+| FAIL | The check ran and found something that blocks. |
+| WARNING | The check ran and found something to review that does not block. |
+| NOT RUN | The check applies but did not run: skipped, cancelled or not started. |
+| NOT APPLICABLE | The check does not apply to this change or this repository. |
+| UNAVAILABLE | The check could not run: the tool, a network service or a required input was missing. |
+
+Unavailable, skipped, cancelled or incomplete is **never** reported as PASS.
+
+### 13.8 Public statements
+
+The "Security & Code Quality" sections of `README.md`, `docs/README.md` and
+the console's About page state only what this repository can verify. Each
+claim there must map to a row of *In this repository* below; a claim whose
+evidence goes away is removed in the same change.
+
+**Never published:** internal scan configuration; exact schedules; internal
+exceptions; sensitive findings; infrastructure; any certification (SOC 2,
+ISO), penetration testing, or a claim to be vulnerability-free; and invented
+audits or results. Internal reviews are called internal reviews, never
+independent audits. The ExploitHound line is published only as §6 says.
+Existing accurate documentation, credits and licences are preserved.
+
+## In this repository
+
+*Added by 0.224 (2026-12-16). Sections 1 to 12 are the owner's text,
+verbatim, except the prepared ExploitHound line marked in §6 (0.231); §13 is
+the owner's directive of 2026-12-17, condensed (0.231). This section only
+maps each standard to where Rem0te already enforces it, and says plainly what
+is not in place. When a mapping here and the file it names disagree, the file
+is right and this section is stale.*
 
 | Standard | Where it is enforced here |
 |---|---|
@@ -310,10 +478,18 @@ names disagree, the file is right and this subsection is stale.*
 | §3 Code construction | ESLint with `--max-warnings 0` and `tsc --noEmit` for the API and web (`pnpm lint`, `pnpm typecheck` in `check`); `scripts/check-design-tokens.mjs` for the shared design rules; ShellCheck and Ruff (0.224) for shell and Python. Suppressions carry their reason: `.semgrep-gate.json`, `.trivyignore.yaml` (with expiry), `.gitleaks.toml`, inline `nosemgrep -- reason`, and from 0.224 `.scan-exceptions.json` for ShellCheck, Ruff, Bandit and cargo-audit; from 0.225 every one of them is in that register or carries its fields (§9 row). |
 | §4 Performance | `apps/api/scripts/bench-heartbeat.mjs`, `bench-console.mjs` and `bench-group-policy.mjs`, run by hand on a scratch stack; changelog entries record their figures. Nothing in CI measures performance. |
 | §5 Automated checks | `security-scans.yml`: CodeQL, Gitleaks, OSV-Scanner, Trivy (vulnerabilities, secrets, Dockerfile misconfigurations), Semgrep, govulncheck, and from 0.224 ShellCheck, cargo-audit, Bandit and Ruff, each pinned by version and SHA-256 or digest. `scripts/scan-gate.mjs` decides what blocks, and an unreadable or missing report blocks (a scanner that did not run is not clean). Every workflow is audited by `scripts/lib/workflow-audit.mjs` (§177): actions pinned by commit SHA, top-level `permissions:`, no event values interpolated into `run:`, no `pull_request_target`. `dast.yml` runs OWASP ZAP weekly against a disposable stack. Release and update integrity: signed releases and their tests (`e2e-signed-release.mjs`, `e2e-posix-verified-install.mjs`, the `installer` job). |
-| §6 ExploitHound | **Not in place.** No ExploitHound integration, configuration or results exist in this repository as of 2026-12-16, and none may be claimed until its findings are recorded with evidence (for example in `docs/security-scans.md`). |
-| §7 Testing | Unit suites in CI's `check` job and the end-to-end suites in `scripts/run-e2e.sh` against a disposable Postgres; the browser suite runs axe on every page against a zero baseline. The roadmap validators (`scripts/dev-status.mjs --check`, `scripts/roadmap-reconcile.mjs`) refuse a feature graded as tested unless it names a test file CI runs, and refuse lab or production readiness without a real machine. |
+| §6 ExploitHound | **Not in place.** No ExploitHound integration, configuration or results exist in this repository as of 2026-12-17 (0.231), and none may be claimed until its findings are recorded with evidence (for example in `docs/security-scans.md`). The prepared public line in §6 is therefore not published in the README, the docs or the About page. Roadmap: `sec.exploithound` (future). |
+| §7 Testing | Unit suites in CI's `check` job and the end-to-end suites in `scripts/run-e2e.sh` against a disposable Postgres; the browser suite runs axe on every page against a zero baseline. The roadmap validators (`scripts/dev-status.mjs --check`, `scripts/roadmap-reconcile.mjs`) refuse a feature graded as tested unless it names a test file CI runs, and refuse lab or production readiness without a real machine. `docs/TESTING.md` (0.231) describes every layer and how to run it safely. |
 | §8 Audit schedule | Every change: CI on every push and pull request, and CLAUDE.md's per-change rules (version, changelog, roadmap, checks). Weekly and automated: `security-scans.yml` on Monday 04:17 UTC (Gitleaks over all history), `dast.yml` on Monday 05:41 UTC, Dependabot weekly. **The daily ChatGPT review, the weekly comprehensive audit and the monthly reviews are external processes that this repository cannot evidence**; where one led to a change, the changelog and `docs/security-scans.md` record it (for example the 2026-12-12 audit in 0.193 and 0.195). |
 | §9 Severity and exceptions | `scan-gate.mjs` blocks fixable high and critical vulnerabilities, secrets, high-confidence Semgrep errors and, from 0.224, ShellCheck errors and warnings, fixable RustSec advisories, medium-or-higher Bandit issues and every Ruff result. Exceptions are narrow (one rule at one path, an allowlist naming its rules, or one ignore pattern) and, from 0.225, every one has a justification, evidence, scope, owner and review date: inline ShellCheck, Ruff, Bandit and Semgrep suppressions, cargo-audit advisories, and each `.trivyignore.yaml` entry, `.gitleaks.toml` allowlist and `.semgrepignore` pattern in `.scan-exceptions.json`, reconciled one to one with the code and those files; `.semgrep-gate.json`'s entries carry the fields in place. A missing field, an unlisted or stale exception, a blanket suppression or a passed review date fails CI's `check` job (§219, §220; one validator, `scripts/lib/scan-exceptions.mjs`). From 0.227 the remediation targets (48 hours, 7, 30 and 90 days) are measured from `.scan-findings.json`, which records when each finding CI's gated scanners report was first raised; `security-scans.yml`'s `remediation` job fails on one past its target without a `finding` exception (§222). **It sees only those scanners' findings**: not CodeQL, Dependabot alerts, DAST, external audits or whether a vulnerability is actively exploited. Open deficiencies are roadmap items. |
-| §10 Development and release | CLAUDE.md and AGENTS.md: every change bumps the version and writes its changelog entry; the roadmap moves with the work; `main` is protected (`check`, `audit` and `installer` must pass, no direct pushes, no bypass actors); merging and deploying happen only when the owner says so. `scripts/release-evidence.mjs` records what a release is. |
+| §10 Development and release | CLAUDE.md and AGENTS.md: every change bumps the version and writes its changelog entry; the roadmap moves with the work; `main` is protected (`check`, `audit` and `installer` must pass, no direct pushes, no bypass actors); merging and deploying happen only when the owner says so. `scripts/release-evidence.mjs` records what a release is. `docs/RELEASE_CHECKLIST.md` (0.231) is the release procedure in order, and `CONTRIBUTING.md` the summary for contributors. |
 | §11 Reporting | CLAUDE.md asks every session's final report for these sections. |
 | §12 Product-specific | CLAUDE.md: standalone operation is release-blocking (`docs/ux/STANDALONE_REQUIREMENTS.md`), the production-only switches that must never be set, the security invariants, and `docs/readiness.md` (a UI that works is not evidence of production readiness). |
+| §13.1 Engineering requirements | Input validation, authorization and tenant isolation: the security invariants (§1 row) and the isolation suites. Credentials: AES-256-GCM at rest (`apps/api/src/common/secret-box.ts`), `config/secret-rules.ts` at start-up (§173, §176), Gitleaks and Trivy's secret scan. Warnings: ESLint `--max-warnings 0`. Reproducible builds: `pnpm install --frozen-lockfile`, actions pinned by SHA (§177), scanners pinned by hash (§221). Timeouts toward peers: CLAUDE.md's standalone rules. Efficient database use: the benchmarks in the §4 row and the `perf.*` roadmap items. **Migration integrity is not checked**: nothing in CI refuses an edit to a migration that has already shipped (roadmap `quality.migration-integrity`). Duplication and complexity have no automated measure (§13.4 row). |
+| §13.2 Rem0te-specific | Each item names its documentation and suites in §13.2 itself. Agent compatibility: the `compat-*` jobs in `ci.yml`. Operating systems: `lab-windows.yml`, `lab-posix.yml` and the `agent-real-os` job, on GitHub's hosted runners; real-machine evidence is four production Windows computers (`docs/readiness.md`). |
+| §13.3 Automation | In place in 0.231: on every push and pull request, `ci.yml` (build, lint, types, unit, end-to-end and browser suites, `pnpm audit`, govulncheck, the invariants) and `security-scans.yml` (CodeQL, Gitleaks, OSV-Scanner, Trivy, Semgrep, ShellCheck, cargo-audit, Bandit, Ruff); weekly, `security-scans.yml`'s full-history secret scan, `dast.yml` and `scanner-versions.yml`. Constraints: every tool above is free and runs on GitHub's runners; SARIF goes to the repository's own code scanning, and no source is uploaded to another service; actions pinned and permissions least-privilege (§177); DAST uses synthetic data. **Not in place in 0.231**: a dependency-review step for pull requests, workflow validation with actionlint, and the weekly comprehensive run (coverage, SBOM, deprecated components and regression tests on one schedule). |
+| §13.4 Quality and performance | ESLint with `--max-warnings 0` and `tsc --noEmit`, `check-design-tokens.mjs`, the console's measured scale figures (`perf.*` roadmap items, from `bench-*.mjs` runs recorded in the changelog). **No automated measure of complexity, duplication, bundle size or startup time exists in 0.231**, and no performance check runs in CI. |
+| §13.5 Release targets | Critical and high: `scan-gate.mjs` and `pnpm audit` block fixable ones; an approved one is a registered exception (§9 row). Exposed credentials: Gitleaks and Trivy's secret scan block. Required tests: `main`'s ruleset requires `check`, `audit` and `installer`. Warnings: ESLint `--max-warnings 0`. Install, upgrade and migration: the `installer` job, the `e2e` job (migrates a fresh database), the compatibility jobs. **Coverage is not measured in 0.231**, so a drop cannot be detected yet. `docs/RELEASE_CHECKLIST.md` lists the targets for each release. |
+| §13.6 Coverage | **Not measured in 0.231.** The baseline is "not yet measured" (`docs/TESTING.md`); nothing is enforced. |
+| §13.7 Audit reporting | Partly: `scan-gate.mjs` treats a missing or unreadable report as blocking, `release-evidence.mjs` writes JSON evidence per release, and the remediation job reads `.scan-findings.json`. **No single JSON and step-summary audit result with the six states exists in 0.231.** |
+| §13.8 Public statements | `README.md`, `docs/README.md` and the About page (`apps/web/app/(app)/about/page.tsx`) carry the "Security & Code Quality" section from 0.231; each bullet there maps to a row above. The browser suite (`apps/web/scripts/e2e-ui.mjs`) checks the About section's links and that it shows no pass or fail. Nothing checks the README's wording automatically. |

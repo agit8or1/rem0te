@@ -2915,6 +2915,15 @@ async function combo(browser, f, vp, theme) {
     } finally { await c.close(); }
     return;
   }
+  // UI_SECTIONS=about (debugging, 0.231): only the About page's updates and Security & Code Quality sections; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'about') {
+    const c = await newContext(browser, vp, theme);
+    try {
+      const page = await signIn(c, f.admin.email, label, theme);
+      await updatesPageUi(page, f, vp, theme, label);
+    } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=remote (debugging, 0.171): only the remote support sections; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remote') {
     const c = await newContext(browser, vp, theme);
@@ -6883,8 +6892,38 @@ async function updatesPageUi(page, f, vp, theme, label) {
   check(await page.getByRole('button', { name: /apply update/i }).count() === 0, `${label}: and offers no Apply update`);
   const hrefs = await page.locator('[data-testid="update-upgrade-path"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
   check(hrefs.includes('/docs/updates#upgrading-the-panel') && hrefs.includes('/docs/releases'), `${label}: it names the documented upgrade path`, hrefs.join(','));
+  await securityQualityUi(page, label);
   await noSideScroll(page, `${label} Updates`);
   await cleanCheck(page, `${label} Updates`);
+}
+
+// 0.231 (the owner's Security & Code Quality directive, ENGINEERING_STANDARDS.md
+// §13.8): About's section names the practices the repository can evidence, as
+// words with an icon: no status, score or pass. Its links go to the security
+// policy, private reporting, the repository and the Actions page, and nothing
+// links ExploitHound while the repository has no evidence that it runs (§6).
+async function securityQualityUi(page, label) {
+  const sec = page.getByTestId('about-security-quality');
+  await sec.waitFor({ timeout: 15_000 }).catch(() => {});
+  const text = await sec.innerText().catch(() => '');
+  const practices = ['Automated Security Analysis', 'CVE & Dependency Monitoring', 'Code Quality Reviews', 'Credential Protection',
+    'Regression Testing', 'Performance Reviews', 'Routine Security Audits', 'AI-Assisted Code Review'];
+  const items = await sec.getByRole('list', { name: 'Development practices' }).getByRole('listitem').allInnerTexts().catch(() => []);
+  check(/Security & Code Quality/.test(text) && /built into our development process/.test(text)
+    && items.length === practices.length && practices.every((p) => items.some((t) => t.trim() === p)),
+  `${label}: About has the Security & Code Quality section with its eight practices, each a word`, items.join(' | ') || text.slice(0, 300));
+  check(!/\b(pass(ed|ing)?|fail(ed|ing)?|score|certified|vulnerability-free)\b|\d+\s*%/i.test(text),
+    `${label}: and it shows no status, score or result`, text.slice(0, 300));
+  const links = await sec.locator('a').evaluateAll((els) => els.map((e) => ({ href: e.getAttribute('href'), target: e.getAttribute('target'), rel: e.getAttribute('rel'), text: e.textContent.trim() })));
+  const want = {
+    'Security Policy': 'https://github.com/agit8or1/rem0te/blob/main/.github/SECURITY.md',
+    'Report a vulnerability': 'https://github.com/agit8or1/rem0te/security/advisories/new',
+    'GitHub repository': 'https://github.com/agit8or1/rem0te',
+    'View automated checks': 'https://github.com/agit8or1/rem0te/actions',
+  };
+  check(links.length === 4 && Object.entries(want).every(([t, h]) => links.some((l) => l.text === t && l.href === h && l.target === '_blank' && /noopener/.test(l.rel ?? ''))),
+    `${label}: its links are the security policy, private reporting, the repository and the Actions page, opening away`, JSON.stringify(links));
+  check(!/exploithound/i.test(text) && !links.some((l) => /exploithound/i.test(l.href ?? '')), `${label}: and nothing names ExploitHound`);
 }
 
 async function mdmSettingsUi(page, f, vp, theme, label) {
