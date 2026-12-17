@@ -140,5 +140,26 @@ const code = src.split('\n').filter((l) => !/^\s*(\*|\/\/)/.test(l)).join('\n');
 check(!/\/var\/lib\/rem0te-release|\.pem\b|KEY_DIR|privateKey|createPrivateKey|\bsign\(/.test(code), 'names no key directory, key file or signing call');
 check(!/node:https?'|\bfetch\(|node:net'|node:dns'|'curl'|'wget'/.test(code), 'imports no HTTP client and calls no network tool');
 
+console.log('release-evidence: the checks pass on the target\'s own tree (0.224.2)');
+{
+  // From 0.224 the invariants list tracked files with `git ls-files`, and an unpacked archive had no
+  // repository, so every bundle from 0.224.0 recorded security-invariants=fail. Build this commit's
+  // bundle as the integrator does and require all three checks to pass on its tree.
+  const { execFileSync: run } = await import('node:child_process');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const head = run('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  const out = mkdtempSync(path.join(tmpdir(), 'rem0te-ev-test-'));
+  try {
+    run(process.execPath, [path.join(ROOT, 'scripts', 'release-evidence.mjs'), head, '--out', out], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000 });
+    const e = JSON.parse(readFileSync(path.join(out, 'evidence.json'), 'utf8'));
+    const res = Object.fromEntries((e.checks ?? []).map((c) => [c.name, c.result]));
+    check(e.target?.commit === head && ['check-versions', 'security-invariants', 'dev-status'].every((n) => res[n] === 'pass'),
+      'a bundle for this commit records check-versions, security-invariants and dev-status as pass', JSON.stringify(res));
+  } catch (err) {
+    check(false, 'a bundle for this commit records check-versions, security-invariants and dev-status as pass', `${err.message}\n${err.stderr ?? ''}`.slice(0, 2000));
+  } finally { rmSync(out, { recursive: true, force: true }); }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
