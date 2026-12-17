@@ -6808,6 +6808,29 @@ on a real Windows computer or a real RustDesk session**: the proof is
 `unit-revocation-rotation.mjs` and `e2e-revocation-rotation.mjs` (a scratch
 API and a simulated device).
 
+§201 (0.228) is the end-to-end proof of the Managed Secure Access side of
+§201 (`sec.offboarding-msa-revocation-proof`). `e2e-msa-revocation.mjs`
+starts a scratch API with `MSA_GRANTS=on`, a grant key made through the real
+route and a stand-in signed repository, gives each person a live grant
+through the real Connect and a simulated polling agent, and drives every
+trigger `AccessRevokedEvent` carries through its own route (the two expiries
+through the sweep, with `expiresAt` written into the past). For each: the
+grant is `revoked`, reason `technician`, by the system; the device's next
+poll carries a signed revocation the agent's verifier accepts that ends
+exactly that grant, and never the grant itself; every other grant is
+exactly as it was. A computer the person still reaches company-wide, the
+same technician's grant in a business they did not lose, and bystanders are
+untouched. With the switch unset the same routes succeed and nothing in MSA
+changes. It found one defect, fixed here: the `MSA_SESSION_REVOKED` row of
+such a revocation had no actor and no reason beyond `technician`, so nothing
+tied it to the suspension or offboarding that caused it. It now carries
+`trigger`, `subjectUserId` and `causedById` (null for an expiry), and stays
+the system's (no `actorId`, `revokedById` null). The check pins that call
+and that audit, and requires an e2e case for every trigger in
+`REVOCATION_TRIGGERS`, read from that list. **It proves what the portal and a
+simulated agent's poll show; no real device or RustDesk session has been
+through it.**
+
 §202 (0.208) is the 2026-12-15 audit's findings 4 and 6: no new legacy
 enrolment, and the customer and endpoint isolation review
 (`sec.legacy-enrollment-closed`, `sec.isolation-review-1215`,

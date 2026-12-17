@@ -661,6 +661,24 @@ the control ceiling and checks that a revocation ends the session (RustDesk
 technician connecting through RustDesk to a managed device, a Windows 10
 or 11 desktop, or any fleet device.
 
+**When a person loses access (0.207, proven end to end in 0.228).** Every
+path that takes a person's access away (suspending or removing them,
+switching off or removing their membership, moving them to another
+business, revoking or letting expire a technician assignment or a
+per-computer grant, removing them from a technician group, offboarding)
+revokes their live session grants on the computers they lost, reason
+`technician`, by the system. The `MSA_SESSION_REVOKED` row names the
+trigger, the person and who caused it (null for an expiry). The device's
+next poll carries a signed revocation naming exactly those grants, and a
+grant revoked before the agent collected it is never handed over. A
+computer the person still reaches another way, and any other person's
+session, is left alone. A session counts as ended only when the agent
+reports it. `apps/api/scripts/e2e-msa-revocation.mjs` (port 4941) drives
+every trigger through its own route on a scratch API with a real grant key
+and a simulated polling agent, and shows that with `MSA_GRANTS` unset the
+same revocations succeed and touch nothing here. No real device or RustDesk
+session has been through it.
+
 ### 3.13 The remote access policy (0.162)
 
 The owner's decision of 2026-12-09 makes verified one-time access the
