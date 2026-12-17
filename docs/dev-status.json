@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.223.1",
+  "version": "0.224.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 409,
+    "items": 418,
     "development": 93,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 452,
-  "futureItems": 43,
-  "grades": 423,
+  "tracked": 462,
+  "futureItems": 44,
+  "grades": 432,
   "levels": {
     "implementation": {
-      "complete": 398,
+      "complete": 404,
       "substantial": 0,
       "partial": 0,
       "early": 1,
-      "not_started": 24
+      "not_started": 27
     },
     "testing": {
       "validated": 67,
-      "automated": 316,
-      "none": 40
+      "automated": 321,
+      "none": 44
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 356
+      "none": 365
     }
   },
   "builtUntested": [
@@ -363,7 +363,13 @@
     "ux.device-tab-strip-overflow",
     "sec.csp-image-origins",
     "security.semgrep-gate",
-    "security.test-material"
+    "security.test-material",
+    "sec.engineering-standards",
+    "sec.scan-shellcheck",
+    "sec.scan-cargo-audit",
+    "sec.scan-bandit",
+    "sec.scan-ruff",
+    "sec.scan-exceptions-register"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -390,7 +396,10 @@
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
     "sec.host-helper-upgrade-ops-verify",
-    "agent.windows-fixes-desktop"
+    "agent.windows-fixes-desktop",
+    "sec.scan-exceptions-unified",
+    "sec.remediation-targets",
+    "sec.scanner-version-updates"
   ],
   "future": [
     {
@@ -612,6 +621,10 @@
     {
       "id": "deps.major-upgrades",
       "reason": "Each is a migration with breaking changes, not maintenance; no current version has a known vulnerability (pnpm audit 0 on 2026-12-13), and a NestJS 12 bump was refused by npm at the deploy target before (CLAUDE.md)."
+    },
+    {
+      "id": "sec.exploithound",
+      "reason": "The standards (section 6) apply when ExploitHound results or an integration are available; none exist for this repository as of 2026-12-16."
     }
   ],
   "platforms": [
@@ -692,9 +705,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 178,
-      "development": 92,
-      "testing": 48,
+      "items": 187,
+      "development": 90,
+      "testing": 47,
       "readiness": 7
     },
     {
@@ -4217,6 +4230,83 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.engineering-standards",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-shellcheck",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-cargo-audit",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-bandit",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-ruff",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-exceptions-register",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scan-exceptions-unified",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.remediation-targets",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scanner-version-updates",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.exploithound",
+      "area": "security",
+      "scope": "future"
     }
   ]
 }

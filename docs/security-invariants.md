@@ -7858,4 +7858,48 @@ check was also run read-only against the production host's install after
 setup was re-run there on 2026-12-16 (nothing stale) and against the copy
 of the 0.40 commands kept from before (every changed command named).
 
+§219 (0.224) is the scanners the owner's engineering standards require for
+what this repository ships (ENGINEERING_STANDARDS.md §5) and the register of
+their exceptions (§9). Until 0.224 nothing linted a shell script, audited the
+launcher's Rust dependencies against RustSec, or read the Python host tools,
+although shell is what the release host signs with and what a Linux or macOS
+customer computer runs. `.github/workflows/security-scans.yml` now has four
+more jobs, each a pinned release checked against its SHA-256 (Bandit:
+hash-pinned wheels, `.github/bandit-requirements.txt`) and each ending in a
+`scripts/scan-gate.mjs` step that fails the job:
+- **ShellCheck** reads every tracked shell script, by name or by shebang
+  (`scripts/shell-files.mjs`; the extensionless release commands and
+  `deploy/sbin` included), and the signed Linux and macOS installers built
+  `--from-source` as the release host builds them, with the read-only agent
+  each installs extracted byte for byte. An error or warning blocks. The
+  gate refuses a run without its file list, or one missing the release
+  commands, the bootstrap or the four shipped files.
+- **cargo-audit** reads `apps/launcher/src-tauri/Cargo.lock` against a
+  freshly fetched RustSec database. A vulnerability with a patched version
+  blocks; a report showing no database or no lockfile blocks.
+- **Bandit** blocks an issue of medium or high severity at medium or high
+  confidence and any file it could not parse; **Ruff** blocks every result
+  of `ruff.toml`'s rules (syntax, pyflakes, bugbear, pylint errors), which
+  ignores nothing. Both refuse an empty file list.
+- **Exceptions are one rule on one line**, inline, and every one is in
+  `.scan-exceptions.json` with its reason, evidence, scope (tool, rule, file,
+  how many lines), owner and a review date at most a year ahead; cargo-audit,
+  with no inline form, names the advisory and lockfile there.
+  `scripts/lib/scan-exceptions.mjs` reconciles the two: an unlisted or
+  miscounted suppression, a stale entry, a blanket one (`disable=all`, a bare
+  `# noqa` or `# nosec`, `# ruff: noqa`) or a passed review date fails this
+  check, so an expired exception is triaged again rather than kept.
+- **§177's list grows with them.** Its count of checksum-verified downloads
+  goes from three (Gitleaks, OSV-Scanner, Trivy) to six, and it requires the
+  three new SHA-256 pins too.
+
+Proof: `unit-security-scans.mjs` (CI) feeds each gate blocking, listed and
+unreadable reports, and reconciles the repository's register with every
+inline suppression. Each tool was run on this tree before the release
+(docs/security-scans.md, *ShellCheck, cargo-audit, Bandit and Ruff*): on the
+tree before 0.224 the gates block on 18 ShellCheck findings, one Bandit and
+two Ruff findings, and on 0.224 on none. **The jobs themselves had not run on
+GitHub when this was written**; their first run is the evidence that the
+installs and checksums work there.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

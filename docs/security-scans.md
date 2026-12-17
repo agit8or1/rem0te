@@ -27,6 +27,10 @@ security, and nothing below is marked clean that was not scanned.
 | OWASP ZAP 2.17.1 | Baseline of the console and an authenticated active scan of the public API, against a disposable stack (`scripts/dast-zap.sh`) | `dast.yml`, weekly and on demand | A High alert fails the job |
 | `systemd-analyze security --offline` | Every unit in `deploy/systemd/` and the release timestamp-refresh unit | Not wired | — |
 | `caddy validate` (Caddy 2.11.9) | `deploy/caddy/Caddyfile` | Not wired | — |
+| ShellCheck v0.12.0 (from 0.224) | Every tracked shell script and the signed installers and agents (2026-12-16) | Same: `scripts/shell-files.mjs`, the installers built `--from-source` | An error or warning; a run without its file list |
+| cargo-audit 0.23.0 (from 0.224) | `apps/launcher/src-tauri/Cargo.lock` (2026-12-16) | Same, against a freshly fetched RustSec database | A vulnerability with a patched version not accepted in `.scan-exceptions.json`; a report with no database or lockfile |
+| Bandit 1.9.4 (from 0.224) | Every tracked `*.py` (2026-12-16) | Same, from hash-pinned wheels | Medium or high severity at medium or high confidence; a file it could not parse |
+| Ruff 0.17.6 (from 0.224) | Every tracked `*.py`, `ruff.toml`'s rules (2026-12-16) | Same | Any result |
 
 Why the gate is drawn there: a secret in a commit cannot be taken back by a
 later commit, so it must stop the merge; a high or critical vulnerability with
@@ -47,6 +51,83 @@ reqwest 0.12.28, tokio 1.54.2), found nothing. CI's `launcher-rust` job
 compiles the crate with `cargo check --locked`, so the lockfile and
 `Cargo.toml` cannot drift apart and a cargo update is compiled before it is
 merged.
+
+## ShellCheck, cargo-audit, Bandit and Ruff (0.224)
+
+The owner's engineering standards (`ENGINEERING_STANDARDS.md` §5) name
+ShellCheck, cargo-audit, Bandit and Ruff among the scanners to use where the
+technology is present. All four were missing although the repository ships
+each technology: shell is what the release host signs with
+(`deploy/release`), what installs the server (`deploy/scripts`) and what a
+Linux or macOS customer computer runs (the bootstrap, the signed installers
+and the read-only agent they install); the launcher is Rust; the operator's
+diagnostics are Python. From 0.224 each is a job in `security-scans.yml`
+(§219), and each was run here, checksum verified, before the release.
+
+**What each job reads.**
+
+- *ShellCheck* (`--external-sources --source-path=SCRIPTDIR`, so a command
+  is read with the `lib.sh` it sources): the 23 tracked shell scripts that
+  `scripts/shell-files.mjs` finds by name or by shebang, the five
+  extensionless `deploy/release` commands and the two `deploy/sbin` wrappers
+  among them, plus `linux/install.sh` and `macos/install.sh` exactly as
+  `build-signed-posix-installers.mjs --from-source` builds them for signing,
+  and the read-only agent each installs, cut out of its `REM0TE_AGENT_EOF`
+  heredoc byte for byte. ShellCheck writes no SARIF; its rows are in the job
+  summary.
+- *cargo-audit*: the launcher's `Cargo.lock` (450 crates), JSON for the gate
+  and SARIF for code scanning.
+- *Bandit* and *Ruff*: every tracked `*.py`: `deploy/scripts/hbbs-probe.py`,
+  `deploy/scripts/rem0te-external-check.py` and the three
+  `scripts/clientst0r-interop/` scripts. Ruff runs `ruff.toml`'s rules
+  (syntax, pyflakes, bugbear, pylint errors), chosen so that a Ruff upgrade
+  cannot change what blocks; security rules are Bandit's.
+
+**Exceptions** are one rule on one line, inline (`# shellcheck
+disable=SCnnnn # why`, `# noqa: CODE # why`, `# nosec Bnnn # why`), and each
+is in `.scan-exceptions.json` with its reason, evidence, scope (tool, rule,
+file and how many lines), owner and a review date at most a year ahead.
+cargo-audit has no inline form: an advisory it accepts is named there by id
+and lockfile. `check-security-invariants.mjs` §219 reconciles the file with
+every inline suppression: an unlisted or miscounted one, a stale entry, a
+blanket one (`disable=all`, a bare `# noqa` or `# nosec`, `# ruff: noqa`,
+any per-file or global ignore in `ruff.toml`) or a passed review date fails
+CI, and the finding is triaged again.
+
+### 2026-12-16 — the first run (0.224)
+
+Tree: bf648140 (v0.223.1). On it, with the CI options, the new gates block on
+18 ShellCheck findings, one Bandit finding and two Ruff findings; on 0.224 on
+none. No finding was a confirmed exploitable vulnerability.
+
+| Tool | Finding | Where | Level | Verdict | What and why |
+|---|---|---|---|---|---|
+| ShellCheck | SC2337 | `rem0te-signed-setup.sh:165` | warning | **fixed** | The check that the release user is not in the portal's group was `id -nG \| tr \| grep -qx` under `pipefail`: if `grep` matched and exited before `tr` finished writing, the pipeline failed and the refusal was skipped. A race in a security check, not known to have happened (the output is a few bytes). Now one `[[ … == *" $PUB_GROUP "* ]]` over `id -nG`, the same exact-name match. |
+| ShellCheck | SC2337 ×2 | `posix-installers.ts:255`, `:511` (the signed `linux/install.sh:206`, `macos/install.sh:228`) | warning | **fixed** | The RustDesk ID check was `echo \| grep -qE` under `pipefail`; a lost race would discard a valid ID. Now `[[ "${CAND}" =~ ^[0-9]{6,15}$ ]]` (bash 3.2 on macOS has `=~`). The signed installers' bytes change with this release, as they do every release. |
+| ShellCheck | SC2164 ×3 | `run-e2e.sh:281`, `compat-wire.sh:29`, `compat-agents.sh:42` | warning | **fixed** | These scripts run with `set -uo pipefail` and no `-e`, so a failed `cd` would have run every suite from the wrong directory. `\|\| exit 1`. |
+| ShellCheck | SC2337, SC2034 | `dast-zap.sh:116–117` | warning | **fixed** | The readiness loop's `curl \| grep -qE` race and an unused counter: `[[ $(curl …) =~ ^[234] ]]`, `for _ in`. |
+| ShellCheck | SC2046 | `rem0te-restore.sh:38` | warning | **fixed** | The backup directory name `$(date +%s)` unquoted; quoted. |
+| ShellCheck | SC1090, SC2337 ×2 | `.oss-scanner/start-services.sh:16`, `:28`, `:30` | warning | **fixed** | The OSS scanner's container: a `source=/dev/null` directive on the env file (written when the container is built), and the two `psql \| grep -q` checks read from a here-string. |
+| ShellCheck | SC2086 | `run-e2e.sh:384` | info | **fixed** | `PORT="$PORT"`. |
+| ShellCheck | SC2034 ×4 | `deploy/release/lib.sh:24`, `:25`, `:51`, `:82` | warning | excepted | Library globals the sourcing commands read (ROOT_KEYS, ROLE_KEYS, DEFAULT_RUSTDESK_API, CONF_FILE). Each command is read with `lib.sh`, so a really unused variable would still be reported there. |
+| ShellCheck | SC2043 | `run-e2e.sh:320` | warning | excepted | A loop over one suite, written that way because §194's check reads the line. |
+| ShellCheck | SC2337 | `deploy/scripts/install.sh:210` | warning | excepted | The Redis note's `dpkg-query \| grep -q`: §180 holds the line verbatim, and losing the race only skips an informational note. |
+| ShellCheck | SC2059 | `rem0te-install-verified.sh:141` | — | excepted (already inline) | Its printf format is the octal escapes `hex2bin` built; now registered. |
+| ShellCheck | SC1003 ×2, SC2015 ×2, SC2086, SC2016 | the shipped Linux and macOS agents | info | listed, not changed | Deliberate: `tr -d '"\\'` deletes quotes and backslashes; `(write) && mv \|\| { clean up; }` cleans up when either fails; `$gq` is split into group names on purpose; awk programs are single-quoted. Changing the agent script would change every agent's bytes for no behaviour. |
+| ShellCheck | SC2015, SC2016, SC1091 ×3, SC2012 | `rem0te-install-verified.sh:381`, `dast-zap.sh:165`, `install.sh:573`, `:599`, `setup-db.sh:12`, `start-services.sh` | info | listed, not changed | `mkdir && chmod \|\| true` tolerates either failing; a single-quoted Node program; `api.env` exists only on the host; `ls` of PostgreSQL version directories. |
+| Bandit | B310 | `rem0te-external-check.py:40` | medium, high confidence | **hardened**, then excepted | `urlopen` also opens `file:` and custom schemes, and nothing checked the scheme of `--portal` or `--signer` (the comment said "https by default"). Not exploitable as written: the operator supplies the origin and a fixed path is appended. `fetch()` now refuses anything but http and https; run with `--portal file:///etc/passwd` it reports *not an http(s) URL* and exits 1. The remaining B310 is `# nosec B310`, registered. |
+| Ruff | E401 | `hbbs-probe.py:24` | — | **fixed** | Seven imports on one line, split. |
+| Ruff | F401 | `cs_interop_settings.py:4` | — | **fixed** | `from config import settings as _base` was never used; the star import above it already loads the module. Removed, and `F401` taken off the star import's `noqa` (it suppressed nothing). |
+| Ruff | F403, F405, E402 ×8 | the ClientSt0r interop scripts | — | excepted (already inline) | A Django settings overlay star-imports ClientSt0r's settings; Django needs `django.setup()` before model imports. Now registered. |
+| Ruff | `noqa: S310`, `noqa: BLE001` ×3 | `rem0te-external-check.py` | — | removed | Suppressions of rules `ruff.toml` does not select, so they suppressed nothing; the reasons stay as plain comments. |
+| cargo-audit | none | `apps/launcher/src-tauri/Cargo.lock` (450 crates) | — | clean | RustSec database of 2026-12-16 (1654 advisories, commit 34c4348e): no vulnerability and no warning. The gtk-rs GTK3 *unmaintained* advisories (RUSTSEC-2024-0411 to -0420) are withdrawn in that database; `glib` is 0.22.11, past RUSTSEC-2024-0429. |
+
+**Not run here.** The jobs had not run on GitHub when 0.224 was written; the
+first run there is the evidence that the downloads, checksums and pip's hash
+check work on the runner. ShellCheck, cargo-audit and Ruff ran here from the
+same release files the workflow downloads (SHA-256 checked); Bandit from the
+same hash-pinned requirements, installed with uv instead of pip (this host
+has no pip).
 
 ## Not scanned
 
@@ -619,5 +700,10 @@ off a rule everywhere.
   false positives are inline `nosemgrep: <rule> -- <reason> (0.187)`.
 - **`.semgrep-gate.json`** (0.195): what the Semgrep gate accepts: one rule at
   one exact path, or one known parse error, each with its reason.
+- **`.scan-exceptions.json`** (0.224, §219): every inline ShellCheck, Ruff and
+  Bandit suppression and any cargo-audit advisory accepted, one rule at one
+  file, each with its reason, evidence, owner and a review date at most a
+  year ahead. CI fails on an unlisted, miscounted, stale, blanket or expired
+  one. `ruff.toml` ignores nothing.
 
 When a suppression's expiry passes, the finding returns and is triaged again.

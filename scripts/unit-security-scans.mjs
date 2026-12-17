@@ -345,5 +345,127 @@ console.log('\nSemgrep gate (0.195)');
   });
 }
 
+console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
+{
+  const { gateShellcheck, gateCargoAudit, gateBandit, gateRuff } = await import('./scan-gate.mjs');
+  const { readScanExceptions, inlineSuppressions, reconcileExceptions } = await import('./lib/scan-exceptions.mjs');
+  const { isShellScript, trackedShellFiles, extractAgent, REQUIRED_SHELL_FILES, SHIPPED, MIN_SHELL_FILES } = await import('./shell-files.mjs');
+  const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
+  const files = [...REQUIRED_SHELL_FILES, ...Array.from({ length: MIN_SHELL_FILES }, (_, i) => `x/${i}.sh`), ...SHIPPED.map((n) => `/tmp/shipped/${n}`)];
+
+  t('shellcheck: error and warning block, info and style are listed', () => {
+    const rows = gateShellcheck({ comments: [
+      { file: 'a.sh', line: 1, level: 'error', code: 1072, message: 'parse' }, { file: 'a.sh', line: 2, level: 'warning', code: 2164, message: 'cd' },
+      { file: 'b.sh', line: 3, level: 'info', code: 2086, message: 'quote' }, { file: 'b.sh', line: 4, level: 'style', code: 2250, message: 'braces' }] }, files);
+    assert.deepEqual(blocks(rows), ['SC1072', 'SC2164']);
+    assert.equal(rows.length, 4);
+  });
+  t('shellcheck: a clean report passes only with the full file list; a missing list, a short one, or one without the shipped installers cannot pass', () => {
+    assert.deepEqual(gateShellcheck({ comments: [] }, files), []);
+    assert.throws(() => gateShellcheck({ comments: [] }), /list of scanned files/);
+    assert.throws(() => gateShellcheck({ comments: [] }, files.filter((f) => !f.endsWith('/macos-agent.sh'))), /macos-agent\.sh/);
+    assert.throws(() => gateShellcheck({ comments: [] }, files.filter((f) => f !== 'deploy/release/rem0te-signed-publish')), /rem0te-signed-publish/);
+    assert.throws(() => gateShellcheck({ comments: [] }, [...REQUIRED_SHELL_FILES, ...SHIPPED.map((n) => `/t/${n}`)]), /only \d+ files/);
+    assert.throws(() => gateShellcheck({}, files), /json1/);
+  });
+  const ca = (list, warnings = {}) => ({ database: { 'advisory-count': 1654 }, lockfile: { 'dependency-count': 450 }, vulnerabilities: { found: list.length > 0, count: list.length, list }, warnings });
+  const vuln = (id, patched, extra = {}) => ({ advisory: { id, ...extra }, versions: { patched }, package: { name: 'smallvec', version: '1.6.0' } });
+  t('cargo-audit: a patched vulnerability blocks; unpatched, informational, withdrawn and warnings are listed', () => {
+    const rows = gateCargoAudit(ca([vuln('RUSTSEC-2021-0003', ['>=1.6.1']), vuln('RUSTSEC-2099-0001', []), vuln('RUSTSEC-2024-0429', ['>=0.20.0'], { informational: 'unsound' }),
+      vuln('RUSTSEC-2024-0415', [], { withdrawn: '2026-08-14' })], { unmaintained: [{ kind: 'unmaintained', advisory: { id: 'RUSTSEC-2024-0436' }, package: { name: 'paste', version: '1.0.15' } }] }));
+    assert.deepEqual(blocks(rows), ['RUSTSEC-2021-0003']);
+    assert.equal(rows.length, 5);
+  });
+  t('cargo-audit: a registered advisory is accepted; a report with no database or no lockfile cannot pass', () => {
+    assert.deepEqual(blocks(gateCargoAudit(ca([vuln('RUSTSEC-2021-0003', ['>=1.6.1'])]), [{ tool: 'cargo-audit', rule: 'RUSTSEC-2021-0003', reason: 'triaged: the function is never called' }])), []);
+    assert.throws(() => gateCargoAudit({ ...ca([]), database: { 'advisory-count': 0 } }), /database/);
+    assert.throws(() => gateCargoAudit({ ...ca([]), lockfile: { 'dependency-count': 0 } }), /lockfile/);
+    assert.throws(() => gateCargoAudit(null), /vulnerabilities/);
+  });
+  const bandit = (results, errors = [], loc = 400) => ({ results, errors, metrics: { _totals: { loc } } });
+  const bi = (test_id, sev, conf) => ({ test_id, issue_severity: sev, issue_confidence: conf, filename: 'x.py', line_number: 1, issue_text: 't' });
+  t('bandit: medium or high severity at medium or high confidence blocks; low either way is listed; an unparsed file blocks', () => {
+    assert.deepEqual(blocks(gateBandit(bandit([bi('B310', 'MEDIUM', 'HIGH'), bi('B602', 'HIGH', 'MEDIUM'), bi('B101', 'LOW', 'HIGH'), bi('B105', 'MEDIUM', 'LOW')]))), ['B310', 'B602']);
+    assert.deepEqual(blocks(gateBandit(bandit([], [{ filename: 'bad.py', reason: 'syntax error' }]))), ['error']);
+    assert.throws(() => gateBandit(bandit([], [], 0)), /no code/);
+    assert.throws(() => gateBandit({ results: [] }), /errors/);
+  });
+  t('ruff: every result blocks, a syntax error included; a non-array report cannot pass', () => {
+    assert.deepEqual(blocks(gateRuff([{ code: 'F401', filename: 'a.py', location: { row: 1 }, message: 'unused' }, { code: null, filename: 'b.py', location: { row: 2 }, message: 'SyntaxError' }])), ['F401', 'syntax-error']);
+    assert.deepEqual(gateRuff([]), []);
+    assert.throws(() => gateRuff({}), /array/);
+  });
+
+  const entry = (o = {}) => ({ tool: 'shellcheck', rule: 'SC2034', path: 'deploy/release/lib.sh', count: 1, reason: 'a library variable the sourcing commands read', evidence: 'read in rem0te-signed-status', owner: 'agit8or1', review: '2027-06-16', ...o });
+  const reg = (...e) => JSON.stringify({ exceptions: e });
+  t('the register: a complete entry reads clean; each missing or weak field is named', () => {
+    assert.deepEqual(readScanExceptions(reg(entry()), '2026-12-16').problems, []);
+    for (const [o, re] of [[{ reason: 'short' }, /reason/], [{ evidence: '' }, /evidence/], [{ owner: ' ' }, /owner/], [{ review: '2027-13-01' }, /review/],
+      [{ review: undefined }, /review/], [{ path: 'deploy/release/' }, /path/], [{ path: 'deploy/*.sh' }, /path/], [{ rule: 'SC20' }, /rule/], [{ tool: 'pylint' }, /unknown tool/],
+      [{ count: 0 }, /count/], [{ tool: 'cargo-audit', rule: 'RUSTSEC-2021-0003', path: 'apps/launcher/src-tauri/Cargo.lock' }, /no count/]]) {
+      assert.match(readScanExceptions(reg(entry(o)), '2026-12-16').problems.join('\n'), re, JSON.stringify(o));
+    }
+    assert.throws(() => readScanExceptions('{"exceptions":{}}'), /array/);
+    assert.throws(() => readScanExceptions('{nope'));
+  });
+  t('the register: a passed review date, one more than a year away, and a duplicate are refused', () => {
+    assert.match(readScanExceptions(reg(entry()), '2027-06-17').problems.join(), /has passed/);
+    assert.deepEqual(readScanExceptions(reg(entry()), '2027-06-16').problems, []);
+    assert.match(readScanExceptions(reg(entry({ review: '2028-06-16' })), '2026-12-16').problems.join(), /more than a year/);
+    assert.match(readScanExceptions(reg(entry(), entry()), '2026-12-16').problems.join(), /listed twice/);
+  });
+  t('inline suppressions: one rule per directive is found; blanket forms are refused', () => {
+    assert.deepEqual(inlineSuppressions('shellcheck', 'a.sh', '# shellcheck source=lib.sh\n# shellcheck disable=SC2034,SC2086 # why\nx=1\n').found.map((s) => [s.rule, s.line]), [['SC2034', 2], ['SC2086', 2]]);
+    assert.match(inlineSuppressions('shellcheck', 'a.sh', '# shellcheck disable=all\n').problems.join(), /blanket/);
+    assert.deepEqual(inlineSuppressions('ruff', 'a.py', 'import x  # noqa: E402 # django first\n').found.map((s) => s.rule), ['E402']);
+    assert.match(inlineSuppressions('ruff', 'a.py', 'import x  # noqa\n').problems.join(), /bare # noqa/);
+    assert.match(inlineSuppressions('ruff', 'a.py', '# ruff: noqa\n').problems.join(), /file-level/);
+    assert.deepEqual(inlineSuppressions('bandit', 'a.py', 'urlopen(r)  # nosec B310 # scheme checked\n').found.map((s) => s.rule), ['B310']);
+    assert.match(inlineSuppressions('bandit', 'a.py', 'urlopen(r)  # nosec\n').problems.join(), /bare # nosec/);
+    assert.deepEqual(inlineSuppressions('bandit', 'a.py', '# nosemgrep: rule -- reason\n').found, []);
+  });
+  t('reconcile: an unlisted, miscounted or stale suppression is a problem; a matching one is not', () => {
+    const f = [{ tool: 'shellcheck', path: 'deploy/release/lib.sh', text: '# shellcheck disable=SC2034 # x\nA=1\n' }];
+    assert.deepEqual(reconcileExceptions([entry()], f), []);
+    assert.match(reconcileExceptions([], f).join(), /does not list/);
+    assert.match(reconcileExceptions([entry({ count: 2 })], f).join(), /says 2 inline, the file has 1/);
+    assert.match(reconcileExceptions([entry(), entry({ rule: 'SC2086' })], f).join(), /nothing inline uses it/);
+    assert.match(reconcileExceptions([{ tool: 'cargo-audit', rule: 'RUSTSEC-2021-0003', path: 'nope/Cargo.lock' }], [], { pathExists: () => false }).join(), /no such lockfile/);
+  });
+  t('shell scripts are found by name and by shebang, extensionless commands included; zsh and others are not', () => {
+    for (const l of ['#!/bin/sh', '#!/bin/bash', '#!/usr/bin/env bash', '#!/usr/bin/env -S bash -e', '#!/bin/dash', '#!/usr/bin/ksh']) assert.ok(isShellScript('cmd', l), l);
+    for (const l of ['#!/usr/bin/env node', '#!/bin/zsh', '#!/usr/bin/env python3', '#!/usr/bin/fish', '']) assert.ok(!isShellScript('cmd', l), l);
+    assert.ok(isShellScript('lib.sh', ''));
+    const tracked = trackedShellFiles(ROOT);
+    for (const f of [...REQUIRED_SHELL_FILES, 'deploy/sbin/rem0te-f2b', 'deploy/sbin/rem0te-rustdesk-server-upgrade']) assert.ok(tracked.includes(f), f);
+    assert.ok(tracked.length >= MIN_SHELL_FILES, `${tracked.length}`);
+  });
+  t('the shipped agent is extracted from its installer byte for byte; an installer without it cannot pass', () => {
+    const inst = "#!/usr/bin/env bash\nset -e\n  cat > \"${AGENT_TMP}\" <<'REM0TE_AGENT_EOF'\n#!/bin/sh\necho 'agent'\nREM0TE_AGENT_EOF\nrest\n";
+    assert.equal(extractAgent(inst), "#!/bin/sh\necho 'agent'\n");
+    assert.throws(() => extractAgent('#!/bin/sh\n'), /heredoc/);
+    assert.throws(() => extractAgent("x <<'REM0TE_AGENT_EOF'\n#!/bin/sh\n"), /does not end/);
+  });
+  t('the repository register reads clean and matches every inline suppression in the files the tools scan', () => {
+    const r = readScanExceptions(readFileSync(join(ROOT, '.scan-exceptions.json'), 'utf8'));
+    assert.deepEqual(r.problems, []);
+    const py = execFileSync('git', ['ls-files', '-z', '*.py'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+    const pub = readdirSync(join(ROOT, 'apps/api/src/public')).filter((n) => n.endsWith('.ts')).map((n) => `apps/api/src/public/${n}`);
+    const scanned = [...trackedShellFiles(ROOT), ...pub].map((p) => ({ tool: 'shellcheck', path: p }))
+      .concat(py.flatMap((p) => [{ tool: 'ruff', path: p }, { tool: 'bandit', path: p }]))
+      .map((f) => ({ ...f, text: readFileSync(join(ROOT, f.path), 'utf8') }));
+    assert.deepEqual(reconcileExceptions(r.entries, scanned), []);
+  });
+  t('the workflow runs the four scanners, pinned and checksum verified, each gated by scan-gate.mjs', () => {
+    const wf = readFileSync(join(ROOT, '.github/workflows/security-scans.yml'), 'utf8');
+    for (const [job, gate] of [['shellcheck', '--shellcheck '], ['cargo-audit', '--cargo-audit '], ['bandit', '--bandit '], ['ruff', '--ruff ']]) {
+      const body = (wf.match(new RegExp(`\\n  ${job}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`)) ?? [''])[0];
+      assert.ok(body, `no ${job} job`);
+      assert.ok(body.includes(`scan-gate.mjs ${gate}`), `${job}: no gate`);
+      assert.ok(/sha256sum -c -|--require-hashes/.test(body), `${job}: no checksum`);
+    }
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

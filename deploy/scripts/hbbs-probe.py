@@ -21,7 +21,13 @@ Verdicts:
 OFFLINE immediately after an hbbs restart is expected and not a fault: the
 online-peer map lives in memory only, and clients re-register within ~30s.
 """
-import argparse, base64, os, socket, ssl, struct, sys
+import argparse
+import base64
+import os
+import socket
+import ssl
+import struct
+import sys
 
 DEFAULT_PUBKEY = "/var/lib/rustdesk-server/id_ed25519.pub"
 FAILURES = {0: "ID_NOT_EXIST", 2: "OFFLINE", 3: "LICENSE_MISMATCH", 4: "LICENSE_OVERUSE"}

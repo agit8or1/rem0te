@@ -1,0 +1,95 @@
+{
+  "$comment": "The register of static-analysis exceptions (0.224, §219; docs/security-scans.md; ENGINEERING_STANDARDS.md §9). ShellCheck, Ruff and Bandit are suppressed inline, one rule on one line (`# shellcheck disable=SCnnnn # why`, `# noqa: CODE # why`, `# nosec Bnnn # why`); cargo-audit has no inline form, so an advisory it accepts is named here by id and lockfile. Each entry is one rule at one file: the justification (reason), what shows it (evidence), the scope (tool, rule, path and, for inline ones, how many lines), the owner and a review date at most a year ahead. scripts/lib/scan-exceptions.mjs reconciles this file with every inline suppression (check-security-invariants.mjs §219, in CI): an unlisted or miscounted suppression, a stale entry, a blanket one (`disable=all`, a bare `# noqa` or `# nosec`, `# ruff: noqa`) or a passed review date fails the check. Semgrep's exceptions are .semgrep-gate.json and Trivy's .trivyignore.yaml.",
+  "exceptions": [
+    {
+      "tool": "shellcheck",
+      "rule": "SC2034",
+      "path": "deploy/release/lib.sh",
+      "count": 4,
+      "reason": "lib.sh is a library the rem0te-signed-* commands source; ROOT_KEYS, ROLE_KEYS, DEFAULT_RUSTDESK_API and CONF_FILE are set here for them to read, so ShellCheck, reading lib.sh on its own, sees them as unused.",
+      "evidence": "Each is read by a sourcing command: ROOT_KEYS in export-root, setup and status; ROLE_KEYS in publish, setup and status; DEFAULT_RUSTDESK_API in setup and publish (and unit-signed-release.mjs); CONF_FILE in status. ShellCheck reads every command with --external-sources, so a variable truly unused there would still be reported in the command.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "shellcheck",
+      "rule": "SC2337",
+      "path": "deploy/scripts/install.sh",
+      "count": 1,
+      "reason": "The Redis note's `dpkg-query | grep -q` under pipefail: if grep exits before dpkg-query has written, the pipeline can fail and the note is skipped. §180 holds this exact line, and losing the race only skips an informational note (Rem0te does not use Redis).",
+      "evidence": "check-security-invariants.mjs §180 matches the line verbatim; the if body is one info line and changes nothing on the host.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "shellcheck",
+      "rule": "SC2043",
+      "path": "scripts/run-e2e.sh",
+      "count": 1,
+      "reason": "A loop over one suite (standard-agent-read-only) is written that way on purpose: §194's check reads this exact line, and the suite is kept apart from the long list because it needs LEGACY_AGENT_CODE_TEST.",
+      "evidence": "check-security-invariants.mjs §194 matches / standard-agent-read-only; do run / in run-e2e.sh.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "shellcheck",
+      "rule": "SC2059",
+      "path": "tools/posix-installer/rem0te-install-verified.sh",
+      "count": 1,
+      "reason": "hex2bin turns a hex digest into bytes with printf octal escapes, the only POSIX way; the format string is the escapes awk built from [0-9a-f] input, never outside text.",
+      "evidence": "unit-posix-verify.mjs runs the bootstrap's verifier under dash, bash and BusyBox sh against real signatures; a wrong byte fails verification.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "ruff",
+      "rule": "F403",
+      "path": "scripts/clientst0r-interop/cs_interop_settings.py",
+      "count": 1,
+      "reason": "A Django settings overlay: it is ClientSt0r's own settings module, star-imported, with the scratch database and log paths changed. Naming every setting would copy ClientSt0r's settings into this repository.",
+      "evidence": "Run only by apps/api/scripts/interop-clientst0r.mjs inside a disposable ClientSt0r checkout; never on a portal host or a customer computer.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "ruff",
+      "rule": "F405",
+      "path": "scripts/clientst0r-interop/cs_interop_settings.py",
+      "count": 1,
+      "reason": "LOGGING comes from the star import of ClientSt0r's settings (the F403 entry); the overlay rewrites its file handlers into the scratch directory.",
+      "evidence": "Same file and harness as the F403 entry; LOGGING is a standard Django setting ClientSt0r defines.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "ruff",
+      "rule": "E402",
+      "path": "scripts/clientst0r-interop/drive.py",
+      "count": 5,
+      "reason": "Django requires django.setup() before any model or test-client import; these five imports come after it by necessity.",
+      "evidence": "Importing a Django model before setup() raises AppRegistryNotReady; the file is run only by the interop harness inside ClientSt0r.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "ruff",
+      "rule": "E402",
+      "path": "scripts/clientst0r-interop/drive_inventory.py",
+      "count": 3,
+      "reason": "Django requires django.setup() before any model import; these three imports come after it by necessity.",
+      "evidence": "Importing a Django model before setup() raises AppRegistryNotReady; the file is run only by the interop harness inside ClientSt0r.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "bandit",
+      "rule": "B310",
+      "path": "deploy/scripts/rem0te-external-check.py",
+      "count": 1,
+      "reason": "Bandit flags every urllib urlopen because it also opens file: and custom schemes. From 0.224 fetch() refuses anything but http and https before calling it, and the TLS context verifies certificates.",
+      "evidence": "Run against --portal file:///etc/passwd it now reports 'not an http(s) URL' and exits 1 without opening anything (0.224 changelog); the URL is the operator's own --portal or --signer origin with a fixed path appended.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    }
+  ]
+}

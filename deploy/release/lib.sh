@@ -21,7 +21,9 @@ umask 027
 
 SAFE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CONF_KEYS="STATE_DIR KEY_DIR WORK_REPO PUB_DIR PUB_GROUP RELEASE_USER SOURCE_DIR BIN_DIR LIB_DIR BUILD_ROOT LOG_FILE GO GOTOOLCHAIN_SET GOMODCACHE GOCACHE NODE TYPESCRIPT_DIR PORTAL_ENV RUSTDESK_API RUSTDESK_VERSION SYSTEMD"
+# shellcheck disable=SC2034 # read by the rem0te-signed-* commands that source this file
 ROOT_KEYS="root1 root2 root3"
+# shellcheck disable=SC2034 # read by the rem0te-signed-* commands that source this file
 ROLE_KEYS="targets snapshot timestamp"
 # What rem0te-signed-setup.sh installs from the checkout (0.223, §218): the
 # commands, rendered with @LIB_DIR@ and @CONF@, and the library files.
@@ -48,6 +50,7 @@ stale_install() {
   done
 }
 TRUSTROOT=tools/windows-installer/trustroot/root.json
+# shellcheck disable=SC2034 # read by the rem0te-signed-* commands that source this file
 DEFAULT_RUSTDESK_API=https://api.github.com/repos/rustdesk/rustdesk/releases
 
 log() {
@@ -79,6 +82,7 @@ load_conf() {
   for p in STATE_DIR KEY_DIR WORK_REPO PUB_DIR SOURCE_DIR LIB_DIR BUILD_ROOT LOG_FILE GO NODE; do
     [[ ${!p:-} == /* ]] || die "$p in $f must be an absolute path"
   done
+  # shellcheck disable=SC2034 # read by rem0te-signed-status, which sources this file
   CONF_FILE=$f
 }
 

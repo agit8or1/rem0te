@@ -29,15 +29,20 @@ import socket
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
 def fetch(url, headers=None, timeout=10.0):
+    # 0.224: only http(s). urlopen also opens file: and other schemes, and
+    # nothing else here checks what --portal or --signer was given.
+    if urllib.parse.urlsplit(url).scheme not in ("https", "http"):
+        raise ValueError(f"not an http(s) URL: {url!r}")
     req = urllib.request.Request(url, headers={"user-agent": "rem0te-external-check/1", **(headers or {})})
     ctx = ssl.create_default_context()
     try:
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- the URL is built from this host's own configured name, https with verification (0.187)
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:  # noqa: S310 (https by default)
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:  # nosec B310 # scheme checked above
             return r.status, r.read(1 << 20)
     except urllib.error.HTTPError as e:
         return e.code, e.read(1 << 20)
@@ -109,7 +114,7 @@ def main(argv):
                 problems.append(f"scripts: an approved script has waited {sq['oldestWaitingSeconds']} s to be proposed to the approval signer")
             if sq.get("revocationsPending"):
                 problems.append(f"scripts: {sq['revocationsPending']} allowlist entr(y/ies) of deleted scripts not yet revoked on the signer")
-    except Exception as e:  # noqa: BLE001 — any failure is a finding
+    except Exception as e:  # any failure is a finding
         problems.append(f"portal: unreachable ({e.__class__.__name__}: {e})")
 
     # ── signer ──
@@ -119,7 +124,7 @@ def main(argv):
             facts["signer"] = {"http": status}
             if status >= 500:
                 problems.append(f"signer: answered HTTP {status}")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # any failure is a finding
             problems.append(f"signer: unreachable ({e.__class__.__name__}: {e})")
 
     # ── hbbs ──
@@ -128,7 +133,7 @@ def main(argv):
         try:
             with socket.create_connection((host or a.hbbs, int(port or 21116)), timeout=5):
                 facts["hbbs"] = "open"
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # any failure is a finding
             problems.append(f"hbbs: {a.hbbs} not reachable ({e.__class__.__name__})")
 
     if a.json:

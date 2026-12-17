@@ -252,7 +252,7 @@ while [ -z "\${RD_ID}" ] && [ \${WAITED} -lt 45 ]; do
     if [ -f "\${CFG_FILE}" ]; then
       # Match: id = '123456789'  or  id = "123456789"
       CAND=\$(grep -E "^[[:space:]]*id[[:space:]]*=" "\${CFG_FILE}" 2>/dev/null | head -1 | sed -E "s/.*['\\"]([0-9]{6,15})['\\"].*/\\1/" | head -1)
-      if echo "\${CAND}" | grep -qE '^[0-9]{6,15}$'; then
+      if [[ "\${CAND}" =~ ^[0-9]{6,15}$ ]]; then
         RD_ID="\${CAND}"
         break
       fi
@@ -508,7 +508,7 @@ while [ -z "\${RD_ID}" ] && [ \${WAITED} -lt 45 ]; do
              "\${HOME}/Library/Application Support/com.carriez.RustDesk/RustDesk.toml"; do
     if [ -f "\${CFG}" ]; then
       CAND=\$(grep -E "^[[:space:]]*id[[:space:]]*=" "\${CFG}" 2>/dev/null | head -1 | sed -E "s/.*['\\"]([0-9]{6,15})['\\"].*/\\1/" | head -1)
-      if echo "\${CAND}" | grep -qE '^[0-9]{6,15}$'; then
+      if [[ "\${CAND}" =~ ^[0-9]{6,15}$ ]]; then
         RD_ID="\${CAND}"
         break
       fi

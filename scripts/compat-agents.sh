@@ -39,7 +39,7 @@ export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}" SEED_ADMIN_
 export RELEASE_BIN="$WORK/release" ACTION_SIM="$WORK/sim"
 # A suite that tests a feature newer than this agent asserts it fails closed.
 export COMPAT_AGENT_TAG="$TAG"
-cd "$ROOT/apps/api"
+cd "$ROOT/apps/api" || exit 1
 npx prisma migrate deploy > "$OUT/migrate.log" 2>&1 || { cat "$OUT/migrate.log"; exit 1; }
 RUSTDESK_RELAY_HOST=relay.scratch.example.com RUSTDESK_PUBLIC_KEY="$(openssl rand -base64 32)" \
   npx prisma db seed > "$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }

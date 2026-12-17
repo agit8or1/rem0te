@@ -6602,6 +6602,134 @@
       ],
       "readiness": "none",
       "note": "0.195 (§183): Gitleaks 8.30.1 with default rules found 131 working-tree matches (126 tracked), all tests, fixtures, labels or placeholders. The repository config left 5, now 1 (untracked dist only). Full history: 12 generic-api-key matches, none blocking. Every committed PEM private key was compared with production's public keys (update root x6, approval signer, MDM intermediate CA) by fingerprint: 0 matches, so nothing to escalate. §183 checks that the API compiles only src and prisma, no TEST-ONLY key sits under src, the agent embeds only its trust root, icons and wua.ps1, the docs bundle reads only docs/*.md, and every Gitleaks path allowlist is anchored at both ends."
+    },
+    {
+      "id": "sec.engineering-standards",
+      "area": "security",
+      "title": "The owner's engineering, security and code-quality standards are committed and every change follows them",
+      "docs": "ENGINEERING_STANDARDS.md",
+      "release": "0.224.0",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.224: the owner's standards (2026-12-16) committed verbatim as ENGINEERING_STANDARDS.md at the root (not docs/, so the in-app bundle is unchanged), with a subsection that maps each standard to where Rem0te enforces it and states what is not in place (ExploitHound, the remediation targets, the external daily/weekly/monthly reviews). CLAUDE.md and AGENTS.md point every change at it and ask for its section 11 report. The section 5 scanner gaps it exposed are sec.scan-shellcheck, sec.scan-cargo-audit, sec.scan-bandit and sec.scan-ruff. Nothing checks the document itself; testing none."
+    },
+    {
+      "id": "sec.scan-shellcheck",
+      "area": "security",
+      "title": "ShellCheck gates every tracked shell script and the signed POSIX installers and agents",
+      "docs": "docs/security-scans.md",
+      "release": "0.224.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.224 (§219): ShellCheck v0.12.0 (SHA-256 checked) in security-scans.yml over the 23 tracked shell scripts scripts/shell-files.mjs finds by name or shebang (the five extensionless release commands and deploy/sbin included) and linux/install.sh, macos/install.sh and the read-only agent each installs, built --from-source as the release host builds them. Errors and warnings block. Run here on v0.223.1: 31 findings, 18 blocking; fixed 13 (a pipefail race in setup's release-user group check, the RustDesk ID check in both signed installers, three cd without exit in suites that run without -e, quoting, dast-zap, the OSS scanner container), excepted 6 in .scan-exceptions.json (lib.sh library globals ×4, run-e2e's one-suite loop held by §194, install.sh's Redis note held by §180); info-level ones listed. unit-security-scans.mjs proves the gate (blocking levels, a missing or short file list, the shipped files required). Readiness none: the job has not yet run on GitHub."
+    },
+    {
+      "id": "sec.scan-cargo-audit",
+      "area": "security",
+      "title": "cargo-audit gates the launcher's Cargo.lock against the RustSec advisory database",
+      "docs": "docs/security-scans.md",
+      "release": "0.224.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.224 (§219): cargo-audit 0.23.0 (SHA-256 checked) over apps/launcher/src-tauri/Cargo.lock with a freshly fetched RustSec database, JSON to scan-gate and SARIF to code scanning. A non-informational, non-withdrawn advisory with a patched version blocks unless .scan-exceptions.json accepts it; a report with no database or no lockfile blocks. Run here 2026-12-16: 450 crates, 1654 advisories (database commit 34c4348e), no vulnerability and no warning. unit-security-scans.mjs proves the gate. Readiness none: the job has not yet run on GitHub."
+    },
+    {
+      "id": "sec.scan-bandit",
+      "area": "security",
+      "title": "Bandit gates the Python host tools",
+      "docs": "docs/security-scans.md",
+      "release": "0.224.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.224 (§219): Bandit 1.9.4 from hash-pinned wheels (.github/bandit-requirements.txt, pip --require-hashes --only-binary) over every tracked *.py; medium or high severity at medium or high confidence blocks, as does a file it cannot parse. Run here: one finding, B310 in rem0te-external-check.py (urlopen also opens file: and custom schemes and nothing checked the scheme). Not exploitable as written (operator-supplied origin, fixed path appended); fetch() now refuses anything but http(s), and the remaining B310 is a registered # nosec. Readiness none: the job has not yet run on GitHub."
+    },
+    {
+      "id": "sec.scan-ruff",
+      "area": "security",
+      "title": "Ruff gates the Python host tools with a fixed set of correctness rules",
+      "docs": "docs/security-scans.md",
+      "release": "0.224.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.224 (§219): Ruff 0.17.6 (SHA-256 checked), ruff.toml selecting E4, E7, E9, F, B and PLE and ignoring nothing, so an upgrade cannot change what blocks; every result blocks. Run here: E401 in hbbs-probe.py and an unused import in cs_interop_settings.py, both fixed; four dead noqa comments for rules not selected removed; the interop scripts' F403, F405 and E402 ×8 (Django settings overlay, imports after django.setup()) registered. Readiness none: the job has not yet run on GitHub."
+    },
+    {
+      "id": "sec.scan-exceptions-register",
+      "area": "security",
+      "title": "Every static-analysis exception has a reason, evidence, owner and review date, reconciled with the code",
+      "docs": "docs/security-invariants.md",
+      "release": "0.224.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.224 (§219, standards §9): .scan-exceptions.json lists every inline ShellCheck, Ruff and Bandit suppression and any cargo-audit advisory accepted, one rule at one file with how many lines, a reason, evidence, an owner and a review date at most a year ahead. scripts/lib/scan-exceptions.mjs reconciles it with the code in check-security-invariants.mjs (CI): an unlisted or miscounted suppression, a stale entry, a blanket one, any ignore in ruff.toml or a passed review date fails. Starts with 9 entries, reviews due 2027-06-16. Semgrep and Trivy keep their own files (.semgrep-gate.json, .trivyignore.yaml), which carry a reason or an expiry but not both with an owner: sec.scan-exceptions-unified."
+    },
+    {
+      "id": "sec.scan-exceptions-unified",
+      "area": "security",
+      "title": "Semgrep, Trivy and Gitleaks exceptions carry an owner and review date like the 0.224 register",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found adopting the standards (0.224): section 9 asks every exception for a justification, evidence, scope, review date and owner. .semgrep-gate.json has reasons but no owner or date, .trivyignore.yaml has statements and expiries but no owner, .gitleaks.toml allowlists by path or value with comments, and inline nosemgrep comments carry a reason only. sec.scan-exceptions-register covers the four 0.224 tools only."
+    },
+    {
+      "id": "sec.remediation-targets",
+      "area": "security",
+      "title": "Track findings against the standards' remediation targets (critical 48 hours, high 7, medium 30, low 90 days)",
+      "docs": "ENGINEERING_STANDARDS.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found adopting the standards (0.224): section 9 sets internal remediation targets, and nothing in this repository records when a finding was raised or measures it against them. Today a fixable high or critical finding blocks CI outright (scan-gate.mjs), and others are listed in code scanning or the job summary with no clock."
+    },
+    {
+      "id": "sec.scanner-version-updates",
+      "area": "security",
+      "title": "The pinned scanner downloads and Bandit's hashed requirements have an update path",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.224: Dependabot updates the workflows' actions, but the scanners security-scans.yml downloads by version and SHA-256 (Gitleaks, OSV-Scanner, Trivy, and from 0.224 ShellCheck, cargo-audit and Ruff) and .github/bandit-requirements.txt have no automated update; a stale scanner keeps passing on old rules. Each is bumped by hand today."
+    },
+    {
+      "id": "sec.exploithound",
+      "area": "security",
+      "title": "Review and correlate ExploitHound findings with the repository's own scanners",
+      "docs": "ENGINEERING_STANDARDS.md",
+      "scope": "future",
+      "scopeReason": "The standards (section 6) apply when ExploitHound results or an integration are available; none exist for this repository as of 2026-12-16.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.224: recorded from the standards. No ExploitHound integration, configuration or results are in this repository; none may be claimed without evidence."
     }
   ]
 }

@@ -162,7 +162,7 @@ if [[ -n $RELEASE_USER ]]; then
     say "  created system user $RELEASE_USER"
   fi
   getent group "$PUB_GROUP" > /dev/null || die "group $PUB_GROUP does not exist (the portal's group; pass --pub-group)"
-  if id -nG "$RELEASE_USER" | tr ' ' '\n' | grep -qx "$PUB_GROUP"; then die "$RELEASE_USER must not be in $PUB_GROUP"; fi
+  if [[ " $(id -nG "$RELEASE_USER") " == *" $PUB_GROUP "* ]]; then die "$RELEASE_USER must not be in $PUB_GROUP"; fi
 fi
 mk() { # mode dir [group]
   if [[ ! -d $2 ]]; then mkdir -p "$2"; fi

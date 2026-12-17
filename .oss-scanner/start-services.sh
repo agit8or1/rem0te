@@ -13,7 +13,10 @@
 set -euo pipefail
 
 ENV_FILE=/etc/reboot-remote/api.env
-set -a; . "$ENV_FILE"; set +a
+set -a
+# shellcheck source=/dev/null # written when the scanner container is built
+. "$ENV_FILE"
+set +a
 
 PG_VER=$(ls /usr/lib/postgresql | sort -V | tail -1)
 PG_BIN=/usr/lib/postgresql/$PG_VER/bin
@@ -25,9 +28,9 @@ for _ in $(seq 1 30); do pg_isready -h 127.0.0.1 -q && break; sleep 1; done
 
 # Role and database from DATABASE_URL (created once).
 DB_PASS=$(sed -E 's#^postgresql://[^:]+:([^@]+)@.*#\1#' <<<"$DATABASE_URL")
-su postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='reboot'\"" | grep -q 1 \
+grep -q 1 <<<"$(su postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='reboot'\"")" \
   || su postgres -c "psql -c \"CREATE USER reboot WITH PASSWORD '$DB_PASS' CREATEDB;\""
-su postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='reboot_remote'\"" | grep -q 1 \
+grep -q 1 <<<"$(su postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='reboot_remote'\"")" \
   || su postgres -c "psql -c \"CREATE DATABASE reboot_remote OWNER reboot;\""
 
 cd /src/apps/api

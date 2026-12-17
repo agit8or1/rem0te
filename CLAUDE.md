@@ -1,5 +1,22 @@
 # Working in this repo
 
+## Engineering standards (the owner's, 2026-12-16)
+
+Every change follows [`ENGINEERING_STANDARDS.md`](ENGINEERING_STANDARDS.md):
+secure development, dependency and CVE management, the scanners for the
+technology touched (a scanner that did not run is never reported as
+passing), regression tests, and exceptions only with a justification,
+evidence, scope, owner and review date (`.scan-exceptions.json`, §219). Its
+last subsection maps each standard to where this repository enforces it and
+says what is not in place.
+
+At the end of every meaningful task, report under its §11 headings: what
+changed; security implications; vulnerabilities found and fixed (confirmed
+vulnerabilities kept apart from potential issues and false positives);
+dependencies added or updated; tests and scans run, with results (skipped or
+not run is never "passed"); new warnings or technical debt; performance
+implications; remaining limitations.
+
 ## Every change bumps the version
 
 **Do not commit a change without bumping the version and writing the changelog

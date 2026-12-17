@@ -2,9 +2,10 @@ name: Security scans
 
 # Full-repository security scans (0.187, §177; docs/security-scans.md).
 #
-# CodeQL, Gitleaks, OSV-Scanner, Trivy, Semgrep and govulncheck, each in its
-# own job with only the permissions it needs, SARIF to code scanning where the
-# tool writes it, and a CycloneDX SBOM of the production dependencies.
+# CodeQL, Gitleaks, OSV-Scanner, Trivy, Semgrep and govulncheck, and from
+# 0.224 (§219) ShellCheck, cargo-audit, Bandit and Ruff, each in its own job
+# with only the permissions it needs, SARIF to code scanning where the tool
+# writes it, and a CycloneDX SBOM of the production dependencies.
 #
 # What blocks (scripts/scan-gate.mjs): a secret Gitleaks finds by its format
 # (not the entropy-only generic-api-key rule); a HIGH or CRITICAL secret Trivy
@@ -12,7 +13,12 @@ name: Security scans
 # a fixed version; a Go vulnerability the code calls that has a fixed version;
 # (0.195) an unsuppressed Semgrep result at error level and not low or medium
 # confidence, an incomplete Semgrep run, or a file it could not scan that
-# .semgrep-gate.json does not list. Everything else reports to code scanning
+# .semgrep-gate.json does not list; (0.224) a ShellCheck error or warning in
+# any tracked shell script or the shipped POSIX installers and agents, a
+# RustSec vulnerability in the launcher's Cargo.lock with a patched version,
+# a Bandit issue of medium or high severity and confidence, any Ruff result.
+# Their exceptions are inline, one rule at one line, each listed in
+# .scan-exceptions.json with its reason, owner and review date. Everything else reports to code scanning
 # and the job summary: CodeQL, Semgrep below that bar, Trivy's misconfigurations, vulnerabilities without a fix or below
 # high. A scanner that fails to run fails its job: an unrun scan is not clean.
 #
@@ -43,6 +49,14 @@ env:
   TRIVY_VERSION: '0.77.0'
   TRIVY_SHA256: 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'
   GOVULNCHECK_VERSION: 'v1.11.0'
+  # 0.224 (§219). SHA-256s are GitHub's published asset digests for these
+  # releases (Ruff also publishes its own .sha256, which agrees).
+  SHELLCHECK_VERSION: 'v0.12.0'
+  SHELLCHECK_SHA256: '28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754'
+  CARGO_AUDIT_VERSION: '0.23.0'
+  CARGO_AUDIT_SHA256: '4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811'
+  RUFF_VERSION: '0.17.6'
+  RUFF_SHA256: '3c8d5a4264558df8b1587ce32409b658069b6a1ef5bfe4d279431eb1db62a183'
 
 jobs:
   codeql:
@@ -313,6 +327,146 @@ jobs:
           category: govulncheck
       - name: Gate
         run: node scripts/scan-gate.mjs --govulncheck "$RUNNER_TEMP/govulncheck-linux.json" --govulncheck "$RUNNER_TEMP/govulncheck-windows.json" --govulncheck "$RUNNER_TEMP/govulncheck-binary.json"
+
+  # 0.224 (§219): every tracked shell script, found by name or shebang (the
+  # extensionless release commands and deploy/sbin included), and what a
+  # customer computer runs: the signed Linux and macOS installers as the
+  # release host builds them, and the read-only agent each installs,
+  # extracted from them byte for byte (scripts/shell-files.mjs). Errors and
+  # warnings block; info and style are listed. ShellCheck writes no SARIF.
+  shellcheck:
+    name: ShellCheck (shell scripts, shipped POSIX installers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      # Only for TypeScript: the installers are built --from-source, as the
+      # release host builds them from a git archive.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install ShellCheck ${{ env.SHELLCHECK_VERSION }} (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
+          tar xJf shellcheck.tar.xz --strip-components=1 "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
+          ./shellcheck --version
+      - name: Build the signed POSIX installers
+        run: node apps/api/scripts/build-signed-posix-installers.mjs --from-source --typescript node_modules/typescript --out-dir "$RUNNER_TEMP/shipped"
+      # Exit 1 is "found something"; anything else (a file it could not read,
+      # a bad option) fails here. The gate decides what blocks.
+      - name: Scan
+        run: |
+          node scripts/shell-files.mjs --shipped "$RUNNER_TEMP/shipped" > "$RUNNER_TEMP/shellcheck-files.txt"
+          mapfile -t files < "$RUNNER_TEMP/shellcheck-files.txt"
+          "$RUNNER_TEMP/shellcheck" --external-sources --source-path=SCRIPTDIR --severity=style --format=json1 "${files[@]}" \
+            > "$RUNNER_TEMP/shellcheck.json" || [ $? -eq 1 ]
+      - name: Gate
+        run: node scripts/scan-gate.mjs --shellcheck "$RUNNER_TEMP/shellcheck.json" --shellcheck-files "$RUNNER_TEMP/shellcheck-files.txt"
+
+  # 0.224 (§219): the Tauri launcher's Cargo.lock against the RustSec advisory
+  # database, fetched fresh on every run. A database that cannot be loaded
+  # leaves no report, and no report blocks.
+  cargo-audit:
+    name: cargo-audit (launcher Cargo.lock)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-audit ${{ env.CARGO_AUDIT_VERSION }} (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo cargo-audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz"
+          echo "${CARGO_AUDIT_SHA256}  cargo-audit.tgz" | sha256sum -c -
+          tar xzf cargo-audit.tgz --strip-components=1 "cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}/cargo-audit"
+          ./cargo-audit --version
+      - name: Scan
+        run: |
+          export CARGO_HOME="$RUNNER_TEMP/cargo-home"
+          "$RUNNER_TEMP/cargo-audit" audit --file apps/launcher/src-tauri/Cargo.lock --format json > "$RUNNER_TEMP/cargo-audit.json" || [ $? -eq 1 ]
+          "$RUNNER_TEMP/cargo-audit" audit --no-fetch --file apps/launcher/src-tauri/Cargo.lock --format sarif > "$RUNNER_TEMP/cargo-audit.sarif" || [ $? -eq 1 ]
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/cargo-audit.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/cargo-audit.sarif
+          category: cargo-audit
+      - name: Gate
+        run: node scripts/scan-gate.mjs --cargo-audit "$RUNNER_TEMP/cargo-audit.json"
+
+  # 0.224 (§219): the Python host tools (deploy/scripts, the ClientSt0r
+  # interop scripts). Bandit from hash-pinned wheels only.
+  bandit:
+    name: Bandit (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Bandit (hash-pinned wheels)
+        run: |
+          python3 --version
+          python3 -m venv "$RUNNER_TEMP/bandit"
+          "$RUNNER_TEMP/bandit/bin/pip" install --disable-pip-version-check --no-input --require-hashes --no-deps --only-binary :all: -r .github/bandit-requirements.txt
+          "$RUNNER_TEMP/bandit/bin/bandit" --version
+      - name: Scan
+        run: |
+          mapfile -t py < <(git ls-files '*.py')
+          (( ${#py[@]} >= 5 )) || { echo "only ${#py[@]} Python files found" >&2; exit 1; }
+          "$RUNNER_TEMP/bandit/bin/bandit" -q -f json -o "$RUNNER_TEMP/bandit.json" "${py[@]}" || [ $? -eq 1 ]
+          "$RUNNER_TEMP/bandit/bin/bandit" -q -f sarif -o "$RUNNER_TEMP/bandit.sarif" "${py[@]}" || [ $? -eq 1 ]
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/bandit.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/bandit.sarif
+          category: bandit
+      - name: Gate
+        run: node scripts/scan-gate.mjs --bandit "$RUNNER_TEMP/bandit.json"
+
+  # 0.224 (§219): Ruff with ruff.toml's correctness rules (syntax, pyflakes,
+  # bugbear, pylint errors) over the same Python files.
+  ruff:
+    name: Ruff (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Ruff ${{ env.RUFF_VERSION }} (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo ruff.tgz "https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/ruff-x86_64-unknown-linux-musl.tar.gz"
+          echo "${RUFF_SHA256}  ruff.tgz" | sha256sum -c -
+          tar xzf ruff.tgz --strip-components=1 ruff-x86_64-unknown-linux-musl/ruff
+          ./ruff --version
+      - name: Scan
+        run: |
+          mapfile -t py < <(git ls-files '*.py')
+          (( ${#py[@]} >= 5 )) || { echo "only ${#py[@]} Python files found" >&2; exit 1; }
+          "$RUNNER_TEMP/ruff" check --no-cache --config ruff.toml --output-format json "${py[@]}" > "$RUNNER_TEMP/ruff.json" || [ $? -eq 1 ]
+          "$RUNNER_TEMP/ruff" check --no-cache --config ruff.toml --output-format sarif "${py[@]}" > "$RUNNER_TEMP/ruff.sarif" || [ $? -eq 1 ]
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/ruff.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/ruff.sarif
+          category: ruff
+      - name: Gate
+        run: node scripts/scan-gate.mjs --ruff "$RUNNER_TEMP/ruff.json"
 
   sbom:
     name: SBOM (CycloneDX, production dependencies)
