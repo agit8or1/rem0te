@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.224.0",
+  "version": "0.224.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 418,
+    "items": 419,
     "development": 93,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 462,
+  "tracked": 463,
   "futureItems": 44,
-  "grades": 432,
+  "grades": 433,
   "levels": {
     "implementation": {
-      "complete": 404,
+      "complete": 405,
       "substantial": 0,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 321,
+      "automated": 322,
       "none": 44
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 365
+      "none": 366
     }
   },
   "builtUntested": [
@@ -229,6 +229,7 @@
     "ops.versions-view",
     "ops.release-evidence",
     "ops.e2e-winget-index-leftover",
+    "ops.e2e-patch-assignment-window",
     "ops.signed-tools-current",
     "ops.upgrade-from-0103",
     "ops.installer-prod-manifest",
@@ -737,8 +738,8 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 29,
-      "development": 93,
+      "items": 30,
+      "development": 94,
       "testing": 43,
       "readiness": 3
     }
@@ -2899,6 +2900,14 @@
     },
     {
       "id": "ops.e2e-winget-index-leftover",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-patch-assignment-window",
       "area": "releases",
       "scope": "current",
       "development": 100,

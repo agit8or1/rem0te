@@ -241,7 +241,12 @@ async function all() {
   const running = async (sid) => { const s = await prisma.patchPolicySeries.findUnique({ where: { id: sid } }); return s?.currentPolicyId ? prisma.patchPolicy.findUnique({ where: { id: s.currentPolicyId } }) : null; };
   const live = async (pc) => prisma.patchPolicyComputer.findFirst({ where: { endpointId: pc.id, live: true }, include: { policy: { select: { id: true, seriesId: true, revision: true } } } });
   const ids = (doc) => doc.rings.map((r) => r.map((c) => c.endpointId));
-  const window = { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: '00:00', end: '23:59', timezone: 'UTC' };
+  // An install window open from an hour ago to four hours from now, whatever the time of day.
+  // It was 00:00-23:59 UTC, and the sweep proposes nothing with under 15 minutes of window left
+  // (MIN_WINDOW_MS): a run reaching "Nothing is revised while a deployment is in progress" after
+  // 23:44 UTC started no deployment and failed three checks (main, 0.204.1, run 49928911560).
+  const hhmm = (t) => `${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`;
+  const window = { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hhmm(new Date(Date.now() - 3600_000)), end: hhmm(new Date(Date.now() + 4 * 3600_000)), timezone: 'UTC' };
   const settings = { allow: { classifications: [SEC] }, soakHours: 0, failureThreshold: 0, window, reboot: 'never', reason: 'Every computer, security updates, every night' };
 
   section('A company-wide policy: every eligible computer, rings built by the portal');
@@ -307,6 +312,12 @@ async function all() {
   {
     const E = await mkPc('PA-E-NEW');
     globalThis.E = E;
+    // The tab reads why a computer is left out from the sweep's last check, which is rewritten only
+    // when it changes. A pass that ran between creating E and its first heartbeat recorded it as a
+    // standard agent, and the tab said so until the next pass. Wait for a check written after the
+    // heartbeat, or three sweep periods (2 s here) with none, so the tab is judged on E as it reports.
+    const heard = Date.now();
+    await until(async () => { const at = (await prisma.patchPolicySeries.findUnique({ where: { id: biz.id } }))?.lastCheck?.at; return (at && Date.parse(at) > heard) || Date.now() - heard > 6000 ? true : null; }, 20_000);
     const e0 = (await req('GET', `/endpoints/${E.id}/patch-policy`, { s: Ses.owen, business: acme.id })).body?.data;
     check(e0?.effective?.state === 'pending' && /Joins "Acme company-wide" at its next revision/.test(e0.effective.why), 'the new computer: joins at the next revision', JSON.stringify(e0?.effective));
     const claim0 = await prisma.patchPolicyRevisionClaim.findUnique({ where: { customerId: acme.id } });
