@@ -6875,6 +6875,111 @@
       "testing": "none",
       "readiness": "none",
       "note": "0.224: recorded from the standards. No ExploitHound integration, configuration or results are in this repository; none may be claimed without evidence."
+    },
+    {
+      "id": "sec.scan-actionlint",
+      "area": "security",
+      "title": "actionlint gates every GitHub Actions workflow, with ShellCheck over each run: block",
+      "docs": "docs/security-scans.md",
+      "release": "0.232.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.232 (§224): actionlint 1.7.12 (SHA-256 checked against GitHub's asset digest and its checksums file) in security-scans.yml over every tracked workflow, with the pinned ShellCheck v0.12.0 reading each run: block; any finding blocks, no config file, no ignore. Run here 2026-12-17 on 9 workflows: 4 findings (SC2034 lab-screen-reader.yml, SC2129 and SC2016 ci.yml, SC2016 dev-status.yml), all fixed, none excepted; 0 after. unit-security-scans.mjs proves the gate (every error blocks, the workflow list required). Readiness none: the job has not yet run on GitHub."
+    },
+    {
+      "id": "sec.scan-psscriptanalyzer",
+      "area": "security",
+      "title": "PSScriptAnalyzer gates the tracked PowerShell and the generated Windows installers and heartbeats",
+      "docs": "docs/security-scans.md",
+      "release": "0.232.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.232 (§224): PSScriptAnalyzer 1.25.0, the release .nupkg (SHA-256 = GitHub asset digest; its SHA-512 matches PowerShell Gallery's PackageHash) imported by path, over the 5 tracked *.ps1, its runner scripts/psscriptanalyzer.ps1, and the signed installer (built as the release host builds it), the legacy installer and both heartbeats (scripts/powershell-files.mjs, no build). Error and ParseError block; Warnings may not rise above .psscriptanalyzer-baseline.json. Run here 2026-12-17 under PowerShell 7.7.1: 10 files, 0 errors, 313 warnings (baseline), 176 information. unit-security-scans.mjs proves the gate. Readiness none: the job has not yet run on GitHub. Not covered: sec.psscriptanalyzer-runtime-powershell."
+    },
+    {
+      "id": "sec.dependency-review",
+      "area": "security",
+      "title": "Pull requests are blocked on a new or changed dependency with a high or critical advisory",
+      "docs": "docs/security-scans.md",
+      "release": "0.232.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.232 (§224): actions/dependency-review-action v5.0.1, pinned to bbc44d14a204704ccc493733616cd1e93a0321ec (verified with gh api git/ref/tags/v5.0.1), in security-scans.yml on pull requests only; fail-on-severity high in runtime, development and unknown scope, licences listed, no PR comment, no OpenSSF Scorecard lookup, contents: read. NOT APPLICABLE on push and schedule. Adds the diff view across npm, Go, Cargo, pip and Actions (the dependency graph lists all five) to pnpm audit and OSV-Scanner, which read the whole tree. Testing is the static checks of its configuration only (unit-security-scans.mjs, §224); it cannot run off GitHub and has not run there yet. No licence is denied: sec.dependency-review-licence-policy."
+    },
+    {
+      "id": "quality.clippy",
+      "area": "releases",
+      "title": "cargo clippy gates the launcher crate against a warnings baseline",
+      "docs": "docs/security-scans.md",
+      "release": "0.232.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.232 (§224): ci.yml launcher-rust runs cargo clippy --locked --all-targets --message-format=json after cargo test; a compile error blocks and warnings, counted once each, may not rise above apps/launcher/src-tauri/clippy-baseline.json. NOT RUN here (no Rust toolchain or Tauri system libraries on this host), so the baseline is null and any warning blocks until the first CI run's count is read and recorded. Clippy is the runner's stable toolchain's. unit-security-scans.mjs proves the gate (dedupe across targets, the baseline, an unfinished build). Readiness none: it has not run on GitHub."
+    },
+    {
+      "id": "sec.check-result-states",
+      "area": "security",
+      "title": "Each new check reports one of six states, and a tool that did not run never passes",
+      "docs": "docs/security-scans.md",
+      "release": "0.232.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.232 (§224): scripts/check-result.mjs, the last step (if: always()) of the actionlint, PSScriptAnalyzer, dependency review and clippy checks: the state from the steps' outcomes and the gate's result, one line in the job summary and a JSON record (repository, commit, ref, event, run, date, tool, state) kept as check-result-<check>. A failed install is UNAVAILABLE and fails the job; only PASS, WARNING and NOT APPLICABLE exit 0. The scanners before 0.232 keep their own gate output and do not use it yet. Readiness none: not yet run on GitHub."
+    },
+    {
+      "id": "sec.psscriptanalyzer-runtime-powershell",
+      "area": "security",
+      "title": "PSScriptAnalyzer reads the PowerShell the API assembles at run time",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.232 (§224): scripts/powershell-files.mjs builds only what windows-script.ts produces on its own. RustdeskService's joinPs() command strings and the diagnostics, monitoring and script-library bodies are assembled inside the running API (Nest providers, database rows); their unit suites parse them under pwsh, but PSScriptAnalyzer does not read them."
+    },
+    {
+      "id": "quality.psscriptanalyzer-warnings",
+      "area": "releases",
+      "title": "PSScriptAnalyzer warnings in the shipped PowerShell are triaged and reduced",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.232 (§224): 313 warnings recorded as the baseline, 252 of them in the generated installers and heartbeats (PSAvoidUsingEmptyCatchBlock 166, PSAvoidUsingWriteHost 54, PSUseSingularNouns 40, PSReviewUnusedParameter 21, and others). None was triaged as a vulnerability; changing the generated scripts changes the signed installer's bytes, so each fix is its own change and the baseline falls with it."
+    },
+    {
+      "id": "sec.dependency-review-licence-policy",
+      "area": "security",
+      "title": "A licence policy for new dependencies, enforced by the dependency review",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.232 (§224): the dependency review lists each changed dependency's licence but denies none, because no licence policy has been set; which licences to allow or deny is the owner's decision."
     }
   ]
 }

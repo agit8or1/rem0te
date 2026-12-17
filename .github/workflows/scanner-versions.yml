@@ -3,7 +3,8 @@ name: Scanner versions
 # Are the pinned security scanners current? (0.226, §221; docs/security-scans.md)
 #
 # security-scans.yml downloads Gitleaks, OSV-Scanner, Trivy, ShellCheck,
-# cargo-audit and Ruff by version and SHA-256, installs govulncheck by version
+# cargo-audit, Ruff and, from 0.232, actionlint and PSScriptAnalyzer by
+# version and SHA-256, installs govulncheck by version
 # and Bandit from hash-pinned wheels. Dependabot sees none of the downloads.
 # This asks upstream, weekly, for each tool's latest release and for the
 # checksums it publishes for the pinned one (scripts/scanner-versions.mjs

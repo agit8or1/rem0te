@@ -112,7 +112,7 @@ jobs:
           brew install postgresql@16
           PG="$(brew --prefix postgresql@16)/bin"
           brew services start postgresql@16
-          for i in $(seq 1 60); do "$PG/pg_isready" -h 127.0.0.1 && break; sleep 1; done
+          for _ in $(seq 1 60); do "$PG/pg_isready" -h 127.0.0.1 && break; sleep 1; done
           "$PG/psql" -h 127.0.0.1 -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE rem0te LOGIN SUPERUSER PASSWORD 'rem0te-ci-only'"
           "$PG/createdb" -h 127.0.0.1 -O rem0te rem0te_sr_scratch
       - name: Install

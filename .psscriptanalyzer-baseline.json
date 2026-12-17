@@ -1,0 +1,19 @@
+{
+  "tool": "psscriptanalyzer",
+  "about": "PSScriptAnalyzer's Warning count over scripts/powershell-files.mjs --generated (0.232, §224; docs/security-scans.md). The count may fall, never rise: scripts/scan-gate.mjs blocks a run with more. Errors and parse errors are not counted here; any one blocks.",
+  "version": "1.25.0",
+  "measured": "2026-12-17",
+  "files": 10,
+  "warnings": 313,
+  "byRule": {
+    "PSAvoidUsingEmptyCatchBlock": 166,
+    "PSAvoidUsingWriteHost": 54,
+    "PSUseSingularNouns": 40,
+    "PSReviewUnusedParameter": 21,
+    "PSAvoidOverwritingBuiltInCmdlets": 9,
+    "PSUseApprovedVerbs": 9,
+    "PSUseShouldProcessForStateChangingFunctions": 6,
+    "PSUseDeclaredVarsMoreThanAssignments": 6,
+    "PSUseBOMForUnicodeEncodedFile": 2
+  }
+}

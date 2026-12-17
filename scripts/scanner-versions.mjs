@@ -57,6 +57,11 @@ export const SCANNERS = {
   shellcheck: { env: 'SHELLCHECK', source: 'github', repo: 'koalaman/shellcheck', tag: '{v}', asset: 'shellcheck-{v}.linux.x86_64.tar.xz', sums: null },
   'cargo-audit': { env: 'CARGO_AUDIT', source: 'github', repo: 'rustsec/rustsec', tag: 'cargo-audit/v{v}', asset: 'cargo-audit-x86_64-unknown-linux-musl-v{v}.tgz', sums: null, monorepo: true },
   ruff: { env: 'RUFF', source: 'github', repo: 'astral-sh/ruff', tag: '{v}', asset: 'ruff-x86_64-unknown-linux-musl.tar.gz', sums: '{asset}.sha256' },
+  // 0.232 (§224): the workflow linter and the PowerShell analyser. PSScriptAnalyzer's
+  // release carries the same .nupkg PowerShell Gallery serves (the Gallery's
+  // SHA-512 of it was compared by hand when the pin was set).
+  actionlint: { env: 'ACTIONLINT', source: 'github', repo: 'rhysd/actionlint', tag: 'v{v}', asset: 'actionlint_{v}_linux_amd64.tar.gz', sums: 'actionlint_{v}_checksums.txt' },
+  psscriptanalyzer: { env: 'PSSA', source: 'github', repo: 'PowerShell/PSScriptAnalyzer', tag: '{v}', asset: 'PSScriptAnalyzer.{v}.nupkg', sums: null },
   govulncheck: { env: 'GOVULNCHECK', source: 'goproxy', module: 'golang.org/x/vuln' },
   bandit: { source: 'pypi', project: 'bandit' },
 };
