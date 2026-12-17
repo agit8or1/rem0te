@@ -87,6 +87,12 @@ jobs:
       - name: Security scan tooling tests
         run: node --experimental-strip-types --no-warnings scripts/unit-security-scans.mjs
 
+      # Scanner versions (0.226, §221): the pins' update path, offline. The
+      # live check against upstream is scanner-versions.yml, scheduled; this
+      # job makes no network call for it.
+      - name: Scanner version tooling tests
+        run: node scripts/unit-scanner-versions.mjs
+
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
       # component inventory tracks (hex literals, amber/yellow/orange/emerald

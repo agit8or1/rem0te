@@ -248,3 +248,24 @@ updates:
       interval: weekly
       day: thursday
     open-pull-requests-limit: 3
+
+  # ── Bandit's hash-pinned requirements (0.226, §221) ────────────────────
+  # .github/bandit-requirements.txt is installed by security-scans.yml with
+  # pip --require-hashes --no-deps --only-binary :all:, so every package is
+  # pinned with its PyPI SHA-256 and the set must stay complete. One group,
+  # so the whole set moves in one pull request and security-scans.yml's
+  # bandit job (which runs on pull requests) installs and runs it before it
+  # is merged. The downloaded scanners are not something Dependabot can see;
+  # scripts/scanner-versions.mjs and scanner-versions.yml cover them.
+  - package-ecosystem: pip
+    directory: "/.github"
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: weekly
+      day: friday
+    open-pull-requests-limit: 2
+    groups:
+      bandit:
+        patterns:
+          - "*"
