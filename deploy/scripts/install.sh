@@ -207,6 +207,7 @@ sudo -u postgres psql -c "CREATE DATABASE reboot_remote OWNER reboot;" 2>/dev/nu
 # Nothing in Rem0te connects to Redis (ioredis left in 0.177), so it is no
 # longer installed. A host that already has it is left alone: removing a
 # package the operator may use for something else is their call.
+# shellcheck disable=SC2337 # §180 holds this line as written; a lost race only skips the note below
 if dpkg-query -W -f='${Status}' redis-server 2>/dev/null | grep -q 'install ok installed'; then
   info "redis-server is installed but Rem0te no longer uses it; to remove it: sudo systemctl disable --now redis-server && sudo apt-get purge -y redis-server redis-tools"
 fi

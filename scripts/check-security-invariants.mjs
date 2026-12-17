@@ -15,6 +15,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
+import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
+import { trackedShellFiles } from './shell-files.mjs';
 import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -16930,7 +16932,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   }
   check('§177: CodeQL uses security-extended for javascript-typescript and go', /queries: security-extended/.test(ss) && /language: javascript-typescript/.test(ss) && /language: go/.test(ss), 'security-scans.yml codeql');
   check('§177: every downloaded scanner is checked against its SHA-256 before it runs',
-    (ss.match(/sha256sum -c -/g) ?? []).length === 3 && /GITLEAKS_SHA256: '[0-9a-f]{64}'/.test(ss) && /OSV_SHA256: '[0-9a-f]{64}'/.test(ss) && /TRIVY_SHA256: '[0-9a-f]{64}'/.test(ss)
+    (ss.match(/sha256sum -c -/g) ?? []).length === 6 && /GITLEAKS_SHA256: '[0-9a-f]{64}'/.test(ss) && /OSV_SHA256: '[0-9a-f]{64}'/.test(ss) && /TRIVY_SHA256: '[0-9a-f]{64}'/.test(ss)
+      // 0.224 (§219) adds three downloaded scanners to the list: ShellCheck, cargo-audit and Ruff.
+      && /SHELLCHECK_SHA256: '[0-9a-f]{64}'/.test(ss) && /CARGO_AUDIT_SHA256: '[0-9a-f]{64}'/.test(ss) && /RUFF_SHA256: '[0-9a-f]{64}'/.test(ss)
       && /image: semgrep\/semgrep@sha256:[0-9a-f]{64}/.test(ss), 'security-scans.yml downloads');
   check('§177: the gates run on the scanners\' JSON (gitleaks, OSV, Trivy, govulncheck)',
     ['--gitleaks', '--osv', '--trivy', '--govulncheck'].every((f) => ss.includes(`node scripts/scan-gate.mjs ${f}`)), 'security-scans.yml gates');
@@ -19059,6 +19063,64 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && e2e.includes("and an older installed rem0te-signed-publish itself: refused") && /\bsigned-release\b/.test(read('scripts/run-e2e.sh'))
       && p218 > 0 && /Nothing was\s+published/.test(md.slice(p218, p218 + 4000)), 'e2e-signed-release.mjs / docs');
   console.log('\n§218 the installed signing commands are the release\'s own (0.223)');
+}
+
+{
+  // §219 (0.224): ShellCheck, cargo-audit, Bandit and Ruff in the security scans; every exception registered (ENGINEERING_STANDARDS.md §5, §9).
+  const wf = read('.github/workflows/security-scans.yml');
+  const jobOf = (name) => (wf.match(new RegExp(`\\n  ${name}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`)) ?? [''])[0];
+  const envPin = (v, s) => new RegExp(`^  ${v}: '[^']+'$`, 'm').test(wf) && new RegExp(`^  ${s}: '[0-9a-f]{64}'$`, 'm').test(wf);
+  const gated = (body, flag) => new RegExp(`- name: Gate\\n\\s+run: node scripts/scan-gate\\.mjs --${flag} `).test(body);
+  const noSoftFail = (body) => !/continue-on-error|\|\| true\b|--exit-zero|exit 0\b/.test(body) && !/^\s+if: .*(failure|always)\(\)/m.test(body.split('- name: Gate')[1] ?? 'x');
+  const leastPriv = (body, sarif) => /\n    permissions:\n      contents: read\n/.test(body) && (sarif ? /security-events: write/.test(body) : !/security-events/.test(body)) && !/contents: write|id-token|actions: write/.test(body);
+  const sc = jobOf('shellcheck'), ca = jobOf('cargo-audit'), bd = jobOf('bandit'), rf = jobOf('ruff');
+  check('§219: security-scans.yml has the ShellCheck, cargo-audit, Bandit and Ruff jobs, each least-privilege, each ending in its scan-gate step with no soft failure',
+    [sc, ca, bd, rf].every(Boolean) && gated(sc, 'shellcheck') && gated(ca, 'cargo-audit') && gated(bd, 'bandit') && gated(rf, 'ruff')
+      && leastPriv(sc, false) && leastPriv(ca, true) && leastPriv(bd, true) && leastPriv(rf, true) && [sc, ca, bd, rf].every(noSoftFail)
+      && [sc, ca, bd, rf].every((b) => (b.match(/\|\| \[ \$\? -eq 1 \]/g) ?? []).length >= 1), 'security-scans.yml');
+  const req = read('.github/bandit-requirements.txt');
+  const pkgs = req.split('\n').filter((l) => /^[A-Za-z0-9]/.test(l));
+  check('§219: each tool is a pinned release checked against its SHA-256 (ShellCheck, cargo-audit, Ruff) or hash-pinned wheels (Bandit)',
+    envPin('SHELLCHECK_VERSION', 'SHELLCHECK_SHA256') && envPin('CARGO_AUDIT_VERSION', 'CARGO_AUDIT_SHA256') && envPin('RUFF_VERSION', 'RUFF_SHA256')
+      && /echo "\$\{SHELLCHECK_SHA256\}  shellcheck\.tar\.xz" \| sha256sum -c -/.test(sc) && /echo "\$\{CARGO_AUDIT_SHA256\}  cargo-audit\.tgz" \| sha256sum -c -/.test(ca)
+      && /echo "\$\{RUFF_SHA256\}  ruff\.tgz" \| sha256sum -c -/.test(rf)
+      && /pip" install [^\n]*--require-hashes --no-deps --only-binary :all: -r \.github\/bandit-requirements\.txt/.test(bd)
+      && pkgs.length >= 3 && pkgs.some((l) => /^bandit==\d/.test(l)) && pkgs.every((l) => /^[A-Za-z0-9_.-]+(\[[a-z,]+\])?==[\w.]+ \\$/.test(l))
+      && req.split(/\n(?=[A-Za-z0-9])/).filter((b) => /^[A-Za-z0-9]/.test(b)).every((b) => /--hash=sha256:[0-9a-f]{64}/.test(b)), 'security-scans.yml / .github/bandit-requirements.txt');
+  check('§219: ShellCheck reads every tracked shell script and the signed installers and agents as the release builds them; cargo-audit reads the launcher lockfile; Bandit and Ruff refuse an empty file list',
+    /build-signed-posix-installers\.mjs --from-source --typescript node_modules\/typescript --out-dir "\$RUNNER_TEMP\/shipped"/.test(sc)
+      && /node scripts\/shell-files\.mjs --shipped "\$RUNNER_TEMP\/shipped" > "\$RUNNER_TEMP\/shellcheck-files\.txt"/.test(sc)
+      && /--external-sources --source-path=SCRIPTDIR --severity=style --format=json1/.test(sc) && /--shellcheck-files "\$RUNNER_TEMP\/shellcheck-files\.txt"/.test(sc)
+      && (ca.match(/--file apps\/launcher\/src-tauri\/Cargo\.lock/g) ?? []).length === 2
+      && [bd, rf].every((b) => /\(\( \$\{#py\[@\]\} >= 5 \)\) \|\| \{ [^\n]*exit 1; \}/.test(b)) && /--config ruff\.toml/.test(rf)
+      && /export const REQUIRED_SHELL_FILES = \[[\s\S]*'deploy\/release\/rem0te-signed-publish'[\s\S]*'tools\/posix-installer\/rem0te-install-verified\.sh'/.test(read('scripts/shell-files.mjs')), 'security-scans.yml / shell-files.mjs');
+  const gate = read('scripts/scan-gate.mjs');
+  check('§219: scan-gate gates all four, and a report it cannot read (or a ShellCheck run without its file list) blocks',
+    ['gateShellcheck', 'gateCargoAudit', 'gateBandit', 'gateRuff'].every((f) => gate.includes(`export function ${f}(`))
+      && /--shellcheck-files: \$\{e\.message\} \(a scan whose files are unknown blocks\)/.test(gate) && /the list of scanned files is required/.test(gate)
+      && /return blocking\.length \|\| errors\.length \? 1 : 0;/.test(gate), 'scripts/scan-gate.mjs');
+  const ruffToml = read('ruff.toml');
+  check('§219: ruff.toml selects its rules and ignores none, per file or globally',
+    /^select = \[[^\]]+\]$/m.test(ruffToml) && !/^\s*(ignore|extend-ignore|per-file-ignores|extend-per-file-ignores|unfixable|exclude|extend-exclude)\s*=|\[lint\.per-file-ignores\]/m.test(ruffToml), 'ruff.toml');
+  let reg = { entries: [], problems: ['unreadable'] };
+  try { reg = readScanExceptions(read('.scan-exceptions.json')); } catch (e) { reg.problems = [e.message]; }
+  const pyFiles = execFileSync('git', ['ls-files', '-z', '*.py'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const pubTs = readdirSync(join(ROOT, 'apps/api/src/public')).filter((n) => n.endsWith('.ts')).map((n) => `apps/api/src/public/${n}`);
+  const scanned = [...trackedShellFiles(ROOT), ...pubTs].map((p) => ({ tool: 'shellcheck', path: p }))
+    .concat(pyFiles.flatMap((p) => [{ tool: 'ruff', path: p }, { tool: 'bandit', path: p }]))
+    .map((f) => ({ ...f, text: read(f.path) }));
+  const recon = reconcileExceptions(reg.entries, scanned, { pathExists: (p) => existsSync(join(ROOT, p)) });
+  check('§219: every exception the four tools use is in .scan-exceptions.json with a reason, evidence, owner and a review date not passed; none is a blanket; none is stale',
+    reg.problems.length === 0 && recon.length === 0 && reg.entries.length >= 1, [...reg.problems, ...recon].join('\n      '));
+  const unit = read('scripts/unit-security-scans.mjs');
+  const md = read('docs/security-invariants.md');
+  const p219 = md.indexOf('§219 (0.224)');
+  check('§219: unit-security-scans (CI) proves each gate and the register; docs/security-invariants.md and docs/security-scans.md describe them',
+    /unit-security-scans\.mjs/.test(read('.github/workflows/ci.yml')) && unit.includes("console.log('\\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');")
+      && unit.includes('the repository register reads clean and matches every inline suppression in the files the tools scan')
+      && p219 > 0 && md.slice(p219, p219 + 6000).includes('.scan-exceptions.json') && /## ShellCheck, cargo-audit, Bandit and Ruff \(0\.224\)/.test(read('docs/security-scans.md')),
+    'unit-security-scans.mjs / docs');
+  console.log('\n§219 ShellCheck, cargo-audit, Bandit and Ruff, and the exception register (0.224)');
 }
 
 if (failures.length > 0) {

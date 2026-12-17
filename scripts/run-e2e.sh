@@ -278,7 +278,7 @@ export ROTATE_AFTER_USE_SWEEP=off
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
 export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}"
 export SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
-cd "$API_DIR"
+cd "$API_DIR" || exit 1
 
 echo "── migrate and seed"
 npx prisma migrate deploy > "$OUT/migrate.log" 2>&1 || { cat "$OUT/migrate.log"; exit 1; }
@@ -317,6 +317,7 @@ run() { # name, command...
 
 echo "── self-starting suites"
 for t in credentials vuln-apps vuln-distro security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only rotation-queue script-high-risk revocation-rotation isolation-review standard-agent-undeliverable rotation-alerts route-object-scope device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
+# shellcheck disable=SC2043 # one suite on its own line; §194 reads this loop as written
 for t in standard-agent-read-only; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
@@ -381,7 +382,7 @@ for t in smoke full business-access offboarding public-api public-address rollou
   # "listening on" and starts the suite before this API listens (0.36: full and
   # offboarding failed "fetch failed" this way on a re-run).
   : > "$OUT/api-$t.log"
-  env PORT=$PORT HBBS_PRESENCE_HOST=127.0.0.2 OIDC_ALLOW_INSECURE_LOOPBACK=true PUBLIC_API_URL="http://scratch.example.com:$PORT" \
+  env PORT="$PORT" HBBS_PRESENCE_HOST=127.0.0.2 OIDC_ALLOW_INSECURE_LOOPBACK=true PUBLIC_API_URL="http://scratch.example.com:$PORT" \
     JWT_SECRET="$(openssl rand -hex 32)" LAUNCHER_TOKEN_SECRET="$(openssl rand -hex 32)" MONITOR_SWEEP=off CLIENT_UPDATE_SWEEP=off PATCH_POLICY_SWEEP=off METRIC_SWEEP=off RETENTION_SWEEP=off REPORT_SCHEDULE_SWEEP=off CHAT_RETENTION_SWEEP=off TRAY_SWEEP=off SCRIPT_OUTPUT_SWEEP=off AUTO_MIGRATION_SWEEP=off WINGET_INDEX_SWEEP=off INTEGRATION_REQUEST_SWEEP=off WARRANTY_SWEEP=off AUTOMATION_SWEEP=off RESTART_WINDOW_SWEEP=off ACTION_RETRY_SWEEP=off SECURITY_WEBHOOK_SWEEP=off SSO_SESSION_SWEEP=off SECURITY_POLICY_SWEEP=off ROTATE_AFTER_USE_SWEEP=off BACKUP_SYNC_SWEEP=off SECURITY_SWEEP=off SCORE_SWEEP=off VULN_FEED_SWEEP=off TERMINAL_SWEEP=off MDM_SWEEP=off \
     VERSION_FILE="$ROOT/version.json" node dist/main.js > "$OUT/api-$t.log" 2>&1 &
   pid=$!

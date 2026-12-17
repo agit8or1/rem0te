@@ -4,6 +4,8 @@
  *
  *   node scripts/scan-gate.mjs [--gitleaks FILE] [--osv FILE] [--trivy FILE]
  *                              [--govulncheck FILE]... [--semgrep FILE]
+ *                              [--shellcheck FILE --shellcheck-files LIST]
+ *                              [--cargo-audit FILE] [--bandit FILE] [--ruff FILE]
  *
  * Reads the scanners' JSON reports (as security-scans.yml writes them),
  * prints one table, and exits 1 when anything blocks:
@@ -28,6 +30,24 @@
  *   the same file lists it as a known parse error, with a reason. Every other result
  *   and notification is listed, not blocking.
  *
+ * - ShellCheck (0.224, §219): a comment at `error` or `warning` level (a
+ *   parse error is an error). The file list it scanned must be given and
+ *   must hold the release commands, the bootstrap and the four shipped POSIX
+ *   files (scripts/shell-files.mjs). `info` and `style` are listed.
+ * - cargo-audit (0.224): a vulnerability advisory, not withdrawn and not
+ *   informational, with a patched version, unless .scan-exceptions.json
+ *   accepts that advisory with its reason and an unexpired review date.
+ *   RustSec advisories seldom carry a CVSS score, so severity cannot draw the
+ *   line; a fixable advisory in the shipped launcher is fixable now. The
+ *   report must show a loaded database and a read lockfile. Unmaintained,
+ *   unsound, yanked and notice warnings are listed.
+ * - Bandit (0.224): an issue of MEDIUM or HIGH severity at MEDIUM or HIGH
+ *   confidence; a file Bandit could not parse; a report that scanned no code.
+ *   Low severity or low confidence is listed.
+ * - Ruff (0.224): every result (ruff.toml selects correctness rules only:
+ *   syntax, pyflakes, bugbear, pylint errors). Inline `noqa` and `nosec` are
+ *   one rule each and listed in .scan-exceptions.json (§219).
+ *
  * Everything else (CodeQL, Semgrep below that bar, Trivy misconfigurations, unfixable or
  * lower-severity vulnerabilities, imported-but-not-called Go vulnerabilities)
  * is reported, never blocking. A report that cannot be read blocks: a scan
@@ -39,8 +59,11 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readScanExceptions } from './lib/scan-exceptions.mjs';
+import { MIN_SHELL_FILES, REQUIRED_SHELL_FILES, SHIPPED } from './shell-files.mjs';
 
 const SEMGREP_EXCEPTIONS = process.env.SEMGREP_EXCEPTIONS ?? '.semgrep-gate.json';
+const SCAN_EXCEPTIONS = process.env.SCAN_EXCEPTIONS ?? '.scan-exceptions.json';
 export const NONBLOCKING_GITLEAKS_RULES = new Set(['generic-api-key']);
 const HIGH = new Set(['HIGH', 'CRITICAL']);
 
@@ -205,9 +228,75 @@ export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors
   return rows;
 }
 
+/** ShellCheck's json1 report, and the list of files it was given (0.224). */
+export function gateShellcheck(report, files) {
+  if (!report || !Array.isArray(report.comments)) throw new Error('shellcheck: not a json1 report (no comments array)');
+  if (!Array.isArray(files)) throw new Error('shellcheck: the list of scanned files is required (--shellcheck-files)');
+  const missing = [...REQUIRED_SHELL_FILES.filter((f) => !files.includes(f)), ...SHIPPED.filter((n) => !files.some((f) => f.endsWith(`/${n}`)))];
+  if (missing.length) throw new Error(`shellcheck: the scan did not include ${missing.join(', ')}`);
+  if (files.length < MIN_SHELL_FILES + SHIPPED.length) throw new Error(`shellcheck: only ${files.length} files scanned`);
+  return report.comments.map((c) => {
+    const blocking = c.level === 'error' || c.level === 'warning';
+    return row('shellcheck', `SC${c.code}`, `${c.file}:${c.line}`, c.level, blocking,
+      blocking ? `${String(c.message ?? '').slice(0, 100)}` : `listed, not blocking: ${String(c.message ?? '').slice(0, 80)}`);
+  });
+}
+
+/** cargo-audit's JSON report (0.224). `accepted` is the register's cargo-audit entries. */
+export function gateCargoAudit(report, accepted = []) {
+  if (!report || !report.vulnerabilities || !Array.isArray(report.vulnerabilities.list)) throw new Error('cargo-audit: no vulnerabilities list');
+  if (!(Number(report.database?.['advisory-count']) > 0)) throw new Error('cargo-audit: no advisory database was loaded');
+  if (!(Number(report.lockfile?.['dependency-count']) > 0)) throw new Error('cargo-audit: no lockfile dependencies were read');
+  const rows = [];
+  for (const v of report.vulnerabilities.list) {
+    const a = v.advisory ?? {};
+    const where = `${v.package?.name}@${v.package?.version}`;
+    if (a.withdrawn) { rows.push(row('cargo-audit', a.id, where, 'withdrawn', false, 'withdrawn advisory')); continue; }
+    const fixed = (v.versions?.patched ?? []).length > 0;
+    const ok = accepted.find((e) => e.rule === a.id);
+    const informational = !!a.informational;
+    const blocking = !informational && fixed && !ok;
+    rows.push(row('cargo-audit', a.id, where, informational ? String(a.informational) : (a.cvss ? 'vulnerability (CVSS)' : 'vulnerability'), blocking,
+      informational ? 'informational' : !fixed ? 'no patched version yet' : ok ? `accepted: ${ok.reason}` : 'patched version available: blocks'));
+  }
+  for (const [kind, list] of Object.entries(report.warnings ?? {})) {
+    for (const w of list ?? []) {
+      rows.push(row('cargo-audit', w.advisory?.id ?? kind, `${w.package?.name}@${w.package?.version}`, kind, false, `${kind}: listed, not blocking`));
+    }
+  }
+  return rows;
+}
+
+const BANDIT_GATED = new Set(['MEDIUM', 'HIGH']);
+/** Bandit's JSON report (0.224). */
+export function gateBandit(report) {
+  if (!report || !Array.isArray(report.results) || !Array.isArray(report.errors)) throw new Error('bandit: no results or errors array');
+  if (!(Number(report.metrics?._totals?.loc) > 0)) throw new Error('bandit: the report scanned no code');
+  const rows = report.errors.map((e) => row('bandit', 'error', String(e.filename ?? '?'), 'error', true, `not scanned: ${String(e.reason ?? '').slice(0, 100)}`));
+  for (const r of report.results) {
+    const blocking = BANDIT_GATED.has(r.issue_severity) && BANDIT_GATED.has(r.issue_confidence);
+    rows.push(row('bandit', r.test_id, `${r.filename}:${r.line_number}`, `${String(r.issue_severity).toLowerCase()}, ${String(r.issue_confidence).toLowerCase()} confidence`, blocking,
+      blocking ? String(r.issue_text ?? '').slice(0, 100) : 'below the blocking bar'));
+  }
+  return rows;
+}
+
+/** Ruff's JSON report (0.224): every result blocks. */
+export function gateRuff(report) {
+  if (!Array.isArray(report)) throw new Error('ruff: not a JSON array of results');
+  return report.map((r) => row('ruff', r.code ?? 'syntax-error', `${r.filename}:${r.location?.row ?? '?'}`, 'error', true, String(r.message ?? '').slice(0, 100)));
+}
+
 function main(argv) {
   const rows = [];
   const errors = [];
+  const scFilesAt = argv.indexOf('--shellcheck-files');
+  let scFiles;
+  if (scFilesAt >= 0) {
+    try { scFiles = readFileSync(resolve(argv[scFilesAt + 1] ?? ''), 'utf8').split('\n').filter(Boolean); }
+    catch (e) { errors.push(`--shellcheck-files: ${e.message} (a scan whose files are unknown blocks)`); }
+    argv = [...argv.slice(0, scFilesAt), ...argv.slice(scFilesAt + 2)];
+  }
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i], file = argv[i + 1];
     if (!file) { errors.push(`${flag} needs a file`); continue; }
@@ -218,6 +307,14 @@ function main(argv) {
       else if (flag === '--trivy') rows.push(...gateTrivy(JSON.parse(text)));
       else if (flag === '--govulncheck') rows.push(...gateGovulncheck(parseJsonStream(text)));
       else if (flag === '--semgrep') rows.push(...gateSemgrep(JSON.parse(text), readSemgrepExceptions(readFileSync(resolve(SEMGREP_EXCEPTIONS), 'utf8'))));
+      else if (flag === '--shellcheck') rows.push(...gateShellcheck(JSON.parse(text), scFiles));
+      else if (flag === '--cargo-audit') {
+        const reg = readScanExceptions(readFileSync(resolve(SCAN_EXCEPTIONS), 'utf8'));
+        for (const p of reg.problems) rows.push(row('cargo-audit', 'exceptions', SCAN_EXCEPTIONS, 'error', true, p));
+        rows.push(...gateCargoAudit(JSON.parse(text), reg.entries.filter((e) => e.tool === 'cargo-audit')));
+      }
+      else if (flag === '--bandit') rows.push(...gateBandit(JSON.parse(text)));
+      else if (flag === '--ruff') rows.push(...gateRuff(JSON.parse(text)));
       else errors.push(`unknown flag ${flag}`);
     } catch (e) {
       errors.push(`${flag} ${file}: ${e.message} (a report that cannot be read blocks)`);

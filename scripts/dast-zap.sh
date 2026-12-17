@@ -112,9 +112,9 @@ cp -a "$ROOT/apps/web/.next/static" "$WORK/web/apps/web/.next/static"
 PIDS+=("$!")
 
 wait_up() {
-  local url="$1" i
-  for i in $(seq 1 120); do
-    if curl -s -o /dev/null -m 2 -w '%{http_code}' "$url" | grep -qE '^[234]'; then return 0; fi
+  local url="$1"
+  for _ in $(seq 1 120); do
+    if [[ $(curl -s -o /dev/null -m 2 -w '%{http_code}' "$url") =~ ^[234] ]]; then return 0; fi
     sleep 1
   done
   return 1

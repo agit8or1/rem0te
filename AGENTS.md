@@ -6,6 +6,18 @@ holds the full working notes (deploying, the design rules) and
 everything in both applies to you too. This file repeats the rules no
 change may skip.
 
+## Engineering standards
+
+Every change follows [`ENGINEERING_STANDARDS.md`](ENGINEERING_STANDARDS.md),
+the owner's security, code-quality and reporting standards (2026-12-16). Run
+the scanners for what you touch; a scanner that did not run is never
+reported as passing. An exception is one rule at one line, listed in
+`.scan-exceptions.json` with its reason, evidence, owner and review date
+(§219). End every meaningful task with the report its §11 asks for: what
+changed, security implications, vulnerabilities found and fixed (confirmed
+apart from potential and false positives), dependencies, tests and scans run
+with results, new warnings or debt, performance, remaining limitations.
+
 ## Every change bumps the version
 
 Bump `version.json`, `package.json`, `apps/api/package.json` and

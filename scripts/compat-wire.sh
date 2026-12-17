@@ -26,7 +26,7 @@ export DATABASE_URL="$DB" I_KNOW_THIS_IS_NOT_PRODUCTION=1 NODE_ENV=test COMPAT_O
 export LEGACY_AGENT_CODE_TEST=on
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
 export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}" SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
-cd "$ROOT/apps/api"
+cd "$ROOT/apps/api" || exit 1
 npx prisma migrate deploy > "$OUT/migrate.log" 2>&1 || { cat "$OUT/migrate.log"; exit 1; }
 RUSTDESK_RELAY_HOST=relay.scratch.example.com RUSTDESK_PUBLIC_KEY="$(openssl rand -base64 32)" \
   npx prisma db seed > "$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }

@@ -35,7 +35,7 @@ echo "→ Stopping services…"
 systemctl stop reboot-remote-api reboot-remote-web || true
 
 echo "→ Restoring config to /etc/reboot-remote…"
-cp -a --backup=numbered /etc/reboot-remote /etc/reboot-remote.bak.$(date +%s) 2>/dev/null || true
+cp -a --backup=numbered /etc/reboot-remote "/etc/reboot-remote.bak.$(date +%s)" 2>/dev/null || true
 rm -rf /etc/reboot-remote
 cp -a "$STAGE/config" /etc/reboot-remote
 chmod 700 /etc/reboot-remote
