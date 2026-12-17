@@ -5,6 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.224.2] — 2026-12-17 · *Rubric*
+
+A tooling fix: a release evidence bundle records the security invariants as passing again, and every release from 0.104.0 to 0.224.0 now has its draft GitHub release.
+
+### Fixed
+
+- **Every evidence bundle from 0.224.0 recorded `security-invariants=fail`.** `scripts/release-evidence.mjs` runs the three checks on the target commit's own tree, unpacked from `git archive` into a temporary directory, so the working tree can never leak in. That directory has no repository. 0.224.0's §219 started listing the tracked Python and shell files with `git ls-files`, which died with "not a git repository" there. Nothing ran the bundle in CI, so it was found only when building 0.224.0's draft.
+  - The checks now run in a repository made of the unpacked tree alone: `git init`, then `git add -A -f`, so `git ls-files` lists exactly the target's files. `-f` because a file can be tracked although the target's own `.gitignore` names it. Nothing is committed, and the working tree and its repository are still never read.
+  - Bundles of earlier releases do not change: 0.223.1's, built before and after, have the same `SHA256SUMS`.
+  - `unit-release-channel.mjs` (CI) now builds the bundle of the commit under test, as the integrator does, and requires all three checks to pass. It fails without this fix (39 passed, 1 failed), and the bundle adds about 30 seconds to the job.
+
+### Release drafts
+
+- Drafts existed for 0.104.0 to 0.199.0 (127, created on 2026-12-15) although the roadmap still said none had been made. The other 30, from 0.199.1 to 0.224.0, were created on 2026-12-17 the same way.
+  - Each is on tag `v<version>`, aimed at the commit that set `version.json` to it, with the bundle's `release-notes.md` as its notes and `evidence.json`, `sbom.cdx.json` and `SHA256SUMS` attached.
+  - Before creating them, the generator was checked to reproduce the existing 0.199.0 draft's notes and assets byte for byte.
+  - None is published: the owner publishes (docs/releases.md).
+
+Tests: unit-release-channel 40 passed, 0 failed; check-versions, dev-status --check, roadmap-reconcile and the security invariants pass.
+
+Roadmap: `ops.release-evidence` (fixed, note), `ops.release-drafts` (early → complete)
+
 ## [0.224.1] — 2026-12-17 · *Rubric*
 
 A test fix: e2e-patch-assignment no longer fails when CI runs it late in the UTC day, and its new-computer check no longer races the patch-policy sweep.

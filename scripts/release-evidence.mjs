@@ -289,7 +289,7 @@ export function cycloneDx({ version, commit, commitDate, npm, go }) {
 // ── The run ─────────────────────────────────────────────────────────────────
 
 function git(args, opts = {}) {
-  return execFileSync('git', args, { cwd: ROOT, encoding: opts.buffer ? undefined : 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', args, { cwd: opts.cwd ?? ROOT, encoding: opts.buffer ? undefined : 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 const tryGit = (args) => { try { return git(args).trim(); } catch { return null; } };
 
@@ -413,6 +413,13 @@ function main(argv) {
       const tar = git(['archive', '--format=tar', sha], { buffer: true });
       const x = spawnSync('tar', ['-x', '-C', work], { input: tar });
       if (x.status !== 0) throw new Error('could not unpack the target tree');
+      // 0.224.2: a check may list the tracked files (from 0.224, §219 runs `git ls-files`), and an
+      // unpacked archive has no repository, so the invariants failed on every release from 0.224.0.
+      // A repository of the unpacked tree alone, every file staged (-f: a file the target's own
+      // .gitignore names was still tracked there), lists exactly the target's files. Nothing is
+      // committed, and the working tree and its repository are never read.
+      git(['init', '-q'], { cwd: work });
+      git(['add', '-A', '-f'], { cwd: work });
       for (const [name, argvx] of CHECKS) {
         const r = spawnSync(process.execPath, argvx, { cwd: work, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: work, LANG: 'C' }, maxBuffer: 64 * 1024 * 1024, timeout: 600_000 });
         const log = `${r.stdout ?? ''}${r.stderr ?? ''}`.split(work).join('<tree>').replace(/\x1b\[[0-9;]*m/g, '');
