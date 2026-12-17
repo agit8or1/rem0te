@@ -1,5 +1,5 @@
 {
-  "$comment": "The register of static-analysis exceptions (0.224, §219; docs/security-scans.md; ENGINEERING_STANDARDS.md §9). ShellCheck, Ruff and Bandit are suppressed inline, one rule on one line (`# shellcheck disable=SCnnnn # why`, `# noqa: CODE # why`, `# nosec Bnnn # why`); cargo-audit has no inline form, so an advisory it accepts is named here by id and lockfile. Each entry is one rule at one file: the justification (reason), what shows it (evidence), the scope (tool, rule, path and, for inline ones, how many lines), the owner and a review date at most a year ahead. scripts/lib/scan-exceptions.mjs reconciles this file with every inline suppression (check-security-invariants.mjs §219, in CI): an unlisted or miscounted suppression, a stale entry, a blanket one (`disable=all`, a bare `# noqa` or `# nosec`, `# ruff: noqa`) or a passed review date fails the check. Semgrep's exceptions are .semgrep-gate.json and Trivy's .trivyignore.yaml.",
+  "$comment": "The register of scan exceptions (0.224, §219; from 0.225 §220; docs/security-scans.md; ENGINEERING_STANDARDS.md §9). Every retained exception has its justification (reason), what shows it (evidence), its scope, an owner and a review date at most a year ahead. Inline ones are one rule on one line: ShellCheck `# shellcheck disable=SCnnnn # why`, Ruff `# noqa: CODE # why`, Bandit `# nosec Bnnn # why` and, from 0.225, Semgrep (the `nosemgrep` comment, `: <rule-id> -- <why>`); each entry is one rule at one file with how many lines. cargo-audit has no inline form, so an advisory it accepts is named by id and lockfile. From 0.225 the exceptions Trivy, Gitleaks and Semgrep read from their own files are here too, one to one: each .trivyignore.yaml entry by kind, id and path (review = its expired_at), each .gitleaks.toml allowlist by its description and target rules, each .semgrepignore pattern. .semgrep-gate.json carries the same fields in its own entries. scripts/lib/scan-exceptions.mjs reconciles all of it (check-security-invariants.mjs §219 and §220, in CI): an unlisted, miscounted or stale entry, a blanket suppression, or a missing owner, evidence or review date, or one that has passed, fails the check.",
   "exceptions": [
     {
       "tool": "shellcheck",
@@ -88,6 +88,636 @@
       "count": 1,
       "reason": "Bandit flags every urllib urlopen because it also opens file: and custom schemes. From 0.224 fetch() refuses anything but http and https before calling it, and the TLS context verifies certificates.",
       "evidence": "Run against --portal file:///etc/passwd it now reports 'not an http(s) URL' and exits 1 without opening anything (0.224 changelog); the URL is the operator's own --portal or --signer origin with a fixed path appended.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/actions/script-run.ts",
+      "count": 1,
+      "reason": "The Invoke-Expression rule pattern is built from W, the constant word-start fragment `(?<![\\w-])` defined a few lines above, and fixed literals; no input reaches the pattern.",
+      "evidence": "The same construct as static-checks.ts, triaged a false positive in the 2026-12-10 full scan and as code-scanning alert #31 (docs/security-scans.md, 0.191); copied into the signer-side rules in 0.216 (§211). Reading: W is a string literal of this file, the alternation is fixed.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.detect-child-process.detect-child-process",
+      "path": "apps/api/src/admin/admin.service.ts",
+      "count": 1,
+      "reason": "runAsync spawns only df and systemctl with argument arrays and no shell; cmd is never request data.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #3 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: fixed commands (df, systemctl) with argument arrays and no shell (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification",
+      "path": "apps/api/src/admin/host-security/host-runner.ts",
+      "count": 2,
+      "reason": "rejectUnauthorized: false only for reading this host's own certificate and headers over loopback to report them (§84); nothing is sent but the handshake or a credential-free GET.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #6, #8 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: reads this host's own certificate over loopback to report it; nothing is sent but the handshake (0.187) / probes this host's own headers to report them; no credential is sent (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.no-disable-tls-validation",
+      "path": "apps/api/src/admin/host-security/host-runner.ts",
+      "count": 2,
+      "reason": "rejectUnauthorized: false only for reading this host's own certificate and headers over loopback to report them (§84); nothing is sent but the handshake or a credential-free GET.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #7, #9 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: reads this host's own certificate over loopback to report it; nothing is sent but the handshake (0.187) / probes this host's own headers to report them; no credential is sent (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.detect-child-process.detect-child-process",
+      "path": "apps/api/src/admin/update.service.ts",
+      "count": 1,
+      "reason": "spawn of /usr/bin/hbbs or /usr/bin/hbbr --version, binary typed as that two-value union, shell: false.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #12 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: a fixed binary path, no shell (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
+      "path": "apps/api/src/ai/redact.ts",
+      "count": 1,
+      "reason": "Each known name is escaped (escapeRe) before the RegExp: a literal match, on input capped at 100,000 characters.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #13 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the name is escaped: a literal match only (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/ai/redact.ts",
+      "count": 1,
+      "reason": "Each known name is escaped (escapeRe) before the RegExp: a literal match, on input capped at 100,000 characters.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #14 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the name is escaped: a literal match only (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.express.security.injection.raw-html-format.raw-html-format",
+      "path": "apps/api/src/approval-signer/page.ts",
+      "count": 1,
+      "reason": "Every value in the approval page goes through esc(); the host part is the signer's configured origin, not request data.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #15 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: every value is passed through esc() (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal",
+      "path": "apps/api/src/common/rustdesk.service.ts",
+      "count": 1,
+      "reason": "version passed ^\\\\d+\\\\.\\\\d+\\\\.\\\\d+$ before cachedWindowsClient builds the cache path.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #16 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the version passed ^\\d+\\.\\d+\\.\\d+$ before it reaches here (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/common/text.ts",
+      "count": 2,
+      "reason": "A character class built from constant code points; no input reaches the pattern.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #17, #18 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: a character class built from constant code points (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/diagnostics-catalog/catalog.ts",
+      "count": 1,
+      "reason": "HOSTNAME_RE has bounded label lengths separated by literal dots, on input capped at 253 characters first.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #19 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: bounded label lengths; the input is capped at 253 characters first (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/email/mail-content.ts",
+      "count": 1,
+      "reason": "A character class built from constant code points; no input reaches the pattern.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #20 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: a character class built from constant code points (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account",
+      "path": "apps/api/src/mdm/setup/pki.ts",
+      "count": 1,
+      "reason": "pki.ts builds the sealed service-account JSON from the uploaded key; no credential is in the source.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #25 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: builds the sealed service-account JSON from the uploaded key; no key is in the source (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
+      "path": "apps/api/src/public/windows-script.ts",
+      "count": 1,
+      "reason": "The variable name comes from the generated script's own literals, matched by [A-Za-z0-9]+.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #29 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/public/windows-script.ts",
+      "count": 1,
+      "reason": "The variable name comes from the generated script's own literals, matched by [A-Za-z0-9]+.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #30 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.express.security.audit.express-res-sendfile.express-res-sendfile",
+      "path": "apps/api/src/update-trust/update-trust.controller.ts",
+      "count": 2,
+      "reason": "Update mirror paths pass a strict charset and realpath containment before sendFile; loadServed reads constant metadata names.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #32, #33 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the path comes from metadataPath(): a strict charset, then realpath containment (0.187) / the path comes from targetPath(): a strict charset, then realpath containment (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal",
+      "path": "apps/api/src/update-trust/update-trust.service.ts",
+      "count": 2,
+      "reason": "Update mirror paths pass a strict charset and realpath containment before sendFile; loadServed reads constant metadata names.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #34, #35, #36 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: contained(): realpath and a prefix check follow on the next lines (0.187) / f is one of the constant metadata file names (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account",
+      "path": "apps/web/app/(app)/settings/mobile-devices/page.tsx",
+      "count": 1,
+      "reason": "Help text naming the fields of a service-account file; no key (also .trivyignore.yaml's entry).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #37 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: help text naming the fields of a service-account file; no key (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/web/components/docs/docs-browser.tsx",
+      "count": 1,
+      "reason": "Every search term is escaped before the alternation is built: a literal match.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #38 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: every term is escaped: a literal alternation (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
+      "path": "apps/web/lib/diagnostic-params.ts",
+      "count": 1,
+      "reason": "The web copy of HOSTNAME_RE: bounded label lengths separated by literal dots, input capped at 253 characters first.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #39 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: bounded label lengths; the input is capped at 253 characters first (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket",
+      "path": "deploy/scripts/hbbs-probe.py",
+      "count": 1,
+      "reason": "hbbs-probe.py is an operator diagnostic: an unencrypted WebSocket only with --no-tls against the local hbbs port.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #40 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: operator diagnostic: plain ws only on --no-tls, for the local port (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "bash.curl.security.curl-pipe-bash.curl-pipe-bash",
+      "path": "deploy/scripts/install.sh",
+      "count": 1,
+      "reason": "NodeSource's installer over HTTPS, run once by the operator at install, as NodeSource documents.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #41 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the NodeSource installer over HTTPS, run once by the operator at install; documented (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected",
+      "path": "deploy/scripts/rem0te-external-check.py",
+      "count": 1,
+      "reason": "rem0te-external-check.py builds an https URL from this host's own configured name, with certificate verification.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #42 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the URL is built from this host's own configured name, https with verification (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/action_windows.go",
+      "count": 2,
+      "reason": "Absolute or fixed program, argument array, no shell: installedRustdeskExe() (%ProgramFiles%\\\\RustDesk) with the constant --get-id (§80). System32 shutdown.exe or wevtutil.exe only, arguments from the closed maintenance catalog (§14, §32).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #46, #47 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/cmd/rem0te-tray/main_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the tray starts its own executable for the chat window with --chat-window and the pinned portal (§45, §55).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #48 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/action/scriptexec.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the one script exec: PowerShell with a constant wrapper command line, never built from the plan (§39).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #49 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/remote/spawn_unix.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the non-Windows build used only by the REMOTE_SIM test stand-in; the Windows site is §87's.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #50 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/remote/spawn_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: System32 cmd.exe /D or powershell.exe with constant arguments, suspended in a kill-on-close Job Object (§87).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #51 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/tray/os_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: System32 ipconfig.exe or ping.exe for the tray's closed self-help catalog (§55).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #54 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/winget/winget.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the one winget exec site, always --exact --source winget --scope machine, no override flag (§40).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #55 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/msa_poller_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the enforcement runner: installed rustdesk.exe, only arguments enforce.Valid accepts (§82).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #56 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/patch_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: System32 powershell.exe -File the agent's own wua.ps1, no restart or download in it (§15).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #57 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/platform_windows.go",
+      "count": 3,
+      "reason": "Absolute or fixed program, argument array, no shell: the bootstrap runs the agent executable it just verified against the signed targets (§43, §56). System32 powershell.exe -File the verified install script with a params file (§56). System32 powershell.exe reading FileVersion of installedRustdeskExe(), the path single-quote escaped.",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #58, #59, #60 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/retire_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: System32 schtasks.exe with the exact-name allowlist checked in both calls (§64).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #61 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/rustdesk_preflight_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the preflight's installed rustdesk.exe with msa.ReadArgs: only --option and one of eleven keys (§80).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #62 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/software_remove_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the one removal exec: System32 msiexec /x of the key's own product, or a recognised silent uninstaller form (§59).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #63 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/trayhost_windows.go",
+      "count": 2,
+      "reason": "Absolute or fixed program, argument array, no shell: a tray host replaced on disk starts its successor, paths.AgentExe() tray-host (§55, 0.51). installed rustdesk.exe --get-id for the tray's status (§55).",
+      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #64, #65 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "trivy",
+      "kind": "secrets",
+      "rule": "gcp-service-account",
+      "path": "apps/web/app/(app)/settings/mobile-devices/page.tsx",
+      "reason": "The Settings → Mobile devices page describes what a Google service-account key file looks like (its type field and the rest) so an administrator knows which file to upload. It is help text; no key is in the page.",
+      "evidence": "Triaged 2026-12-10 in the full scan (docs/security-scans.md); the line is static JSX text, and Semgrep's matching rule on the same line is registered and triaged as code-scanning alert #37.",
+      "owner": "agit8or1",
+      "review": "2027-06-10"
+    },
+    {
+      "tool": "trivy",
+      "kind": "misconfigurations",
+      "rule": "DS-0002",
+      "path": ".oss-scanner/Dockerfile",
+      "reason": "The image runs Postgres and the API as root inside its own container. .oss-scanner/Dockerfile is the throwaway build environment Anthropic's OSS Scanner builds the repository in (0.18.20), with random secrets; it is never deployed and is not how Rem0te runs (systemd units under the reboot user).",
+      "evidence": "Triaged 2026-12-10 in the full scan (docs/security-scans.md); nothing in deploy/, the installer or the release builds or ships this image (deploy/systemd holds the units production runs).",
+      "owner": "agit8or1",
+      "review": "2027-06-10"
+    },
+    {
+      "tool": "trivy",
+      "kind": "misconfigurations",
+      "rule": "DS-0013",
+      "path": ".oss-scanner/Dockerfile",
+      "reason": "Style only: RUN cd instead of WORKDIR. .oss-scanner/Dockerfile is the throwaway build environment Anthropic's OSS Scanner builds the repository in (0.18.20), with random secrets; it is never deployed and is not how Rem0te runs (systemd units under the reboot user).",
+      "evidence": "Triaged 2026-12-10 in the full scan (docs/security-scans.md); nothing in deploy/, the installer or the release builds or ships this image (deploy/systemd holds the units production runs).",
+      "owner": "agit8or1",
+      "review": "2027-06-10"
+    },
+    {
+      "tool": "trivy",
+      "kind": "misconfigurations",
+      "rule": "DS-0026",
+      "path": ".oss-scanner/Dockerfile",
+      "reason": "No HEALTHCHECK in a one-shot build environment. .oss-scanner/Dockerfile is the throwaway build environment Anthropic's OSS Scanner builds the repository in (0.18.20), with random secrets; it is never deployed and is not how Rem0te runs (systemd units under the reboot user).",
+      "evidence": "Triaged 2026-12-10 in the full scan (docs/security-scans.md); nothing in deploy/, the installer or the release builds or ships this image (deploy/systemd holds the units production runs).",
+      "owner": "agit8or1",
+      "review": "2027-06-10"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "rem0te-* purpose labels and command names, not secrets",
+      "rules": [
+        "generic-api-key"
+      ],
+      "reason": "Secret-box purposes and command names such as rem0te-ai-key-v1 and rem0te-signed-publish are labels that domain-separate encryption keys or name commands; they are not keys. Matched on the value shape ^rem0te-[a-z0-9-]+$ only.",
+      "evidence": "Secret scanner review 2026-12-13 (docs/security-scans.md): the four working-tree matches in mdm-setup.service.ts and warranty.service.ts are these labels; the value pattern is anchored at both ends.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "counting placeholder 0123456789abcdef…, used in docs and fixtures",
+      "rules": [
+        "generic-api-key"
+      ],
+      "reason": "The documentation's placeholder fingerprint and the fixtures' counting placeholders are 0123456789abcdef repeated; no real key has that shape. Matched on the value only.",
+      "evidence": "Full-history triage of 2026-12-10 and the review of 2026-12-13 (docs/security-scans.md); the value pattern is anchored and admits only the repeated counting sequence.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "ticket-rmm-v1 contract examples signed with the TEST-ONLY example keys",
+      "rules": [
+        "jwt",
+        "generic-api-key"
+      ],
+      "reason": "The ticket-rmm-v1 contract's examples are real signed exchanges made with keys generated for the examples and named TEST-ONLY (CLIENTST0R.md); no peer trusts them.",
+      "evidence": "Review 2026-12-13: every parseable private key in the repository was compared by fingerprint with production's public keys and none matched; §183 checks no TEST-ONLY key is under apps/api/src.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "the TEST-ONLY example private keys of the ticket-rmm-v1 contract",
+      "rules": [
+        "private-key"
+      ],
+      "reason": "The contract's example private keys are published on purpose so a peer can reproduce the example signatures; each file is named *.TEST-ONLY.pem.",
+      "evidence": "Review 2026-12-13 (docs/security-scans.md): the three parseable keys are these examples and none matches a production public key; §183 keeps test material out of what ships.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "made-up values in test fixtures and test scripts",
+      "rules": [
+        "generic-api-key"
+      ],
+      "reason": "Values made up for tests, or RustDesk relay public keys every client is given, in the named fixture and test files only; each path is one file, anchored at both ends.",
+      "evidence": "Full-history triage 2026-12-10 and the review of 2026-12-13 (docs/security-scans.md): 123 working-tree matches in tests, fixtures and tooling, all false positives; §183 checks each path allowlist is anchored.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "the signed-release test's unparseable placeholder private-key block",
+      "rules": [
+        "private-key"
+      ],
+      "reason": "e2e-signed-release.mjs proves the release tool refuses a file holding key material; the block it writes is a PEM header around made-up base64 that no key parser accepts.",
+      "evidence": "Checked 2026-12-13: not a key (no parser accepts it), and no production public key matches any key in the repository (docs/security-scans.md, 0.195).",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "the redaction test's made-up prefixed key",
+      "rules": [
+        "stripe-access-token"
+      ],
+      "reason": "unit-ai-timeline.mjs feeds the AI redactor a made-up rk_live_ string to prove it is removed before anything reaches a provider.",
+      "evidence": "The value is a literal in one unit test that asserts it is redacted; no Stripe integration exists in Rem0te. Triaged in the 2026-12-10 full scan.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "the warranty test's PEM header literal (the key is generated at run time)",
+      "rules": [
+        "private-key"
+      ],
+      "reason": "unit-warranty-vendors.mjs generates an EC key at run time and checks the PEM header the normaliser returns; the match is the header literal, not a key.",
+      "evidence": "Reading of the test: the key comes from crypto.generateKeyPairSync at run time and only the BEGIN line is a literal. Triaged in the 2026-12-10 full scan.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "gitleaks",
+      "allowlist": "RustDesk2.toml (relay public key only), removed in 0.19.9",
+      "rules": [
+        "generic-api-key"
+      ],
+      "reason": "A RustDesk client config committed by mistake in 560ffcd2 and removed in 94b6427e (0.19.9). Its key is the relay server's public key, which every client is given; it carries no password. History is not rewritten.",
+      "evidence": "Full-history triage 2026-12-10 (docs/security-scans.md, Secrets in history): the file holds only the relay public key; the path is anchored and the file no longer exists in the tree.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "apps/api/scripts/unit-*.mjs",
+      "reason": "API unit suites build fixtures with made-up secrets and feed refusal paths bidirectional and control characters on purpose; they never ship.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships. The API compiles only src and prisma (§183).",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "*_test.go",
+      "reason": "Go unit and Windows lab tests start processes and use math/rand on purpose; Semgrep's built-in list skips them and this file replaces that list.",
+      "evidence": "The re-run of 2026-12-10 read them: 18 dangerous-exec-command, one math-random-used and one string-to-int-signedness-cast, all in tests (docs/security-scans.md). Go never builds _test.go into the agent.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "tools/windows-installer/**/testdata/",
+      "reason": "The agent's test fixtures (signed grant samples and the like), made up for the Go tests.",
+      "evidence": "Go never builds or embeds testdata/; §183 checks the agent embeds only its trust root, icons and wua.ps1.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "apps/api/scripts/e2e-*.mjs",
+      "reason": "End-to-end suites run against a disposable stack with made-up credentials and keys; they never ship.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships. The API compiles only src and prisma (§183).",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "apps/api/scripts/lib/test-pki.mjs",
+      "reason": "The test PKI helper generates throwaway CAs and keys for the suites.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships. Only test suites import it.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/unit-*.mjs",
+      "reason": "Repository unit suites, including the scan gate's own fake findings and the register's test fixtures; they never ship.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships. Nothing under scripts/ is deployed.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "apps/web/scripts/",
+      "reason": "The console's browser suite, screenshot, video and screen-reader capture tooling and the docs bundler: development only, evaluating the page under test.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships. §18 and §44 guard the capture tooling; the standalone build carries none of it.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "docs/contracts/ticket-rmm-v1/examples/",
+      "reason": "The ticket-rmm-v1 contract's examples, signed with the TEST-ONLY keys, published for peers to reproduce.",
+      "evidence": "Review 2026-12-13: no example key matches a production public key (docs/security-scans.md); the in-app docs bundle reads only docs/*.md.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "apps/api/scripts/build-signed-installer.mjs",
+      "reason": "Release tooling that evaluates its own compiled module to build the installer.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/check-design-tokens.mjs",
+      "reason": "CI tooling that merges its own token tables.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/check-versions.mjs",
+      "reason": "CI tooling that builds patterns from its own constants.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/compat-wire.mjs",
+      "reason": "Compatibility tooling that builds patterns from its own constants.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/compat/capture-wire.mjs",
+      "reason": "Compatibility tooling that evaluates the agent script it is capturing, in a scratch stack.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/compat-agents.sh",
+      "reason": "Compatibility tooling that sets IFS for its own read loop.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships. ShellCheck still reads it (scripts/shell-files.mjs).",
+      "owner": "agit8or1",
+      "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/gen-api-reference.mjs",
+      "reason": "Docs tooling that joins paths from its own route table.",
+      "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
       "owner": "agit8or1",
       "review": "2027-06-16"
     }

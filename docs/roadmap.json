@@ -6708,10 +6708,15 @@
       "area": "security",
       "title": "Semgrep, Trivy and Gitleaks exceptions carry an owner and review date like the 0.224 register",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.225.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
       "readiness": "none",
-      "note": "Found adopting the standards (0.224): section 9 asks every exception for a justification, evidence, scope, review date and owner. .semgrep-gate.json has reasons but no owner or date, .trivyignore.yaml has statements and expiries but no owner, .gitleaks.toml allowlists by path or value with comments, and inline nosemgrep comments carry a reason only. sec.scan-exceptions-register covers the four 0.224 tools only."
+      "note": "0.225 (§220, standards §9): every Semgrep, Trivy and Gitleaks exception now has a justification, evidence, scope, owner and review date. Inline `nosemgrep` comments are registered in .scan-exceptions.json one rule per file with a count, like the 0.224 ShellCheck, Ruff and Bandit entries, and a bare or rule-less one anywhere Semgrep reads fails as a blanket suppression. Each .trivyignore.yaml entry (kind, id, path; review = its expired_at), each .gitleaks.toml allowlist (description and target rules) and each .semgrepignore pattern has a register entry, reconciled one to one. .semgrep-gate.json carries evidence, owner and review in place, and scan-gate refuses it without them. scripts/lib/scan-exceptions.mjs is the shared validator; check-security-invariants §219 and §220 (CI's check job) fail on a missing field, a passed review date, or an unlisted or stale entry. 74 register entries (9 from 0.224, 37 Semgrep, 4 Trivy, 9 Gitleaks, 15 .semgrepignore), reviews 2027-06-10 (Trivy's expiries, unchanged) and 2027-06-16. No exception was dropped or widened. Tested by unit-security-scans.mjs; readiness none: the native files Trivy and Gitleaks read are byte-for-byte unchanged, and the Semgrep gate's stricter file reading has not run on GitHub yet."
     },
     {
       "id": "sec.remediation-targets",
@@ -6732,6 +6737,16 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.224: Dependabot updates the workflows' actions, but the scanners security-scans.yml downloads by version and SHA-256 (Gitleaks, OSV-Scanner, Trivy, and from 0.224 ShellCheck, cargo-audit and Ruff) and .github/bandit-requirements.txt have no automated update; a stale scanner keeps passing on old rules. Each is bumped by hand today."
+    },
+    {
+      "id": "sec.semgrep-large-files",
+      "area": "security",
+      "title": "Semgrep reads the repository's files over 1 MB",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.225 (§220): Semgrep skips any file over --max-target-bytes, 1,000,000 bytes by default (Semgrep's documented default; not yet confirmed against a run's list of skipped files), and security-scans.yml does not set it. scripts/check-security-invariants.mjs (1.9 MB) and CHANGELOG.md (2.3 MB) are therefore never read by Semgrep. Neither ships, but the invariants script is the CI check every protection relies on. Either raise the limit for those files or record them as known unscanned in .semgrep-gate.json with the §9 fields."
     },
     {
       "id": "sec.exploithound",

@@ -281,6 +281,9 @@ console.log('\nSemgrep gate (0.195)');
     ({ version: '2.1.0', runs: [{ tool: { driver: { name: 'Semgrep OSS', rules } }, invocations, results }] });
   const rules = [rule('r.high', 'error', 'HIGH'), rule('r.custom', 'error'), rule('r.med', 'error', 'MEDIUM'), rule('r.low', 'error', 'LOW'), rule('r.warn', 'warning', 'HIGH')];
   const none = { accepted: [], knownParseErrors: [] };
+  // 0.225 (§220): every entry carries evidence, an owner and a review date.
+  const soon = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const gov = { evidence: 'triaged in this test', owner: 'agit8or1', review: soon };
   const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
   t('a clean report passes', () => assert.deepEqual(blocks(gateSemgrep(report([], rules), none)), []));
   t('an error-level, high-confidence result blocks', () => assert.deepEqual(blocks(gateSemgrep(report([res('r.high', 'a.ts', 1)], rules), none)), ['r.high']));
@@ -291,21 +294,28 @@ console.log('\nSemgrep gate (0.195)');
   });
   t('an inline nosemgrep (a SARIF suppression) is not a finding', () => assert.deepEqual(gateSemgrep(report([res('r.high', 'a.ts', 1, { suppressions: [{ kind: 'inSource' }] })], rules), none), []));
   t('an accepted exception names one rule at one path, and only that', () => {
-    const ex = readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'a.ts', reason: 'triaged: constant input only' }] }));
+    const ex = readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'a.ts', reason: 'triaged: constant input only', ...gov }] }));
     assert.deepEqual(blocks(gateSemgrep(report([res('r.high', 'a.ts', 1), res('r.high', 'b.ts', 1)], rules), ex)), ['r.high']);
     assert.equal(gateSemgrep(report([res('r.high', 'a.ts', 1)], rules), ex)[0].blocking, false);
   });
   t('an exception without a reason, rule or path is refused', () => {
-    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'a.ts' }] })), /reason/);
-    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ path: 'a.ts', reason: 'long enough reason' }] })), /rule/);
-    assert.throws(() => readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: 'x.yml', reason: 'short' }] })), /reason/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'a.ts', ...gov }] })), /reason/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ path: 'a.ts', reason: 'long enough reason', ...gov }] })), /rule/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: 'x.yml', reason: 'short', ...gov }] })), /reason/);
     assert.throws(() => readSemgrepExceptions('{not json'));
+  });
+  t('0.225 (§220): an exception without evidence, an owner or a review date, or whose review date has passed, is refused', () => {
+    const pe = (o) => JSON.stringify({ knownParseErrors: [{ path: 'x.yml', reason: 'Semgrep cannot parse this expression syntax', ...gov, ...o }] });
+    assert.ok(readSemgrepExceptions(pe({})));
+    for (const [o, re] of [[{ evidence: undefined }, /evidence/], [{ owner: '' }, /owner/], [{ review: undefined }, /review/], [{ review: '2026-02-30' }, /review/]]) assert.throws(() => readSemgrepExceptions(pe(o)), re, JSON.stringify(o));
+    assert.throws(() => readSemgrepExceptions(pe({}), new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10)), /has passed/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ accepted: [{ rule: 'r.high', path: 'src/', reason: 'a directory is never one path', ...gov }] })), /one repository file/);
   });
   t('a scan that did not complete blocks', () => assert.deepEqual(blocks(gateSemgrep(report([], rules, [{ executionSuccessful: false }]), none)), ['execution']));
   t('a file Semgrep could not scan blocks unless listed, with a reason', () => {
     const inv = [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'error', descriptor: { id: 'Syntax error' }, message: { text: 'Syntax error at line .github/workflows/lab-windows.yml:12' } }] }];
     assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), none)), ['Syntax error']);
-    const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/lab-windows.yml', reason: 'Semgrep internal matching error, covered by actionlint' }] }));
+    const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/lab-windows.yml', reason: 'Semgrep internal matching error, covered by actionlint', ...gov }] }));
     assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), ex)), []);
     const note = [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'note', message: { text: 'rules loaded' } }] }];
     const rows = gateSemgrep(report([], rules, note), none); assert.equal(rows.length, 1); assert.equal(rows[0].blocking, false);
@@ -317,7 +327,7 @@ console.log('\nSemgrep gate (0.195)');
     const rows = gateSemgrep(report([], rules, inv), none);
     assert.deepEqual(blocks(rows), ['Syntax error', 'Internal matching error']);
     assert.ok(rows.every((r) => !/\n/.test(r.where)), 'one line per row');
-    const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/ci.yml', reason: 'expression syntax, audited in full elsewhere' }] }));
+    const ex = readSemgrepExceptions(JSON.stringify({ knownParseErrors: [{ path: '.github/workflows/ci.yml', reason: 'expression syntax, audited in full elsewhere', ...gov }] }));
     assert.deepEqual(blocks(gateSemgrep(report([], rules, inv), ex)), ['Syntax error']);
   });
   t('every shell script listed as a known parse error passes bash -n, as its reason says', () => {
@@ -350,6 +360,7 @@ console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
   const { gateShellcheck, gateCargoAudit, gateBandit, gateRuff } = await import('./scan-gate.mjs');
   const { readScanExceptions, inlineSuppressions, reconcileExceptions } = await import('./lib/scan-exceptions.mjs');
   const { isShellScript, trackedShellFiles, extractAgent, REQUIRED_SHELL_FILES, SHIPPED, MIN_SHELL_FILES } = await import('./shell-files.mjs');
+  const { inlineScannedFiles } = await import('./lib/scan-exceptions-repo.mjs');
   const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
   const files = [...REQUIRED_SHELL_FILES, ...Array.from({ length: MIN_SHELL_FILES }, (_, i) => `x/${i}.sh`), ...SHIPPED.map((n) => `/tmp/shipped/${n}`)];
 
@@ -449,11 +460,10 @@ console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
   t('the repository register reads clean and matches every inline suppression in the files the tools scan', () => {
     const r = readScanExceptions(readFileSync(join(ROOT, '.scan-exceptions.json'), 'utf8'));
     assert.deepEqual(r.problems, []);
-    const py = execFileSync('git', ['ls-files', '-z', '*.py'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
-    const pub = readdirSync(join(ROOT, 'apps/api/src/public')).filter((n) => n.endsWith('.ts')).map((n) => `apps/api/src/public/${n}`);
-    const scanned = [...trackedShellFiles(ROOT), ...pub].map((p) => ({ tool: 'shellcheck', path: p }))
-      .concat(py.flatMap((p) => [{ tool: 'ruff', path: p }, { tool: 'bandit', path: p }]))
-      .map((f) => ({ ...f, text: readFileSync(join(ROOT, f.path), 'utf8') }));
+    // From 0.225 (§220) the files Semgrep reads are gathered with the rest, in one place.
+    const scanned = inlineScannedFiles(ROOT);
+    for (const tool of ['shellcheck', 'ruff', 'bandit', 'semgrep']) assert.ok(scanned.some((f) => f.tool === tool), tool);
+    assert.ok(scanned.some((f) => f.tool === 'shellcheck' && f.path === 'apps/api/src/public/posix-installers.ts'));
     assert.deepEqual(reconcileExceptions(r.entries, scanned), []);
   });
   t('the workflow runs the four scanners, pinned and checksum verified, each gated by scan-gate.mjs', () => {
@@ -464,6 +474,93 @@ console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
       assert.ok(body.includes(`scan-gate.mjs ${gate}`), `${job}: no gate`);
       assert.ok(/sha256sum -c -|--require-hashes/.test(body), `${job}: no checksum`);
     }
+  });
+}
+
+console.log('\nSemgrep, Trivy and Gitleaks exceptions in the register (0.225, §220)');
+{
+  const lib = await import('./lib/scan-exceptions.mjs');
+  const { repositoryExceptionProblems, semgrepScannedFiles } = await import('./lib/scan-exceptions-repo.mjs');
+  const T = '2026-12-17';
+  const g = { reason: 'a reason of twenty characters or more', evidence: 'what shows it', owner: 'agit8or1', review: '2027-06-16' };
+  const reg = (...e) => JSON.stringify({ exceptions: e });
+  t('Semgrep inline: each named rule is found, with its line; a mention in backticks is not a suppression', () => {
+    const r = lib.inlineSuppressions('semgrep', 'a.ts', 'x\n  // nosemgrep: a.b.regex-dos, c.tls -- constant input (0.187)\nnew RegExp(x)\nsee the `nosemgrep` comment\n');
+    assert.deepEqual(r.found.map((s) => [s.rule, s.line]), [['a.b.regex-dos', 2], ['c.tls', 2]]);
+    assert.deepEqual(r.problems, []);
+    assert.deepEqual(lib.inlineSuppressions('semgrep', 'p.tsx', '{/* nosemgrep: g.secrets.x -- help text; no key (0.187) */}\n').found.map((s) => s.rule), ['g.secrets.x']);
+  });
+  t('Semgrep inline: a bare mark, one with no rule, one with no inline reason, and the short nosem form are refused', () => {
+    for (const l of ['x(); // nosemgrep', '# nosemgrep -- reason only', '// NOSEMGREP', 'see the inline nosemgrep, here', 'a nosem b']) {
+      assert.match(lib.inlineSuppressions('semgrep', 'a.ts', `${l}\n`).problems.join(), /blanket/, l);
+    }
+    assert.match(lib.inlineSuppressions('semgrep', 'a.ts', '// nosemgrep: a.rule\n').problems.join(), /reason inline/);
+    assert.deepEqual(lib.inlineSuppressions('semgrep', 'a.ts', '// nosemgrep: a.rule\n').found, []);
+  });
+  t('Semgrep inline: reconciled per rule and file like the other inline tools', () => {
+    const f = [{ tool: 'semgrep', path: 'a.ts', text: '// nosemgrep: a.rule -- why it is safe\nx\n// nosemgrep: a.rule -- again\n' }];
+    const e = { tool: 'semgrep', rule: 'a.rule', path: 'a.ts', count: 2, ...g };
+    assert.deepEqual(lib.reconcileExceptions([e], f), []);
+    assert.match(lib.reconcileExceptions([{ ...e, count: 1 }], f).join(), /says 1 inline, the file has 2/);
+    assert.match(lib.reconcileExceptions([], f).join(), /does not list/);
+    assert.match(lib.reconcileExceptions([e], []).join(), /nothing inline uses it/);
+  });
+  const tri = `secrets:\n  - id: gcp-service-account\n    paths:\n      - "a/page.tsx"\n    statement: "help text"\n    expired_at: 2027-06-10\n\nmisconfigurations:\n  # a comment\n  - id: DS-0002\n    paths:\n      - ".oss/Dockerfile"\n      - "b/Dockerfile"\n    statement: "never deployed"\n    expired_at: 2027-06-10\n`;
+  const te = (kind, rule, path, o = {}) => ({ tool: 'trivy', kind, rule, path, ...g, review: '2027-06-10', ...o });
+  const tAll = [te('secrets', 'gcp-service-account', 'a/page.tsx'), te('misconfigurations', 'DS-0002', '.oss/Dockerfile'), te('misconfigurations', 'DS-0002', 'b/Dockerfile')];
+  t('Trivy: every entry and path of .trivyignore.yaml needs its register entry, with the expiry as its review date', () => {
+    assert.equal(lib.parseTrivyIgnore(tri).length, 2);
+    assert.deepEqual(lib.reconcileTrivyIgnore(tAll, tri), []);
+    assert.match(lib.reconcileTrivyIgnore(tAll.slice(0, 2), tri).join(), /b\/Dockerfile: in \.trivyignore\.yaml/);
+    assert.match(lib.reconcileTrivyIgnore([...tAll.slice(0, 2), te('misconfigurations', 'DS-0002', 'b/Dockerfile', { review: '2027-06-16' })], tri).join(), /not the file's expired_at/);
+    assert.match(lib.reconcileTrivyIgnore([...tAll, te('secrets', 'aws-key', 'x.ts')], tri).join(), /not in \.trivyignore\.yaml/);
+    assert.match(lib.reconcileTrivyIgnore([], 'secrets:\n  - id: x\n    statement: "s"\n    expired_at: 2027-01-01\n').join(), /names no paths/);
+  });
+  t('Trivy: a file this cannot read is refused, not taken as empty', () => {
+    assert.throws(() => lib.parseTrivyIgnore('secrets:\n  - id: x\n    purls: [a]\n'), /not understood/);
+    assert.throws(() => lib.parseTrivyIgnore('rules:\n  - id: x\n'), /unknown section/);
+    assert.throws(() => lib.parseTrivyIgnore('  - id: x\n'), /outside a section/);
+  });
+  const gtoml = `title = "x"\n[extend]\nuseDefault = true\n\n# why\n[[allowlists]]\ndescription = "labels, not secrets"\ntargetRules = ["generic-api-key"]\nregexTarget = "secret"\nregexes = ['''^rem0te-[a-z]+$''']\n\n[[allowlists]]\ndescription = "test fixtures"\ntargetRules = ["generic-api-key", "jwt"]\npaths = [\n  '''^a\\.mjs$''',\n]\n`;
+  const ge = (allowlist, rules) => ({ tool: 'gitleaks', allowlist, rules, ...g });
+  t('Gitleaks: every allowlist needs its register entry naming the same rules; a stale entry is refused', () => {
+    assert.deepEqual(lib.parseGitleaksAllowlists(gtoml).map((a) => [a.description, a.targetRules]), [['labels, not secrets', ['generic-api-key']], ['test fixtures', ['generic-api-key', 'jwt']]]);
+    const ok = [ge('labels, not secrets', ['generic-api-key']), ge('test fixtures', ['jwt', 'generic-api-key'])];
+    assert.deepEqual(lib.reconcileGitleaks(ok, gtoml), []);
+    assert.match(lib.reconcileGitleaks(ok.slice(0, 1), gtoml).join(), /test fixtures: in \.gitleaks\.toml/);
+    assert.match(lib.reconcileGitleaks([ok[0], ge('test fixtures', ['jwt'])], gtoml).join(), /the register names rules jwt/);
+    assert.match(lib.reconcileGitleaks([...ok, ge('gone allowlist', ['jwt'])], gtoml).join(), /no \.gitleaks\.toml allowlist/);
+    assert.match(lib.reconcileGitleaks(ok, gtoml.replace('description = "test fixtures"\n', '')).join(), /no description/);
+  });
+  t('.semgrepignore: every pattern but Semgrep\'s restated defaults needs its entry; a stale one is refused', () => {
+    const si = ':include .gitignore\nnode_modules/\ndist/\n.next/\n# tests\nscripts/unit-*.mjs\n*_test.go\n';
+    const se = (pattern) => ({ tool: 'semgrepignore', pattern, ...g });
+    assert.deepEqual(lib.parseSemgrepIgnore(si), ['scripts/unit-*.mjs', '*_test.go']);
+    assert.deepEqual(lib.reconcileSemgrepIgnore([se('scripts/unit-*.mjs'), se('*_test.go')], si), []);
+    assert.match(lib.reconcileSemgrepIgnore([se('scripts/unit-*.mjs')], si).join(), /\*_test\.go: in \.semgrepignore/);
+    assert.match(lib.reconcileSemgrepIgnore([se('scripts/unit-*.mjs'), se('*_test.go'), se('apps/')], si).join(), /not in \.semgrepignore/);
+    assert.match(lib.reconcileSemgrepIgnore([], `${si}!keep.mjs\n`).join(), /negated/);
+  });
+  t('the register: the new entry shapes are checked, and each missing §9 field or passed review date is named', () => {
+    const entries = [{ tool: 'semgrep', rule: 'a.rule', path: 'a.ts', count: 1, ...g }, tAll[0], ge('labels, not secrets', ['generic-api-key']), { tool: 'semgrepignore', pattern: '*_test.go', ...g }];
+    assert.deepEqual(lib.readScanExceptions(reg(...entries), T).problems, []);
+    for (const [e, re] of [[{ ...entries[0], path: 'src/' }, /path/], [{ ...tAll[0], kind: 'rules' }, /kind/], [{ ...tAll[0], count: 1 }, /no count/],
+      [{ ...entries[2], rules: [] }, /rules must list/], [{ ...entries[2], path: 'x' }, /scoped by its allowlist/], [{ ...entries[3], pattern: 'node_modules/' }, /default/],
+      [{ ...entries[3], owner: undefined }, /owner/], [{ ...entries[2], evidence: '' }, /evidence/], [{ ...entries[1], review: undefined }, /review/]]) {
+      assert.match(lib.readScanExceptions(reg(e), T).problems.join('\n'), re, JSON.stringify(e));
+    }
+    assert.match(lib.readScanExceptions(reg(entries[2]), '2027-06-17').problems.join(), /has passed/);
+    assert.match(lib.readScanExceptions(reg(entries[3], entries[3]), T).problems.join(), /listed twice/);
+  });
+  t('the files Semgrep reads leave out what .semgrepignore excludes, by git\'s own matching', () => {
+    const files = semgrepScannedFiles(ROOT);
+    assert.ok(files.includes('apps/api/src/common/text.ts') && files.includes('docs/security-scans.md'));
+    assert.ok(!files.includes('scripts/unit-security-scans.mjs') && !files.some((f) => f.endsWith('_test.go')) && !files.some((f) => f.startsWith('apps/web/scripts/')));
+  });
+  t('the repository: every Semgrep, Trivy, Gitleaks and .semgrepignore exception is registered with its §9 fields, and nothing is stale', () => {
+    const r = repositoryExceptionProblems(ROOT);
+    assert.deepEqual(r.problems, []);
+    for (const tool of ['semgrep', 'trivy', 'gitleaks', 'semgrepignore']) assert.ok(r.entries.some((e) => e.tool === tool), tool);
   });
 }
 

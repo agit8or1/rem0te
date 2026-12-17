@@ -7902,4 +7902,49 @@ two Ruff findings, and on 0.224 on none. **The jobs themselves had not run on
 GitHub when this was written**; their first run is the evidence that the
 installs and checksums work there.
 
+
+§220 (0.225) brings the exceptions of the other scanners under the same
+rule as §219's register (ENGINEERING_STANDARDS.md §9: every retained
+exception has a justification, evidence, scope, review date and owner).
+Before 0.225 `.semgrep-gate.json` had reasons and no owner or date,
+`.trivyignore.yaml` statements and expiries and no owner, `.gitleaks.toml`
+comments only, and the inline `nosemgrep` comments a short reason only;
+none of them could expire into a failure except Trivy's.
+- **One register.** `.scan-exceptions.json` now also lists every inline
+  Semgrep suppression (one rule at one file, with how many lines, as for
+  ShellCheck), every `.trivyignore.yaml` entry by section, id and path,
+  every `.gitleaks.toml` allowlist by its description and the rules it
+  targets, and every `.semgrepignore` pattern (Semgrep's restated defaults,
+  dependencies and build output, aside). Each has a reason, evidence, an
+  owner and a review date at most a year ahead. Trivy's review date is the
+  entry's own `expired_at`: one date, in both files. The native files are
+  what the tools read and are unchanged; the register is reconciled with
+  them one to one, so an allowlist or ignore added without its entry, or an
+  entry left behind, fails.
+- **`.semgrep-gate.json` keeps its entries** and they carry the same fields
+  in place; `scan-gate.mjs` refuses the file, and so blocks the Semgrep
+  gate, when one is missing or its review date has passed.
+- **A Semgrep suppression is found the way Semgrep finds it**: the word
+  after a space, any case, anywhere on a line of any file
+  `.semgrepignore` does not exclude (git's own ignore matching), Markdown
+  and JSON included, because Semgrep does not check for a comment. One
+  that names no rule suppresses every rule on its line and is refused as a
+  blanket; so is one without its short reason inline. Documentation that
+  only mentions the word writes it in backticks. 0.225 rewrote 58 such
+  mentions in `docs/security-scans.md`, one comment in `scan-gate.mjs` and
+  the roadmap note that named it; each had been a real, if harmless,
+  suppression of its own line.
+- **One shared validator.** `governanceProblems()` in
+  `scripts/lib/scan-exceptions.mjs` decides the §9 fields for the register
+  and `.semgrep-gate.json` alike, and the date check uses the day the check
+  runs, so a review date passing fails the next run of CI's `check` job.
+
+Proof: `unit-security-scans.mjs` (CI) feeds each reconciliation a missing,
+stale, miscounted and mismatched entry, a passed and an absent review date,
+an unreadable `.trivyignore.yaml`, bare and rule-less Semgrep marks, and
+reads the repository's own files clean. Nothing was dropped or widened: the
+65 new entries describe exactly what the files already held (37 Semgrep
+rule-and-file pairs covering 42 comment lines and 46 rule suppressions, 4
+Trivy, 9 Gitleaks, 15 `.semgrepignore` patterns), beside the nine of 0.224.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

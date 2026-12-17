@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.224.2",
+  "version": "0.225.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 419,
+    "items": 420,
     "development": 93,
     "testing": 52,
     "readiness": 13
   },
-  "tracked": 463,
+  "tracked": 464,
   "futureItems": 44,
-  "grades": 433,
+  "grades": 434,
   "levels": {
     "implementation": {
-      "complete": 406,
+      "complete": 407,
       "substantial": 0,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 322,
+      "automated": 323,
       "none": 44
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 366
+      "none": 367
     }
   },
   "builtUntested": [
@@ -371,7 +371,8 @@
     "sec.scan-cargo-audit",
     "sec.scan-bandit",
     "sec.scan-ruff",
-    "sec.scan-exceptions-register"
+    "sec.scan-exceptions-register",
+    "sec.scan-exceptions-unified"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -398,9 +399,9 @@
     "dm.apple-attested-identity-real",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
-    "sec.scan-exceptions-unified",
     "sec.remediation-targets",
-    "sec.scanner-version-updates"
+    "sec.scanner-version-updates",
+    "sec.semgrep-large-files"
   ],
   "future": [
     {
@@ -706,7 +707,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 187,
+      "items": 188,
       "development": 90,
       "testing": 47,
       "readiness": 7
@@ -4292,8 +4293,8 @@
       "id": "sec.scan-exceptions-unified",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -4306,6 +4307,14 @@
     },
     {
       "id": "sec.scanner-version-updates",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.semgrep-large-files",
       "area": "security",
       "scope": "current",
       "development": 0,

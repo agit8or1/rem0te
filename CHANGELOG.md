@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.225.0] — 2026-12-17 · *Concordance*
+
+**Semgrep, Trivy and Gitleaks exceptions carry a justification, evidence, scope, owner and review date, in the one register (§220, standards §9).** 0.224 gave ShellCheck, Ruff, Bandit and cargo-audit exceptions those five fields in `.scan-exceptions.json`. The older scanners' exceptions did not have them: `.semgrep-gate.json` had reasons and no owner or date, `.trivyignore.yaml` statements and expiries and no owner, `.gitleaks.toml` only comments, and the 42 inline `nosemgrep` comments a short reason only. Nothing but Trivy's own expiry could make one of them fall due.
+
+- **The register now covers them all.** `.scan-exceptions.json` gains 65 entries: every inline Semgrep suppression, one rule at one file with how many lines (37 entries over 42 comment lines, 46 rule suppressions), exactly as ShellCheck's; every `.trivyignore.yaml` entry by section, id and path (4); every `.gitleaks.toml` allowlist by its description and target rules (9); and every `.semgrepignore` pattern (15; the four restated Semgrep defaults, dependencies and build output, are not exceptions). Each reason and piece of evidence is the triage already on record: the 2026-12-10 full scan, the per-alert table of 2026-12-11 (alert numbers cited) and the 2026-12-13 secret review. Owner agit8or1, as in 0.224; reviews 2027-06-16, and for Trivy its own `expired_at` (2027-06-10, not moved), which must be the same date in both files.
+- **The native files are unchanged** for Trivy and Gitleaks: they are what the tools read, and a field they do not know is at best ignored. The register is reconciled with them one to one, so an ignore or allowlist added without its entry fails, and so does an entry whose exception is gone. `.semgrep-gate.json`, read only by `scan-gate.mjs`, carries `evidence`, `owner` and `review` in each entry, and `scan-gate.mjs` refuses the file (blocking the Semgrep gate) when one is missing or has passed.
+- **Inline `nosemgrep`: registered, not rewritten.** Putting the fields into each comment would have edited 42 lines of shipped code, the Windows agent's among them. Each rule at each file is counted instead, like ShellCheck's suppressions. The check finds the comment the way Semgrep does: the word after a space, any case, on any line of any file `.semgrepignore` does not exclude (matched with git's own ignore rules), Markdown and JSON included, because Semgrep honours it outside comments too. One naming no rule silences every rule on its line and is refused as a blanket; one without its inline reason is refused.
+- **Found doing it.** 58 rows of `docs/security-scans.md` (they read "inline" then the word unquoted after a space), a comment in `scan-gate.mjs` and the roadmap note of this item were real blanket suppressions of their own lines by that rule. Harmless (a documentation line, a comment), but exactly the shape the standards forbid; the word is now in backticks in each.
+- **One validator.** `governanceProblems()` in `scripts/lib/scan-exceptions.mjs` decides the five fields for the register and `.semgrep-gate.json` alike: a reason of 20 characters or more, evidence, an owner, a real review date not passed on the day CI runs and at most a year away. `scripts/lib/scan-exceptions-repo.mjs` gathers the files once, for `check-security-invariants.mjs` and `unit-security-scans.mjs`; §219 now uses it too, so its inline reconciliation includes Semgrep's.
+
+Not changed: what any scanner reads or blocks, and every exception's scope. Nothing was dropped or widened.
+
+**§220** (`check-security-invariants.mjs`) holds the repository's exceptions clean and the validator's shape. `unit-security-scans.mjs` (CI) adds 11 checks (66 in all): Semgrep marks found, bare and rule-less ones refused, a backticked mention ignored; Trivy, Gitleaks and `.semgrepignore` reconciliation with missing, stale and mismatched entries; an unreadable `.trivyignore.yaml` refused rather than read as empty; the register's new entry shapes; `.semgrep-gate.json` without evidence, owner or review, or past its review date, refused; the repository's own files clean.
+
+Verified here: `unit-security-scans.mjs` 66/0; `check-security-invariants.mjs` all hold. No scanner was run for this release: Trivy's and Gitleaks' files are byte-for-byte unchanged, and the Semgrep gate's stricter reading of `.semgrep-gate.json` is proved by the unit tests, not yet by a run on GitHub. No dependency changed.
+
+Also found: Semgrep skips files over 1 MB by default and the workflow does not raise the limit, so `check-security-invariants.mjs` (1.9 MB) and `CHANGELOG.md` (2.3 MB) are not read by it (`sec.semgrep-large-files`, from Semgrep's documented default, not yet confirmed against a run). The register check reads every file regardless of size.
+
+Roadmap: `sec.scan-exceptions-unified` (complete, automated), `sec.semgrep-large-files` (new, not started)
+
 ## [0.224.2] — 2026-12-17 · *Rubric*
 
 A tooling fix: a release evidence bundle records the security invariants as passing again, and every release from 0.104.0 to 0.224.0 now has its draft GitHub release.
@@ -45,6 +65,7 @@ Tests: e2e-patch-assignment 77 passed, 0 failed, on separate scratch databases.
 
 Roadmap: `ops.e2e-patch-assignment-window` (new, complete)
 
+||||||| parent of 9371a9ac (v0.225.0 Concordance: Semgrep, Trivy and Gitleaks exceptions carry a justification, evidence, scope, owner and review date in the one register (§220, sec.scan-exceptions-unified))
 ## [0.224.0] — 2026-12-16 · *Rubric*
 
 **The owner's engineering standards, and the four scanners they require that this repository lacked (§219).** The owner issued engineering, security and code-quality standards on 2026-12-16. They are committed verbatim as `ENGINEERING_STANDARDS.md` at the repository root (not under `docs/`, so the in-app docs bundle is unchanged), with one added subsection under section 12, *In this repository*, mapping each standard to where Rem0te already enforces it and saying plainly what is not in place: no ExploitHound integration or results exist here; the daily, weekly and monthly reviews are external processes this repository cannot evidence; nothing tracks the section 9 remediation targets. `CLAUDE.md` and `AGENTS.md` now point every change at the standards and ask for the section 11 report.

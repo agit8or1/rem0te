@@ -28,7 +28,9 @@
  *   file Semgrep could not fully read (an error notification, or a syntax or
  *   internal matching error, which Semgrep reports as warnings) blocks unless
  *   the same file lists it as a known parse error, with a reason. Every other result
- *   and notification is listed, not blocking.
+ *   and notification is listed, not blocking. From 0.225 (§220) every entry
+ *   there also needs evidence, an owner and a review date not passed, or
+ *   the file is refused and the gate blocks.
  *
  * - ShellCheck (0.224, §219): a comment at `error` or `warning` level (a
  *   parse error is an error). The file list it scanned must be given and
@@ -59,7 +61,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readScanExceptions } from './lib/scan-exceptions.mjs';
+import { readScanExceptions, semgrepGateProblems } from './lib/scan-exceptions.mjs';
 import { MIN_SHELL_FILES, REQUIRED_SHELL_FILES, SHIPPED } from './shell-files.mjs';
 
 const SEMGREP_EXCEPTIONS = process.env.SEMGREP_EXCEPTIONS ?? '.semgrep-gate.json';
@@ -172,13 +174,20 @@ export function gateGovulncheck(objects) {
   return rows;
 }
 
-/** .semgrep-gate.json: the documented exceptions (0.195). Every entry needs a reason. */
-export function readSemgrepExceptions(text) {
+/**
+ * .semgrep-gate.json: the documented exceptions (0.195). Every entry needs a
+ * reason and, from 0.225 (§220, standards §9), evidence, an owner and a review
+ * date that has not passed; otherwise the file is refused and the gate blocks.
+ * `today` is YYYY-MM-DD (UTC).
+ */
+export function readSemgrepExceptions(text, today = new Date().toISOString().slice(0, 10)) {
   const cfg = JSON.parse(text);
   const accepted = cfg.accepted ?? [], parse = cfg.knownParseErrors ?? [];
   if (!Array.isArray(accepted) || !Array.isArray(parse)) throw new Error('semgrep exceptions: accepted and knownParseErrors must be arrays');
   for (const e of accepted) if (typeof e?.rule !== 'string' || typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: an accepted entry needs rule, path and a reason (${JSON.stringify(e)})`);
   for (const e of parse) if (typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: a known parse error needs path and a reason (${JSON.stringify(e)})`);
+  const problems = semgrepGateProblems(cfg, today);
+  if (problems.length) throw new Error(`semgrep exceptions: ${problems.join('; ')}`);
   return { accepted, knownParseErrors: parse };
 }
 
@@ -213,7 +222,7 @@ export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors
       }
     }
     for (const r of run.results) {
-      if (Array.isArray(r.suppressions) && r.suppressions.length) continue; // inline nosemgrep, each with its reason
+      if (Array.isArray(r.suppressions) && r.suppressions.length) continue; // an inline Semgrep suppression, each with its rule and reason
       const rule = ruleById.get(r.ruleId);
       const level = r.level ?? rule?.defaultConfiguration?.level ?? 'warning';
       const conf = confidenceOf(rule);
