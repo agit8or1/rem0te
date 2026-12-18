@@ -5,6 +5,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.3] — 2026-12-18 · *Undertow*
+
+**A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.
+
+- **One transaction.** The ending update, the read of the byte counts it records, and the `activityLog` row now commit together or not at all. The row is built by a new `endEntry()` with `AuditService.entry()`, and its fields are unchanged: ids, shell, reason, durations, byte counts, never input or output. If the row cannot be written, the ending rolls back, the session stays live, and *End session* gets **`503 AUDIT_UNAVAILABLE`** ("This was not done: the audit log could not be written. Try again shortly.").
+- **Frames after the commit.** A session's frames are deleted once the ending has committed. The sweep already deletes the frames of every ended session.
+- **The sweep keeps going.** One session whose ending cannot be recorded no longer stops the pass from settling the others. It stays live and is tried on the next pass. The first error is rethrown when the pass is done, so it reaches the sweep's existing `sweep: …` warning, and the module still logs only its three fixed warnings.
+- **What it costs.** While the audit log cannot be written, a session past its limit stays live until a pass can record its ending. Its shell keeps running until then. An ending nobody can account for is worse than a late one, the same trade-off §226 made. Idle expiry is still checked on every read, input and Keep alive, through `settle()`.
+
+**Evidence.**
+- `e2e-terminal.mjs`: 87/0, three runs on a scratch database. A new section puts a trigger on the scratch database that refuses the audit insert for one session:
+  - *End session* gets 503 `AUDIT_UNAVAILABLE`, the session is still live and no ending is audited;
+  - with the trigger dropped, the same close ends it, audited exactly once;
+  - in the sweep, a second session past its hard limit at the same moment ends and is audited while the blocked one stays live, then ends on a later pass, audited once.
+- The same section against 0.233.2's service fails five checks: the close answers 200 and leaves an ended session with no audit row.
+- `unit-terminal` 66/0. On scratch databases: `e2e-isolation-review` 244/0, `e2e-route-object-scope` 969/0, `e2e-standard-agent-read-only` 37/0, `e2e-files` 86/0.
+- **§227** checks:
+  - `end()` writes both inside one `$transaction`, never through `audit.log`;
+  - the 503 is thrown inside the transaction;
+  - the sweep continues past a failure and rethrows after the pass;
+  - the e2e proof exists.
+
+No dependency or schema changed. A patch release: no new route.
+
+Roadmap: `sec.terminal-end-audit-atomic` (complete)
+
 ## [0.233.2] — 2026-12-18 · *Undertow*
 
 **A file transfer is never ended without its audit row (§226, `sec.file-transfer-end-audit-atomic`).** Fixing 0.233.1's e2e race showed why the race existed. `FileTransferService.end()` ended the transfer with a conditional update, deleted its chunks, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a transfer that was cancelled, revoked, paused, expired or completed, with no `FILE_TRANSFER_*` row. The audit log, the transfer's own *Audit log* link and anyone reviewing it afterwards would see a request and then nothing.

@@ -8265,4 +8265,29 @@ ended transfer with no audit row. This script checks that `end()` writes both
 inside one transaction, never through `audit.log`, and that the sweep's loop
 keeps going past a failure.
 
+§227 (0.233.3) is a background terminal's ending and its audit row, written
+together (`sec.terminal-end-audit-atomic`), as §226 does for file transfers.
+Until 0.233.3, `TerminalService.end()` ended the session with a conditional
+update, deleted its frames, and only then called `AuditService.log`, which
+swallows a failed write. So a crash or a refused insert between the two left a
+session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*`
+row. The ending update, the read of its byte counts and the `activityLog` row
+(`AuditService.entry()`, built in `endEntry()`) are now one `$transaction`. A
+failed insert rolls the ending back, the session stays live, and the caller gets
+`503 AUDIT_UNAVAILABLE`. The frames are deleted after the commit, and the
+sweep deletes the frames of any ended session. The sweep settles every live
+session past one that fails and rethrows the first failure after the pass, for
+its one warning. The module still logs nothing else.
+
+Proof: `e2e-terminal.mjs` (CI) puts a trigger on its scratch database that
+refuses the audit insert for one session. *End session* then gets 503
+`AUDIT_UNAVAILABLE`, the session is still live and no ending is audited. Once
+the trigger is dropped, the same close ends it with exactly one row. In the
+sweep, a second session past its hard limit at the same moment ends and is
+audited while the blocked one stays live, and the blocked one then ends,
+audited once. Against 0.233.2's code the same section fails five checks: the
+close returns 200 and leaves an ended session with no audit row. This script
+checks that `end()` writes both inside one transaction, never through
+`audit.log`, and that the sweep's loop keeps going past a failure.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

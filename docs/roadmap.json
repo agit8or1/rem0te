@@ -7179,10 +7179,15 @@
       "area": "releases",
       "title": "A background terminal's ending and its audit row are written in one transaction",
       "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found doing sec.file-transfer-end-audit-atomic (0.233.2). TerminalService.end() (apps/api/src/remote-ops/terminal.service.ts) has the same shape: a conditional terminalSession.updateMany, then AuditService.log, which swallows a failure, so a crash or a refused insert between them leaves an ended terminal session with no audit row. The fix would follow §226: the update and AuditService.entry() in one $transaction, 503 AUDIT_UNAVAILABLE on failure, and a sweep that continues past a failure."
+      "note": "Found doing sec.file-transfer-end-audit-atomic (0.233.2). TerminalService.end() (apps/api/src/remote-ops/terminal.service.ts) has the same shape: a conditional terminalSession.updateMany, then AuditService.log, which swallows a failure, so a crash or a refused insert between them leaves an ended terminal session with no audit row. The fix would follow §226: the update and AuditService.entry() in one $transaction, 503 AUDIT_UNAVAILABLE on failure, and a sweep that continues past a failure. Done in 0.233.3 (§227): the ending update, the byte-count read and the activityLog row (AuditService.entry via endEntry) are one $transaction; a failed insert rolls the ending back and the caller gets 503 AUDIT_UNAVAILABLE; frames go after the commit (the sweep deletes any of an ended session); the sweep settles every session past one that fails and rethrows the first failure after the pass, so the module's three-warning log rule holds. Evidence: e2e-terminal 87/0 three runs on a scratch database, its new section refusing the audit insert with a trigger (close: 503, still live, no row; then ended, one row; sweep: the other session ends, the blocked one later, audited once); the same section against 0.233.2's code fails five checks (200 and an ended session with no row). unit-terminal 66/0, e2e-isolation-review 244/0, e2e-route-object-scope 969/0, e2e-standard-agent-read-only 37/0, e2e-files 86/0. Readiness none until deployed.",
+      "tests": [
+        "apps/api/scripts/e2e-terminal.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.233.3"
     }
   ]
 }
