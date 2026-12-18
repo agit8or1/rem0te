@@ -5,6 +5,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.2] — 2026-12-18 · *Undertow*
+
+**A file transfer is never ended without its audit row (§226, `sec.file-transfer-end-audit-atomic`).** Fixing 0.233.1's e2e race showed why the race existed. `FileTransferService.end()` ended the transfer with a conditional update, deleted its chunks, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a transfer that was cancelled, revoked, paused, expired or completed, with no `FILE_TRANSFER_*` row. The audit log, the transfer's own *Audit log* link and anyone reviewing it afterwards would see a request and then nothing.
+
+- **One transaction.** The ending update, the read of the size and SHA-256 it records, and the `activityLog` row (built by `AuditService.entry()`, as script approvals do) now commit together or not at all. If the row cannot be written, the ending rolls back, the transfer stays live, and the caller gets **`503 AUDIT_UNAVAILABLE`** ("This was not done: the audit log could not be written. Try again shortly."). This is the code `logOrFail` already uses.
+- **Chunks after the commit.** The transfer's chunks are deleted once the ending has committed (a completed fetch's still wait for the browser). The sweep already deletes the chunks of any transfer that is not live, so a failure here leaves nothing behind for long.
+- **The sweep keeps going.** One transfer whose ending cannot be recorded no longer stops the sweep's pass from settling the others: it stays live and is tried on the next pass. The first such error is rethrown once the pass is done, so it reaches the sweep's existing `sweep: …` warning. The remote-ops module's rule that it logs nothing but three fixed warnings (a §-check) still holds. The audit entry moved into its own `endEntry()` so the "never content" check still reads the row's fields.
+- **What it costs.** A transfer can stay live a little longer than its limit while the audit log cannot be written. That is the trade-off chosen: an ending nobody can account for is worse than a late one. Expiry is still enforced on every read and chunk, through `settle()`, as before.
+
+**Evidence.**
+- `e2e-files.mjs`: 86/0, three runs on a scratch database. A new section puts a trigger on the scratch database that refuses the audit insert for one transfer:
+  - a cancel gets 503 `AUDIT_UNAVAILABLE`, the transfer is still live and no ending is audited;
+  - with the trigger dropped, the same cancel ends it, audited exactly once;
+  - in the sweep, a second transfer due at the same moment ends and is audited while the blocked one stays live, then ends on a later pass, audited once.
+- The same section run against 0.233.1's service fails five checks: the cancel answers 200 and leaves an ended transfer with no audit row.
+- Other scratch-database suites that use file transfers: `e2e-isolation-review` 244/0, `e2e-route-object-scope` 969/0, `e2e-standard-agent-read-only` 37/0.
+- **§226** checks:
+  - `end()` writes both inside one `$transaction`, never through `audit.log`;
+  - the 503 is thrown inside the transaction;
+  - the sweep continues past a failure and rethrows after the pass;
+  - the e2e proof exists.
+
+  Three of its four checks fail against 0.233.1's code.
+
+**Not changed.** The background terminal's `end()` has the same shape and is a roadmap item of its own (`sec.terminal-end-audit-atomic`, not started).
+
+No dependency or schema changed. A patch release: no new route.
+
+Roadmap: `sec.file-transfer-end-audit-atomic` (complete), `sec.terminal-end-audit-atomic` (new, not started)
+
 ## [0.233.1] — 2026-12-18 · *Undertow*
 
 **The three medium Semgrep findings that the findings ledger recorded in 0.227 are fixed (`sec.semgrep-preexisting-findings`).** They were on main before the ledger existed. 0.227 recorded them from the first scan run, due by 2027-01-16. Nothing was suppressed or excepted: both pieces of code changed.

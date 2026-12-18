@@ -19411,6 +19411,30 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§225 The weekly quality run and its report (0.233)');
 }
 
+{
+  // §226 (0.233.2): a file transfer's ending and its audit row are one transaction; a failed row rolls the ending back.
+  const svc = read('apps/api/src/remote-ops/file-transfer.service.ts');
+  const endBody = svc.slice(svc.indexOf('  async end(t: Row'), svc.indexOf('  private endEntry('));
+  const txAt = endBody.indexOf('await this.prisma.$transaction(async (tx) => {');
+  const tx = txAt < 0 ? '' : endBody.slice(txAt + 'await this.prisma.$transaction(async (tx) => {'.length, endBody.indexOf('if (!ended) return false;'));
+  check('§226: end() writes the ending and its FILE_TRANSFER_* row in one $transaction, never through audit.log',
+    tx.length > 0 && /tx\.fileTransfer\.updateMany\(\{\s*where: \{ id: t\.id, state: \{ in: LIVE \} \}/.test(tx)
+      && /await tx\.activityLog\.create\(\{ data: this\.endEntry\(/.test(tx) && !/this\.audit\.log\(|this\.prisma\./.test(tx)
+      && !/this\.audit\.log\(/.test(endBody) && /return this\.audit\.entry\(\{\s*action: fileEndAction\(reason\)/.test(svc),
+    'file-transfer.service.ts end()');
+  check('§226: a failed audit row is refused as 503 AUDIT_UNAVAILABLE inside the transaction, so the ending rolls back',
+    /\} catch \{\s*\/\/[^\n]*\n\s*throw new ServiceUnavailableException\(\{ code: 'AUDIT_UNAVAILABLE'/.test(tx), 'file-transfer.service.ts end()');
+  const sweep = svc.slice(svc.indexOf('  async sweep('), svc.indexOf('return { ended, chunksDeleted: gone.count };'));
+  check('§226: the sweep settles every live transfer past one that fails, and rethrows the first failure after the pass',
+    /for \(const t of live\) \{\s*try \{[\s\S]*?await this\.settle\(t, t\.businessId, now\)[\s\S]*?\} catch \(err\) \{\s*failed \?\?= err;\s*\}\s*\}/.test(sweep)
+      && /if \(failed\) throw failed;\s*$/.test(sweep), 'file-transfer.service.ts sweep()');
+  const e2e = read('apps/api/scripts/e2e-files.mjs');
+  check('§226: e2e-files proves it with a refused audit insert, and docs/security-invariants.md describes it',
+    /CREATE TRIGGER e2e_files_block_audit BEFORE INSERT ON "ActivityLog"/.test(e2e) && /'AUDIT_UNAVAILABLE'/.test(e2e)
+      && read('docs/security-invariants.md').includes('§226 (0.233.2)'), 'e2e-files.mjs / docs');
+  console.log('\n§226 A file transfer ending and its audit row, together (0.233.2)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

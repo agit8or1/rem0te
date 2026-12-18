@@ -8237,4 +8237,32 @@ module itself. **The workflow has not run on GitHub**: the baselines were
 measured on the development host (`docs/quality-metrics.md` says how), and
 the first scheduled run is the first evidence from a runner.
 
+§226 (0.233.2) is a file transfer's ending and its audit row, written
+together (`sec.file-transfer-end-audit-atomic`). Until 0.233.2,
+`FileTransferService.end()` ended the transfer with a conditional update,
+deleted its chunks, and only then called `AuditService.log`, which swallows a
+failed write. So a crash or a refused insert between the two left an ended
+transfer, cancelled, revoked, paused, expired or completed, with no
+`FILE_TRANSFER_*` row, and nothing said so. The ending update, the read of its
+size and SHA-256 and the `activityLog` row (`AuditService.entry()`) are now
+one `$transaction`. A failed insert rolls the ending back, the transfer stays
+live, and the caller gets `503 AUDIT_UNAVAILABLE`. The chunks are deleted after
+the commit, and the sweep deletes any a failure leaves. In the sweep, one
+transfer whose ending cannot be recorded does not stop the others: it is tried
+on the next pass, and the first such error is rethrown at the end of the pass
+for the sweep's one warning. The module still logs nothing else. The terminal
+service has the same shape and is not yet changed
+(`sec.terminal-end-audit-atomic`).
+
+Proof: `e2e-files.mjs` (CI) puts a trigger on its scratch database that refuses
+the audit insert for one transfer. A cancel then gets 503 `AUDIT_UNAVAILABLE`,
+the transfer is still live and no ending is audited. Once the trigger is
+dropped, the same cancel ends it with exactly one row. In the sweep, a second
+transfer due at the same moment ends and is audited while the blocked one
+stays live, and the blocked one then ends, audited once. Against 0.233.1's
+code the same section fails five checks: the cancel returns 200 and leaves an
+ended transfer with no audit row. This script checks that `end()` writes both
+inside one transaction, never through `audit.log`, and that the sweep's loop
+keeps going past a failure.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

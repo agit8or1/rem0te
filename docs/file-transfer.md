@@ -227,6 +227,11 @@ Nothing here changes who may transfer, which paths are allowed, or the limits.
   `FILE_TRANSFER_CANCELLED`. They carry the ids, the direction, the path, the
   reason, the size, the **SHA-256**, the bytes moved and the duration.
   **Never the content.**
+  From 0.233.2 a transfer ends only together with its row, in one
+  database transaction (§226). If the row cannot be written, the transfer
+  stays live and the cancel answers `503 AUDIT_UNAVAILABLE` ("This was not
+  done"). A transfer that is due to end is ended on a later sweep pass. So no
+  transfer is ever ended without a record of how it ended.
 - **The bytes are temporary.** A chunk is deleted as soon as the other end
   has it, and every chunk goes when a transfer ends. A finished fetch's
   chunks wait up to 15 minutes for the browser, then the sweep deletes them.
