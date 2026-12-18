@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit,
+  BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -85,19 +85,42 @@ export class TerminalService implements OnModuleInit, OnModuleDestroy {
   // ── Ending ────────────────────────────────────────────────────────────────
 
   /**
-   * End a live session exactly once: a conditional write, then its frames go
-   * and it is audited. Returns false when it had already ended.
+   * End a live session exactly once: a conditional write and its audit row,
+   * in one transaction, then its frames go. Returns false when it had already
+   * ended.
    */
   async end(s: Pick<Row, 'id' | 'endpointId' | 'businessId' | 'technicianId' | 'shell' | 'createdAt' | 'startedAt'>, reason: EndReason, by: { userId?: string | null; ip?: string } = {}, extra: { exitCode?: number | null; refusal?: string } = {}) {
     const now = new Date();
-    const r = await this.prisma.terminalSession.updateMany({
-      where: { id: s.id, state: { in: LIVE } },
-      data: { state: 'ended', endedAt: now, endReason: reason, endedById: by.userId ?? null, ...(extra.exitCode !== undefined ? { exitCode: extra.exitCode } : {}) },
+    // 0.233.3 (§227, sec.terminal-end-audit-atomic): the ending and its
+    // TERMINAL_* row are one transaction, as a file transfer's are (§226).
+    // When the row cannot be written the session stays live and the caller
+    // gets 503 AUDIT_UNAVAILABLE; the frames go after the commit, and the
+    // sweep deletes any of an ended session a failure leaves.
+    const ended = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.terminalSession.updateMany({
+        where: { id: s.id, state: { in: LIVE } },
+        data: { state: 'ended', endedAt: now, endReason: reason, endedById: by.userId ?? null, ...(extra.exitCode !== undefined ? { exitCode: extra.exitCode } : {}) },
+      });
+      if (r.count === 0) return false;
+      const done = await tx.terminalSession.findUnique({ where: { id: s.id }, select: { bytesIn: true, bytesOut: true } });
+      try {
+        await tx.activityLog.create({ data: this.endEntry(s, reason, by, extra, done, now) });
+      } catch {
+        // Rolls the ending back with it: a session is not ended unrecorded.
+        throw new ServiceUnavailableException({ code: 'AUDIT_UNAVAILABLE', message: 'This was not done: the audit log could not be written. Try again shortly.' });
+      }
+      return true;
     });
-    if (r.count === 0) return false;
+    if (!ended) return false;
     await this.prisma.terminalFrame.deleteMany({ where: { sessionId: s.id } });
-    const done = await this.prisma.terminalSession.findUnique({ where: { id: s.id }, select: { bytesIn: true, bytesOut: true } });
-    await this.audit.log({
+    this.wake.wake(s.endpointId);
+    return true;
+  }
+
+  /** The TERMINAL_* row for an ending: ids, the shell, the reason, durations and byte counts, never input or output. */
+  private endEntry(s: Pick<Row, 'id' | 'endpointId' | 'businessId' | 'technicianId' | 'shell' | 'createdAt' | 'startedAt'>, reason: EndReason,
+    by: { userId?: string | null; ip?: string }, extra: { exitCode?: number | null; refusal?: string }, done: { bytesIn: number; bytesOut: number } | null, now: Date) {
+    return this.audit.entry({
       action: endAction(reason), actorId: by.userId ?? undefined, actorIp: by.ip, customerId: s.businessId,
       resource: 'terminal_session', resourceId: s.id,
       meta: {
@@ -109,8 +132,6 @@ export class TerminalService implements OnModuleInit, OnModuleDestroy {
         ...(extra.refusal ? { refusal: extra.refusal } : {}),
       },
     });
-    this.wake.wake(s.endpointId);
-    return true;
   }
 
   /**
@@ -135,9 +156,17 @@ export class TerminalService implements OnModuleInit, OnModuleDestroy {
   async sweep(now = Date.now()) {
     const live = await this.prisma.terminalSession.findMany({ where: { state: { in: LIVE } }, select: SESSION_SELECT, take: 500 });
     let ended = 0;
+    // One session whose ending cannot be recorded (0.233.3) does not stop the
+    // others from being settled: it stays live and is tried next pass, and the
+    // first such error is rethrown once the pass is done, for the sweep's warning.
+    let failed: unknown = null;
     for (const s of live) {
-      const after = await this.settle(s, s.businessId, now);
-      if (after.state === 'ended') ended++;
+      try {
+        const after = await this.settle(s, s.businessId, now);
+        if (after.state === 'ended') ended++;
+      } catch (err) {
+        failed ??= err;
+      }
     }
     await this.prisma.terminalFrame.deleteMany({ where: { session: { state: 'ended' } } });
     // Transcripts: each business's own days (default 30); a business with no setting row keeps the default.
@@ -151,6 +180,7 @@ export class TerminalService implements OnModuleInit, OnModuleDestroy {
     pruned += (await this.prisma.terminalTranscriptChunk.deleteMany({
       where: { session: { businessId: { notIn: settings.map((s) => s.businessId) } }, createdAt: { lt: new Date(now - TRANSCRIPT_DAYS_DEFAULT * 86_400_000) } },
     })).count;
+    if (failed) throw failed;
     return { ended, pruned };
   }
 

@@ -400,6 +400,58 @@ async function all() {
   const r5 = await waitRow(s5, (x) => x.state === 'ended', 8000);
   check(r5?.state === 'ended' && r5.endReason === 'expired_max', 'the sweep ended a session past its hard limit with nobody reading it', J({ s: r5?.state, e: r5?.endReason }));
 
+  // ── 0.233.3: the ending and its audit row are one transaction ───────────
+  section('An ending is never recorded without its audit row (sec.terminal-end-audit-atomic)');
+  // A trigger on this scratch database refuses the audit insert for the named
+  // sessions only, as a full disk, a lost connection or a refused write would.
+  const blockAudit = async (ids) => {
+    if (!ids.every((id) => /^[a-z0-9]+$/.test(id))) throw new Error('unexpected session id');
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION e2e_terminal_block_audit() RETURNS trigger LANGUAGE plpgsql AS $f$
+      BEGIN IF NEW."resourceId" IN (${ids.map((id) => `'${id}'`).join(', ')}) THEN RAISE EXCEPTION 'e2e: audit insert refused'; END IF; RETURN NEW; END $f$`);
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_terminal_block_audit ON "ActivityLog"');
+    await prisma.$executeRawUnsafe('CREATE TRIGGER e2e_terminal_block_audit BEFORE INSERT ON "ActivityLog" FOR EACH ROW EXECUTE FUNCTION e2e_terminal_block_audit()');
+  };
+  const unblockAudit = async () => {
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_terminal_block_audit ON "ActivityLog"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS e2e_terminal_block_audit()');
+  };
+  const endAudits = (id) => prisma.activityLog.count({ where: { resourceId: id, action: { in: ['TERMINAL_CLOSED', 'TERMINAL_REVOKED', 'TERMINAL_EXPIRED', 'TERMINAL_ENDED'] } } });
+  const endedRow = (x) => x?.state === 'ended';
+  try {
+    r = await open(SAd, A1, { shell: 'cmd', reason: 'e2e: atomic close' });
+    const sAt = r.data?.id;
+    await waitRow(sAt, (x) => x.state === 'open');
+    await blockAudit([sAt]);
+    r = await end(SAd, A1, sAt);
+    check(r.status === 503 && code(r) === 'AUDIT_UNAVAILABLE', 'a close whose audit row cannot be written: 503 AUDIT_UNAVAILABLE', msg(r));
+    let x = await row(sAt);
+    check(x && !endedRow(x) && x.endReason === null, 'and the session is still live, not ended unrecorded', J({ s: x?.state, e: x?.endReason }));
+    check((await endAudits(sAt)) === 0, 'and no ending was audited', '');
+    await unblockAudit();
+    r = await end(SAd, A1, sAt);
+    check(ok(r) && r.data.session.endReason === 'closed', 'once the audit log can be written, the same close ends it', msg(r));
+    check((await endAudits(sAt)) === 1, 'audited exactly once', String(await endAudits(sAt)));
+
+    // The sweep: one session whose ending cannot be recorded stays live and
+    // does not stop another, past its hard limit at the same moment, from ending.
+    const q1 = (await open(SAd, A1, { shell: 'cmd', reason: 'e2e: atomic sweep 1' })).data?.id;
+    const q2 = (await open(SAd2, A1, { shell: 'cmd', reason: 'e2e: atomic sweep 2' })).data?.id;
+    await waitRow(q1, (y) => y.state === 'open');
+    await waitRow(q2, (y) => y.state === 'open');
+    await blockAudit([q1]);
+    const old = Date.now() - 61 * 60_000;
+    await prisma.terminalSession.updateMany({ where: { id: { in: [q1, q2] } }, data: { createdAt: new Date(old), notAfter: new Date(old + 60 * 60_000), lastActivityAt: new Date(Date.now() - 60_000) } });
+    x = await waitRow(q2, endedRow, 8000);
+    check(x?.endReason === 'expired_max' && (await endAudits(q2)) === 1, 'the sweep ends and audits the other session', J({ e: x?.endReason }));
+    x = await row(q1);
+    check(x && !endedRow(x) && (await endAudits(q1)) === 0, 'the blocked one is still live, with no ending audited', J({ s: x?.state }));
+    await unblockAudit();
+    x = await waitRow(q1, endedRow, 8000);
+    check(x?.endReason === 'expired_max' && (await endAudits(q1)) === 1, 'on a later pass it ends, audited once', J({ e: x?.endReason, n: await endAudits(q1) }));
+  } finally {
+    await unblockAudit();
+  }
+
   section('A `remote` containment pause ends a live session and refuses new ones');
   r = await open(SAd, A1, { shell: 'cmd', reason: 'e2e: pause' });
   const s6 = r.data?.id;

@@ -183,6 +183,12 @@ looking:
 - **Exits and failures.** The shell exiting ends the session with its exit
   code. A worker that restarts and no longer holds a shell ends that session
   (`agent_error`).
+- **Always recorded (0.233.3, §227).** A session ends only together with
+  its `TERMINAL_*` row, in one database transaction. If the row cannot be
+  written, the session stays live and *End session* answers
+  `503 AUDIT_UNAVAILABLE` ("This was not done"). A session past a limit is
+  ended on a later sweep pass. So no terminal ever ends without a record of
+  how it ended.
 
 ## On screen (0.93)
 

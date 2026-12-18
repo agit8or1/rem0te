@@ -19435,6 +19435,31 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§226 A file transfer ending and its audit row, together (0.233.2)');
 }
 
+{
+  // §227 (0.233.3): a terminal session's ending and its audit row are one transaction; a failed row rolls the ending back.
+  const svc = read('apps/api/src/remote-ops/terminal.service.ts');
+  const endBody = svc.slice(svc.indexOf('  async end(s: Pick<Row'), svc.indexOf('  private endEntry('));
+  const head = 'await this.prisma.$transaction(async (tx) => {';
+  const txAt = endBody.indexOf(head);
+  const tx = txAt < 0 ? '' : endBody.slice(txAt + head.length, endBody.indexOf('if (!ended) return false;'));
+  check('§227: end() writes the ending and its TERMINAL_* row in one $transaction, never through audit.log',
+    tx.length > 0 && /tx\.terminalSession\.updateMany\(\{\s*where: \{ id: s\.id, state: \{ in: LIVE \} \}/.test(tx)
+      && /await tx\.activityLog\.create\(\{ data: this\.endEntry\(/.test(tx) && !/this\.audit\.log\(|this\.prisma\./.test(tx)
+      && !/this\.audit\.log\(/.test(endBody) && /return this\.audit\.entry\(\{\s*action: endAction\(reason\)/.test(svc),
+    'terminal.service.ts end()');
+  check('§227: a failed audit row is refused as 503 AUDIT_UNAVAILABLE inside the transaction, so the ending rolls back',
+    /\} catch \{\s*\/\/[^\n]*\n\s*throw new ServiceUnavailableException\(\{ code: 'AUDIT_UNAVAILABLE'/.test(tx), 'terminal.service.ts end()');
+  const sweep = svc.slice(svc.indexOf('  async sweep('), svc.indexOf('return { ended, pruned };'));
+  check('§227: the sweep settles every live session past one that fails, and rethrows the first failure after the pass',
+    /for \(const s of live\) \{\s*try \{[\s\S]*?await this\.settle\(s, s\.businessId, now\)[\s\S]*?\} catch \(err\) \{\s*failed \?\?= err;\s*\}\s*\}/.test(sweep)
+      && /if \(failed\) throw failed;\s*$/.test(sweep), 'terminal.service.ts sweep()');
+  const e2e = read('apps/api/scripts/e2e-terminal.mjs');
+  check('§227: e2e-terminal proves it with a refused audit insert, and docs/security-invariants.md describes it',
+    /CREATE TRIGGER e2e_terminal_block_audit BEFORE INSERT ON "ActivityLog"/.test(e2e) && /'AUDIT_UNAVAILABLE'/.test(e2e)
+      && read('docs/security-invariants.md').includes('§227 (0.233.3)'), 'e2e-terminal.mjs / docs');
+  console.log('\n§227 A terminal session ending and its audit row, together (0.233.3)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
