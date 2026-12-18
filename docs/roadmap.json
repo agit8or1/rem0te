@@ -7164,10 +7164,25 @@
       "area": "releases",
       "title": "A file transfer's ending and its audit row are written in one transaction",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found fixing ops.e2e-files-audit-race (0.233.1). FileTransferService.end() (apps/api/src/remote-ops/file-transfer.service.ts) ends the transfer with a conditional update, deletes its chunks, then calls AuditService.log, which swallows a failed write. So a crash or an audit failure between the two leaves an ended transfer with no FILE_TRANSFER_COMPLETED/CANCELLED/FAILED row. AuditService.entry() already exists for writing the row inside the caller's transaction (script approvals use it); the ending update and the audit row would go in one $transaction, with the chunk deletion kept outside it. Not done in 0.233.1, which changes no runtime code. Done in 0.233.2 (§226): the ending update, the read of its size and SHA-256 and the activityLog row (AuditService.entry) are one $transaction; a failed insert rolls the ending back and the caller gets 503 AUDIT_UNAVAILABLE; the chunks go after the commit (the sweep deletes any left); the sweep settles every transfer past one that fails and rethrows the first failure after the pass, so the module's log rule (three fixed warnings) still holds. Evidence: e2e-files 86/0 three runs on a scratch database, its new section refusing the audit insert with a trigger (cancel: 503, still live, no row; then ended, one row; sweep: the other transfer ends, the blocked one later, audited once); the same section against 0.233.1's code fails five checks (200 and an ended transfer with no row). e2e-isolation-review 244/0, e2e-route-object-scope 969/0, e2e-standard-agent-read-only 37/0. Readiness none until deployed.",
+      "tests": [
+        "apps/api/scripts/e2e-files.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.233.2"
+    },
+    {
+      "id": "sec.terminal-end-audit-atomic",
+      "area": "releases",
+      "title": "A background terminal's ending and its audit row are written in one transaction",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found fixing ops.e2e-files-audit-race (0.233.1). FileTransferService.end() (apps/api/src/remote-ops/file-transfer.service.ts) ends the transfer with a conditional update, deletes its chunks, then calls AuditService.log, which swallows a failed write. So a crash or an audit failure between the two leaves an ended transfer with no FILE_TRANSFER_COMPLETED/CANCELLED/FAILED row. AuditService.entry() already exists for writing the row inside the caller's transaction (script approvals use it); the ending update and the audit row would go in one $transaction, with the chunk deletion kept outside it. Not done in 0.233.1, which changes no runtime code."
+      "note": "Found doing sec.file-transfer-end-audit-atomic (0.233.2). TerminalService.end() (apps/api/src/remote-ops/terminal.service.ts) has the same shape: a conditional terminalSession.updateMany, then AuditService.log, which swallows a failure, so a crash or a refused insert between them leaves an ended terminal session with no audit row. The fix would follow §226: the update and AuditService.entry() in one $transaction, 503 AUDIT_UNAVAILABLE on failure, and a sweep that continues past a failure."
     }
   ]
 }

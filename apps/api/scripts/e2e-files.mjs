@@ -445,6 +445,54 @@ async function all() {
   const exp = await waitAudit('FILE_TRANSFER_FAILED', [l1.data.id, l2.data.id], 2);
   check(exp.length === 2, 'both audited as FILE_TRANSFER_FAILED', String(exp.length));
 
+  // ── 0.233.2: the ending and its audit row are one transaction ───────────
+  section('An ending is never recorded without its audit row (sec.file-transfer-end-audit-atomic)');
+  // A trigger on this scratch database refuses the audit insert for the named
+  // transfers only, as a full disk, a lost connection or a refused write would.
+  const blockAudit = async (ids) => {
+    if (!ids.every((id) => /^[a-z0-9]+$/.test(id))) throw new Error('unexpected transfer id');
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION e2e_files_block_audit() RETURNS trigger LANGUAGE plpgsql AS $f$
+      BEGIN IF NEW."resourceId" IN (${ids.map((id) => `'${id}'`).join(', ')}) THEN RAISE EXCEPTION 'e2e: audit insert refused'; END IF; RETURN NEW; END $f$`);
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_files_block_audit ON "ActivityLog"');
+    await prisma.$executeRawUnsafe('CREATE TRIGGER e2e_files_block_audit BEFORE INSERT ON "ActivityLog" FOR EACH ROW EXECUTE FUNCTION e2e_files_block_audit()');
+  };
+  const unblockAudit = async () => {
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_files_block_audit ON "ActivityLog"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS e2e_files_block_audit()');
+  };
+  const endAudits = (id) => prisma.activityLog.count({ where: { resourceId: id, action: { in: ['FILE_TRANSFER_COMPLETED', 'FILE_TRANSFER_CANCELLED', 'FILE_TRANSFER_FAILED'] } } });
+  try {
+    const at = await upload(SAd, A5, 'C:\\Temp\\atomic.txt', small);
+    const tAt = at.data?.id;
+    await blockAudit([tAt]);
+    r = await cancel(SAd, A5, tAt);
+    check(r.status === 503 && code(r) === 'AUDIT_UNAVAILABLE', 'a cancel whose audit row cannot be written: 503 AUDIT_UNAVAILABLE', msg(r));
+    x = await row(tAt);
+    check(x && !ended(x) && x.endReason === null, 'and the transfer is still live, not ended unrecorded', J({ s: x?.state, e: x?.endReason }));
+    check((await endAudits(tAt)) === 0, 'and no ending was audited', '');
+    await unblockAudit();
+    r = await cancel(SAd, A5, tAt);
+    check(ok(r) && r.data.transfer.endReason === 'cancelled', 'once the audit log can be written, the same cancel ends it', msg(r));
+    check((await endAudits(tAt)) === 1, 'audited exactly once', String(await endAudits(tAt)));
+
+    // The sweep: one transfer whose ending cannot be recorded stays live and
+    // does not stop another, due at the same moment, from ending.
+    const s1 = (await upload(SAd, A5, 'C:\\Temp\\s1.txt', small)).data?.id;
+    const s2 = (await upload(SAd, A5, 'C:\\Temp\\s2.txt', small)).data?.id;
+    await blockAudit([s1]);
+    const past = { createdAt: new Date(Date.now() - 59 * 60_000), lastProgressAt: new Date(Date.now() - 60_000), notAfter: new Date(Date.now() - 1000) };
+    await prisma.fileTransfer.updateMany({ where: { id: { in: [s1, s2] } }, data: past });
+    x = await waitRow(s2, ended, 10_000);
+    check(x?.endReason === 'expired' && (await endAudits(s2)) === 1, 'the sweep ends and audits the other transfer', J({ e: x?.endReason }));
+    x = await row(s1);
+    check(x && !ended(x) && (await endAudits(s1)) === 0, 'the blocked one is still live, with no ending audited', J({ s: x?.state }));
+    await unblockAudit();
+    x = await waitRow(s1, ended, 10_000);
+    check(x?.endReason === 'expired' && (await endAudits(s1)) === 1, 'on a later pass it ends, audited once', J({ e: x?.endReason, n: await endAudits(s1) }));
+  } finally {
+    await unblockAudit();
+  }
+
   // ── Containment ──────────────────────────────────────────────────────────
   section('A remote pause ends a live transfer and refuses new ones');
   const mid = randomBytes(3 * CHUNK);

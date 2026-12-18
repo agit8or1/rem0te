@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, GoneException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit,
+  BadRequestException, ConflictException, GoneException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -101,26 +101,50 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
   // ── Ending ────────────────────────────────────────────────────────────────
 
   /**
-   * End a live transfer exactly once. A conditional write ends it, then its
-   * chunks go (except a completed download's, which wait for the browser),
-   * then it is audited. Returns false when it had already ended.
+   * End a live transfer exactly once. The conditional write that ends it and
+   * its audit row are one transaction (0.233.2, sec.file-transfer-end-audit-atomic):
+   * an ending is never recorded without its FILE_TRANSFER_* row, and when the
+   * row cannot be written the transfer stays live and the error reaches the
+   * caller, so the sweep or the person asking tries again. Before 0.233.2 the
+   * row was written afterwards with AuditService.log, which swallows a
+   * failure, so a crash or a refused insert between the two left an ended
+   * transfer nobody could account for. Its chunks go after the commit (except
+   * a completed download's, which wait for the browser); the sweep deletes any
+   * a failure here leaves behind. Returns false when it had already ended.
    */
   async end(t: Row, reason: FileEndReason, by: { userId?: string | null; ip?: string } = {}, extra: { size?: number; sha256?: string } = {}) {
     const now = new Date();
     const state = reason === 'completed' ? 'completed' : reason === 'cancelled' || reason === 'revoked' ? 'cancelled' : 'failed';
-    const r = await this.prisma.fileTransfer.updateMany({
-      where: { id: t.id, state: { in: LIVE } },
-      data: {
-        state, endedAt: now, endReason: reason, endedById: by.userId ?? null,
-        ...(state === 'completed' && t.direction === 'to_computer' ? { ackSeq: t.inSeq, bytesDone: t.size ?? 0n } : {}),
-      },
+    const ended = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.fileTransfer.updateMany({
+        where: { id: t.id, state: { in: LIVE } },
+        data: {
+          state, endedAt: now, endReason: reason, endedById: by.userId ?? null,
+          ...(state === 'completed' && t.direction === 'to_computer' ? { ackSeq: t.inSeq, bytesDone: t.size ?? 0n } : {}),
+        },
+      });
+      if (r.count === 0) return false;
+      const done = await tx.fileTransfer.findUnique({ where: { id: t.id }, select: { size: true, sha256: true, bytesDone: true } });
+      try {
+        await tx.activityLog.create({ data: this.endEntry(t, reason, by, extra, done, now) });
+      } catch {
+        // Rolls the ending back with it: a transfer is not ended unrecorded.
+        throw new ServiceUnavailableException({ code: 'AUDIT_UNAVAILABLE', message: 'This was not done: the audit log could not be written. Try again shortly.' });
+      }
+      return true;
     });
-    if (r.count === 0) return false;
+    if (!ended) return false;
     if (!(state === 'completed' && t.direction === 'from_computer')) {
       await this.prisma.fileTransferChunk.deleteMany({ where: { transferId: t.id } });
     }
-    const done = await this.prisma.fileTransfer.findUnique({ where: { id: t.id }, select: { size: true, sha256: true, bytesDone: true } });
-    await this.audit.log({
+    this.wake.wake(t.endpointId);
+    return true;
+  }
+
+  /** The FILE_TRANSFER_* row for an ending: ids, direction, path, size and SHA-256, never content. */
+  private endEntry(t: Row, reason: FileEndReason, by: { userId?: string | null; ip?: string }, extra: { sha256?: string },
+    done: { size: bigint | null; sha256: string | null; bytesDone: bigint } | null, now: Date) {
+    return this.audit.entry({
       action: fileEndAction(reason), actorId: by.userId ?? undefined, actorIp: by.ip, customerId: t.businessId,
       resource: 'file_transfer', resourceId: t.id,
       meta: {
@@ -129,8 +153,6 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
         bytesDone: num(done?.bytesDone ?? 0n), durationMs: now.getTime() - t.createdAt.getTime(),
       },
     });
-    this.wake.wake(t.endpointId);
-    return true;
   }
 
   /**
@@ -156,7 +178,17 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
   async sweep(now = Date.now()) {
     const live = await this.prisma.fileTransfer.findMany({ where: { state: { in: LIVE } }, select: SELECT, take: 500 });
     let ended = 0;
-    for (const t of live) if (!isLiveTransfer((await this.settle(t, t.businessId, now)).state)) ended++;
+    // One transfer whose ending cannot be recorded (0.233.2) does not stop the
+    // others from being settled: it stays live and is tried next pass, and the
+    // first such error is rethrown once the pass is done, for the sweep's warning.
+    let failed: unknown = null;
+    for (const t of live) {
+      try {
+        if (!isLiveTransfer((await this.settle(t, t.businessId, now)).state)) ended++;
+      } catch (err) {
+        failed ??= err;
+      }
+    }
     const gone = await this.prisma.fileTransferChunk.deleteMany({
       where: {
         OR: [
@@ -166,6 +198,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
         ],
       },
     });
+    if (failed) throw failed;
     return { ended, chunksDeleted: gone.count };
   }
 
