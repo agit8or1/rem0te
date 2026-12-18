@@ -7129,6 +7129,45 @@
       "testing": "none",
       "readiness": "none",
       "note": "Measured in 0.233: 476 functions over 20 and 6 files over 1000 code lines; the largest are listed in docs/quality-metrics.md."
+    },
+    {
+      "id": "sec.semgrep-preexisting-findings",
+      "area": "releases",
+      "title": "The three medium Semgrep findings the findings ledger recorded in 0.227 are fixed",
+      "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-route-controls.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.233.1",
+      "note": "Fixed in 0.233.1. scripts/lib/route-controls-analysis.mjs built a RegExp from the step-up wrapper names (Semgrep detect-non-literal-regexp and the repository's regex-dos rule); it now matches every call site with one literal pattern, reading the arguments in a lookahead, and keeps the wrappers' by name. apps/api/scripts/build-signed-posix-installers.mjs --from-source evaluated transpiled modules with new Function (no-new-function); it now writes them to a private temporary directory, checks every require is a plain relative src/public module before loading any, loads them with Node's require and removes the directory. Evidence: docs/route-inventory.json --check unchanged (858 routes), check-security-invariants output byte-identical, unit-route-controls 36/0 (four new cases, which pass on the old code too), and the installers byte-identical in both modes (the same four SHA-256s as 0.233.0). The repository's Semgrep rules report both before and neither after; the registry pack with detect-non-literal-regexp would not load in this host's old Semgrep, so CI's run is the evidence for that rule. Readiness none: build tooling, not a runtime feature."
+    },
+    {
+      "id": "ops.e2e-files-audit-race",
+      "area": "releases",
+      "title": "e2e-files read a transfer's FILE_TRANSFER_FAILED audit rows before the second was written",
+      "docs": "docs/releases.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-files.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.233.1",
+      "note": "Found and fixed in 0.233.1. CI's e2e job on pull request #380 (run 50308735484) failed one check, 'both audited as FILE_TRANSFER_FAILED', which read 1 row where 2 were due. FileTransferService.end() writes the ending, removes the chunks and then audits, and the suite counted the audit rows as soon as the sweep's ending was visible on the second transfer. The suite now waits up to 10 seconds for the rows (waitAudit) and still requires exactly two. Test-only: no product code and no assertion changed. Locally on a scratch database: 78/0 three runs in a row."
+    },
+    {
+      "id": "sec.file-transfer-end-audit-atomic",
+      "area": "releases",
+      "title": "A file transfer's ending and its audit row are written in one transaction",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found fixing ops.e2e-files-audit-race (0.233.1). FileTransferService.end() (apps/api/src/remote-ops/file-transfer.service.ts) ends the transfer with a conditional update, deletes its chunks, then calls AuditService.log, which swallows a failed write. So a crash or an audit failure between the two leaves an ended transfer with no FILE_TRANSFER_COMPLETED/CANCELLED/FAILED row. AuditService.entry() already exists for writing the row inside the caller's transaction (script approvals use it); the ending update and the audit row would go in one $transaction, with the chunk deletion kept outside it. Not done in 0.233.1, which changes no runtime code."
     }
   ]
 }
