@@ -175,5 +175,17 @@ function withMeta(target, key, value, fn) {
   check('a STATIC_REVIEWED unreachable key declared anyway is refused', out.some((x) => /IntegrationActionsController\.propose: STATIC_REVIEWED says stepUp 'actions\.direct' cannot happen/.test(x)), out.join(' | '));
 }
 
+{
+  // 0.233.1: wrapper call sites are found with a literal pattern, not a regex
+  // built from the wrapper names. A wrapper nested in another call's
+  // arguments, a method call, and a name that only starts like a wrapper.
+  const cat = new Set(['a.key', 'b.key', 'c.key']);
+  const w = new Set(['fresh']);
+  check('a wrapper called inside another call is found', AN.stepUpKeys("outer(this.fresh(user, 'a.key'));", w, cat).join() === 'a.key');
+  check('a wrapper called as obj.method is found', AN.stepUpKeys("svc.fresh(u, 'b.key');", w, cat).join() === 'b.key');
+  check('a longer name that starts like a wrapper is not one', AN.stepUpKeys("freshen(u, 'c.key');", w, cat).length === 0);
+  check('a key outside the catalog is ignored', AN.stepUpKeys("fresh(u, 'z.key');", w, cat).length === 0);
+}
+
 console.log(`unit-route-controls: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.log(`  FAIL ${f}`); process.exit(1); }

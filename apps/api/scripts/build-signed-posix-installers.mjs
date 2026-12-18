@@ -29,7 +29,8 @@
 // rebuild them from the release tag and compare SHA-256s with signed targets
 // metadata.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,24 +51,36 @@ const REPO = join(here, '..', '..', '..');
 function fromSource() {
   const tsDir = opt('--typescript');
   const ts = require(tsDir ? resolve(tsDir) : 'typescript');
-  const cache = new Map();
-  const load = (name) => {
-    if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`refusing to load ${name}: only modules in src/public`);
-    if (cache.has(name)) return cache.get(name).exports;
-    const file = join(SRC, `${name}.ts`);
-    if (!existsSync(file)) throw new Error(`src/public/${name}.ts does not exist`);
-    const js = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText;
-    const mod = { exports: {} };
-    cache.set(name, mod);
-    const req = (spec) => {
-      const m = /^\.\/([a-z0-9-]+)$/.exec(spec);
-      if (!m) throw new Error(`src/public/${name}.ts imports ${spec}: --from-source builds only relative modules in src/public`);
-      return load(m[1]);
+  // 0.233.1: the transpiled modules are written to a private temporary
+  // directory and loaded with Node's own require, not evaluated with
+  // new Function. Every require in their output is checked first: only a
+  // relative module of src/public, so nothing else can be loaded.
+  const dir = mkdtempSync(join(tmpdir(), 'rem0te-posix-installers-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}\n');
+    const done = new Set();
+    const emit = (name) => {
+      if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`refusing to load ${name}: only modules in src/public`);
+      if (done.has(name)) return;
+      done.add(name);
+      const file = join(SRC, `${name}.ts`);
+      if (!existsSync(file)) throw new Error(`src/public/${name}.ts does not exist`);
+      const js = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText;
+      const calls = js.match(/\brequire\s*\(/g)?.length ?? 0;
+      const specs = [...js.matchAll(/\brequire\("([^"]*)"\)/g)].map((m) => m[1]);
+      if (specs.length !== calls) throw new Error(`src/public/${name}.ts: a require that is not a plain string literal`);
+      writeFileSync(join(dir, `${name}.js`), js);
+      for (const spec of specs) {
+        const m = /^\.\/([a-z0-9-]+)$/.exec(spec);
+        if (!m) throw new Error(`src/public/${name}.ts imports ${spec}: --from-source builds only relative modules in src/public`);
+        emit(m[1]);
+      }
     };
-    new Function('module', 'exports', 'require', js)(mod, mod.exports, req);
-    return mod.exports;
-  };
-  return load('posix-installers');
+    emit('posix-installers');
+    return createRequire(join(dir, 'index.js'))('./posix-installers.js');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const { buildLinuxInstaller, buildMacosInstaller } = argv.includes('--from-source')

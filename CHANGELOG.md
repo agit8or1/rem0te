@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.1] — 2026-12-18 · *Undertow*
+
+**The three medium Semgrep findings that the findings ledger recorded in 0.227 are fixed (`sec.semgrep-preexisting-findings`).** They were on main before the ledger existed. 0.227 recorded them from the first scan run, due by 2027-01-16. Nothing was suppressed or excepted: both pieces of code changed.
+
+- **`scripts/lib/route-controls-analysis.mjs`, `stepUpKeys`** built a `RegExp` from the step-up wrapper names it had found (Semgrep's `detect-non-literal-regexp` and this repository's `regex-dos` rule). The names are always `\w+` identifiers taken from the compiled API, so this was never exploitable, but the pattern was still built at run time. It now matches every call site with one literal pattern, `(?<![\w$])(?:this\.)?(\w+)\((?=([^;]*?)\))`, and keeps only the calls whose name is a wrapper. The arguments are read in a lookahead, which consumes nothing. So a wrapper called inside another call's arguments is still found, as it was when the alternation ran at each position.
+- **`apps/api/scripts/build-signed-posix-installers.mjs --from-source`** evaluated the transpiled `src/public` modules with `new Function` (`no-new-function`). This is the path `rem0te-signed-publish` runs against its `git archive` copy. The modules are now written to a private `mkdtemp` directory and loaded with Node's own `require`, and the directory is removed afterwards. Before anything is loaded, every `require` in every module's output must be a plain string literal naming a relative `src/public` module. The old code refused anything else only when it was called; the new code refuses it before any module runs. §197's check of the refusal message still holds.
+
+**Evidence.**
+- `gen-route-inventory.mjs --check`: unchanged, 858 routes.
+- `check-security-invariants.mjs`: output byte-identical before and after.
+- `unit-route-controls.mjs`: 36/0. The four new cases cover a nested wrapper call, `obj.method` calls, a longer name that only starts like a wrapper, and a key outside the catalog. They pass on the old code too, so behaviour did not change.
+- The installers are byte-identical in both modes. Linux, macOS, POSIX bootstrap and Windows bootstrap have the same SHA-256s as 0.233.0, so endpoints see no change.
+- Scratch-database e2e: `e2e-posix-verified-install` 46/0 and `e2e-signed-release` 93/0.
+- The repository's own Semgrep rules (`semgrep-rules/nodejs-security.yml`) report both findings on the old code and none on the new.
+- The registry pack holding `detect-non-literal-regexp` (`p/default`) would not load in this host's Semgrep 1.56, so that rule was **not run** here. CI's pinned Semgrep 1.189.0 on the pull request is the evidence for it.
+- The ledger entries stay open until a full scan run no longer reports them and a maintainer runs `findings-ledger.mjs record` on it, which marks them fixed. The ledger is never edited by hand.
+
+**e2e-files no longer reads the audit rows before they are written (`ops.e2e-files-audit-race`).**
+- *What failed:* CI's `e2e` job on this pull request failed one check, "both audited as FILE_TRANSFER_FAILED". It read 1 row where 2 were due.
+- *Why:* `FileTransferService.end()` writes the ending, removes the transfer's chunks and only then writes the audit row. The suite waited for the second transfer's ending, then counted the audit rows immediately, so it could land between the two writes.
+- *The fix:* the suite now waits up to 10 seconds for the rows (`waitAudit`) and still requires exactly two. Test-only: no product code and no assertion changed. On a scratch database it passed 78/0 three runs in a row.
+
+**What this found.** The same ordering means a crash, or a failed audit write (which `AuditService.log` swallows), between the two leaves an ended transfer with no audit row. Writing both in one transaction is now a roadmap item (`sec.file-transfer-end-audit-atomic`, not started). It is not done here, because this release changes no runtime code.
+
+No dependency changed. A patch release: no new surface.
+
+Roadmap: `sec.semgrep-preexisting-findings` (new, complete), `ops.e2e-files-audit-race` (new, complete), `sec.file-transfer-end-audit-atomic` (new, not started)
+
 ## [0.233.0] — 2026-12-17 · *Undertow*
 
 **A weekly comprehensive run measures the whole tree and writes one report that never counts a check that did not run as passed (§225, `quality.weekly-workflow`).** Until now the security scans ran weekly on their own and nothing measured coverage, duplication, complexity or bundle size at all, so nothing could tell whether any of them was getting worse. The owner's Security & Code Quality directive (2026-12-17) asks for a weekly comprehensive run with measured baselines and a report in PASS / FAIL / WARNING / NOT RUN / NOT APPLICABLE / UNAVAILABLE.

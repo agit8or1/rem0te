@@ -233,8 +233,13 @@ export function stepUpKeys(text, wrappers, catalog) {
   if (/assertFresh\)?\([^;]*?phishingResistant:\s*(?!false\b)/.test(text)) ks.add('fresh.auth.passkey');
   for (const re of STEP_UP_LITERAL) for (const m of text.matchAll(re)) ks.add(m[1]);
   if (wrappers.size) {
-    const re = new RegExp(`(?<![\\w$])(?:this\\.)?(?:${[...wrappers].join('|')})\\(([^;]*?)\\)`, 'g');
-    for (const m of text.matchAll(re)) for (const k of m[1].matchAll(/['"]([a-z][\w.-]*)['"]/g)) ks.add(k[1]);
+    // Every call site, then only the wrappers' (0.233.1): a literal pattern, no
+    // regex built from names. The arguments are read in a lookahead, so a
+    // wrapper called inside another call's arguments is still found.
+    for (const m of text.matchAll(/(?<![\w$])(?:this\.)?(\w+)\((?=([^;]*?)\))/g)) {
+      if (!wrappers.has(m[1])) continue;
+      for (const k of m[2].matchAll(/['"]([a-z][\w.-]*)['"]/g)) ks.add(k[1]);
+    }
   }
   return [...ks].filter((k) => catalog.has(k)).sort();
 }

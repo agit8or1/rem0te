@@ -139,6 +139,21 @@ async function waitRow(tid, pred, ms = 20_000) {
   return r;
 }
 const ended = (x) => !['pending', 'transferring'].includes(x.state);
+/**
+ * The audit rows for a set of transfers, once there are `n` of them (0.233.1).
+ * FileTransferService.end() writes the ending, removes the chunks and only
+ * then audits, so a row read as ended can be a moment ahead of its audit row.
+ */
+async function waitAudit(action, ids, n, ms = 10_000) {
+  const until = Date.now() + ms;
+  let rows = [];
+  while (Date.now() < until) {
+    rows = await prisma.activityLog.findMany({ where: { action, resourceId: { in: ids } } });
+    if (rows.length >= n) return rows;
+    await sleep(150);
+  }
+  return rows;
+}
 
 /** The browser's side of an upload: every chunk in order, waiting while the window is full. */
 async function sendChunks(s, ep, tid, buf, ms = 30_000) {
@@ -427,7 +442,7 @@ async function all() {
   await prisma.fileTransfer.update({ where: { id: l2.data.id }, data: { createdAt: new Date(Date.now() - 59 * 60_000), lastProgressAt: new Date(Date.now() - 60_000), notAfter: new Date(Date.now() - 1000) } });
   x = await waitRow(l2.data.id, ended, 10_000);
   check(x?.endReason === 'expired', 'past its limit: expired, by the sweep with nobody reading', J({ e: x?.endReason }));
-  const exp = await prisma.activityLog.findMany({ where: { action: 'FILE_TRANSFER_FAILED', resourceId: { in: [l1.data.id, l2.data.id] } } });
+  const exp = await waitAudit('FILE_TRANSFER_FAILED', [l1.data.id, l2.data.id], 2);
   check(exp.length === 2, 'both audited as FILE_TRANSFER_FAILED', String(exp.length));
 
   // ── Containment ──────────────────────────────────────────────────────────
