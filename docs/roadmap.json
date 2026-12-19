@@ -4566,10 +4566,34 @@
       "area": "security",
       "title": "e2e-presets fails two dual-user member-launch checks (step-up, password in the grant) on a fresh scratch database",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found running neighbouring suites for sec.access-loss-event-gaps (0.230); resolved in 0.234.1. The product is right and the suite's expectation is right; the suite was missing its precondition. Rule: a member launch needs a fresh step-up only when it carries the permanent password (0.30.1, 4b2b9f5c; docs/connecting.md 'The Connect button'), and from 0.162 (154b6c29, §153) the password is a fallback a remote access policy must allow, no policy being off, for members too. authorizeConnect withholds the password before the credential gate, so with no policy the dual user's launch in B answers 200, passwordFallbackOff true, no step-up: the documented behaviour. run-e2e.sh runs scripts/lib/password-fallback.mjs (a server-wide allowed row) before every suite, which is why CI passed and ra.password-fallback-policy's note records its neighbours e2e-credentials and e2e-security-features 'passing under the server-wide allowed row the test helper writes'; run alone on a fresh scratch database the suite had no row. Fix, test only: e2e-presets calls allowPasswordFallback(prisma) itself, as e2e-launcher-report, e2e-remote-health and e2e-device-read do, and adds a check of the off behaviour for the same dual user (a business-scope off row for B: 200, accessPath member, hasPassword false, passwordFallbackOff true, no password field, no step-up). The two original assertions are unchanged. Evidence: before, 114/2 on scratch database rem0te_presets_scratch; after, 117/0 three runs in a row. Neighbouring, same database: e2e-remote-access 61/0, e2e-credential-release 30/0. No product code changed.",
+      "tests": [
+        "apps/api/scripts/e2e-presets.mjs"
+      ],
+      "release": "0.234.1"
+    },
+    {
+      "id": "ops.e2e-standalone-fallback-precondition",
+      "area": "security",
+      "title": "e2e-credentials and e2e-security-features fail run alone: they need run-e2e.sh's password-fallback row",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found running neighbouring suites for sec.access-loss-event-gaps (0.230). e2e-presets.mjs fails 'dual user in their own business B: a member launch needs a step-up' and '…then member behaviour: the grant carries the password, the response does not' (114 passed, 2 failed). The failure is identical at ecb87155 (0.228.0, before any 0.230 change) on its own fresh scratch database: POST /endpoints/:id/connect answers 200 with passwordFallbackOff true and no step-up, so the suite's expectation looks older than the remote access policy's default (0.162) or the step-up rule it checks has moved. Not investigated further; which side is right is undecided."
+      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1). On a fresh scratch database without scripts/lib/password-fallback.mjs run first, e2e-credentials fails 12 of 44 and e2e-security-features 7 of 42, every one a launch or reveal that expects the permanent password (0.162, §153: no policy is off). With the helper run first, e2e-credentials is 44/0 and e2e-security-features 41/1 (the one left is ops.e2e-security-features-unsigned-label). In CI run-e2e.sh runs the helper first, so CI is unaffected. The fix is the one 0.234.1 made in e2e-presets: each suite calls allowPasswordFallback(prisma) itself. Not done here: outside this item's scope."
+    },
+    {
+      "id": "ops.e2e-security-features-unsigned-label",
+      "area": "security",
+      "title": "e2e-security-features' signed-updates check fails on a fresh database: the state reads 'Unsigned: no signing configured'",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1), with the password fallback allowed first. The check expects /Legacy allowed|Signed only/ in release-signing's effective state; security-features.service.ts has said 'Unsigned: no signing configured' when no signing is configured since 0.202 (2daa9654). Whether CI passes it because an earlier suite in run-e2e.sh's shared database chooses a trust mode, or the regex is stale, is not investigated. Which side is right is undecided."
     },
     {
       "id": "ra.launcher-token-same-second",

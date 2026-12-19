@@ -5,6 +5,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.234.1] — 2026-12-19 · *Waymark*
+
+**`e2e-presets` no longer fails its two dual-user member-launch checks when run on its own (`rbac.presets-dual-user-e2e-failure`).** Test only: no product code changed, and the product's behaviour was the documented one.
+
+**What failed.** On a fresh scratch database, `e2e-presets.mjs` reported 114 passed and 2 failed: *"dual user in their own business B: a member launch needs a step-up"* and *"…then member behaviour: the grant carries the password, the response does not"*. `POST /endpoints/:id/connect` for a Business User of B (who is also an L1 technician in A) answered 200 with `hasPassword: false`, `passwordFallbackOff: true` and no step-up. The failure was the same at 0.228.0. CI never saw it.
+
+**The rule, with where it comes from.**
+- A launch needs a fresh step-up **only when it carries the permanent password**. 0.30.1 (`4b2b9f5c`): "Connect asks you to confirm it is you (step-up) when the launch uses the computer's password". `docs/connecting.md`, *The Connect button*, says the same. In code, `authorizeConnect` calls the credential gate only while `revealCredential` is true.
+- From 0.162 (`154b6c29`, §153) the permanent password is a **fallback a remote access policy must allow**. No policy means off, and the rule binds members, owners, custom assignments and Platform Admins alike. With it off, "Connect goes ahead without the password (`passwordFallbackOff`)". `authorizeConnect` withholds the password *before* the credential gate, so there is nothing to step up for. The owner confirmed this default on 2026-12-10 (`docs/connecting.md`, *Remote access policy*).
+- So a dual user launching on B's computer with no policy gets exactly what the API returned. With the fallback allowed, they need a step-up and get a grant that carries the password, which is what the suite's two checks assert. Both readings agree. Neither the docs nor the code is ambiguous.
+
+**What was wrong.** The suite's precondition was missing. The suite claims to be self-contained, but it relied on `scripts/run-e2e.sh`. Before any suite starts, that script runs `scripts/lib/password-fallback.mjs`, which writes a server-wide `allowed` row (§153: "Test databases are migrated empty… allows it server-wide for `run-e2e.sh`"). `ra.password-fallback-policy`'s note records its neighbours passing "under the server-wide allowed row the test helper writes". Run on its own, the suite had no row, so no password, so no step-up.
+
+**The fix.**
+- `e2e-presets` now calls `allowPasswordFallback(prisma)` itself, as `e2e-launcher-report`, `e2e-remote-health` and `e2e-device-read` already do. The helper still refuses any database whose name lacks "scratch" or "test".
+- The two original assertions are unchanged.
+- A new check pins the off side for the same dual user. A business-scope `off` row for B overrides the server-wide `allowed`. The member launch then answers 200 with `accessPath: member`, `hasPassword: false`, `passwordFallbackOff: true` and no `password` field, from a session that has not stepped up. The row is then removed.
+
+**Evidence** (scratch database `rem0te_presets_scratch`):
+- before: `e2e-presets` 114/2;
+- after: 117/0, three runs in a row;
+- on the same database: `e2e-remote-access` 61/0, `e2e-credential-release` 30/0.
+
+**Found and not fixed.** Each one has its own roadmap item.
+- `e2e-credentials` and `e2e-security-features` have the same standalone dependency. Without the helper they fail 12/44 and 7/42; with it, 44/0 and 41/1. CI is unaffected (`ops.e2e-standalone-fallback-precondition`).
+- The one remaining `e2e-security-features` failure: *"signed updates: mode plus no signed repository is served"* expects *Legacy allowed* or *Signed only*. On a fresh database the state reads *Unsigned: no signing configured* (the 0.202 label). Not investigated; which side is right is undecided (`ops.e2e-security-features-unsigned-label`).
+
+No dependency, schema, route or invariant changed.
+
+Roadmap: `rbac.presets-dual-user-e2e-failure` (complete), `ops.e2e-standalone-fallback-precondition` (new, not started), `ops.e2e-security-features-unsigned-label` (new, not started)
+
 ## [0.234.0] — 2026-12-19 · *Waymark*
 
 **Two checks that were conventions are now in CI's `check` job (§228): markdown links resolve (`docs.markdown-link-check`), and a migration that has shipped is never edited (`quality.migration-integrity`).** Both gaps were recorded in 0.231 and neither had a check.
@@ -73,6 +104,7 @@ No dependency or schema changed. A minor release: two new CI checks.
 - `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
 Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
 
+||||||| parent of 5b454b6e (v0.234.1 Waymark: e2e-presets sets its own password-fallback precondition and pins both sides of the dual-user member launch; the product was right (rbac.presets-dual-user-e2e-failure))
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

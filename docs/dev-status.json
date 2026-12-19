@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.234.0",
+  "version": "0.234.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 451,
+    "items": 453,
     "development": 92,
-    "testing": 51,
+    "testing": 50,
     "readiness": 12
   },
-  "tracked": 497,
+  "tracked": 499,
   "futureItems": 46,
-  "grades": 465,
+  "grades": 467,
   "levels": {
     "implementation": {
-      "complete": 430,
+      "complete": 431,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 35
+      "not_started": 36
     },
     "testing": {
       "validated": 67,
-      "automated": 345,
-      "none": 53
+      "automated": 346,
+      "none": 54
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 398
+      "none": 400
     }
   },
   "builtUntested": [
@@ -249,6 +249,7 @@
     "sec.session-termination-status",
     "sec.offboarding-msa-revocation-proof",
     "sec.access-loss-event-gaps",
+    "rbac.presets-dual-user-e2e-failure",
     "ra.launcher-token-same-second",
     "sec.audit-release-apikey",
     "sec.permissions-guard-deny-default",
@@ -409,7 +410,8 @@
     "sec.mfa-enrol-real-signin",
     "ops.upgrade-vm-from-0103",
     "sec.live-session-policy-narrowing",
-    "rbac.presets-dual-user-e2e-failure",
+    "ops.e2e-standalone-fallback-precondition",
+    "ops.e2e-security-features-unsigned-label",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -746,7 +748,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 199,
+      "items": 201,
       "development": 90,
       "testing": 47,
       "readiness": 6
@@ -3116,6 +3118,22 @@
     },
     {
       "id": "rbac.presets-dual-user-e2e-failure",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-standalone-fallback-precondition",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-security-features-unsigned-label",
       "area": "security",
       "scope": "current",
       "development": 0,

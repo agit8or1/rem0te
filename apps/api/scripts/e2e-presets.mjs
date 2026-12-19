@@ -19,6 +19,7 @@
 /* global structuredClone */
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { allowPasswordFallback } from './lib/password-fallback.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -47,6 +48,13 @@ const prisma = new PrismaClient();
 // 0.64: every confirmation defaults to off. This suite proves step-ups, so it
 // asks for them all before its API reads the policy.
 await confirmEverythingAsks(prisma);
+// 0.162 (§153): the permanent password is a fallback a remote access policy
+// must allow, and no policy is off. The member-launch checks below prove the
+// step-up and the password in the grant, so they need it allowed. run-e2e.sh
+// allows it server-wide before any suite; this suite sets it itself, so it
+// passes the same way when run on its own (0.234.1,
+// rbac.presets-dual-user-e2e-failure).
+await allowPasswordFallback(prisma);
 const sfx = randomBytes(3).toString('hex');
 const PW = 'presets-e2e-password-123';
 
@@ -365,8 +373,18 @@ async function main() {
     check(insp5.body.data?.decision === 'allowed', 'inspector: event_logs on WS-A5 allowed, naming the group grant', msg(insp5));
     const duA = await req('POST', `/endpoints/${eps['WS-A2'].id}/connect`, { s: DU, business: A });
     check(duA.status === 403, 'dual user acting in A as L1: no control, despite computers:connect in their own business', msg(duA));
-    // 0.30.1: a member launch carries the password, so it needs a fresh
-    // step-up and returns a grant — never the password itself.
+    // 0.162 (§153, docs/connecting.md "Remote access policy"): with the
+    // fallback off for B, a member launch goes ahead without the password —
+    // so, carrying none, it needs no step-up (0.30.1: the step-up is for a
+    // launch that carries the password) — and says why. A business-scope
+    // `off` row overrides the server-wide `allowed` set above.
+    const offRow = await prisma.remoteAccessPolicy.create({ data: { scope: 'business', tenantId: tenant.id, customerId: B, passwordFallback: 'off' } });
+    const duOff = await req('POST', `/endpoints/${eps['FRONTDESK-01-B'].id}/connect`, { s: DU, business: B });
+    check(duOff.status === 200 && duOff.body.data.accessPath === 'member' && duOff.body.data.hasPassword === false && duOff.body.data.passwordFallbackOff === true && !('password' in duOff.body.data),
+      "dual user in B with B's password fallback off: the member launch goes ahead with no password and no step-up (passwordFallbackOff)", msg(duOff));
+    await prisma.remoteAccessPolicy.delete({ where: { id: offRow.id } });
+    // 0.30.1: a member launch carries the password (fallback allowed), so it
+    // needs a fresh step-up and returns a grant — never the password itself.
     const duB0 = await req('POST', `/endpoints/${eps['FRONTDESK-01-B'].id}/connect`, { s: DU, business: B });
     check(duB0.status === 403 && code(duB0) === 'STEP_UP_REQUIRED', 'dual user in their own business B: a member launch needs a step-up', msg(duB0));
     const duB = await req('POST', `/endpoints/${eps['FRONTDESK-01-B'].id}/connect`, { s: await stepUp(DU), business: B });
