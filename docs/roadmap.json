@@ -6931,10 +6931,15 @@
       "area": "security",
       "title": "Semgrep reads the repository's files over 1 MB",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.225 (§220): Semgrep skips any file over --max-target-bytes, 1,000,000 bytes by default (Semgrep's documented default; not yet confirmed against a run's list of skipped files), and security-scans.yml does not set it. scripts/check-security-invariants.mjs (1.9 MB) and CHANGELOG.md (2.3 MB) are therefore never read by Semgrep. Neither ships, but the invariants script is the CI check every protection relies on. Either raise the limit for those files or record them as known unscanned in .semgrep-gate.json with the §9 fields."
+      "note": "Found in 0.225 (§220): Semgrep skips any file over --max-target-bytes, 1,000,000 bytes by default (Semgrep's documented default; not yet confirmed against a run's list of skipped files), and security-scans.yml does not set it. scripts/check-security-invariants.mjs (1.9 MB) and CHANGELOG.md (2.3 MB) are therefore never read by Semgrep. Neither ships, but the invariants script is the CI check every protection relies on. Either raise the limit for those files or record them as known unscanned in .semgrep-gate.json with the §9 fields. 0.236 (§231): confirmed from a run, not the docs. Semgrep 1.189 here with security-scans.yml's exact configuration wrote a SARIF byte-identical to CI run 50506340736's (stack-1219, 2026-12-19), whose summary said 'Files larger than 1.0 MB: 4'; the SARIF lists no skipped files at all, and the JSON report lists them only with --verbose: CHANGELOG.md, apps/web/lib/docs-content.generated.ts, apps/web/public/world-basemap-detail.json and scripts/check-security-invariants.mjs, each exceeded_size_limit. The workflow now scans with --max-target-bytes 8000000, --timeout 60, --timeout-threshold 0 and --verbose, and keeps --json-output=semgrep.json beside the SARIF. The shipped docs bundle is scanned (two generic rules that cannot finish on it are listed in .semgrep-gate.json's new knownTimeouts, one rule at one path with the §9 fields). The changelog and the basemap (prose and data) and, by the owner's decision of 2026-12-19, the invariants script (CI-only tooling whose 174 warning-level results are regexes built from its own constants) are excluded by name in .semgrepignore and registered in .scan-exceptions.json. scan-gate.mjs --semgrep now needs --semgrep-json and blocks a file skipped for its size or after rule timeouts, and any rule timeout knownTimeouts does not list; check-security-invariants §231 finds a tracked file over the limit before a pull request does. The whole scan with the final flags, here on 2026-12-20: 9.9 minutes wall (1.7 before) and 1.8 GB peak, 0 results; the job keeps its 30-minute timeout. The gate over that report passes, and over the old-limit report blocks the four files. Readiness none: not yet run on GitHub with the new flags.",
+      "release": "0.236.0",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
     },
     {
       "id": "sec.exploithound",
@@ -7028,10 +7033,37 @@
       "area": "security",
       "title": "PSScriptAnalyzer reads the PowerShell the API assembles at run time",
       "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.232 (§224): scripts/powershell-files.mjs builds only what windows-script.ts produces on its own. RustdeskService's joinPs() command strings and the diagnostics, monitoring and script-library bodies are assembled inside the running API (Nest providers, database rows); their unit suites parse them under pwsh, but PSScriptAnalyzer does not read them. 0.236 (§231): the diagnostics, monitoring, palette and snapshot bodies turned out to be blocks of the heartbeat, which 0.232 already scans. scripts/powershell-runtime-files.mjs writes the rest from the compiled API with synthetic inputs, no database or network: RustdeskService's setup, Connect and technician-check .cmd bodies (cut from under their marker), the elevated repair script and the .cmd loader line; buildMigrationScript, MIGRATION_UNAVAILABLE, buildSignedInstallScript and windows.ps1's SIGNED_ONLY_REFUSAL and STANDARD_INSTALL_CLOSED (now exported); the PowerShell commands the console shows (repair plan, standard-agent retirement, token reinstall); and the 26 starter-catalog scripts the library seeds as rows. The PSScriptAnalyzer job builds the API and gates the 37 files against their own baseline, .psscriptanalyzer-runtime-baseline.json: measured here with the pinned 1.25.0 .nupkg (SHA-256 verified) on PowerShell 7.7.1, 0 Error, 0 ParseError, 119 Warning, the same setup reproducing the existing baseline's 313 exactly. An Error or ParseError blocks (shown with a broken file). Not covered, nothing static holds them: a library script a person writes, terminal input, and the Go agent's own PowerShell (sec.psscriptanalyzer-agent-powershell). Readiness none: not yet run on GitHub.",
+      "release": "0.236.0",
+      "tests": [
+        "scripts/unit-security-scans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.psscriptanalyzer-agent-powershell",
+      "area": "security",
+      "title": "PSScriptAnalyzer reads the PowerShell the Go agent runs",
+      "docs": "docs/security-scans.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.232 (§224): scripts/powershell-files.mjs builds only what windows-script.ts produces on its own. RustdeskService's joinPs() command strings and the diagnostics, monitoring and script-library bodies are assembled inside the running API (Nest providers, database rows); their unit suites parse them under pwsh, but PSScriptAnalyzer does not read them."
+      "note": "Found in 0.236 (§231): tools/windows-installer builds PowerShell command strings in Go (platform_windows.go, patch_windows.go, svcproc_windows.go, action_windows.go, main.go, remote_worker_windows.go, internal/remote/spawn_windows.go, internal/action/svcctl.go); wua.ps1 is the only one tracked as a file. PSScriptAnalyzer reads none of the strings; the agent's Go tests and Windows lab cover their behaviour."
+    },
+    {
+      "id": "sec.script-library-pssa-review",
+      "area": "security",
+      "title": "A library script a person writes is read by PSScriptAnalyzer before it can be approved",
+      "docs": "docs/security-scans.md",
+      "scope": "future",
+      "scopeReason": "A person's script is a database row written after CI ran; reading it needs PSScriptAnalyzer on the server or the signer, a new runtime dependency and design of its own.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.236 (§231): the starter catalog is scanned in CI, but a script a person adds to the library is checked only by the library's own static rules (actions/script-run.ts) and by its approvers."
     },
     {
       "id": "quality.psscriptanalyzer-warnings",

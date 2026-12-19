@@ -5,6 +5,73 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.236.0] — 2026-12-19 · *Lodestar*
+
+**Semgrep skips no file for its size without a record, and PSScriptAnalyzer reads the PowerShell the API assembles at run time (§231, `sec.semgrep-large-files`, `sec.psscriptanalyzer-runtime-powershell`).** Both gaps were in what the scanners were given, not in what they reported, so nothing failed and nothing showed.
+
+**What broke: Semgrep skipped four files for their size, and the gate could not tell.**
+- **The limit.** Semgrep skips any file over `--max-target-bytes`, 1,000,000 bytes by default, and `security-scans.yml` did not set it.
+- **The symptom: none.** The SARIF that `semgrep-gate` reads has no list of skipped files at all. A skipped file looks the same as a clean one.
+- **Confirmed from a run, not the documentation.** Semgrep 1.189 was run here with the workflow's exact configuration and registry packs. Its SARIF was byte-identical to CI run 50506340736's (`stack-1219`), and its summary said *Files larger than 1.0 MB: 4*. Semgrep lists skipped files only in its JSON report, and only with `--verbose`. There, all four were `exceeded_size_limit`: `scripts/check-security-invariants.mjs` (1.99 MB), `apps/web/lib/docs-content.generated.ts` (4.57 MB), `CHANGELOG.md` (2.42 MB) and `apps/web/public/world-basemap-detail.json` (2.35 MB).
+
+**The fix.**
+- **The scan** sets `--max-target-bytes 8000000`, `--timeout 60 --timeout-threshold 0` and `--verbose`, and writes `--json-output=semgrep.json` beside the SARIF, in the same artifact.
+- **Scanned now:** the docs bundle. It ships, and `.semgrepignore` never lists shipped code.
+- **Excluded by name** in `.semgrepignore`, each registered in `.scan-exceptions.json` with its reason, evidence, owner and review date (§220):
+  - the changelog (prose);
+  - the basemap (data written by `gen-basemap.mjs`, which is scanned);
+  - the invariants script, by the owner's decision of 2026-12-19. It is CI-only tooling, like the scripts already listed. Read, it gave 174 warning-level results (108 of the repository's own `semgrep-rules.regex-dos`, 66 `detect-non-literal-regexp` at low confidence), all regular expressions built from its own constants. The owner chose to exclude it rather than triage them.
+
+  With the limit raised, rules timed out on all three. Gitleaks still reads every change to them.
+- **Why `--timeout 60 --timeout-threshold 0`.**
+  - At the default 5 seconds per rule and file, three rules time out on the docs bundle, and Semgrep then gives up on the rest of the file.
+  - At 60 seconds, every rule finishes on the bundle except two generic ones: `detected-username-and-password-in-uri` always, and `bash_reverse_shell` in one run of two. Both read every `docs/*.md` source in full.
+  - The two are listed in `.semgrep-gate.json`'s new `knownTimeouts`: one rule at one path, with reason, evidence, owner and review date.
+- **What it costs.** The whole scan with these flags took 9.9 minutes here (1.7 before) and peaked at 1.8 GB, with 0 results. The host is shared and was under load. The job keeps its 30-minute timeout: three times the measured time, on a busier machine than a runner.
+- **The guard.** `scan-gate.mjs --semgrep` now needs `--semgrep-json`; without it the gate fails, because which files were skipped would be unknown. It blocks:
+  - a file skipped for its size;
+  - a file Semgrep gave up on after timeouts, and any rule timeout not in `knownTimeouts` (that file was not fully scanned). A listed timeout that did not happen is flagged for removal, not blocked;
+  - a JSON report with no skipped list, or from another Semgrep version than the SARIF.
+- **Found locally first.** §231 lists every tracked file over the old default and fails when one would be skipped, so a file that grows past the limit fails in `check-security-invariants.mjs`, not only on a pull request.
+- **The findings ledger.** `findings-ledger.mjs record`, run on CI run 50506340736's `findings-semgrep` artifact (a full scan), marks fixed the three medium findings 0.233.1 fixed, which that run no longer reports. Nothing was added.
+
+**What was missing: PowerShell built inside the API was never read by PSScriptAnalyzer.**
+- **Already covered.** 0.232's `powershell-files.mjs` built what `windows-script.ts` produces on its own. The diagnostics, monitoring, palette and snapshot bodies the 0.232 note named turned out to be blocks of the heartbeat, so they were already read.
+- **Not covered until now**, because it is assembled in Nest providers or seeded as database rows:
+  - RustDesk's setup, Connect and technician-check `.cmd` files (the PowerShell under their marker), the elevated repair script they carry, and the `.cmd` loader line;
+  - what `windows.ps1` serves: the migration script, `MIGRATION_UNAVAILABLE`, the signed install with a token, `SIGNED_ONLY_REFUSAL` and `STANDARD_INSTALL_CLOSED`. The last two are now exported from `public.controller.ts`, with no other change;
+  - the PowerShell commands the console shows a person to run;
+  - the 26 starter-catalog scripts.
+- **`scripts/powershell-runtime-files.mjs`** (new) writes those 37 files from the compiled API with synthetic values. It uses no database and no network.
+- **The PSScriptAnalyzer job** builds the API first: `pnpm db:generate`, then `nest build`, so its timeout goes from 15 to 25 minutes. It then analyses the 37 files as a second report against their own baseline, `.psscriptanalyzer-runtime-baseline.json`, so neither count hides the other. The gate requires every fixed file and at least 25 starter scripts. An Error or ParseError blocks.
+- **The baseline was measured, not left null.** The setup was the pinned 1.25.0 `.nupkg`, SHA-256 checked against the workflow's pin, on PowerShell 7.7.1. Two results:
+  - The same setup gives the existing 10 files exactly their recorded 313 warnings.
+  - The 37 runtime files give 0 Error, 0 ParseError and 119 Warning: WriteHost 94, EmptyCatchBlock 17, CmdletAliases 3, InvokeExpression 2, ShouldProcess 2, DeclaredVars 1.
+- **Triaged; none is a vulnerability.**
+  - The two `Invoke-Expression`s are the `.cmd` loader, which runs its own file's body, and the documented `irm … | iex` token reinstall.
+  - The unused variable is `$portable` in the setup script. The shared RustDesk finder sets it; only Connect reads it.
+  - All 119 are recorded, not fixed.
+
+**Not covered.** Nothing static holds these:
+- a library script a person writes (`sec.script-library-pssa-review`, future scope);
+- terminal input;
+- the PowerShell strings the Go agent builds in its own code (`sec.psscriptanalyzer-agent-powershell`, new).
+
+**Evidence.**
+- `unit-security-scans.mjs`: 91/0 with the API built here. Its 10 new tests cover the four files the 0.235 run skipped, timeouts, a report without `--verbose`, the command line without `--semgrep-json`, the runtime gate, the workflow and the extraction. The seven gate tests fail against 0.235.1's `scan-gate.mjs`; the other three read the workflow and the new extraction script.
+- PSScriptAnalyzer over the 37 runtime files with a parse error put in one of them: the gate blocks on `MissingEndCurlyBrace`.
+- The PSScriptAnalyzer gate over both real local reports: PASS (313 against 313, 119 against 119).
+- The Semgrep gate over Semgrep 1.189 runs here:
+  - Over the old-limit `--verbose` run it blocks the four files.
+  - Over the plain old run, which has no skipped list, it refuses.
+  - Over the full run with the final flags it passes, with one listed timeout flagged as not having happened.
+- `check-security-invariants.mjs` (§231 new), actionlint, check-markdown-links, check-migration-integrity, check-versions, dev-status `--check` and roadmap-reconcile pass.
+- **Not run on GitHub yet.** The first CI run is the evidence for the API build in the PSScriptAnalyzer job, the runner's `pwsh`, and Semgrep's time and memory with the new flags.
+
+No dependency changed. A minor release: scan coverage widened, and a new gate input that a run without it fails.
+
+Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
+
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.

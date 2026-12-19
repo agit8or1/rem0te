@@ -8408,4 +8408,52 @@ is absent (an exception is a change of its own, with §219's fields). **It has
 not denied anything on GitHub yet**: no pull request since has added a
 copyleft dependency.
 
+§231 (0.236) is what Semgrep and PSScriptAnalyzer were not given
+(`sec.semgrep-large-files`, `sec.psscriptanalyzer-runtime-powershell`).
+
+**Semgrep.** It skipped every file over 1,000,000 bytes, and said so only in
+a JSON report the workflow did not write; the SARIF the gate read has no
+list of skipped files. A run of Semgrep 1.189 with the workflow's
+configuration, whose SARIF was byte-identical to CI's, listed four files
+with `--verbose`.
+
+- The scan now sets `--max-target-bytes 8000000`,
+  `--timeout 60 --timeout-threshold 0` and `--verbose`, and keeps
+  `--json-output=semgrep.json`.
+- `scan-gate.mjs --semgrep` refuses to run without that report. It blocks a
+  file skipped for its size or after timeouts, and any rule timeout but the
+  two generic rules on the docs bundle that `.semgrep-gate.json` lists in
+  `knownTimeouts`.
+- The docs bundle, which ships, is scanned. The changelog, the basemap data
+  and, by the owner's decision of 2026-12-19, this script (CI-only tooling)
+  are excluded by name and registered under §220.
+
+**PSScriptAnalyzer.** It now also reads the PowerShell the API assembles at
+run time, built from the compiled API with synthetic inputs
+(`scripts/powershell-runtime-files.mjs`):
+
+- RustDesk setup, Connect, the technician check and the elevated repair;
+- what `windows.ps1` serves;
+- the console's commands;
+- the starter catalog.
+
+It is gated against its own baseline, measured at 119 warnings with the
+pinned 1.25.0, and an Error or ParseError blocks.
+
+Proof: this script pins the limit, the flags and the JSON report in the
+workflow, and the gate's blocking rows. It checks that no tracked file
+would be skipped for its size: each over the old default is scanned or
+excluded by an exact `.semgrepignore` line. It also pins the
+PSScriptAnalyzer job's build step, the second report and its baseline, and
+the sources the extraction loads.
+
+`unit-security-scans.mjs` drives the gate with the four files the 0.235 run
+skipped, timeouts listed and unlisted, a report without `--verbose`, and the
+command line without `--semgrep-json`. Its new gate tests fail against
+0.235.1's `scan-gate.mjs`.
+
+**Neither has run on GitHub yet.** PowerShell that nothing static holds (a
+person's library script, terminal input, the Go agent's own strings) is not
+read.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

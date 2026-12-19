@@ -8,7 +8,7 @@
       "where": "scripts/lib/route-controls-analysis.mjs",
       "severity": "medium",
       "firstSeen": "2026-12-17T18:45:17.078Z",
-      "fixed": null
+      "fixed": "2026-12-19T15:55:32.699Z"
     },
     {
       "id": "semgrep semgrep-rules.no-new-function apps/api/scripts/build-signed-posix-installers.mjs",
@@ -17,7 +17,7 @@
       "where": "apps/api/scripts/build-signed-posix-installers.mjs",
       "severity": "medium",
       "firstSeen": "2026-12-17T18:45:17.078Z",
-      "fixed": null
+      "fixed": "2026-12-19T15:55:32.699Z"
     },
     {
       "id": "semgrep semgrep-rules.regex-dos scripts/lib/route-controls-analysis.mjs",
@@ -26,7 +26,7 @@
       "where": "scripts/lib/route-controls-analysis.mjs",
       "severity": "medium",
       "firstSeen": "2026-12-17T18:45:17.078Z",
-      "fixed": null
+      "fixed": "2026-12-19T15:55:32.699Z"
     }
   ]
 }

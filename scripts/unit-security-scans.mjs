@@ -7,8 +7,9 @@
  *   node scripts/unit-security-scans.mjs
  */
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditWorkflow, runScripts, usesOf } from './lib/workflow-audit.mjs';
@@ -708,6 +709,122 @@ console.log('\nPer-pull-request checks: actionlint, PSScriptAnalyzer, dependency
     const c = readWarningsBaseline(readFileSync(join(ROOT, 'apps/launcher/src-tauri/clippy-baseline.json'), 'utf8'), 'clippy');
     assert.ok(c.warnings === null || Number.isInteger(c.warnings));
   });
+}
+
+console.log('\nSemgrep reads its large files, and the PowerShell the API assembles at run time (0.236, §231)');
+{
+  const { gateSemgrepPaths, gatePsscriptanalyzer, readWarningsBaseline, readSemgrepExceptions, PSSA_RUNTIME } = await import('./scan-gate.mjs');
+  const repo = await import('./lib/scan-exceptions-repo.mjs');
+  const rt = await import('./powershell-runtime-files.mjs');
+  const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => `${r.id} ${r.where}`);
+  const sg = (skipped, extra = {}) => ({ version: '1.189.0', results: [], errors: [], paths: { scanned: ['a.ts'], skipped }, ...extra });
+
+  t('the Semgrep JSON report: a file skipped for its size blocks (the 0.235 run skipped four, silently); a clean list passes', () => {
+    // The four 1.189 listed with --verbose on 2026-12-19, at the 1,000,000-byte default.
+    const old = ['CHANGELOG.md', 'apps/web/lib/docs-content.generated.ts', 'apps/web/public/world-basemap-detail.json', 'scripts/check-security-invariants.mjs'];
+    const rows = gateSemgrepPaths(sg(old.map((path) => ({ path, reason: 'exceeded_size_limit' }))));
+    assert.deepEqual(blocks(rows), old.map((p) => `exceeded_size_limit ${p}`));
+    assert.deepEqual(blocks(gateSemgrepPaths(sg([{ path: 'node_modules/x.js', reason: 'semgrepignore_patterns_match' }]))), []);
+  });
+  t('the Semgrep JSON report: a rule timeout, or a file given up after timeouts, is a file not fully scanned and blocks', () => {
+    const rows = gateSemgrepPaths(sg([{ path: 'b.ts', reason: 'too_many_matching_timeouts' }], { errors: [
+      { type: 'Timeout', rule_id: 'r.one', path: 'scripts/check-security-invariants.mjs', level: 'warn' },
+      { type: 'Timeout', rule_id: 'r.two', path: 'scripts/check-security-invariants.mjs', level: 'warn' },
+      { type: 'Syntax error', rule_id: 'r.three', path: 'c.yml', level: 'warn' }] }));
+    assert.deepEqual(blocks(rows), ['too_many_matching_timeouts b.ts', 'timeout scripts/check-security-invariants.mjs']);
+    assert.match(rows.find((r) => r.id === 'timeout').why, /2 rule\(s\) timed out \(r\.one, r\.two\)/);
+  });
+  t('the Semgrep JSON report: a timeout listed in knownTimeouts (one rule, one path) is partly scanned, not blocking; another rule on that file still blocks; a listed one that did not happen is flagged', () => {
+    const soon = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const ex = readSemgrepExceptions(JSON.stringify({ knownTimeouts: [{ path: 'big.mjs', rule: 'r.slow', reason: 'a taint rule that cannot finish on this file', evidence: 'measured in this test', owner: 'agit8or1', review: soon },
+      { path: 'big.mjs', rule: 'r.gone', reason: 'a rule that used to time out here', evidence: 'measured in this test', owner: 'agit8or1', review: soon }] }));
+    const rows = gateSemgrepPaths(sg([], { errors: [{ type: 'Timeout', rule_id: 'r.slow', path: 'big.mjs' }, { type: 'Timeout', rule_id: 'r.new', path: 'big.mjs' }] }), null, ex);
+    assert.deepEqual(blocks(rows), ['timeout big.mjs']);
+    assert.match(rows.find((r) => r.blocking).why, /1 rule\(s\) timed out \(r\.new\)/);
+    assert.ok(rows.some((r) => !r.blocking && /partly scanned, known: r\.slow/.test(r.why)));
+    assert.ok(rows.some((r) => r.warn && /r\.gone no longer times out/.test(r.why)));
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ knownTimeouts: [{ path: 'big.mjs', reason: 'no rule named here at all', evidence: 'x', owner: 'agit8or1', review: soon }] })), /known timeout needs rule/);
+    assert.throws(() => readSemgrepExceptions(JSON.stringify({ knownTimeouts: [{ path: 'big.mjs', rule: 'r.slow', reason: 'a reason long enough to pass', owner: 'agit8or1', review: soon }] })), /evidence/);
+  });
+  t('the Semgrep JSON report: no skipped list (no --verbose), nothing scanned, another run\'s version, or not a report at all, cannot pass', () => {
+    assert.throws(() => gateSemgrepPaths({ paths: { scanned: ['a.ts'] } }), /--verbose/);
+    assert.throws(() => gateSemgrepPaths({ paths: { scanned: [], skipped: [] } }), /no file was scanned/);
+    assert.throws(() => gateSemgrepPaths(sg([]), '1.188.0'), /two different runs/);
+    assert.throws(() => gateSemgrepPaths(null), /paths\.scanned/);
+    assert.deepEqual(blocks(gateSemgrepPaths(sg([]), '1.189.0')), []);
+  });
+  t('scan-gate: --semgrep without --semgrep-json blocks (which files were skipped would be unknown)', () => {
+    const sarif = JSON.stringify({ version: '2.1.0', runs: [{ tool: { driver: { name: 'Semgrep OSS', semanticVersion: '1.189.0', rules: [{ id: 'r', defaultConfiguration: { level: 'warning' } }] } }, invocations: [{ executionSuccessful: true, toolExecutionNotifications: [] }], results: [] }] });
+    const dir = mkdtempSync(join(tmpdir(), 'rem0te-sg-'));
+    try {
+      writeFileSync(join(dir, 's.sarif'), sarif);
+      writeFileSync(join(dir, 'ok.json'), JSON.stringify(sg([])));
+      writeFileSync(join(dir, 'big.json'), JSON.stringify(sg([{ path: 'scripts/new-large.mjs', reason: 'exceeded_size_limit' }])));
+      const run = (...a) => spawnSync(process.execPath, [join(ROOT, 'scripts/scan-gate.mjs'), '--semgrep', join(dir, 's.sarif'), ...a], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH } });
+      const none = run();
+      assert.equal(none.status, 1); assert.match(none.stdout, /--semgrep-json FILE is required/);
+      assert.equal(run('--semgrep-json', join(dir, 'ok.json')).status, 0);
+      const big = run('--semgrep-json', join(dir, 'big.json'));
+      assert.equal(big.status, 1); assert.match(big.stdout, /exceeded_size_limit \| scripts\/new-large\.mjs/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  t('the repository: security-scans.yml raises --max-target-bytes above the docs bundle, scans with --verbose and gates the JSON report; no tracked file would be skipped for its size', () => {
+    const wf = readFileSync(join(ROOT, '.github/workflows/security-scans.yml'), 'utf8');
+    const limit = repo.semgrepMaxTargetBytes(wf);
+    assert.ok(limit > 1.5 * statSync(join(ROOT, 'apps/web/lib/docs-content.generated.ts')).size, `limit ${limit}`);
+    assert.match(wf, /--verbose[\s\S]{0,400}--json-output=semgrep\.json \./);
+    assert.match(wf, /scan-gate\.mjs --semgrep "\$RUNNER_TEMP\/semgrep\/semgrep\.sarif" --semgrep-json "\$RUNNER_TEMP\/semgrep\/semgrep\.json"/);
+    const r = repo.semgrepSizeReport(ROOT, limit);
+    assert.deepEqual(r.skipped, []);
+    const state = Object.fromEntries(r.large.map((f) => [f.path, f.state]));
+    assert.equal(state['apps/web/lib/docs-content.generated.ts'], 'scanned');
+    assert.equal(state['scripts/check-security-invariants.mjs'], 'excluded by name');
+    assert.equal(state['CHANGELOG.md'], 'excluded by name');
+    assert.ok(r.large.every((f) => f.state !== 'excluded by a pattern' || !/^apps\/(api|web)\/(src|app|components|lib)\//.test(f.path)), 'shipped code is never excluded for its size by a pattern');
+    assert.equal(repo.semgrepMaxTargetBytes('semgrep scan --metrics=off .'), null);
+  });
+
+  const files = [...rt.RUNTIME.map((n) => `/tmp/rt/${n}`), ...Array.from({ length: rt.MIN_STARTER_SCRIPTS }, (_, i) => `/tmp/rt/starter-${String(i + 1).padStart(2, '0')}.ps1`)];
+  const rbase = (warnings, measured = '2026-12-19') => readWarningsBaseline(JSON.stringify({ tool: 'psscriptanalyzer-runtime', warnings, measured }), 'psscriptanalyzer-runtime');
+  const report = (diagnostics, f = files) => ({ tool: 'PSScriptAnalyzer', version: '1.25.0', files: f, diagnostics });
+  const d = (severity, rule = 'PSAvoidUsingWriteHost', file = files[0]) => ({ file, line: 1, column: 1, rule, severity, message: 'm' });
+  t('PSScriptAnalyzer over the runtime PowerShell: an Error or ParseError blocks; warnings count against their own baseline', () => {
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([d('ParseError', 'MissingEndCurlyBrace'), d('Warning')]), files, rbase(1), PSSA_RUNTIME)), [`MissingEndCurlyBrace ${files[0]}:1`]);
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([d('Warning'), d('Warning')]), files, rbase(1), PSSA_RUNTIME)), ['warnings-baseline PSAvoidUsingWriteHost 2']);
+    assert.deepEqual(blocks(gatePsscriptanalyzer(report([d('Warning')]), files, rbase(null, null), PSSA_RUNTIME)), ['warnings-baseline PSAvoidUsingWriteHost 1']);
+    assert.equal(gatePsscriptanalyzer(report([]), files, rbase(0), PSSA_RUNTIME).find((r) => r.id === 'warnings-baseline').tool, 'psscriptanalyzer-runtime');
+    assert.throws(() => readWarningsBaseline(JSON.stringify({ tool: 'psscriptanalyzer', warnings: 1, measured: '2026-12-19' }), 'psscriptanalyzer-runtime'), /not psscriptanalyzer-runtime's/);
+  });
+  t('PSScriptAnalyzer over the runtime PowerShell: a list without a fixed source, or with too few starter scripts, cannot pass', () => {
+    assert.throws(() => gatePsscriptanalyzer(report([]), files.filter((f) => !f.endsWith('/rustdesk-connect.ps1')), rbase(0), PSSA_RUNTIME), /rustdesk-connect\.ps1/);
+    assert.throws(() => gatePsscriptanalyzer(report([]), files.filter((f) => !f.endsWith('/starter-01.ps1')), rbase(0), PSSA_RUNTIME), /starter-/);
+    assert.throws(() => gatePsscriptanalyzer(report([]), undefined, rbase(0), PSSA_RUNTIME), /--psscriptanalyzer-runtime-files/);
+  });
+  t('powershell-runtime-files: the body under a .cmd\'s marker and its loader come out whole; a .cmd without them is refused', () => {
+    const body = `Write-Host 'x'\r\n${'# y\r\n'.repeat(200)}Write-Host 'end'`;
+    const cmd = ['@echo off', 'set "REM0TE_SELF=%~f0"', 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$t = 1; Invoke-Expression $t"', 'exit /b', '::REM0TE-PS-BODY::', body, ''].join('\r\n');
+    const p = rt.cmdParts(cmd);
+    assert.equal(p.body, `${body}\n`);
+    assert.equal(p.loader, '$t = 1; Invoke-Expression $t');
+    assert.throws(() => rt.cmdParts('@echo off\r\nexit /b\r\n'), /marker/);
+    assert.throws(() => rt.cmdParts(['@echo off', 'exit /b', '::REM0TE-PS-BODY::', body, ''].join('\r\n')), /loader/);
+    assert.throws(() => rt.runtimePowerShell(join(tmpdir(), 'no-such-dist')), /build the API first/);
+  });
+  const dist = join(ROOT, 'apps/api/dist');
+  if (!existsSync(join(dist, 'common/rustdesk.service.js'))) console.log('  (apps/api/dist not built: the extraction from the compiled API is not run here; the PSScriptAnalyzer job runs it)');
+  else {
+    t('powershell-runtime-files: from the compiled API, every source comes out, with synthetic values only', () => {
+      const out = rt.runtimePowerShell(dist);
+      for (const n of rt.RUNTIME) assert.ok(out[n]?.length > 20, n);
+      const starters = Object.keys(out).filter((n) => /^starter-\d{2}\.ps1$/.test(n));
+      assert.ok(starters.length >= rt.MIN_STARTER_SCRIPTS, `${starters.length} starter scripts`);
+      assert.ok(!/::REM0TE-PS-BODY::|@echo off/.test(out['rustdesk-setup.ps1'] + out['rustdesk-connect.ps1']), 'the batch half is not in the PowerShell');
+      assert.match(out['rustdesk-connect.ps1'], /\$ErrorActionPreference = 'Stop'/);
+      assert.ok(!/<portal host>/.test(out['operator-commands.ps1']));
+      const hosts = new Set(Object.values(out).join('\n').match(/https:\/\/[A-Za-z0-9.-]+/g) ?? []);
+      assert.deepEqual([...hosts].filter((h) => !/example\.com$|github\.com$/.test(h)), [], 'no real host');
+    });
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

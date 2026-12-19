@@ -47,3 +47,21 @@ scripts/compat-wire.mjs
 scripts/compat/capture-wire.mjs
 scripts/compat-agents.sh
 scripts/gen-api-reference.mjs
+
+# The security invariants script (0.236, §231): CI-only tooling, like the
+# scripts above. Semgrep skipped it for its size until 0.236; read, it gave
+# 174 warning-level results, all regular expressions the script builds from
+# its own constants, and the owner chose on 2026-12-19 to exclude it rather
+# than triage them. It is named here, so the size guard still holds.
+scripts/check-security-invariants.mjs
+
+# Large prose and data files (0.236, §231; docs/security-scans.md). Semgrep
+# skipped both for their size, silently, until 0.236; they are excluded here
+# by name so that the gate can block every file skipped for its size. Neither
+# is code: the changelog is prose, and the basemap is coordinates
+# scripts/gen-basemap.mjs writes. With the limit raised, rules ran past their
+# time on each, so a scan of them would be partial anyway. Gitleaks still
+# reads every change to both (it sets no size limit). (The generated docs bundle,
+# apps/web/lib/docs-content.generated.ts, ships, so it is scanned instead.)
+CHANGELOG.md
+apps/web/public/world-basemap-detail.json

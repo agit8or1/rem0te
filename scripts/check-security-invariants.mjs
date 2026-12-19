@@ -17,7 +17,7 @@ import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory
 import { auditWorkflow } from './lib/workflow-audit.mjs';
 import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
-import { inlineScannedFiles, repositoryExceptionProblems } from './lib/scan-exceptions-repo.mjs';
+import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { readWarningsBaseline } from './scan-gate.mjs';
 import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
@@ -19630,6 +19630,51 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§230: docs/security-scans.md and docs/security-invariants.md describe the policy',
     /the owner's licence policy of 2026-12-19 is enforced/.test(read('docs/security-scans.md')) && read('docs/security-invariants.md').includes('§230 (0.235.1)'), 'docs');
   console.log('\n§230 The licence policy for new dependencies (0.235.1)');
+}
+
+{
+  // §231 (0.236): Semgrep skips no file for its size unrecorded (it skipped four, silently, until 0.236), and
+  // PSScriptAnalyzer reads the PowerShell the API assembles at run time.
+  const wf = read('.github/workflows/security-scans.yml');
+  const gate = read('scripts/scan-gate.mjs');
+  const sgJob = wf.slice(wf.indexOf('\n  semgrep:\n'), wf.indexOf('\n  semgrep-gate:\n'));
+  const limit = semgrepMaxTargetBytes(sgJob);
+  const bundle = statSync(join(ROOT, 'apps/web/lib/docs-content.generated.ts')).size;
+  check('§231: Semgrep scans with --max-target-bytes 8000000 (above the shipped docs bundle, with room), --verbose and a JSON report kept beside the SARIF',
+    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 60 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
+      && /name: semgrep-sarif\n\s+path: \|\n\s+semgrep\.sarif\n\s+semgrep\.json\n\s+if-no-files-found: error/.test(sgJob), `security-scans.yml semgrep (limit ${limit}, docs bundle ${bundle} bytes)`);
+  check('§231: the gate reads the JSON report: a file skipped for its size or after timeouts, or a rule timeout not listed (one rule at one path) in knownTimeouts, blocks; no skipped list is refused',
+    /node scripts\/scan-gate\.mjs --semgrep "\$RUNNER_TEMP\/semgrep\/semgrep\.sarif" --semgrep-json "\$RUNNER_TEMP\/semgrep\/semgrep\.json"/.test(wf)
+      && /if \(s\?\.reason === 'exceeded_size_limit'\) \{\n\s+rows\.push\(row\('semgrep', 'exceeded_size_limit', where, 'error', true,/.test(gate)
+      && /if \(unlisted\.length\) rows\.push\(row\('semgrep', 'timeout', where, 'error', true,/.test(gate) && /known\.some\(\(k\) => k\.path === where && k\.rule === id\)/.test(gate) && /too_many_matching_timeouts/.test(gate)
+      && /no paths\.skipped list/.test(gate) && /--semgrep-json FILE is required/.test(gate), 'scripts/scan-gate.mjs gateSemgrepPaths');
+  const sz = semgrepSizeReport(ROOT, limit ?? 1_000_000);
+  check('§231: no tracked file would be skipped for its size; each over the old 1,000,000-byte default is scanned, or excluded by name in .semgrepignore (registered by §220)',
+    sz.skipped.length === 0 && sz.large.every((f) => f.state === 'scanned' || f.state === 'excluded by name')
+      && sz.large.some((f) => f.path === 'apps/web/lib/docs-content.generated.ts' && f.state === 'scanned'),
+    sz.large.map((f) => `${f.path} ${f.size} ${f.state}`).join('; '));
+  const ps = wf.slice(wf.indexOf('\n  psscriptanalyzer:\n'), wf.indexOf('\n  dependency-review:\n'));
+  const rt = read('scripts/powershell-runtime-files.mjs');
+  const sources = ['common/rustdesk.service.js', 'update-trust/agent-migration.js', 'public/public.controller.js', 'remote-health/repair.js', 'common/agent-identity.js', 'agent-upgrade/agent-upgrade.service.js', 'script-library/starter-catalog.js'];
+  check('§231: the PSScriptAnalyzer job builds the API and reads the PowerShell it assembles at run time, against its own baseline; an Error or ParseError there blocks',
+    /- name: Build the API\n\s+id: build\n\s+run: \|\n\s+pnpm db:generate\n\s+pnpm --filter @reboot-remote\/api build\n/.test(ps)
+      && /node scripts\/powershell-runtime-files\.mjs --out "\$RUNNER_TEMP\/runtime" --api-dist apps\/api\/dist > "\$RUNNER_TEMP\/psscriptanalyzer-runtime-files\.txt"/.test(ps)
+      && /-List "\$RUNNER_TEMP\/psscriptanalyzer-runtime-files\.txt" -Out "\$RUNNER_TEMP\/psscriptanalyzer-runtime\.json"/.test(ps)
+      && /--psscriptanalyzer-runtime "\$RUNNER_TEMP\/psscriptanalyzer-runtime\.json" --psscriptanalyzer-runtime-files "\$RUNNER_TEMP\/psscriptanalyzer-runtime-files\.txt"/.test(ps)
+      && /--psscriptanalyzer-runtime-baseline \.psscriptanalyzer-runtime-baseline\.json/.test(ps) && /--step "build=\$BUILD" --step "scan=\$SCAN"/.test(ps)
+      && /else if \(flag === '--psscriptanalyzer-runtime'\) rows\.push\(\.\.\.gatePsscriptanalyzer\([^\n]+PSSA_RUNTIME\)\);/.test(gate)
+      && /if \(sev === 'Error' \|\| sev === 'ParseError'\) \{/.test(gate), 'security-scans.yml psscriptanalyzer / scan-gate.mjs');
+  check('§231: the extraction covers RustDesk setup, Connect, the technician check and the elevated repair, the windows.ps1 migration, token install and refusals, the console\'s commands and the starter catalog',
+    sources.every((m) => rt.includes(`need('${m}')`))
+      && ['rustdesk-setup.ps1', 'rustdesk-connect.ps1', 'rustdesk-technician-check.ps1', 'rustdesk-elevated-repair.ps1', 'agent-migration.ps1', 'signed-install-token.ps1', 'signed-only-refusal.ps1', 'standard-install-closed.ps1', 'operator-commands.ps1'].every((n) => rt.includes(`'${n}'`))
+      && /export const MIN_STARTER_SCRIPTS = \d+;/.test(rt) && !/PrismaClient|\$connect|https?\.request|fetch\(/.test(rt), 'scripts/powershell-runtime-files.mjs');
+  let rb = null; try { rb = readWarningsBaseline(read('.psscriptanalyzer-runtime-baseline.json'), 'psscriptanalyzer-runtime'); } catch { /* reported below */ }
+  check('§231: the runtime baseline reads (a measured count with its date, or null, never measured, so any warning blocks)',
+    !!rb && (rb.warnings === null || Number.isInteger(rb.warnings)), '.psscriptanalyzer-runtime-baseline.json');
+  check('§231: CI runs the gate\'s tests; docs/security-scans.md and docs/security-invariants.md describe it and say what is not covered',
+    read('scripts/unit-security-scans.mjs').includes('(0.236, §231)') && read('docs/security-invariants.md').includes('§231 (0.236)')
+      && /## Large files and run-time PowerShell \(0\.236\)/.test(read('docs/security-scans.md')), 'docs');
+  console.log('\n§231 Semgrep skips no large file unrecorded; PSScriptAnalyzer reads the run-time PowerShell (0.236)');
 }
 
 if (failures.length > 0) {

@@ -277,14 +277,26 @@ jobs:
       # Reports to code scanning; the semgrep-gate job below decides what
       # blocks (0.195). Exclusions are in .semgrepignore and inline `nosemgrep`
       # comments, each with its reason. A scan that exits non-zero fails here.
+      # 0.236 (§231): Semgrep skips a file over --max-target-bytes, 1,000,000
+      # bytes by default, and says so only in its JSON report with --verbose;
+      # four files were never read. The limit is 8 MB, so the generated docs
+      # bundle (4.6 MB, shipped) is scanned; the changelog, the basemap and
+      # the invariants script are excluded by name in .semgrepignore. The JSON
+      # report goes to the gate, which blocks a file skipped for its size or a
+      # rule that timed out (.semgrep-gate.json's knownTimeouts lists the two
+      # that cannot finish, on the docs bundle). --timeout is per rule and
+      # file: several rules take longer than the default 5 seconds on the
+      # bundle, and --timeout-threshold 0 keeps Semgrep from giving up on a
+      # whole file after its third timeout.
       - name: Scan
         env:
           SEMGREP_SEND_METRICS: 'off'
         run: |
           semgrep scan --metrics=off --disable-version-check --max-memory 1500 \
+            --max-target-bytes 8000000 --timeout 60 --timeout-threshold 0 --verbose \
             --config p/default --config p/typescript --config p/nodejs --config p/golang \
             --config p/secrets --config p/github-actions --config semgrep-rules/nodejs-security.yml \
-            --sarif --output semgrep.sarif .
+            --sarif --output semgrep.sarif --json-output=semgrep.json .
       - name: Upload SARIF
         if: ${{ !cancelled() && hashFiles('semgrep.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
@@ -296,7 +308,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: semgrep-sarif
-          path: semgrep.sarif
+          path: |
+            semgrep.sarif
+            semgrep.json
           if-no-files-found: error
           retention-days: 7
 
@@ -320,7 +334,7 @@ jobs:
           name: semgrep-sarif
           path: ${{ runner.temp }}/semgrep
       - name: Gate
-        run: node scripts/scan-gate.mjs --semgrep "$RUNNER_TEMP/semgrep/semgrep.sarif" --findings-out "$RUNNER_TEMP/findings/semgrep.json"
+        run: node scripts/scan-gate.mjs --semgrep "$RUNNER_TEMP/semgrep/semgrep.sarif" --semgrep-json "$RUNNER_TEMP/semgrep/semgrep.json" --findings-out "$RUNNER_TEMP/findings/semgrep.json"
       - name: Keep the findings for the remediation clock
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -612,12 +626,15 @@ jobs:
   # host, key and token) and the heartbeat each writes
   # (scripts/powershell-files.mjs, from windows-script.ts with no build).
   # An Error or ParseError blocks; the Warning count blocks when it rises
-  # above .psscriptanalyzer-baseline.json. The module is the release's .nupkg,
+  # above .psscriptanalyzer-baseline.json. From 0.236 (§231) also the
+  # PowerShell the API assembles at run time, from the compiled API with
+  # synthetic inputs (scripts/powershell-runtime-files.mjs), against its own
+  # baseline, .psscriptanalyzer-runtime-baseline.json. The module is the release's .nupkg,
   # checksum verified, imported by path: nothing from PSGallery at run time.
   psscriptanalyzer:
     name: PSScriptAnalyzer (PowerShell, generated Windows scripts)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -627,7 +644,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # Only for TypeScript: the installer is built --from-source.
+      # For TypeScript (the installer is built --from-source) and, from 0.236,
+      # the API build below. No install scripts run.
       - name: Install TypeScript
         id: deps
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -640,6 +658,16 @@ jobs:
           mkdir PSScriptAnalyzer
           unzip -q pssa.nupkg -d PSScriptAnalyzer
           pwsh -NoProfile -NonInteractive -Command "Import-Module ./PSScriptAnalyzer/PSScriptAnalyzer.psd1; 'PSScriptAnalyzer ' + (Get-Module PSScriptAnalyzer).Version; 'PowerShell ' + \$PSVersionTable.PSVersion"
+      # 0.236 (§231): the API, compiled, for the PowerShell it assembles at run
+      # time (RustDesk setup, Connect and check, the migration and install
+      # scripts windows.ps1 serves, the commands the console shows, the
+      # library's starter catalog). Prisma's client is generated because the
+      # compiled modules import it; nothing connects to a database.
+      - name: Build the API
+        id: build
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
       - name: Scan
         id: scan
         run: |
@@ -647,17 +675,24 @@ jobs:
           node scripts/powershell-files.mjs --generated "$RUNNER_TEMP/generated" --typescript node_modules/typescript > "$RUNNER_TEMP/psscriptanalyzer-files.txt"
           pwsh -NoProfile -NonInteractive -File scripts/psscriptanalyzer.ps1 -ModulePath "$RUNNER_TEMP/PSScriptAnalyzer/PSScriptAnalyzer.psd1" \
             -List "$RUNNER_TEMP/psscriptanalyzer-files.txt" -Out "$RUNNER_TEMP/psscriptanalyzer.json"
+          node scripts/powershell-runtime-files.mjs --out "$RUNNER_TEMP/runtime" --api-dist apps/api/dist > "$RUNNER_TEMP/psscriptanalyzer-runtime-files.txt"
+          pwsh -NoProfile -NonInteractive -File scripts/psscriptanalyzer.ps1 -ModulePath "$RUNNER_TEMP/PSScriptAnalyzer/PSScriptAnalyzer.psd1" \
+            -List "$RUNNER_TEMP/psscriptanalyzer-runtime-files.txt" -Out "$RUNNER_TEMP/psscriptanalyzer-runtime.json"
       - name: Gate
         id: gate
-        run: node scripts/scan-gate.mjs --psscriptanalyzer "$RUNNER_TEMP/psscriptanalyzer.json" --psscriptanalyzer-files "$RUNNER_TEMP/psscriptanalyzer-files.txt" --psscriptanalyzer-baseline .psscriptanalyzer-baseline.json --result-out "$RUNNER_TEMP/gate-result.json"
+        run: |
+          node scripts/scan-gate.mjs --psscriptanalyzer "$RUNNER_TEMP/psscriptanalyzer.json" --psscriptanalyzer-files "$RUNNER_TEMP/psscriptanalyzer-files.txt" --psscriptanalyzer-baseline .psscriptanalyzer-baseline.json \
+            --psscriptanalyzer-runtime "$RUNNER_TEMP/psscriptanalyzer-runtime.json" --psscriptanalyzer-runtime-files "$RUNNER_TEMP/psscriptanalyzer-runtime-files.txt" \
+            --psscriptanalyzer-runtime-baseline .psscriptanalyzer-runtime-baseline.json --result-out "$RUNNER_TEMP/gate-result.json"
       - name: Result
         if: ${{ always() }}
         env:
           DEPS: ${{ steps.deps.outcome }}
           INSTALL: ${{ steps.install.outcome }}
+          BUILD: ${{ steps.build.outcome }}
           SCAN: ${{ steps.scan.outcome }}
           GATE: ${{ steps.gate.outcome }}
-        run: node scripts/check-result.mjs --check psscriptanalyzer --tool "PSScriptAnalyzer ${PSSA_VERSION}" --install "deps=$DEPS" --install "$INSTALL" --step "scan=$SCAN" --step "gate=$GATE" --gate-result "$RUNNER_TEMP/gate-result.json" --out "$RUNNER_TEMP/check-result/psscriptanalyzer.json"
+        run: node scripts/check-result.mjs --check psscriptanalyzer --tool "PSScriptAnalyzer ${PSSA_VERSION}" --install "deps=$DEPS" --install "$INSTALL" --step "build=$BUILD" --step "scan=$SCAN" --step "gate=$GATE" --gate-result "$RUNNER_TEMP/gate-result.json" --out "$RUNNER_TEMP/check-result/psscriptanalyzer.json"
       - name: Keep the report and the result
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -666,6 +701,7 @@ jobs:
           path: |
             ${{ runner.temp }}/check-result/psscriptanalyzer.json
             ${{ runner.temp }}/psscriptanalyzer.json
+            ${{ runner.temp }}/psscriptanalyzer-runtime.json
           if-no-files-found: warn
           retention-days: 30
 

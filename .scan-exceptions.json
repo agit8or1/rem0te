@@ -720,6 +720,30 @@
       "evidence": "Triaged in the 2026-12-10 full scan (docs/security-scans.md): every Semgrep finding there was a false positive in tooling that never ships.",
       "owner": "agit8or1",
       "review": "2027-06-16"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "scripts/check-security-invariants.mjs",
+      "reason": "CI-only tooling that never ships. Its 174 Semgrep results are regular expressions built from its own constants; the owner chose on 2026-12-19 to exclude it rather than triage them (§231).",
+      "evidence": "Semgrep 1.189 with security-scans.yml's configuration and --max-target-bytes 8000000 (2026-12-19, this host): 174 warning-level results in the file, 108 semgrep-rules.regex-dos and 66 detect-non-literal-regexp at low confidence, none at error level; until 0.236 it was skipped for its size (paths.skipped, exceeded_size_limit). The owner's decision of 2026-12-19, relayed by the coordinator.",
+      "owner": "agit8or1",
+      "review": "2027-06-19"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "CHANGELOG.md",
+      "reason": "Release notes, prose and no code (2.4 MB). Semgrep skipped it for its size until 0.236 without saying so in the SARIF; it is excluded by name so the gate can block every file skipped for its size (§231).",
+      "evidence": "Semgrep 1.189 with security-scans.yml's configuration, --verbose (2026-12-19): paths.skipped listed CHANGELOG.md as exceeded_size_limit; with --max-target-bytes 8000000 three rules timed out on it at the default 5 s. Gitleaks reads every change to it.",
+      "owner": "agit8or1",
+      "review": "2027-06-19"
+    },
+    {
+      "tool": "semgrepignore",
+      "pattern": "apps/web/public/world-basemap-detail.json",
+      "reason": "Map coordinates written by scripts/gen-basemap.mjs, data and no code (2.3 MB). Semgrep skipped it for its size until 0.236; excluded by name so the gate can block every file skipped for its size (§231).",
+      "evidence": "Semgrep 1.189 with security-scans.yml's configuration, --verbose (2026-12-19): paths.skipped listed it as exceeded_size_limit; with --max-target-bytes 8000000 three JSON rules timed out on it. scripts/gen-basemap.mjs, which writes it, is scanned.",
+      "owner": "agit8or1",
+      "review": "2027-06-19"
     }
   ]
 }
