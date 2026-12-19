@@ -19615,6 +19615,23 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§229 A live managed session re-checked when the launch policy narrows (0.235)');
 }
 
+{
+  // §230 (0.235.1): the owner's licence policy: the dependency review denies strong and network copyleft, nothing else.
+  const wf = read('.github/workflows/security-scans.yml');
+  const dr = wf.slice(wf.indexOf('\n  dependency-review:\n'), wf.indexOf('\n  remediation:\n'));
+  const deny = (/\n\s+deny-licenses: ([^\n]+)\n/.exec(dr)?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const want = ['GPL-1.0-only', 'GPL-1.0-or-later', 'GPL-2.0', 'GPL-2.0-only', 'GPL-2.0-or-later', 'GPL-3.0', 'GPL-3.0-only', 'GPL-3.0-or-later',
+    'AGPL-1.0', 'AGPL-1.0-only', 'AGPL-1.0-or-later', 'AGPL-3.0', 'AGPL-3.0-only', 'AGPL-3.0-or-later', 'SSPL-1.0', 'OSL-3.0', 'RPL-1.1', 'RPL-1.5', 'CPAL-1.0'];
+  check('§230: the dependency review checks licences and denies every strong and network copyleft licence of the owner\'s policy',
+    /license-check: true\n/.test(dr) && want.every((l) => deny.includes(l)), `deny-licenses: ${deny.join(', ') || '(none)'}`);
+  check('§230: it denies nothing the owner allowed (LGPL, MPL, EPL, permissive) and carries no unrecorded exception',
+    deny.length > 0 && deny.every((l) => want.includes(l)) && !deny.some((l) => /^(LGPL|MPL|EPL|MIT|BSD|Apache|ISC|0BSD)/.test(l)) && !/allow-dependencies-licenses:/.test(dr),
+    `deny-licenses: ${deny.join(', ')}`);
+  check('§230: docs/security-scans.md and docs/security-invariants.md describe the policy',
+    /the owner's licence policy of 2026-12-19 is enforced/.test(read('docs/security-scans.md')) && read('docs/security-invariants.md').includes('§230 (0.235.1)'), 'docs');
+  console.log('\n§230 The licence policy for new dependencies (0.235.1)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

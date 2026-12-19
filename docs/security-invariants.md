@@ -8390,4 +8390,22 @@ this re-check's exact `evaluateLaunch` call.
 **Only the portal and a simulated agent's poll are evidence; no real device
 or RustDesk session has been through it.**
 
+§230 (0.235.1) is the owner's licence policy for new dependencies
+(`sec.dependency-review-licence-policy`, decided 2026-12-19). From 0.232 the
+dependency review listed each changed dependency's licence and denied none.
+From 0.235.1 its `deny-licenses` blocks a new or changed dependency under a
+strong or network copyleft licence: GPL-1.0, GPL-2.0, GPL-3.0, AGPL-1.0 and
+AGPL-3.0 in every `-only`/`-or-later` form and the deprecated bare ids, plus
+SSPL-1.0, OSL-3.0, RPL-1.1, RPL-1.5 and CPAL-1.0. LGPL, MPL, EPL and the
+permissive licences pass. The review reads only a pull request's diff, so
+nothing already in the tree is failed retroactively.
+
+Proof: this script reads the dependency-review job and checks that
+`license-check` is on, that `deny-licenses` names every licence above, that it
+names no LGPL, MPL or permissive licence (which would turn the policy into
+something the owner did not choose), and that `allow-dependencies-licenses`
+is absent (an exception is a change of its own, with §219's fields). **It has
+not denied anything on GitHub yet**: no pull request since has added a
+copyleft dependency.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

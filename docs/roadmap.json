@@ -7048,10 +7048,14 @@
       "area": "security",
       "title": "A licence policy for new dependencies, enforced by the dependency review",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.232 (§224): the dependency review lists each changed dependency's licence but denies none, because no licence policy has been set; which licences to allow or deny is the owner's decision."
+      "note": "Found in 0.232 (§224): the dependency review lists each changed dependency's licence but denies none, because no licence policy has been set; which licences to allow or deny is the owner's decision. Decided by the owner on 2026-12-19: deny strong copyleft. Done in 0.235.1 (§230): security-scans.yml's dependency review sets deny-licenses to GPL-1.0/2.0/3.0 and AGPL-1.0/3.0 (every -only/-or-later form and the deprecated bare ids), SSPL-1.0, OSL-3.0, RPL-1.1/1.5 and CPAL-1.0; LGPL, MPL, EPL and permissive licences pass; only a pull request's changes are reviewed. At 0.235.1 the tree's one copyleft licence is LGPL-3.0-or-later (libvips via sharp, from pnpm licenses list), which is allowed. §230 pins the list both ways and refuses an unrecorded allow-dependencies-licenses exception. actionlint passes. Readiness none: it has not denied anything on GitHub.",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.235.1"
     },
     {
       "id": "quality.weekly-workflow",

@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.235.0",
+  "version": "0.235.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 455,
-    "development": 91,
+    "development": 92,
     "testing": 50,
     "readiness": 12
   },
@@ -15,16 +15,16 @@
   "grades": 469,
   "levels": {
     "implementation": {
-      "complete": 432,
+      "complete": 433,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 37
+      "not_started": 36
     },
     "testing": {
       "validated": 67,
-      "automated": 347,
-      "none": 55
+      "automated": 348,
+      "none": 54
     },
     "readiness": {
       "production": 52,
@@ -389,6 +389,7 @@
     "sec.dependency-review",
     "quality.clippy",
     "sec.check-result-states",
+    "sec.dependency-review-licence-policy",
     "quality.weekly-workflow",
     "quality.coverage-baseline",
     "quality.duplication-baseline",
@@ -431,7 +432,6 @@
     "sec.semgrep-large-files",
     "sec.psscriptanalyzer-runtime-powershell",
     "quality.psscriptanalyzer-warnings",
-    "sec.dependency-review-licence-policy",
     "quality.startup-time",
     "quality.coverage-target-80",
     "quality.coverage-security-95",
@@ -4533,8 +4533,8 @@
       "id": "sec.dependency-review-licence-policy",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

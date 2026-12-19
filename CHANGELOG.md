@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.235.1] — 2026-12-19 · *Tideline*
+
+**The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.
+
+- **Denied:**
+  - GPL-1.0, GPL-2.0 and GPL-3.0, and AGPL-1.0 and AGPL-3.0. Every SPDX `-only` and `-or-later` form is denied, and so are the deprecated bare ids, which older package metadata still uses.
+  - SSPL-1.0 and the other network or strong copyleft licences: OSL-3.0, RPL-1.1 and 1.5, and CPAL-1.0.
+- **Allowed:** LGPL, MPL and EPL (weak, file- or library-level copyleft), and every permissive licence (MIT, BSD, Apache-2.0, ISC, 0BSD and the like).
+- **Not retroactive.** The review reads only what a pull request changes, so nothing already in the tree is failed. At 0.235.1, `pnpm licenses list` finds one copyleft licence in the tree: LGPL-3.0-or-later, for libvips through sharp. That is allowed.
+- **Exceptions.** A dependency that must be taken anyway goes in the action's `allow-dependencies-licenses`, by purl, as a change of its own. It needs §219's justification, evidence, scope, owner and review date. §230 fails while that input is present, so an exception cannot be added quietly alongside other work.
+
+**Evidence.**
+- actionlint passes.
+- §230 checks that `license-check` is on, that `deny-licenses` names every licence above and nothing the owner allowed, and that no exception input is present.
+- **Not yet exercised on GitHub.** No pull request has added a copyleft dependency, so the denial itself has not been seen to block. The job's result is reported through the six states as before.
+
+No dependency changed. A patch release: a CI policy, no new route.
+
+Roadmap: `sec.dependency-review-licence-policy` (complete)
+
 ## [0.235.0] — 2026-12-19 · *Tideline*
 
 **A live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, `sec.live-session-policy-narrowing`).** 0.230 made losing *reach* revoke live Managed Secure Access sessions (§201). *What* a session may do is a separate question: control or view only, clipboard, file transfer, consent and session length. `AccessPolicyService.evaluateLaunch` and `managedGrantTerms` decide it once, at Connect, and until now nothing asked again. Revoking a temporary control grant (`TemporaryAccessService.revoke`), letting one lapse, or tightening a preset or the access policy emitted nothing. The symptom: a technician who got control through a temporary, independently approved grant kept control after a reviewer revoked that grant, or after it ran out, until the session ended or hit its own limit (up to 480 minutes). The same held for a member's clipboard and file transfer after the policy turned them off, and for a session on a computer just made a domain controller.
