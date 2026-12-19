@@ -81,6 +81,28 @@ jobs:
           node scripts/unit-roadmap-reconcile.mjs
           node scripts/roadmap-reconcile.mjs --base "$RECONCILE_BASE"
 
+      # Markdown links (0.234, §228): every relative link, image and #anchor
+      # in the tracked markdown resolves, by GitHub's heading slugs. External
+      # links and code are skipped and nothing is fetched. A link that is
+      # unresolvable on purpose is in scripts/markdown-links-allowlist.json,
+      # by exact string with its reason.
+      - name: Markdown links
+        run: |
+          node scripts/unit-markdown-links.mjs
+          node scripts/check-markdown-links.mjs
+
+      # Migration integrity (0.234, §228): every migration is recorded in
+      # apps/api/prisma/migration-hashes.json by the SHA-256 of its bytes,
+      # none recorded has changed or gone, and no hash recorded at the base
+      # commit was rewritten. An upgraded server never re-applies an edited
+      # migration. The base goes through env, as above (§177).
+      - name: Migration integrity
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node scripts/unit-migration-integrity.mjs
+          node scripts/check-migration-integrity.mjs --base "$MIGRATION_BASE"
+
       # Security scans (0.187, §177): the GitHub Actions audit, the scan
       # gate's blocking rule and the production SBOM. The scans themselves
       # are .github/workflows/security-scans.yml.

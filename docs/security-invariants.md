@@ -8290,4 +8290,52 @@ close returns 200 and leaves an ended session with no audit row. This script
 checks that `end()` writes both inside one transaction, never through
 `audit.log`, and that the sweep's loop keeps going past a failure.
 
+§228 (0.234) is two checks that used to be conventions: markdown links
+resolve (`docs.markdown-link-check`), and a migration that has shipped is never
+edited (`quality.migration-integrity`).
+
+- **Markdown links.** Until 0.234 nothing checked a markdown link, so a
+  renamed page or heading broke its links silently. `check-markdown-links.mjs`
+  reads every tracked `*.md` file. It checks inline, reference-style, image and
+  raw-HTML links: each relative target must be a tracked file or directory, and
+  each `#anchor` must be a heading slug by GitHub's rules or an explicit HTML
+  `id`. It skips anything with a URI scheme, and everything inside code fences,
+  inline code and HTML comments. It fetches nothing. Its first run over the
+  repository found six broken links among 1,981, and five were fixed. The
+  sixth is `/admin/sso` in `server-security.md`, a console route that only the
+  in-app docs resolve. It is the one entry in
+  `scripts/markdown-links-allowlist.json`, which lists each link by exact
+  string with its reason; an entry that excuses nothing fails the run.
+- **Migration integrity.** Prisma applies a migration once, by name. An edit
+  to one that has shipped applies on every fresh install and on no upgraded
+  server, so the two quietly stop having the same schema.
+  `apps/api/prisma/migration-hashes.json` records the SHA-256 of each
+  `migration.sql`'s exact bytes, as a list of `{ name, sha256 }` (a
+  name-to-hash map pairs names like `…_device_secret` with 64 hex characters
+  on one line, which Gitleaks reads as a key). `.gitattributes` keeps those
+  files out of line-ending conversion. `check-migration-integrity.mjs` fails on a changed,
+  deleted or unrecorded migration, and on a directory not named `NNNN_name`.
+  With `--base`, as CI runs it, it also fails when a hash recorded at the base
+  commit was changed or removed, so an edited migration cannot be passed off
+  by rewriting its hash too. `--record` adds only new migrations: it never
+  rewrites an existing hash, and it writes nothing while any recorded
+  migration differs. What counts as a migration, and how it is hashed, live in
+  `scripts/lib/migrations.mjs`. `release-evidence.mjs` imports only `node:`
+  modules (§154), so it repeats the definition, and this script checks that
+  the two agree name for name.
+
+Proof: `unit-markdown-links.mjs` (CI) runs fixtures for a good and a missing
+file, good and bad anchors in the same and another file, repeated headings
+(`-1`, `-2`), GitHub's slug punctuation, reference-style links and undefined
+labels, links in fences, inline code and comments (ignored), external links
+(ignored), and the allowlist's rules. Against the repository as 0.233.3 left it,
+the check fails on the six links above. `unit-migration-integrity.mjs` (CI)
+builds temporary trees for a changed file (including a line-ending-only change),
+a deleted migration, an unrecorded one, a stray directory, `--record` keeping a
+hash and refusing to write over an edit, and `--base` catching a hash rewritten
+together with its migration in a temporary git repository. This script checks
+that both CI steps exist and run the scripts, that the record matches every
+migration directory, and runs `--record` itself in a temporary tree to show
+that it never rewrites an existing hash.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

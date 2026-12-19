@@ -5,6 +5,74 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.234.0] — 2026-12-19 · *Waymark*
+
+**Two checks that were conventions are now in CI's `check` job (§228): markdown links resolve (`docs.markdown-link-check`), and a migration that has shipped is never edited (`quality.migration-integrity`).** Both gaps were recorded in 0.231 and neither had a check.
+
+**Markdown links.** A renamed page or heading broke its links silently. GitHub renders a dead relative link as a 404 and a dead anchor as a link that goes nowhere, and nothing threw.
+- `scripts/check-markdown-links.mjs` reads every file in `git ls-files '*.md'`. It checks inline links, images, reference-style links (a definition's target, and a `[text][label]` with no definition) and raw-HTML `href`/`src`.
+- A relative target must be a tracked file or a directory holding one, resolved against the linking file's directory (a leading `/` is the repository root, as on GitHub). An untracked or gitignored file counts as missing, because GitHub cannot serve it.
+- A `#anchor` on a markdown file must be one of its heading slugs by GitHub's rules: github-slugger's lowercase, punctuation stripped, each space a hyphen, `-1`, `-2` for repeats. An explicit HTML `id` also counts. Fragments on other files (`#L10`) are not checked.
+- It skips anything with a URI scheme and anything inside code fences, inline code or HTML comments. **It fetches nothing.**
+- Inline code is masked with a linear scan rather than a regex, and the reference-link pattern has no ambiguous repetition. The first version did not finish within two minutes over the repository: on the 2.4 MB changelog, each unmatched backtick scanned to the end of the file and the reference pattern backtracked (15 s alone). The whole repository now takes about a second.
+
+**What its first run found.** 113 files, 1,981 links checked (156 external skipped), **6 broken**:
+- `connecting.md` and `troubleshooting.md` linked to `#what-the-launcher-reports-0199`. The heading has said 0.200 since that release. Fixed.
+- `docs/ux/CLIENTST0R_HANDOFF.md` linked to `#status-at-0851`, a heading since renamed "Status at 0.85.1, updated for 0.102". Fixed.
+- `staged-patching.md` linked to `/docs/restart-windows`, an in-app route that 404s on GitHub. Now `restart-windows.md`, which the in-app bundle turns into the same route.
+- `updates.md` linked to `clients.md#managed-installer-rem0te-devices-add-device`. That is the in-app slug. GitHub's slug for "Managed installer — Rem0te → Devices → Add device" is `managed-installer--rem0te--devices--add-device`, because each space becomes a hyphen. The heading now has an explicit `<a id="managed-installer">`, which both renderers keep, and the link uses it. The two renderers' slug rules differ in general, which is a new item (`docs.anchor-slug-parity`).
+- `server-security.md` links to `/admin/sso`, a console route that only the in-app docs resolve. **Allowlisted, not fixed**: it is the one entry in `scripts/markdown-links-allowlist.json`. Each entry there is one file, one exact link string and a reason. Wildcards are refused, and an entry that no longer excuses a broken link fails the run.
+
+**Migration integrity.** Prisma applies a migration once, by name, and records it. An edit to a migration that has shipped therefore applies on every fresh install and on no upgraded server, and the two quietly stop having the same schema. Nothing would have failed.
+- `apps/api/prisma/migration-hashes.json` records the SHA-256 of every `migration.sql`'s exact bytes: all 164 at origin/main, `0000_baseline` to `0183_password_change_attested`. Each was checked against `git cat-file blob origin/main:…`. For 0180, 0182 and 0183, `release-evidence.mjs`'s own hashes agree.
+- `.gitattributes` marks `migration.sql` `-text`, so no checkout with `core.autocrlf` changes the bytes that are hashed.
+- The record is a list of `{ name, sha256 }` objects, not a name-to-hash map. A map line such as `"0012_agent_device_secret": "<64 hex>"` is a Gitleaks `generic-api-key` false positive (and `…_sentry` a `sentry-access-token`): the first draft drew 17 of them. A list keeps each name and its hash on separate lines, so no `.gitleaks.toml` allowlist was needed.
+- `scripts/check-migration-integrity.mjs` fails on a recorded migration that changed or went, on a migration directory that is not recorded, and on a directory not named `NNNN_name`. Prisma would apply such a directory and `release-evidence.mjs` would not classify it.
+- With `--base`, as CI runs it (the base passed through env, §177), it also fails when a hash recorded at the base commit was changed or removed. So editing a migration *and* its hash is refused too. The base of the first pull request has no record, and the check says the comparison was not run rather than passing it.
+- **A new migration** is recorded in the same commit with `node scripts/check-migration-integrity.mjs --record`, and the error says so. `--record` adds only new migrations. It never rewrites an existing hash, and it writes nothing while any recorded migration differs.
+- `release-evidence.mjs` now selects migration directories with the same `NNNN_name` rule. It hashes the blob's bytes instead of a decoded string, which gives the same hash for UTF-8. It repeats the rule rather than importing `scripts/lib/migrations.mjs`, because §154 allows it only `node:` imports; §228 checks the two agree name for name.
+
+**Evidence.**
+- `unit-markdown-links.mjs` 17/0. Its fixtures cover:
+  - a good and a missing file, a target outside the repository, percent-encoding, images;
+  - good and bad anchors in the same and another file, repeated headings (including one that already slugs to `-1`), GitHub's punctuation rules, setext headings and HTML ids;
+  - reference-style links and undefined labels;
+  - links inside fences, inline code and comments (ignored), external links of every scheme (ignored);
+  - the allowlist's rules.
+- `check-markdown-links.mjs` against 0.233.3's docs: 6 broken, exit 1. With this release's fixes: 0 broken and 1 allowlisted, exit 0.
+- `unit-migration-integrity.mjs` 13/0, on temporary trees:
+  - a changed file, including a line-ending-only change;
+  - a deleted migration and a missing `migration.sql`;
+  - an unrecorded migration, with the error naming `--record`;
+  - a stray directory;
+  - `--record` keeping an existing hash and refusing to write over an edit;
+  - `--base` in a temporary git repository, catching a hash rewritten together with its migration;
+  - the record's on-disk form (no name and hash on one line) and its parser;
+  - the repository's own record against every directory.
+- Appending one line to `0100_mdm_setup/migration.sql` in the working tree fails the check, exit 1. Restoring it passes.
+- `unit-release-channel` 40/0, which covers `release-evidence.mjs`'s migration classifier.
+- `release-evidence.mjs` run over 0.215.0..0.233.3: 3 additive migrations, each hash equal to the record's.
+- **§228** checks:
+  - both CI steps exist and run the scripts, the migration step with its base from env;
+  - the link check imports no network module;
+  - every allowlist entry is well formed;
+  - the record matches every migration directory;
+  - `--record` is run in a temporary tree: it adds a new migration, keeps an existing hash, and writes nothing over an edited one;
+  - `release-evidence.mjs` agrees with the module;
+  - `.gitattributes` and this paragraph exist.
+- actionlint over `ci.yml`: clean.
+
+**Not done.** Neither check has run on GitHub yet, so readiness is none. The link check uses GitHub's slugs only: an anchor that resolves on GitHub and not in the in-app bundle is not caught (`docs.anchor-slug-parity`, new). Links in the console's own pages (`/help`, TSX) are not markdown and are not checked.
+
+No dependency or schema changed. A minor release: two new CI checks.
+
+
+**Fixed before merge, from the pull request's scans:**
+- **Semgrep gate (blocking).** Semgrep 1.189 could not parse the checker: a regex literal holding the HTML-comment markers reads as legacy HTML-comment syntax to its JavaScript parser. The file was only partly scanned, and an unlisted, partly scanned file blocks. Comments are now masked by a linear scan with plain string literals. The output over the whole repository is identical, at 1,987 links checked.
+- **CodeQL `js/incomplete-multi-character-sanitization`.** The heading-text tag strip ran once, so a tag split by another (`<a<b>>`) left one behind. It now repeats until nothing changes. A new unit case fails on the old code.
+- `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
+Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
+
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

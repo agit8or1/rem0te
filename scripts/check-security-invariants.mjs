@@ -19460,6 +19460,87 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§227 A terminal session ending and its audit row, together (0.233.3)');
 }
 
+{
+  // §228 (0.234): markdown links resolve, and a released migration is never edited, deleted or left unrecorded.
+  const ci = read('.github/workflows/ci.yml');
+  const checkJob = (/\n {2}check:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(ci) ?? [])[1] ?? '';
+  check('§228: the check job runs the markdown link check and its unit test',
+    /- name: Markdown links\n {8}run: \|\n {10}node scripts\/unit-markdown-links\.mjs\n {10}node scripts\/check-markdown-links\.mjs\n/.test(checkJob), 'ci.yml check job');
+  check('§228: the check job runs the migration integrity check against the base commit, passed through env (§177), and its unit test',
+    /- name: Migration integrity\n {8}env:\n {10}MIGRATION_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}\n {8}run: \|\n {10}node scripts\/unit-migration-integrity\.mjs\n {10}node scripts\/check-migration-integrity\.mjs --base "\$MIGRATION_BASE"\n/.test(checkJob),
+    'ci.yml check job');
+  const linkSrc = read('scripts/check-markdown-links.mjs');
+  check('§228: the link check fetches nothing: no fetch, http, https or net module',
+    !/\bfetch\(|from 'node:(?:https?|net|dns|tls)'|require\(['"](?:https?|net)['"]\)/.test(linkSrc) && /export const isExternal/.test(linkSrc), 'scripts/check-markdown-links.mjs');
+  let ml = null;
+  try { ml = await import(new URL('./check-markdown-links.mjs', import.meta.url).href); } catch (e) { ml = { error: e.message }; }
+  let allow = null;
+  try { allow = JSON.parse(read('scripts/markdown-links-allowlist.json')); } catch { /* reported below */ }
+  check('§228: every markdown allowlist entry is one file, one exact link and a reason, with no wildcard',
+    !!ml?.allowlistProblems && Array.isArray(allow) && ml.allowlistProblems(allow).length === 0,
+    ml?.error ?? 'scripts/markdown-links-allowlist.json');
+
+  let mi = null; let lib = null;
+  try { mi = await import(new URL('./check-migration-integrity.mjs', import.meta.url).href); lib = await import(new URL('./lib/migrations.mjs', import.meta.url).href); } catch (e) { mi = { error: e.message }; }
+  const problems = [];
+  if (mi?.verify && lib) {
+    const scan = mi.scanMigrations(join(ROOT, lib.MIGRATIONS_DIR));
+    const rec = mi.readRecord(join(ROOT, lib.MIGRATION_HASHES));
+    if (!rec) problems.push(`${lib.MIGRATION_HASHES} is missing`);
+    else {
+      for (const p of mi.verify(scan, rec)) problems.push(p.message);
+      const dirs = readdirSync(join(ROOT, lib.MIGRATIONS_DIR)).filter((d) => statSync(join(ROOT, lib.MIGRATIONS_DIR, d)).isDirectory()).sort();
+      const recorded = Object.keys(rec.migrations).sort();
+      if (JSON.stringify(dirs) !== JSON.stringify(recorded)) problems.push(`directories ${dirs.length}, recorded ${recorded.length}`);
+    }
+  } else problems.push(`check-migration-integrity.mjs did not load: ${mi?.error}`);
+  check('§228: the migration hash record covers every migration directory, and every hash is its migration.sql\'s bytes',
+    problems.length === 0, problems.join('\n      '));
+
+  // --record, behaviourally, in a temporary tree: it adds a new migration, keeps
+  // an existing hash, and writes nothing while a recorded migration differs.
+  const never = [];
+  if (mi?.main && lib) {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const tmp = mkdtempSync(join(tmpdir(), 'rem0te-s228-'));
+    const put = (name, sql) => { mkdirSync(join(tmp, lib.MIGRATIONS_DIR, name), { recursive: true }); writeFileSync(join(tmp, lib.MIGRATIONS_DIR, name, 'migration.sql'), sql); };
+    const [log, err] = [console.log, console.error];
+    try {
+      console.log = console.error = () => {};
+      put('0000_a', 'A;\n');
+      if (mi.main(['--record'], tmp) !== 0) never.push('--record failed on a fresh tree');
+      const recFile = join(tmp, lib.MIGRATION_HASHES);
+      const aHash = mi.readRecord(recFile).migrations['0000_a'];
+      put('0001_b', 'B;\n');
+      if (mi.main(['--record'], tmp) !== 0) never.push('--record refused a new migration');
+      const second = mi.readRecord(recFile).migrations;
+      if (second['0000_a'] !== aHash) never.push('--record rewrote an existing hash when adding a new one');
+      if (!second['0001_b']) never.push('--record did not add the new migration');
+      const before = readFileSync(recFile, 'utf8');
+      put('0000_a', 'A; DROP TABLE x;\n'); put('0002_c', 'C;\n');
+      if (mi.main(['--record'], tmp) === 0) never.push('--record succeeded over an edited migration');
+      if (readFileSync(recFile, 'utf8') !== before) never.push('--record wrote the record while a recorded migration differed');
+      if (mi.main([], tmp) === 0) never.push('the check passed an edited migration');
+    } catch (e) { never.push(`threw: ${e.message}`); } finally { [console.log, console.error] = [log, err]; rmSync(tmp, { recursive: true, force: true }); }
+  } else never.push('check-migration-integrity.mjs did not load');
+  check('§228: --record adds only new migrations, never rewrites an existing hash, and writes nothing over an edited one (run here in a temporary tree)',
+    never.length === 0, never.join('\n      '));
+  let rev = null;
+  try { rev = await import(new URL('./release-evidence.mjs', import.meta.url).href); } catch (e) { rev = { error: e.message }; }
+  const names = ['0000_baseline', '0183_password_change_attested', '0001_a_b', 'hotfix', '183_x', '0001_', '0001_a-b', '00001_x', '0001_x/y', ' 0001_x'];
+  const disagree = rev?.isMigrationDir && lib ? names.filter((n) => rev.isMigrationDir(n) !== lib.isMigrationDir(n)) : [`did not load: ${rev?.error}`];
+  const evSrc = read('scripts/release-evidence.mjs');
+  check('§228: release-evidence.mjs counts the same directories as migrations as the check does, and hashes each one\'s bytes',
+    disagree.length === 0 && rev.MIGRATIONS_DIR === lib.MIGRATIONS_DIR && /\.filter\(isMigrationDir\)/.test(evSrc)
+      && /git\(\['show', `\$\{sha\}:\$\{MIGRATIONS_DIR\}\/\$\{d\}\/migration\.sql`\], \{ buffer: true \}\)/.test(evSrc) && /sha256: sha256\(bytes\)/.test(evSrc),
+    disagree.join(', ') || 'scripts/release-evidence.mjs');
+  check('§228: migration.sql is never line-ending converted, and docs/security-invariants.md describes the section',
+    /^apps\/api\/prisma\/migrations\/\*\/migration\.sql -text$/m.test(read('.gitattributes')) && read('docs/security-invariants.md').includes('§228 (0.234)'),
+    '.gitattributes / docs');
+  console.log('\n§228 Markdown links resolve; released migrations are recorded and never edited (0.234)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
