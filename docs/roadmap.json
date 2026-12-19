@@ -4549,27 +4549,78 @@
         "apps/api/scripts/unit-revocation-rotation.mjs",
         "scripts/check-security-invariants.mjs"
       ],
-      "blockedBy": "Proved against scratch databases with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it. Launch-policy narrowing (a temporary control grant revoked or expired, a preset's remote-control mode tightened, the access policy) does not end a live session: sec.live-session-policy-narrowing."
+      "blockedBy": "Proved against scratch databases with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it. Launch-policy narrowing (a temporary control grant revoked or expired, a preset's remote-control mode tightened, the access policy) re-checks a live session from 0.235: sec.live-session-policy-narrowing."
     },
     {
       "id": "sec.live-session-policy-narrowing",
       "area": "security",
       "title": "Re-check a live managed session when launch policy narrows (temporary control grant, preset modes)",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building sec.access-loss-event-gaps (0.230). AccessRevokedEvent is about reach: whether a person can still open a session on a computer at all. What a session may do is decided at Connect by AccessPolicyService.evaluateLaunch (a preset's remoteControl and remoteViewOnly, a temporary CONTROL grant, protected-class exceptions, the platform access policy), and nothing re-checks a live managed grant when that narrows: TemporaryAccessService.revoke, a temporary grant's expiry and a preset tightened in a session mode emit nothing, so a control session started under a temporary grant keeps its terms until it ends. Read from the source, not run. Built in 0.235 (§229): six paths emit SessionTermsNarrowedEvent (security-controls/session-narrowing.ts) only on a narrowing (presetSessionNarrowing, controlsSessionNarrowing): temporary_grant_revoked (an activated grant), temporary_grant_expired (a new once-a-minute sweep in the MSA module; no expiry check existed), preset_session_narrowed (updatePreset, reset, reviewed preset change), access_policy_narrowed (setPlatformPolicy, reviewed policy change), business_policy_narrowed (effective controls) and device_class_protected; a seventh, a loss of access the person survives, re-checks under the loss's own trigger (a custom control assignment revoked with only a preset left). MsaSessionService.recheckLiveTerms asks evaluateLaunch again for the technician now and the grant's own launch mode, builds managedGrantTerms, and revokes (never downgrades: a signed grant cannot be narrowed in place) through MsaGrantService.revoke with §201's cause audit when liveTermsVerdict says the session exceeds; contained, identity_paused and outside_technician_assignment are left to their own paths. Evidence: e2e-msa-policy-narrowing 144/0 on a scratch database (every path through its own route, each first as a widening or no-op, survivors in each, MSA_GRANTS off touches nothing); the suite as first written (136 checks, before the assignment_revoked case) against 0.233.3's dist 86 passed, 50 failed (every one of the six paths' revocation checks), 136/0 on the new code; unit-msa-live-terms 47/0 (CI). Neighbours: e2e-msa-revocation 267/0 (its preset no-op case moved from a shorter session to event logs off), e2e-msa-sessions 116/0, e2e-msa-grants 69/0, e2e-msa-managed 113/0, e2e-revocation 44/0, e2e-revocation-rotation 71/0, e2e-offboarding 63/0, e2e-presets 114/2 (the two known main failures, dual-user step-up). Readiness none: only a simulated agent's poll is evidence, MSA_GRANTS is off in production.",
+      "release": "0.235",
+      "tests": [
+        "apps/api/scripts/e2e-msa-policy-narrowing.mjs",
+        "apps/api/scripts/unit-msa-live-terms.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "blockedBy": "Proved against a scratch database with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it."
+    },
+    {
+      "id": "sec.abuse-pause-live-sessions",
+      "area": "security",
+      "title": "Decide whether an abuse (identity) pause ends a person's live managed sessions",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.access-loss-event-gaps (0.230). AccessRevokedEvent is about reach: whether a person can still open a session on a computer at all. What a session may do is decided at Connect by AccessPolicyService.evaluateLaunch (a preset's remoteControl and remoteViewOnly, a temporary CONTROL grant, protected-class exceptions, the platform access policy), and nothing re-checks a live managed grant when that narrows: TemporaryAccessService.revoke, a temporary grant's expiry and a preset tightened in a session mode emit nothing, so a control session started under a temporary grant keeps its terms until it ends. Read from the source, not run."
+      "note": "Found building sec.live-session-policy-narrowing (0.235). An identity pause (AbuseGuardService, after an activity limit) refuses new privileged work, launches included (evaluateLaunch: identity_paused), but nothing ends a live Managed Secure Access session of the paused person; the 0.235 re-check deliberately leaves identity_paused alone so as not to change that behaviour as a side effect of an unrelated narrowing. Needs the owner's decision (an abuse pause is meant to stop a compromised account, which argues for revoking) and, if so, the pause emitting an event the MSA module hears. Read from the source, not run."
+    },
+    {
+      "id": "sec.session-narrowing-audit-detail",
+      "area": "security",
+      "title": "Record which term a narrowed live session exceeded in its audit row",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.live-session-policy-narrowing (0.235). A session revoked because the launch policy narrowed is audited as MSA_SESSION_REVOKED with the trigger, the person and who caused it (§201's causeMeta), but which term it exceeded (control, clipboard, consent, the session limit, a refused launch) is only in the API log line. Adding it means changing RevokeCause/causeMeta, whose exact shape §201 (0.228) pins, so it is its own change."
     },
     {
       "id": "rbac.presets-dual-user-e2e-failure",
       "area": "security",
       "title": "e2e-presets fails two dual-user member-launch checks (step-up, password in the grant) on a fresh scratch database",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found running neighbouring suites for sec.access-loss-event-gaps (0.230); resolved in 0.234.1. The product is right and the suite's expectation is right; the suite was missing its precondition. Rule: a member launch needs a fresh step-up only when it carries the permanent password (0.30.1, 4b2b9f5c; docs/connecting.md 'The Connect button'), and from 0.162 (154b6c29, §153) the password is a fallback a remote access policy must allow, no policy being off, for members too. authorizeConnect withholds the password before the credential gate, so with no policy the dual user's launch in B answers 200, passwordFallbackOff true, no step-up: the documented behaviour. run-e2e.sh runs scripts/lib/password-fallback.mjs (a server-wide allowed row) before every suite, which is why CI passed and ra.password-fallback-policy's note records its neighbours e2e-credentials and e2e-security-features 'passing under the server-wide allowed row the test helper writes'; run alone on a fresh scratch database the suite had no row. Fix, test only: e2e-presets calls allowPasswordFallback(prisma) itself, as e2e-launcher-report, e2e-remote-health and e2e-device-read do, and adds a check of the off behaviour for the same dual user (a business-scope off row for B: 200, accessPath member, hasPassword false, passwordFallbackOff true, no password field, no step-up). The two original assertions are unchanged. Evidence: before, 114/2 on scratch database rem0te_presets_scratch; after, 117/0 three runs in a row. Neighbouring, same database: e2e-remote-access 61/0, e2e-credential-release 30/0. No product code changed.",
+      "tests": [
+        "apps/api/scripts/e2e-presets.mjs"
+      ],
+      "release": "0.234.1"
+    },
+    {
+      "id": "ops.e2e-standalone-fallback-precondition",
+      "area": "security",
+      "title": "e2e-credentials and e2e-security-features fail run alone: they need run-e2e.sh's password-fallback row",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found running neighbouring suites for sec.access-loss-event-gaps (0.230). e2e-presets.mjs fails 'dual user in their own business B: a member launch needs a step-up' and '…then member behaviour: the grant carries the password, the response does not' (114 passed, 2 failed). The failure is identical at ecb87155 (0.228.0, before any 0.230 change) on its own fresh scratch database: POST /endpoints/:id/connect answers 200 with passwordFallbackOff true and no step-up, so the suite's expectation looks older than the remote access policy's default (0.162) or the step-up rule it checks has moved. Not investigated further; which side is right is undecided."
+      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1). On a fresh scratch database without scripts/lib/password-fallback.mjs run first, e2e-credentials fails 12 of 44 and e2e-security-features 7 of 42, every one a launch or reveal that expects the permanent password (0.162, §153: no policy is off). With the helper run first, e2e-credentials is 44/0 and e2e-security-features 41/1 (the one left is ops.e2e-security-features-unsigned-label). In CI run-e2e.sh runs the helper first, so CI is unaffected. The fix is the one 0.234.1 made in e2e-presets: each suite calls allowPasswordFallback(prisma) itself. Not done here: outside this item's scope."
+    },
+    {
+      "id": "ops.e2e-security-features-unsigned-label",
+      "area": "security",
+      "title": "e2e-security-features' signed-updates check fails on a fresh database: the state reads 'Unsigned: no signing configured'",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1), with the password fallback allowed first. The check expects /Legacy allowed|Signed only/ in release-signing's effective state; security-features.service.ts has said 'Unsigned: no signing configured' when no signing is configured since 0.202 (2daa9654). Whether CI passes it because an earlier suite in run-e2e.sh's shared database chooses a trust mode, or the regex is stale, is not investigated. Which side is right is undecided."
     },
     {
       "id": "ra.launcher-token-same-second",
@@ -6709,20 +6760,41 @@
       "area": "releases",
       "title": "CI checks that every relative link and anchor in the repository's markdown resolves",
       "docs": "docs/TESTING.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.231: nothing checks markdown links. 0.231's new and changed pages were checked once by a throwaway script, but a renamed page or heading breaks a link silently. Needs a script with a unit test and a step in ci.yml's check job (the in-app docs bundle already refuses an unlisted page, not a broken link)."
+      "note": "Found in 0.231: nothing checks markdown links. 0.231's new and changed pages were checked once by a throwaway script, but a renamed page or heading breaks a link silently. Needs a script with a unit test and a step in ci.yml's check job (the in-app docs bundle already refuses an unlisted page, not a broken link). 0.234 (Waymark, §228): scripts/check-markdown-links.mjs checks every relative link, image, reference-style link and raw-HTML href/src in `git ls-files '*.md'`: file targets must be tracked files or directories, #anchors must be GitHub heading slugs (github-slugger rules, -1/-2 for repeats) or explicit HTML ids. It skips any URI scheme, code fences, inline code and HTML comments, and fetches nothing. The first run over the repository (113 files) checked 1,981 links and found 6 broken: two links to connecting.md#what-the-launcher-reports-0199 (the heading is now 0.200), CLIENTST0R_HANDOFF.md to a STANDALONE_REQUIREMENTS heading renamed 'updated for 0.102', staged-patching.md's /docs/restart-windows (now restart-windows.md, which the in-app bundle maps to the same route), and updates.md to clients.md's Managed installer heading, whose GitHub slug has double hyphens where the in-app one has single (now an explicit id both keep). Five fixed; one allowlisted: server-security.md's /admin/sso, a console route only the in-app docs resolve, in scripts/markdown-links-allowlist.json by exact string with its reason (a stale entry fails the run). unit-markdown-links.mjs (17 tests) and the check run in ci.yml's check job; §228 checks the step exists. Readiness none: CI has not run it on GitHub yet.",
+      "release": "0.234.0",
+      "tests": [
+        "scripts/unit-markdown-links.mjs",
+        "scripts/check-markdown-links.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
     },
     {
       "id": "quality.migration-integrity",
       "area": "releases",
       "title": "CI refuses an edit to a database migration that has already shipped",
       "docs": "ENGINEERING_STANDARDS.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.231 while mapping standards section 13.1 (migration integrity): migrations are forward-only by convention and release-evidence.mjs classes each new one, but nothing compares a released migration's SQL with what it was when it shipped, so an edit after release would apply on fresh installs and never on upgraded ones. Needs a recorded hash per released migration and a check in CI. 0.234 (Waymark, §228): apps/api/prisma/migration-hashes.json records the SHA-256 of the exact bytes of all 164 migrations at origin/main (0000_baseline to 0183_password_change_attested; each checked against `git cat-file blob origin/main:...` and against release-evidence.mjs's own hashes for 0180, 0182 and 0183), and .gitattributes marks migration.sql -text so no checkout converts line endings. The record is a list of {name, sha256} so no line pairs a migration name containing 'secret' or 'sentry' with a 64-hex value (a name-to-hash map drew 17 Gitleaks false positives). scripts/check-migration-integrity.mjs fails on a changed, deleted or unrecorded migration and on a directory not named NNNN_name; with --base (as ci.yml's check job runs it) also on a hash recorded at the base commit that was changed or removed, so an edit cannot be passed off by rewriting its hash. --record adds only new migrations, never rewrites an existing hash, and writes nothing while a recorded one differs. release-evidence.mjs's migration test is the same (it repeats the definition, as §154 allows it only node: imports; §228 checks they agree name for name). unit-migration-integrity.mjs (13 tests, temporary trees and a temporary git repository) and §228's behavioural --record run. The first CI run's base has no record, so its base comparison is reported as not run. Readiness none: CI has not run it on GitHub yet.",
+      "release": "0.234.0",
+      "tests": [
+        "scripts/unit-migration-integrity.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "docs.anchor-slug-parity",
+      "area": "releases",
+      "title": "The in-app docs give a heading the same anchor GitHub does, so a markdown link resolves in both",
+      "docs": "docs/TESTING.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.231 while mapping standards section 13.1 (migration integrity): migrations are forward-only by convention and release-evidence.mjs classes each new one, but nothing compares a released migration's SQL with what it was when it shipped, so an edit after release would apply on fresh installs and never on upgraded ones. Needs a recorded hash per released migration and a check in CI."
+      "note": "Found in 0.234 while writing check-markdown-links.mjs (docs.markdown-link-check): apps/web/scripts/gen-docs-bundle.mjs slugs headings with its own slugify, which collapses runs of whitespace into one hyphen, cuts at 80 characters and numbers a repeated heading -2, -3, where GitHub (github-slugger) turns each space into a hyphen and numbers repeats -1, -2. So a heading such as 'Managed installer — Rem0te → Devices → Add device' has two different anchors, and a link written for one renderer is broken in the other; updates.md's link to it was broken on GitHub until 0.234 gave it an explicit id. check-markdown-links.mjs checks GitHub's slugs only; nothing checks that an anchor also resolves in the in-app bundle. Needs the bundle to use GitHub's slug rules (which moves some in-app anchors, so it needs a look at /help and other in-app links first) or a check of the bundle's own anchors."
     },
     {
       "id": "sec.scan-shellcheck",
@@ -6976,10 +7048,14 @@
       "area": "security",
       "title": "A licence policy for new dependencies, enforced by the dependency review",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.232 (§224): the dependency review lists each changed dependency's licence but denies none, because no licence policy has been set; which licences to allow or deny is the owner's decision."
+      "note": "Found in 0.232 (§224): the dependency review lists each changed dependency's licence but denies none, because no licence policy has been set; which licences to allow or deny is the owner's decision. Decided by the owner on 2026-12-19: deny strong copyleft. Done in 0.235.1 (§230): security-scans.yml's dependency review sets deny-licenses to GPL-1.0/2.0/3.0 and AGPL-1.0/3.0 (every -only/-or-later form and the deprecated bare ids), SSPL-1.0, OSL-3.0, RPL-1.1/1.5 and CPAL-1.0; LGPL, MPL, EPL and permissive licences pass; only a pull request's changes are reviewed. At 0.235.1 the tree's one copyleft licence is LGPL-3.0-or-later (libvips via sharp, from pnpm licenses list), which is allowed. §230 pins the list both ways and refuses an unrecorded allow-dependencies-licenses exception. actionlint passes. Readiness none: it has not denied anything on GitHub.",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.235.1"
     },
     {
       "id": "quality.weekly-workflow",

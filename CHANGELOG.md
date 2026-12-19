@@ -5,6 +5,179 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.235.1] — 2026-12-19 · *Tideline*
+
+**The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.
+
+- **Denied:**
+  - GPL-1.0, GPL-2.0 and GPL-3.0, and AGPL-1.0 and AGPL-3.0. Every SPDX `-only` and `-or-later` form is denied, and so are the deprecated bare ids, which older package metadata still uses.
+  - SSPL-1.0 and the other network or strong copyleft licences: OSL-3.0, RPL-1.1 and 1.5, and CPAL-1.0.
+- **Allowed:** LGPL, MPL and EPL (weak, file- or library-level copyleft), and every permissive licence (MIT, BSD, Apache-2.0, ISC, 0BSD and the like).
+- **Not retroactive.** The review reads only what a pull request changes, so nothing already in the tree is failed. At 0.235.1, `pnpm licenses list` finds one copyleft licence in the tree: LGPL-3.0-or-later, for libvips through sharp. That is allowed.
+- **Exceptions.** A dependency that must be taken anyway goes in the action's `allow-dependencies-licenses`, by purl, as a change of its own. It needs §219's justification, evidence, scope, owner and review date. §230 fails while that input is present, so an exception cannot be added quietly alongside other work.
+
+**Evidence.**
+- actionlint passes.
+- §230 checks that `license-check` is on, that `deny-licenses` names every licence above and nothing the owner allowed, and that no exception input is present.
+- **Not yet exercised on GitHub.** No pull request has added a copyleft dependency, so the denial itself has not been seen to block. The job's result is reported through the six states as before.
+
+No dependency changed. A patch release: a CI policy, no new route.
+
+Roadmap: `sec.dependency-review-licence-policy` (complete)
+
+## [0.235.0] — 2026-12-19 · *Tideline*
+
+**A live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, `sec.live-session-policy-narrowing`).** 0.230 made losing *reach* revoke live Managed Secure Access sessions (§201). *What* a session may do is a separate question: control or view only, clipboard, file transfer, consent and session length. `AccessPolicyService.evaluateLaunch` and `managedGrantTerms` decide it once, at Connect, and until now nothing asked again. Revoking a temporary control grant (`TemporaryAccessService.revoke`), letting one lapse, or tightening a preset or the access policy emitted nothing. The symptom: a technician who got control through a temporary, independently approved grant kept control after a reviewer revoked that grant, or after it ran out, until the session ended or hit its own limit (up to 480 minutes). The same held for a member's clipboard and file transfer after the policy turned them off, and for a session on a computer just made a domain controller.
+
+- **Six new paths emit `SessionTermsNarrowedEvent`** (`security-controls/session-narrowing.ts`, a new global module):
+  - `temporary_grant_revoked`: an *activated* grant only. A pending request opened nothing.
+  - `temporary_grant_expired`: nothing emitted a lapse, so a sweep in the MSA module runs once a minute with `MSA_GRANTS=on`. It looks for live Connect grants whose technician had a temporary CONTROL grant or protected-class exception on that computer lapse after the session was issued, and re-checks each lapse once per process.
+  - `preset_session_narrowed`: `updatePreset`, *Reset defaults*, and a reviewed preset change. It covers view-only, control, unattended, clipboard, file transfer, *standard workstations only* and the session limit.
+  - `access_policy_narrowed`: `setPlatformPolicy` and a reviewed policy change. It covers consent, unattended access, clipboard, file transfer, trusted workstations, protected classes and the session limit.
+  - `business_policy_narrowed`: `setBusinessPolicy`, compared as the *effective* controls. An override looser than the platform changes nothing and emits nothing.
+  - `device_class_protected`: `setDeviceClass` into a protected class.
+- **Each path emits only on a narrowing.** It compares before and after with the pure `presetSessionNarrowing` and `controlsSessionNarrowing`. A widening, a no-op, or a change no session depends on (thresholds, alert contacts, event logs, inventory view) emits nothing, so it never touches a live session.
+- **A seventh path: a loss of access the person survives.** `revokeForLostAccess` (§201) leaves a session alone when the person still reaches the computer, but the way that is left may allow less. Example: a custom assignment with Remote connect is revoked and only an L2 preset remains, so control now needs a temporary grant. Such a session is now re-checked under the loss's own trigger, and in that example revoked as `assignment_revoked`.
+- **The re-check is the Connect decision itself.** For each live Connect grant in scope, `MsaSessionService.recheckLiveTerms` does three things:
+  - rebuilds the technician's live actor;
+  - asks `evaluateLaunch` with the grant's own launch mode and `{ via: 'browser', managed: true }`, exactly as Connect does;
+  - builds the terms a fresh Connect would sign.
+
+  `liveTermsVerdict` (`msa/live-terms.ts`, pure) says the session exceeds when a fresh launch would be refused, or would get view instead of control, lose a permission, need consent the session ran without, or get a shorter limit. Three refusals are left to the path that owns them: `contained` (the next poll revokes, reason `pause`), `identity_paused` and `outside_technician_assignment` (reach, §201).
+- **Revoked, never downgraded.** A signed grant cannot be narrowed in place: the agent applies the terms it verified, and nothing re-signs a live grant. So a session that exceeds is revoked through the existing `MsaGrantService.revoke`: reason `technician`, by the system, and an `MSA_SESSION_REVOKED` row with `trigger`, `subjectUserId` and `causedById` (null for a lapse), exactly as §201 does. The device's next poll carries a signed revocation. The session reads *Revoked — waiting for the agent*, and nothing calls it ended until the agent reports it. The technician can Connect again and gets the narrower terms.
+- **A shorter session limit revokes in full.** Any narrowing ends a session that exceeds it, including a session limit cut from 60 to 30 minutes. `e2e-msa-revocation.mjs` had a "narrowed in something reach does not depend on" case that used a shorter session. It now uses event logs off, because a shorter session is no longer a non-event for a live session (that suite's other expectations are unchanged).
+- **No rotation is staged.** A preset technician is never handed the permanent password, and §201 already never stages a rotation on a managed computer. The managed session's own one-time password ends with its grant.
+- **Off by default, as all of MSA is.** Every listener, the sweep and every re-check return at once unless `MSA_GRANTS=on`. Production still does not set it (§81–§83). With it unset, every narrowing route behaves as before.
+
+**Evidence.**
+- `e2e-msa-policy-narrowing.mjs` (new, run-e2e.sh, port 4943): **144/0** on `rem0te_livepolicy_scratch`. A scratch API with `MSA_GRANTS=on`, a grant key made through the route, a stand-in signed repository and a simulated polling agent. It drives every path through its own route, the lapse through the sweep (with `expiresAt` written into the past). Each path is first driven as a widening, a no-op or a narrowing no session depends on, and none of those changes a grant. For each revoked session it checks:
+  - the grant is `revoked`, reason `technician`, by the system;
+  - the audit row has the trigger, the person and who caused it;
+  - the next poll carries a signed revocation that the agent's verifier accepts, ending exactly that grant;
+  - the session reads revoked, not ended;
+  - no other grant changed.
+
+  It also shows the survivors in each path: the same technician's view-only session after their control grant is revoked, a view-only session under a revoked control grant, a member's session where only a preset narrowed, and a member in a customer whose consent changed. A second sweep re-checks nothing again. With `MSA_GRANTS` unset, the same routes succeed and nothing in MSA changes. Nothing is left behind.
+- **Fails on the old code:** the suite as first written (136 checks, before the `assignment_revoked` case was added) against 0.233.3's `dist` gives 86 passed and **50 failed**: the revocation checks of every one of the six paths. The same version passed 136/0 on the new code. The added case was not run against 0.233.3.
+- `unit-msa-live-terms.mjs` (new, CI): **47/0**. The verdict over every launch mode and path, each refusal, the three left alone, the preset and policy narrowing detectors (widening, mixed and unrelated changes) and the event bus containing a failing listener. It cannot load against 0.233.3, whose `dist` has neither module.
+- Neighbouring suites on scratch databases: `e2e-msa-revocation` 267/0 (with its preset case moved from a shorter session to event logs off), `e2e-msa-sessions` 116/0, `e2e-msa-grants` 69/0, `e2e-msa-managed` 113/0, `e2e-revocation` 44/0, `e2e-revocation-rotation` 71/0, `e2e-offboarding` 63/0 (a scratch API, as run-e2e.sh starts it), and `e2e-presets` 114/2. Its two failures are the known ones on main (*dual user in their own business B: a member launch needs a step-up* and the check after it), which are being investigated separately and do not touch this change.
+- Unit: `unit-msa-sessions` 70/0, `unit-msa-grants` 89/0, `unit-msa-managed` 45/0, `unit-msa-access-facts` 41/0, `unit-msa-readiness` 102/0, `unit-presets` 27/0, `unit-revocation-rotation` 80/0.
+- **§229** pins, for each path, the emit after its change and its narrowing condition. It also pins the listener and the sweep behind the switch, the exact `evaluateLaunch` call and the terms, the revocation through `grants.revoke` with the cause (never an in-place update), the three refusals left alone, and the CI, e2e and docs wiring.
+- **The §83 check's count of managed launch contexts in `MsaSessionService` moves from two to three**, the third pinned to this re-check's exact `evaluateLaunch` call. This changes an existing check's list, as CLAUDE.md requires for a new call site. It does not loosen the check.
+
+**Not covered.**
+- No real device or RustDesk session has been through any of this, and readiness stays none.
+- The lapse is seen within a minute, not at the instant of expiry.
+- The term a session exceeded is in the API log, not in the audit row. Adding it would change the `causeMeta` shape §201 (0.228) pins (`sec.session-narrowing-audit-detail`).
+- An abuse pause of a person still does not end their live sessions (`sec.abuse-pause-live-sessions`).
+- Test and verification grants (Platform Admin test sessions, cutover verification) are not re-checked: they are not issued from the launch policy.
+- A Legacy session still cannot be ended by Rem0te at all.
+
+A minor release: a new security behaviour. No route, schema or dependency changed. devDependency bumps since 0.233.3: none.
+
+Roadmap: `sec.live-session-policy-narrowing` (complete, automated), `sec.abuse-pause-live-sessions` (new, not started), `sec.session-narrowing-audit-detail` (new, not started), `sec.access-loss-event-gaps` (note)
+
+## [0.234.1] — 2026-12-19 · *Waymark*
+
+**`e2e-presets` no longer fails its two dual-user member-launch checks when run on its own (`rbac.presets-dual-user-e2e-failure`).** Test only: no product code changed, and the product's behaviour was the documented one.
+
+**What failed.** On a fresh scratch database, `e2e-presets.mjs` reported 114 passed and 2 failed: *"dual user in their own business B: a member launch needs a step-up"* and *"…then member behaviour: the grant carries the password, the response does not"*. `POST /endpoints/:id/connect` for a Business User of B (who is also an L1 technician in A) answered 200 with `hasPassword: false`, `passwordFallbackOff: true` and no step-up. The failure was the same at 0.228.0. CI never saw it.
+
+**The rule, with where it comes from.**
+- A launch needs a fresh step-up **only when it carries the permanent password**. 0.30.1 (`4b2b9f5c`): "Connect asks you to confirm it is you (step-up) when the launch uses the computer's password". `docs/connecting.md`, *The Connect button*, says the same. In code, `authorizeConnect` calls the credential gate only while `revealCredential` is true.
+- From 0.162 (`154b6c29`, §153) the permanent password is a **fallback a remote access policy must allow**. No policy means off, and the rule binds members, owners, custom assignments and Platform Admins alike. With it off, "Connect goes ahead without the password (`passwordFallbackOff`)". `authorizeConnect` withholds the password *before* the credential gate, so there is nothing to step up for. The owner confirmed this default on 2026-12-10 (`docs/connecting.md`, *Remote access policy*).
+- So a dual user launching on B's computer with no policy gets exactly what the API returned. With the fallback allowed, they need a step-up and get a grant that carries the password, which is what the suite's two checks assert. Both readings agree. Neither the docs nor the code is ambiguous.
+
+**What was wrong.** The suite's precondition was missing. The suite claims to be self-contained, but it relied on `scripts/run-e2e.sh`. Before any suite starts, that script runs `scripts/lib/password-fallback.mjs`, which writes a server-wide `allowed` row (§153: "Test databases are migrated empty… allows it server-wide for `run-e2e.sh`"). `ra.password-fallback-policy`'s note records its neighbours passing "under the server-wide allowed row the test helper writes". Run on its own, the suite had no row, so no password, so no step-up.
+
+**The fix.**
+- `e2e-presets` now calls `allowPasswordFallback(prisma)` itself, as `e2e-launcher-report`, `e2e-remote-health` and `e2e-device-read` already do. The helper still refuses any database whose name lacks "scratch" or "test".
+- The two original assertions are unchanged.
+- A new check pins the off side for the same dual user. A business-scope `off` row for B overrides the server-wide `allowed`. The member launch then answers 200 with `accessPath: member`, `hasPassword: false`, `passwordFallbackOff: true` and no `password` field, from a session that has not stepped up. The row is then removed.
+
+**Evidence** (scratch database `rem0te_presets_scratch`):
+- before: `e2e-presets` 114/2;
+- after: 117/0, three runs in a row;
+- on the same database: `e2e-remote-access` 61/0, `e2e-credential-release` 30/0.
+
+**Found and not fixed.** Each one has its own roadmap item.
+- `e2e-credentials` and `e2e-security-features` have the same standalone dependency. Without the helper they fail 12/44 and 7/42; with it, 44/0 and 41/1. CI is unaffected (`ops.e2e-standalone-fallback-precondition`).
+- The one remaining `e2e-security-features` failure: *"signed updates: mode plus no signed repository is served"* expects *Legacy allowed* or *Signed only*. On a fresh database the state reads *Unsigned: no signing configured* (the 0.202 label). Not investigated; which side is right is undecided (`ops.e2e-security-features-unsigned-label`).
+
+No dependency, schema, route or invariant changed.
+
+Roadmap: `rbac.presets-dual-user-e2e-failure` (complete), `ops.e2e-standalone-fallback-precondition` (new, not started), `ops.e2e-security-features-unsigned-label` (new, not started)
+
+## [0.234.0] — 2026-12-19 · *Waymark*
+
+**Two checks that were conventions are now in CI's `check` job (§228): markdown links resolve (`docs.markdown-link-check`), and a migration that has shipped is never edited (`quality.migration-integrity`).** Both gaps were recorded in 0.231 and neither had a check.
+
+**Markdown links.** A renamed page or heading broke its links silently. GitHub renders a dead relative link as a 404 and a dead anchor as a link that goes nowhere, and nothing threw.
+- `scripts/check-markdown-links.mjs` reads every file in `git ls-files '*.md'`. It checks inline links, images, reference-style links (a definition's target, and a `[text][label]` with no definition) and raw-HTML `href`/`src`.
+- A relative target must be a tracked file or a directory holding one, resolved against the linking file's directory (a leading `/` is the repository root, as on GitHub). An untracked or gitignored file counts as missing, because GitHub cannot serve it.
+- A `#anchor` on a markdown file must be one of its heading slugs by GitHub's rules: github-slugger's lowercase, punctuation stripped, each space a hyphen, `-1`, `-2` for repeats. An explicit HTML `id` also counts. Fragments on other files (`#L10`) are not checked.
+- It skips anything with a URI scheme and anything inside code fences, inline code or HTML comments. **It fetches nothing.**
+- Inline code is masked with a linear scan rather than a regex, and the reference-link pattern has no ambiguous repetition. The first version did not finish within two minutes over the repository: on the 2.4 MB changelog, each unmatched backtick scanned to the end of the file and the reference pattern backtracked (15 s alone). The whole repository now takes about a second.
+
+**What its first run found.** 113 files, 1,981 links checked (156 external skipped), **6 broken**:
+- `connecting.md` and `troubleshooting.md` linked to `#what-the-launcher-reports-0199`. The heading has said 0.200 since that release. Fixed.
+- `docs/ux/CLIENTST0R_HANDOFF.md` linked to `#status-at-0851`, a heading since renamed "Status at 0.85.1, updated for 0.102". Fixed.
+- `staged-patching.md` linked to `/docs/restart-windows`, an in-app route that 404s on GitHub. Now `restart-windows.md`, which the in-app bundle turns into the same route.
+- `updates.md` linked to `clients.md#managed-installer-rem0te-devices-add-device`. That is the in-app slug. GitHub's slug for "Managed installer — Rem0te → Devices → Add device" is `managed-installer--rem0te--devices--add-device`, because each space becomes a hyphen. The heading now has an explicit `<a id="managed-installer">`, which both renderers keep, and the link uses it. The two renderers' slug rules differ in general, which is a new item (`docs.anchor-slug-parity`).
+- `server-security.md` links to `/admin/sso`, a console route that only the in-app docs resolve. **Allowlisted, not fixed**: it is the one entry in `scripts/markdown-links-allowlist.json`. Each entry there is one file, one exact link string and a reason. Wildcards are refused, and an entry that no longer excuses a broken link fails the run.
+
+**Migration integrity.** Prisma applies a migration once, by name, and records it. An edit to a migration that has shipped therefore applies on every fresh install and on no upgraded server, and the two quietly stop having the same schema. Nothing would have failed.
+- `apps/api/prisma/migration-hashes.json` records the SHA-256 of every `migration.sql`'s exact bytes: all 164 at origin/main, `0000_baseline` to `0183_password_change_attested`. Each was checked against `git cat-file blob origin/main:…`. For 0180, 0182 and 0183, `release-evidence.mjs`'s own hashes agree.
+- `.gitattributes` marks `migration.sql` `-text`, so no checkout with `core.autocrlf` changes the bytes that are hashed.
+- The record is a list of `{ name, sha256 }` objects, not a name-to-hash map. A map line such as `"0012_agent_device_secret": "<64 hex>"` is a Gitleaks `generic-api-key` false positive (and `…_sentry` a `sentry-access-token`): the first draft drew 17 of them. A list keeps each name and its hash on separate lines, so no `.gitleaks.toml` allowlist was needed.
+- `scripts/check-migration-integrity.mjs` fails on a recorded migration that changed or went, on a migration directory that is not recorded, and on a directory not named `NNNN_name`. Prisma would apply such a directory and `release-evidence.mjs` would not classify it.
+- With `--base`, as CI runs it (the base passed through env, §177), it also fails when a hash recorded at the base commit was changed or removed. So editing a migration *and* its hash is refused too. The base of the first pull request has no record, and the check says the comparison was not run rather than passing it.
+- **A new migration** is recorded in the same commit with `node scripts/check-migration-integrity.mjs --record`, and the error says so. `--record` adds only new migrations. It never rewrites an existing hash, and it writes nothing while any recorded migration differs.
+- `release-evidence.mjs` now selects migration directories with the same `NNNN_name` rule. It hashes the blob's bytes instead of a decoded string, which gives the same hash for UTF-8. It repeats the rule rather than importing `scripts/lib/migrations.mjs`, because §154 allows it only `node:` imports; §228 checks the two agree name for name.
+
+**Evidence.**
+- `unit-markdown-links.mjs` 17/0. Its fixtures cover:
+  - a good and a missing file, a target outside the repository, percent-encoding, images;
+  - good and bad anchors in the same and another file, repeated headings (including one that already slugs to `-1`), GitHub's punctuation rules, setext headings and HTML ids;
+  - reference-style links and undefined labels;
+  - links inside fences, inline code and comments (ignored), external links of every scheme (ignored);
+  - the allowlist's rules.
+- `check-markdown-links.mjs` against 0.233.3's docs: 6 broken, exit 1. With this release's fixes: 0 broken and 1 allowlisted, exit 0.
+- `unit-migration-integrity.mjs` 13/0, on temporary trees:
+  - a changed file, including a line-ending-only change;
+  - a deleted migration and a missing `migration.sql`;
+  - an unrecorded migration, with the error naming `--record`;
+  - a stray directory;
+  - `--record` keeping an existing hash and refusing to write over an edit;
+  - `--base` in a temporary git repository, catching a hash rewritten together with its migration;
+  - the record's on-disk form (no name and hash on one line) and its parser;
+  - the repository's own record against every directory.
+- Appending one line to `0100_mdm_setup/migration.sql` in the working tree fails the check, exit 1. Restoring it passes.
+- `unit-release-channel` 40/0, which covers `release-evidence.mjs`'s migration classifier.
+- `release-evidence.mjs` run over 0.215.0..0.233.3: 3 additive migrations, each hash equal to the record's.
+- **§228** checks:
+  - both CI steps exist and run the scripts, the migration step with its base from env;
+  - the link check imports no network module;
+  - every allowlist entry is well formed;
+  - the record matches every migration directory;
+  - `--record` is run in a temporary tree: it adds a new migration, keeps an existing hash, and writes nothing over an edited one;
+  - `release-evidence.mjs` agrees with the module;
+  - `.gitattributes` and this paragraph exist.
+- actionlint over `ci.yml`: clean.
+
+**Not done.** Neither check has run on GitHub yet, so readiness is none. The link check uses GitHub's slugs only: an anchor that resolves on GitHub and not in the in-app bundle is not caught (`docs.anchor-slug-parity`, new). Links in the console's own pages (`/help`, TSX) are not markdown and are not checked.
+
+No dependency or schema changed. A minor release: two new CI checks.
+
+
+**Fixed before merge, from the pull request's scans:**
+- **Semgrep gate (blocking).** Semgrep 1.189 could not parse the checker: a regex literal holding the HTML-comment markers reads as legacy HTML-comment syntax to its JavaScript parser. The file was only partly scanned, and an unlisted, partly scanned file blocks. Comments are now masked by a linear scan with plain string literals. The output over the whole repository is identical, at 1,987 links checked.
+- **CodeQL `js/incomplete-multi-character-sanitization`.** The heading-text tag strip ran once, so a tag split by another (`<a<b>>`) left one behind. It now repeats until nothing changes. A new unit case fails on the old code.
+- `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
+Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
+
+||||||| parent of 5b454b6e (v0.234.1 Waymark: e2e-presets sets its own password-fallback precondition and pins both sides of the dual-user member launch; the product was right (rbac.presets-dual-user-e2e-failure))
+||||||| parent of be739ed3 (v0.235.0 Tideline: a live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, sec.live-session-policy-narrowing))
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

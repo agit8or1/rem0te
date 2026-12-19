@@ -549,6 +549,15 @@ Widening someone, or changing a permission no device reach depends on,
 changes nothing. Platform permissions reach no device, so removing one
 changes nothing either.
 
+**Narrowing what a session may do ends a live managed session that no longer
+fits (0.235).** With Managed Secure Access on, revoking or letting lapse a
+temporary control grant, tightening a preset's session permissions or
+limit, tightening the platform or a customer's access policy, or moving a
+device into a protected class re-checks the live managed sessions it covers,
+and revokes one whose terms are wider than a fresh Connect would now get.
+Widening changes nothing. See
+[managed-secure-access.md](managed-secure-access.md) §3.12.
+
 ---
 
 ## Quick Connect

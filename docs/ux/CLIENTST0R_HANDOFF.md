@@ -71,7 +71,7 @@ None yet. Inventory and targets: [COMPONENT_INVENTORY.md](COMPONENT_INVENTORY.md
 
 ## 5. Standalone requirements compliance
 
-See [STANDALONE_REQUIREMENTS.md](STANDALONE_REQUIREMENTS.md#status-at-0851).
+See [STANDALONE_REQUIREMENTS.md](STANDALONE_REQUIREMENTS.md#status-at-0851-updated-for-0102).
 
 ## 6. Proposed shared design improvements (for ClientSt0r to consider)
 
