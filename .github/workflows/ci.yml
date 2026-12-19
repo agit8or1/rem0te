@@ -545,6 +545,13 @@ jobs:
       - name: MSA session tests
         run: node apps/api/scripts/unit-msa-sessions.mjs
 
+      # A live managed session when the launch policy narrows (0.235, §229):
+      # which sessions exceed the terms a fresh Connect would now get, and
+      # which preset or access-policy changes are a narrowing at all (a
+      # widening never touches a live session).
+      - name: MSA live session terms tests
+        run: node apps/api/scripts/unit-msa-live-terms.mjs
+
       # Remote access policy (0.162, §153): the permanent-password fallback's
       # precedence (site > customer > server, none is off), the per-mode
       # table (Legacy ends a session only all at once, through Unlock remote

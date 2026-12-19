@@ -4549,17 +4549,44 @@
         "apps/api/scripts/unit-revocation-rotation.mjs",
         "scripts/check-security-invariants.mjs"
       ],
-      "blockedBy": "Proved against scratch databases with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it. Launch-policy narrowing (a temporary control grant revoked or expired, a preset's remote-control mode tightened, the access policy) does not end a live session: sec.live-session-policy-narrowing."
+      "blockedBy": "Proved against scratch databases with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it. Launch-policy narrowing (a temporary control grant revoked or expired, a preset's remote-control mode tightened, the access policy) re-checks a live session from 0.235: sec.live-session-policy-narrowing."
     },
     {
       "id": "sec.live-session-policy-narrowing",
       "area": "security",
       "title": "Re-check a live managed session when launch policy narrows (temporary control grant, preset modes)",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building sec.access-loss-event-gaps (0.230). AccessRevokedEvent is about reach: whether a person can still open a session on a computer at all. What a session may do is decided at Connect by AccessPolicyService.evaluateLaunch (a preset's remoteControl and remoteViewOnly, a temporary CONTROL grant, protected-class exceptions, the platform access policy), and nothing re-checks a live managed grant when that narrows: TemporaryAccessService.revoke, a temporary grant's expiry and a preset tightened in a session mode emit nothing, so a control session started under a temporary grant keeps its terms until it ends. Read from the source, not run. Built in 0.235 (§229): six paths emit SessionTermsNarrowedEvent (security-controls/session-narrowing.ts) only on a narrowing (presetSessionNarrowing, controlsSessionNarrowing): temporary_grant_revoked (an activated grant), temporary_grant_expired (a new once-a-minute sweep in the MSA module; no expiry check existed), preset_session_narrowed (updatePreset, reset, reviewed preset change), access_policy_narrowed (setPlatformPolicy, reviewed policy change), business_policy_narrowed (effective controls) and device_class_protected; a seventh, a loss of access the person survives, re-checks under the loss's own trigger (a custom control assignment revoked with only a preset left). MsaSessionService.recheckLiveTerms asks evaluateLaunch again for the technician now and the grant's own launch mode, builds managedGrantTerms, and revokes (never downgrades: a signed grant cannot be narrowed in place) through MsaGrantService.revoke with §201's cause audit when liveTermsVerdict says the session exceeds; contained, identity_paused and outside_technician_assignment are left to their own paths. Evidence: e2e-msa-policy-narrowing 144/0 on a scratch database (every path through its own route, each first as a widening or no-op, survivors in each, MSA_GRANTS off touches nothing); the suite as first written (136 checks, before the assignment_revoked case) against 0.233.3's dist 86 passed, 50 failed (every one of the six paths' revocation checks), 136/0 on the new code; unit-msa-live-terms 47/0 (CI). Neighbours: e2e-msa-revocation 267/0 (its preset no-op case moved from a shorter session to event logs off), e2e-msa-sessions 116/0, e2e-msa-grants 69/0, e2e-msa-managed 113/0, e2e-revocation 44/0, e2e-revocation-rotation 71/0, e2e-offboarding 63/0, e2e-presets 114/2 (the two known main failures, dual-user step-up). Readiness none: only a simulated agent's poll is evidence, MSA_GRANTS is off in production.",
+      "release": "0.235",
+      "tests": [
+        "apps/api/scripts/e2e-msa-policy-narrowing.mjs",
+        "apps/api/scripts/unit-msa-live-terms.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "blockedBy": "Proved against a scratch database with a scratch API, a stand-in signed repository and a simulated polling agent only; MSA_GRANTS stays off in production; no real device or RustDesk session has been through it."
+    },
+    {
+      "id": "sec.abuse-pause-live-sessions",
+      "area": "security",
+      "title": "Decide whether an abuse (identity) pause ends a person's live managed sessions",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.access-loss-event-gaps (0.230). AccessRevokedEvent is about reach: whether a person can still open a session on a computer at all. What a session may do is decided at Connect by AccessPolicyService.evaluateLaunch (a preset's remoteControl and remoteViewOnly, a temporary CONTROL grant, protected-class exceptions, the platform access policy), and nothing re-checks a live managed grant when that narrows: TemporaryAccessService.revoke, a temporary grant's expiry and a preset tightened in a session mode emit nothing, so a control session started under a temporary grant keeps its terms until it ends. Read from the source, not run."
+      "note": "Found building sec.live-session-policy-narrowing (0.235). An identity pause (AbuseGuardService, after an activity limit) refuses new privileged work, launches included (evaluateLaunch: identity_paused), but nothing ends a live Managed Secure Access session of the paused person; the 0.235 re-check deliberately leaves identity_paused alone so as not to change that behaviour as a side effect of an unrelated narrowing. Needs the owner's decision (an abuse pause is meant to stop a compromised account, which argues for revoking) and, if so, the pause emitting an event the MSA module hears. Read from the source, not run."
+    },
+    {
+      "id": "sec.session-narrowing-audit-detail",
+      "area": "security",
+      "title": "Record which term a narrowed live session exceeded in its audit row",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.live-session-policy-narrowing (0.235). A session revoked because the launch policy narrowed is audited as MSA_SESSION_REVOKED with the trigger, the person and who caused it (§201's causeMeta), but which term it exceeded (control, clipboard, consent, the session limit, a refused launch) is only in the API log line. Adding it means changing RevokeCause/causeMeta, whose exact shape §201 (0.228) pins, so it is its own change."
     },
     {
       "id": "rbac.presets-dual-user-e2e-failure",

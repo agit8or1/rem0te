@@ -15,6 +15,7 @@ import { validatePeerUrl } from '../integration/peers';
 import { assertIndependentReviewer } from './review';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { assignmentHolders, emitLosses, reachCapabilitiesLost } from '../offboarding/access-loss';
+import { SessionTermsEvents, controlsSessionNarrowing, presetSessionNarrowing } from './session-narrowing';
 
 /**
  * Mutations behind Security → Technician access. Every one that
@@ -29,6 +30,7 @@ export class PolicyAdminService {
     private readonly controls: ControlsStore,
     private readonly trust: TrustChangeService,
     @Optional() private readonly revocations?: AccessRevocationEvents,
+    @Optional() private readonly narrowing?: SessionTermsEvents,
   ) {}
 
   private assertManager(actor: ActorContext) {
@@ -113,6 +115,13 @@ export class PolicyAdminService {
     if (reachCapabilitiesLost(presetCapabilities(before), presetCapabilities(after)).length) {
       await emitLosses(this.revocations, await assignmentHolders(this.prisma, { presetId: id }), 'preset_narrowed', actor);
     }
+    // 0.235 (§229): a preset that narrows what a session may do (a mode, the
+    // session limit) re-checks its holders' live managed sessions. After the
+    // reach event above, so a holder who lost the computer is revoked as that.
+    if (presetSessionNarrowing(before, after).length) {
+      const holders = await assignmentHolders(this.prisma, { presetId: id });
+      if (holders.length) await this.narrowing?.emit({ trigger: 'preset_session_narrowed', customerId: null, userIds: [...new Set(holders.map((h) => h.userId))], actorId: actor.userId });
+    }
     return { pendingReview: false, preset: updated };
   }
 
@@ -164,6 +173,8 @@ export class PolicyAdminService {
     if (widening.length) return this.trust.request(actor, { kind: 'access_policy', target: 'singleton', before: redactControls(before), after: redactControls(after), payload: after, widening });
     await this.prisma.accessPolicy.update({ where: { id: 'singleton' }, data: { controls: after as unknown as Prisma.InputJsonValue, version: { increment: 1 } } });
     await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, action: 'ACCESS_POLICY_CHANGED', resource: 'access_policy', resourceId: 'singleton', meta: { before: redactControls(before), after: redactControls(after) } });
+    // 0.235 (§229): a tightening applies at once, to live managed sessions too.
+    if (controlsSessionNarrowing(before, after).length) await this.narrowing?.emit({ trigger: 'access_policy_narrowed', customerId: null, actorId: actor.userId });
     return { pendingReview: false, policy: redactControls(after) };
   }
 
@@ -186,12 +197,18 @@ export class PolicyAdminService {
     if (!parsed.success) throw new BadRequestException({ message: 'Invalid policy', issues: parsed.error.issues.slice(0, 10) });
     const id = `business:${businessId}`;
     const before = await this.controls.business(businessId);
+    const effectiveBefore = await this.controls.effective(businessId);
     await this.prisma.accessPolicy.upsert({
       where: { id }, create: { id, customerId: businessId, controls: parsed.data as Prisma.InputJsonValue },
       update: { controls: parsed.data as Prisma.InputJsonValue, version: { increment: 1 } },
     });
     await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, customerId: businessId, action: 'ACCESS_POLICY_CHANGED', resource: 'access_policy', resourceId: id, meta: { before, after: parsed.data } });
-    return { effective: await this.controls.effective(businessId) };
+    const effective = await this.controls.effective(businessId);
+    // 0.235 (§229): what the customer's sessions may do, compared as the
+    // launch policy reads it (the effective controls), so loosening an
+    // override the platform still holds narrows nothing and emits nothing.
+    if (controlsSessionNarrowing(effectiveBefore, effective).length) await this.narrowing?.emit({ trigger: 'business_policy_narrowed', customerId: businessId, actorId: actor.userId });
+    return { effective };
   }
 
   // ── Device class & managed workstations ───────────────────────────────────
@@ -208,6 +225,9 @@ export class PolicyAdminService {
     }
     await this.prisma.endpoint.update({ where: { id: ep.id }, data: { deviceClass } });
     await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, customerId: ep.customerId ?? undefined, action: 'DEVICE_CLASS_CHANGED', resource: 'endpoint', resourceId: ep.id, meta: { before: ep.deviceClass, after: deviceClass } });
+    // 0.235 (§229): a computer that becomes a protected class needs an
+    // exception (and a managed workstation) for every session on it.
+    if (!wasProtected && nowProtected) await this.narrowing?.emit({ trigger: 'device_class_protected', customerId: ep.customerId, endpointIds: [ep.id], actorId: actor.userId });
     return { pendingReview: false, deviceClass };
   }
 

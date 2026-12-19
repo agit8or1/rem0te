@@ -5,6 +5,58 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.235.0] — 2026-12-19 · *Tideline*
+
+**A live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, `sec.live-session-policy-narrowing`).** 0.230 made losing *reach* revoke live Managed Secure Access sessions (§201). *What* a session may do is a separate question: control or view only, clipboard, file transfer, consent and session length. `AccessPolicyService.evaluateLaunch` and `managedGrantTerms` decide it once, at Connect, and until now nothing asked again. Revoking a temporary control grant (`TemporaryAccessService.revoke`), letting one lapse, or tightening a preset or the access policy emitted nothing. The symptom: a technician who got control through a temporary, independently approved grant kept control after a reviewer revoked that grant, or after it ran out, until the session ended or hit its own limit (up to 480 minutes). The same held for a member's clipboard and file transfer after the policy turned them off, and for a session on a computer just made a domain controller.
+
+- **Six new paths emit `SessionTermsNarrowedEvent`** (`security-controls/session-narrowing.ts`, a new global module):
+  - `temporary_grant_revoked`: an *activated* grant only. A pending request opened nothing.
+  - `temporary_grant_expired`: nothing emitted a lapse, so a sweep in the MSA module runs once a minute with `MSA_GRANTS=on`. It looks for live Connect grants whose technician had a temporary CONTROL grant or protected-class exception on that computer lapse after the session was issued, and re-checks each lapse once per process.
+  - `preset_session_narrowed`: `updatePreset`, *Reset defaults*, and a reviewed preset change. It covers view-only, control, unattended, clipboard, file transfer, *standard workstations only* and the session limit.
+  - `access_policy_narrowed`: `setPlatformPolicy` and a reviewed policy change. It covers consent, unattended access, clipboard, file transfer, trusted workstations, protected classes and the session limit.
+  - `business_policy_narrowed`: `setBusinessPolicy`, compared as the *effective* controls. An override looser than the platform changes nothing and emits nothing.
+  - `device_class_protected`: `setDeviceClass` into a protected class.
+- **Each path emits only on a narrowing.** It compares before and after with the pure `presetSessionNarrowing` and `controlsSessionNarrowing`. A widening, a no-op, or a change no session depends on (thresholds, alert contacts, event logs, inventory view) emits nothing, so it never touches a live session.
+- **A seventh path: a loss of access the person survives.** `revokeForLostAccess` (§201) leaves a session alone when the person still reaches the computer, but the way that is left may allow less. Example: a custom assignment with Remote connect is revoked and only an L2 preset remains, so control now needs a temporary grant. Such a session is now re-checked under the loss's own trigger, and in that example revoked as `assignment_revoked`.
+- **The re-check is the Connect decision itself.** For each live Connect grant in scope, `MsaSessionService.recheckLiveTerms` does three things:
+  - rebuilds the technician's live actor;
+  - asks `evaluateLaunch` with the grant's own launch mode and `{ via: 'browser', managed: true }`, exactly as Connect does;
+  - builds the terms a fresh Connect would sign.
+
+  `liveTermsVerdict` (`msa/live-terms.ts`, pure) says the session exceeds when a fresh launch would be refused, or would get view instead of control, lose a permission, need consent the session ran without, or get a shorter limit. Three refusals are left to the path that owns them: `contained` (the next poll revokes, reason `pause`), `identity_paused` and `outside_technician_assignment` (reach, §201).
+- **Revoked, never downgraded.** A signed grant cannot be narrowed in place: the agent applies the terms it verified, and nothing re-signs a live grant. So a session that exceeds is revoked through the existing `MsaGrantService.revoke`: reason `technician`, by the system, and an `MSA_SESSION_REVOKED` row with `trigger`, `subjectUserId` and `causedById` (null for a lapse), exactly as §201 does. The device's next poll carries a signed revocation. The session reads *Revoked — waiting for the agent*, and nothing calls it ended until the agent reports it. The technician can Connect again and gets the narrower terms.
+- **A shorter session limit revokes in full.** Any narrowing ends a session that exceeds it, including a session limit cut from 60 to 30 minutes. `e2e-msa-revocation.mjs` had a "narrowed in something reach does not depend on" case that used a shorter session. It now uses event logs off, because a shorter session is no longer a non-event for a live session (that suite's other expectations are unchanged).
+- **No rotation is staged.** A preset technician is never handed the permanent password, and §201 already never stages a rotation on a managed computer. The managed session's own one-time password ends with its grant.
+- **Off by default, as all of MSA is.** Every listener, the sweep and every re-check return at once unless `MSA_GRANTS=on`. Production still does not set it (§81–§83). With it unset, every narrowing route behaves as before.
+
+**Evidence.**
+- `e2e-msa-policy-narrowing.mjs` (new, run-e2e.sh, port 4943): **144/0** on `rem0te_livepolicy_scratch`. A scratch API with `MSA_GRANTS=on`, a grant key made through the route, a stand-in signed repository and a simulated polling agent. It drives every path through its own route, the lapse through the sweep (with `expiresAt` written into the past). Each path is first driven as a widening, a no-op or a narrowing no session depends on, and none of those changes a grant. For each revoked session it checks:
+  - the grant is `revoked`, reason `technician`, by the system;
+  - the audit row has the trigger, the person and who caused it;
+  - the next poll carries a signed revocation that the agent's verifier accepts, ending exactly that grant;
+  - the session reads revoked, not ended;
+  - no other grant changed.
+
+  It also shows the survivors in each path: the same technician's view-only session after their control grant is revoked, a view-only session under a revoked control grant, a member's session where only a preset narrowed, and a member in a customer whose consent changed. A second sweep re-checks nothing again. With `MSA_GRANTS` unset, the same routes succeed and nothing in MSA changes. Nothing is left behind.
+- **Fails on the old code:** the suite as first written (136 checks, before the `assignment_revoked` case was added) against 0.233.3's `dist` gives 86 passed and **50 failed**: the revocation checks of every one of the six paths. The same version passed 136/0 on the new code. The added case was not run against 0.233.3.
+- `unit-msa-live-terms.mjs` (new, CI): **47/0**. The verdict over every launch mode and path, each refusal, the three left alone, the preset and policy narrowing detectors (widening, mixed and unrelated changes) and the event bus containing a failing listener. It cannot load against 0.233.3, whose `dist` has neither module.
+- Neighbouring suites on scratch databases: `e2e-msa-revocation` 267/0 (with its preset case moved from a shorter session to event logs off), `e2e-msa-sessions` 116/0, `e2e-msa-grants` 69/0, `e2e-msa-managed` 113/0, `e2e-revocation` 44/0, `e2e-revocation-rotation` 71/0, `e2e-offboarding` 63/0 (a scratch API, as run-e2e.sh starts it), and `e2e-presets` 114/2. Its two failures are the known ones on main (*dual user in their own business B: a member launch needs a step-up* and the check after it), which are being investigated separately and do not touch this change.
+- Unit: `unit-msa-sessions` 70/0, `unit-msa-grants` 89/0, `unit-msa-managed` 45/0, `unit-msa-access-facts` 41/0, `unit-msa-readiness` 102/0, `unit-presets` 27/0, `unit-revocation-rotation` 80/0.
+- **§229** pins, for each path, the emit after its change and its narrowing condition. It also pins the listener and the sweep behind the switch, the exact `evaluateLaunch` call and the terms, the revocation through `grants.revoke` with the cause (never an in-place update), the three refusals left alone, and the CI, e2e and docs wiring.
+- **The §83 check's count of managed launch contexts in `MsaSessionService` moves from two to three**, the third pinned to this re-check's exact `evaluateLaunch` call. This changes an existing check's list, as CLAUDE.md requires for a new call site. It does not loosen the check.
+
+**Not covered.**
+- No real device or RustDesk session has been through any of this, and readiness stays none.
+- The lapse is seen within a minute, not at the instant of expiry.
+- The term a session exceeded is in the API log, not in the audit row. Adding it would change the `causeMeta` shape §201 (0.228) pins (`sec.session-narrowing-audit-detail`).
+- An abuse pause of a person still does not end their live sessions (`sec.abuse-pause-live-sessions`).
+- Test and verification grants (Platform Admin test sessions, cutover verification) are not re-checked: they are not issued from the launch policy.
+- A Legacy session still cannot be ended by Rem0te at all.
+
+A minor release: a new security behaviour. No route, schema or dependency changed. devDependency bumps since 0.233.3: none.
+
+Roadmap: `sec.live-session-policy-narrowing` (complete, automated), `sec.abuse-pause-live-sessions` (new, not started), `sec.session-narrowing-audit-detail` (new, not started), `sec.access-loss-event-gaps` (note)
+
 ## [0.234.1] — 2026-12-19 · *Waymark*
 
 **`e2e-presets` no longer fails its two dual-user member-launch checks when run on its own (`rbac.presets-dual-user-e2e-failure`).** Test only: no product code changed, and the product's behaviour was the documented one.
@@ -105,6 +157,7 @@ No dependency or schema changed. A minor release: two new CI checks.
 Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
 
 ||||||| parent of 5b454b6e (v0.234.1 Waymark: e2e-presets sets its own password-fallback precondition and pins both sides of the dual-user member launch; the product was right (rbac.presets-dual-user-e2e-failure))
+||||||| parent of be739ed3 (v0.235.0 Tideline: a live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, sec.live-session-policy-narrowing))
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

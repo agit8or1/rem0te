@@ -7349,7 +7349,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(await this\.msaLegacyRefused\(endpoint\.id\)\) return \{ ok: false, reason: 'msa_managed', status: 'denied', message: LEGACY_REFUSED_MESSAGE \};/.test(eps)
       && /return \{ ok: false, reason: 'msa_not_managed',/.test(eps)
       && J(managedCallers.sort()) === J(['endpoints/endpoints.service.ts', 'msa/msa-sessions.service.ts'])
-      && (ssvc.match(/managed: true \}\)/g) ?? []).length === 2,
+      // 0.235 (§229): a third call site, the live-session re-check, which asks evaluateLaunch exactly as Connect does; pinned exactly.
+      && (ssvc.match(/managed: true \}\)/g) ?? []).length === 3
+      && (ssvc.match(/await this\.policy\.evaluateLaunch\(actor, ep, mode, \{ via: 'browser', managed: true \}\);/g) ?? []).length === 1,
     `managed callers ${J(managedCallers)}`);
   check('the terms are the policy\'s, never above the ceiling: view has nothing beyond, tunnel and restart are never set, consent only for a preset that requires it, 1–480 minutes',
     /const mode: GrantMode = i\.mode === 'view_only' \? 'view' : 'control';/.test(terms)
@@ -19539,6 +19541,78 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /^apps\/api\/prisma\/migrations\/\*\/migration\.sql -text$/m.test(read('.gitattributes')) && read('docs/security-invariants.md').includes('§228 (0.234)'),
     '.gitattributes / docs');
   console.log('\n§228 Markdown links resolve; released migrations are recorded and never edited (0.234)');
+}
+
+{
+  // §229 (0.235): a live managed session is re-checked when the launch policy narrows what it may do.
+  const between = (src, from, to) => { const a = src.indexOf(from); const b = a < 0 ? -1 : src.indexOf(to, a + from.length); return a < 0 || b < 0 ? '' : src.slice(a, b); };
+  const after = (body, change, emit) => { const c = body.indexOf(change); const e = body.indexOf(emit); return c >= 0 && e > c; };
+  const sn = read('apps/api/src/security-controls/session-narrowing.ts');
+  const triggers = (sn.match(/export const SESSION_NARROWING_TRIGGERS = \[([\s\S]*?)\] as const;/)?.[1] ?? '').match(/'([a-z_]+)'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  check('§229: six narrowing triggers, emitted only on a narrowing (pure before/after comparisons)',
+    JSON.stringify(triggers) === JSON.stringify(['temporary_grant_revoked', 'temporary_grant_expired', 'preset_session_narrowed', 'access_policy_narrowed', 'business_policy_narrowed', 'device_class_protected'])
+      && /export function presetSessionNarrowing\(before: PresetPolicy, after: PresetPolicy\): string\[\]/.test(sn) && /export function controlsSessionNarrowing\(/.test(sn)
+      && /catch \(err\) \{\s*this\.logger\.warn/.test(sn), 'session-narrowing.ts');
+  const ta = read('apps/api/src/security-controls/temporary-access.service.ts');
+  const taRevoke = between(ta, '  async revoke(actor: ActorContext, id: string)', '\n  }\n');
+  check('§229: revoking an activated temporary grant re-checks its holder\'s sessions on that computer, after the revoke is written',
+    after(taRevoke, "data: { status: 'REVOKED', expiresAt: new Date() }", "this.narrowing?.emit({ trigger: 'temporary_grant_revoked', customerId: row.customerId, endpointIds: [row.endpointId], userIds: [row.userId], actorId: actor.userId })")
+      && /if \(row\.status === 'APPROVED' && row\.activatedAt\) \{/.test(taRevoke), 'temporary-access.service.ts revoke()');
+  const pa = read('apps/api/src/security-controls/policy-admin.service.ts');
+  const paPreset = between(pa, '  async updatePreset(', '  /** Back to the shipped definition.');
+  const paPlatform = between(pa, '  async setPlatformPolicy(', '  /** Business Owner of that business');
+  const paBusiness = between(pa, '  async setBusinessPolicy(', '  // ── Device class');
+  const paClass = between(pa, '  async setDeviceClass(', '  async setManagedWorkstation(');
+  check('§229: a preset narrowed in a session term re-checks its holders\' sessions, after the update and after the reach event',
+    after(paPreset, 'await this.prisma.technicianPreset.update(', "trigger: 'preset_session_narrowed'") && after(paPreset, "'preset_narrowed', actor)", "trigger: 'preset_session_narrowed'")
+      && /if \(presetSessionNarrowing\(before, after\)\.length\)/.test(paPreset), 'policy-admin.service.ts updatePreset()');
+  check('§229: the platform policy narrowed re-checks every customer\'s sessions, after the update',
+    after(paPlatform, "await this.prisma.accessPolicy.update({ where: { id: 'singleton' }", "this.narrowing?.emit({ trigger: 'access_policy_narrowed', customerId: null, actorId: actor.userId })")
+      && /if \(controlsSessionNarrowing\(before, after\)\.length\)/.test(paPlatform), 'policy-admin.service.ts setPlatformPolicy()');
+  check('§229: a customer\'s policy narrowed (as the effective controls read it) re-checks that customer\'s sessions, after the upsert',
+    after(paBusiness, 'await this.prisma.accessPolicy.upsert(', "this.narrowing?.emit({ trigger: 'business_policy_narrowed', customerId: businessId, actorId: actor.userId })")
+      && /const effectiveBefore = await this\.controls\.effective\(businessId\);/.test(paBusiness) && /if \(controlsSessionNarrowing\(effectiveBefore, effective\)\.length\)/.test(paBusiness), 'policy-admin.service.ts setBusinessPolicy()');
+  check('§229: a computer moved into a protected class re-checks its sessions, after the update',
+    after(paClass, 'await this.prisma.endpoint.update({ where: { id: ep.id }, data: { deviceClass } });', "this.narrowing?.emit({ trigger: 'device_class_protected', customerId: ep.customerId, endpointIds: [ep.id], actorId: actor.userId })")
+      && /if \(!wasProtected && nowProtected\)/.test(paClass), 'policy-admin.service.ts setDeviceClass()');
+  const tc = read('apps/api/src/security-controls/trust-change.service.ts');
+  const tcPolicy = between(tc, "      case 'access_policy': {", "      case 'preset': {");
+  const tcPreset = between(tc, "      case 'preset': {", "      case 'platform_permissions': {");
+  check('§229: a reviewed policy or preset change that narrows a session term re-checks the same way, after it is applied',
+    after(tcPolicy, 'await this.prisma.accessPolicy.update(', "this.narrowing?.emit({ trigger: 'access_policy_narrowed', customerId: null, actorId: actor.userId })")
+      && /if \(controlsSessionNarrowing\(priorControls, parsed\)\.length\)/.test(tcPolicy)
+      && after(tcPreset, 'await this.prisma.technicianPreset.update(', "trigger: 'preset_session_narrowed'") && /presetSessionNarrowing\(prior\.data, policy\)\.length/.test(tcPreset),
+    'trust-change.service.ts apply()');
+  const ms = read('apps/api/src/msa/msa-sessions.service.ts');
+  const recheck = between(ms, '  async recheckLiveTerms(', '  /** What a fresh Connect would get now');
+  const verdict = between(ms, '  private async liveVerdict(', '  async recheckLapsedTemporary(');
+  const lapsed = between(ms, '  async recheckLapsedTemporary(', '  /**\n   * Could this person still start');
+  check('§229: the MSA module listens, and sweeps for lapsed temporary grants, only with the switch on',
+    /this\.narrowing\?\.on\('msa', \(e\) => this\.recheckLiveTerms\(e\)\);/.test(ms) && /if \(msaGrantsEnabled\(\)\) \{\s*this\.termsSweep = setInterval\(\(\) => \{\s*this\.recheckLapsedTemporary\(\)/.test(ms)
+      && /if \(!msaGrantsEnabled\(\)\) return \{ checked: 0, revoked: 0, computers: 0 \};/.test(recheck) && /if \(!msaGrantsEnabled\(\)\) return \{ checked: 0, revoked: 0 \};/.test(lapsed)
+      && /trigger: 'temporary_grant_expired'[^\n]*actorId: null/.test(lapsed) && /expiresAt: \{ lte: new Date\(now\), gt: g\.createdAt \}/.test(lapsed), 'msa-sessions.service.ts');
+  check('§229: each session is asked what Connect asks (evaluateLaunch for the person now, the grant\'s own launch mode, managedGrantTerms)',
+    /await this\.endpoints\.liveActor\(g\.technicianId, ep\.tenantId, ep\.customerId\)/.test(verdict) && /await this\.policy\.evaluateLaunch\(actor, ep, mode, \{ via: 'browser', managed: true \}\)/.test(verdict)
+      && /managedGrantTerms\(\{ mode, path: d\.path, maxSessionMinutes: d\.maxSessionMinutes, \.\.\.facts \}\)/.test(verdict) && /return liveTermsVerdict\(g, fresh\);/.test(verdict)
+      && /const mode = g\.launchMode as ManagedLaunchMode;/.test(verdict), 'msa-sessions.service.ts liveVerdict()');
+  check('§229: an exceeding session is revoked through MsaGrantService.revoke with the cause (§201\'s audit), past a failure, never downgraded',
+    /const cause = \{ trigger: e\.trigger, subjectUserId: g\.technicianId, causedById: e\.actorId \?\? null \};\s*const n = \(await this\.grants\.revoke\(null, g\.endpointId, \{ grantIds: \[g\.id\], reason: 'technician', cause \}, now\)\)\.revoked;/.test(recheck)
+      && /if \(!v\?\.exceeds\) continue;/.test(recheck) && /failed \?\?= err;/.test(recheck) && /if \(failed\) throw failed;/.test(recheck)
+      && /source: 'connect', launchMode: \{ not: null \}, state: \{ in: \[\.\.\.LIVE_GRANT_STATES\] \}/.test(recheck) && !/prisma\.msaGrant\.update/.test(recheck), 'msa-sessions.service.ts recheckLiveTerms()');
+  check('§229: a loss of access the person survives (they still reach the computer) re-checks that session\'s terms under its own trigger',
+    /if \(ep && await this\.personStillReaches\(e\.userId, ep\)\) \{[\s\S]{0,400}?await this\.recheckLiveTerms\(\{ trigger: e\.trigger, customerId: ep\.customerId, endpointIds: \[ep\.id\], userIds: \[e\.userId\], actorId: e\.actorId \?\? null \}\);[\s\S]{0,120}?continue;\s*\}/.test(ms)
+      && /'assignment_revoked', async \(\) =>/.test(read('apps/api/scripts/e2e-msa-policy-narrowing.mjs')), 'msa-sessions.service.ts revokeForLostAccess()');
+  const lt = read('apps/api/src/msa/live-terms.ts');
+  check('§229: only three refusals are left alone (each owned by another path); any other refusal exceeds',
+    /export const RECHECK_LEFT_ALONE = \['identity_paused', 'contained', 'outside_technician_assignment'\] as const;/.test(lt)
+      && /return \{ exceeds: true, why: \[`launch refused: \$\{fresh\.reason\}`\] \};/.test(lt), 'live-terms.ts');
+  const e2e = read('apps/api/scripts/e2e-msa-policy-narrowing.mjs');
+  check('§229: the event module is registered, CI runs the unit suite, run-e2e.sh runs the e2e, which drives every trigger, and the docs describe it',
+    /SessionTermsEventsModule,/.test(read('apps/api/src/app.module.ts')) && /run: node apps\/api\/scripts\/unit-msa-live-terms\.mjs/.test(read('.github/workflows/ci.yml'))
+      && / msa-policy-narrowing /.test(read('scripts/run-e2e.sh')) && triggers.every((t) => e2e.includes(`, '${t}', async`) || e2e.includes(`'${t}', async () =>`))
+      && /MSA_GRANTS unset: the same narrowings succeed/.test(e2e)
+      && read('docs/security-invariants.md').includes('§229 (0.235)') && /0\.235, §229/.test(read('docs/managed-secure-access.md')), 'app.module.ts / ci.yml / run-e2e.sh / e2e / docs');
+  console.log('\n§229 A live managed session re-checked when the launch policy narrows (0.235)');
 }
 
 if (failures.length > 0) {

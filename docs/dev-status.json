@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.234.1",
+  "version": "0.235.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 453,
-    "development": 92,
+    "items": 455,
+    "development": 91,
     "testing": 50,
     "readiness": 12
   },
-  "tracked": 499,
+  "tracked": 501,
   "futureItems": 46,
-  "grades": 467,
+  "grades": 469,
   "levels": {
     "implementation": {
-      "complete": 431,
+      "complete": 432,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 36
+      "not_started": 37
     },
     "testing": {
       "validated": 67,
-      "automated": 346,
-      "none": 54
+      "automated": 347,
+      "none": 55
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 400
+      "none": 402
     }
   },
   "builtUntested": [
@@ -249,6 +249,7 @@
     "sec.session-termination-status",
     "sec.offboarding-msa-revocation-proof",
     "sec.access-loss-event-gaps",
+    "sec.live-session-policy-narrowing",
     "rbac.presets-dual-user-e2e-failure",
     "ra.launcher-token-same-second",
     "sec.audit-release-apikey",
@@ -409,7 +410,8 @@
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
     "ops.upgrade-vm-from-0103",
-    "sec.live-session-policy-narrowing",
+    "sec.abuse-pause-live-sessions",
+    "sec.session-narrowing-audit-detail",
     "ops.e2e-standalone-fallback-precondition",
     "ops.e2e-security-features-unsigned-label",
     "sec.verify-endpoint-consent",
@@ -748,7 +750,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 201,
+      "items": 203,
       "development": 90,
       "testing": 47,
       "readiness": 6
@@ -3110,6 +3112,22 @@
     },
     {
       "id": "sec.live-session-policy-narrowing",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.abuse-pause-live-sessions",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.session-narrowing-audit-detail",
       "area": "security",
       "scope": "current",
       "development": 0,

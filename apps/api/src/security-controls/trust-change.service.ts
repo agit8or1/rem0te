@@ -10,6 +10,7 @@ import { AccessControls, PresetPolicy, presetCapabilities } from './presets';
 import { assertIndependentReviewer } from './review';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { assignmentHolders, emitLosses, reachCapabilitiesLost } from '../offboarding/access-loss';
+import { SessionTermsEvents, controlsSessionNarrowing, presetSessionNarrowing } from './session-narrowing';
 
 export type TrustKind = 'access_policy' | 'preset' | 'platform_permissions' | 'device_class' | 'managed_workstation' | 'update_trust';
 
@@ -33,6 +34,7 @@ export class TrustChangeService {
     private readonly alerts: SecurityAlertService,
     private readonly controls: ControlsStore,
     @Optional() private readonly revocations?: AccessRevocationEvents,
+    @Optional() private readonly narrowing?: SessionTermsEvents,
   ) {}
 
   async request(actor: ActorContext, p: { kind: TrustKind; target: string; before: unknown; after: unknown; payload: unknown; widening: string[] }) {
@@ -105,7 +107,11 @@ export class TrustChangeService {
     switch (kind) {
       case 'access_policy': {
         const parsed = AccessControls.parse(value);
+        const priorControls = await this.controls.platform();
         await this.prisma.accessPolicy.update({ where: { id: 'singleton' }, data: { controls: parsed as unknown as Prisma.InputJsonValue, version: { increment: 1 } } });
+        // 0.235 (§229): a reviewed change widens something, and can still
+        // narrow what a session may do (PolicyAdminService.setPlatformPolicy).
+        if (controlsSessionNarrowing(priorControls, parsed).length) await this.narrowing?.emit({ trigger: 'access_policy_narrowed', customerId: null, actorId: actor.userId });
         return;
       }
       case 'preset': {
@@ -120,6 +126,11 @@ export class TrustChangeService {
         // stop granting inventory view (PolicyAdminService.updatePreset).
         if (prior.success && reachCapabilitiesLost(presetCapabilities(prior.data), presetCapabilities(policy)).length) {
           await emitLosses(this.revocations, await assignmentHolders(this.prisma, { presetId: target }), 'preset_narrowed', actor);
+        }
+        // 0.235 (§229): and can narrow what a session may do (PolicyAdminService.updatePreset).
+        if (prior.success && presetSessionNarrowing(prior.data, policy).length) {
+          const holders = await assignmentHolders(this.prisma, { presetId: target });
+          if (holders.length) await this.narrowing?.emit({ trigger: 'preset_session_narrowed', customerId: null, userIds: [...new Set(holders.map((h) => h.userId))], actorId: actor.userId });
         }
         return;
       }
