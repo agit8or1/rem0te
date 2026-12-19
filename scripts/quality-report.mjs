@@ -54,6 +54,7 @@ export const LIMITATIONS = [
   'The security scans are reported as their workflow\'s overall result; the findings are in code scanning and that workflow\'s summaries.',
   'Go and Rust toolchain support cannot be decided offline and is UNAVAILABLE.',
   'Nothing here runs against a real machine: it is CI evidence, never lab or production evidence.',
+  'API start-up time is a test stack\'s (NODE_ENV=test, every background sweep off, an empty freshly migrated database) on a shared runner: a trend for this repository, not the production start-up time.',
 ];
 
 /**
@@ -72,6 +73,22 @@ export function resolveCheckState(jobResult, file, { expectsFile = true } = {}) 
   if (!file) return { state: 'UNAVAILABLE', reason: 'the job succeeded but wrote no result for this check' };
   if (!STATES.includes(file.state)) return { state: 'UNAVAILABLE', reason: `the check wrote an unknown state "${file.state}"` };
   return { state: file.state, reason: file.summary ?? '' };
+}
+
+/**
+ * 0.236.1 (§232): a start-up result is believed only when it carries its own
+ * evidence. One that says PASS or WARNING but reports a failed start, a failed
+ * migration or no median is FAIL or UNAVAILABLE here, so a measuring script
+ * that misjudged cannot put a failed start in the report as a pass.
+ */
+export function startupState(file) {
+  if (!file || !['PASS', 'WARNING'].includes(file.state)) return null;
+  const m = file.metrics ?? {};
+  if (m.migrate === 'failed') return { state: 'FAIL', reason: 'the scratch database migration failed, yet the check wrote ' + file.state };
+  if (typeof m.failedRuns !== 'number' || !Array.isArray(m.runs) || !m.runs.length) return { state: 'UNAVAILABLE', reason: 'the start-up result carries no runs' };
+  if (m.failedRuns > 0 || m.runs.some((r) => !r.ok)) return { state: 'FAIL', reason: `${m.failedRuns || m.runs.filter((r) => !r.ok).length} of ${m.runs.length} starts failed, yet the check wrote ${file.state}` };
+  if (typeof m.medianMs !== 'number') return { state: 'UNAVAILABLE', reason: 'the start-up result carries no median' };
+  return null;
 }
 
 /** PASS only when every check is PASS or NOT APPLICABLE; FAIL wins; anything else is WARNING. */
@@ -104,7 +121,8 @@ export function readResults(dir) {
 export function buildReport({ needs = {}, results = {}, meta = {} }) {
   const checks = CHECKS.map((c) => {
     const file = c.file === false ? undefined : results[c.check];
-    const { state, reason } = resolveCheckState(needs?.[c.job]?.result, file, { expectsFile: c.file !== false });
+    let { state, reason } = resolveCheckState(needs?.[c.job]?.result, file, { expectsFile: c.file !== false });
+    if (c.check === 'startup' && (state === 'PASS' || state === 'WARNING')) { const s = startupState(file); if (s) ({ state, reason } = s); }
     return { check: c.check, title: c.title, job: c.job, jobResult: needs?.[c.job]?.result ?? null, state, reason, notes: file?.notes ?? [], tool: file?.tool ?? null, metrics: file?.metrics ?? null };
   });
   const by = Object.fromEntries(checks.map((c) => [c.check, c]));
@@ -126,9 +144,24 @@ export function buildReport({ needs = {}, results = {}, meta = {} }) {
       .map((k) => ({ check: k, state: by[k].state, summary: by[k].reason, metrics: by[k].metrics })),
     qualityWarnings: checks.filter((c) => c.state === 'WARNING' || c.state === 'FAIL').map((c) => ({ check: c.check, state: c.state, reason: c.reason, notes: c.notes })),
     performance: ['bundle-size', 'startup'].map((k) => ({ check: k, state: by[k].state, summary: by[k].reason, metrics: by[k].metrics })),
+    startup: startupFigure(by.startup),
     notRun: checks.filter((c) => ['NOT RUN', 'UNAVAILABLE', 'NOT APPLICABLE'].includes(c.state)).map((c) => ({ check: c.check, state: c.state, reason: c.reason })),
     limitations: LIMITATIONS,
     checks,
+  };
+}
+
+/** The start-up figure for the report: the median only when the check stands as PASS or WARNING. */
+export function startupFigure(c) {
+  const m = c?.metrics;
+  const counted = (c?.state === 'PASS' || c?.state === 'WARNING') && typeof m?.medianMs === 'number';
+  return {
+    state: c?.state ?? 'NOT RUN',
+    medianMs: counted ? m.medianMs : null,
+    listenMedianMs: counted ? m.listenMedianMs ?? null : null,
+    runs: Array.isArray(m?.runs) ? m.runs.length : 0,
+    failedRuns: typeof m?.failedRuns === 'number' ? m.failedRuns : null,
+    environment: m?.environment ?? null,
   };
 }
 
@@ -142,6 +175,13 @@ export function markdown(r) {
   for (const c of r.checks) L.push(`| ${esc(c.title)} | **${c.state}** | ${esc(c.reason)}${c.notes?.length ? `<br>${c.notes.map(esc).join('<br>')}` : ''} |`);
   L.push('');
   if (r.tests.passed !== null && r.tests.passed !== undefined) L.push(`Tests: ${r.tests.passed} passed, ${r.tests.failed} failed, ${r.tests.skipped} skipped, in ${r.tests.suites?.total ?? '?'} suites (${r.tests.suites?.failed ?? '?'} failed).`, '');
+  const perf = [];
+  const bundle = r.performance.find((p) => p.check === 'bundle-size');
+  if (bundle?.metrics?.clientJsBytes) perf.push(`- Web client JavaScript: ${bundle.metrics.clientJsBytes} bytes (${bundle.state})`);
+  if (r.startup) perf.push(r.startup.medianMs === null
+    ? `- API start-up time: ${r.startup.state}${r.startup.failedRuns ? ` (${r.startup.failedRuns} of ${r.startup.runs} starts failed)` : ''}`
+    : `- API start-up time: median ${r.startup.medianMs} ms to a healthy /api/v1/healthz over ${r.startup.runs} starts, measured on ${r.startup.environment === 'ci' ? 'a CI runner' : `a ${esc(r.startup.environment)} host`} (${r.startup.state})`);
+  if (perf.length) L.push('**Performance:**', '', ...perf, '');
   if (r.notRun.length) { L.push('**Did not run or could not be measured:**', ''); for (const n of r.notRun) L.push(`- ${n.check}: ${n.state}: ${esc(n.reason)}`); L.push(''); }
   if (r.tools.length) L.push(`Tools: ${r.tools.map((t) => `${t.name} ${t.version ?? '?'}`).filter((v, i, a) => a.indexOf(v) === i).join(', ')}.`, '');
   L.push('**Limitations:**', '', ...r.limitations.map((l) => `- ${l}`), '');

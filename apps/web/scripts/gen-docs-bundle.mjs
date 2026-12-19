@@ -13,16 +13,23 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync, rmSy
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { marked } from 'marked';
+// 0.236.1 (§232, docs.anchor-slug-parity): heading ids are GitHub's, made by
+// the same functions scripts/check-markdown-links.mjs checks every markdown
+// anchor with (lib/docs-anchors.mjs), so a `page.md#anchor` link means the
+// same heading on GitHub and in /docs.
+import { headingIds, headingSlug } from './lib/docs-anchors.mjs';
 
 // Lives in apps/web/scripts because that is the package that owns `marked`;
 // ESM resolves dependencies from the script's own location, not the cwd.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const DOCS = path.join(ROOT, 'docs');
-const OUT = path.join(ROOT, 'apps/web/lib/docs-content.generated.ts');
+// DOCS_BUNDLE_OUT / DOCS_BUNDLE_IMG_OUT write elsewhere, for
+// unit-docs-anchors.mjs, which renders the bundle without touching the tree.
+const OUT = process.env.DOCS_BUNDLE_OUT ? path.resolve(process.env.DOCS_BUNDLE_OUT) : path.join(ROOT, 'apps/web/lib/docs-content.generated.ts');
 // Screenshots are copied rather than committed twice. The directory is
 // gitignored and rebuilt on every run, so a deleted screenshot cannot linger.
 const IMG_SRC = path.join(DOCS, 'screenshots');
-const IMG_OUT = path.join(ROOT, 'apps/web/public/docs-img');
+const IMG_OUT = process.env.DOCS_BUNDLE_IMG_OUT ? path.resolve(process.env.DOCS_BUNDLE_IMG_OUT) : path.join(ROOT, 'apps/web/public/docs-img');
 
 // Reading order, grouped. The landing page at /docs shows these groups as an
 // index, the sidebar lists them under their group, and prev/next follows this
@@ -142,9 +149,6 @@ const NOT_IN_APP = new Set([
   'screenshots.md',
 ]);
 
-const slugify = (s) =>
-  s.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 80);
-
 /** Plain text of a markdown string, for the search index. */
 function toText(md) {
   return md
@@ -158,17 +162,12 @@ function toText(md) {
 }
 
 const renderer = new marked.Renderer();
-// Headings get ids so the in-page contents can link to them. Ids are unique
-// within a page (a second "Setup" becomes setup-2) and every h2/h3 is
-// collected into that page's contents list.
-let usedIds = new Map();
+// Headings get ids so the in-page contents can link to them. Ids are GitHub's
+// (github-slugger): unique within a page, a second "Setup" becomes setup-1,
+// and every h2/h3 is collected into that page's contents list.
+let nextId = headingIds();
 let toc = [];
-const uniqueId = (base) => {
-  const n = usedIds.get(base) ?? 0;
-  usedIds.set(base, n + 1);
-  return n ? `${base}-${n + 1}` : base;
-};
-renderer.heading = function ({ tokens, depth }) {
+renderer.heading = function ({ tokens, depth, text: raw }) {
   const text = this.parser.parseInline(tokens);
   // 0.191.3 (code scanning #269, js/incomplete-multi-character-sanitization):
   // strip tags until none is left, then any stray angle bracket, so a nested
@@ -177,7 +176,7 @@ renderer.heading = function ({ tokens, depth }) {
   do { prev = stripped; stripped = stripped.replace(/<[^<>]*>/g, ''); } while (stripped !== prev);
   stripped = stripped.replace(/[<>]/g, '');
   const plain = stripped.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-  const id = uniqueId(slugify(plain) || 'section');
+  const id = nextId(raw);
   if (depth === 2 || depth === 3) toc.push({ depth, id, text: plain });
   return `<h${depth} id="${id}">${text}<a class="docs-anchor" href="#${id}" aria-label="Link to this section">#</a></h${depth}>\n`;
 };
@@ -246,14 +245,14 @@ const pages = ORDER.map(([file, title, group, summary]) => {
     if (h2) {
       if (current.md.trim()) sections.push(current);
       const heading = h2[1].replace(/[*_`]/g, '').trim();
-      current = { heading, id: slugify(heading), md: '' };
+      current = { heading, id: headingSlug(h2[1]), md: '' };
       continue;
     }
     current.md += line + '\n';
   }
   if (current.md.trim()) sections.push(current);
 
-  usedIds = new Map(); toc = [];
+  nextId = headingIds(); toc = [];
   const html = marked.parse(md)
     // A standalone figure must not sit inside a <p>.
     .replace(/<p>(<figure class="docs-figure">[\s\S]*?<\/figure>)<\/p>/g, '$1')
@@ -279,7 +278,9 @@ const pages = ORDER.map(([file, title, group, summary]) => {
       return sections.map((sec) => {
         let id = sec.id;
         if (id) {
-          const i = h2.findIndex((t, j) => j >= k && (t.id === sec.id || new RegExp(`^${sec.id}-\\d+$`).test(t.id)));
+          // A repeat of the base slug: base, then `-` and digits (a string test,
+          // not a RegExp built from the heading: semgrep-rules.regex-dos).
+          const i = h2.findIndex((t, j) => j >= k && (t.id === sec.id || (t.id.startsWith(`${sec.id}-`) && /^\d+$/.test(t.id.slice(sec.id.length + 1)))));
           if (i >= 0) { id = h2[i].id; k = i + 1; }
         }
         return { heading: sec.heading, id, text: toText(sec.md).slice(0, 4000) };

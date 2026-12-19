@@ -91,6 +91,13 @@ jobs:
           node scripts/unit-markdown-links.mjs
           node scripts/check-markdown-links.mjs
 
+      # Docs anchors (0.236.1, §232): the in-app docs bundle gives every
+      # heading GitHub's anchor, by the same functions the markdown link check
+      # uses, so a page.md#anchor link resolves in both renderers; every
+      # hard-coded /docs/<page>#<anchor> in the console and the API resolves.
+      - name: Docs anchors (unit)
+        run: node apps/web/scripts/unit-docs-anchors.mjs
+
       # Migration integrity (0.234, §228): every migration is recorded in
       # apps/api/prisma/migration-hashes.json by the SHA-256 of its bytes,
       # none recorded has changed or gone, and no hash recorded at the base

@@ -15,7 +15,14 @@
  *   bundle       total client JavaScript of a `next build` (apps/web/.next/static)
  *   dependencies pnpm audit of production and of development dependencies,
  *                separately; deprecated packages in pnpm-lock.yaml; toolchain support
- *   startup      not measured: written as NOT RUN with the reason
+ *   startup      API start-up time (0.236.1, §232): `node dist/main.js` started
+ *                STARTUP_RUNS times against a scratch PostgreSQL (DATABASE_URL
+ *                must name a database with "scratch" or "test" in it), with
+ *                scratch secrets made here and every background sweep off;
+ *                each run timed from spawn to the first 200 {"status":"ok"} from
+ *                /api/v1/healthz; the median is the figure. --migrate runs
+ *                `prisma migrate deploy` first. A start that fails is FAIL.
+ *                --record-from FILE records a CI run's result as the baseline.
  *
  * Each writes one result: { check, state, summary, tool, metrics, baseline,
  * details, limitations }. state is PASS, FAIL, WARNING, NOT RUN,
@@ -31,7 +38,11 @@
  *
  * Paths can be overridden for a local run: C8_BIN, JSCPD_BIN.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { cpus, totalmem } from 'node:os';
+import { performance } from 'node:perf_hooks';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -325,6 +336,172 @@ function measureBundle() {
   return { tool: { name: 'next build', version: next }, metrics: { clientJsBytes: raw, clientJsGzipBytes: gz, clientJsFiles: js.length } };
 }
 
+// ── startup ─────────────────────────────────────────────────────────────────
+
+export const STARTUP_RUNS = 5;
+export const STARTUP_TIMEOUT_MS = 120_000;
+/** Production (3000, 3001, 443) and the docs stack (4000, 4001): never listened on here. */
+export const STARTUP_FORBIDDEN_PORTS = [443, 3000, 3001, 4000, 4001];
+export const HEALTH_PATH = '/api/v1/healthz';
+
+/**
+ * Every background switch the API reads, from its own source: each one is
+ * set off for a timed start, so a sweep added later is off here without
+ * anyone remembering this list. `*_SECONDS`, `*_MS` and `*_BATCH` are
+ * intervals, not switches.
+ */
+export function sweepSwitches(sources) {
+  const out = new Set(['AUDIT_SEALER']);
+  for (const text of sources) {
+    for (const m of text.matchAll(/(?:process\.env\.|['"`])([A-Z][A-Z0-9_]*_SWEEP)\b(?!_)/g)) out.add(m[1]);
+  }
+  return [...out].sort();
+}
+
+function apiSources() {
+  return walk(join(ROOT, 'apps/api/src')).filter((f) => f.endsWith('.ts')).map((f) => readFileSync(f, 'utf8'));
+}
+
+/** The database name of a postgres URL, or null. */
+export function databaseName(url) {
+  try { return decodeURIComponent(new URL(url).pathname.replace(/^\//, '')) || null; } catch { return null; }
+}
+/** As scripts/run-e2e.sh: only a database whose name says scratch or test. */
+export const isScratchDatabase = (url) => /scratch|test/.test(databaseName(url) ?? '');
+
+/** Three different 32-byte hex secrets: JWT, launcher (never the JWT secret, §173) and encryption key. */
+export function scratchSecrets(rand = () => randomBytes(32).toString('hex')) {
+  for (;;) {
+    const s = { JWT_SECRET: rand(), LAUNCHER_TOKEN_SECRET: rand(), ENCRYPTION_KEY: rand() };
+    if (new Set(Object.values(s)).size === 3) return s;
+  }
+}
+
+/** The environment of one timed start: a test stack's, with every sweep off. */
+export function startupEnv({ port, databaseUrl, secrets, switches, base = {} }) {
+  const env = {
+    PATH: base.PATH ?? process.env.PATH, HOME: base.HOME ?? process.env.HOME,
+    NODE_ENV: 'test', I_KNOW_THIS_IS_NOT_PRODUCTION: '1', NO_COLOR: '1',
+    PORT: String(port), DATABASE_URL: databaseUrl,
+    ...secrets,
+    FRONTEND_URL: 'http://scratch.example.com:3100', PUBLIC_API_URL: `http://127.0.0.1:${port}`,
+    HBBS_PRESENCE_HOST: '127.0.0.2', TRUSTED_PROXIES: 'loopback',
+    VERSION_FILE: join(ROOT, 'version.json'),
+    AGENT_AUTO_UPDATE: 'off', MSA_GRANTS: 'off',
+  };
+  for (const k of switches) env[k] = 'off';
+  return env;
+}
+
+export function median(values) {
+  if (!values.length) return null;
+  const v = [...values].sort((a, b) => a - b);
+  const mid = v.length >> 1;
+  return v.length % 2 ? v[mid] : Math.round(((v[mid - 1] + v[mid]) / 2) * 10) / 10;
+}
+
+/**
+ * The judgement. A migration or any start that failed is FAIL, whatever the
+ * other runs did: a median of the starts that worked says nothing about the
+ * one that did not. Compared only with a baseline measured in the same kind
+ * of environment (a CI runner with a CI runner); otherwise WARNING, never PASS.
+ */
+export function judgeStartup({ runs = [], migrate = null, environment }, baseline) {
+  if (migrate === 'failed') return { state: 'FAIL', notes: ['prisma migrate deploy failed on the scratch database; the API was not started'] };
+  if (!runs.length) return { state: 'UNAVAILABLE', notes: ['no start was attempted'] };
+  const failed = runs.filter((r) => !r.ok);
+  if (failed.length) return { state: 'FAIL', notes: [`${failed.length} of ${runs.length} starts failed: ${failed[0].error ?? 'no healthy response'}`] };
+  const m = median(runs.map((r) => r.healthyMs));
+  const b = baseline?.startup;
+  const warnPct = baseline?.tolerances?.startupWarnPercent ?? 50;
+  if (typeof b?.medianMs !== 'number' || b.environment !== environment) {
+    return { state: 'WARNING', medianMs: m, notes: [`no committed ${environment} baseline to compare with (record a CI run's result: node scripts/quality-measure.mjs startup --record-from startup.json)`] };
+  }
+  const change = Math.round(((m - b.medianMs) / b.medianMs) * 10000) / 100;
+  return change > warnPct
+    ? { state: 'WARNING', medianMs: m, change, notes: [`start-up median ${m} ms is ${change}% over the baseline ${b.medianMs} ms (warns above ${warnPct}%)`] }
+    : { state: 'PASS', medianMs: m, change, notes: [] };
+}
+
+function freePort() {
+  return new Promise((res, rej) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', rej);
+    srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => res(port)); });
+  });
+}
+
+/** One timed start: spawn → the first healthy answer, then stop it. */
+async function timeOneStart({ env, port, redact }) {
+  const log = [];
+  let listenMs = null, exited = null;
+  const t0 = performance.now();
+  const child = spawn(process.execPath, ['dist/main.js'], { cwd: join(ROOT, 'apps/api'), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const onData = (d) => {
+    const text = d.toString();
+    if (listenMs === null && /listening on/.test(text)) listenMs = Math.round(performance.now() - t0);
+    log.push(...text.split('\n').filter(Boolean));
+    if (log.length > 40) log.splice(0, log.length - 40);
+  };
+  child.stdout.on('data', onData);
+  child.stderr.on('data', onData);
+  const gone = new Promise((r) => child.on('exit', (code, sig) => { exited = sig ?? code; r(); }));
+  let healthyMs = null, error = null;
+  while (performance.now() - t0 < STARTUP_TIMEOUT_MS) {
+    if (exited !== null) { error = `the API exited (${exited}) before it answered`; break; }
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}${HEALTH_PATH}`, { signal: AbortSignal.timeout(2000) });
+      if (r.status === 200 && (await r.json().catch(() => null))?.status === 'ok') { healthyMs = Math.round((performance.now() - t0) * 10) / 10; break; }
+    } catch { /* not listening yet */ }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  if (healthyMs === null && !error) error = `no healthy answer within ${STARTUP_TIMEOUT_MS / 1000} s`;
+  if (exited === null) {
+    child.kill('SIGTERM');
+    const t = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    await gone;
+    clearTimeout(t);
+  }
+  return { ok: healthyMs !== null, healthyMs, listenMs, error, log: healthyMs === null ? log.map(redact) : undefined };
+}
+
+async function measureStartup({ runs = STARTUP_RUNS, migrate = false } = {}) {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) return { error: 'DATABASE_URL is not set: start-up needs a scratch PostgreSQL' };
+  if (!isScratchDatabase(databaseUrl)) return { error: `refusing database "${databaseName(databaseUrl) ?? '?'}": the name must contain "scratch" or "test"` };
+  if (!existsSync(join(ROOT, 'apps/api/dist/main.js'))) return { error: 'apps/api/dist/main.js is missing: build the API first' };
+  let rules;
+  try { rules = await import(pathToFileURL(join(ROOT, 'apps/api/dist/config/secret-rules.js')).href); } catch (e) { return { error: `cannot load the API's secret rules: ${e.message}` }; }
+  const switches = sweepSwitches(apiSources());
+  const secretValues = [];
+  try { const pw = decodeURIComponent(new URL(databaseUrl).password); if (pw) secretValues.push(pw); } catch { /* not a URL */ }
+  const redact = (line) => secretValues.reduce((l, v) => l.split(v).join('[redacted]'), line.split(databaseUrl).join('[database]'));
+  let migrateState = null;
+  if (migrate) {
+    const prisma = existsSync(join(ROOT, 'apps/api/node_modules/.bin/prisma')) ? join(ROOT, 'apps/api/node_modules/.bin/prisma') : 'prisma';
+    const r = spawnSync(prisma, ['migrate', 'deploy'], { cwd: join(ROOT, 'apps/api'), env: { ...process.env, DATABASE_URL: databaseUrl }, encoding: 'utf8' });
+    migrateState = r.status === 0 ? 'ok' : 'failed';
+    if (migrateState === 'failed') return { migrate: migrateState, runs: [], switches, migrateLog: `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n').slice(-20).map(redact) };
+  }
+  const out = [];
+  for (let i = 0; i < runs; i++) {
+    const port = await freePort();
+    if (STARTUP_FORBIDDEN_PORTS.includes(port)) { i--; continue; }
+    const secrets = scratchSecrets();
+    secretValues.push(...Object.values(secrets));
+    const problems = rules.secretProblems(secrets);
+    if (problems.length) return { error: `the scratch secrets break secret-rules.ts: ${problems.map((p) => p.path).join(', ')}` };
+    out.push({ run: i + 1, ...(await timeOneStart({ env: startupEnv({ port, databaseUrl, secrets, switches }), port, redact })) });
+  }
+  const environment = process.env.GITHUB_ACTIONS === 'true' ? 'ci' : 'local';
+  const cpu = cpus();
+  return {
+    migrate: migrateState, runs: out, switches, environment,
+    host: { environment, runner: process.env.RUNNER_NAME ?? null, os: process.env.RUNNER_OS ?? process.platform, cpus: cpu.length, cpuModel: cpu[0]?.model ?? null, memoryGb: Math.round(totalmem() / 2 ** 30 * 10) / 10, node: process.version },
+  };
+}
+
 // ── dependencies ────────────────────────────────────────────────────────────
 
 /** Advisory counts by severity from `pnpm audit --json`. */
@@ -390,12 +567,26 @@ export const HOW = {
   duplication: 'node scripts/quality-measure.mjs duplication: jscpd (default detection: exact clones, 50 tokens minimum) over the TypeScript and TSX of apps/api/src, apps/web/app, apps/web/components and apps/web/lib, *.generated.ts left out; the figure is duplicated lines as a percentage of all lines.',
   complexity: 'node scripts/quality-measure.mjs complexity: ESLint (the API\'s own version) with an inline config of two rules only, complexity > 20 per function and max-lines > 1000 code lines per file (blank lines and comments not counted), the typescript-eslint parser without type information, inline directives ignored, over apps/api/src and apps/web/{app,components,lib}, *.generated.ts left out.',
   bundle: 'node scripts/quality-measure.mjs bundle: after `next build` of apps/web, the sum of every .js file under apps/web/.next/static (all client JavaScript the browser can load), raw bytes and gzip -9 bytes. The compared figure is raw bytes.',
+  startup: 'node scripts/quality-measure.mjs startup --migrate: prisma migrate deploy on a fresh scratch PostgreSQL, then `node dist/main.js` (a fresh `nest build`) started five times, each with new scratch secrets, NODE_ENV=test and every background sweep the API reads switched off, on a free loopback port; each run is timed from spawn to the first 200 {"status":"ok"} from /api/v1/healthz (polled every 25 ms), then stopped. The compared figure is the median of the five; compared only with a baseline from the same kind of environment.',
 };
 
 function record(section, value) {
   const b = loadBaseline();
   if (!b) throw new Error(`${BASELINE_FILE} missing`);
   b[section] = { ...b[section], ...value, how: HOW[section], measuredAt: new Date().toISOString().slice(0, 10), commit: git('rev-parse', 'HEAD'), version: JSON.parse(read('version.json')).version };
+  writeFileSync(join(ROOT, BASELINE_FILE), `${JSON.stringify(b, null, 2)}\n`);
+}
+
+/** The start-up baseline from a run's result: a CI runner's figure only. */
+function recordStartup(r, source) {
+  const b = loadBaseline();
+  if (!b) throw new Error(`${BASELINE_FILE} missing`);
+  const { local } = b.startup ?? {};
+  b.startup = {
+    environment: 'ci', medianMs: r.metrics.medianMs, listenMedianMs: r.metrics.listenMedianMs, runs: r.metrics.runs.map((x) => x.healthyMs), host: r.metrics.host,
+    how: HOW.startup, measuredAt: new Date().toISOString().slice(0, 10), commit: r.commit ?? null, version: JSON.parse(read('version.json')).version, source,
+    ...(local ? { local } : {}),
+  };
   writeFileSync(join(ROOT, BASELINE_FILE), `${JSON.stringify(b, null, 2)}\n`);
 }
 
@@ -456,7 +647,38 @@ async function main() {
       if (recording) record('bundle', { ...b.metrics, tool: b.tool });
     }
   } else if (check === 'startup') {
-    emit(result('startup', 'NOT RUN', baseline?.startup?.reason ?? 'API start-up time is not measured', { notes: [] }));
+    const from = arg('--record-from');
+    if (from) {
+      // Record a run's result (a CI artifact's startup.json) as the baseline.
+      const r = JSON.parse(readFileSync(from, 'utf8'));
+      const ok = r?.check === 'startup' && ['PASS', 'WARNING'].includes(r.state) && typeof r.metrics?.medianMs === 'number' && r.metrics.failedRuns === 0;
+      if (!ok) { console.error(`refusing to record ${from}: not a startup result with every start healthy`); process.exit(2); }
+      if (r.metrics.environment !== 'ci') { console.error(`refusing to record ${from}: measured in a "${r.metrics.environment}" environment; the compared baseline is a CI runner's`); process.exit(2); }
+      recordStartup(r, from);
+      console.log(`recorded start-up baseline: median ${r.metrics.medianMs} ms (${r.metrics.runs.length} runs, ${r.commit ?? 'commit ?'})`);
+      process.exit(0);
+    }
+    const runs = Number(arg('--runs') ?? STARTUP_RUNS);
+    const m = await measureStartup({ runs: Number.isInteger(runs) && runs > 0 && runs <= 20 ? runs : STARTUP_RUNS, migrate: process.argv.includes('--migrate') });
+    if (m.error) emit(result('startup', 'UNAVAILABLE', m.error));
+    else {
+      const j = judgeStartup(m, baseline);
+      const healthy = m.runs.filter((r) => r.ok);
+      const metrics = {
+        environment: m.environment ?? null, medianMs: j.medianMs ?? null, changePercent: j.change ?? null,
+        listenMedianMs: median(healthy.map((r) => r.listenMs).filter((v) => typeof v === 'number')),
+        failedRuns: m.runs.length - healthy.length, migrate: m.migrate,
+        runs: m.runs.map(({ run, ok, healthyMs, listenMs, error }) => ({ run, ok, healthyMs, listenMs, error })),
+        switchesOff: m.switches?.length ?? 0, host: m.host ?? null,
+      };
+      const summary = j.state === 'FAIL' ? j.notes[0]
+        : `median ${j.medianMs} ms from process start to a healthy ${HEALTH_PATH} (${healthy.length} runs, ${m.environment}; listening at a median ${metrics.listenMedianMs} ms)`;
+      emit(result('startup', j.state, summary, {
+        tool: { name: 'node dist/main.js', version: process.version }, metrics, baseline: baseline?.startup ?? null, notes: j.notes,
+        commit: git('rev-parse', 'HEAD'), details: { failedLogs: m.runs.filter((r) => !r.ok).map((r) => ({ run: r.run, log: r.log })), migrateLog: m.migrateLog ?? null, switches: m.switches },
+      }));
+      if (recording && m.environment === 'ci' && j.state !== 'FAIL') recordStartup(out[out.length - 1], 'this run');
+    }
   } else if (check === 'dependencies') {
     const pnpmVersion = (spawnSync('pnpm', ['--version'], { encoding: 'utf8' }).stdout || '').trim() || null;
     const prod = pnpmAudit('--prod'), dev = pnpmAudit('--dev');
@@ -474,7 +696,7 @@ async function main() {
     const worst = tc.some((t) => t.state === 'FAIL') ? 'FAIL' : tc.some((t) => t.state === 'WARNING') ? 'WARNING' : tc.some((t) => t.state === 'UNAVAILABLE') ? 'UNAVAILABLE' : 'PASS';
     emit(result('toolchain-support', worst, tc.map((t) => `${t.toolchain}: ${t.state}`).join('; '), { details: tc }));
   } else {
-    console.error('usage: quality-measure.mjs regression|coverage|duplication|complexity|bundle|dependencies|startup --out FILE [--record]');
+    console.error('usage: quality-measure.mjs regression|coverage|duplication|complexity|bundle|dependencies|startup --out FILE [--record] [--migrate] [--runs N] | startup --record-from FILE');
     process.exit(2);
   }
 

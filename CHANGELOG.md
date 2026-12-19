@@ -5,6 +5,91 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.236.1] — 2026-12-19 · *Lodestar*
+
+**API start-up time is measured in the weekly run, and a failed start can never be reported as a pass (§232, `quality.startup-time`). The in-app docs give every heading the anchor GitHub gives it, so a markdown link resolves in both (§232, `docs.anchor-slug-parity`).**
+
+### API start-up time
+
+Until 0.236.1, the weekly quality run (§225) wrote start-up time as NOT RUN, because the API does not start without PostgreSQL and its secrets, and the run provisioned neither.
+
+- **The database.** `weekly-quality.yml`'s `regression` job now has a PostgreSQL service. It is `postgres:16.16`, pinned by digest, the image CI's e2e job runs as `postgres:16`. Only the start-up step is given its URL, so no unit suite sees a database.
+- **The measurement.** `node scripts/quality-measure.mjs startup --migrate` does the following:
+  - It refuses a database whose name has neither `scratch` nor `test` in it, as `run-e2e.sh` does.
+  - It runs `prisma migrate deploy`.
+  - It starts `node dist/main.js` five times, each on a free loopback port. It never uses 443, 3000, 3001, 4000 or 4001.
+  - Each start gets new scratch secrets: three different 32-byte keys, checked against the API's own `secret-rules.ts` before use, so `LAUNCHER_TOKEN_SECRET` is never `JWT_SECRET` (§173/§176).
+  - Each start runs with `NODE_ENV=test` and every background switch the API's source reads set to `off`. That is 29 switches, found by name in `apps/api/src`, so a sweep added later is off too, plus `AGENT_AUTO_UPDATE` and `MSA_GRANTS`. Nothing else is inherited from the job.
+- **What is timed.** Each start runs from spawn to the first `200 {"status":"ok"}` from `/api/v1/healthz`. That is the route an outside monitor reads, and it also queries the database. The time to the `listening on` log line is recorded beside it. The figure is the median of the five starts.
+- **Judged:**
+  - FAIL if the migration or any start failed: the API exited, or did not answer within 120 s. That holds however fast the other starts were, because a median of the starts that worked says nothing about the one that did not.
+  - Compared only with a baseline from the same kind of environment: WARNING above +50% (start-up on a shared runner is noisy), PASS otherwise.
+  - With no such baseline, WARNING, never PASS.
+- **The report checks the result too.** `quality-report.mjs` believes a start-up PASS or WARNING only when it carries its runs, no failed one and a median (`startupState`). A result that says PASS but records a failed start is FAIL in the report. The figure goes into the performance section and the step summary, with its state and where it was measured.
+- **The baseline.** `quality-baseline.json`'s start-up entry stays NOT RUN until a CI run is recorded. `--record-from startup.json` takes the first weekly run's artifact, and refuses one with a failed start or one measured anywhere but CI. Recording it is `quality.startup-ci-baseline` (new). It also has to revise §225's baseline clause, which asserts NOT RUN, with the owner's agreement.
+- **Local measurement, on the development host:** a median of **4738 ms** to a healthy `/api/v1/healthz` over five starts (6741, 5166, 4738, 4318 and 4067 ms; `listening on` at a median of 4678 ms). It was measured against a fresh `rem0te_startup_scratch` database. The host shares its CPU and 7.8 GB of memory with production, so this is not a CI figure and is never compared with one. It is kept under `startup.local`.
+- **The regression job's timeout** goes from 75 to 90 minutes. The start-up step is bounded at 15 minutes (five starts of at most 120 s each, plus the migration), and the job had not yet run on GitHub to show it had room.
+
+### In-app docs anchors
+
+`apps/web/scripts/gen-docs-bundle.mjs` made its own heading ids:
+
+- it collapsed runs of whitespace into one hyphen;
+- it cut ids at 80 characters;
+- it numbered a repeated heading `-2`, `-3`.
+
+GitHub turns each space into a hyphen, keeps the whole heading and numbers repeats `-1`, `-2`. So the same link worked in one renderer and was broken in the other. 83 of the 1,394 bundled headings had a different id in the app:
+
+- every heading with an em dash or arrow between spaces;
+- the long `managed-secure-access.md` headings;
+- every first repeat, as in `own-mdm.md`, `public-api.md` and `api-reference.md`.
+
+The symptom was a link that scrolled nowhere. Before this change:
+
+- `troubleshooting.md`'s link to its own 0.37.1/0.37.2 heading went nowhere at `/docs`;
+- so did `security-reports.md`'s link to `email.md#scheduled-reports-reports--scheduled-reports`;
+- a search hit on `sso-keycloak.md`'s `private_key_jwt` section pointed at no heading.
+
+Option (a) was taken: the bundle now uses GitHub's rules, from `apps/web/scripts/lib/docs-anchors.mjs`. That module uses the same `slugger` and `headingText` that `check-markdown-links.mjs` (§228) checks every markdown anchor with, so the two cannot drift, and §228's check now covers both renderers. Before switching, every hard-coded in-app anchor was listed: 26 `/docs/<page>#<anchor>` links in `/help`, `/about`, the agent pages, `e2e-ui.mjs` and three API messages. All 26 resolve under both rules, so **no in-app anchor reference had to move**. What moved are the 83 generated ids themselves. A bookmark to one of those headings' old in-app ids now opens the top of the page instead.
+
+`DOCS_BUNDLE_OUT` and `DOCS_BUNDLE_IMG_OUT` let the generator write elsewhere, which the new suite uses. The regenerated bundle is byte-identical whether the ids come straight from the link checker or through the new module.
+
+### Evidence
+
+- **`unit-quality-report.mjs`** (CI): 39 tests, 14 of them new. They fail against 0.235.1's scripts. They cover:
+  - FAIL for a failed migration and for any failed start, as a matrix over runs, baselines and environments;
+  - WARNING without a same-environment baseline;
+  - the +50% boundary;
+  - the scratch-name refusal;
+  - the switches found in the source being a superset of everything `run-e2e.sh` and `e2e-ui.mjs` turn off;
+  - an environment that inherits nothing;
+  - secrets that pass `secret-rules.ts`, loaded from source;
+  - the script run with no database and with a non-scratch one (UNAVAILABLE both times);
+  - the report's `startupState`;
+  - the performance section and the summary line;
+  - the workflow's service and step.
+
+  One existing test's fixture now gives its start-up PASS file the runs that a PASS must carry.
+- **`unit-docs-anchors.mjs`** (new, CI check job): 10 tests. With 0.235.1's slug rules it fails 4. They cover:
+  - the GitHub slug fixtures from `unit-markdown-links.mjs`;
+  - the bundle run into a temporary file, with its ids equal to `check-markdown-links.mjs`'s anchors on every page, in both directions;
+  - every contents and search target;
+  - every `page.md#anchor` link between bundled pages;
+  - every hard-coded `/docs/…#…` link.
+- **Local runs, on the scratch database:**
+  - a successful run (WARNING, no baseline);
+  - a database that does not exist (FAIL: "1 of 1 starts failed: the API exited (1) before it answered"), with no credentials in the captured log;
+  - a failed migration (FAIL);
+  - a non-scratch name (UNAVAILABLE).
+- **§232** checks the workflow, runs the judgement and the report's matrix itself, and checks the bundle's import and CI's steps.
+- **Not run:**
+  - **On GitHub.** The weekly workflow has not run there, so no CI runner has measured start-up time.
+  - **In a browser.** The browser suite has no docs section, so the anchors were not checked there.
+
+No dependency changed. A patch release: a measurement and a docs-generator fix, no new route or page.
+
+Roadmap: `quality.startup-time` (complete), `docs.anchor-slug-parity` (complete), `quality.startup-ci-baseline` (new, planned)
+
 ## [0.236.0] — 2026-12-19 · *Lodestar*
 
 **Semgrep skips no file for its size without a record, and PSScriptAnalyzer reads the PowerShell the API assembles at run time (§231, `sec.semgrep-large-files`, `sec.psscriptanalyzer-runtime-powershell`).** Both gaps were in what the scanners were given, not in what they reported, so nothing failed and nothing showed.
@@ -72,6 +157,7 @@ No dependency changed. A minor release: scan coverage widened, and a new gate in
 
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
 
+||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.

@@ -8456,4 +8456,75 @@ command line without `--semgrep-json`. Its new gate tests fail against
 person's library script, terminal input, the Go agent's own strings) is not
 read.
 
+§232 (0.236.1) is two measurements that could report what did not happen:
+API start-up time (`quality.startup-time`) and the in-app docs' heading
+anchors (`docs.anchor-slug-parity`).
+
+- **Start-up time.** Until 0.236.1 the weekly run (§225) wrote start-up as
+  NOT RUN, because the API does not start without PostgreSQL and its secrets.
+  Its `regression` job now has a PostgreSQL service, pinned by digest
+  (`postgres:16.16@sha256:…`), whose URL only the start-up step is given, so
+  no unit suite sees a database. `quality-measure.mjs startup --migrate`
+  refuses a database whose name has neither `scratch` nor `test` in it (as
+  `run-e2e.sh` does) and never listens on 443, 3000, 3001, 4000 or 4001. It
+  runs `prisma migrate deploy`, then starts `node dist/main.js` five times.
+  Each start gets new scratch secrets, checked against the API's own
+  `secret-rules.ts` before use (the launcher secret is never the JWT secret,
+  §173/§176), `NODE_ENV=test`, and every background switch the API's source
+  reads turned off. The switches are found by name in `apps/api/src`, so a
+  sweep added later is off too. Nothing but `PATH` and `HOME` is inherited.
+  Each start is timed from spawn to the first 200 `{"status":"ok"}` from
+  `/api/v1/healthz`, the route an outside monitor reads, and the median is the
+  figure. A failed migration, or any start that exits or does not answer
+  within 120 s, is FAIL, however fast the other starts were. A figure is
+  compared only with a baseline from the same kind of environment (a CI
+  runner's with a CI runner's); without one it is WARNING, never PASS.
+  `quality-report.mjs` believes a start-up PASS or WARNING only when it
+  carries its runs, no failed one and a median (`startupState`): a result
+  that says PASS with a failed start is FAIL there, so a measuring script
+  that misjudged still cannot report a failed start as a pass. The figure
+  goes into the report's performance section and the step summary, with its
+  state and where it was measured. The baseline's start-up entry stays
+  NOT RUN until a CI run's result is recorded with `--record-from`, which
+  refuses a result with a failed start or one measured anywhere but CI. The
+  development host's figure is kept beside it, labelled local, and is never
+  compared.
+- **Docs anchors.** `gen-docs-bundle.mjs` made its own heading ids: it
+  collapsed whitespace runs, cut at 80 characters and numbered a repeat `-2`,
+  where GitHub turns each space into a hyphen, keeps the whole heading and
+  numbers repeats `-1`. So 83 of the 1,394 bundled headings had a different
+  anchor in the app, and a link written for one renderer was broken in the
+  other: two in-doc links (in `troubleshooting.md` and `security-reports.md`)
+  went nowhere in the app, and one search hit (`sso-keycloak.md`) pointed at
+  no heading. From 0.236.1 the bundle takes its ids from
+  `apps/web/scripts/lib/docs-anchors.mjs`, which uses the same `slugger` and
+  `headingText` that `check-markdown-links.mjs` (§228) checks every markdown
+  anchor with. A `page.md#anchor` link therefore means the same heading on
+  GitHub and at `/docs/page#anchor`, and §228's check covers both. All 26
+  hard-coded `/docs/<page>#<anchor>` links in the console and the API resolve
+  under both rules, so none had to move.
+
+Proof: `unit-quality-report.mjs` (CI) covers the start-up judgement. A failed
+migration and any failed start are FAIL, checked across a matrix of runs,
+baselines and environments. A missing or other-environment baseline is
+WARNING, and the +50% tolerance is tested at its boundary. It also covers the
+scratch-name refusal; the switches found in the source (a superset of every
+sweep `run-e2e.sh` and `e2e-ui.mjs` turn off); the environment, which inherits
+nothing; and the secrets, which pass `secret-rules.ts`, loaded from source.
+The script itself runs with no database and with a non-scratch one, and is
+UNAVAILABLE both times. `startupState` turns a PASS with a failed start into
+FAIL. The figure reaches the performance section and the summary, and the
+workflow's service and step are checked. Against 0.235.1's scripts those
+tests fail. `unit-docs-anchors.mjs` (CI) runs the bundle into a temporary
+file and checks, page by page, that its heading ids are exactly the anchors
+`check-markdown-links.mjs` computes, in both directions. It also checks that
+every contents entry and search section points at a heading, that every
+`page.md#anchor` between bundled pages and every hard-coded `/docs/…#…`
+resolves, and that the GitHub slug fixtures of `unit-markdown-links.mjs`
+hold. With 0.235.1's slug rules it fails four of its ten tests. This script
+runs the start-up judgement and the report's matrix itself, and checks the
+workflow, the bundle's import and CI's steps. **The weekly workflow has not
+run on GitHub yet, so no CI runner has measured start-up time**; the one
+figure so far is the development host's.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

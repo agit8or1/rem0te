@@ -5,7 +5,8 @@
     "coveragePoints": 0.5,
     "duplicationPoints": 0.25,
     "complexityCount": 0,
-    "bundleWarnPercent": 10
+    "bundleWarnPercent": 10,
+    "startupWarnPercent": 50
   },
   "targets": {
     "coverageOverall": 80,
@@ -153,6 +154,32 @@
   },
   "startup": {
     "state": "NOT RUN",
-    "reason": "The API does not start without PostgreSQL and its secrets, and the weekly run provisions neither; measured on this host it would share the CPU with production and say nothing repeatable. Needs a scratch database service in the regression job (roadmap quality.startup-time)."
+    "reason": "No CI runner has measured API start-up time yet: the weekly run measures it from 0.236.1 (a scratch PostgreSQL service, five timed starts), and its first result is recorded here with `node scripts/quality-measure.mjs startup --record-from startup.json` from that run's quality-regression artifact (roadmap quality.startup-ci-baseline). Until then every run is WARNING (no baseline), never PASS. The local figure below is the development host's and is not compared.",
+    "environment": "ci",
+    "medianMs": null,
+    "local": {
+      "environment": "local",
+      "label": "Local measurement on the development host, which shares its CPU and 7.8 GB of memory with the production API: not a CI figure and never compared with one.",
+      "medianMs": 4738.2,
+      "listenMedianMs": 4678,
+      "runs": [
+        6741.3,
+        5165.7,
+        4738.2,
+        4318.4,
+        4066.8
+      ],
+      "host": {
+        "os": "linux",
+        "cpus": 16,
+        "cpuModel": "QEMU Virtual CPU version 2.5+",
+        "memoryGb": 7.8,
+        "node": "v22.22.1"
+      },
+      "how": "node scripts/quality-measure.mjs startup --migrate against a freshly created scratch database (rem0te_startup_scratch) on the host's PostgreSQL 16, under the heavy-work lock, with the 0.236.1 working tree on top of that commit (apps/api/src unchanged by it, so the API measured is that commit's); otherwise as the weekly run measures (HOW.startup in scripts/quality-measure.mjs).",
+      "measuredAt": "2026-12-19",
+      "commit": "80a5005e1d692efed075f0a01cd2d5e4dbfdcb9a",
+      "version": "0.236.1"
+    }
   }
 }

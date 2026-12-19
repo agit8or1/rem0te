@@ -19677,6 +19677,67 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§231 Semgrep skips no large file unrecorded; PSScriptAnalyzer reads the run-time PowerShell (0.236)');
 }
 
+{
+  // §232 (0.236.1): API start-up time is measured on a scratch stack and a failed start is never PASS; the in-app
+  // docs give every heading GitHub's anchor, by the same functions the markdown link check uses.
+  const wq = read('.github/workflows/weekly-quality.yml');
+  const reg = /\n {2}regression:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(wq)?.[1] ?? '';
+  const step = /- name: API start-up time\n([\s\S]*?)(?=\n {6}- |$)/.exec(reg)?.[1] ?? '';
+  check('§232: the weekly regression job has a digest-pinned PostgreSQL service whose scratch URL only the start-up step is given',
+    /\n {4}services:\n {6}postgres:\n {8}image: postgres:[\w.]+@sha256:[0-9a-f]{64}\n/.test(reg)
+      && /\n {10}DATABASE_URL: postgresql:\/\/[^\s/]+\/rem0te_quality_scratch\n/.test(step) && (reg.match(/DATABASE_URL:/g) ?? []).length === 1
+      && /run: node scripts\/quality-measure\.mjs startup --migrate --out "\$RUNNER_TEMP\/quality\/startup\.json"/.test(step), 'weekly-quality.yml regression');
+  let qm = null, qr = null;
+  try { qm = await import(new URL('./quality-measure.mjs', import.meta.url).href); qr = await import(new URL('./quality-report.mjs', import.meta.url).href); } catch (e) { qm = { error: e.message }; }
+  const bad = [];
+  if (qm?.judgeStartup && qr?.startupState) {
+    const ok = (ms) => ({ ok: true, healthyMs: ms, listenMs: ms });
+    const failedRun = { ok: false, healthyMs: null, error: 'exited' };
+    const bases = [null, { startup: { environment: 'ci', medianMs: 10_000 }, tolerances: { startupWarnPercent: 50 } }];
+    for (const runs of [[failedRun], [ok(1), failedRun], [failedRun, ok(1), ok(1)]]) for (const b of bases) for (const environment of ['ci', 'local']) {
+      if (qm.judgeStartup({ runs, environment }, b).state === 'PASS') bad.push(`a failed start judged PASS (${environment})`);
+    }
+    for (const b of bases) if (qm.judgeStartup({ migrate: 'failed', runs: [ok(1)], environment: 'ci' }, b).state !== 'FAIL') bad.push('a failed migration not FAIL');
+    if (qm.judgeStartup({ runs: [], environment: 'ci' }, bases[1]).state === 'PASS') bad.push('no start judged PASS');
+    if (qm.judgeStartup({ runs: [ok(1)], environment: 'ci' }, null).state === 'PASS') bad.push('PASS with no baseline');
+    if (qm.judgeStartup({ runs: [ok(1)], environment: 'local' }, bases[1]).state === 'PASS') bad.push('a local figure compared with the CI baseline');
+    const m = { environment: 'ci', medianMs: 1, failedRuns: 0, migrate: 'ok', runs: [{ run: 1, ok: true, healthyMs: 1 }] };
+    for (const lie of [{ ...m, failedRuns: 1 }, { ...m, runs: [{ run: 1, ok: false }] }, { ...m, migrate: 'failed' }]) {
+      const r = qr.buildReport({ needs: { regression: { result: 'success' } }, results: { startup: { check: 'startup', state: 'PASS', metrics: lie } } });
+      if (r.checks.find((c) => c.check === 'startup')?.state !== 'FAIL') bad.push(`the report kept a PASS that carries ${JSON.stringify(lie)}`);
+    }
+    if (qr.startupState({ state: 'PASS', metrics: m }) !== null) bad.push('a good start-up result was not believed');
+  } else bad.push(`the quality scripts did not load: ${qm?.error ?? 'judgeStartup or startupState missing'}`);
+  check('§232: a failed migration or start is FAIL in the measurement and in the report; PASS needs a same-environment baseline', bad.length === 0, bad.join('\n      '));
+  const env = qm?.startupEnv ? qm.startupEnv({ port: 45000, databaseUrl: 'x', secrets: {}, switches: ['STALE_SWEEP', 'SNAPSHOT_SWEEP'] }) : {};
+  const src = qm?.sweepSwitches ? qm.sweepSwitches(["process.env.STALE_SWEEP; process.env.TERMINAL_SWEEP; 'SSO_SESSION_SWEEP'; process.env.MONITOR_SWEEP_SECONDS"]) : [];
+  check('§232: each start is a test stack: NODE_ENV=test, every sweep the API reads off, a scratch database, never a production or docs port',
+    env.NODE_ENV === 'test' && env.STALE_SWEEP === 'off' && env.SNAPSHOT_SWEEP === 'off' && env.AGENT_AUTO_UPDATE === 'off' && env.MSA_GRANTS === 'off'
+      && ['STALE_SWEEP', 'TERMINAL_SWEEP', 'SSO_SESSION_SWEEP', 'AUDIT_SEALER'].every((k) => src.includes(k)) && !src.includes('MONITOR_SWEEP_SECONDS')
+      && [443, 3000, 3001, 4000, 4001].every((p) => qm.STARTUP_FORBIDDEN_PORTS?.includes(p))
+      && qm.isScratchDatabase?.('postgresql://u@h/rem0te_quality_scratch') && !qm.isScratchDatabase?.('postgresql://u@h/rem0te')
+      && /secretProblems\(secrets\)/.test(read('scripts/quality-measure.mjs')) && /const switches = sweepSwitches\(apiSources\(\)\);/.test(read('scripts/quality-measure.mjs')),
+    'scripts/quality-measure.mjs startupEnv / sweepSwitches');
+  const gen = read('apps/web/scripts/gen-docs-bundle.mjs');
+  const lib = read('apps/web/scripts/lib/docs-anchors.mjs');
+  let parity = false;
+  try {
+    const la = await import(new URL('../apps/web/scripts/lib/docs-anchors.mjs', import.meta.url).href);
+    const ml = await import(new URL('./check-markdown-links.mjs', import.meta.url).href);
+    const heads = ['Setup', 'Setup', 'Setup 1', 'Setup', 'Managed installer — Rem0te → Devices → Add device', '`a.mjs` and *b*'];
+    const a = la.headingIds(), b = ml.slugger();
+    parity = heads.every((h) => a(h) === b(ml.headingText(h)));
+  } catch { parity = false; }
+  check('§232: the docs bundle takes its heading ids from the markdown link check\'s own slugger, and has none of its own',
+    parity && /import \{ headingIds, headingSlug \} from '\.\/lib\/docs-anchors\.mjs';/.test(gen) && !/const (slugify|uniqueId)\b/.test(gen)
+      && /from '\.\.\/\.\.\/\.\.\/\.\.\/scripts\/check-markdown-links\.mjs';/.test(lib), 'gen-docs-bundle.mjs / lib/docs-anchors.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  check('§232: CI runs both suites; docs/security-invariants.md and docs/quality-metrics.md describe it',
+    /run: node apps\/web\/scripts\/unit-docs-anchors\.mjs/.test(ci) && /run: node apps\/api\/scripts\/unit-quality-report\.mjs/.test(ci)
+      && read('docs/security-invariants.md').includes('§232 (0.236.1)') && /### API start-up time\n\nFrom 0\.236\.1 \(§232\) the `regression` job measures it\./.test(read('docs/quality-metrics.md')), 'ci.yml / docs');
+  console.log('\n§232 API start-up time measured on a scratch stack; in-app docs anchors are GitHub\'s (0.236.1)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
