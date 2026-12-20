@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (33)
+## Missing (31)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -39,8 +39,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | SNMP | No SNMP polling or traps, and no roadmap item. | Network devices to test against. |
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap. | Lab network devices. |
 | P7 | EDR health | No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does. | EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint). |
-| P7 | removable storage policies | Only AutoRun is audited. No USB/removable storage audit or control, and no roadmap item. |  |
-| P7 | app allow/block | No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.) |  |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
 ## Planned (19)
@@ -67,7 +65,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (73)
+## Partial (75)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -132,6 +130,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | AV health | Judged only for Microsoft Defender, XProtect and ClamAV. A third-party Windows AV is read only by SecurityCenter2 name (windows-script.ts ~2131); its health is not judged. | Real desktops with Defender and a third-party AV. |
 | P7 | firewall policy | Audits profile on/off per OS and judges it against audit-mode policies. No rule audit or firewall configuration/enforcement. |  |
 | P7 | BitLocker | OS-volume encryption status is audited; no recovery-key escrow, enablement or data-volume policy. | Real desktops with TPM-protected BitLocker. |
+| P7 | removable storage policies | 0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs. | Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
+| P7 | app allow/block | 0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs. | Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
 | P7 | OS lifecycle reporting | A static Windows end-of-servicing table drives a Diagnostics verdict and a patch-policy explanation. No fleet-wide OS lifecycle report and no macOS/Linux lifecycle. |  |
 | P7 | integrations with security products via documented APIs | Outbound only: a documented read API (security:read) and signed security webhooks for PSA tools. No inbound integration with Defender for Endpoint, SentinelOne, CrowdStrike, Huntress or similar APIs. | Security-vendor API accounts. |
 | P7 | not misrepresented as EDR | No document or UI claims EDR, and the Center states it is read-only, but there is no explicit "this is not an EDR/AV" statement in the README, About page or Center. |  |

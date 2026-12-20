@@ -8738,4 +8738,49 @@ neither runs: the module and the routes do not exist. No real computer's
 inventory has been read by it. This script checks each rule above in the
 source.
 
+§239 (0.243) is device-control reporting: removable-storage policy and
+application control on Windows (`sec.device-control`). It is **reporting
+only**: Rem0te reads these settings and never sets, enforces or claims to
+enforce them.
+
+- **The collector only reads.** `Get-Rem0tePalDeviceControl` sits inside the
+  guarded read-only palette block (§86), before the certificate read, and
+  the baseline calls it once. Its only commands are `Get-Command`,
+  `Get-AppLockerPolicy`, `Get-Service`, `Get-CimInstance`, `Select-Object`
+  and the palette's own helpers. It contains no `Set-`, `New-`, `Remove-`,
+  `Add-`, `Clear-`, `Enable-`, `Disable-`, `Start-`, `Stop-` or `Invoke-`
+  command, no `-Value`, no call operator, no `reg.exe` and no CiTool.
+- **It asks only for the listed values.** The registry values it reads are
+  the spec lines rendered from `DEVICE_CONTROL_VALUES` (catalog.ts), each
+  through `Get-Rem0tePalReg`, so an unread value is `unreadable`, never a
+  default. From AppLocker's effective policy, only a collection's `Type`,
+  `EnforcementMode` and its children's element names are touched. No rule,
+  path, publisher, hash or user leaves the computer.
+- **The sanitiser keeps the shape.** It keeps exactly the seventeen
+  readings, a listed collection type, a listed mode or null, a rule count,
+  a service state from the closed list, and Code Integrity 0–2 or null.
+- **Unknown is never allowed or blocked.** `dcState` maps only `set` with a
+  number to denied or not denied. Absent or no key is `not_set`, and
+  anything else is `unknown`. Both judges return `unknown` before they can
+  return `fail` when something deciding could not be read, and an agent
+  before 0.243 is unknown. A denial or enforcement that was read decides.
+- **No enforcement surface.** No route, catalog action or script sets a
+  removable-storage, AppLocker or App Control policy. Both controls' fixes
+  say Rem0te does not change the setting, and policies stay audit-only
+  (§120).
+
+Proof: `unit-security-device-control.mjs` (CI) covers the closed lists
+against the signed script and the sanitiser on hostile input. It checks
+every unknown and partial case of both judges, and that the palette guard
+refuses a registry write, a key created, a value removed, an AppLocker
+policy set, CiTool and a service started. Under pwsh it runs the Parser API
+over the shipped installers and heartbeat, and the agent's function against
+stubs in four worlds (locked, open, unreadable, partial), where nothing
+that writes is called. `e2e-security-device-control.mjs` (run-e2e.sh) covers
+storage, the sanitising, the report, tenant scoping, an older agent and
+Linux. Against 0.241's code neither runs: the function, the controls and the
+report do not exist. Nothing has run on a real Windows computer
+(`sec.device-control-windows-validation`). This script checks each property
+above in the code.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

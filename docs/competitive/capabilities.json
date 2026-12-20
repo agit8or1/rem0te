@@ -4453,32 +4453,36 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "removable storage policies",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/security-center-design.md §2 \"USB and peripherals\" (design only)",
-    "apps/api/src/security-center/controls.ts win.autorun.disabled (AutoRun only)"
+    "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
+    "apps/api/src/security-center/controls.ts win.removable_storage.write_denied",
+    "apps/api/scripts/unit-security-device-control.mjs",
+    "apps/api/scripts/e2e-security-device-control.mjs"
    ],
-   "notes": "Only AutoRun is audited. No USB/removable storage audit or control, and no roadmap item.",
-   "blocker": null
+   "notes": "0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs.",
+   "blocker": "Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-app-allow-block",
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "app allow/block",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/security-center-design.md §2 \"Application control\" (design only)",
-    "grep: no AppLocker/WDAC in apps/api/src"
+    "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
+    "apps/api/src/security-center/controls.ts win.app_control.enforced",
+    "apps/api/scripts/unit-security-device-control.mjs",
+    "apps/api/scripts/e2e-security-device-control.mjs"
    ],
-   "notes": "No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.)",
-   "blocker": null
+   "notes": "0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs.",
+   "blocker": "Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-os-lifecycle-reporting",

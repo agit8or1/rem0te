@@ -7604,10 +7604,47 @@
       "area": "security",
       "title": "Removable-storage and application allow/block policy reporting",
       "docs": "docs/security-policies.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20). Built in 0.243 (§239), Windows reporting only: Rem0te never sets or enforces either policy. security_baseline's new Get-Rem0tePalDeviceControl (inside §86's guarded read-only palette, no new catalog key, no migration) reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute for removable disks, CD/DVD, WPD, tape and floppy by their ADMX GUIDs), the MDM Storage RemovableDiskDenyWriteAccess value and USBSTOR Start; AppLocker's effective policy per rule collection (type, enforcement mode and rule count, never a rule) with the Application Identity service; and App Control (WDAC) kernel and user-mode code integrity from Win32_DeviceGuard. Two report-only controls a policy can require in audit mode (win.removable_storage.write_denied, hardening; win.app_control.enforced, applications; both low, no authority claimed), and a Device control card on the device's Security tab (also in GET /endpoints/:id/security-findings as deviceControl). Unknown (an unread value, an unread policy, a mode outside the list, an agent before 0.243) is never mapped to allowed or blocked; a denial or enforcement that was read decides. macOS and Linux say not collected (sec.device-control-posix). Tested by unit-security-device-control.mjs (CI; the Parser API over the shipped scripts and the agent's function under pwsh against stubs in four worlds, the palette guard refusing writes) and e2e-security-device-control.mjs (run-e2e.sh; storage, sanitising, the report, tenant scoping, unknown, Linux). No real-device evidence: never run on a real Windows computer (sec.device-control-windows-validation), so readiness none. Sources not read: sec.device-control-sources.",
+      "release": "0.243",
+      "tests": [
+        "apps/api/scripts/unit-security-device-control.mjs",
+        "apps/api/scripts/e2e-security-device-control.mjs"
+      ]
+    },
+    {
+      "id": "sec.device-control-windows-validation",
+      "area": "security",
+      "title": "Device-control reporting validated on a real Windows computer",
+      "docs": "docs/security-policies.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither is checked or reported."
+      "note": "Found while building sec.device-control (0.243). Get-Rem0tePalDeviceControl has run only against stubs under PowerShell 7 on Linux. A real Windows run is still needed: a computer with Removable Storage Access policies set by Group Policy and by Intune, an enforced and an audit-only AppLocker policy (Application Identity running and stopped), an App Control for Business policy, and one with none. It should confirm what Get-AppLockerPolicy -Effective -Xml, Get-Service AppIDSvc and Win32_DeviceGuard's code integrity fields actually return as SYSTEM, and that Intune's Storage policy shows where it is read."
+    },
+    {
+      "id": "sec.device-control-sources",
+      "area": "security",
+      "title": "Device control: read the sources 0.243 does not (Defender device control, per-user policy, CiTool policies)",
+      "docs": "docs/security-policies.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.device-control (0.243). Not read: Defender for Endpoint device control, the per-user (HKCU) Removable Storage Access policy, the Custom Classes lists, the second WPD class key {F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}, third-party device-control tools, and CiTool's list of App Control policies (base or supplemental, signed, audit or enforced). Reading CiTool needs a palette change, because the guarded read-only palette runs no tool but w32tm (§86). Until these are read, a device restricted by one of them can show Not set, and the control fails. The evidence says so."
+    },
+    {
+      "id": "sec.device-control-posix",
+      "area": "security",
+      "title": "Device-control reporting on macOS and Linux",
+      "docs": "docs/security-policies.md",
+      "scope": "future",
+      "scopeReason": "Windows first, as the 2026-12-20 build of sec.device-control was directed. macOS and Linux need different sources: configuration profiles and MDM for macOS, and udev, USBGuard or fapolicyd for Linux.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.device-control (0.243). macOS and Linux devices say Not collected on the Security tab. Nothing is simulated or assumed there."
     },
     {
       "id": "sec.app-lifecycle",

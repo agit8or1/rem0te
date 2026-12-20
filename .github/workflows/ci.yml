@@ -679,6 +679,17 @@ jobs:
       - name: Security certificate tests
         run: node apps/api/scripts/unit-security-certificates.mjs
 
+      # Device control, reported only (0.243, §239): the removable-storage
+      # classes and values and AppLocker's lists agreeing between the catalog,
+      # the spec lines and the signed script; the sanitiser dropping any rule
+      # content; unknown never mapped to allowed or blocked (an older agent,
+      # an unread value, an unread policy, an unknown mode); the palette guard
+      # refusing a registry write, an AppLocker policy set or a tool — and,
+      # with the runner's pwsh, the Parser API over the shipped scripts and
+      # the agent's Get-Rem0tePalDeviceControl against stubs in four worlds.
+      - name: Security device-control tests
+        run: node apps/api/scripts/unit-security-device-control.mjs
+
       # The Windows lab harness, off Windows (0.140, sec.baseline-lab): the
       # diagnostics lab's own --dry-run under the runner's pwsh. It proves the
       # plumbing the Windows job relies on (every file parses, every run

@@ -288,6 +288,60 @@ recommended path in the console, and the direct revise and assign routes stay fo
 Making a rollout the only way remains a possible later change of its own. **No rollout has been approved or verified
 on a real fleet.**
 
+## Device control: removable storage and application control (0.243)
+
+From 0.243 the Windows security checks also **report** two device-control settings. Rem0te reads them and
+changes none of them. No policy, route, action or script sets a removable-storage policy, an AppLocker
+policy or an App Control policy, and no wording in the console claims one does. Two controls carry them, and
+a policy can require either one in audit mode, like any other setting:
+
+| Control | Category, severity | Pass | Fail |
+|---|---|---|---|
+| `win.removable_storage.write_denied` *Writing to removable storage denied by policy* | Hardening, low | `Deny_All` is 1, or Removable Disks' `Deny_Write` is 1, or the MDM Storage policy `RemovableDiskDenyWriteAccess` is 1, or the USB mass-storage driver is disabled (`USBSTOR` `Start` 4; memory-card readers that are not USB storage are not covered) | All four were read and none of them denies it |
+| `win.app_control.enforced` *An application control policy enforced* | Applications, low | An AppLocker rule collection is `Enabled` **and** the Application Identity service is running, or App Control for Business (WDAC) enforces user-mode code integrity | AppLocker was read and enforces nothing (not configured, audit only, or enforced with Application Identity stopped, so it blocks nothing), and user-mode code integrity is off or in audit mode |
+
+**Unknown is never "allowed" or "blocked".** A value that could not be read, an AppLocker policy that could
+not be read, a mode outside AppLocker's three, a Code Integrity state that is not 0, 1 or 2, and an agent
+older than 0.243 are all *Unknown*. A denial or an enforcement that *was* read still decides: what was read is
+enough to say a policy denies it. A failure is a statement about the values read, not proof that the device
+allows USB writes. Per-user (HKCU) policy, the Custom Classes lists, the second WPD class key, Defender for
+Endpoint device control and third-party tools are **not read**, and a device one of them restricts can still
+read *Not set*. Who manages either setting cannot be read reliably, so neither control claims an authority.
+
+**What is read** (security_baseline, `Get-Rem0tePalDeviceControl` in the agent's read-only palette):
+
+- **Removable storage:** under `HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices`,
+  `Deny_All` and each class's `Deny_Read`, `Deny_Write` and `Deny_Execute`, for Removable disks, CD and DVD,
+  phones and media players (WPD; read and write only), Tape and Floppy, by the GUIDs RemovableStorage.admx
+  uses. It also reads the MDM value under `PolicyManager\current\device\Storage` and `USBSTOR`'s `Start`. Each value is
+  *set*, *absent*, *no key* or *unreadable*. The Security tab shows *Denied*, *Not denied* (set to 0),
+  *Not set* or *Unknown* for each.
+- **AppLocker:** `Get-AppLockerPolicy -Effective -Xml`. Only each rule collection's type (Exe, Msi, Script,
+  Dll, Appx), its enforcement mode and its rule count leave the computer. No rule, path, publisher, hash or
+  user does. The Application Identity service (`AppIDSvc`) is read for its state and start type.
+- **App Control for Business (WDAC):** `Win32_DeviceGuard`'s `CodeIntegrityPolicyEnforcementStatus` (kernel)
+  and `UsermodeCodeIntegrityPolicyEnforcementStatus` (user mode): 0 off, 1 audit, 2 enforced. Kernel mode
+  alone is not counted as an allow list, because Microsoft's own policies (such as the vulnerable driver
+  block list) enforce it. CiTool's list of policies is not read: the read-only palette runs no tool but
+  `w32tm`.
+
+**Where it shows.** A Windows device's **Security** tab has a *Device control* card: each class and right,
+`Deny_All`, the MDM value, the USB driver, each AppLocker collection, the Application Identity service and
+both Code Integrity states, with when they were read. A reading older than four days says it may no longer
+be true. The same data is in `GET /endpoints/:id/security-findings` as `deviceControl`. macOS and Linux
+devices say **Not collected**: nothing is read there, and nothing is simulated or assumed.
+
+**Fleet effect.** The two controls are new, so every Windows device's first reading after the upgrade
+creates two findings and one finding event each (`finding.status_changed` for a webhook that listens). Most
+devices without a USB or allow-list policy will show two low-severity failures. That moves the Security
+Posture score a little in Hardening and Applications. An agent before 0.243 reports neither control:
+both are *Unknown* until it updates.
+
+**Not validated on Windows.** The collector has run only against stubs under PowerShell 7 on Linux
+(`unit-security-device-control.mjs`) and through the API on a scratch database
+(`e2e-security-device-control.mjs`). It has not run on a real Windows computer
+(`sec.device-control-windows-validation`).
+
 ## Who can do what
 
 | | Needs |
@@ -347,5 +401,8 @@ pilotGroupId? }`), and `POST /security/policy-rollouts/:id/approve`, `/decline`,
   Windows Update scan, so a device enrolled in an MDM that sets no update policy is not seen as enrolled.
   Reading the enrolment itself is a collector change.
 - **Editing an assignment's dates**: remove it and add it again.
+- **Enforcing device control** (0.243 reports it only): Rem0te never sets a removable-storage, AppLocker or App
+  Control policy. Reading Defender for Endpoint device control, per-user removable-storage policy and CiTool's
+  policy list are not built (`sec.device-control-sources`).
 
 No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

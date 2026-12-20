@@ -5,6 +5,62 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.243.0] — 2026-12-20 · *Lodestar*
+
+**Device control, reported only: on Windows, the removable-storage policy and application control (AppLocker, App Control for Business) are read, judged into two controls a security policy can require in audit mode, and shown on the device's Security tab. Rem0te sets and enforces neither (§239, `sec.device-control`).**
+
+**The gap.** The Phase 0 competitive review (0.238) recorded *removable storage policies* and *app allow/block* as missing. Nothing read whether a computer's USB drives could be written to, or whether any allow list was in force. The only related control was AutoRun.
+
+**What is read.** It runs inside the existing `security_baseline` collector: a new function, `Get-Rem0tePalDeviceControl`, sits in the guarded read-only palette block (§86). There is no new catalog key, no new collector, no new policy engine and no migration.
+- **Removable storage.** These values are read under `HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices`:
+  - `Deny_All`;
+  - `Deny_Read`, `Deny_Write` and `Deny_Execute` for removable disks, CD/DVD, WPD (read and write only), tape and floppy, by RemovableStorage.admx's class GUIDs;
+  - the MDM Storage value `RemovableDiskDenyWriteAccess`;
+  - `USBSTOR` `Start`.
+
+  That is seventeen values. Each goes through `Get-Rem0tePalReg`, so it comes back *set*, *absent*, *no key* or *unreadable*.
+- **AppLocker.** `Get-AppLockerPolicy -Effective -Xml` is read. Per rule collection only the type, enforcement mode and rule count leave the computer, never a rule, path, publisher, hash or user. The Application Identity service is read for its state, because AppLocker enforces nothing without it.
+- **App Control for Business (WDAC).** `Win32_DeviceGuard`'s kernel and user-mode code integrity enforcement are read (0 off, 1 audit, 2 enforced). Kernel mode alone is not treated as an allow list, because Microsoft's own driver block list enforces it.
+
+**How it is judged.** Two new Windows controls, both low severity and not critical. Each is `desired: state`, so a policy can require it in audit mode. Neither claims an authority, because who set these values cannot be read reliably.
+- `win.removable_storage.write_denied` (hardening) **passes** when any one of these is read: `Deny_All` = 1, Removable Disks `Deny_Write` = 1, the MDM value = 1, or USBSTOR disabled. Memory-card readers that are not USB storage are not covered, and the evidence says so. It **fails** when all four were read and none denies.
+- `win.app_control.enforced` (applications) **passes** in either of two cases. One is an `Enabled` AppLocker collection while Application Identity is *running*. The other is App Control enforcing user mode. AppLocker enforced while the service is stopped **fails** with "so it blocks nothing".
+
+**Unknown is never allowed or blocked.** These are all *Unknown*:
+- an unreadable value;
+- an unread AppLocker policy;
+- a mode outside AppLocker's three;
+- a Code Integrity state outside 0–2;
+- an agent before 0.243.
+
+A denial or enforcement that *was* read still decides. A failure states what was read. It does not claim the computer allows USB writes, because these are **not read**: per-user policy, the Custom Classes lists, the second WPD key, Defender for Endpoint device control, third-party tools and CiTool's policy list (`sec.device-control-sources`).
+
+**Where it shows.**
+- A Windows device's **Security** tab gains a *Device control* card. It shows each class and right (*Denied*, *Not denied*, *Not set*, *Unknown*), `Deny_All`, the MDM value, the USB driver, each AppLocker collection, the service and both Code Integrity states, with when they were read.
+- `GET /endpoints/:id/security-findings` carries the same report as `deviceControl`, under the route's existing `computers:view` and scope. No route was added.
+- macOS and Linux say **Not collected**; nothing is simulated (`sec.device-control-posix`, future scope).
+
+**Fleet effect, after deploy.** Every Windows computer's next security check creates two findings, each with one finding event, and a `finding.status_changed` webhook fires for each where one listens. This is what 0.140's certificate controls did. Computers without a USB or allow-list policy will show two low-severity failures, which moves the Security Posture score a little in Hardening and Applications. An agent before 0.243 leaves both *Unknown* until it updates.
+
+**Tests** (stubs and a scratch database; nothing has run on a real Windows computer):
+- `unit-security-device-control.mjs` (new, in CI) passes 82/0. It covers:
+  - the closed lists against the signed script's spec lines;
+  - the sanitiser on hostile input (rule paths, publishers, SIDs, a service binary, unlisted values);
+  - every unknown and partial case of both judges;
+  - the device view;
+  - the palette guard refusing `Set-ItemProperty`, `New-Item`, `Remove-ItemProperty`, `Set-AppLockerPolicy`, CiTool and `Start-Service`.
+
+  Under the portable pwsh 7 it also runs the PowerShell **Parser API** over the signed installer, its heartbeat and the legacy installer, with no errors. It then runs the agent's function against stubs in four worlds (locked down, open, unreadable, partial): only the listed values are asked for, no rule content leaves, and nothing that writes is called.
+- `e2e-security-device-control.mjs` (new, in `run-e2e.sh`, port 4925) passes 16/0 on a scratch database. Its stored-shape check compares keys as sets, because jsonb does not keep key order. It covers storage and sanitising, the two findings in the computer's business and tenant, the report through the route, a view-only user given the computer, a 404 for another business's owner and for a user not given it, the older agent, unknown after an unreadable value, and Linux showing *not collected*.
+- These existing suites were updated for the new controls: `unit-security-findings.mjs` (shape, and the hardened world now sets `Deny_All` and enforced code integrity), `unit-security-authority.mjs` (30 settable Windows controls), `unit-security-posix.mjs` (38 Windows controls) and `e2e-security-findings.mjs` (its fixture now carries a device-control section, so its "only the SMB 1.0 client is undecided" check holds as before). On the same scratch database these pass unchanged: `e2e-security-scores`, `-center`, `-policies`, `-authority`, `-webhook-events`, `-public-api`, `-reports`, `-alerts`, `-exceptions`, `-policy-lifecycle`, `-policy-rollout`, `-certificates` and `e2e-diagnostics-palette`. `tools/lab/windows/diagnostics-lab.mjs` points `controls.ts`'s catalog import at the file, because that import now carries values.
+- Against 0.241's code, both new suites fail: the function, the controls and the report do not exist.
+
+A minor release: new controls, a new card and new collected data.
+
+Roadmap: `sec.device-control` (complete, automated), `sec.device-control-windows-validation` (new, not started), `sec.device-control-sources` (new, not started), `sec.device-control-posix` (new, future)
+
+---
+
 ## [0.242.0] — 2026-12-20 · *Lodestar*
 
 **Application end of support: which installed applications their vendor has stopped fixing, or will within 90 days, on each computer and across the fleet. The dates come from a bundled table where every date has its source (§238, `sec.app-lifecycle`).**
@@ -77,6 +133,7 @@ A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
 
+||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**

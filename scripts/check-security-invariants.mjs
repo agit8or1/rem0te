@@ -19950,6 +19950,60 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§238 Installed-application end of support, from a bundled, sourced table (0.242)');
 }
 
+{
+  // §239 (0.243): device-control reporting (sec.device-control). Reporting only: the collector reads,
+  // the sanitiser keeps the shape, unknown is never allowed or blocked, and nothing sets either policy.
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const cat = read('apps/api/src/diagnostics-catalog/catalog.ts');
+  const ctl = read('apps/api/src/security-center/controls.ts');
+  const a = ws.indexOf('\n# ---- Read-only palette (0.76)');
+  const pal = ws.slice(a, ws.indexOf('\n# ---- Snapshots (0.33)', a));
+  const fnAt = pal.indexOf('function Get-Rem0tePalDeviceControl {');
+  const fn = fnAt < 0 ? '' : pal.slice(fnAt, pal.indexOf('\n}\n', fnAt) + 3);
+  const code = fn.replace(/^\s*#.*$/gm, '');
+  check('§239: the collector is in the guarded palette block, before the certificate read, and the baseline calls it once',
+    a > 0 && fnAt > 0 && fnAt < pal.indexOf('function Get-Rem0tePalCerts {') && (ws.match(/Get-Rem0tePalDeviceControl\b/g) ?? []).length === 2
+      && /listeners = \\\$ls; deviceControl = \(Get-Rem0tePalDeviceControl\); certificates = \(Get-Rem0tePalCerts\) \}/.test(pal), 'windows-script.ts Get-Rem0tePalDeviceControl');
+  const cmds = [...new Set([...code.replace(/'[^'\n]*'/g, "''").matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)].map((m) => m[0]))].sort();
+  check('§239: it only reads: Get-Command, Get-AppLockerPolicy, Get-Service, Get-CimInstance, Select-Object and the palette helpers; no write, tool or call operator',
+    JSON.stringify(cmds) === JSON.stringify(['Get-AppLockerPolicy', 'Get-CimInstance', 'Get-Command', 'Get-Rem0teDiagErrText', 'Get-Rem0tePalDeviceControl', 'Get-Rem0tePalInt', 'Get-Rem0tePalMatch', 'Get-Rem0tePalReg', 'Get-Service', 'Select-Object'])
+      && !/\b(Set|New|Remove|Add|Clear|Enable|Disable|Start|Stop|Restart|Invoke|Register|Update|Install)-[A-Za-z]|-Value\b|&\s*['"(\\]|reg(\.exe)?\s+(add|delete|import)|CiTool/i.test(code), `commands: ${cmds.join(', ')}`);
+  const specs = [...code.matchAll(/^\s*,@\('([A-Za-z]+)', '([^']+)', '([A-Za-z_]+)'\)$/gm)].map((m) => ({ id: m[1], path: m[2], name: m[3] }));
+  check('§239: it asks for seventeen HKLM values only (the Removable Storage Access policy, the MDM Storage value, USBSTOR Start), each through Get-Rem0tePalReg',
+    specs.length === 17 && specs.every((x) => (x.path.startsWith('HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Windows\\\\RemovableStorageDevices') && /^Deny_(All|Read|Write|Execute)$/.test(x.name))
+      || (x.id === 'mdmRemovableDiskDenyWrite' && x.name === 'RemovableDiskDenyWriteAccess') || (x.id === 'usbstorStart' && x.path === 'HKLM:\\\\SYSTEM\\\\CurrentControlSet\\\\Services\\\\USBSTOR' && x.name === 'Start'))
+      && /\\\$rs\[\\\$s\[0\]\] = Get-Rem0tePalReg \\\$s\[1\] \\\$s\[2\]/.test(code), JSON.stringify(specs.map((x) => x.id)));
+  check('§239: AppLocker is read -Effective -Xml and only a collection\'s Type, EnforcementMode and its children\'s names are touched; no rule content',
+    /\[xml\]\\\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop/.test(code)
+      && JSON.stringify([...new Set([...code.matchAll(/\\\$(?:rc|k)\.([A-Za-z]+)/g)].map((m) => m[1]))].sort()) === JSON.stringify(['ChildNodes', 'EnforcementMode', 'LocalName', 'Type'])
+      && !/Condition|UserOrGroupSid|PublisherName|SourceFileHash|\.Path\b|\.Name\b|\.Description\b/.test(code), 'Get-Rem0tePalDeviceControl AppLocker read');
+  const sanAt = cat.indexOf('function sanitizeDeviceControl(v: unknown) {');
+  const san = sanAt < 0 ? '' : cat.slice(sanAt, cat.indexOf('\n}\n', sanAt));
+  check('§239: the sanitiser keeps exactly the listed readings, a listed collection and mode or null, a service state from the list, Code Integrity 0–2',
+    /deviceControl: sanitizeDeviceControl\(r\.deviceControl\),/.test(cat) && /for \(const s of DEVICE_CONTROL_VALUES\) removableStorage\[s\.id\] = regReading\(reported \? rsIn\[s\.id\] : undefined, false, false\);/.test(san)
+      && /type: oneOfOrNull\(c\.type, APPLOCKER_COLLECTIONS\),/.test(san) && /mode: oneOfOrNull\(c\.mode, APPLOCKER_MODES\),/.test(san)
+      && /kernel: ciRead \? int\(ci\.kernel, 0, 2\) : null,/.test(san) && /usermode: ciRead \? int\(ci\.usermode, 0, 2\) : null,/.test(san) && /status: svcRead \? oneOf\(svc\.status, STATES, 'Unknown'\) : null,/.test(san), 'catalog.ts sanitizeDeviceControl');
+  const rj = ctl.slice(ctl.indexOf('function removableWriteJudge('), ctl.indexOf('function appControlJudge('));
+  const aj = ctl.slice(ctl.indexOf('function appControlJudge('), ctl.indexOf('\n}\n', ctl.indexOf('function appControlJudge(')));
+  check('§239: unknown is never allowed or blocked: only a set number is a denial, and both judges answer unknown before fail when something deciding was not read',
+    /if \(x\.state === 'set'\) return typeof x\.value === 'number' \? \(x\.value === 1 \? 'denied' : 'not_denied'\) : 'unknown';\n\s*if \(x\.state === 'absent' \|\| x\.state === 'nokey'\) return 'not_set';\n\s*return 'unknown';/.test(ctl)
+      && /if \(!r\.reported\) return judged\('unknown', NOT_REPORTED_DC/.test(rj) && rj.indexOf("if (unread.length) return judged('unknown'") > 0 && rj.indexOf("if (unread.length) return judged('unknown'") < rj.indexOf("return judged('fail'")
+      && /if \(!r\.reported\) return judged\('unknown', NOT_REPORTED_DC/.test(aj) && aj.indexOf("if (!alDecided || ci.usermode === 'unknown') {") > 0 && aj.indexOf("if (!alDecided || ci.usermode === 'unknown') {") < aj.indexOf("return judged('fail'")
+      && /const alEnforced = enforcedCols\.length > 0 && svc\.running === true;/.test(aj), 'controls.ts dcState / removableWriteJudge / appControlJudge');
+  const goFiles = [];
+  const goWalk = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goWalk(r); else if (n.endsWith('.go')) goFiles.push(r); } };
+  goWalk('tools/windows-installer');
+  // The web's generated documentation bundle quotes the docs page, which names the keys; it is text, not code.
+  const writers = [...walk('apps/api/src'), ...walk('apps/web').filter((f) => !f.endsWith('.generated.ts')), ...goFiles].filter((f) => /Set-AppLockerPolicy|New-AppLockerPolicy|CiTool(\.exe)?['"\s]+(-up|--update-policy|-rp|--remove-policy)|RemovableStorageDevices|RemovableDiskDenyWriteAccess|USBSTOR/.test(read(f).replace(/^\s*(\*|\/\/|#).*$/gm, '')));
+  check('§239: nothing sets either policy: the removable-storage keys are named only by the catalog, the read-only collector and the judges\' words, and no code sets an AppLocker or App Control policy',
+    JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts'])
+      && ['win.removable_storage.write_denied', 'win.app_control.enforced'].every((id) => new RegExp(`id: '${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'[\\s\\S]{0,1200}?Rem0te reports this setting and does not change it\\.`).test(ctl)), writers.join(', '));
+  check('§239: CI runs the unit suite, run-e2e.sh the e2e suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-security-device-control\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-device-control\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§239 (0.243)') && /## Device control: removable storage and application control \(0\.243\)/.test(read('docs/security-policies.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§239 Device-control reporting, removable storage and application control, reported only (0.243)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
