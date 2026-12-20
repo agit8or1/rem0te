@@ -4607,20 +4607,43 @@
       "area": "security",
       "title": "e2e-credentials and e2e-security-features fail run alone: they need run-e2e.sh's password-fallback row",
       "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1). On a fresh scratch database without scripts/lib/password-fallback.mjs run first, e2e-credentials fails 12 of 44 and e2e-security-features 7 of 42, every one a launch or reveal that expects the permanent password (0.162, §153: no policy is off). With the helper run first, e2e-credentials is 44/0 and e2e-security-features 41/1 (the one left is ops.e2e-security-features-unsigned-label). In CI run-e2e.sh runs the helper first, so CI is unaffected. The fix is the one 0.234.1 made in e2e-presets: each suite calls allowPasswordFallback(prisma) itself. Not done here: outside this item's scope."
+      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1); resolved in 0.236.2. Test only; the product is right (0.162, §153: no remote access policy means the permanent-password fallback is off, so a reveal answers PASSWORD_FALLBACK_OFF and a launch goes ahead without the password and without a step-up). The suites relied on run-e2e.sh running scripts/lib/password-fallback.mjs (a server-wide allowed row) before any suite. Sweep: every apps/api/scripts/e2e-*.mjs that launches, reveals or redeems (grep for /connect, connect.cmd, /password, grants/redeem, hasPassword, launcher, passwordFallback) and does not write the policy itself was run alone on a fresh scratch database (rem0te_e2efix_scratch; the scratch-API suites against their own API, with run-e2e.sh's confirm-asks row and nothing else). Six had the dependency: e2e-credentials 32/12, e2e-security-features 35/7 (six fallback checks and ops.e2e-security-features-unsigned-label), e2e-adoption 177/1 (the pooled computer's reveal answers PASSWORD_FALLBACK_OFF before it reaches the unassigned refusal, §70), e2e-full (stops at step 9: connect without step-up answered 200), e2e-security-audit 57/3 (granted reveal, step-up, Business Owner) and e2e-candidate-password (4 failed: every live-password read is GET /password). Each now calls allowPasswordFallback(prisma) itself, as e2e-presets, e2e-launcher-report, e2e-remote-health and e2e-device-read do; e2e-candidate-password had no database client and now opens one for that write (DATABASE_URL, which run-e2e.sh already exports). No assertion changed. Clean alone, no change needed: apikey-identity 61/0, credential-release 30/0, endpoint-visibility 114/0, isolation-review 244/0, msa-managed 113/0, msa-policy-narrowing 144/0, msa-revocation 267/0, rotation-alerts 72/0, search 113/0, standard-agent-undeliverable 49/0, route-object-scope 969/0, revocation-rotation 71/0, integration-r3 65/0, security-audit-0183 79/0, security-audit-0189 46/0, business-access 83/0, support-requests 47/0, session-mutations 43/0. e2e-msa-sessions and e2e-containment crash alone for a different reason (ops.e2e-preset-seed-precondition); after another suite's API seeded the presets, without the fallback row, they pass 116/0 and 71/0, so they have no fallback dependency. After, three runs in a row each alone on a fresh database: credentials 44/0, security-features 44/0, adoption 178/0, full passed, security-audit 60/0, candidate-password 15/15. In run-e2e.sh order on one database (preamble, then credentials, security-features, presets, adoption, remote-access) all passed and the global fallback row stayed allowed.",
+      "tests": [
+        "apps/api/scripts/e2e-credentials.mjs",
+        "apps/api/scripts/e2e-security-features.mjs",
+        "apps/api/scripts/e2e-adoption.mjs",
+        "apps/api/scripts/e2e-full.mjs",
+        "apps/api/scripts/e2e-security-audit.mjs",
+        "apps/api/scripts/e2e-candidate-password.mjs"
+      ],
+      "release": "0.236.2"
     },
     {
       "id": "ops.e2e-security-features-unsigned-label",
       "area": "security",
       "title": "e2e-security-features' signed-updates check fails on a fresh database: the state reads 'Unsigned: no signing configured'",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1); resolved in 0.236.2. The product is right; the suite assumed a state run-e2e.sh writes. The label is deliberate: from 0.193 (974bbb38, sec.legacy-trust-default) the update-trust mode is a choice, and nobody chose with no signed repository reads as legacy_allowed with modeSource 'unsigned', labelled 'Unsigned: no signing configured' (docs/update-signing.md's table, §194's 'Labelled' bullet, the Update signing page and agent-upgrade's modeLabel). 0.202 (2daa9654) gave the Security Features row the same label and the ' · standard agents read-only' suffix but left this suite's /Legacy allowed|Signed only/ check as it was. CI passed because run-e2e.sh runs scripts/lib/update-trust-legacy.mjs before any suite, choosing legacy_allowed (modeSource chosen), and every API there runs with LEGACY_AGENT_CODE_TEST=on, so the row read 'Legacy allowed · standard agents read-only'; run alone on a fresh scratch database the mode is NULL and the row reads the unsigned label. The check means to prove the release-signing row reports the platform's mode and what the mirror serves. Fix, test only: the suite sets each state it checks and puts the row back as it found it, as e2e-isolation-review and e2e-signed-updates do, and asserts exact labels: nobody chose and no repository, 'Unsigned: no signing configured · standard agents read-only', detail 'No signed repository is served', source mirror, and reading it records no mode; Signed only chosen, 'Signed only · portal migration off · standard agents read-only'. Legacy allowed is not asserted: it is retired (0.202) and reachable only under the test switch. Evidence: before, e2e-security-features 35/7 alone on rem0te_e2efix_scratch (this check plus six password-fallback checks, ops.e2e-standalone-fallback-precondition); after, 44/0 three runs in a row alone, and 44/0 in run-e2e.sh order after the preamble, with the trust row legacy_allowed and no retirement stamp both before and after it. No product code changed.",
+      "tests": [
+        "apps/api/scripts/e2e-security-features.mjs"
+      ],
+      "release": "0.236.2"
+    },
+    {
+      "id": "ops.e2e-preset-seed-precondition",
+      "area": "security",
+      "title": "e2e-msa-sessions and e2e-containment crash run alone: they read the l2-technician preset before any API has seeded it",
+      "docs": "docs/security-invariants.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found resolving rbac.presets-dual-user-e2e-failure (0.234.1), with the password fallback allowed first. The check expects /Legacy allowed|Signed only/ in release-signing's effective state; security-features.service.ts has said 'Unsigned: no signing configured' when no signing is configured since 0.202 (2daa9654). Whether CI passes it because an earlier suite in run-e2e.sh's shared database chooses a trust mode, or the regex is stale, is not investigated. Which side is right is undecided."
+      "note": "Found sweeping for ops.e2e-standalone-fallback-precondition (0.236.2). On a fresh scratch database e2e-msa-sessions (line 190) and e2e-containment (line 237) crash at fixture set-up with TypeError: Cannot read properties of null (reading 'id'): they read technicianPreset 'l2-technician' before starting their API, and the presets are written by the API at start-up (security-controls/controls.store.ts). In run-e2e.sh an earlier suite's API has seeded them, so CI is unaffected. Run after another suite on the same database they pass 116/0 and 71/0. e2e-msa-revocation and e2e-msa-policy-narrowing read it too and passed alone. Ten more read it and were not run alone, so whether they share the dependency is not known: action-retry, approved-action, blackouts, maintenance-actions, mdm, policy-expiry, r05-races, software-catalog, software-deploy, staged-patching. The fix is to seed the presets before the fixtures (start the API first, or a shared helper). Not done here: outside this release's scope."
     },
     {
       "id": "ra.launcher-token-same-second",

@@ -5,6 +5,63 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.236.2] — 2026-12-19 · *Lodestar*
+
+**Six e2e suites no longer fail when run on their own, and `e2e-security-features` checks the update-signing label for the state it sets instead of the one `run-e2e.sh` leaves behind (`ops.e2e-standalone-fallback-precondition`, `ops.e2e-security-features-unsigned-label`).** Test only: no product code, route, schema, dependency or invariant changed. In both cases the product was right and the suites were missing a precondition.
+
+**The symptom.** Run alone on a fresh scratch database:
+- `e2e-credentials` failed 12 of 44;
+- `e2e-security-features` failed 7 of 42;
+- `e2e-adoption` failed 1 of 178;
+- `e2e-full` stopped at step 9;
+- `e2e-security-audit` failed 3 of 60;
+- `e2e-candidate-password` failed 4 checks.
+
+Every failure but one was a launch, reveal or grant redemption that expected the permanent RustDesk password and got `PASSWORD_FALLBACK_OFF`, or a launch that went ahead with no password and so asked for no step-up. CI never saw any of it.
+
+**Root cause 1: the password fallback.** From 0.162 (§153) the permanent password is a fallback that a remote access policy must allow, and no policy means off. A test database is migrated empty, so no business is allowed. `scripts/run-e2e.sh` runs `scripts/lib/password-fallback.mjs` before any suite, which writes one server-wide `allowed` row. Every suite after it inherits that row. 0.234.1 fixed the same thing in `e2e-presets`.
+
+To find every suite with this dependency, each `apps/api/scripts/e2e-*.mjs` that launches, reveals or redeems (`/connect`, `connect.cmd`, `/password`, `grants/redeem`, `hasPassword`, `launcher/`, `passwordFallback`) and does not write the policy itself was run alone, on a fresh database. The scratch-API suites ran against their own API, with `run-e2e.sh`'s confirm-asks row and nothing else. Six had the dependency:
+
+- `e2e-credentials`: the Connect, reveal and grant checks.
+- `e2e-security-features`: the FRONTDESK launch checks.
+- `e2e-adoption`: *"GET /endpoints/:id/password (reveal): refused"* for a pooled computer. The reveal asks the policy before admission, so with no policy it answers `PASSWORD_FALLBACK_OFF` instead of the unassigned refusal (§70) the check is there to prove. That order is deliberate and commented in `assertPasswordAccess`: both answers refuse.
+- `e2e-full`: step 9, *"connect without step-up should be 403 STEP_UP_REQUIRED, got 200"*.
+- `e2e-security-audit`: the granted reveal, the reveal after step-up, and the Business Owner's reveal.
+- `e2e-candidate-password`: every live-password read is `GET /password`.
+
+Each now calls `allowPasswordFallback(prisma)` itself, as `e2e-presets`, `e2e-launcher-report`, `e2e-remote-health` and `e2e-device-read` already do. `e2e-candidate-password` had no database client, so it now opens one for that one write. It uses `DATABASE_URL`, which `run-e2e.sh` already exports, and the helper refuses any database name without "scratch" or "test". The API reads the policy on every request (no cache), so writing the row after the scratch API started is enough. No assertion changed.
+
+Eighteen other candidates passed alone and needed nothing: `apikey-identity`, `credential-release`, `endpoint-visibility`, `isolation-review`, `msa-managed`, `msa-policy-narrowing`, `msa-revocation`, `rotation-alerts`, `search`, `standard-agent-undeliverable`, `route-object-scope`, `revocation-rotation`, `integration-r3`, `security-audit-0183`, `security-audit-0189`, `business-access`, `support-requests` and `session-mutations`.
+
+**Root cause 2: the update-signing label.** `e2e-security-features` expected `/Legacy allowed|Signed only/` in the release-signing row's state. On a fresh database the row reads *Unsigned: no signing configured · standard agents read-only*. The product is right:
+
+- From 0.193 (`974bbb38`) the update-trust mode is a choice. When nobody chose and no signed repository is configured, it reads as `legacy_allowed` with `modeSource: 'unsigned'`, shown as *Unsigned: no signing configured*. This is in `docs/update-signing.md`'s table, in §194's *Labelled* bullet, on the Update signing page and in `agent-upgrade`'s `modeLabel`.
+- 0.202 (`2daa9654`) gave the Security Features row the same label and the *standard agents read-only* suffix, but did not update this suite's regex.
+- CI passed because `run-e2e.sh` runs `scripts/lib/update-trust-legacy.mjs` before any suite, which chooses `legacy_allowed` (`modeSource: 'chosen'`). Every API there runs with `LEGACY_AGENT_CODE_TEST=on`, so the row read *Legacy allowed*.
+
+The check is there to prove that the row reports the platform's mode and what the mirror serves. It now sets each state it checks, asserts the exact label, and puts the row back as it found it, as `e2e-isolation-review` and `e2e-signed-updates` do:
+
+- **Nobody chose, no repository:** exactly *Unsigned: no signing configured · standard agents read-only*, with *No signed repository is served* and source `mirror`. Reading it records no mode.
+- **Signed only chosen:** exactly *Signed only · portal migration off · standard agents read-only*.
+
+*Legacy allowed* is no longer asserted. It is retired (0.202) and reachable only under the test switch. The suite now has 44 checks, up from 42.
+
+**Found and not fixed.** `e2e-msa-sessions` and `e2e-containment` crash alone at fixture set-up (`Cannot read properties of null (reading 'id')`). They read the `l2-technician` preset before starting their API, and the presets are written by the API at start-up. Run after another suite's API, with no fallback row, they pass 116/0 and 71/0, so they do not have the fallback dependency. Ten more suites read the preset the same way and were not run alone (`ops.e2e-preset-seed-precondition`).
+
+**Evidence** (scratch database `rem0te_e2efix_scratch`, each suite alone on a freshly created database):
+- before: the failures above;
+- after, three runs in a row, each suite alone on a freshly created database:
+  - `e2e-credentials` 44/0;
+  - `e2e-security-features` 44/0;
+  - `e2e-adoption` 178/0;
+  - `e2e-full` passed;
+  - `e2e-security-audit` 60/0;
+  - `e2e-candidate-password` passed, 15 of 15.
+- in `run-e2e.sh` order: on one database, after `run-e2e.sh`'s three preamble helpers, these passed in turn: `credentials` 44/0, `security-features` 44/0, `presets` 117/0, `adoption` 178/0 and `remote-access` 61/0. After each one the trust row was still `legacy_allowed` with no retirement stamp, and the server-wide fallback row was still `allowed`. So the suite puts back what it changes, and the fallback write is the same idempotent upsert as the preamble's. Later suites see what they saw before.
+
+Roadmap: `ops.e2e-standalone-fallback-precondition` (complete), `ops.e2e-security-features-unsigned-label` (complete), `ops.e2e-preset-seed-precondition` (new, not started)
+
 ## [0.236.1] — 2026-12-19 · *Lodestar*
 
 **API start-up time is measured in the weekly run, and a failed start can never be reported as a pass (§232, `quality.startup-time`). The in-app docs give every heading the anchor GitHub gives it, so a markdown link resolves in both (§232, `docs.anchor-slug-parity`).**
@@ -158,6 +215,7 @@ No dependency changed. A minor release: scan coverage widened, and a new gate in
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
 
 ||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
+||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.
