@@ -7396,10 +7396,25 @@
       "area": "remote-access",
       "title": "Offboarding revokes a departing technician's waiting support invitations",
       "docs": "docs/support-requests.md",
+      "release": "0.244",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-support-invitations.mjs",
+        "apps/api/scripts/unit-support-invitations.mjs"
+      ],
+      "note": "Found while building ra.support-invitations (0.241): a technician whose membership was removed while their account stayed active left links that still took a person's RustDesk ID. Built in 0.244.1 (§241), three layers: offboarding revokes the subject's waiting invitations in scope outright (live and in date, or used inside the hour of Connect), suspended or not, as its own case step with a preview count, each a SUPPORT_INVITATION_REVOKED row with reason offboarding; every access-loss event (§201) re-asks whether the maker could make it now (ActorResolverService.contextFor, the customer, Quick Connect) and revokes with reason access_lost and the trigger; and at open and accept, whatever the path, a link whose maker could not make it now is refused (unavailable, audited), which also covers paths that emit no event. Evidence: e2e-support-invitations.mjs (run-e2e.sh) 80/0 on a scratch API and database, its 0.244.1 section failing 8 checks against 0.244.0's code (72/8); unit-support-invitations.mjs (CI) 114/0 with four new checks. Not exercised in a browser (the offboarding page's new preview row is not in e2e-ui), and no real machine, so readiness is none."
+    },
+    {
+      "id": "ra.support-invitations-revoke-reason-shown",
+      "area": "remote-access",
+      "title": "The invitations list says why an invitation was revoked",
+      "docs": "docs/support-requests.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building ra.support-invitations (0.241). An invitation fails closed when its technician's account is no longer ACTIVE, and only its maker can connect with it, so a waiting link is inert once they lose Quick Connect. But a technician whose membership is removed while their account stays active leaves links that still take a person's RustDesk ID, which nobody can then connect with. Offboarding (offboarding.service.ts) should revoke them with an audited reason."
+      "note": "Found in 0.244.1 (ra.support-invitations-offboarding). An invitation revoked by offboarding or by a loss of access shows only Revoked on the Quick Connect page; the reason (offboarding, access_lost and its trigger) and who revoked it are only in the audit log. The list should say it, as the case page says each offboarding step."
     },
     {
       "id": "ra.session-transfer-collaboration",

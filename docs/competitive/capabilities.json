@@ -98,7 +98,8 @@
     "apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237)",
     "apps/api/scripts/unit-support-invitations.mjs",
     "apps/api/scripts/e2e-support-invitations.mjs",
-    "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)"
+    "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)",
+    "roadmap: ra.support-invitations-offboarding (complete/automated/none, 0.244.1, §241): offboarding and every loss of access revoke a technician's waiting invitations"
    ],
    "notes": "0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies.",
    "blocker": "A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting"
@@ -573,7 +574,8 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/rustdesk-security.md 'When someone loses access'",
-    "roadmap: sec.offboarding-rotation, sec.access-loss-event-gaps, sec.offboarding-msa-revocation-proof (automated)"
+    "roadmap: sec.offboarding-rotation, sec.access-loss-event-gaps, sec.offboarding-msa-revocation-proof (automated)",
+    "roadmap: ra.support-invitations-offboarding (automated, 0.244.1): waiting support invitations revoked on offboarding and on every access-loss event, refused at use otherwise"
    ],
    "notes": "New connections are refused at once (grants re-authorized at redemption) and rotations are staged; a Legacy password already seen keeps working until the device confirms a rotation, and an open Legacy session continues.",
    "blocker": "real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs)"

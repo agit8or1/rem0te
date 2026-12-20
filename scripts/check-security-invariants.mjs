@@ -20040,6 +20040,33 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§240 The agent removed at the computer, on the device page and in the device list (0.244)');
 }
 
+{
+  // §241 (0.244.1): a departing technician's waiting support invitations are revoked, with the reason; a link whose maker lost access fails closed.
+  const svc = read('apps/api/src/support-invitations/support-invitations.service.ts');
+  const off = read('apps/api/src/offboarding/offboarding.service.ts');
+  const ex = off.slice(off.indexOf('  async execute('), off.indexOf('// 5. Rotations.'));
+  const mm = svc.slice(svc.indexOf('async makerMayStillInvite('), svc.indexOf('async withdrawForPerson('));
+  const wd = svc.slice(svc.indexOf('async withdrawForPerson('), svc.indexOf('// ── Technician side'));
+  check('§241: offboarding revokes the subject\'s waiting invitations outright, in scope, whether or not the account is suspended, as its own step',
+    /await this\.invitations\.withdrawForPerson\(subject\.id, \{ customerId: scope, reason: 'offboarding', trigger: 'offboarding', actorId: actor\.userId, actorIp: actor\.ip, onlyIfLost: false \}\)/.test(ex)
+      && ex.indexOf('withdrawForPerson(') > ex.indexOf('// 1. Membership(s).') && !/if \(dto\.suspendAccount\)[^}]*withdrawForPerson/.test(ex)
+      && /key: 'support_invitations'/.test(ex) && /supportInvitations,\n/.test(off), 'offboarding.service execute / preview');
+  check('§241: each revocation is the step and its audit row in one transaction, with the reason and the technician',
+    /const ok = await this\.step\(\s*\{ id: row\.id, OR: \[\{ status: \{ in: \[\.\.\.LIVE_STATUSES\] \}, expiresAt: \{ gt: now \} \}, \{ status: 'USED' \}\] \},\s*\{ status: 'REVOKED', revokedAt: now, revokedById: o\.actorId \},\s*this\.entry\(row, 'SUPPORT_INVITATION_REVOKED'/.test(wd)
+      && /meta: \{ from: row\.status, reason: o\.reason, technicianId: userId,/.test(wd)
+      && /\{ status: 'USED', usedAt: \{ gt: new Date\(now\.getTime\(\) - CONNECT_WINDOW_MS\) \} \}/.test(wd), 'withdrawForPerson');
+  check('§241: every access-loss event re-asks whether the maker could still make it (the request actor, the customer, Quick Connect) and revokes where not',
+    /this\.revocations\?\.on\('support-invitations', \(e: AccessRevokedEvent\) => this\.withdrawForPerson\(e\.userId, \{\s*customerId: e\.customerId, reason: 'access_lost', trigger: e\.trigger, actorId: e\.actorId, actorIp: e\.actorIp, onlyIfLost: true,/.test(svc)
+      && /const ctx = await this\.actors\.contextFor\(row\.createdById, row\.tenantId, row\.customerId\);\s*if \(!ctx\) return false;\s*if \(!ctx\.isPlatformAdmin && ctx\.businessId !== row\.customerId\) return false;\s*return this\.acl\.can\(ctx, CAP\.QUICK_CONNECT\);/.test(mm), 'onModuleInit / makerMayStillInvite');
+  check('§241: whatever the path, a link whose maker could not make it now is refused at open and at accept (fail closed)',
+    /else if \(!\(await this\.makerMayStillInvite\(row\)\)\) reason = 'unavailable';/.test(svc), 'refuseOrPass');
+  check('§241: the e2e proves it (run-e2e.sh runs it) and the docs describe it',
+    /section\('0\.244\.1 \(§241\): a departing technician\\'s waiting invitations are revoked, with the reason'\)/.test(read('apps/api/scripts/e2e-support-invitations.mjs'))
+      && / support-invitations /.test(read('scripts/run-e2e.sh')) && read('docs/security-invariants.md').includes('§241 (0.244.1)')
+      && /\*\*When the technician leaves \(0\.244\.1\)\.\*\*/.test(read('docs/support-requests.md')), 'e2e-support-invitations.mjs / run-e2e.sh / docs');
+  console.log('\n§241 Offboarding and every loss of access revoke a technician\'s waiting support invitations (0.244.1)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

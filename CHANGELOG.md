@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.244.1] — 2026-12-20 · *Lodestar*
+
+**A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
+
+**What broke.** 0.241's support invitations failed closed only when the technician's *account* stopped being active. Offboarding a technician from one customer disables their membership there and, unless the owner also suspends the account (often not allowed: the account may hold work elsewhere), leaves the account active. Their waiting links kept working: the person's page still opened and still took the RustDesk ID, which then sat as *Used* with nobody able to connect (Connect is the maker's only and needs their access). The person was told someone would connect, and nobody could. The same was true after any other path that took a technician out of a customer: a membership removed or moved, an assignment revoked or expired.
+
+**The fix, in three layers.**
+1. **Offboarding** (`OffboardingService.execute`, new step `support_invitations`, *Waiting support invitations revoked*) revokes the subject's invitations in the scope being offboarded (every customer for a platform offboarding): those live and in date, and those used inside their hour of Connect. It does so whether the account is suspended or not. The preview counts them (`willRevoke.supportInvitations`, shown on the Offboarding page as *Waiting support invitations*). Each is a `SUPPORT_INVITATION_REVOKED` row by the person who ran the offboarding, with `reason: offboarding`, `technicianId` and `from` (the state it left), written in the same transaction as the revocation (`step()`, §237). A failure there is recorded as a failed case step, not a failed offboarding.
+2. **Every access-loss event** (§201's `AccessRevocationEvents`, emitted by every path that takes access away or narrows it) now has a listener in `SupportInvitationsService`. It asks whether the maker could make each of their waiting invitations *now*: the actor every request is rebuilt with (`ActorResolverService.contextFor`), a way into that customer (own membership, assignment or Platform Admin), and **Use Quick Connect** there. Where not, the invitation is revoked with `reason: access_lost` and the `trigger` (for example `user_moved`). A loss that leaves Quick Connect in the customer revokes nothing. Note the behaviour change: suspending an account now *revokes* its waiting invitations; before, they were only refused while it was suspended.
+3. **At use.** `refuseOrPass` (open and accept) asks the same question. A path that took access away without emitting an event (a capability narrowed that §201 does not count as a reach capability, a direct database edit) still cannot leave a usable link: it answers *not valid* (410) and is audited as `SUPPORT_INVITATION_REFUSED` with `reason: unavailable`. That is a refusal, not a revocation: if the access comes back, the link works again until it expires.
+
+**Other paths checked** for a waiting invitation usable by a removed member: Connect already requires the maker and their scope (`inScope` through `businessWhere`, then Quick Connect's own permission check), so a departed technician cannot connect with a used one (the e2e proves it); a deleted account deletes its invitations (cascade); a customer disabled or archived was already refused at use. No path remains where the person's page takes an ID for a maker who could not make the link.
+
+**Debugging.** If a link answers *not valid* unexpectedly, look for its `SUPPORT_INVITATION_REVOKED` row (`reason`, `trigger`) or its latest `SUPPORT_INVITATION_REFUSED` row (`unavailable` means the maker could not make it now: check their membership, assignment and Quick Connect permission in that customer). No migration (0190, reserved for this batch, stays unused).
+
+**Found, not fixed.** The Quick Connect page's invitation list says only *Revoked*; the reason and who revoked it are in the audit log alone. New item `ra.support-invitations-revoke-reason-shown`.
+
+**Tests** (scratch API and database only):
+- `e2e-support-invitations.mjs` (run-e2e.sh) gains a 0.244.1 section; the suite passes 80/0. Offboarding a technician (account left active) revokes their waiting, opened and used invitations (preview 3, step done 3, each audited with the reason, the technician and its prior state), the links answer 410, the departed technician cannot connect, another technician's link is untouched. Moving a technician to another customer revokes theirs through the listener (`access_lost`, `user_moved`, by the admin). Quick Connect taken away in the database leaves a link refused at open and accept (`unavailable`) that works again when it is given back. A permissions change that keeps Quick Connect revokes nothing. **Against 0.244.0's code the same suite fails 8 checks (72/8)**: the preview count, the offboarding step, the revocations and their rows, the 410s, the listener and the fail-closed refusal.
+- `unit-support-invitations.mjs` (CI) passes 114/0: its fake service gains the two new dependencies, and four checks cover refusal at open, the listener's revocations and their rows, a loss that keeps Quick Connect, and offboarding's outright revocation.
+- `e2e-revocation-rotation.mjs` 71/0 and `e2e-revocation.mjs` 44/0 on the new code. `e2e-offboarding.mjs` 63/0 against a hand-started scratch API with the confirm policy set first, as run-e2e.sh does (a first attempt without that step failed its step-up checks, and a second could not reach an API that had not started; neither is counted).
+- `check-security-invariants.mjs` gains §241 (five checks) and passes.
+- Not run: the browser suite (the Offboarding page gains one preview row, not covered by e2e-ui).
+
+**Roadmap.** `ra.support-invitations-offboarding` is complete, with automated tests, readiness none. The competitive rows for support invitations and immediate revocation gain the evidence; their status is unchanged.
+
+A patch release: a fix to 0.241's invitations, no new page or route.
+
+Roadmap: `ra.support-invitations-offboarding` (complete, automated), `ra.support-invitations-revoke-reason-shown` (new, not started)
+
+---
+
 ## [0.244.0] — 2026-12-20 · *Lodestar*
 
 **The device page and the device list say when the agent was removed at the computer, and offer archiving it; a re-enrolment clears it (§240, `dm.agent-removed-on-device-page`).**

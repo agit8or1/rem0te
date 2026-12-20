@@ -74,6 +74,8 @@ interface Preview {
   willRevoke: {
     membership: boolean; computerGrants: number; technicianAssignments: number; groupMemberships: number;
     unredeemedLauncherTokens: number; unredeemedConnectionGrants: number;
+    /** 0.244.1 (§241): waiting support invitations this person made, in scope. */
+    supportInvitations?: number;
   };
   canSuspendAccount: boolean;
   suspendBlockedReason: string | null;
@@ -653,6 +655,7 @@ function PreviewBody({
       value: preview.scope === 'business' ? `up to ${w.unredeemedLauncherTokens}` : String(w.unredeemedLauncherTokens),
     },
     { label: 'Unused connection grants', value: String(w.unredeemedConnectionGrants) },
+    { label: 'Waiting support invitations', value: String(w.supportInvitations ?? 0) },
   ];
   const rotatable = preview.credentialsObtained.filter((c) => c.canRotate).map((c) => c.endpointId);
 

@@ -8810,4 +8810,40 @@ secret, clear it, while an offered secret alone does not; the audit rows stay.
 Before 0.244 the section cannot pass (not run against the old code): neither the page
 nor the list has the field. This script checks each rule above in the source.
 
+
+§241 (0.244.1) is a departing technician's waiting support invitations
+(`ra.support-invitations-offboarding`). Before it, an invitation failed
+closed only when its maker's account stopped being active, so a technician
+removed from a customer with the account left active left links that still
+took a person's RustDesk ID. Three layers now:
+- **Offboarding** revokes the subject's invitations in scope outright (live
+  and in date, or used inside the hour of Connect), suspended or not, as its
+  own case step (`support_invitations`), each a `SUPPORT_INVITATION_REVOKED`
+  row with `reason: offboarding`, the technician and the state it left, by
+  the person who offboarded. The preview counts them.
+- **Every access-loss event** (§201, `access-revocation-events.ts`) makes the
+  service ask again whether the maker could make the invitation now: the same
+  actor every request is rebuilt with (`ActorResolverService.contextFor`), a
+  way into that customer, and Quick Connect there. Where not, it is revoked
+  with `reason: access_lost` and the trigger.
+- **At use**, whatever path took the access away and whether or not it said
+  so, `refuseOrPass` asks the same question and refuses (`unavailable`),
+  audited. A refusal, not a revocation: access given back makes the link work
+  until it expires.
+Each revocation is `step()`: the conditional update and its audit row in one
+transaction, as §237 requires. Connect was already the maker's only, through
+`businessWhere` and Quick Connect's own permission check.
+
+Proof: `e2e-support-invitations.mjs` (run-e2e.sh), section *0.244.1 (§241)*:
+offboarding a technician with the account left active revokes their waiting,
+opened and used invitations (preview 3, step done 3, each audited with the
+reason and its prior state), the links answer 410 and the departed technician
+cannot connect, another technician's link is untouched; moving a technician to
+another customer revokes theirs through the listener (`access_lost`,
+`user_moved`); a permission taken away in the database, which emits nothing,
+leaves a link refused at open and accept that works again when it is given
+back; a permissions change that keeps Quick Connect revokes nothing. Run
+against 0.244.0's code the suite fails 8 checks (72/8); on 0.244.1 it passes
+80/0. This script checks each rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
