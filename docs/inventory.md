@@ -56,6 +56,7 @@ rather than merging them.
 | Full specs — CPU, memory, disks, GPUs, adapters, BIOS, chassis, serial | **Every 6 hours**, or on request | A handful of CIM queries |
 | Windows Update pending patches | **Every 12 hours**, or on request | Tens of seconds, and network |
 | Installed software (0.29) — name, version, publisher, install date | With the full specs | Two registry reads (64- and 32-bit uninstall keys) |
+| Printers (0.240) — name, driver, port, shared, default, network or local, status | With the full specs | One CIM query (`Win32_Printer`); `lpstat -p -d -v` on Linux and macOS |
 | Monitored services and event-log queries (0.29) | **Every heartbeat**, only those a monitor asks for | One `Get-Service`, one bounded `Get-WinEvent` per query |
 
 The Windows Update scan is the expensive one. It starts the Windows Update
@@ -454,8 +455,8 @@ the 64- and 32-bit uninstall registry keys, skipping system components and updat
 shown on the device's **Software** tab (0.31; before that, the Monitoring tab) with a filter, the age of the
 inventory it came from, and the latest software changes.
 
-Each inventory is also **compared with the one before**. Hardware, operating system, disks, network adapters and
-software that were added, removed or changed are recorded as a change history on the **Monitoring** tab — *software added:
+Each inventory is also **compared with the one before**. Hardware, operating system, disks, network adapters,
+software and (0.240) printers that were added, removed or changed are recorded as a change history on the **Monitoring** tab — *software added:
 7-Zip 24.08*, *memory changed: 16 GB → 32 GB*. The first inventory is the baseline and records nothing; a list an
 older agent does not report (software, before 0.29) is not compared, so upgrading an agent does not log every
 program as newly installed.
@@ -465,6 +466,62 @@ From 0.34 changes are kept for `RETENTION_CHANGE_DAYS` (default 400 days) and th
 
 Monitors — offline, disk, CPU, memory, services, event-log matches, pending restart — and alerts are described in
 [monitoring.md](monitoring.md).
+
+## Printers (0.240)
+
+From 0.240 the inventory pass also lists the computer's **printers**, and the
+device's Overview tab shows them in a *Printers* card: each queue's name, its
+driver, its port, whether it is shared, whether it is the default, whether it
+is a network or a local printer, and its status (*Ready*, *Printing*,
+*Warming up*, *Stopped*, *Offline*, *Disabled*, *Other* or *Unknown*), with
+the time the list was taken.
+
+**What is collected is configuration, never what was printed.** On Windows
+the agent asks `Win32_Printer` for those seven fields and nothing else; it
+never asks `Win32_PrintJob` or `Get-PrintJob`, so no document name, job name,
+owner or job count leaves the computer. A job name is whatever the person
+printed (a file name, an e-mail subject), which is personal data Rem0te has no
+use for. The server keeps only the seven fields from whatever an agent sends,
+and drops anything else, a job list included.
+
+| Platform | How | What is not known |
+|---|---|---|
+| Windows | `Get-CimInstance Win32_Printer`, in the six-hourly pass | — |
+| Linux, macOS | `lpstat -p -d -v` (CUPS), with a 10-second limit where `timeout` exists | the driver and whether the queue is shared, which `lpstat` does not say |
+
+On Linux and macOS the *port* is the device URI's **scheme** only (`ipp`,
+`usb`, `smb`, `dnssd`…): a URI such as `smb://user:password@server/printer`
+can carry a user name and password, so the rest of it never leaves the
+computer. A queue whose scheme is a network one (`ipp`, `ipps`, `http`,
+`https`, `socket`, `lpd`, `smb`, `dnssd`, or HP's `/net/`) reads as a network
+printer. `lpstat` is never asked for jobs (`-o`, `-W`).
+
+**On Windows the agent reads printers as SYSTEM**, like the rest of the
+inventory. It sees the computer's own queues and printer connections made for
+the whole computer (by Group Policy or `/ga`). It does not see a network
+printer a person connected for themselves (`\\server\printer` from their own
+session, kept in their profile), or each person's own default printer. Its
+*default* is the SYSTEM account's, and the card says so. On Linux and macOS,
+CUPS queues are system-wide; the default is the system default (`lpstat -d`),
+not a person's own `lpoptions` choice.
+
+**Unknown is not "none".** An agent older than 0.240 sends no list, and
+neither does a pass whose printer query failed (the Print Spooler stopped, or
+`cupsd` not running, or no `lpstat` at all): the server then keeps the last
+list it had, with its own time, and a computer that has never sent one shows
+no Printers card at all. Only a list that arrived empty reads *No printers
+installed*.
+
+Printer changes are part of the change history: a queue **added** or
+**removed**, or **changed** when its driver or port does. Its status and which
+printer is the default move all day and are not history. The first list (from
+an agent upgraded to 0.240) is a baseline and records nothing.
+
+`EndpointInventory.printers` (JSON) and `printersCollectedAt` hold it
+(migration `0185_inventory_printers`). The Windows collector's behaviour over
+real `Win32_Printer` output is proven under PowerShell against a fixture in CI
+(`unit-printers.mjs`); it has **not yet run on a real Windows computer**, and
+the Linux and macOS parsing has run only against a stubbed `lpstat`.
 
 ## On the device list (0.31)
 

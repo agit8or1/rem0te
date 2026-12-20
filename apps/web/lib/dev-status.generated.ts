@@ -4,57 +4,57 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.239.0",
+  "version": "0.240.0",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 482,
-    "development": 89,
+    "items": 485,
+    "development": 88,
     "testing": 49,
     "readiness": 11
   },
   "futureItems": 47,
-  "grades": 496,
+  "grades": 501,
   "levels": {
     "implementation": {
-      "complete": 444,
-      "substantial": 0,
+      "complete": 445,
+      "substantial": 3,
       "partial": 0,
       "early": 0,
-      "not_started": 52
+      "not_started": 53
     },
     "testing": {
       "validated": 67,
-      "automated": 359,
-      "none": 70
+      "automated": 363,
+      "none": 71
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 429
+      "none": 434
     }
   },
   "platforms": [
     {
       "id": "windows",
       "title": "Windows agent",
-      "items": 27,
+      "items": 28,
       "development": 100,
-      "testing": 88,
-      "readiness": 64
+      "testing": 87,
+      "readiness": 62
     },
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 7,
-      "development": 100,
+      "items": 8,
+      "development": 96,
       "testing": 50,
       "readiness": 0
     },
     {
       "id": "macos",
       "title": "macOS agent",
-      "items": 7,
-      "development": 100,
+      "items": 8,
+      "development": 96,
       "testing": 50,
       "readiness": 0
     }
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 20,
-      "development": 80,
-      "testing": 55,
-      "readiness": 26
+      "items": 23,
+      "development": 76,
+      "testing": 52,
+      "readiness": 23
     },
     {
       "id": "remote-access",

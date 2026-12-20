@@ -1554,6 +1554,31 @@ export class EnrollmentService {
   }
 
   /**
+   * 0.240 (§236, dm.windows-agent-removal): the signed Windows agent's last
+   * report, sent by `rem0te-agent.exe uninstall` after an administrator at
+   * the computer removed it. Device secret required (authenticateDevice
+   * audits a refusal). The computer's own report, recorded as reported and
+   * never acted on: the record, its secret and its history stay until
+   * someone archives or forgets the computer in the console. The row must
+   * land or the agent is told it did not (logOrFail: 503 AUDIT_UNAVAILABLE),
+   * so the command's summary never claims a record that is not there.
+   */
+  async agentRemoved(dto: { rustdeskId: string; agentSecret: string; operator: string; rustdesk: string; leftovers: number; failed: number }) {
+    const dev = await this.authenticateDevice(dto.rustdeskId, dto.agentSecret, 'agent_removed_unauthenticated');
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: dev.endpointId }, select: { customerId: true, hostname: true } });
+    await this.audit.logOrFail({
+      tenantId: dev.tenantId ?? undefined,
+      customerId: ep?.customerId ?? undefined,
+      action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
+      meta: {
+        rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device',
+        operator: deviceText(dto.operator, 64) ?? null, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed,
+      },
+    });
+    return { recorded: true };
+  }
+
+  /**
    * The agent's monitor report (0.29). Device secret required: a report is
    * evidence the console acts on, and without the secret anyone who knows a
    * RustDesk ID could raise — or clear — a customer's alerts.

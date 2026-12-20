@@ -7,7 +7,7 @@ import { Prisma, EndpointCommandType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Posture } from '../patching/posture';
 import { KB_RE, cleanCves } from '../patching/references';
-import { diffInventory, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
+import { diffInventory, sanitizePrinters, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
 import { MetricsService } from '../metrics/metrics.service';
 import { SecurityFindingsService } from '../security-center/security-findings.service';
 import { SecurityKevExposureService } from '../security-center/security-kev-exposure.service';
@@ -252,13 +252,17 @@ export class EndpointInventoryService {
     const r = raw as Record<string, unknown>;
     const prev = await this.prisma.endpointInventory.findUnique({
       where: { endpointId },
-      select: { collectedAt: true, manufacturer: true, model: true, serialNumber: true, biosVersion: true, cpuModel: true, cpuCores: true, memoryTotalMb: true, osCaption: true, osBuild: true, domain: true, disks: true, networks: true, software: true, softwareCount: true },
+      select: { collectedAt: true, manufacturer: true, model: true, serialNumber: true, biosVersion: true, cpuModel: true, cpuCores: true, memoryTotalMb: true, osCaption: true, osBuild: true, domain: true, disks: true, networks: true, software: true, softwareCount: true, printers: true },
     });
     const software = sanitizeSoftware(r.software);
     // 0.119: the Linux and macOS agents send how many they found before
     // their 500-entry cap. The count is that total when it is at least the
     // list; otherwise (and from every Windows agent) the list's length.
     const softwareCount = software ? (int(r.softwareTotal, software.length, 1_000_000) ?? software.length) : undefined;
+    // 0.240 (dm.printer-inventory): print queues, from agents that send them.
+    // An agent that sent none (older than 0.240, or its spooler did not
+    // answer) leaves the stored list and its time as they were.
+    const printers = sanitizePrinters(r.printers);
 
     const data = {
       manufacturer: str(r.manufacturer, 128),
@@ -290,6 +294,7 @@ export class EndpointInventoryService {
       networks: this.sanitizeNetworks(r.networks),
 
       ...(software ? { software: software as unknown as Prisma.InputJsonValue, softwareCount } : {}),
+      ...(printers ? { printers: printers as unknown as Prisma.InputJsonValue, printersCollectedAt: new Date() } : {}),
       collectedAt: new Date(),
     };
     await this.upsert(endpointId, data);
@@ -301,13 +306,14 @@ export class EndpointInventoryService {
 
     // Change history. Memory is compared in whole GB, so the live free-memory
     // writes to memoryTotalMb's neighbour never read as a hardware change.
-    const snap = (x: Record<string, unknown>, sw: unknown): InvSnapshot => ({
+    const snap = (x: Record<string, unknown>, sw: unknown, pr: unknown): InvSnapshot => ({
       manufacturer: x.manufacturer as string, model: x.model as string, serialNumber: x.serialNumber as string, biosVersion: x.biosVersion as string,
       cpuModel: x.cpuModel as string, cpuCores: x.cpuCores as number, memoryTotalGb: typeof x.memoryTotalMb === 'number' ? Math.round(x.memoryTotalMb / 1024) : null,
       osCaption: x.osCaption as string, osBuild: x.osBuild as string, domain: x.domain as string,
       disks: Array.isArray(x.disks) ? (x.disks as { drive: string; totalBytes: number | null }[]) : null,
       networks: Array.isArray(x.networks) ? (x.networks as { name: string; mac: string | null }[]) : null,
       software: Array.isArray(sw) ? (sw as { name: string; version: string | null; publisher: string | null }[]) : null,
+      printers: Array.isArray(pr) ? (pr as { name: string; driver: string | null; port: string | null }[]) : null,
     });
     if (!prev?.collectedAt) return;
     try {
@@ -316,7 +322,7 @@ export class EndpointInventoryService {
       // off the end and read as its removal.
       const cut = (list: unknown, count: number | null | undefined) => Array.isArray(list) && count != null && count > list.length;
       const compare = !cut(prev.software, prev.softwareCount) && !cut(software, softwareCount);
-      const changes = diffInventory(snap(prev as unknown as Record<string, unknown>, compare ? prev.software : null), snap(data, compare ? software ?? null : null));
+      const changes = diffInventory(snap(prev as unknown as Record<string, unknown>, compare ? prev.software : null, prev.printers), snap(data, compare ? software ?? null : null, printers ?? null));
       if (changes.length) {
         const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
         await this.prisma.endpointChange.createMany({ data: changes.map((c) => ({ endpointId, customerId: ep?.customerId ?? null, ...c, subject: c.subject.slice(0, 200), before: c.before?.slice(0, 200) ?? null, after: c.after?.slice(0, 200) ?? null })) });

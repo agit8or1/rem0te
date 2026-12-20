@@ -19812,6 +19812,60 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§235 Disk forecasts never invent a date; sizing figures say how they were reached (0.239)');
 }
 
+{
+  // §236 (0.240): printers are inventoried as configuration only, and the
+  // Windows agent is removed at the computer by an elevated administrator,
+  // never by SYSTEM or anything the portal drives.
+  const GO = 'tools/windows-installer';
+  const un = read(`${GO}/internal/agent/uninstall.go`);
+  const unWin = read(`${GO}/uninstall_windows.go`);
+  const mainGo = read(`${GO}/main.go`);
+  const opFn = un.slice(un.indexOf('func uninstallOperator('), un.indexOf('func ask('));
+  check('§236: uninstall refuses SYSTEM before anything else, then a token that is not elevated (as repin, §214)',
+    /case system:\n\s*return "", fmt\.Errorf\("%w: uninstall is run by an administrator at the computer, never as SYSTEM/.test(opFn) && opFn.indexOf('case system:') < opFn.indexOf('case !elevated:')
+      && un.indexOf('op, err := uninstallOperator(ops)') > 0 && un.indexOf('op, err := uninstallOperator(ops)') < un.indexOf('ops.TaskExists(t)'), 'internal/agent/uninstall.go');
+  check('§236: it acts on exact names only, and the Windows side checks each name again',
+    /var UninstallTasks = \[\]string\{SharedHeartbeatTask, "Rem0teEnrollment"\}/.test(un) && /const RegistryKey = `SOFTWARE\\Rem0te`/.test(un)
+      && /var BootstrapDirRE = regexp\.MustCompile\(`\^Rem0te-install-\[0-9a-f\]\{32\}\$`\)/.test(un)
+      && /if !allowedUninstallTask\(name\) \{\n\s*return false, fmt\.Errorf\("refusing to look up task/.test(unWin) && /if !allowedUninstallTask\(name\) \{\n\s*return fmt\.Errorf\("refusing to delete task/.test(unWin)
+      && /if name != agent\.UninstallRunValue \{/.test(unWin) && /return false, fmt\.Errorf\("refusing registry view %q", view\)/.test(unWin), 'uninstall.go / uninstall_windows.go');
+  check('§236: a link or junction is removed as a link and never followed; a linked agent folder is refused',
+    /func isLink\(fi os\.FileInfo\) bool \{\n\s*return fi\.Mode\(\)&\(os\.ModeSymlink\|os\.ModeIrregular\) != 0\n\}/.test(un) && /if fi\.IsDir\(\) && !isLink\(fi\) \{/.test(un)
+      && /if isLink\(fi\) \|\| !fi\.IsDir\(\) \{\n\s*res\.Errors = append\(res\.Errors, dir\+": not a plain directory; left alone"\)/.test(un)
+      && /attrs&windows\.FILE_ATTRIBUTE_REPARSE_POINT != 0 \{\n\s*return errors\.New\("not a plain directory; left alone"\)/.test(unWin), 'uninstall.go removeTree / Unlock');
+  check('§236: RustDesk is kept unless asked, and kept RustDesk after Managed Secure Access is refused (fail closed)',
+    /choice := o\.Rustdesk\n\s*if choice == RustdeskAsk \{\n\s*choice = RustdeskKeep\n/.test(un) && /if choice == RustdeskRemove \{/.test(un)
+      && /if choice == RustdeskKeep && ops\.RustdeskInstalled\(\) \{\n\s*if _, err := os\.Lstat\(o\.Paths\.MsaEnforceDir\(\)\); err == nil \|\| !errors\.Is\(err, os\.ErrNotExist\) \{/.test(un)
+      && /if !o\.Interactive \{\n\s*return res, fmt\.Errorf\("%w: nobody is at a console to confirm/.test(un), 'internal/agent/uninstall.go');
+  const hb = read('apps/api/src/public/windows-script.ts');
+  check('§236: nothing the portal drives can start it: the heartbeat never names it, and it is not an approved action',
+    !/['"]uninstall['"]/.test(hb) && !/agent\.uninstall|windows\.agent\.(uninstall|remove)/.test(read('apps/api/src/actions/catalog.ts') + read(`${GO}/internal/action/catalog.go`))
+      && /if args\[0\] == "uninstall" \{\n\s*return cmdUninstall\(args\[1:\]\)\n\s*\}/.test(mainGo), 'windows-script.ts / catalogs / main.go');
+  const ctl = read('apps/api/src/enrollment/enrollment.controller.ts');
+  const svc = read('apps/api/src/enrollment/enrollment.service.ts');
+  const ar = svc.slice(svc.indexOf('async agentRemoved('), svc.indexOf('async monitorReport('));
+  check('§236: the last report needs the device secret, must be audited or is refused, and changes nothing but the audit log',
+    /@ObjectScope\('credential'\)\n\s*@Post\('agent-removed'\)\n\s*@Public\(\)\n\s*@RateLimit\(10\)/.test(ctl)
+      && /await this\.authenticateDevice\(dto\.rustdeskId, dto\.agentSecret, 'agent_removed_unauthenticated'\)/.test(ar) && /await this\.audit\.logOrFail\(\{/.test(ar)
+      && !/\.(update|updateMany|delete|deleteMany|upsert|create)\(/.test(ar) && /agentRemoved: 'device',/.test(read('apps/api/src/common/route-access.ts')), 'enrollment agentRemoved');
+  const code = hb.slice(hb.indexOf('function Get-Rem0teInventory'), hb.indexOf('function Get-Rem0tePendingUpdates')).replace(/^\s*#.*$/gm, '');
+  const posix = read('apps/api/src/public/posix-agent.ts');
+  const pr = posix.slice(posix.indexOf('printers_fields() {'), posix.indexOf('# Security facts (0.126)'));
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  check('§236: printers are configuration only: no print job is asked for (Windows), lpstat is asked -p -d -v only and sends a URI\'s scheme, never the URI',
+    /Get-CimInstance Win32_Printer -ErrorAction Stop/.test(code) && !/PrintJob|Get-PrintJob|JobCount|Document/i.test(code)
+      && (pr.match(/\blpstat\b[^\n]*/g) ?? []).filter((l) => !/^lpstat >\/dev\/null/.test(l)).every((l) => /^lpstat -p -d -v > "\$TMPD\/lp\.out"/.test(l))
+      && /sch = tolower\(\$4\); sub\(\/:\.\*\/, "", sch\)/.test(pr) && !/printf[^\n]*\$4/.test(pr)
+      && /out\.push\(\{\n\s*name, driver: cleanStr\(o\.driver, 128\), port: cleanStr\(o\.port, 128\),\n\s*shared: boolOrNull\(o\.shared\), isDefault: boolOrNull\(o\.isDefault\), network: boolOrNull\(o\.network\), status,\n\s*\}\);/.test(eng), 'windows-script.ts / posix-agent.ts / engine.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const lab = read('.github/workflows/lab-windows.yml');
+  check('§236: CI runs the printer unit test and the Go tests; the removal lab job exists; the docs describe it',
+    /run: node apps\/api\/scripts\/unit-printers\.mjs/.test(ci) && /func TestUninstallRefusesSystemAndUnelevated\(t \*testing\.T\)/.test(read(`${GO}/internal/agent/uninstall_test.go`))
+      && /agent-lab-windows-uninstall:/.test(lab) && /-run '\^TestLabAgentUninstall\$' \./.test(lab) && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/lab_uninstall_windows_test.go`))
+      && read('docs/security-invariants.md').includes('§236 (0.240)') && /rem0te-agent\.exe uninstall/.test(read('docs/clients.md')) && /## Printers \(0\.240\)/.test(read('docs/inventory.md')), 'ci.yml / lab-windows.yml / docs');
+  console.log('\n§236 Printers as configuration only; removing the Windows agent at the computer (0.240)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

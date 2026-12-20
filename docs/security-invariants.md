@@ -8600,4 +8600,59 @@ reproduces the measured figures at 1,000 and 5,000 devices. This script checks
 the refusal order, the verdicts, opt-in, the read-only sweep and the
 calculator's labels.
 
+§236 (0.240) is printer inventory as configuration only, and removing the
+Windows agent at the computer (`dm.printer-inventory`,
+`dm.windows-agent-removal`). The inventory pass now lists printers: on Windows
+seven `Win32_Printer` fields (name, driver, port, shared, default, network,
+status and the offline flag), on Linux and macOS `lpstat -p -d -v`. No print
+job is ever asked for (`Win32_PrintJob`, `Get-PrintJob`, `lpstat -o` or `-W`),
+because a job name is whatever someone printed. `lpstat`'s device URI can carry
+a user name and password, so only its scheme is sent. `sanitizePrinters`
+keeps exactly the seven fields from whatever arrives, and no list is unknown,
+never "no printers".
+
+`rem0te-agent.exe uninstall` removes the signed agent: its two scheduled
+tasks, the tray's Run value, its running processes by exact path, its two
+folders and the verified bootstrap's, and `HKLM\SOFTWARE\Rem0te` in both
+views. Every name is a constant and the Windows side checks it again. A link
+or junction inside is removed as a link and never followed, and a linked agent
+folder is refused. Like `repin` (§214), it refuses SYSTEM and an unelevated
+token before it touches anything, so the heartbeat and everything the portal
+starts cannot run it. It is not an approved action, and the heartbeat never
+names it. With nobody at the console it needs `--yes`. RustDesk stays unless
+the administrator asks. Keeping RustDesk after Managed Secure Access changed
+its settings is refused (fail closed), since the saved originals are in a
+folder only SYSTEM reads. The agent's last report, `POST
+/enrollment/agent-removed`, needs the device secret
+(`agent_removed_unauthenticated` is audited). It is recorded with `logOrFail`
+as `AGENT_REMOVED_AT_DEVICE` and changes nothing else: the record, its secret
+and its history stay until someone archives the computer. Removing the agent
+from the console is not built (`dm.windows-agent-removal-console`): it would
+need an approved action that the agent runs as SYSTEM.
+
+Proof: the Go tests in `internal/agent/uninstall_test.go` (CI, Linux, Windows
+and macOS) cover the refusals (SYSTEM, unelevated, an unreadable token, no
+confirmation, no `--yes` without a console) and show they change nothing.
+They check that RustDesk is kept by default and removed only when asked, the
+Managed Secure Access refusal, that a symbolic link is never followed and a
+linked state folder is refused, that the running program is left for the
+restart, and that neighbouring tasks, Run values and folders survive. They
+also cover the report's portal and identity. `TestLabAgentUninstall`
+(`lab-windows.yml`, its own runner, not a required check) builds the agent and
+runs `uninstall --yes --keep-rustdesk` from its installed path as the runner's
+administrator, against a stand-in install made by the exact names. It checks
+that nothing is left but the program's own file and folder, both on the
+delete-at-restart list, and that a junction's target and the neighbours
+survive. It has not run on GitHub at the time of writing. `e2e-agent-upgrade.mjs`
+(CI) refuses a wrong secret, an unknown ID and five malformed bodies, records
+one valid report as the computer's, and shows the record unchanged.
+`unit-printers.mjs` (CI) runs the served collector under PowerShell over
+fixture `Win32_Printer` output and over a spooler that does not answer, then
+through the sanitiser. `e2e-monitoring.mjs` covers ingest, history and the
+device page. `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` stub `lpstat`
+with credentials in its URIs and a marker on any other use. Against 0.238's
+code the printer tests fail, because there is no collector or column, and so
+do the removal tests, because there is no command or route. This script checks
+each rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

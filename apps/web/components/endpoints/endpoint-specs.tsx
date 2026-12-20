@@ -17,8 +17,9 @@ import { updateSourceLabel, updateSourcePhrase } from '@/lib/platform-wording';
 import { MeterGauge } from '@/components/common/gauge';
 import {
   Cpu, HardDrive, MemoryStick, Network, PackageCheck, RefreshCw,
-  User, Server, AlertTriangle, ChevronDown, ChevronRight, Info, Download, Gauge,
+  User, Server, AlertTriangle, ChevronDown, ChevronRight, Info, Download, Gauge, Printer as PrinterIcon,
 } from 'lucide-react';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 /**
  * What a managed computer has reported about itself.
@@ -42,6 +43,12 @@ export interface Nic {
   name: string; mac: string | null; ipv4: string | null;
   gateway: string | null; dhcp: boolean | null;
 }
+/** 0.240 (dm.printer-inventory): one print queue, configuration only. */
+export interface Printer {
+  name: string; driver: string | null; port: string | null;
+  shared: boolean | null; isDefault: boolean | null; network: boolean | null;
+  status: 'idle' | 'printing' | 'warming_up' | 'stopped' | 'offline' | 'disabled' | 'other' | 'unknown';
+}
 export interface PendingUpdate {
   title: string; kb: string | null; severity: string | null; sizeBytes: number | null;
 }
@@ -54,6 +61,8 @@ export interface Inventory {
   cpuModel: string | null; cpuCores: number | null; cpuThreads: number | null; cpuMhz: number | null;
   memoryTotalMb: number | null; memoryFreeMb: number | null;
   disks: Disk[] | null; gpus: Gpu[] | null; networks: Nic[] | null;
+  /** 0.240: null when never reported (an older agent, or a spooler that did not answer). */
+  printers?: Printer[] | null; printersCollectedAt?: string | null;
   loggedOnUser: string | null; lastBootAt: string | null; uptimeSeconds: number | null;
   cpuLoadPercent: number | null; liveSampledAt: string | null;
   systemDiskTotalMb: number | null; systemDiskFreeMb: number | null;
@@ -779,8 +788,68 @@ export function EndpointSpecs({
           )}
         </SectionCard>
 
+        {Array.isArray(inv?.printers) && <PrintersCard printers={inv.printers} at={inv.printersCollectedAt ?? null} windows={/windows/i.test(String(endpoint.platform ?? ''))} />}
+
         {data && <UpdatesCard data={data} platform={endpoint.platform} onOpenPatches={onOpenPatches} endpointId={endpointId} />}
       </div>
     </div>
+  );
+}
+
+const PRINTER_STATUS: Record<Printer['status'], { tone: Tone; label: string }> = {
+  idle: { tone: 'success', label: 'Ready' },
+  printing: { tone: 'info', label: 'Printing' },
+  warming_up: { tone: 'pending', label: 'Warming up' },
+  stopped: { tone: 'warning', label: 'Stopped' },
+  offline: { tone: 'warning', label: 'Offline' },
+  disabled: { tone: 'warning', label: 'Disabled' },
+  other: { tone: 'unknown', label: 'Other' },
+  unknown: { tone: 'unknown', label: 'Unknown' },
+};
+
+/**
+ * Printers (0.240, dm.printer-inventory): the print queues the computer
+ * lists, as of its last inventory pass that could read them. Configuration
+ * only; nothing about what was printed is collected. Drawn only once the
+ * agent has reported a list, so an older agent shows no empty card.
+ */
+function PrintersCard({ printers, at, windows }: { printers: Printer[]; at: string | null; windows: boolean }) {
+  return (
+    <SectionCard title="Printers" icon={PrinterIcon}>
+      {printers.length === 0 ? (
+        <p className="text-muted-foreground">No printers installed.</p>
+      ) : (
+        <div className="space-y-3">
+          {printers.map((p) => {
+            const st = PRINTER_STATUS[p.status] ?? PRINTER_STATUS.unknown;
+            return (
+              <div key={p.name} className="space-y-0.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs break-words">
+                    {p.name}
+                    {p.isDefault && <span className="text-muted-foreground">{windows ? ' · default for SYSTEM' : ' · default'}</span>}
+                  </span>
+                  <StatusBadge tone={st.tone} label={st.label} />
+                </div>
+                <div className="text-xs text-muted-foreground break-words">
+                  {[
+                    p.network === null ? null : p.network ? 'Network' : 'Local',
+                    p.shared ? 'Shared' : null,
+                    p.driver,
+                    p.port && `port ${p.port}`,
+                  ].filter(Boolean).join(' · ') || '—'}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {windows && (
+        <p className="text-xs text-muted-foreground pt-1">
+          Read by the agent as SYSTEM: printers a person connected for themselves, and each person&apos;s own default, are not listed.
+        </p>
+      )}
+      {at && <p className="text-xs text-muted-foreground pt-1">As of {ago(at)}.</p>}
+    </SectionCard>
   );
 }

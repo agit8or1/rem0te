@@ -302,6 +302,8 @@ enum ActivityAction {
   AGENT_DUAL_REPORT
   // 0.219 (§214): a signed Windows agent reported an administrator's local relay re-pin.
   AGENT_RELAY_REPINNED
+  // 0.240 (§236): an administrator at a Windows computer removed the signed agent (rem0te-agent.exe uninstall).
+  AGENT_REMOVED_AT_DEVICE
   // 0.37: automatic migration to the signed agent, canary first.
   AGENT_AUTO_MIGRATION_SETTINGS_CHANGED
   AGENT_AUTO_MIGRATION_CANARY_CHOSEN
@@ -1782,6 +1784,16 @@ model EndpointInventory {
   monitorReportedAt DateTime?
   software          Json?
   softwareCount     Int?
+
+  // 0.240 (dm.printer-inventory): print queues from the inventory pass,
+  // configuration only (name, driver, port, shared, default, network, status;
+  // never a job or document name). Null: never reported (an agent before
+  // 0.240, or one whose spooler never answered). printersCollectedAt is when
+  // this list was taken, separate from collectedAt because a pass whose
+  // printer query failed leaves the previous list in place.
+  //   printers [{ name, driver, port, shared, isDefault, network, status }]
+  printers            Json?
+  printersCollectedAt DateTime?
 
   // When the last full inventory pass landed. Null means the endpoint has
   // never run one: its installer predates this feature and needs re-running.

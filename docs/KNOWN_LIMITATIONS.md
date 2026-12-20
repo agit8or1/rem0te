@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (39)
+## Missing (35)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -28,15 +28,11 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Object storage | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). No object-storage client in the API. | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Failure reporting | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Privacy controls | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
-| P2 | Printer inventory | Not collected and not on the roadmap (only the Print Spooler start action exists). |  |
 | P3 | Feature upgrades as a separate explicit policy | Feature upgrades are deliberately never installed; there is no feature-upgrade policy and no roadmap item. pm.os-servicing-visible (0.237) only reports out-of-servicing builds. | Real Win10->11 / 23H2->24H2 lab |
 | P3 | User deferral limits | The user cannot postpone a restart; no deferral counter. Not on the roadmap. |  |
 | P3 | Rollback workflows | No KB uninstall; documented as manual. Not on the roadmap. | Real Windows to prove wusa/DISM removal |
 | P3 | Publisher verification | Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap. |  |
 | P3 | Vendor rollback | Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap. |  |
-| P4 | Windows 10: agent removal | No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap. |  |
-| P4 | Windows 11: agent removal | No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap. |  |
-| P4 | Windows Server: agent removal | As for desktops. |  |
 | P5 | macOS enrollment and administration | Apple MDM covers iOS/iPadOS only; Macs get only the read-only shell agent. No roadmap item for macOS MDM. | Apple MDM prerequisites plus a test Mac |
 | P5 | Configuration profiles | Profiles are listed, never installed; Android policy is fixed to reporting. Not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Managed app deployment | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites'); Apple VPP/Apps and Books, managed Google Play |
@@ -73,7 +69,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (70)
+## Partial (73)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -98,6 +94,9 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Available version identification | The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version. |  |
 | P3 | Unsupported version reporting | Outdated-vs-catalog and NVD CVE possible matches; no end-of-life/unsupported-version feed. | Real NVD lookups (sec.vuln-third-party-lab) |
 | P3 | Extensible admin catalog format | Admins add entries by hand or from winget manifests; no import/export file format and no non-winget package type. |  |
+| P4 | Windows 10: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
+| P4 | Windows 11: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
+| P4 | Windows Server: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | P4 | Ubuntu LTS: monitoring | Offline, disk, CPU, memory, restart pending only. | A real Ubuntu LTS host under systemd as root |
 | P4 | Ubuntu LTS: updates | Read-only pending list from the package cache; installing is future scope (read-only agent). | A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future) |
 | P4 | Ubuntu LTS: diagnostics | No diagnostics catalog; only security facts in the inventory. Security reads also run on GitHub's ubuntu-latest (lab-posix.yml). | A real Ubuntu LTS host under systemd as root |
@@ -163,7 +162,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (132)
+## Simulated only (133)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -178,6 +177,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Scheduled access restrictions | Assignments and per-device grants carry dates and weekly windows checked at launch. The unit test the file names (unit-schedule-and-session-state.mjs) does not exist; coverage is via e2e suites. Starts only, never ends a Legacy session at window close. |  |
 | P1 | Optional secondary approval | Control access needs an independent approver; actions and patches go to the approval signer with one or two approvers. Two-person approval has never run in production. |  |
 | P1 | Fail closed when the provider can't enforce, with an explanation | Refused with a reason code and message, and the Settings/device pages draw what each connect path enforces. Clipboard/file/duration are not refused but shown as unenforced/advisory, so fail-closed covers view-only and consent only. |  |
+| P2 | Printer inventory | 0.240 (dm.printer-inventory, §236): name, driver, port, shared, default, network or local and status, configuration only (no job, document name, owner or count). Windows collector run under PowerShell over fixture Win32_Printer output; Linux and macOS against a stubbed lpstat, which gives no driver or shared flag. Shown on the Overview tab; changes are history. | A real Windows, Linux and macOS computer with printers |
 | P2 | Cross-customer prevention | Every route family refuses another customer's computer (404); scratch database only. |  |
 | P3 | Windows Server | Scan lab-proven on GitHub's Server runner; no install on Server ever. | Windows Server lab install run |
 | P3 | Maintenance windows | Signed install and restart windows. A production policy has run its Saturday window (pm.os-servicing-visible note) but installed nothing. | Real pilot |

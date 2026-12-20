@@ -1083,7 +1083,7 @@ export function dueLevels(levels: NotifyLevel[], alert: { severity: Severity; no
 
 // ── Inventory change history ────────────────────────────────────────────────
 
-export interface Change { category: 'hardware' | 'os' | 'disk' | 'network' | 'software'; change: 'added' | 'removed' | 'changed'; subject: string; before: string | null; after: string | null }
+export interface Change { category: 'hardware' | 'os' | 'disk' | 'network' | 'software' | 'printer'; change: 'added' | 'removed' | 'changed'; subject: string; before: string | null; after: string | null }
 
 const HW_FIELDS: [keyof InvSnapshot, Change['category'], string][] = [
   ['manufacturer', 'hardware', 'Manufacturer'], ['model', 'hardware', 'Model'], ['serialNumber', 'hardware', 'Serial number'],
@@ -1099,6 +1099,8 @@ export interface InvSnapshot {
   disks?: { drive: string; totalBytes: number | null }[] | null;
   networks?: { name: string; mac: string | null }[] | null;
   software?: { name: string; version: string | null; publisher: string | null }[] | null;
+  /** 0.240 (dm.printer-inventory): compared only when both passes carried a list. */
+  printers?: { name: string; driver: string | null; port: string | null }[] | null;
 }
 
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v));
@@ -1144,7 +1146,68 @@ export function diffInventory(before: InvSnapshot | null, after: InvSnapshot): C
     }
     for (const [k, x] of B) if (!A.has(k)) out.push({ category: 'software', change: 'removed', subject: x.name, before: x.version, after: null });
   }
+  // 0.240 (dm.printer-inventory): a queue added or removed, or its driver or
+  // port changed. Status and the default printer move all day and are not
+  // history. A list the older pass did not have (an agent before 0.240, or a
+  // Print Spooler that was stopped) is a baseline, not a run of additions.
+  if (after.printers && before.printers) {
+    const B = new Map(before.printers.map((x) => [x.name.toLowerCase(), x])), A = new Map(after.printers.map((x) => [x.name.toLowerCase(), x]));
+    const how = (x: { driver: string | null; port: string | null }) => [x.driver, x.port].filter(Boolean).join(' on ') || null;
+    for (const [k, x] of A) {
+      const o = B.get(k);
+      if (!o) out.push({ category: 'printer', change: 'added', subject: x.name, before: null, after: how(x) });
+      else if ((o.driver ?? '') !== (x.driver ?? '') || (o.port ?? '') !== (x.port ?? '')) out.push({ category: 'printer', change: 'changed', subject: x.name, before: how(o), after: how(x) });
+    }
+    for (const [k, x] of B) if (!A.has(k)) out.push({ category: 'printer', change: 'removed', subject: x.name, before: how(x), after: null });
+  }
   return out.slice(0, LIMITS.changesPerPass);
+}
+
+/**
+ * One print queue from the inventory pass (0.240, dm.printer-inventory).
+ * Configuration only: no document, job name, owner or job count is
+ * collected or kept, because a job name is whatever the person printed.
+ */
+export interface InventoryPrinter {
+  name: string; driver: string | null; port: string | null;
+  shared: boolean | null; isDefault: boolean | null; network: boolean | null;
+  status: (typeof PRINTER_STATUS)[number];
+}
+/** The words a printer's status is kept as. Anything else is `unknown`. */
+export const PRINTER_STATUS = ['idle', 'printing', 'warming_up', 'stopped', 'offline', 'disabled', 'other', 'unknown'] as const;
+/** Win32_Printer.PrinterStatus, by its documented numbers. */
+const WIN32_PRINTER_STATUS: Record<number, (typeof PRINTER_STATUS)[number]> = { 1: 'other', 2: 'unknown', 3: 'idle', 4: 'printing', 5: 'warming_up', 6: 'stopped', 7: 'offline' };
+/** At most this many queues are kept from one pass. */
+export const PRINTERS_MAX = 64;
+const boolOrNull = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+
+/**
+ * The printer list from the inventory pass, clamped. Undefined (not an empty
+ * list) when the agent sent none: an agent before 0.240, or a Print Spooler
+ * that did not answer, is "not known", never "no printers". Windows sends the
+ * Win32_Printer status number and its offline flag; the Linux and macOS
+ * agents send a word from PRINTER_STATUS. Duplicate names keep the first.
+ */
+export function sanitizePrinters(v: unknown): InventoryPrinter[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: InventoryPrinter[] = [];
+  const seen = new Set<string>();
+  for (const x of v.slice(0, PRINTERS_MAX * 2)) {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const name = cleanStr(o.name, 128);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    let status: InventoryPrinter['status'] = 'unknown';
+    if (typeof o.status === 'number' && Number.isInteger(o.status)) status = WIN32_PRINTER_STATUS[o.status] ?? 'unknown';
+    else if (typeof o.status === 'string' && (PRINTER_STATUS as readonly string[]).includes(o.status)) status = o.status as InventoryPrinter['status'];
+    if (o.offline === true) status = 'offline';
+    out.push({
+      name, driver: cleanStr(o.driver, 128), port: cleanStr(o.port, 128),
+      shared: boolOrNull(o.shared), isDefault: boolOrNull(o.isDefault), network: boolOrNull(o.network), status,
+    });
+    if (out.length >= PRINTERS_MAX) break;
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

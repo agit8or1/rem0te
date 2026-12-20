@@ -31,6 +31,9 @@
 //	rem0te-agent.exe rustdesk-preflight                  read-only RustDesk readiness preflight for Managed Secure Access (heartbeat, v0.69)
 //	rem0te-agent.exe msa-poller                          Managed Secure Access grant poller; only on a computer the portal says is managed (heartbeat msaPoll, v0.72)
 //	rem0te-agent.exe remote-worker                       the background terminal; only while the portal has one waiting (heartbeat remotePoll, v0.77)
+//	rem0te-agent.exe uninstall [--yes] [--keep-rustdesk | --remove-rustdesk]
+//	                                                     remove the agent: an elevated administrator at the computer,
+//	                                                     never SYSTEM; RustDesk is kept unless asked (0.240, §236)
 //
 // `chat` (the 0.34 chat host) is kept as another name for `tray-host`, for a
 // heartbeat written by an older portal. The 0.34 chat window (`chat-window`)
@@ -227,6 +230,11 @@ func subcommand(args []string) int {
 	}
 	if args[0] == "remote-worker" {
 		return cmdRemoteWorker(args[1:])
+	}
+	// 0.240 (§236): works on any build, with or without a trust root: it
+	// verifies nothing and runs nothing the portal sends.
+	if args[0] == "uninstall" {
+		return cmdUninstall(args[1:])
 	}
 	if args[0] == "tray-host" || args[0] == "chat" {
 		return cmdTrayHost(args[1:])

@@ -259,6 +259,7 @@ inventory_json() {
   jstr biosVersion "$(dmi bios_version 128)"; jstr biosDate "$bios_date"
   jstr cpuModel "$(txt "$cpu_model" 128)"; jnum cpuCores "$cores"; jnum cpuThreads "$threads"; jnum cpuMhz "$mhz"
   jnum memoryTotalMb "$mem_total"; jnum memoryFreeMb "$mem_free"
+  printers_fields
   security_fields
   printf ',"disks":[%s]' "$(disks_json)"
   software_fields

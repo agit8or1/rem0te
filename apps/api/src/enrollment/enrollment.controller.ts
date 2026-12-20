@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { EnrollmentService } from './enrollment.service';
-import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto } from './dto/enrollment.dto';
+import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto, AgentRemovedDto } from './dto/enrollment.dto';
 import { ChatService } from '../chat/chat.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -171,6 +171,19 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   async confirmRotation(@Body() body: ConfirmRotationDto) {
     const result = await this.enrollment.confirmRotation(body.rustdeskId, body.sha256, body.agentSecret);
     return { success: true, data: result };
+  }
+
+  // Public endpoint — the signed Windows agent's last report (0.240, §236):
+  // an administrator at the computer removed it with `rem0te-agent.exe
+  // uninstall`. Device secret required; audited, and nothing else changes:
+  // archiving or forgetting the computer stays a separate step.
+  @ObjectScope('credential')
+  @Post('agent-removed')
+  @Public()
+  @RateLimit(10)
+  @HttpCode(HttpStatus.OK)
+  async agentRemoved(@Body() dto: AgentRemovedDto) {
+    return { success: true, data: await this.enrollment.agentRemoved(dto) };
   }
 
   // Public endpoint — device-secret rotation (0.201, §198): the agent, with

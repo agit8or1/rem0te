@@ -18,15 +18,15 @@ A capability is not production-ready because its code exists or because a simula
 | Scope | Capabilities | Development | Automated tests | Integration | Real device | Production |
 |---|---|---|---|---|---|---|
 | Phase 1: remote desktop and support | 55 | 55% | 53% | 31% | 11% | 11% |
-| Phase 2: background management | 24 | 92% | 96% | 88% | 88% | 83% |
+| Phase 2: background management | 24 | 96% | 100% | 92% | 88% | 83% |
 | Phase 3: patch management | 39 | 78% | 85% | 69% | 8% | 8% |
-| Phase 4: cross-platform | 90 | 73% | 83% | 63% | 20% | 20% |
+| Phase 4: cross-platform | 90 | 75% | 87% | 63% | 20% | 20% |
 | Phase 5: mobile device management | 18 | 58% | 67% | 39% | 0% | 0% |
 | Phase 6: monitoring and automation | 41 | 77% | 90% | 63% | 28% | 22% |
 | Phase 7: endpoint security | 21 | 62% | 71% | 48% | 26% | 5% |
 | Phase 9: scalability and reliability | 24 | 83% | 46% | 67% | 8% | 8% |
 | Phase 10: user experience | 22 | 80% | 86% | 68% | 27% | 23% |
-| **All** | **334** | **72%** | **76%** | **59%** | **22%** | **19%** |
+| **All** | **334** | **73%** | **77%** | **59%** | **22%** | **19%** |
 
 Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIENTST0R_COMPATIBILITY.md); Phase 11 is how every release is made ([RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)).
 
@@ -35,13 +35,13 @@ Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIEN
 | Status | Capabilities |
 |---|---|
 | Validated on real machines | 64 |
-| Simulated only | 132 |
+| Simulated only | 133 |
 | Implemented, not tested | 10 |
-| Partial | 70 |
+| Partial | 73 |
 | Frontend only | 0 |
 | Backend only | 0 |
 | Planned | 19 |
-| Missing | 39 |
+| Missing | 35 |
 
 ## The roadmap's own indicators
 

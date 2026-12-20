@@ -1125,15 +1125,20 @@
    "phase": "P2",
    "area": "Background management",
    "capability": "Printer inventory",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Win32_Printer/Get-Printer in apps/api/src or tools/windows-installer"
+    "apps/api/src/public/windows-script.ts (Get-Rem0teInventory: Win32_Printer, 0.240)",
+    "apps/api/src/public/posix-agent.ts (printers_fields: lpstat -p -d -v)",
+    "apps/api/scripts/unit-printers.mjs",
+    "apps/api/scripts/e2e-monitoring.mjs",
+    "apps/api/scripts/e2e-linux-agent.mjs",
+    "apps/api/scripts/e2e-macos-agent.mjs"
    ],
-   "notes": "Not collected and not on the roadmap (only the Print Spooler start action exists).",
-   "blocker": null
+   "notes": "0.240 (dm.printer-inventory, §236): name, driver, port, shared, default, network or local and status, configuration only (no job, document name, owner or count). Windows collector run under PowerShell over fixture Win32_Printer output; Linux and macOS against a stubbed lpstat, which gives no driver or shared flag. Shown on the Overview tab; changes are history.",
+   "blocker": "A real Windows, Linux and macOS computer with printers"
   },
   {
    "id": "P2-background-management-logged-in-users",
@@ -2087,16 +2092,18 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Windows 10: agent removal",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/deployment.md:158 (.msi uninstall never removes the agent)",
-    "tools/windows-installer/main.go (no uninstall subcommand)"
+    "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
+    "tools/windows-installer/internal/agent/uninstall_test.go",
+    "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
    ],
-   "notes": "No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap.",
-   "blocker": null
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
    "id": "P4-cross-platform-windows-11-install",
@@ -2244,16 +2251,18 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Windows 11: agent removal",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/deployment.md:158 (.msi uninstall never removes the agent)",
-    "tools/windows-installer/main.go (no uninstall subcommand)"
+    "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
+    "tools/windows-installer/internal/agent/uninstall_test.go",
+    "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
    ],
-   "notes": "No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap.",
-   "blocker": null
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
    "id": "P4-cross-platform-windows-server-install",
@@ -2397,15 +2406,18 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Windows Server: agent removal",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "tools/windows-installer/main.go"
+    "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
+    "tools/windows-installer/internal/agent/uninstall_test.go",
+    "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
    ],
-   "notes": "As for desktops.",
-   "blocker": null
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-install",

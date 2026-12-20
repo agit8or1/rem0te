@@ -428,6 +428,35 @@ async function main() {
     check((await audits('AGENT_RELAY_REPINNED', w2.id)).length === before2, 'a standard agent\'s report is not a signed re-pin and audits nothing');
   }
 
+  section('The signed agent\'s last report after `uninstall` is audited, and changes nothing else (0.240, §236)');
+  {
+    const body = { rustdeskId: wSigned.rid, agentSecret: wSigned.secret, operator: 'CONTOSO\\admin', rustdesk: 'kept', leftovers: 2, failed: 0 };
+    const epBefore = await prisma.endpoint.findUnique({ where: { id: wSigned.id } });
+    const nodeBefore = await prisma.rustdeskNode.findUnique({ where: { endpointId: wSigned.id } });
+    const before = (await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length;
+    let r = await req('POST', '/enrollment/agent-removed', { body: { ...body, agentSecret: 'f'.repeat(64) } });
+    check(r.status === 401 && (await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length === before, 'a wrong device secret is refused and records no removal', msg(r));
+    check((await audits('ENDPOINT_HEARTBEAT_REJECTED', wSigned.id)).some((a) => a.metadata?.reason === 'agent_removed_unauthenticated'), 'and the refusal is audited as such');
+    r = await req('POST', '/enrollment/agent-removed', { body: { ...body, rustdeskId: '999999999' } });
+    check(r.status === 401, 'an unknown RustDesk ID is refused', msg(r));
+    for (const [what, bad] of [['an operator outside the account charset', { operator: 'x"; del C:\\' }], ['an unknown RustDesk outcome', { rustdesk: 'deleted' }], ['a negative count', { leftovers: -1 }], ['a path the report never carries', { path: 'C:\\Program Files\\Rem0te' }], ['an error text', { error: 'access denied' }]]) {
+      r = await req('POST', '/enrollment/agent-removed', { body: { ...body, ...bad } });
+      check(r.status === 400, `${what} is refused (400)`, msg(r));
+    }
+    check((await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length === before, 'nothing refused was recorded');
+    r = await req('POST', '/enrollment/agent-removed', { body });
+    const a = await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id);
+    check(r.status === 200 && r.data?.recorded === true && a.length === before + 1, 'the report is accepted and recorded once', msg(r));
+    check(a[0].actorId == null && a[0].customerId === epBefore.customerId && a[0].metadata?.reportedBy === 'device' && a[0].metadata?.operator === 'CONTOSO\\admin' && a[0].metadata?.rustdesk === 'kept' && a[0].metadata?.leftovers === 2 && a[0].metadata?.failed === 0,
+      'as the computer\'s report (no actor), in its business, with the operator, RustDesk outcome and counts', JSON.stringify(a[0]?.metadata));
+    const epAfter = await prisma.endpoint.findUnique({ where: { id: wSigned.id } });
+    const nodeAfter = await prisma.rustdeskNode.findUnique({ where: { endpointId: wSigned.id } });
+    check(!!epAfter && epAfter.status === epBefore.status && epAfter.isManaged === epBefore.isManaged && epAfter.customerId === epBefore.customerId && nodeAfter?.agentSecretHash === nodeBefore?.agentSecretHash,
+      'the computer\'s record, business and device secret are unchanged: archiving it is a separate step');
+    r = await req('POST', '/enrollment/agent-removed', { body: { ...body, rustdesk: 'removed', leftovers: 0 } });
+    check(r.status === 200 && (await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length === before + 2, 'a second report (a second run) is a second row');
+  }
+
   // ── Bulk ───────────────────────────────────────────────────────────────────
   section('Bulk: agent.migrate and agent.update, per-computer results');
   {

@@ -69,7 +69,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 2: background management
 
-24 capabilities. Development 92%, automated 96%, real device 88%, production 83%.
+24 capabilities. Development 96%, automated 100%, real device 88%, production 83%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -84,7 +84,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Background management | Disk utilization | Validated on real machines | yes | yes | roadmap: dm.metrics, mon.basic (windows validated/production) |  |
 | Background management | Network config | Validated on real machines | yes | yes | roadmap: dm.diagnostics (network adapters on the fleet); catalog.ts:376 network_adapters, :418 route_table |  |
 | Background management | Connectivity diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics-palette (validated/lab); catalog.ts:346 network_connectivity, :351 dns_resolution, :408 dns_lookup, :413 tcp_port | Desktop run |
-| Background management | Printer inventory | Missing | no | no | no Win32_Printer/Get-Printer in apps/api/src or tools/windows-installer |  |
+| Background management | Printer inventory | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0teInventory: Win32_Printer, 0.240); apps/api/src/public/posix-agent.ts (printers_fields: lpstat -p -d -v) | A real Windows, Linux and macOS computer with printers |
 | Background management | Logged-in users | Validated on real machines | yes | yes | apps/api/src/public/windows-script.ts:1485 (loggedOnUser); catalog.ts:443 signed_in_sessions (palette, lab) |  |
 | Background management | Hardware info | Validated on real machines | yes | yes | roadmap: dm.inventory (validated/production) |  |
 | Background management | Pending reboot | Validated on real machines | yes | yes | catalog.ts:361 reboot_status; roadmap: pm.scan, mon.basic (validated/production) |  |
@@ -146,7 +146,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 4: cross-platform
 
-90 capabilities. Development 73%, automated 83%, real device 20%, production 20%.
+90 capabilities. Development 75%, automated 87%, real device 20%, production 20%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -159,7 +159,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows 10: diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics (production), dm.diagnostics-palette (lab, Server only) |  |
 | Cross-platform | Windows 10: admin operations | Simulated only | yes | no | roadmap: sc.run, ra.terminal, au.service-process (lab on Server), pm.software-remove (one fleet removal), sec.signer (production direct mode); roadmap: agent.windows-fixes-desktop (not_started) | Windows 10/11 desktop with a standard user |
 | Cross-platform | Windows 10: agent updates | Validated on real machines | yes | yes | roadmap: dm.agent-update (windows production: ten self-updates, nine migrations); dm.signed-releases (production) |  |
-| Cross-platform | Windows 10: agent removal | Missing | no | no | docs/deployment.md:158 (.msi uninstall never removes the agent); tools/windows-installer/main.go (no uninstall subcommand) |  |
+| Cross-platform | Windows 10: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | Cross-platform | Windows 11: install | Validated on real machines | yes | yes | roadmap: dm.enrolment (windows production); docs/readiness.md fleet table (Win11 Pro 22000, 22631, 26100) |  |
 | Cross-platform | Windows 11: enrollment | Validated on real machines | yes | yes | roadmap: dm.enrolment (validated/production); docs/readiness.md fleet table (Win11 Pro 22000, 22631, 26100) |  |
 | Cross-platform | Windows 11: inventory | Validated on real machines | yes | yes | roadmap: dm.inventory (validated/production); readiness.md: 430 inventory passes |  |
@@ -169,7 +169,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows 11: diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics (production), dm.diagnostics-palette (lab, Server only) |  |
 | Cross-platform | Windows 11: admin operations | Simulated only | yes | no | roadmap: sc.run, ra.terminal, au.service-process (lab on Server), pm.software-remove (one fleet removal), sec.signer (production direct mode); roadmap: agent.windows-fixes-desktop (not_started) | Windows 10/11 desktop with a standard user |
 | Cross-platform | Windows 11: agent updates | Validated on real machines | yes | yes | roadmap: dm.agent-update (windows production: ten self-updates, nine migrations); dm.signed-releases (production) |  |
-| Cross-platform | Windows 11: agent removal | Missing | no | no | docs/deployment.md:158 (.msi uninstall never removes the agent); tools/windows-installer/main.go (no uninstall subcommand) |  |
+| Cross-platform | Windows 11: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | Cross-platform | Windows Server: install | Simulated only | yes | no | docs/readiness.md ('No Windows Server ... has ever been enrolled'); apps/api/scripts/e2e-windows-verified-install.mjs (pwsh on Linux) | Windows Server VM |
 | Cross-platform | Windows Server: enrollment | Simulated only | yes | no | docs/readiness.md | Windows Server VM |
 | Cross-platform | Windows Server: inventory | Simulated only | yes | no | roadmap: dm.inventory (windows grade from desktops) | Windows Server VM |
@@ -179,7 +179,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows Server: diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics-palette (validated/lab, Windows Server); .github/workflows/lab-windows.yml |  |
 | Cross-platform | Windows Server: admin operations | Validated on real machines | yes | yes | roadmap: ra.terminal, ra.files, sc.run, au.service-process, pm.software-remove (validated/lab on Server) |  |
 | Cross-platform | Windows Server: agent updates | Simulated only | yes | no | apps/api/scripts/e2e-signed-updates.mjs, e2e-signed-release.mjs | Windows Server VM |
-| Cross-platform | Windows Server: agent removal | Missing | no | no | tools/windows-installer/main.go |  |
+| Cross-platform | Windows Server: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | Cross-platform | Ubuntu LTS: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Ubuntu LTS: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux) | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Ubuntu LTS: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real Ubuntu LTS host under systemd as root |

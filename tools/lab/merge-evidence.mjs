@@ -16,6 +16,7 @@
 //   security-lab-os.json          that runner's Windows edition and build
 //   install-detect-evidence.jsonl install detection over a real snapshot and software list (0.181.0)
 //   install-detect-os.json        that runner's Windows edition and build
+//   uninstall-evidence.jsonl      rem0te-agent.exe uninstall from its installed path (0.240, §236)
 //
 // Every result is { id, status: pass|fail|skip, detail, real, os }. For the
 // RustDesk rows, "fail" means RustDesk did not do what was asked — a finding,
@@ -236,6 +237,18 @@ if (idFile) {
     if (/the runner wrote nothing/.test(String(r.detail))) problems.push(`install detection: ${r.id}: ${String(r.detail).slice(0, 300)}`);
   }
 } else problems.push('no install detection evidence (install-detect-evidence.jsonl)');
+
+// ── Removing the agent (0.240, §236) ────────────────────────────────────────
+// TestLabAgentUninstall on its own runner: one line. A missing part is a
+// broken lab; a failed run is a finding.
+const unFile = files.find((p) => /uninstall-evidence\.jsonl$/.test(p));
+if (unFile) {
+  for (const line of readFileSync(unFile, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    add(r.id, r.status, r.detail, null, r.real);
+  }
+} else problems.push('no agent removal evidence (uninstall-evidence.jsonl)');
 
 const evidence = {
   schema: 'rem0te-lab-evidence/1',

@@ -334,6 +334,16 @@
     {
       "tool": "semgrep",
       "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/uninstall_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the uninstall command (0.240, §236) runs RustDesk's own uninstaller at installedRustdeskExe() (%ProgramFiles%\\RustDesk) with the constant --uninstall, only when asked (--remove-rustdesk), as an elevated administrator at the computer, never as SYSTEM.",
+      "evidence": "The same pattern as action_windows.go's --get-id site, triaged as a false positive (code-scanning alerts #46, #47, 2026-12-11). Reviewed 2026-12-20 when 0.240 added it; the path is a fixed install location, the argument a constant, and no shell is involved. Inline: an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)",
+      "owner": "agit8or1",
+      "review": "2027-06-20"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
       "path": "tools/windows-installer/cmd/rem0te-tray/main_windows.go",
       "count": 1,
       "reason": "Absolute or fixed program, argument array, no shell: the tray starts its own executable for the chat window with --chat-window and the pinned portal (§45, §55).",

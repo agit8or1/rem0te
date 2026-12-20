@@ -1154,6 +1154,14 @@ jobs:
       - name: Software deployment tests
         run: node apps/api/scripts/unit-software.mjs
 
+      # Printer inventory (0.240, §236, dm.printer-inventory): the sanitiser
+      # (seven configuration fields, never a job, document or owner; "not
+      # sent" stays unknown), printer change history, and, with the runner's
+      # pwsh, the served Windows collector over fixture Win32_Printer output
+      # and over a Print Spooler that does not answer.
+      - name: Printer inventory tests
+        run: node apps/api/scripts/unit-printers.mjs
+
       # Service control and ending a process (0.45): the closed parameters and
       # charsets, the protected lists and refusal rules against the agent's Go
       # source, the request DTOs (nothing but the row, the op and a window),
@@ -1887,6 +1895,10 @@ jobs:
       # And the relay on the install command line (0.217, §212): the
       # command's relay pinned over the portal's, a mismatch reported, every
       # malformed flag refused (internal/agent/agent_test.go).
+      # And removing the agent at the computer (0.240, §236): SYSTEM and an
+      # unelevated token refused before anything changes, exact names only,
+      # links never followed, RustDesk kept unless asked
+      # (internal/agent/uninstall_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

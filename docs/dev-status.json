@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.239.0",
+  "version": "0.240.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 482,
-    "development": 89,
+    "items": 485,
+    "development": 88,
     "testing": 49,
     "readiness": 11
   },
-  "tracked": 529,
+  "tracked": 532,
   "futureItems": 47,
-  "grades": 496,
+  "grades": 501,
   "levels": {
     "implementation": {
-      "complete": 444,
-      "substantial": 0,
+      "complete": 445,
+      "substantial": 3,
       "partial": 0,
       "early": 0,
-      "not_started": 52
+      "not_started": 53
     },
     "testing": {
       "validated": 67,
-      "automated": 359,
-      "none": 70
+      "automated": 363,
+      "none": 71
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 429
+      "none": 434
     }
   },
   "builtUntested": [
@@ -406,6 +406,10 @@
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
     "pm.os-servicing-visible",
+    "dm.printer-inventory (windows)",
+    "dm.printer-inventory (linux)",
+    "dm.printer-inventory (macos)",
+    "dm.windows-agent-removal",
     "mon.disk-forecast",
     "ops.sizing-calculator",
     "ux.groups-search-views",
@@ -450,12 +454,16 @@
     "ra.support-invitations",
     "ra.session-transfer-collaboration",
     "ra.rustdesk-session-features-real",
-    "dm.printer-inventory",
+    "dm.printer-inventory (linux)",
+    "dm.printer-inventory (macos)",
+    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-policy",
     "pm.user-deferral",
     "pm.update-rollback",
     "sw.third-party-catalog",
     "dm.windows-agent-removal",
+    "dm.windows-agent-removal-console",
+    "dm.agent-removed-on-device-page",
     "mdm.macos-and-profiles",
     "mon.disk-forecast-posix-volumes",
     "mon.snmp-network",
@@ -707,24 +715,24 @@
     {
       "id": "windows",
       "title": "Windows agent",
-      "items": 27,
+      "items": 28,
       "development": 100,
-      "testing": 88,
-      "readiness": 64
+      "testing": 87,
+      "readiness": 62
     },
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 7,
-      "development": 100,
+      "items": 8,
+      "development": 96,
       "testing": 50,
       "readiness": 0
     },
     {
       "id": "macos",
       "title": "macOS agent",
-      "items": 7,
-      "development": 100,
+      "items": 8,
+      "development": 96,
       "testing": 50,
       "readiness": 0
     }
@@ -733,10 +741,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 20,
-      "development": 80,
-      "testing": 55,
-      "readiness": 26
+      "items": 23,
+      "development": 76,
+      "testing": 52,
+      "readiness": 23
     },
     {
       "id": "remote-access",
@@ -4771,6 +4779,14 @@
       "id": "dm.printer-inventory",
       "area": "device-management",
       "scope": "current",
+      "development": 83.3,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.printer-inventory-per-user",
+      "area": "device-management",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -4809,6 +4825,22 @@
     },
     {
       "id": "dm.windows-agent-removal",
+      "area": "device-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.windows-agent-removal-console",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.agent-removed-on-device-page",
       "area": "device-management",
       "scope": "current",
       "development": 0,
