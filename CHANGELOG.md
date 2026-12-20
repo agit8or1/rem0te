@@ -5,6 +5,78 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.242.0] — 2026-12-20 · *Lodestar*
+
+**Application end of support: which installed applications their vendor has stopped fixing, or will within 90 days, on each computer and across the fleet. The dates come from a bundled table where every date has its source (§238, `sec.app-lifecycle`).**
+
+**The gap.** Since 0.237 a Windows build past its end of servicing has been called out in Diagnostics and in patching. An installed application had nothing similar. SQL Server 2014, Office 2016 or a Python 3.8 left on a server read as nothing at all. The Phase 0 competitive review recorded the capability as *missing*.
+
+**The table.** `apps/api/src/security-center/app-lifecycle.ts` is bundled with Rem0te and never fetched: no outside service is asked anything, at runtime or at build. It covers Windows installs of six product families:
+- Microsoft Office (perpetual): 2010, 2013, 2016, 2019, 2021 / LTSC 2021, 2024 / LTSC 2024;
+- SQL Server: 2012 to 2025;
+- .NET (Core) runtimes: .NET Core 2.1 and 3.1, .NET 5 to 10;
+- Python: 2.7, 3.5 to 3.15;
+- Node.js: 12 to 26;
+- PHP: 5.6, 7.0 to 8.5.
+
+Every product and line carries the vendor's own https page. Every date was read from that page on 2026-12-20, the table's `checked` date. Microsoft's pages give each end as an instant early the next morning, Pacific time. The table records the last day covered, as the Windows table does: SQL Server 2016's `7/15/2026 6:59:59 AM` is `2026-07-14`. Python gives its future ends only as a month (`2027-10`), and the table keeps the month. Such a line counts as *ending* from 90 days before the month starts, and *ended* only once the month is over.
+
+**What was left out, and why.** No date was invented.
+- **Adobe Acrobat and Reader:** the vendor's EOL matrix answered 403 to an automated read.
+- **Java:** Oracle publishes paid-support tiers to the month, and Temurin publishes "at least" dates.
+- **Microsoft 365 Apps:** it is serviced by channel, with no single end date per version.
+- **7-Zip:** there is no published policy.
+
+All four are now `sec.app-lifecycle-coverage`.
+
+**Matching.** A program is matched by its display name and version, as the software inventory already stores them (0.29). There is no new collector and no new field. The patterns are the names these vendors' Windows installers register, such as `Microsoft SQL Server 2019 (64-bit)`, `Microsoft .NET Runtime - 8.0.11 (x64)` and `Python 3.11.4 (64-bit)`. Look-alikes are refused: Microsoft 365 Apps, Visio and Project, proofing tools, SQL Server's client components and Management Studio, the .NET SDKs and the .NET Framework, and Python's Launcher and installer parts. The .NET line comes from the name, because the version column of those packages is not the runtime's.
+
+**States.** Each match is one of four:
+- *End of support:* the vendor's last day has passed.
+- *Ends within 90 days.*
+- *Supported (vendor date):* the line is in the table with a date more than 90 days away.
+- *Unknown:* the product is recognised but its line is not in the table, or no line could be read.
+
+**Unknown is never "supported".** A program the table does not recognise gets no state and is only counted, as *not in the table*. Once the table is more than a year old, every match is Unknown, as the Windows table does. A device is Unknown when it has no inventory, when its inventory is more than 36 hours old (its matches are shown as unconfirmed and not counted), or when the table is stale. Linux and macOS devices are *Not assessed*: a distribution backports fixes to its Python, Node.js or PHP long after the upstream end of life, so upstream dates would be wrong there. *None found* is decided last, and says nothing about programs the table does not cover.
+
+**Where it shows.**
+- **The fleet:** the Vulnerabilities page has an *End of support* view, by product line (devices, date, vendor page and date checked) or by device. A summary counts every state, and *What the table covers* lists the whole table. The route is `GET /security/compliance/application-lifecycle`, under `security:view` through the Center's `scope()`. As with the Center's other level views, a Platform Admin may name a tenant and anyone else gets 404.
+- **The device:** the Security tab has an *Application end of support* card with each recognised program, its state, date and source link. The route is `GET /endpoints/:id/application-lifecycle`, under `computers:view` behind `assertEndpointInScope` and `endpointVisibilityWhere`, as the third-party card's route is.
+- Both routes are read-only and write nothing.
+
+**What it is not.** End of support is a vendor's statement that fixes stop. It is not a vulnerability finding: it is counted in no CVE figure and no score, and it cannot see paid extended support such as Microsoft's ESUs. Every response carries a statement saying it is not a substitute for a vulnerability-management or EDR product, and `docs/vulnerabilities.md` says the same.
+
+**Tests** (synthetic data only, never a real machine):
+- `unit-app-lifecycle.mjs` (new, in CI) passes 84/0. It covers:
+  - the table's validator, and that it refuses each defect;
+  - 16 real-shaped names and 19 look-alikes;
+  - the last day and the day after; 90 and 91 days before; a month date through and after its month;
+  - unknown lines, a stale table, and every device state.
+- A compiled matcher mutated to call an unlisted line *supported* fails 2 of those checks.
+- `e2e-app-lifecycle.mjs` (new, in `run-e2e.sh`, port 4981) passes 32/0 on a scratch API and database. Synthetic inventories sit in two businesses and a second tenant. It covers:
+  - each device state, with dates and sources;
+  - a business seeing only its own, and another business's device refused;
+  - another business or a tenant by id: 404;
+  - `security:view` required for the fleet view but not for the device card;
+  - unknown filters refused (400);
+  - a Platform Admin at tenant level.
+- Against 0.241's code, neither suite runs: the module and routes do not exist.
+- No browser test covers the view or the card; `e2e-ui.mjs` was not run for this release.
+
+**Invariant §238** pins the table's https sources and checked date, that the module imports nothing and reaches no network, the order that keeps Unknown ahead of *supported*, the device-state order, the routes' capabilities and scope, the statement, and the CI wiring. The allowlist of files that name `security:view` gains the new controller, with its reason, in this commit.
+
+**Roadmap.** `sec.app-lifecycle` is complete in implementation, with automated tests and readiness none. The display-name patterns were never read from a managed fleet's inventory, so real-device testing stays 0. Building it found four gaps, each now its own item:
+- no export, schedule or PDF section;
+- the products left out;
+- no recurring review of the table before it expires;
+- Linux and macOS.
+
+In the competitive data, *installed-app lifecycle* moves from missing to simulated. Area 24 (vulnerability management) keeps its judgement.
+
+A minor release: a new view, card and two routes.
+
+Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
+
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**

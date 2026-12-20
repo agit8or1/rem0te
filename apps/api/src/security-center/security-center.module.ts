@@ -21,6 +21,8 @@ import { VulnAssessService } from './vuln-assess.service';
 import { VulnExceptionsController } from './vuln-exceptions.controller';
 import { DeviceVulnAppsController, VulnAppsController } from './vuln-apps.controller';
 import { VulnAppsService } from './vuln-apps.service';
+import { AppLifecycleController, DeviceAppLifecycleController } from './app-lifecycle.controller';
+import { AppLifecycleService } from './app-lifecycle.service';
 import { VulnExceptionsService } from './vuln-exceptions.service';
 import { SecurityPoliciesController } from './security-policies.controller';
 import { SecurityPoliciesService } from './security-policies.service';
@@ -86,9 +88,11 @@ import { SecurityRemediationRequestsService } from './security-remediation-reque
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController, SecurityPolicyRolloutsController,
     SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController, SecurityScoreWeightsController, VulnExceptionsController,
     VulnAppsController, DeviceVulnAppsController,
+    // 0.242 (sec.app-lifecycle, §238): installed-application end of support, read-only, from the bundled table.
+    AppLifecycleController, DeviceAppLifecycleController,
     NvdKeyController, SecurityRemediationRequestsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyRolloutsService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService, NvdKeyService, VulnAppsService, SecurityRemediationRequestsService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyRolloutsService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService, NvdKeyService, VulnAppsService, SecurityRemediationRequestsService, AppLifecycleService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
   // 0.146: SecurityVulnerabilitiesService for a scheduled vulnerability export (ReportSchedulesService.deliver).

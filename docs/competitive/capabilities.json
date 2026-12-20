@@ -4502,16 +4502,18 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "installed-app lifecycle",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sec.vuln-third-party (CVE matching only)",
-    "grep: no end-of-life data for applications"
+    "roadmap: sec.app-lifecycle (complete/automated/none, 0.242)",
+    "apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238)",
+    "apps/api/scripts/unit-app-lifecycle.mjs",
+    "apps/api/scripts/e2e-app-lifecycle.mjs"
    ],
-   "notes": "Third-party apps are matched to CVEs but not to vendor end-of-support dates; not on the roadmap.",
-   "blocker": null
+   "notes": "0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage), no export (sec.app-lifecycle-exports). Lifecycle reporting, not vulnerability management or EDR.",
+   "blocker": "A real Windows fleet's software inventory, to confirm the display names match and nothing is missed"
   },
   {
    "id": "P7-endpoint-security-security-baselines",

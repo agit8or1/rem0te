@@ -10163,7 +10163,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -19901,6 +19902,52 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /run: node apps\/api\/scripts\/unit-support-invitations\.mjs/.test(read('.github/workflows/ci.yml')) && / support-invitations device-secret-rotation; do run/.test(read('scripts/run-e2e.sh'))
       && read('docs/security-invariants.md').includes('§237 (0.241)') && /## Support invitations \(0\.241\)/.test(read('docs/support-requests.md')), 'ci.yml / run-e2e.sh / docs');
   console.log('\n§237 Single-use, expiring support invitations (0.241)');
+}
+
+{
+  // §238 (0.242): installed-application end of support from a bundled, sourced table; unknown is never "supported".
+  const lib = read('apps/api/src/security-center/app-lifecycle.ts');
+  const svc = read('apps/api/src/security-center/app-lifecycle.service.ts');
+  const ctl = read('apps/api/src/security-center/app-lifecycle.controller.ts');
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const cat = lib.slice(lib.indexOf('export const LIFECYCLE_CATALOG'), lib.indexOf('// ── Matching'));
+  const products = cat.match(/^\s{4}id: '[a-z0-9-]+'/gm) ?? [];
+  const sources = [...cat.matchAll(/\bsource: ('[^'\n]*'|`[^`\n]*`|[^,}\n]+)/g)].map((m) => m[1].trim());
+  const reviewed = (lib.match(/export const LIFECYCLE_TABLE_REVIEWED = '([0-9-]+)';/) ?? [])[1];
+  check('§238: every catalog product and line has an https source (a literal or Microsoft\'s https lifecycle base) and the checked date, a real day',
+    products.length >= 6 && sources.length > products.length
+      && sources.every((v) => /^'https:\/\/[^']+'$/.test(v) || /^`\$\{MS\}[a-z0-9-]+`$/.test(v))
+      && /^const MS = 'https:\/\/learn\.microsoft\.com\/en-us\/lifecycle\/products\/';$/m.test(lib)
+      && (cat.match(/checked: CHECKED,/g) ?? []).length === products.length && /^const CHECKED = LIFECYCLE_TABLE_REVIEWED;$/m.test(lib)
+      && /^20[0-9]{2}-[01][0-9]-[0-3][0-9]$/.test(reviewed ?? '') && !Number.isNaN(Date.parse(`${reviewed}T00:00:00Z`))
+      && [...cat.matchAll(/endsOn: '([^']+)'/g)].every((m) => /^20[0-9]{2}-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?$/.test(m[1])), 'app-lifecycle.ts LIFECYCLE_CATALOG');
+  check('§238: the table is bundled: app-lifecycle.ts imports nothing, and neither it nor the service reaches the network',
+    !/^\s*import\b/m.test(strip(lib)) && !/\bfetch\(|https?\.request|safe-https|axios|\.\/feeds\//.test(strip(lib) + strip(svc)), 'app-lifecycle.ts / service');
+  const mp = lib.slice(lib.indexOf('export function matchProgram('), lib.indexOf('// ── Per device'));
+  check('§238: an unmatched program gets no state; a line not in the table, or a stale table, is unknown; "supported" only last, after a sourced date',
+    inOrder(mp, 'if (!p) return null;', 'if (!line) return unknown(', 'if (!row) return unknown(', 'if (tableStale(now, reviewed)) {', 'if (!span) return', "state: 'ended'", "state: 'ending'", "state: 'supported'")
+      && (mp.match(/state: 'supported'/g) ?? []).length === 1
+      && /if \(!m\) \{ notInCatalog\+\+; continue; \}/.test(lib), 'matchProgram / lifecycleMatchesOf');
+  const dl = lib.slice(lib.indexOf('export function deviceLifecycle('), lib.indexOf('/** Devices by state'));
+  check('§238: a device is Unknown or Not assessed first (not Windows, no inventory, stale inventory, stale table), none_found only last',
+    inOrder(dl, "if (!windows) return out('not_assessed', 'not_windows');", "return out('unknown', 'no_inventory');", "return out('unknown', 'stale_inventory', m);",
+      "if (tableStale(now)) return out('unknown', 'table_stale', m);", "return out('ended', null, m);", "return out('ending', null, m);", "return out('none_found', null, m);")
+      && !/'supported'/.test(dl) && /platforms: \['windows'\]/.test(cat) && !/platforms: \[[^\]]*'(linux|macos)'/.test(cat), 'deviceLifecycle');
+  check('§238: the fleet route is security:view through the Center\'s scope(); the device route is computers:view behind assertEndpointInScope and endpointVisibilityWhere; neither writes',
+    /@ObjectScope\('filtered'\)\n@Controller\('security\/compliance\/application-lifecycle'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && /@ObjectScope\('endpoint', 'filtered'\)\n@Controller\('endpoints\/:id\/application-lifecycle'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && (ctl.match(/@RequireCapability\(CAP\.SECURITY_VIEW\)/g) ?? []).length === 1 && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 1
+      && !/@(Post|Put|Patch|Delete)\(/.test(ctl) && /const s = await this\.center\.scope\(actor, q\);/.test(svc)
+      && inOrder(svc, "this.acl.assertCapability(actor, 'computers:view');", "await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');", 'where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }')
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(strip(svc)), 'app-lifecycle.controller.ts / service');
+  check('§238: the statement says it is not a vulnerability finding nor a vulnerability-management or EDR product, and the docs say so',
+    /export const LIFECYCLE_STATEMENT =[\s\S]{0,900}never reported as supported[\s\S]{0,600}not a substitute for a vulnerability-management or EDR product/.test(lib)
+      && /## Application end of support \(0\.242\)/.test(read('docs/vulnerabilities.md')) && /\*\*Unknown is never "supported"\.\*\*/.test(read('docs/vulnerabilities.md')), 'LIFECYCLE_STATEMENT / docs');
+  check('§238: CI runs the unit suite and the e2e suite, and the invariants page describes it',
+    /run: node apps\/api\/scripts\/unit-app-lifecycle\.mjs/.test(read('.github/workflows/ci.yml')) && /^for t in credentials [^;\n]* app-lifecycle [^;\n]*device-secret-rotation; do run/m.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§238 (0.242)'), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§238 Installed-application end of support, from a bundled, sourced table (0.242)');
 }
 
 if (failures.length > 0) {

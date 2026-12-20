@@ -8700,4 +8700,42 @@ the audit rows, the database CHECKs and both rate limits. Against 0.240's
 code neither runs: the module and the routes do not exist. This script checks
 each property above in the code.
 
+§238 (0.242) is installed-application end of support (`sec.app-lifecycle`).
+The Vulnerabilities page's *End of support* view and each device's
+*Application end of support* card say which installed applications are past
+or within 90 days of their vendor's end-of-support date. The rules pinned:
+- **Sourced and bundled.** The table is `app-lifecycle.ts`, which imports
+  nothing; neither it nor its service reaches the network. Every product and
+  every line has an https source (a literal, or Microsoft's https lifecycle
+  base) and the checked date, `LIFECYCLE_TABLE_REVIEWED`, a real day. Every
+  end date is a day or, where the vendor gives only that, a month.
+- **Unknown is never "supported".** A program the table does not recognise
+  gets no state at all and is only counted. A recognised product on a line
+  the table does not list, or with no readable line, is `unknown`, and so is
+  everything once the table is more than a year old. `supported` is decided
+  last, once, after a sourced date. A device is `not_assessed` off Windows
+  (a distribution backports fixes past upstream end of life), `unknown` with
+  no or a stale inventory or a stale table, and `none_found` only last.
+- **Scoped as its neighbours.** The fleet route is `security:view` through
+  the Center's `scope()`; the device route is `computers:view` behind
+  `assertEndpointInScope` and `endpointVisibilityWhere`. Neither has a write
+  twin, and the service writes nothing.
+- **Honest about what it is.** The statement every response carries says it
+  is not a vulnerability finding and not a substitute for a
+  vulnerability-management or EDR product; `docs/vulnerabilities.md` says the
+  same.
+
+Proof: `unit-app-lifecycle.mjs` (CI) runs the table's validator (and that it
+refuses each defect), matching on the names the vendors' Windows installers
+register and their look-alikes, the last day, the day after, 90 and 91 days
+before, a month-precision date through and after its month, unknown lines, a
+stale table, and every device state. `e2e-app-lifecycle.mjs` (run-e2e.sh)
+reads both routes on a scratch database with synthetic inventories in two
+businesses and a second tenant: each state, the sources, a business seeing
+only its own, another business or a tenant by id refused, `security:view`
+required for the fleet view and not for the device's. Against 0.241's code
+neither runs: the module and the routes do not exist. No real computer's
+inventory has been read by it. This script checks each rule above in the
+source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

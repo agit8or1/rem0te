@@ -316,7 +316,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 7: endpoint security
 
-21 capabilities. Development 62%, automated 71%, real device 26%, production 5%.
+21 capabilities. Development 67%, automated 76%, real device 26%, production 5%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -330,7 +330,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Endpoint security | removable storage policies | Missing | no | no | docs/security-center-design.md §2 "USB and peripherals" (design only); apps/api/src/security-center/controls.ts win.autorun.disabled (AutoRun only) |  |
 | Endpoint security | app allow/block | Missing | no | no | docs/security-center-design.md §2 "Application control" (design only); grep: no AppLocker/WDAC in apps/api/src |  |
 | Endpoint security | OS lifecycle reporting | Partial | yes | no | roadmap: pm.os-servicing-visible (complete/automated/none); apps/api/src/patching/os-servicing.ts; diagnostics-catalog/interpret.ts OS_SUPPORT |  |
-| Endpoint security | installed-app lifecycle | Missing | no | no | roadmap: sec.vuln-third-party (CVE matching only); grep: no end-of-life data for applications |  |
+| Endpoint security | installed-app lifecycle | Simulated only | yes | no | roadmap: sec.app-lifecycle (complete/automated/none, 0.242); apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238) | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |
 | Endpoint security | security baselines | Simulated only | yes | yes | roadmap: sec.policy-engine, sec.baseline-lab (validated/lab); apps/api/src/security-center/policy-templates.ts; controls.ts |  |
 | Endpoint security | drift | Simulated only | yes | no | roadmap: sec.policy-drift, sec.policy-drift-alerts, sec.policy-drift-grouping (automated); apps/api/src/security-center/security-policy-drift.service.ts; monitoring/drift-alerts.ts |  |
 | Endpoint security | customer exceptions | Simulated only | yes | no | roadmap: sec.exceptions, sec.vuln-exceptions (automated); apps/api/src/security-center/exceptions.ts |  |

@@ -7614,10 +7614,55 @@
       "area": "security",
       "title": "Installed-application lifecycle (end of support) reporting",
       "docs": "docs/vulnerabilities.md",
+      "release": "0.242",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-app-lifecycle.mjs",
+        "apps/api/scripts/e2e-app-lifecycle.mjs"
+      ],
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Windows builds have had an end-of-servicing table since 0.237; installed applications had none. Built in 0.242 (§238): a bundled table (app-lifecycle.ts, never fetched) of vendor end-of-support dates for Microsoft Office 2010 to 2024 / LTSC, SQL Server 2012 to 2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, every product and line with the vendor's https page and the date checked (2026-12-20, each date read from its page that day). It is matched by display name and version against the stored software inventory (EndpointInventory.software, no new collector): ended, ending within 90 days, supported (vendor date) or unknown; a program the table does not recognise gets no state and is never called supported; a line the table does not list, a stale inventory or a table over a year old is unknown; Linux and macOS are not assessed (distributions backport fixes past upstream end of life). Shown as the Vulnerabilities page's End of support view (GET security/compliance/application-lifecycle, security:view, the Center's scope(), tenant level for a Platform Admin) and a card on the device's Security tab (GET endpoints/:id/application-lifecycle, computers:view). Evidence: unit-app-lifecycle.mjs (CI, 84 checks; a compiled matcher mutated to call an unlisted line supported fails 2 of them) and e2e-app-lifecycle.mjs (run-e2e.sh, 32 checks on a scratch API and database with synthetic inventories in two businesses and a second tenant). Left out because no vendor date could be taken as written: Adobe Acrobat and Reader (the vendor matrix refused an automated read), Java, Microsoft 365 Apps, 7-Zip (sec.app-lifecycle-coverage). Not validated: the display-name patterns are those the vendors' Windows installers register, never read from a managed fleet's inventory, and no browser test covers the view or the card. Real-device testing is 0 and readiness none."
+    },
+    {
+      "id": "sec.app-lifecycle-exports",
+      "area": "security",
+      "title": "Export, schedule and print application end of support",
+      "docs": "docs/vulnerabilities.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Windows builds have an end-of-servicing table (0.237); installed applications do not."
+      "note": "Found while building sec.app-lifecycle (0.242): the End of support view is on screen only. It has no CSV/JSON export, no scheduled report and no section in the Security & Compliance PDF, unlike the third-party view (sec.vuln-third-party-exports, sec.vuln-third-party-pdf). An export would be audited (REPORT_EXPORTED with logOrFail) and refused above the row cap, as theirs are."
+    },
+    {
+      "id": "sec.app-lifecycle-coverage",
+      "area": "security",
+      "title": "Widen the application end-of-support table (Adobe, Java and others with sourced dates)",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.app-lifecycle (0.242). The table covers six Windows product families. Left out because no date could be taken as written on 2026-12-20: Adobe Acrobat and Reader (helpx.adobe.com's EOL matrix answered 403 to an automated read; a person can check it), Java (Oracle's roadmap gives paid-support tiers to the month; Temurin gives \"at least\" dates), Microsoft 365 Apps (version-based channel servicing, not one date per version), 7-Zip (no policy). Each needs a sourced decision before it is added; nothing is to be invented."
+    },
+    {
+      "id": "sec.app-lifecycle-table-review",
+      "area": "security",
+      "title": "A recurring review of the application end-of-support table",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.app-lifecycle (0.242). The table was checked on 2026-12-20; a year later every match turns Unknown by design (LIFECYCLE_TABLE_MAX_AGE_DAYS), and vendors move dates in between (.NET 9's end moved to match .NET 8's). Nothing yet reminds anyone to re-check the sources, as nothing does for the Windows end-of-servicing table (0.237). A release-checklist step or the weekly quality run could flag a table older than, say, 180 days."
+    },
+    {
+      "id": "sec.app-lifecycle-posix",
+      "area": "security",
+      "title": "Application end of support on Linux and macOS",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.app-lifecycle (0.242): Linux and macOS computers are Not assessed. Upstream dates do not apply to a distribution's packages (Ubuntu and RHEL backport fixes to their Python, Node.js and PHP past upstream end of life), so this needs the distribution's own release lifecycle per package source, and macOS application bundles their own vendors' dates."
     },
     {
       "id": "ops.high-availability",

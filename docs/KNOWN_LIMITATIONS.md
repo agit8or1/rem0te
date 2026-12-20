@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (34)
+## Missing (33)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -41,7 +41,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | EDR health | No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does. | EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint). |
 | P7 | removable storage policies | Only AutoRun is audited. No USB/removable storage audit or control, and no roadmap item. |  |
 | P7 | app allow/block | No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.) |  |
-| P7 | installed-app lifecycle | Third-party apps are matched to CVEs but not to vendor end-of-support dates; not on the roadmap. |  |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
 ## Planned (19)
@@ -161,7 +160,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (134)
+## Simulated only (135)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -267,6 +266,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | output redaction | Agent caps and redacts each stream, and the server decodes, re-redacts and re-caps (control chars, profile paths, long opaque tokens). Pattern-based, not secret-aware. |  |
 | P6 | automation can't exceed the operator's scope | Each occurrence goes through ActionsService.createPlan as the author with scope, access level, containment and readiness checks; proven against scratch stacks only. |  |
 | P7 | encryption compliance | Critical, non-exceptable encryption controls on all three OSes feed scores and audit-mode policy compliance. docs/security-center.md states findings have "never run on real Windows", which contradicts sec.baseline-lab. | Real encrypted Macs/Linux hosts. |
+| P7 | installed-app lifecycle | 0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage), no export (sec.app-lifecycle-exports). Lifecycle reporting, not vulnerability management or EDR. | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |
 | P7 | security baselines | Closed control catalog (UAC, SMB1, NTLM, LSA, VBS, logging, Defender ASR and more) and policy templates, audit mode only. The collector is lab-proven; policy evaluation on real data is not. |  |
 | P7 | drift | Per-device compliance-change chain, opt-in drift monitor with grouping. No enforcement or auto-correction (sec.enforcement future). |  |
 | P7 | customer exceptions | Scoped exceptions (device/site/customer) with reason; critical controls can never be excepted. |  |

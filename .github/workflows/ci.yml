@@ -1078,6 +1078,12 @@ jobs:
       - name: Windows servicing in patching tests
         run: node apps/api/scripts/unit-os-servicing.mjs
 
+      # 0.242 (§238): installed-application end of support from the bundled,
+      # sourced table: the table's sources and dates, matching, the 90-day and
+      # month edges, and Unknown never read as supported.
+      - name: Application end-of-support tests
+        run: node apps/api/scripts/unit-app-lifecycle.mjs
+
       # Task progress (0.52): the lifecycle every task view is built from —
       # queued, scheduled, held, handed out, overdue, done with each update's
       # result — replayed against DEWEY-WKS2022's real timeline, and the
