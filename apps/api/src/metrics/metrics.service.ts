@@ -8,6 +8,7 @@ import {
   mergeHourly, metricConfig, parseRange, pruneCutoffs, rollup, round1, sampleFromLive,
   type HourRow, type MetricConfig,
 } from './metrics-math';
+import { DAY_MS, FORECAST, describeForecast, forecastDisk } from './disk-forecast';
 
 /**
  * Metric history (0.33): CPU, memory and disk over time.
@@ -22,9 +23,11 @@ import {
  * a command result (which requires the device secret), and take only values
  * those paths have already sanitised (check-security-invariants §30).
  *
- * Monitoring does not read this. The threshold monitors (DISK_FREE, CPU_HIGH,
- * MEMORY_HIGH) evaluate the live sample on EndpointInventory as it arrives;
- * history is what a technician reads afterwards to see how it got there.
+ * The threshold monitors (DISK_FREE, CPU_HIGH, MEMORY_HIGH) do not read this:
+ * they evaluate the live sample on EndpointInventory as it arrives. From 0.239
+ * one monitor does: DISK_FORECAST (mon.disk-forecast, §235) reads the volume
+ * samples to forecast when a drive fills, and history() returns the same
+ * forecast for the Performance tab (disk-forecast.ts decides both).
  *
  * Two sweepers (two API instances) are safe: the roll-up is an upsert
  * recomputed from raw, and pruning deletes by cutoff. METRIC_SWEEP=off turns
@@ -247,6 +250,7 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     const retention = { rawHours: this.cfg.rawHours, hourlyDays: this.cfg.hourlyDays };
 
     const volumes = await this.diskHistory(endpointId, from, to);
+    const diskForecast = await this.diskForecast(endpointId, to);
 
     if (RANGES[range].resolution === 'raw') {
       const rows = await this.prisma.endpointMetricSample.findMany({
@@ -259,7 +263,7 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
         range, resolution: 'raw' as const, from: iso(from), to: iso(to), bucketSeconds: 0, maxGapSeconds: RAW_GAP_MS / 1000, retention,
         series: { t, cpu: rows.map((r) => round1(r.cpu)), memory: rows.map((r) => round1(r.memory)), disk: rows.map((r) => round1(r.disk)) },
         gaps: findGaps(t, { from, to, maxGapMs: RAW_GAP_MS }).map((g) => ({ from: iso(g.from), to: iso(g.to) })),
-        disks: volumes,
+        disks: volumes, diskForecast,
       };
     }
 
@@ -288,7 +292,36 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
         disk: rows.map((r) => round1(r.diskAvg)), diskMin: rows.map((r) => round1(r.diskMin)), diskMax: rows.map((r) => round1(r.diskMax)),
       },
       gaps: findGaps(t, { from: hourStart(from), to, maxGapMs: HOUR_MS, span: HOUR_MS }).map((g) => ({ from: iso(Math.max(g.from, from)), to: iso(g.to) })),
-      disks: volumes,
+      disks: volumes, diskForecast,
+    };
+  }
+
+  /**
+   * 0.239 (mon.disk-forecast, §235): each volume's forecast over the default
+   * window (FORECAST.defaultWindowDays, 14), whatever range the chart shows,
+   * so the tab says the same as a monitor left at its default. Read-only.
+   */
+  private async diskForecast(endpointId: string, to: number) {
+    const windowDays = FORECAST.defaultWindowDays;
+    const rows = await this.prisma.endpointDiskSample.findMany({
+      where: { endpointId, at: { gte: new Date(to - windowDays * DAY_MS), lte: new Date(to) } },
+      orderBy: [{ at: 'asc' }],
+      select: { at: true, drive: true, used: true },
+      take: 32 * 400,
+    });
+    const by = new Map<string, { t: number; used: number }[]>();
+    for (const r of rows) {
+      const l = by.get(r.drive) ?? [];
+      l.push({ t: r.at.getTime(), used: r.used }); by.set(r.drive, l);
+    }
+    return {
+      windowDays, method: 'theil-sen' as const,
+      volumes: [...by.entries()]
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+        .map(([drive, points]) => {
+          const f = forecastDisk(points, to, windowDays);
+          return { drive, ...f, text: describeForecast(f) };
+        }),
     };
   }
 

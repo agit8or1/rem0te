@@ -268,7 +268,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 6: monitoring and automation
 
-41 capabilities. Development 74%, automated 88%, real device 28%, production 22%.
+41 capabilities. Development 77%, automated 90%, real device 28%, production 22%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -277,7 +277,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Monitoring | dynamic baselines | Planned | no | no | roadmap: mon.posture (not_started, future: "baselines and flapping"); docs/readiness.md §7 Monitoring (Phase 7) |  |
 | Monitoring | service availability | Simulated only | yes | partly | roadmap: mon.events-services (windows validated/production); apps/api/src/monitoring/engine.ts SERVICE_STOPPED (alertIfMissing, ignoreDisabled) | A real Windows service stopped on a fleet or lab machine. |
 | Monitoring | event log monitoring | Validated on real machines | yes | yes | roadmap: mon.events-services, mon.quality; apps/api/src/monitoring/engine.ts EVENT_MATCH; apps/api/src/monitoring/classify.ts; quality-rules.ts |  |
-| Monitoring | disk capacity forecasting | Missing | no | no | apps/api/src/metrics/metrics-math.ts (history only); grep: no forecast/slope/projection in apps/api/src |  |
+| Monitoring | disk capacity forecasting | Simulated only | yes | no | roadmap: mon.disk-forecast (complete/automated/none, 0.239); apps/api/src/metrics/disk-forecast.ts (Theil–Sen over EndpointDiskSample, refusals) | A real device's disk history forecast and compared with when it actually filled |
 | Monitoring | memory | Validated on real machines | yes | yes | roadmap: mon.basic, dm.metrics; apps/api/src/monitoring/engine.ts MEMORY_HIGH |  |
 | Monitoring | CPU | Validated on real machines | yes | yes | roadmap: mon.basic, dm.metrics; apps/api/src/monitoring/engine.ts CPU_HIGH |  |
 | Monitoring | certificate expiration | Partial | yes | yes | roadmap: sec.certificates (automated), sec.baseline-lab (validated/lab), sec.certificates-chain-verify (not_started); apps/api/src/security-center/controls.ts win.certs.expiring |  |
@@ -344,7 +344,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 9: scalability and reliability
 
-24 capabilities. Development 79%, automated 42%, real device 8%, production 8%.
+24 capabilities. Development 83%, automated 46%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -371,7 +371,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Scale | DR docs | Implemented, not tested | no | no | docs/incident-recovery.md "Restoring from backup", "The portal is down"; docs/update-signing.md#recovery | A DR drill on a second host. |
 | Scale | HA options | Missing | no | no | docs/server-sizing.md:81 "Running two API processes ... is not supported"; docs/rmm-gap-analysis.md:159 |  |
 | Scale | single-server option | Validated on real machines | no | yes | docs/architecture.md; CLAUDE.md Deploying (one host, /opt/reboot-remote) |  |
-| Scale | a sizing calculator | Missing | no | no | docs/server-sizing.md "The short answer" (static table) |  |
+| Scale | a sizing calculator | Simulated only | yes | no | roadmap: ops.sizing-calculator (complete/automated/none, 0.239); apps/web/lib/sizing.ts | Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate |
 
 ## Phase 10: user experience
 

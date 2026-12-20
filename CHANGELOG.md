@@ -5,6 +5,100 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.239.0] — 2026-12-20 · *Isobar*
+
+**Two items from the Phase 0 review: a forecast of when each disk fills, from the history the server already keeps (`mon.disk-forecast`), and a server sizing calculator built on the measured figures (`ops.sizing-calculator`), §235.**
+
+### Disk forecast
+
+**What was missing.** Drive space alerted only once a drive was already below its line. The metric store has kept every volume's used share since 0.33, one reading per six-hourly inventory pass for 90 days, but nothing read it forwards. So a drive filling at a point a day went unflagged until it was nearly full.
+
+**The forecast** (`apps/api/src/metrics/disk-forecast.ts`, pure) is a Theil–Sen line through a volume's readings over the last 7, 14 or 30 days.
+- **Why Theil–Sen.** The slope is the median of the slopes between every pair of readings, so a temporary file or a glitched reading barely moves it; least squares would follow it.
+- **Days to full** are (100 − level) ÷ slope.
+- **Range and confidence** come from Sen's 95% rank interval: *high* when the latest is within 1.5× the soonest and there are at least 20 readings, *medium* within 3×, otherwise *low*.
+- **Cost.** More than 120 readings are first reduced to bucket medians, so a pass is at most 7,140 pairs per drive.
+
+**It never invents a date.** It answers *insufficient*, with the reason, when:
+- there are fewer than 8 readings, or under 3 days of them;
+- the newest reading is more than 48 hours old;
+- the line is level or falling;
+- the slope's interval reaches zero (growth indistinguishable from noise).
+
+A drop of 5 points or more that lasts is a clean-up. The window restarts after it, because a line across a clean-up says the disk is emptying. One low reading between normal ones is an outlier, not a clean-up.
+
+**The monitor** is a new opt-in kind, *Disk forecast to fill* (`DISK_FORECAST`), modelled on 0.211's credential rotation monitor.
+- **Parameters:** `days` 1–180 (default 14), `windowDays` 7, 14 or 30 (default 14), `drives` and `exceptDrives`.
+- **One alert per drive letter.** It is raised when the forecast is within `days` and its confidence is not low.
+- **What clears it:** a clean-up, a level or shrinking drive, or a forecast past `days` × 1.25 (at least two days, so it does not flap).
+- **Everything else holds.** Missing or uncertain evidence never raises or clears an alert.
+- **The ordinary lifecycle applies:** notification policies, maintenance windows, quality rules and automatic tickets.
+- **Opt-in.** It is never in *Add recommended*, and no code or migration creates one.
+- **Cadence.** It is redrawn at most every `MONITOR_FORECAST_SECONDS` (one hour; the readings arrive six-hourly). It reads only `EndpointDiskSample` and the inventory's sizes.
+- **Migration 0184** adds the enum value and re-makes the automatic-ticket kinds CHECK. Four pinned kind-count unit tests move to the new form, as 0.211's did.
+
+**The Performance tab** shows each volume's forecast under its chart, with its basis: "At the last 14 days' rate (1 points a day), full in about 10 days (high confidence)", or why there is none ("No forecast: not enough history yet (5 samples over 1 day)"). It comes from the metrics response's new `diskForecast` field, computed by the same function.
+
+**Limits.**
+- **Linux and macOS mount points** are forecast on the tab but not alerted, because alert keys take a drive letter as Drive space's do (`mon.disk-forecast-posix-volumes`, new).
+- **It is a trend.** A disk that fills in bursts may forecast early between them.
+
+### Server sizing calculator
+
+**Administration → Server sizing** (`/admin/sizing`, Platform Admins) and `node scripts/sizing.mjs` both run `apps/web/lib/sizing.ts`, which is pure and reads nothing from the server. The page is linked from System status and found with Ctrl+K; the menu's Administration group is full.
+- **Inputs:** devices, customers, heartbeat interval, the `METRIC_*` and `RETENTION_*` windows, remote sessions a month, sessions at once and the relayed share, and terminal transcripts.
+- **Outputs:** vCPU, RAM, disk and `shared_buffers`; API and PostgreSQL CPU, commits and one API process's headroom; API memory; the database once every window is full and its growth a month; a transcript upper bound; relay and heartbeat bandwidth.
+
+**Every figure says how it was reached**, as one of:
+- *measured*: a coefficient from bench-heartbeat or bench-console, or a row size;
+- *interpolated*;
+- *extrapolated*: everything heartbeat-driven above 5,000 devices, until `ops.capacity-matrix` measures it;
+- *estimated*: row sizes × the code's cadences × your windows;
+- *documented*: the short-answer table, or RustDesk's documentation.
+
+Each figure also cites its source. The coefficients are listed in docs/server-sizing.md, "Sizing calculator".
+
+**Relay bandwidth** is RustDesk's own documented range: 30 K/s–3 M/s per relayed connection at 1920×1080, about 100 K/s for office work. The documentation does not say bits or bytes, so bytes is used (the larger reading) and the figure is labelled unmeasured. docs/server-sizing.md's old "a few hundred kbit/s to 2 Mbit/s" estimate is replaced by it.
+
+**What the test proves.** `unit-sizing.mjs` (CI, 60 checks) reproduces the page's figures:
+- at 1,000 and 5,000 devices: 5.6 and 27.8 heartbeats a second, about 0.2 and 1.4 cores, 510 and 575 MB, and the documented 4/8/80 and 8/16/200;
+- metric-history.md's ≈ 770 MB per 1,000 devices.
+
+**1,200 devices has no kept measurement.** The 0.108 console run's 1,200 figures were not kept, and heartbeats were never run there. So it is interpolated, and says so.
+
+The calculator does not model other audit entries, chat, client downloads or database backups. Customers have no measured effect.
+
+### Tests and checks
+
+- **Unit tests:**
+  - `unit-disk-forecast.mjs` (new, CI): 67 passed.
+  - `unit-sizing.mjs` (new, CI): 60 passed.
+  - Also passing: `unit-monitoring`, `unit-alert-conditions`, `unit-backups`, `unit-security-alerts`, `unit-rotation-alerts` (kind counts updated), `unit-metric-history` and `unit-nav-model` (`/admin/sizing` added to the Platform Admin pages).
+- **End-to-end** (`e2e-disk-forecast.mjs`, new, run-e2e.sh): 27 passed on a scratch database.
+  - It covers opt-in, bounds, raising with the tab's text, a loopback webhook and a maintenance-window hold.
+  - It also covers recovery after a clean-up with the resolve notification, and the alert closing when the monitor is removed.
+  - `e2e-monitoring` (142/0) and `e2e-metric-history` (59/0) still pass.
+- **Against 0.238's build:**
+  - `unit-disk-forecast` cannot load (there is no forecast module).
+  - `e2e-disk-forecast` fails: a `DISK_FORECAST` monitor is refused (400), and the metrics response has no forecast.
+  - §235 fails.
+
+**§235** checks:
+- the forecast refuses before it computes a date, in that order;
+- missing evidence holds;
+- the kind is opt-in;
+- the sweep only reads the history and goes through `raise` and `resolveOpen`;
+- the calculator is pure, says extrapolated above 5,000 and takes relay from RustDesk's documentation;
+- CI and run-e2e.sh run the proofs.
+
+The competitive rows for disk capacity forecasting and a sizing calculator move from *missing* to *simulated*, and the six documents are regenerated.
+
+A minor release: a new monitor kind, a migration, a new page and a new field on the metrics response. No dependency changed.
+
+Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (complete, automated), `mon.disk-forecast-posix-volumes` (new, not started)
+
+---
+
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**

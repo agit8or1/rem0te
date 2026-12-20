@@ -202,6 +202,12 @@ jobs:
       - name: Remote support states (unit)
         run: node apps/web/scripts/unit-remote-states.mjs
 
+      # The server sizing calculator (0.239, §235): reproduces the measured
+      # figures at 1,000 and 5,000 devices, labels every figure's basis, says
+      # extrapolated past 5,000; the CLI runs the same module. Pure.
+      - name: Server sizing calculator (unit)
+        run: node apps/web/scripts/unit-sizing.mjs
+
       # The verified Linux and macOS command (0.212, §207): the console's and
       # the public API's text agree, hostile values give no command, and the
       # public /download page offers it. Pure, transpiled; no build needed.
@@ -892,6 +898,13 @@ jobs:
       # acknowledgement is called one, nothing secret reaches an alert, 0176.
       - name: Rotation alert tests
         run: node apps/api/scripts/unit-rotation-alerts.mjs
+
+      # 0.239 (§235): the disk capacity forecast (Theil–Sen over the stored
+      # volume history) and its opt-in monitor — linear, noise, outliers, a
+      # clean-up step, flat, decreasing, too few readings, a silent device, a
+      # large and a nearly full disk; missing evidence never raises or clears.
+      - name: Disk forecast tests
+        run: node apps/api/scripts/unit-disk-forecast.mjs
 
       # Security policy lifecycle (0.142, §134): scheduled start and expiry
       # of assignments (decided from dates on every read, bounded, history

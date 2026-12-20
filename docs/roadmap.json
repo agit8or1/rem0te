@@ -7481,10 +7481,26 @@
       "area": "monitoring",
       "title": "Disk capacity forecasting from metric history",
       "docs": "docs/monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Disk thresholds exist; no forecast of when a disk fills. Built in 0.239 (§235): metrics/disk-forecast.ts (pure) draws a Theil–Sen line through a volume's EndpointDiskSample readings over the last 7, 14 or 30 days, with Sen's 95% interval giving a range and a confidence, and refuses (insufficient, with the reason) on fewer than 8 readings, under 3 days, no reading in 48 h, a level, falling or noise-level trend; a lasting drop of 5 points resets the window. An opt-in monitor kind, DISK_FORECAST (never in Add recommended, created by no code or migration; migration 0184 adds the kind and re-makes the auto-ticket CHECK): one alert per drive letter when forecast full within `days` (default 14) with confidence not low; clears after a clean-up, a level or shrinking drive, or past days × 1.25; missing evidence holds. Through the ordinary lifecycle (policies, maintenance windows, quality rules, tickets), redrawn every MONITOR_FORECAST_SECONDS (1 h). The Performance tab shows each volume's forecast with its basis (GET /endpoints/:id/metrics diskForecast). Proof: unit-disk-forecast.mjs (CI; 67 checks: linear, noise, outliers, clean-up, flat, decreasing, too few, too short, stale, large disk, nearly full, verdicts, kind, 0184) and e2e-disk-forecast.mjs (run-e2e.sh; 27 checks: opt-in, bounds, raise, the tab's text, the webhook, a maintenance-window hold, recovery after a clean-up, closed with the monitor). Linux and macOS mount points get a forecast but no alert (mon.disk-forecast-posix-volumes).",
+      "release": "0.239",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-disk-forecast.mjs"
+      ],
+      "blockedBy": "Proved against a scratch database with synthetic volume history and a loopback webhook receiver only; not deployed, and no real device's disk has been forecast."
+    },
+    {
+      "id": "mon.disk-forecast-posix-volumes",
+      "area": "monitoring",
+      "title": "Disk forecast alerts for Linux and macOS mount points",
+      "docs": "docs/monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Disk thresholds exist; no forecast of when a disk fills."
+      "note": "Found building mon.disk-forecast (0.239, §235). The Performance tab forecasts every volume, but the DISK_FORECAST monitor (like DRIVE_FREE) keys one alert per drive letter (driveKeyOf takes the letter), so a Linux or macOS mount point such as / or /home is forecast and never alerted. Needs a stable per-mount alert key and a parameter that names mounts."
     },
     {
       "id": "mon.snmp-network",
@@ -7541,10 +7557,15 @@
       "area": "releases",
       "title": "A sizing calculator for endpoint count, retention and concurrent sessions",
       "docs": "docs/server-sizing.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). server-sizing.md gives figures; there is no calculator."
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). server-sizing.md gives figures; there is no calculator. Built in 0.239 (§235): apps/web/lib/sizing.ts (pure), Administration → Server sizing (/admin/sizing, Platform Admins; linked from System status, Ctrl+K) and scripts/sizing.mjs. Inputs: devices, customers, heartbeat interval, the metric and RETENTION_* windows, sessions a month, sessions at once and relayed share, terminal transcripts. Outputs vCPU, RAM, disk, shared_buffers, API and PostgreSQL CPU, commits, one process's headroom, API memory, the database once retention is full and its growth a month, a transcript upper bound, relay and heartbeat bandwidth. Every figure carries its basis (measured, interpolated, extrapolated, estimated, documented) and source; above 5,000 devices it says extrapolated; relay is RustDesk's documented 30 K/s–3 M/s (≈100 K/s office) and says it is not measured. unit-sizing.mjs (CI, 60 checks) reproduces server-sizing.md at 1,000 and 5,000 devices (5.6 / 27.8 heartbeats/s, ≈0.2 / 1.4 cores, 510 / 575 MB, the documented tiers) and metric-history.md's ≈770 MB per 1,000. No figure at 1,200 was kept (the 0.108 console run's were not, and heartbeats were not run there), so 1,200 is interpolated and labelled so.",
+      "release": "0.239",
+      "tests": [
+        "apps/web/scripts/unit-sizing.mjs"
+      ],
+      "blockedBy": "A calculation over the benchmarks' figures; no real fleet has been sized with it and compared, and heartbeat load is measured only at 1,000 and 5,000 synthetic devices (ops.capacity-matrix)."
     },
     {
       "id": "ops.capacity-matrix",

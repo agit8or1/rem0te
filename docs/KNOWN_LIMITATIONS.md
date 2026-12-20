@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (41)
+## Missing (39)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -41,7 +41,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | Configuration profiles | Profiles are listed, never installed; Android policy is fixed to reporting. Not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Managed app deployment | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites'); Apple VPP/Apps and Books, managed Google Play |
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
-| P6 | disk capacity forecasting | Metric history stores disk samples but nothing projects time-to-full; not on the roadmap. |  |
 | P6 | SNMP | No SNMP polling or traps, and no roadmap item. | Network devices to test against. |
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap. | Lab network devices. |
 | P7 | EDR health | No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does. | EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint). |
@@ -49,7 +48,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | app allow/block | No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.) |  |
 | P7 | installed-app lifecycle | Third-party apps are matched to CVEs but not to vendor end-of-support dates; not on the roadmap. |  |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
-| P9 | a sizing calculator | Only a static table for 50/250/1,000/5,000 devices; no calculator and no roadmap item. |  |
 
 ## Planned (19)
 
@@ -165,7 +163,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (130)
+## Simulated only (132)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -252,6 +250,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | App inventory | Simulator/stand-in only. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Lost device | Lock, lost mode on/off (supervised Apple; corporate Android); accepted vs completed shown. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P6 | service availability | Windows services only, by exact name. Disagreement: the roadmap grades mon.events-services validated/production, but the only production evidence is one event-log alert; the service half has none. | A real Windows service stopped on a fleet or lab machine. |
+| P6 | disk capacity forecasting | 0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. Linux/macOS mount points are forecast but not alerted (mon.disk-forecast-posix-volumes). | A real device's disk history forecast and compared with when it actually filled |
 | P6 | backup status integrations | Push-based St0r/Comet facts with stale/failed/drill/RPO monitors and templates. Proven only against loopback stand-ins. | A real Comet server or St0r instance (vendor account). |
 | P6 | maintenance suppression | Maintenance windows hold notification (alerts still recorded) and restart the escalation clock at window end; kept separate from containment (§17). No roadmap item grades monitoring suppression on its own. |  |
 | P6 | duplicate suppression | One open alert per rule+device key, event fingerprints, require_count/require_repeats quality rules, and a "duplicate" false-positive reason. |  |
@@ -289,6 +288,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | retry limits | Bounded retries (max two, only actions safe to repeat), bounded webhook/integration retries. |  |
 | P9 | idempotency | Idempotent outbound event ids and conditional-write claims make sweeps safe to repeat. |  |
 | P9 | backup/recovery | Manual backup/restore commands (pg_dump, config, keys) tested on disposable databases. No scheduled backup timer is installed and no off-host copy is automated. | A disposable VM for a full install, upgrade and recovery. |
+| P9 | a sizing calculator | 0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it. | Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate |
 | P10 | global search | Command palette searching devices, customers and pages within the reader's scope. No roadmap item grades it. |  |
 | P10 | saved filters | Saved device-list views and saved report filters, personal or shared with the customer. Device views have no roadmap item. |  |
 | P10 | device groups | Static device groups with priority used by monitors, patch and security policies and automation. No roadmap item grades device groups. |  |

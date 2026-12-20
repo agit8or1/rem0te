@@ -522,7 +522,8 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/security-controls/temporary-access.service.ts (request/decide/activate)",
-    "apps/api/scripts/e2e-presets.mjs (its temporary-grant section)", "apps/api/scripts/e2e-msa-policy-narrowing.mjs"
+    "apps/api/scripts/e2e-presets.mjs (its temporary-grant section)",
+    "apps/api/scripts/e2e-msa-policy-narrowing.mjs"
    ],
    "notes": "Built and tested, but no dedicated roadmap item (only mentioned in sec.live-session-policy-narrowing). On Legacy, nothing ends control when the grant expires.",
    "blocker": "Real endpoint for expiry behaviour"
@@ -3719,16 +3720,19 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "disk capacity forecasting",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/metrics/metrics-math.ts (history only)",
-    "grep: no forecast/slope/projection in apps/api/src"
+    "roadmap: mon.disk-forecast (complete/automated/none, 0.239)",
+    "apps/api/src/metrics/disk-forecast.ts (Theil–Sen over EndpointDiskSample, refusals)",
+    "apps/api/src/monitoring/forecast-alerts.ts (DISK_FORECAST verdicts)",
+    "apps/api/scripts/unit-disk-forecast.mjs",
+    "apps/api/scripts/e2e-disk-forecast.mjs"
    ],
-   "notes": "Metric history stores disk samples but nothing projects time-to-full; not on the roadmap.",
-   "blocker": null
+   "notes": "0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. Linux/macOS mount points are forecast but not alerted (mon.disk-forecast-posix-volumes).",
+   "blocker": "A real device's disk history forecast and compared with when it actually filled"
   },
   {
    "id": "P6-monitoring-memory",
@@ -5042,15 +5046,19 @@
    "phase": "P9",
    "area": "Scale",
    "capability": "a sizing calculator",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/server-sizing.md \"The short answer\" (static table)"
+    "roadmap: ops.sizing-calculator (complete/automated/none, 0.239)",
+    "apps/web/lib/sizing.ts",
+    "apps/web/app/(app)/admin/sizing/page.tsx",
+    "scripts/sizing.mjs",
+    "apps/web/scripts/unit-sizing.mjs"
    ],
-   "notes": "Only a static table for 50/250/1,000/5,000 devices; no calculator and no roadmap item.",
-   "blocker": null
+   "notes": "0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it.",
+   "blocker": "Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate"
   },
   {
    "id": "P10-ux-unified-endpoint-dashboard",

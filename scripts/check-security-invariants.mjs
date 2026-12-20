@@ -19773,6 +19773,45 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§234 The competitive-readiness documents, generated from data (0.238)');
 }
 
+{
+  // §235 (0.239): a disk forecast never invents a date or acts on missing evidence; the sizing calculator labels every figure's basis.
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const fc = read('apps/api/src/metrics/disk-forecast.ts');
+  const fa = read('apps/api/src/monitoring/forecast-alerts.ts');
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  const svc = read('apps/api/src/monitoring/monitoring.service.ts');
+  const body = fc.slice(fc.indexOf('export function forecastDisk'), fc.indexOf('const REASON_TEXT'));
+  const order = ['none(\'stale\')', 'FORECAST.minPoints', 'FORECAST.minSpanDays', 'if (f.slope <= 0)', 'if (f.low <= 0)', 'const daysToFull'].map((x) => body.indexOf(x));
+  check('§235: the forecast refuses before it computes a date: stale, too few points, too short a span, flat or decreasing, uncertain',
+    order.every((x, k) => x > 0 && (k === 0 || x > order[k - 1])) && /minPoints: 8,/.test(fc) && /minSpanDays: 3,/.test(fc) && /staleHours: 48,/.test(fc) && /cleanupDropPct: 5,/.test(fc)
+      && !/^import /m.test(fc), 'disk-forecast.ts');
+  const ins = fa.slice(fa.indexOf("if (f.status === 'insufficient')"), fa.indexOf('if (f.daysToFull <= i.days)'));
+  check('§235: missing evidence never raises or clears: only cleanup, flat and decreasing clear; the rest hold; a low-confidence forecast holds',
+    /if \(f\.reason === 'cleanup'\) return \{ verdict: 'ok'/.test(ins) && /if \(f\.reason === 'flat' \|\| f\.reason === 'decreasing'\) return \{ verdict: 'ok'/.test(ins) && /return \{ verdict: 'hold', reason: f\.reason \};/.test(ins) && !/breach/.test(ins)
+      && /if \(f\.confidence === 'low'\) return \{ verdict: 'hold', reason: 'low_confidence' \};/.test(fa), 'forecast-alerts.ts');
+  const recBlock = eng.slice(eng.indexOf('export const RECOMMENDED:'), eng.indexOf('export const RECOMMENDED_KEYS'));
+  const creators = walk('apps/api/src').filter((f) => !/monitoring\/engine\.ts$/.test(f) && /kind: 'DISK_FORECAST'/.test(code(read(f))));
+  const migInserts = walk('apps/api/prisma/migrations').filter((f) => /INSERT INTO "MonitorRule"[\s\S]*DISK_FORECAST/.test(read(f)));
+  check('§235: DISK_FORECAST is opt-in: never in RECOMMENDED, created by no code or migration, in FORECAST_KINDS alone',
+    recBlock.length > 0 && !recBlock.includes('DISK_FORECAST') && creators.length === 0 && migInserts.length === 0
+      && /export const FORECAST_KINDS: ReadonlySet<MonitorKind> = new Set\(\['DISK_FORECAST'\]\);/.test(eng), `creators ${creators.join(',')}`);
+  const ev = svc.slice(svc.indexOf('private async evaluateForecastRules'), svc.indexOf('0.55: drive space, uptime'));
+  check('§235: the sweep only reads the volume history, and raises and clears through the ordinary lifecycle (policies, maintenance, quality rules, tickets)',
+    /this\.prisma\.endpointDiskSample\.findMany\(/.test(ev) && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ev.replace(/this\.raise\(|this\.resolveOpen\(/g, ''))
+      && /await this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(ev) && /await this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now\)/.test(ev), 'monitoring.service.ts');
+  const sz = read('apps/web/lib/sizing.ts');
+  const calc = sz.slice(sz.indexOf('export function calculate'));
+  check('§235: the sizing calculator is pure, marks everything past the measured 5,000 as extrapolated, and takes relay bandwidth from RustDesk\'s documentation, never its own number',
+    !/^import /m.test(sz) && /export const MEASURED_MAX = 5000;/.test(sz) && /const extrapolated = load > MEASURED_MAX;/.test(calc)
+      && /export const RELAY_PER_SESSION_KBPS = \{ low: 30, typical: 100, high: 3000 \} as const;/.test(sz) && /RustDesk documentation[^']*Not measured by Rem0te\./.test(sz)
+      && (calc.match(/basis: /g) ?? []).length >= 10 && (calc.match(/source: /g) ?? []).length >= 10, 'apps/web/lib/sizing.ts');
+  const ci = read('.github/workflows/ci.yml');
+  check('§235: CI runs both unit tests, run-e2e.sh the forecast suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-disk-forecast\.mjs/.test(ci) && /run: node apps\/web\/scripts\/unit-sizing\.mjs/.test(ci) && /\bdisk-forecast\b/.test(read('scripts/run-e2e.sh').split('\n').filter((l) => /^for t in /.test(l)).join(' '))
+      && read('docs/security-invariants.md').includes('§235 (0.239)') && /### Disk forecast \(0\.239\)/.test(read('docs/monitoring.md')) && /## Sizing calculator \(0\.239\)/.test(read('docs/server-sizing.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§235 Disk forecasts never invent a date; sizing figures say how they were reached (0.239)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

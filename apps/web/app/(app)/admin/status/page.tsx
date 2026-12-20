@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
@@ -159,6 +160,8 @@ export default function StatusPage() {
               Updated {new Date(dataUpdatedAt).toLocaleTimeString()}
             </span>
           )}
+          {/* 0.239 (ops.sizing-calculator): what a fleet of a given size needs, beside what this one uses. */}
+          <Link href="/admin/sizing" className="text-sm underline underline-offset-2" data-testid="status-sizing-link">Server sizing</Link>
           <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading} aria-label="Refresh">
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>

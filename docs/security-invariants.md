@@ -8572,4 +8572,32 @@ plus a build over the committed data. ci.yml fails when a page differs from
 its regenerated form. This script checks that the CI step runs both, and that
 the generator still carries those refusals.
 
+§235 (0.239) is the disk capacity forecast and the server sizing calculator
+(`mon.disk-forecast`, `ops.sizing-calculator`). A forecast is a claim about the
+future, so it must never be drawn from too little. `forecastDisk`
+(`metrics/disk-forecast.ts`, pure) refuses before it computes a date: no
+reading in 48 hours, fewer than 8 readings, under 3 days of them, a level or
+falling line, or a rising one whose 95% interval reaches zero; a drop of 5
+points that lasts restarts the window. The DISK_FORECAST monitor acts only on
+evidence: a clean-up, a level or a shrinking drive clears; a missing or
+uncertain forecast, or a low-confidence one, holds, so it neither raises nor
+clears. It is opt-in (never in RECOMMENDED, created by no code or migration),
+read-only over `EndpointDiskSample`, and raises and clears through `raise` and
+`resolveOpen`, so notification policies, maintenance windows, quality rules
+and tickets apply. The sizing calculator (`apps/web/lib/sizing.ts`, pure)
+gives every figure a basis and a source, marks everything past the measured
+5,000 devices as extrapolated, and takes relay bandwidth from RustDesk's own
+documentation, saying Rem0te has not measured it.
+
+Proof: `unit-disk-forecast.mjs` (CI) runs the forecast over linear growth,
+noise, outliers, a clean-up step, flat, decreasing, too few readings, too
+short a span, a silent device, a large disk and a nearly full one, and every
+alert verdict. `e2e-disk-forecast.mjs` (run-e2e.sh) raises on a scratch API from
+synthetic history, holds in a maintenance window, recovers after a clean-up
+and closes when the monitor goes. Against 0.238's code both fail (there is no
+forecast module and DISK_FORECAST is refused as a kind). `unit-sizing.mjs` (CI)
+reproduces the measured figures at 1,000 and 5,000 devices. This script checks
+the refusal order, the verdicts, opt-in, the read-only sweep and the
+calculator's labels.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

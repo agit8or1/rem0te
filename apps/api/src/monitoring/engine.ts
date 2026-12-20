@@ -16,6 +16,8 @@ import { STALE_AFTER_MS } from '../patching/summary';
 import { drillVerdict, failedVerdict, rpoVerdict, staleVerdict, type AssetFacts, type BackupVerdict } from '../backups/state';
 import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, driftGrouping, type DriftAlertVerdict } from './drift-alerts';
 import { ROTATION_ALERT_HOURS, rotationAlertVerdict, type RotationAlertInput, type RotationAlertVerdict } from './rotation-alerts';
+import { FORECAST_ALERT_DAYS, forecastAlertVerdict, type ForecastAlertVerdict } from './forecast-alerts';
+import { FORECAST, forecastDisk, type ForecastPoint } from '../metrics/disk-forecast';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -29,6 +31,8 @@ export const MONITOR_KINDS = [
   'SECURITY_POLICY_DRIFT',
   // 0.211: a credential rotation overdue or given up (rotation-alerts.ts), opt-in, never recommended. See ROTATION_KINDS.
   'CREDENTIAL_ROTATION',
+  // 0.239: a fixed drive forecast to fill within N days, from its stored volume history (metrics/disk-forecast.ts), opt-in, never recommended. See FORECAST_KINDS.
+  'DISK_FORECAST',
 ] as const;
 export type MonitorKind = (typeof MONITOR_KINDS)[number];
 export const SEVERITIES = ['INFO', 'WARNING', 'CRITICAL'] as const;
@@ -145,6 +149,16 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
   CREDENTIAL_ROTATION: z.object({
     hours: ints(ROTATION_ALERT_HOURS.min, ROTATION_ALERT_HOURS.max).default(ROTATION_ALERT_HOURS.def), failed: z.boolean().default(true),
     refused: z.boolean().default(true), notStaged: z.boolean().default(true),
+  }).strict(),
+  // 0.239 (mon.disk-forecast, §235): opt-in, never in RECOMMENDED. See
+  // evaluateForecast. `days`: alert when a drive is forecast to be full within
+  // this many days; `windowDays`: how much history the trend is drawn from
+  // (7, 14 or 30). `drives` and `exceptDrives` as DRIVE_FREE: letters only.
+  DISK_FORECAST: z.object({
+    days: ints(FORECAST_ALERT_DAYS.min, FORECAST_ALERT_DAYS.max).default(FORECAST_ALERT_DAYS.def),
+    windowDays: z.union([z.literal(7), z.literal(14), z.literal(30)]).default(FORECAST.defaultWindowDays as 14),
+    drives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. D or D:').transform(driveOf)).max(26).default([]),
+    exceptDrives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. C or C:').transform(driveOf)).max(26).default([]),
   }).strict(),
 };
 
@@ -629,6 +643,47 @@ export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'ho
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
   const P = p.params as { hours: number; failed: boolean; refused: boolean; notStaged: boolean };
   return rotationAlertVerdict({ ...i, hours: P.hours, failed: P.failed, refused: P.refused, notStaged: P.notStaged });
+}
+
+/**
+ * 0.239 (mon.disk-forecast, §235): the disk forecast kind. Read from the
+ * volume history the server already stores (EndpointDiskSample, one row per
+ * volume per inventory pass) by the monitoring sweep, at most every
+ * MONITOR_FORECAST_SECONDS (an hour by default: the samples arrive six-hourly).
+ * Nothing is asked of the agent and nothing is written but the alert. Opt-in:
+ * not in RECOMMENDED. Its own set, as ROTATION_KINDS is.
+ *
+ * One alert per drive letter (driveKeyOf), as DRIVE_FREE, raised on the
+ * computer, so the alert list's visibility rule, notification policies,
+ * maintenance windows, alert quality rules and PSA tickets apply unchanged.
+ * disk-forecast.ts forecasts and forecast-alerts.ts decides (both pure); this
+ * only parses the parameters and picks the drives.
+ */
+export const FORECAST_KINDS: ReadonlySet<MonitorKind> = new Set(['DISK_FORECAST']);
+
+export interface ForecastDriveVerdict { drive: string; dedupKey: string; v: ForecastAlertVerdict }
+
+export function evaluateForecast(
+  rule: RuleLike, ep: { id: string; name: string },
+  volumes: { drive: string; points: ForecastPoint[]; freeMb?: number | null; totalMb?: number | null }[], now: Date,
+): { verdict: 'skip'; reason: string } | { verdict: 'drives'; drives: ForecastDriveVerdict[] } {
+  if (rule.kind !== 'DISK_FORECAST') return { verdict: 'skip', reason: 'not a forecast rule' };
+  const p = parseParams(rule.kind, rule.params);
+  if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
+  const P = p.params as { days: number; windowDays: number; drives: string[]; exceptDrives: string[] };
+  const out: ForecastDriveVerdict[] = [];
+  const seen = new Set<string>();
+  for (const vol of volumes) {
+    const drive = vol.drive.trim().toUpperCase();
+    if (!DRIVE_LETTER.test(drive) || seen.has(drive)) continue;
+    if (P.drives.length && !P.drives.includes(drive)) continue;
+    if (P.exceptDrives.includes(drive)) continue;
+    seen.add(drive);
+    const forecast = forecastDisk(vol.points, now.getTime(), P.windowDays);
+    out.push({ drive, dedupKey: driveKeyOf(rule.key, ep.id, drive), v: forecastAlertVerdict({ name: ep.name, drive, days: P.days, forecast, freeMb: vol.freeMb, totalMb: vol.totalMb }) });
+    if (out.length >= MAX_DRIVES) break;
+  }
+  return { verdict: 'drives', drives: out };
 }
 
 /**

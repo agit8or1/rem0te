@@ -158,7 +158,17 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
       { k: 'refused', label: 'Also alert when the server refuses the device’s confirmation (without waiting the hours)', type: 'bool', def: true },
       { k: 'notStaged', label: 'Also alert when a rotation after access was revoked could not be staged', type: 'bool', def: true },
     ],
+  },  // 0.239 (§235). A forecast from each drive's stored history, never in “Add recommended”. One alert per drive.
+  DISK_FORECAST: {
+    label: 'Disk forecast to fill',
+    hint: 'Each fixed drive (C:, D:, …) whose stored history says it will be full within this many days at the rate it has been filling: a robust trend (Theil–Sen) through the inventory pass’s readings, about every six hours, over the last 7, 14 or 30 days. It never forecasts from too little: fewer than 8 readings, under 3 days of them, a device that stopped reporting, or growth too small to tell from noise give no forecast, and no forecast neither raises nor clears an alert. Space freed (a drop of 5 points or more) restarts the trend from there and clears the alert. A low-confidence forecast does not alert. It clears once the forecast is a quarter beyond the line (at least two days). Off until someone adds it.',
+    fields: [
+      { k: 'days', label: 'Alert when full within this many days (1–180)', type: 'int', def: 14 },
+      { k: 'windowDays', label: 'Days of history the trend is drawn from (7, 14 or 30)', type: 'int', def: 14 },
+      { k: 'drives', label: 'Only these drives (blank = all)', type: 'drives', def: [] }, { k: 'exceptDrives', label: 'Except these drives', type: 'drives', def: [] },
+    ],
   },
+
 };
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString() : '—');

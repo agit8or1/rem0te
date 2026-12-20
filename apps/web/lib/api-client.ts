@@ -1013,7 +1013,8 @@ export type MonitorKindId = 'OFFLINE' | 'DISK_FREE' | 'CPU_HIGH' | 'MEMORY_HIGH'
   | 'WARRANTY_EXPIRING' // 0.56
   | 'BACKUP_STALE' | 'BACKUP_FAILED' | 'DRILL_FAILED' | 'RPO_EXCEEDED' // 0.81
   | 'SECURITY_POLICY_DRIFT' // 0.133
-  | 'CREDENTIAL_ROTATION'; // 0.211
+  | 'CREDENTIAL_ROTATION' // 0.211
+  | 'DISK_FORECAST'; // 0.239
 /** A notification destination: a webhook, or (0.34) a confirmed email recipient of the policy's own scope. */
 export type NotifyDestination = { label: string; url: string } | { label: string; recipientId: string };
 const bq = (businessId?: string | null) => ({ params: businessId ? { businessId } : {} });

@@ -245,6 +245,14 @@ const SECTIONS: Section[] = [
           Admins), and the details are in{' '}
           <Link href="/docs/data-retention" className="underline text-foreground">Data retention</Link>.
         </p>
+        <p>
+          <strong className="text-foreground">Server sizing (0.239).</strong>{' '}
+          <Link href="/admin/sizing" className="underline text-foreground">Administration → Server sizing</Link> (Platform
+          Admins, linked from System status) works out processor, memory, disk, database size and growth, and relay
+          bandwidth for a fleet size, retention settings and concurrent sessions. Each figure says whether it was
+          measured, interpolated, extrapolated past the measured 5,000 devices, estimated from row sizes, or taken
+          from RustDesk&apos;s documentation. <code>node scripts/sizing.mjs</code> runs the same calculation.
+        </p>
       </div>
     ),
   },
@@ -950,8 +958,9 @@ const SECTIONS: Section[] = [
           system-disk use from every heartbeat, and each volume from the inventory pass, over 24 hours, 7, 30 or 90
           days. Longer ranges show each hour&apos;s mean with its lowest-to-highest band. Hatched stretches are gaps —
           no samples arrived, because the device was offline or its agent was not reporting — and nothing is drawn
-          across them. Samples are kept 48 hours and hourly figures 90 days. History raises no alerts; the
-          monitors judge each reading as it arrives. See{' '}
+          across them. Samples are kept 48 hours and hourly figures 90 days. Under each volume (0.239) is its
+          forecast: at the last 14 days&apos; rate, when it would be full, with the range and a confidence, or that
+          there is not enough history to say. The threshold monitors judge each reading as it arrives. See{' '}
           <Link href="/docs/metric-history" className="underline text-foreground">Metric history</Link>.
         </p>
         <p>
@@ -1389,6 +1398,14 @@ const SECTIONS: Section[] = [
           boot time. <em>Security updates outstanding</em> counts from when Rem0te first saw each update offered, and
           needs the signed agent&apos;s patch scan. <em>Update install failed</em> reads Windows Update&apos;s history and
           Rem0te&apos;s own patch deployments. Add recommended includes all but <em>Not restarted</em>.
+        </p>
+        <p className="font-medium text-foreground">Disk forecast (0.239)</p>
+        <p>
+          <em>Disk forecast to fill</em> raises one alert per fixed drive that its stored history says will be full
+          within the days you choose (14 by default), drawn as a robust trend through the last 7, 14 or 30 days of the
+          inventory&apos;s readings. Too little history, a device that stopped reporting or growth too small to tell from
+          noise gives no forecast, and that neither raises nor clears an alert. Freeing space clears it. It follows
+          your notification policy and maintenance windows, and it is off until you add it; Add recommended does not.
         </p>
         <p className="font-medium text-foreground">Automatic tickets (0.55)</p>
         <p>

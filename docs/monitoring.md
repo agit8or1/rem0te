@@ -55,6 +55,7 @@ critical) and parameters.
 | Not restarted (0.55) | the device has been up for *days* (default 30, 1 – 365) | it restarts |
 | Security updates outstanding (0.55; recommended) | a security or critical update has been offered for *days* (default 30, 1 – 180) | it is installed, or no longer offered |
 | Update install failed (0.55; recommended) | an update failed to install in the last *days* (default 7, 1 – 90) | it installs, or the failure is older than the window |
+| Disk forecast to fill (0.239; opt-in) | a fixed drive's stored history says it will be full within *days* (default 14, 1 – 180), drawn from the last *windowDays* (7, 14 or 30; default 14) — **one alert per drive** | space was freed, the drive stopped filling, or the forecast is a quarter beyond the line (at least two days) |
 
 An event-log monitor must name at least one of IDs, levels or provider — a
 monitor on every event in a log is a flood, not a monitor. The agent asks
@@ -306,6 +307,59 @@ the monitor's control; it is on the device's audit history). The same holds for 
 sends. **No real device or mail server has been through it**: the proof is `unit-rotation-alerts.mjs` and
 `e2e-rotation-alerts.mjs` (a scratch API, synthetic rotation rows, the real confirm-rotation route, a
 loopback mail sink and webhook receiver).
+
+### Disk forecast (0.239)
+
+Drive space says a drive *is* nearly full. **Disk forecast to fill** says when one *will* be, at the rate it
+has been filling, so there is time to act. It reads no new data: the inventory pass already records each
+fixed volume's used share about every six hours (`EndpointDiskSample`, [metric-history.md](metric-history.md)),
+and the forecast is drawn through that history. Nothing is asked of the agent and nothing on the device is
+changed.
+
+**The method.** A Theil–Sen line through the volume's readings over the last *windowDays* (7, 14 or 30): the
+slope is the median of the slopes between every pair of readings, so a few wild readings (a temporary file,
+a reporting glitch) barely move it, where a least-squares line would follow them. The level is where that
+line is at the newest reading, and the days to full are (100 − level) ÷ slope. The slope's 95% interval
+(Sen's rank interval) gives the soonest and latest of a range, and the confidence: **high** when the latest
+is within 1.5× the soonest and there are at least 20 readings, **medium** within 3×, otherwise **low**. More
+than 120 readings are first reduced to time-bucket medians, so a pass costs at most 7,140 pairs per drive.
+`apps/api/src/metrics/disk-forecast.ts` is the whole of it, and the Performance tab shows the same answer.
+
+**It never invents a date.** There is no forecast, and the reason is given, when:
+
+| Reason | When |
+|---|---|
+| not enough history | fewer than 8 readings (two days of six-hourly passes), or under 3 days between the first and the newest |
+| no recent reports | the newest reading is more than 48 hours old: the rate is history, not now |
+| space was freed | the drive dropped 5 points or more and stayed down (a clean-up, a deleted backup); the trend restarts from the readings after the drop, and until there are enough of them there is no forecast. One low reading between normal ones is an outlier, not a clean-up |
+| not growing / shrinking | the line is level, or the whole interval is below zero |
+| too small to tell from noise | the slope is positive but its interval reaches zero |
+
+A forecast further out than ten years says "not full within ten years" and has no date.
+
+**The alert.** One per drive letter (like Drive space; a Linux mount point is not a drive here, so Linux
+volumes get a forecast on the Performance tab but no alert). It is **raised** when the point forecast is
+within *days* and its confidence is not low; its title says how many days ("PC-7: drive D: forecast full in
+about 9 days"), and its detail carries the range, the rate, the window, the readings used, the method, the
+sentence the Performance tab shows, and the drive's free and total space from the latest inventory. It
+**clears** when space is freed, when the drive stops filling, or when the forecast moves past *days* × 1.25 (at
+least two days past the line, so a forecast hovering at the line does not flap). Anything else **holds**: a
+low-confidence forecast, between the line and the margin, or no forecast for want of evidence. **Missing
+evidence never raises or clears an alert.** A drive with no readings left in the last 30 days, or no longer
+covered by the monitor, closes its alert.
+
+It goes through the ordinary lifecycle: notification policies, maintenance windows (a raised alert is held,
+not notified), alert quality rules and automatic tickets. It is **opt-in**: no code or migration creates it,
+and *Add recommended* does not include it. The sweep redraws it at most every `MONITOR_FORECAST_SECONDS`
+(default 3,600: the readings arrive six-hourly), reading at most 30 days of readings for the computers the
+monitor covers, 200 computers per query.
+
+It is a trend, not a measurement: one large copy can bring the date forward, and a disk that fills in bursts
+(a monthly backup) may forecast early between them. **No real device has been through it**: the proof is
+`unit-disk-forecast.mjs` (linear growth, noise, outliers, a clean-up step, flat, decreasing, too few
+readings, too short a span, a silent device, a large disk, a nearly full disk) and `e2e-disk-forecast.mjs` (a
+scratch API, synthetic volume history, a loopback webhook: raised, held in a maintenance window, recovered
+after a clean-up, closed when the monitor goes).
 
 ### Automatic tickets (0.55)
 
@@ -768,6 +822,7 @@ skipping system components and updates, up to 500 entries. Agents older than
 | `MONITOR_SWEEP` | on | `off` stops the sweep (offline, agent silent, restart pending, outage correlation, notification) |
 | `MONITOR_SWEEP_SECONDS` | 60 | how often the sweep runs |
 | `MONITOR_OFFLINE_HOLD_SECONDS` | 180 | how long an offline alert waits before notifying |
+| `MONITOR_FORECAST_SECONDS` | 3600 | how often the disk forecast is redrawn (0.239) |
 
 ## Troubleshooting
 
