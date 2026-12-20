@@ -5,6 +5,247 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.237.0] — 2026-12-20 · *Meridian*
+
+**Patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as if all were well (§233, `pm.os-servicing-visible`).**
+
+*What prompted it.* Asked why Windows updates were not being applied, the production patch policy's record showed it running every Saturday window and finding "Windows Update offers the 2 ready computer(s) nothing this policy installs." That was correct, and it was also the whole problem:
+- One computer ran Windows 11 21H2 Pro (build 22000), out of servicing since 2023-10-10.
+- The other ran Windows 10 22H2 at its October 2025 build, with no Extended Security Updates arriving.
+- Windows Update offered them only Defender definitions, the Malicious Software Removal Tool and drivers. None is a class the policy installs, and none carries a severity.
+- Diagnostics' end-of-servicing table already said both builds had ended. Patching never asked it, so a policy over an unsupported computer looked like a healthy one.
+
+**What changed.**
+- **The policy's result.** On both the all-at-once and the canary path, "nothing to install" now names each computer that runs a Windows build out of servicing. It gives the release and edition, the date its security updates ended, and the fix: upgrade to a supported release, or enrol in Extended Security Updates where Microsoft offers them. They are listed in `lastProposal.outOfServicing` too. The outcome is still an ok "nothing to install". No deployment is proposed, and nothing is installed, refused or paused because of it.
+- **The device's Patching tab.** `GET /endpoints/:id/patches` returns `osSupport`. The Patch status card shows a *Windows support* row (ended, ends or until a date), and for an ended or ending build, the sentence and the fix.
+- **One rule.** Both use Diagnostics' own `osSupport()` and its `OS_SUPPORT` table (reviewed 2026-11-20) through a small pure helper, `patching/os-servicing.ts`. There is no second table and no lookup. A build the table does not know, a device with no inventory, or a table more than a year old is Unknown and never reported as ended. Extended Security Updates cannot be seen from the device's inventory, so an enrolled device is still named, and the sentence says ESU may apply.
+
+**Evidence.**
+- `unit-os-servicing` (new, in CI) 18/0: which builds count as ended (Home and Pro against Enterprise dates, Server, 25H2), Unknown never counting as ended, and the sentence.
+- `e2e-patch-policies` 154/0 on a scratch database. A new section runs an approved all-at-once policy over a 21H2 Pro computer and a 25H2 one that are offered only a Defender update. The window records nothing to install, names the 21H2 computer with 2023-10-10 and not the other, lists it in `outOfServicing` and proposes no deployment; each device's Patching view reads critical and healthy.
+- Against 0.236's API code, those five checks fail (149 passed, 5 failed).
+- **§233** checks that both paths add the sentence and the list, that it is Diagnostics' rule and not a copy, and that the device route returns `osSupport`.
+- Web `tsc`, eslint and `check-design-tokens` 160/0 pass.
+- **Not run:** the browser suite for the Patching tab.
+
+**Not changed.** The two production computers still need their fix on the device, which no plan can do. DEWEY-WKS2022 needs a feature update to a supported Windows 11 release, and has had a restart pending since 2026-11-14, which is why its one-off deployment from that day is still open. DS-HOME1 needs Windows 10 Extended Security Updates or Windows 11.
+
+No dependency or schema changed. A minor release: a new field on two responses and a new row on the device's Patching tab.
+
+Roadmap: `pm.os-servicing-visible` (new, complete)
+
+## [0.236.2] — 2026-12-19 · *Lodestar*
+
+**Six e2e suites no longer fail when run on their own, and `e2e-security-features` checks the update-signing label for the state it sets instead of the one `run-e2e.sh` leaves behind (`ops.e2e-standalone-fallback-precondition`, `ops.e2e-security-features-unsigned-label`).** Test only: no product code, route, schema, dependency or invariant changed. In both cases the product was right and the suites were missing a precondition.
+
+**The symptom.** Run alone on a fresh scratch database:
+- `e2e-credentials` failed 12 of 44;
+- `e2e-security-features` failed 7 of 42;
+- `e2e-adoption` failed 1 of 178;
+- `e2e-full` stopped at step 9;
+- `e2e-security-audit` failed 3 of 60;
+- `e2e-candidate-password` failed 4 checks.
+
+Every failure but one was a launch, reveal or grant redemption that expected the permanent RustDesk password and got `PASSWORD_FALLBACK_OFF`, or a launch that went ahead with no password and so asked for no step-up. CI never saw any of it.
+
+**Root cause 1: the password fallback.** From 0.162 (§153) the permanent password is a fallback that a remote access policy must allow, and no policy means off. A test database is migrated empty, so no business is allowed. `scripts/run-e2e.sh` runs `scripts/lib/password-fallback.mjs` before any suite, which writes one server-wide `allowed` row. Every suite after it inherits that row. 0.234.1 fixed the same thing in `e2e-presets`.
+
+To find every suite with this dependency, each `apps/api/scripts/e2e-*.mjs` that launches, reveals or redeems (`/connect`, `connect.cmd`, `/password`, `grants/redeem`, `hasPassword`, `launcher/`, `passwordFallback`) and does not write the policy itself was run alone, on a fresh database. The scratch-API suites ran against their own API, with `run-e2e.sh`'s confirm-asks row and nothing else. Six had the dependency:
+
+- `e2e-credentials`: the Connect, reveal and grant checks.
+- `e2e-security-features`: the FRONTDESK launch checks.
+- `e2e-adoption`: *"GET /endpoints/:id/password (reveal): refused"* for a pooled computer. The reveal asks the policy before admission, so with no policy it answers `PASSWORD_FALLBACK_OFF` instead of the unassigned refusal (§70) the check is there to prove. That order is deliberate and commented in `assertPasswordAccess`: both answers refuse.
+- `e2e-full`: step 9, *"connect without step-up should be 403 STEP_UP_REQUIRED, got 200"*.
+- `e2e-security-audit`: the granted reveal, the reveal after step-up, and the Business Owner's reveal.
+- `e2e-candidate-password`: every live-password read is `GET /password`.
+
+Each now calls `allowPasswordFallback(prisma)` itself, as `e2e-presets`, `e2e-launcher-report`, `e2e-remote-health` and `e2e-device-read` already do. `e2e-candidate-password` had no database client, so it now opens one for that one write. It uses `DATABASE_URL`, which `run-e2e.sh` already exports, and the helper refuses any database name without "scratch" or "test". The API reads the policy on every request (no cache), so writing the row after the scratch API started is enough. No assertion changed.
+
+Eighteen other candidates passed alone and needed nothing: `apikey-identity`, `credential-release`, `endpoint-visibility`, `isolation-review`, `msa-managed`, `msa-policy-narrowing`, `msa-revocation`, `rotation-alerts`, `search`, `standard-agent-undeliverable`, `route-object-scope`, `revocation-rotation`, `integration-r3`, `security-audit-0183`, `security-audit-0189`, `business-access`, `support-requests` and `session-mutations`.
+
+**Root cause 2: the update-signing label.** `e2e-security-features` expected `/Legacy allowed|Signed only/` in the release-signing row's state. On a fresh database the row reads *Unsigned: no signing configured · standard agents read-only*. The product is right:
+
+- From 0.193 (`974bbb38`) the update-trust mode is a choice. When nobody chose and no signed repository is configured, it reads as `legacy_allowed` with `modeSource: 'unsigned'`, shown as *Unsigned: no signing configured*. This is in `docs/update-signing.md`'s table, in §194's *Labelled* bullet, on the Update signing page and in `agent-upgrade`'s `modeLabel`.
+- 0.202 (`2daa9654`) gave the Security Features row the same label and the *standard agents read-only* suffix, but did not update this suite's regex.
+- CI passed because `run-e2e.sh` runs `scripts/lib/update-trust-legacy.mjs` before any suite, which chooses `legacy_allowed` (`modeSource: 'chosen'`). Every API there runs with `LEGACY_AGENT_CODE_TEST=on`, so the row read *Legacy allowed*.
+
+The check is there to prove that the row reports the platform's mode and what the mirror serves. It now sets each state it checks, asserts the exact label, and puts the row back as it found it, as `e2e-isolation-review` and `e2e-signed-updates` do:
+
+- **Nobody chose, no repository:** exactly *Unsigned: no signing configured · standard agents read-only*, with *No signed repository is served* and source `mirror`. Reading it records no mode.
+- **Signed only chosen:** exactly *Signed only · portal migration off · standard agents read-only*.
+
+*Legacy allowed* is no longer asserted. It is retired (0.202) and reachable only under the test switch. The suite now has 44 checks, up from 42.
+
+**Found and not fixed.** `e2e-msa-sessions` and `e2e-containment` crash alone at fixture set-up (`Cannot read properties of null (reading 'id')`). They read the `l2-technician` preset before starting their API, and the presets are written by the API at start-up. Run after another suite's API, with no fallback row, they pass 116/0 and 71/0, so they do not have the fallback dependency. Ten more suites read the preset the same way and were not run alone (`ops.e2e-preset-seed-precondition`).
+
+**Evidence** (scratch database `rem0te_e2efix_scratch`, each suite alone on a freshly created database):
+- before: the failures above;
+- after, three runs in a row, each suite alone on a freshly created database:
+  - `e2e-credentials` 44/0;
+  - `e2e-security-features` 44/0;
+  - `e2e-adoption` 178/0;
+  - `e2e-full` passed;
+  - `e2e-security-audit` 60/0;
+  - `e2e-candidate-password` passed, 15 of 15.
+- in `run-e2e.sh` order: on one database, after `run-e2e.sh`'s three preamble helpers, these passed in turn: `credentials` 44/0, `security-features` 44/0, `presets` 117/0, `adoption` 178/0 and `remote-access` 61/0. After each one the trust row was still `legacy_allowed` with no retirement stamp, and the server-wide fallback row was still `allowed`. So the suite puts back what it changes, and the fallback write is the same idempotent upsert as the preamble's. Later suites see what they saw before.
+
+Roadmap: `ops.e2e-standalone-fallback-precondition` (complete), `ops.e2e-security-features-unsigned-label` (complete), `ops.e2e-preset-seed-precondition` (new, not started)
+
+## [0.236.1] — 2026-12-19 · *Lodestar*
+
+**API start-up time is measured in the weekly run, and a failed start can never be reported as a pass (§232, `quality.startup-time`). The in-app docs give every heading the anchor GitHub gives it, so a markdown link resolves in both (§232, `docs.anchor-slug-parity`).**
+
+### API start-up time
+
+Until 0.236.1, the weekly quality run (§225) wrote start-up time as NOT RUN, because the API does not start without PostgreSQL and its secrets, and the run provisioned neither.
+
+- **The database.** `weekly-quality.yml`'s `regression` job now has a PostgreSQL service. It is `postgres:16.16`, pinned by digest, the image CI's e2e job runs as `postgres:16`. Only the start-up step is given its URL, so no unit suite sees a database.
+- **The measurement.** `node scripts/quality-measure.mjs startup --migrate` does the following:
+  - It refuses a database whose name has neither `scratch` nor `test` in it, as `run-e2e.sh` does.
+  - It runs `prisma migrate deploy`.
+  - It starts `node dist/main.js` five times, each on a free loopback port. It never uses 443, 3000, 3001, 4000 or 4001.
+  - Each start gets new scratch secrets: three different 32-byte keys, checked against the API's own `secret-rules.ts` before use, so `LAUNCHER_TOKEN_SECRET` is never `JWT_SECRET` (§173/§176).
+  - Each start runs with `NODE_ENV=test` and every background switch the API's source reads set to `off`. That is 29 switches, found by name in `apps/api/src`, so a sweep added later is off too, plus `AGENT_AUTO_UPDATE` and `MSA_GRANTS`. Nothing else is inherited from the job.
+- **What is timed.** Each start runs from spawn to the first `200 {"status":"ok"}` from `/api/v1/healthz`. That is the route an outside monitor reads, and it also queries the database. The time to the `listening on` log line is recorded beside it. The figure is the median of the five starts.
+- **Judged:**
+  - FAIL if the migration or any start failed: the API exited, or did not answer within 120 s. That holds however fast the other starts were, because a median of the starts that worked says nothing about the one that did not.
+  - Compared only with a baseline from the same kind of environment: WARNING above +50% (start-up on a shared runner is noisy), PASS otherwise.
+  - With no such baseline, WARNING, never PASS.
+- **The report checks the result too.** `quality-report.mjs` believes a start-up PASS or WARNING only when it carries its runs, no failed one and a median (`startupState`). A result that says PASS but records a failed start is FAIL in the report. The figure goes into the performance section and the step summary, with its state and where it was measured.
+- **The baseline.** `quality-baseline.json`'s start-up entry stays NOT RUN until a CI run is recorded. `--record-from startup.json` takes the first weekly run's artifact, and refuses one with a failed start or one measured anywhere but CI. Recording it is `quality.startup-ci-baseline` (new). It also has to revise §225's baseline clause, which asserts NOT RUN, with the owner's agreement.
+- **Local measurement, on the development host:** a median of **4738 ms** to a healthy `/api/v1/healthz` over five starts (6741, 5166, 4738, 4318 and 4067 ms; `listening on` at a median of 4678 ms). It was measured against a fresh `rem0te_startup_scratch` database. The host shares its CPU and 7.8 GB of memory with production, so this is not a CI figure and is never compared with one. It is kept under `startup.local`.
+- **The regression job's timeout** goes from 75 to 90 minutes. The start-up step is bounded at 15 minutes (five starts of at most 120 s each, plus the migration), and the job had not yet run on GitHub to show it had room.
+
+### In-app docs anchors
+
+`apps/web/scripts/gen-docs-bundle.mjs` made its own heading ids:
+
+- it collapsed runs of whitespace into one hyphen;
+- it cut ids at 80 characters;
+- it numbered a repeated heading `-2`, `-3`.
+
+GitHub turns each space into a hyphen, keeps the whole heading and numbers repeats `-1`, `-2`. So the same link worked in one renderer and was broken in the other. 83 of the 1,394 bundled headings had a different id in the app:
+
+- every heading with an em dash or arrow between spaces;
+- the long `managed-secure-access.md` headings;
+- every first repeat, as in `own-mdm.md`, `public-api.md` and `api-reference.md`.
+
+The symptom was a link that scrolled nowhere. Before this change:
+
+- `troubleshooting.md`'s link to its own 0.37.1/0.37.2 heading went nowhere at `/docs`;
+- so did `security-reports.md`'s link to `email.md#scheduled-reports-reports--scheduled-reports`;
+- a search hit on `sso-keycloak.md`'s `private_key_jwt` section pointed at no heading.
+
+Option (a) was taken: the bundle now uses GitHub's rules, from `apps/web/scripts/lib/docs-anchors.mjs`. That module uses the same `slugger` and `headingText` that `check-markdown-links.mjs` (§228) checks every markdown anchor with, so the two cannot drift, and §228's check now covers both renderers. Before switching, every hard-coded in-app anchor was listed: 26 `/docs/<page>#<anchor>` links in `/help`, `/about`, the agent pages, `e2e-ui.mjs` and three API messages. All 26 resolve under both rules, so **no in-app anchor reference had to move**. What moved are the 83 generated ids themselves. A bookmark to one of those headings' old in-app ids now opens the top of the page instead.
+
+`DOCS_BUNDLE_OUT` and `DOCS_BUNDLE_IMG_OUT` let the generator write elsewhere, which the new suite uses. The regenerated bundle is byte-identical whether the ids come straight from the link checker or through the new module.
+
+### Evidence
+
+- **`unit-quality-report.mjs`** (CI): 39 tests, 14 of them new. They fail against 0.235.1's scripts. They cover:
+  - FAIL for a failed migration and for any failed start, as a matrix over runs, baselines and environments;
+  - WARNING without a same-environment baseline;
+  - the +50% boundary;
+  - the scratch-name refusal;
+  - the switches found in the source being a superset of everything `run-e2e.sh` and `e2e-ui.mjs` turn off;
+  - an environment that inherits nothing;
+  - secrets that pass `secret-rules.ts`, loaded from source;
+  - the script run with no database and with a non-scratch one (UNAVAILABLE both times);
+  - the report's `startupState`;
+  - the performance section and the summary line;
+  - the workflow's service and step.
+
+  One existing test's fixture now gives its start-up PASS file the runs that a PASS must carry.
+- **`unit-docs-anchors.mjs`** (new, CI check job): 10 tests. With 0.235.1's slug rules it fails 4. They cover:
+  - the GitHub slug fixtures from `unit-markdown-links.mjs`;
+  - the bundle run into a temporary file, with its ids equal to `check-markdown-links.mjs`'s anchors on every page, in both directions;
+  - every contents and search target;
+  - every `page.md#anchor` link between bundled pages;
+  - every hard-coded `/docs/…#…` link.
+- **Local runs, on the scratch database:**
+  - a successful run (WARNING, no baseline);
+  - a database that does not exist (FAIL: "1 of 1 starts failed: the API exited (1) before it answered"), with no credentials in the captured log;
+  - a failed migration (FAIL);
+  - a non-scratch name (UNAVAILABLE).
+- **§232** checks the workflow, runs the judgement and the report's matrix itself, and checks the bundle's import and CI's steps.
+- **Not run:**
+  - **On GitHub.** The weekly workflow has not run there, so no CI runner has measured start-up time.
+  - **In a browser.** The browser suite has no docs section, so the anchors were not checked there.
+
+No dependency changed. A patch release: a measurement and a docs-generator fix, no new route or page.
+
+Roadmap: `quality.startup-time` (complete), `docs.anchor-slug-parity` (complete), `quality.startup-ci-baseline` (new, planned)
+
+## [0.236.0] — 2026-12-19 · *Lodestar*
+
+**Semgrep skips no file for its size without a record, and PSScriptAnalyzer reads the PowerShell the API assembles at run time (§231, `sec.semgrep-large-files`, `sec.psscriptanalyzer-runtime-powershell`).** Both gaps were in what the scanners were given, not in what they reported, so nothing failed and nothing showed.
+
+**What broke: Semgrep skipped four files for their size, and the gate could not tell.**
+- **The limit.** Semgrep skips any file over `--max-target-bytes`, 1,000,000 bytes by default, and `security-scans.yml` did not set it.
+- **The symptom: none.** The SARIF that `semgrep-gate` reads has no list of skipped files at all. A skipped file looks the same as a clean one.
+- **Confirmed from a run, not the documentation.** Semgrep 1.189 was run here with the workflow's exact configuration and registry packs. Its SARIF was byte-identical to CI run 50506340736's (`stack-1219`), and its summary said *Files larger than 1.0 MB: 4*. Semgrep lists skipped files only in its JSON report, and only with `--verbose`. There, all four were `exceeded_size_limit`: `scripts/check-security-invariants.mjs` (1.99 MB), `apps/web/lib/docs-content.generated.ts` (4.57 MB), `CHANGELOG.md` (2.42 MB) and `apps/web/public/world-basemap-detail.json` (2.35 MB).
+
+**The fix.**
+- **The scan** sets `--max-target-bytes 8000000`, `--timeout 60 --timeout-threshold 0` and `--verbose`, and writes `--json-output=semgrep.json` beside the SARIF, in the same artifact.
+- **Scanned now:** the docs bundle. It ships, and `.semgrepignore` never lists shipped code.
+- **Excluded by name** in `.semgrepignore`, each registered in `.scan-exceptions.json` with its reason, evidence, owner and review date (§220):
+  - the changelog (prose);
+  - the basemap (data written by `gen-basemap.mjs`, which is scanned);
+  - the invariants script, by the owner's decision of 2026-12-19. It is CI-only tooling, like the scripts already listed. Read, it gave 174 warning-level results (108 of the repository's own `semgrep-rules.regex-dos`, 66 `detect-non-literal-regexp` at low confidence), all regular expressions built from its own constants. The owner chose to exclude it rather than triage them.
+
+  With the limit raised, rules timed out on all three. Gitleaks still reads every change to them.
+- **Why `--timeout 60 --timeout-threshold 0`.**
+  - At the default 5 seconds per rule and file, three rules time out on the docs bundle, and Semgrep then gives up on the rest of the file.
+  - At 60 seconds, every rule finishes on the bundle except two generic ones: `detected-username-and-password-in-uri` always, and `bash_reverse_shell` in one run of two. Both read every `docs/*.md` source in full.
+  - The two are listed in `.semgrep-gate.json`'s new `knownTimeouts`: one rule at one path, with reason, evidence, owner and review date.
+- **What it costs.** The whole scan with these flags took 9.9 minutes here (1.7 before) and peaked at 1.8 GB, with 0 results. The host is shared and was under load. The job keeps its 30-minute timeout: three times the measured time, on a busier machine than a runner.
+- **The guard.** `scan-gate.mjs --semgrep` now needs `--semgrep-json`; without it the gate fails, because which files were skipped would be unknown. It blocks:
+  - a file skipped for its size;
+  - a file Semgrep gave up on after timeouts, and any rule timeout not in `knownTimeouts` (that file was not fully scanned). A listed timeout that did not happen is flagged for removal, not blocked;
+  - a JSON report with no skipped list, or from another Semgrep version than the SARIF.
+- **Found locally first.** §231 lists every tracked file over the old default and fails when one would be skipped, so a file that grows past the limit fails in `check-security-invariants.mjs`, not only on a pull request.
+- **The findings ledger.** `findings-ledger.mjs record`, run on CI run 50506340736's `findings-semgrep` artifact (a full scan), marks fixed the three medium findings 0.233.1 fixed, which that run no longer reports. Nothing was added.
+
+**What was missing: PowerShell built inside the API was never read by PSScriptAnalyzer.**
+- **Already covered.** 0.232's `powershell-files.mjs` built what `windows-script.ts` produces on its own. The diagnostics, monitoring, palette and snapshot bodies the 0.232 note named turned out to be blocks of the heartbeat, so they were already read.
+- **Not covered until now**, because it is assembled in Nest providers or seeded as database rows:
+  - RustDesk's setup, Connect and technician-check `.cmd` files (the PowerShell under their marker), the elevated repair script they carry, and the `.cmd` loader line;
+  - what `windows.ps1` serves: the migration script, `MIGRATION_UNAVAILABLE`, the signed install with a token, `SIGNED_ONLY_REFUSAL` and `STANDARD_INSTALL_CLOSED`. The last two are now exported from `public.controller.ts`, with no other change;
+  - the PowerShell commands the console shows a person to run;
+  - the 26 starter-catalog scripts.
+- **`scripts/powershell-runtime-files.mjs`** (new) writes those 37 files from the compiled API with synthetic values. It uses no database and no network.
+- **The PSScriptAnalyzer job** builds the API first: `pnpm db:generate`, then `nest build`, so its timeout goes from 15 to 25 minutes. It then analyses the 37 files as a second report against their own baseline, `.psscriptanalyzer-runtime-baseline.json`, so neither count hides the other. The gate requires every fixed file and at least 25 starter scripts. An Error or ParseError blocks.
+- **The baseline was measured, not left null.** The setup was the pinned 1.25.0 `.nupkg`, SHA-256 checked against the workflow's pin, on PowerShell 7.7.1. Two results:
+  - The same setup gives the existing 10 files exactly their recorded 313 warnings.
+  - The 37 runtime files give 0 Error, 0 ParseError and 119 Warning: WriteHost 94, EmptyCatchBlock 17, CmdletAliases 3, InvokeExpression 2, ShouldProcess 2, DeclaredVars 1.
+- **Triaged; none is a vulnerability.**
+  - The two `Invoke-Expression`s are the `.cmd` loader, which runs its own file's body, and the documented `irm … | iex` token reinstall.
+  - The unused variable is `$portable` in the setup script. The shared RustDesk finder sets it; only Connect reads it.
+  - All 119 are recorded, not fixed.
+
+**Not covered.** Nothing static holds these:
+- a library script a person writes (`sec.script-library-pssa-review`, future scope);
+- terminal input;
+- the PowerShell strings the Go agent builds in its own code (`sec.psscriptanalyzer-agent-powershell`, new).
+
+**Evidence.**
+- `unit-security-scans.mjs`: 91/0 with the API built here. Its 10 new tests cover the four files the 0.235 run skipped, timeouts, a report without `--verbose`, the command line without `--semgrep-json`, the runtime gate, the workflow and the extraction. The seven gate tests fail against 0.235.1's `scan-gate.mjs`; the other three read the workflow and the new extraction script.
+- PSScriptAnalyzer over the 37 runtime files with a parse error put in one of them: the gate blocks on `MissingEndCurlyBrace`.
+- The PSScriptAnalyzer gate over both real local reports: PASS (313 against 313, 119 against 119).
+- The Semgrep gate over Semgrep 1.189 runs here:
+  - Over the old-limit `--verbose` run it blocks the four files.
+  - Over the plain old run, which has no skipped list, it refuses.
+  - Over the full run with the final flags it passes, with one listed timeout flagged as not having happened.
+- `check-security-invariants.mjs` (§231 new), actionlint, check-markdown-links, check-migration-integrity, check-versions, dev-status `--check` and roadmap-reconcile pass.
+- **Not run on GitHub yet.** The first CI run is the evidence for the API build in the PSScriptAnalyzer job, the runner's `pwsh`, and Semgrep's time and memory with the new flags.
+
+No dependency changed. A minor release: scan coverage widened, and a new gate input that a run without it fails.
+
+Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
+
+||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
+||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
+||||||| parent of 68fb5d79 (v0.237.0 Meridian: patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as healthy (§233, pm.os-servicing-visible))
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.

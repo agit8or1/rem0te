@@ -10,6 +10,7 @@
  * (coverage, duplication, complexity, bundle). No network, no build.
  */
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -25,6 +26,7 @@ function test(name, fn) {
 }
 
 const PASS_FILE = { check: 'x', state: 'PASS', summary: 'fine' };
+const GOOD_STARTUP_METRICS = { environment: 'ci', medianMs: 900, listenMedianMs: 850, failedRuns: 0, migrate: 'ok', runs: [1, 2, 3].map((run) => ({ run, ok: true, healthyMs: 900, listenMs: 850 })) };
 
 test('a job missing from needs is NOT RUN, even with a PASS file', () => {
   for (const r of [undefined, null, '']) assert.equal(R.resolveCheckState(r, PASS_FILE).state, 'NOT RUN');
@@ -81,6 +83,8 @@ test('an empty run (no needs, no files) reports nothing as PASS', () => {
 test('a full successful run with PASS files is PASS; one cancelled job is not', () => {
   const needs = Object.fromEntries([...new Set(R.CHECKS.map((c) => c.job))].map((j) => [j, { result: 'success' }]));
   const results = Object.fromEntries(R.CHECKS.map((c) => [c.check, { check: c.check, state: 'PASS', summary: 'ok' }]));
+  // 0.236.1: a start-up PASS must carry its runs (startupState); here it does.
+  results.startup.metrics = GOOD_STARTUP_METRICS;
   assert.equal(R.buildReport({ needs, results }).overall, 'PASS');
   const r = R.buildReport({ needs: { ...needs, regression: { result: 'cancelled' } }, results });
   assert.equal(r.overall, 'WARNING');
@@ -199,6 +203,147 @@ test('the committed baseline exists and holds measured figures with how they wer
   assert.equal(typeof b.bundle.clientJsBytes, 'number');
   assert.equal(b.startup.state, 'NOT RUN');
   assert.ok(b.startup.reason.length > 20);
+});
+
+// ── API start-up time (0.236.1, §232) ──────────────────────────────────────
+
+const runsOf = (...ms) => ms.map((v, i) => (v === null ? { run: i + 1, ok: false, healthyMs: null, error: 'the API exited (1) before it answered' } : { run: i + 1, ok: true, healthyMs: v, listenMs: v - 50 }));
+const sBase = { tolerances: { startupWarnPercent: 50 }, startup: { environment: 'ci', medianMs: 1000 } };
+test('start-up: a failed migration or any failed start is FAIL, however fast the others were', () => {
+  assert.equal(M.judgeStartup({ migrate: 'failed', runs: [], environment: 'ci' }, sBase).state, 'FAIL');
+  assert.equal(M.judgeStartup({ migrate: 'failed', runs: runsOf(500, 500, 500), environment: 'ci' }, sBase).state, 'FAIL');
+  assert.equal(M.judgeStartup({ runs: runsOf(500, null, 500), environment: 'ci' }, sBase).state, 'FAIL');
+  assert.equal(M.judgeStartup({ runs: runsOf(null), environment: 'ci' }, sBase).state, 'FAIL');
+  assert.match(M.judgeStartup({ runs: runsOf(500, null, 500, null), environment: 'ci' }, sBase).notes[0], /^2 of 4 starts failed: the API exited/);
+});
+test('start-up: no start attempted is UNAVAILABLE; no failed start, with or without a baseline, is ever PASS unless compared', () => {
+  assert.equal(M.judgeStartup({ runs: [], environment: 'ci' }, sBase).state, 'UNAVAILABLE');
+  for (const b of [null, {}, { startup: { state: 'NOT RUN', medianMs: null } }, { startup: { environment: 'local', medianMs: 1000 } }]) {
+    const j = M.judgeStartup({ runs: runsOf(900, 950, 1000), environment: 'ci' }, b);
+    assert.equal(j.state, 'WARNING', JSON.stringify(b));
+    assert.equal(j.medianMs, 950);
+  }
+  // A local run is not compared with the CI baseline.
+  assert.equal(M.judgeStartup({ runs: runsOf(900), environment: 'local' }, sBase).state, 'WARNING');
+});
+test('start-up: against a same-environment baseline, PASS up to +50%, WARNING above it', () => {
+  assert.equal(M.judgeStartup({ runs: runsOf(1400, 1500, 1600), environment: 'ci' }, sBase).state, 'PASS');
+  const w = M.judgeStartup({ runs: runsOf(1400, 1501, 1600), environment: 'ci' }, sBase);
+  assert.equal(w.state, 'WARNING');
+  assert.equal(w.change, 50.1);
+  assert.equal(M.judgeStartup({ runs: runsOf(100), environment: 'ci' }, sBase).state, 'PASS');
+});
+test('start-up: no mix of runs that includes a failure is PASS (matrix)', () => {
+  for (const runs of [runsOf(null), runsOf(1, null), runsOf(null, 1, 1), runsOf(1, 1, 1, 1, null)]) {
+    for (const b of [sBase, null]) for (const environment of ['ci', 'local']) {
+      assert.notEqual(M.judgeStartup({ runs, environment }, b).state, 'PASS');
+    }
+  }
+});
+test('start-up: the median of an odd and an even number of starts', () => {
+  assert.equal(M.median([5, 1, 3]), 3);
+  assert.equal(M.median([4, 1, 3, 2]), 2.5);
+  assert.equal(M.median([]), null);
+});
+test('start-up: only a database named scratch or test is used', () => {
+  assert.ok(M.isScratchDatabase('postgresql://u:p@127.0.0.1:5432/rem0te_quality_scratch'));
+  assert.ok(M.isScratchDatabase('postgresql://u:p@h/rem0te_e2e_test?schema=public'));
+  for (const u of ['postgresql://u:p@h/rem0te', 'postgresql://u:p@h/', 'not a url', '']) assert.ok(!M.isScratchDatabase(u), u);
+  assert.equal(M.databaseName('postgresql://u:p@h:1/abc?x=1'), 'abc');
+});
+test('start-up: every sweep switch is found in the source, intervals are not switches, and the audit sealer is off too', () => {
+  assert.deepEqual(M.sweepSwitches(["if (process.env.FOO_SWEEP === 'off') x; const s = process.env.FOO_SWEEP_SECONDS;", "envOff('BAR_SWEEP') && `BAZ_SWEEP`"]),
+    ['AUDIT_SEALER', 'BAR_SWEEP', 'BAZ_SWEEP', 'FOO_SWEEP']);
+});
+const apiSrc = execFileSync('git', ['ls-files', '-z', '--', 'apps/api/src'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f.endsWith('.ts'));
+const switches = M.sweepSwitches(apiSrc.map((f) => readFileSync(join(ROOT, f), 'utf8')));
+test('start-up: the switches read from the API include every sweep a test stack turns off (run-e2e.sh, e2e-ui.mjs)', () => {
+  const e2e = readFileSync(join(ROOT, 'scripts/run-e2e.sh'), 'utf8') + readFileSync(join(ROOT, 'apps/web/scripts/e2e-ui.mjs'), 'utf8');
+  const named = new Set([...e2e.matchAll(/\b([A-Z][A-Z0-9_]*_SWEEP)(?:=off|: 'off')/g)].map((m) => m[1]));
+  assert.ok(named.size > 20, `${named.size}`);
+  for (const n of named) assert.ok(switches.includes(n), `${n} is off in a test stack but not found in apps/api/src`);
+  for (const n of ['STALE_SWEEP', 'SNAPSHOT_SWEEP', 'SSO_SESSION_SWEEP', 'TERMINAL_SWEEP', 'ACTION_RETRY_SWEEP', 'MONITOR_SWEEP']) assert.ok(switches.includes(n), n);
+});
+test('start-up: the environment is a test stack\'s: NODE_ENV=test, every switch off, nothing inherited but PATH and HOME', () => {
+  const env = M.startupEnv({ port: 45123, databaseUrl: 'postgresql://u:p@127.0.0.1/x_scratch', secrets: { JWT_SECRET: 'a', LAUNCHER_TOKEN_SECRET: 'b', ENCRYPTION_KEY: 'c' }, switches, base: { PATH: '/bin', HOME: '/h' } });
+  assert.equal(env.NODE_ENV, 'test');
+  assert.equal(env.PORT, '45123');
+  assert.equal(env.AGENT_AUTO_UPDATE, 'off');
+  assert.equal(env.MSA_GRANTS, 'off');
+  for (const n of switches) assert.equal(env[n], 'off', n);
+  assert.equal(env.JWT_SECRET, 'a');
+  const before = process.env.QUALITY_TEST_LEAK; process.env.QUALITY_TEST_LEAK = 'x';
+  try { assert.ok(!('QUALITY_TEST_LEAK' in M.startupEnv({ port: 1, databaseUrl: '', secrets: {}, switches: [] }))); } finally { if (before === undefined) delete process.env.QUALITY_TEST_LEAK; else process.env.QUALITY_TEST_LEAK = before; }
+  assert.ok(!M.STARTUP_FORBIDDEN_PORTS.some((p) => p >= 1024 && p < 3000));
+  for (const p of [443, 3000, 3001, 4000, 4001]) assert.ok(M.STARTUP_FORBIDDEN_PORTS.includes(p), `${p}`);
+});
+test('start-up: the scratch secrets are three different keys the API\'s own secret rules accept (§173, §176)', () => {
+  const sets = Array.from({ length: 20 }, () => M.scratchSecrets());
+  for (const s of sets) {
+    assert.equal(new Set(Object.values(s)).size, 3);
+    assert.notEqual(s.LAUNCHER_TOKEN_SECRET, s.JWT_SECRET);
+    assert.match(s.ENCRYPTION_KEY, /^[0-9a-f]{64}$/);
+  }
+  // A repeated draw is retried, never returned.
+  let i = 0; const seq = ['a', 'a', 'b', 'c', 'd', 'e'].map((x) => x.repeat(64));
+  assert.deepEqual(Object.values(M.scratchSecrets(() => seq[i++])), ['c', 'd', 'e'].map((x) => x.repeat(64)));
+  // The rules themselves, from source (this suite runs before the build).
+  const probe = `import { secretProblems } from ${JSON.stringify(pathToFileURL(join(ROOT, 'apps/api/src/config/secret-rules.ts')).href)};
+    const sets = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(sets.map((s) => secretProblems(s).map((p) => p.path))));`;
+  const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', probe, JSON.stringify(sets)], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), sets.map(() => []));
+});
+test('start-up: without a scratch database the measurement is UNAVAILABLE, never PASS, and starts nothing', () => {
+  for (const [db, why] of [[undefined, /DATABASE_URL is not set/], ['postgresql://u:p@127.0.0.1:1/rem0te', /refusing database "rem0te"/]]) {
+    const d = mkdtempSync(join(tmpdir(), 'qs-'));
+    const env = { ...process.env }; delete env.DATABASE_URL; if (db) env.DATABASE_URL = db;
+    const r = spawnSync(process.execPath, [join(ROOT, 'scripts/quality-measure.mjs'), 'startup', '--out', join(d, 's.json')], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(readFileSync(join(d, 's.json'), 'utf8'));
+    assert.equal(out.state, 'UNAVAILABLE');
+    assert.match(out.summary, why);
+  }
+});
+test('start-up: the report believes a PASS or WARNING only with its evidence; a failed start is FAIL there too', () => {
+  const f = (metrics, state = 'PASS') => ({ check: 'startup', state, summary: 's', metrics });
+  assert.equal(R.startupState(f(GOOD_STARTUP_METRICS)), null);
+  assert.equal(R.startupState(f({ ...GOOD_STARTUP_METRICS, failedRuns: 1 })).state, 'FAIL');
+  assert.equal(R.startupState(f({ ...GOOD_STARTUP_METRICS, runs: [...GOOD_STARTUP_METRICS.runs, { run: 4, ok: false }] }, 'WARNING')).state, 'FAIL');
+  assert.equal(R.startupState(f({ ...GOOD_STARTUP_METRICS, migrate: 'failed' })).state, 'FAIL');
+  assert.equal(R.startupState(f({ ...GOOD_STARTUP_METRICS, medianMs: null })).state, 'UNAVAILABLE');
+  assert.equal(R.startupState(f(undefined)).state, 'UNAVAILABLE');
+  assert.equal(R.startupState(f({ ...GOOD_STARTUP_METRICS, runs: [] })).state, 'UNAVAILABLE');
+  assert.equal(R.startupState(f(GOOD_STARTUP_METRICS, 'FAIL')), null, 'a FAIL stays the check\'s own');
+  const needs = { regression: { result: 'success' } };
+  const lie = R.buildReport({ needs, results: { startup: f({ ...GOOD_STARTUP_METRICS, failedRuns: 2 }) } });
+  assert.equal(lie.checks.find((c) => c.check === 'startup').state, 'FAIL');
+  assert.equal(lie.overall, 'FAIL');
+  assert.equal(lie.startup.medianMs, null);
+});
+test('start-up: the figure reaches the performance section and the summary, with its state and where it was measured', () => {
+  const r = R.buildReport({ needs: { regression: { result: 'success' } }, results: { startup: { check: 'startup', state: 'WARNING', summary: 'median 900 ms', metrics: GOOD_STARTUP_METRICS } } });
+  const p = r.performance.find((x) => x.check === 'startup');
+  assert.equal(p.state, 'WARNING');
+  assert.equal(p.metrics.medianMs, 900);
+  assert.deepEqual(r.startup, { state: 'WARNING', medianMs: 900, listenMedianMs: 850, runs: 3, failedRuns: 0, environment: 'ci' });
+  assert.match(R.markdown(r), /API start-up time: median 900 ms to a healthy \/api\/v1\/healthz over 3 starts, measured on a CI runner \(WARNING\)/);
+  const failedJob = R.buildReport({ needs: { regression: { result: 'failure' } }, results: { startup: { check: 'startup', state: 'PASS', metrics: GOOD_STARTUP_METRICS } } });
+  assert.equal(failedJob.startup.state, 'FAIL');
+  assert.equal(failedJob.startup.medianMs, null);
+  const notRun = R.buildReport({});
+  assert.equal(notRun.startup.state, 'NOT RUN');
+  assert.match(R.markdown(notRun), /API start-up time: NOT RUN/);
+});
+test('start-up: the weekly regression job has a digest-pinned PostgreSQL service and gives its URL to the start-up step only', () => {
+  const wq = readFileSync(join(ROOT, '.github/workflows/weekly-quality.yml'), 'utf8');
+  const job = /\n {2}regression:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(wq)[1];
+  assert.match(job, /\n {4}services:\n {6}postgres:\n {8}image: postgres:16(\.\d+)?@sha256:[0-9a-f]{64}\n/);
+  const step = /- name: API start-up time\n([\s\S]*?)(?=\n {6}- |$)/.exec(job)[1];
+  assert.match(step, /DATABASE_URL: postgresql:\/\/[^\n]*\/rem0te_quality_scratch\n/);
+  assert.match(step, /run: node scripts\/quality-measure\.mjs startup --migrate --out/);
+  assert.equal((job.match(/DATABASE_URL:/g) ?? []).length, 1, 'only the start-up step sees the database');
+  assert.doesNotMatch(job.slice(0, job.indexOf('steps:')), /\n {4}env:/);
 });
 
 console.log(`\nunit-quality-report: ${passed} passed, ${failed} failed`);

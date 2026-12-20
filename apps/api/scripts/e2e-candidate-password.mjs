@@ -2,8 +2,22 @@
 // Proof for 0.19.5: a reinstall's RustDesk password, reported with a device
 // secret the server does not hold yet, becomes the live password when that
 // secret is accepted. Writes fixtures — scratch API and database only:
-//   API_BASE=http://127.0.0.1:3101/api/v1 SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... node scripts/e2e-candidate-password.mjs
+//   API_BASE=http://127.0.0.1:3101/api/v1 DATABASE_URL=… SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... node scripts/e2e-candidate-password.mjs
+import { PrismaClient } from '@prisma/client';
+import { allowPasswordFallback } from './lib/password-fallback.mjs';
 const B = process.env.API_BASE; if (!B || B.includes(':3001')) throw new Error('scratch API only');
+// 0.162 (§153): the permanent password is a fallback a remote access policy
+// must allow, and no policy is off. Every check below reads the live password
+// through GET /password, which answers PASSWORD_FALLBACK_OFF without it. So
+// the suite allows it itself, in the scratch API's database (DATABASE_URL; the
+// helper refuses any name without "scratch" or "test"), rather than relying on
+// run-e2e.sh's server-wide row (0.236.2,
+// ops.e2e-standalone-fallback-precondition). The API reads the policy on every
+// request, so writing it after the API started is enough.
+{
+  const prisma = new PrismaClient();
+  try { await allowPasswordFallback(prisma); } finally { await prisma.$disconnect(); }
+}
 let cookie = '';
 async function call(method, path, body, auth = true) {
   const r = await fetch(B + path, { method, headers: { 'content-type': 'application/json', ...(auth && cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });

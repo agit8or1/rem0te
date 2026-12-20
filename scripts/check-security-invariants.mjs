@@ -17,7 +17,7 @@ import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory
 import { auditWorkflow } from './lib/workflow-audit.mjs';
 import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
-import { inlineScannedFiles, repositoryExceptionProblems } from './lib/scan-exceptions-repo.mjs';
+import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { readWarningsBaseline } from './scan-gate.mjs';
 import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
@@ -19630,6 +19630,129 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§230: docs/security-scans.md and docs/security-invariants.md describe the policy',
     /the owner's licence policy of 2026-12-19 is enforced/.test(read('docs/security-scans.md')) && read('docs/security-invariants.md').includes('§230 (0.235.1)'), 'docs');
   console.log('\n§230 The licence policy for new dependencies (0.235.1)');
+}
+
+{
+  // §231 (0.236): Semgrep skips no file for its size unrecorded (it skipped four, silently, until 0.236), and
+  // PSScriptAnalyzer reads the PowerShell the API assembles at run time.
+  const wf = read('.github/workflows/security-scans.yml');
+  const gate = read('scripts/scan-gate.mjs');
+  const sgJob = wf.slice(wf.indexOf('\n  semgrep:\n'), wf.indexOf('\n  semgrep-gate:\n'));
+  const limit = semgrepMaxTargetBytes(sgJob);
+  const bundle = statSync(join(ROOT, 'apps/web/lib/docs-content.generated.ts')).size;
+  check('§231: Semgrep scans with --max-target-bytes 8000000 (above the shipped docs bundle, with room), --verbose and a JSON report kept beside the SARIF',
+    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 60 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
+      && /name: semgrep-sarif\n\s+path: \|\n\s+semgrep\.sarif\n\s+semgrep\.json\n\s+if-no-files-found: error/.test(sgJob), `security-scans.yml semgrep (limit ${limit}, docs bundle ${bundle} bytes)`);
+  check('§231: the gate reads the JSON report: a file skipped for its size or after timeouts, or a rule timeout not listed (one rule at one path) in knownTimeouts, blocks; no skipped list is refused',
+    /node scripts\/scan-gate\.mjs --semgrep "\$RUNNER_TEMP\/semgrep\/semgrep\.sarif" --semgrep-json "\$RUNNER_TEMP\/semgrep\/semgrep\.json"/.test(wf)
+      && /if \(s\?\.reason === 'exceeded_size_limit'\) \{\n\s+rows\.push\(row\('semgrep', 'exceeded_size_limit', where, 'error', true,/.test(gate)
+      && /if \(unlisted\.length\) rows\.push\(row\('semgrep', 'timeout', where, 'error', true,/.test(gate) && /known\.some\(\(k\) => k\.path === where && k\.rule === id\)/.test(gate) && /too_many_matching_timeouts/.test(gate)
+      && /no paths\.skipped list/.test(gate) && /--semgrep-json FILE is required/.test(gate), 'scripts/scan-gate.mjs gateSemgrepPaths');
+  const sz = semgrepSizeReport(ROOT, limit ?? 1_000_000);
+  check('§231: no tracked file would be skipped for its size; each over the old 1,000,000-byte default is scanned, or excluded by name in .semgrepignore (registered by §220)',
+    sz.skipped.length === 0 && sz.large.every((f) => f.state === 'scanned' || f.state === 'excluded by name')
+      && sz.large.some((f) => f.path === 'apps/web/lib/docs-content.generated.ts' && f.state === 'scanned'),
+    sz.large.map((f) => `${f.path} ${f.size} ${f.state}`).join('; '));
+  const ps = wf.slice(wf.indexOf('\n  psscriptanalyzer:\n'), wf.indexOf('\n  dependency-review:\n'));
+  const rt = read('scripts/powershell-runtime-files.mjs');
+  const sources = ['common/rustdesk.service.js', 'update-trust/agent-migration.js', 'public/public.controller.js', 'remote-health/repair.js', 'common/agent-identity.js', 'agent-upgrade/agent-upgrade.service.js', 'script-library/starter-catalog.js'];
+  check('§231: the PSScriptAnalyzer job builds the API and reads the PowerShell it assembles at run time, against its own baseline; an Error or ParseError there blocks',
+    /- name: Build the API\n\s+id: build\n\s+run: \|\n\s+pnpm db:generate\n\s+pnpm --filter @reboot-remote\/api build\n/.test(ps)
+      && /node scripts\/powershell-runtime-files\.mjs --out "\$RUNNER_TEMP\/runtime" --api-dist apps\/api\/dist > "\$RUNNER_TEMP\/psscriptanalyzer-runtime-files\.txt"/.test(ps)
+      && /-List "\$RUNNER_TEMP\/psscriptanalyzer-runtime-files\.txt" -Out "\$RUNNER_TEMP\/psscriptanalyzer-runtime\.json"/.test(ps)
+      && /--psscriptanalyzer-runtime "\$RUNNER_TEMP\/psscriptanalyzer-runtime\.json" --psscriptanalyzer-runtime-files "\$RUNNER_TEMP\/psscriptanalyzer-runtime-files\.txt"/.test(ps)
+      && /--psscriptanalyzer-runtime-baseline \.psscriptanalyzer-runtime-baseline\.json/.test(ps) && /--step "build=\$BUILD" --step "scan=\$SCAN"/.test(ps)
+      && /else if \(flag === '--psscriptanalyzer-runtime'\) rows\.push\(\.\.\.gatePsscriptanalyzer\([^\n]+PSSA_RUNTIME\)\);/.test(gate)
+      && /if \(sev === 'Error' \|\| sev === 'ParseError'\) \{/.test(gate), 'security-scans.yml psscriptanalyzer / scan-gate.mjs');
+  check('§231: the extraction covers RustDesk setup, Connect, the technician check and the elevated repair, the windows.ps1 migration, token install and refusals, the console\'s commands and the starter catalog',
+    sources.every((m) => rt.includes(`need('${m}')`))
+      && ['rustdesk-setup.ps1', 'rustdesk-connect.ps1', 'rustdesk-technician-check.ps1', 'rustdesk-elevated-repair.ps1', 'agent-migration.ps1', 'signed-install-token.ps1', 'signed-only-refusal.ps1', 'standard-install-closed.ps1', 'operator-commands.ps1'].every((n) => rt.includes(`'${n}'`))
+      && /export const MIN_STARTER_SCRIPTS = \d+;/.test(rt) && !/PrismaClient|\$connect|https?\.request|fetch\(/.test(rt), 'scripts/powershell-runtime-files.mjs');
+  let rb = null; try { rb = readWarningsBaseline(read('.psscriptanalyzer-runtime-baseline.json'), 'psscriptanalyzer-runtime'); } catch { /* reported below */ }
+  check('§231: the runtime baseline reads (a measured count with its date, or null, never measured, so any warning blocks)',
+    !!rb && (rb.warnings === null || Number.isInteger(rb.warnings)), '.psscriptanalyzer-runtime-baseline.json');
+  check('§231: CI runs the gate\'s tests; docs/security-scans.md and docs/security-invariants.md describe it and say what is not covered',
+    read('scripts/unit-security-scans.mjs').includes('(0.236, §231)') && read('docs/security-invariants.md').includes('§231 (0.236)')
+      && /## Large files and run-time PowerShell \(0\.236\)/.test(read('docs/security-scans.md')), 'docs');
+  console.log('\n§231 Semgrep skips no large file unrecorded; PSScriptAnalyzer reads the run-time PowerShell (0.236)');
+}
+
+{
+  // §232 (0.236.1): API start-up time is measured on a scratch stack and a failed start is never PASS; the in-app
+  // docs give every heading GitHub's anchor, by the same functions the markdown link check uses.
+  const wq = read('.github/workflows/weekly-quality.yml');
+  const reg = /\n {2}regression:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(wq)?.[1] ?? '';
+  const step = /- name: API start-up time\n([\s\S]*?)(?=\n {6}- |$)/.exec(reg)?.[1] ?? '';
+  check('§232: the weekly regression job has a digest-pinned PostgreSQL service whose scratch URL only the start-up step is given',
+    /\n {4}services:\n {6}postgres:\n {8}image: postgres:[\w.]+@sha256:[0-9a-f]{64}\n/.test(reg)
+      && /\n {10}DATABASE_URL: postgresql:\/\/[^\s/]+\/rem0te_quality_scratch\n/.test(step) && (reg.match(/DATABASE_URL:/g) ?? []).length === 1
+      && /run: node scripts\/quality-measure\.mjs startup --migrate --out "\$RUNNER_TEMP\/quality\/startup\.json"/.test(step), 'weekly-quality.yml regression');
+  let qm = null, qr = null;
+  try { qm = await import(new URL('./quality-measure.mjs', import.meta.url).href); qr = await import(new URL('./quality-report.mjs', import.meta.url).href); } catch (e) { qm = { error: e.message }; }
+  const bad = [];
+  if (qm?.judgeStartup && qr?.startupState) {
+    const ok = (ms) => ({ ok: true, healthyMs: ms, listenMs: ms });
+    const failedRun = { ok: false, healthyMs: null, error: 'exited' };
+    const bases = [null, { startup: { environment: 'ci', medianMs: 10_000 }, tolerances: { startupWarnPercent: 50 } }];
+    for (const runs of [[failedRun], [ok(1), failedRun], [failedRun, ok(1), ok(1)]]) for (const b of bases) for (const environment of ['ci', 'local']) {
+      if (qm.judgeStartup({ runs, environment }, b).state === 'PASS') bad.push(`a failed start judged PASS (${environment})`);
+    }
+    for (const b of bases) if (qm.judgeStartup({ migrate: 'failed', runs: [ok(1)], environment: 'ci' }, b).state !== 'FAIL') bad.push('a failed migration not FAIL');
+    if (qm.judgeStartup({ runs: [], environment: 'ci' }, bases[1]).state === 'PASS') bad.push('no start judged PASS');
+    if (qm.judgeStartup({ runs: [ok(1)], environment: 'ci' }, null).state === 'PASS') bad.push('PASS with no baseline');
+    if (qm.judgeStartup({ runs: [ok(1)], environment: 'local' }, bases[1]).state === 'PASS') bad.push('a local figure compared with the CI baseline');
+    const m = { environment: 'ci', medianMs: 1, failedRuns: 0, migrate: 'ok', runs: [{ run: 1, ok: true, healthyMs: 1 }] };
+    for (const lie of [{ ...m, failedRuns: 1 }, { ...m, runs: [{ run: 1, ok: false }] }, { ...m, migrate: 'failed' }]) {
+      const r = qr.buildReport({ needs: { regression: { result: 'success' } }, results: { startup: { check: 'startup', state: 'PASS', metrics: lie } } });
+      if (r.checks.find((c) => c.check === 'startup')?.state !== 'FAIL') bad.push(`the report kept a PASS that carries ${JSON.stringify(lie)}`);
+    }
+    if (qr.startupState({ state: 'PASS', metrics: m }) !== null) bad.push('a good start-up result was not believed');
+  } else bad.push(`the quality scripts did not load: ${qm?.error ?? 'judgeStartup or startupState missing'}`);
+  check('§232: a failed migration or start is FAIL in the measurement and in the report; PASS needs a same-environment baseline', bad.length === 0, bad.join('\n      '));
+  const env = qm?.startupEnv ? qm.startupEnv({ port: 45000, databaseUrl: 'x', secrets: {}, switches: ['STALE_SWEEP', 'SNAPSHOT_SWEEP'] }) : {};
+  const src = qm?.sweepSwitches ? qm.sweepSwitches(["process.env.STALE_SWEEP; process.env.TERMINAL_SWEEP; 'SSO_SESSION_SWEEP'; process.env.MONITOR_SWEEP_SECONDS"]) : [];
+  check('§232: each start is a test stack: NODE_ENV=test, every sweep the API reads off, a scratch database, never a production or docs port',
+    env.NODE_ENV === 'test' && env.STALE_SWEEP === 'off' && env.SNAPSHOT_SWEEP === 'off' && env.AGENT_AUTO_UPDATE === 'off' && env.MSA_GRANTS === 'off'
+      && ['STALE_SWEEP', 'TERMINAL_SWEEP', 'SSO_SESSION_SWEEP', 'AUDIT_SEALER'].every((k) => src.includes(k)) && !src.includes('MONITOR_SWEEP_SECONDS')
+      && [443, 3000, 3001, 4000, 4001].every((p) => qm.STARTUP_FORBIDDEN_PORTS?.includes(p))
+      && qm.isScratchDatabase?.('postgresql://u@h/rem0te_quality_scratch') && !qm.isScratchDatabase?.('postgresql://u@h/rem0te')
+      && /secretProblems\(secrets\)/.test(read('scripts/quality-measure.mjs')) && /const switches = sweepSwitches\(apiSources\(\)\);/.test(read('scripts/quality-measure.mjs')),
+    'scripts/quality-measure.mjs startupEnv / sweepSwitches');
+  const gen = read('apps/web/scripts/gen-docs-bundle.mjs');
+  const lib = read('apps/web/scripts/lib/docs-anchors.mjs');
+  let parity = false;
+  try {
+    const la = await import(new URL('../apps/web/scripts/lib/docs-anchors.mjs', import.meta.url).href);
+    const ml = await import(new URL('./check-markdown-links.mjs', import.meta.url).href);
+    const heads = ['Setup', 'Setup', 'Setup 1', 'Setup', 'Managed installer — Rem0te → Devices → Add device', '`a.mjs` and *b*'];
+    const a = la.headingIds(), b = ml.slugger();
+    parity = heads.every((h) => a(h) === b(ml.headingText(h)));
+  } catch { parity = false; }
+  check('§232: the docs bundle takes its heading ids from the markdown link check\'s own slugger, and has none of its own',
+    parity && /import \{ headingIds, headingSlug \} from '\.\/lib\/docs-anchors\.mjs';/.test(gen) && !/const (slugify|uniqueId)\b/.test(gen)
+      && /from '\.\.\/\.\.\/\.\.\/\.\.\/scripts\/check-markdown-links\.mjs';/.test(lib), 'gen-docs-bundle.mjs / lib/docs-anchors.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  check('§232: CI runs both suites; docs/security-invariants.md and docs/quality-metrics.md describe it',
+    /run: node apps\/web\/scripts\/unit-docs-anchors\.mjs/.test(ci) && /run: node apps\/api\/scripts\/unit-quality-report\.mjs/.test(ci)
+      && read('docs/security-invariants.md').includes('§232 (0.236.1)') && /### API start-up time\n\nFrom 0\.236\.1 \(§232\) the `regression` job measures it\./.test(read('docs/quality-metrics.md')), 'ci.yml / docs');
+  console.log('\n§232 API start-up time measured on a scratch stack; in-app docs anchors are GitHub\'s (0.236.1)');
+}
+
+{
+  // §233 (0.237): a Windows build out of servicing is named where patching finds nothing to install, and on the device's Patching view.
+  const pol = read('apps/api/src/patching/policies.service.ts');
+  const ps = read('apps/api/src/patching/patching.service.ts');
+  const helper = read('apps/api/src/patching/os-servicing.ts');
+  const paths = pol.match(/const ended = await this\.outOfServicing\([^;]*?, now\);\n\s*await rec\(true, 'nothing_to_install', `[^`]*\$\{servicingSentence\(ended, [^)]*\)\}`, ended\.length \? \{ outOfServicing: ended \} : \{\}, false\);/g) ?? [];
+  check('§233: both "nothing to install" paths (all at once, canary) name out-of-servicing computers and list them',
+    paths.length === 2 && !/'nothing_to_install', `[^`]*nothing this policy installs[^`$]*`, \{\}/.test(pol), `paths ${paths.length}`);
+  check('§233: it is Diagnostics\' own end-of-servicing rule (osSupport, critical only), not a second table',
+    /import \{ osSupport \} from '\.\.\/diagnostics-catalog\/interpret';/.test(helper) && /if \(s\.state === 'critical' && s\.endsOn\)/.test(helper) && !/OS_SUPPORT|'\d{4}-\d{2}-\d{2}'/.test(helper.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n'))
+      && /osSupport: osSupport\(inv\?\.osCaption, inv\?\.osBuild, inv\?\.collectedAt\?\.toISOString\(\) \?\? null, Date\.now\(\)\),/.test(ps), 'os-servicing.ts / patching.service.ts');
+  check('§233: CI runs its unit test, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-os-servicing\.mjs/.test(read('.github/workflows/ci.yml')) && read('docs/security-invariants.md').includes('§233 (0.237)')
+      && /A Windows build out of servicing \(0\.237, §233\)/.test(read('docs/staged-patching.md')), 'ci.yml / docs');
+  console.log('\n§233 A Windows build out of servicing, named where patching finds nothing (0.237)');
 }
 
 if (failures.length > 0) {

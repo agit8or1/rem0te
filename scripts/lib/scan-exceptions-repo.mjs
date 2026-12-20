@@ -33,6 +33,37 @@ export function semgrepScannedFiles(root) {
   });
 }
 
+/** security-scans.yml's --max-target-bytes (0.236, §231), or null when it does not set one. */
+export function semgrepMaxTargetBytes(workflow) {
+  const m = /semgrep scan [^\n]*(?:\\\n[^\n]*)*?--max-target-bytes (\d+)\b/.exec(workflow);
+  return m ? Number(m[1]) : null;
+}
+
+/** Semgrep's own default, which the workflow used until 0.236. */
+export const SEMGREP_DEFAULT_MAX_TARGET_BYTES = 1_000_000;
+
+/**
+ * Every tracked file Semgrep would skip for its size (0.236, §231): one that
+ * .semgrepignore does not exclude and that is over the workflow's limit.
+ * Each would block the gate (exceeded_size_limit), so this finds it before
+ * a pull request does. Also returns the tracked files over Semgrep's old
+ * default and what became of each: scanned, or excluded by an exact-path
+ * .semgrepignore line (which §220 registers with its reason).
+ */
+export function semgrepSizeReport(root, limit) {
+  const scanned = new Set(semgrepScannedFiles(root));
+  const lines = new Set(readFileSync(join(root, '.semgrepignore'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+  const large = [];
+  for (const p of git(root, ['ls-files', '-z'])) {
+    let size;
+    try { size = statSync(join(root, p)).size; } catch { continue; }
+    if (size <= SEMGREP_DEFAULT_MAX_TARGET_BYTES) continue;
+    const state = scanned.has(p) ? (size > limit ? 'skipped' : 'scanned') : lines.has(p) ? 'excluded by name' : 'excluded by a pattern';
+    large.push({ path: p, size, state });
+  }
+  return { large, skipped: large.filter((f) => f.state === 'skipped') };
+}
+
 const cache = new Map();
 /** [{ tool, path, text }] for every file a tool with inline suppressions reads (read once per process). */
 export function inlineScannedFiles(root) {

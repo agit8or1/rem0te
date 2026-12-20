@@ -461,12 +461,137 @@ example a plain-text password converted to a secure string) fired.
 **Not covered.** The PowerShell the API assembles at run time rather than
 from a module that builds on its own: RustdeskService's `joinPs()` command
 strings and the diagnostics, monitoring and script-library bodies. Their own
-unit suites parse them under `pwsh`; PSScriptAnalyzer does not read them.
+unit suites parse them under `pwsh`; PSScriptAnalyzer does not read them. (0.236: covered now, see *Large files and run-time PowerShell*.)
 
 **Not run on GitHub.** None of the four jobs had run on GitHub when 0.232 was
 written. Their first run there is the evidence that the downloads, the runner's
 `pwsh`, the dependency graph comparison and clippy work, and clippy's first
 count is what its baseline is to record.
+
+## Large files and run-time PowerShell (0.236)
+
+Two gaps, both found by reading what a scanner was given rather than what it
+reported (§231, `sec.semgrep-large-files`,
+`sec.psscriptanalyzer-runtime-powershell`).
+
+**What Semgrep skipped.** Semgrep skips a file over `--max-target-bytes`,
+1,000,000 bytes by default, and `security-scans.yml` did not set it. The
+evidence is a run, not the documentation: Semgrep 1.189 run here with the
+workflow's exact configuration wrote a SARIF byte-identical to CI run
+50506340736's (`stack-1219`, 2026-12-19), and its summary said *Files larger
+than 1.0 MB: 4*. The SARIF has no list of skipped files at all, which is why
+the gate never saw them. Semgrep lists them only in its JSON report and only
+with `--verbose`; there all four were `exceeded_size_limit`:
+
+| File | Size | Now |
+|---|---|---|
+| `scripts/check-security-invariants.mjs` | 1.99 MB | excluded by name: CI-only tooling (the owner's decision, below) |
+| `apps/web/lib/docs-content.generated.ts` | 4.57 MB | scanned (it ships, so it is not excluded) |
+| `CHANGELOG.md` | 2.42 MB | excluded by name: prose |
+| `apps/web/public/world-basemap-detail.json` | 2.35 MB | excluded by name: data written by `scripts/gen-basemap.mjs`, which is scanned |
+
+Each exclusion is registered in `.scan-exceptions.json` with its reason,
+evidence, owner and review date (§220).
+
+**The invariants script, excluded by the owner's decision.** With the limit
+raised, Semgrep read the invariants script and reported 174 results, all at
+warning level:
+
+- 108 were the repository's own `semgrep-rules.regex-dos`;
+- 66 were `detect-non-literal-regexp`, at low confidence.
+
+All are regular expressions the script builds from its own constants. It is
+CI-only tooling, like `check-versions.mjs` and `check-design-tokens.mjs`,
+which `.semgrepignore` already lists for the same reason. The owner chose on
+2026-12-19 to exclude it rather than triage them. It is named in
+`.semgrepignore`, so the size guard still holds: it is not skipped for its
+size.
+
+**The fix.** The scan sets `--max-target-bytes 8000000`,
+`--timeout 60 --timeout-threshold 0` and `--verbose`, and writes
+`--json-output=semgrep.json` beside the SARIF, kept in the same artifact.
+`scan-gate.mjs --semgrep` now needs `--semgrep-json` and blocks:
+
+- a file skipped for its size (`exceeded_size_limit`): raise the limit, or
+  exclude the file by name in `.semgrepignore` with its `.scan-exceptions.json`
+  entry (reason, evidence, owner, review date; §220);
+- a rule that timed out on a file, or a file Semgrep gave up on after
+  timeouts: that file was not fully scanned. The one exception is
+  `.semgrep-gate.json`'s `knownTimeouts`: one rule at one path, with its
+  reason, evidence, owner and review date. A listed timeout that did not
+  happen is flagged for removal, not blocked;
+- a JSON report with no skipped list (no `--verbose`) or from another
+  Semgrep version than the SARIF.
+
+`check-security-invariants.mjs` §231 also lists every tracked file over the
+old default and fails when one would be skipped, so a file that grows past
+the limit fails locally before a pull request does.
+
+**What it costs.** These measurements were taken on this host, which is
+shared and was under load, with the workflow's exact flags:
+
+- At the default 5 s, three rules time out on the docs bundle, and Semgrep
+  then gives up on the rest of the file.
+- At 60 s, every rule finishes on the bundle except two generic ones.
+  `detected-username-and-password-in-uri` timed out in both runs;
+  `bash_reverse_shell` timed out in one of two. Both are listed in
+  `knownTimeouts`, and both read every `docs/*.md` source in full.
+  `--timeout-threshold 0` keeps one slow rule from ending the file's scan.
+- The whole scan took 9.9 minutes (1.7 before), peaked at 1.8 GB, and found
+  0 results. The job keeps its 30-minute timeout: three times the measured
+  time, on a busier machine than a runner.
+- The gate over that run passes. Over the old-limit run it blocks the four
+  files.
+
+**The findings ledger.** `findings-ledger.mjs record`, run on CI run
+50506340736's `findings-semgrep` artifact (a full scan), marks as fixed the
+three medium findings that 0.233.1 fixed, which that run no longer reports.
+
+**What PSScriptAnalyzer now reads.** 0.232 covered the tracked PowerShell and
+what `windows-script.ts` builds. The diagnostics, monitoring, palette and
+snapshot bodies are blocks of the heartbeat, so they were already read. The
+rest of what the API hands a Windows computer or a person is assembled
+inside Nest providers. `scripts/powershell-runtime-files.mjs` writes it from
+the compiled API with synthetic values (example.com, pattern keys and
+tokens), with no database and no network:
+
+- RustDesk: the PowerShell under the marker of the setup, Connect and
+  technician-check `.cmd` files, the elevated repair script they carry, and
+  the loader line each `.cmd` hands to `powershell -Command`;
+- what `windows.ps1` serves: the migration script, `MIGRATION_UNAVAILABLE`,
+  the signed install with a token, `SIGNED_ONLY_REFUSAL` and
+  `STANDARD_INSTALL_CLOSED`;
+- the PowerShell commands the console shows a person (the repair plan's,
+  the standard-agent retirement, the token reinstall);
+- the 26 scripts of the library's starter catalog, the rows it seeds.
+
+The PSScriptAnalyzer job builds the API (`pnpm db:generate`, then the API's
+`nest build`) and runs the analyser over those 37 files as a second report,
+gated against its own baseline, `.psscriptanalyzer-runtime-baseline.json`,
+so neither count hides the other. The gate requires every fixed file and at
+least 25 starter scripts in the list. An Error or ParseError blocks.
+
+**The baseline, measured.** With the release's `.nupkg` (SHA-256 checked
+against the workflow's pin) on PowerShell 7.7.1, the same setup gives the
+existing 10 files exactly their recorded 313 warnings. The 37 runtime files
+give 0 Error, 0 ParseError and 119 Warning: PSAvoidUsingWriteHost 94,
+PSAvoidUsingEmptyCatchBlock 17, PSAvoidUsingCmdletAliases 3,
+PSAvoidUsingInvokeExpression 2, PSUseShouldProcessForStateChangingFunctions 2,
+PSUseDeclaredVarsMoreThanAssignments 1. Triaged, none is a vulnerability:
+
+- the two `Invoke-Expression`s are the `.cmd` loader (it runs the body of
+  its own file) and the documented `irm … | iex` token reinstall;
+- the aliases are in the commands shown to a person;
+- the unused variable is `$portable` in the setup script, set by the shared
+  RustDesk finder and read only by Connect.
+
+They are recorded, not fixed. A broken file was shown to block (a
+`MissingEndCurlyBrace` ParseError).
+
+**Not covered**: a library script a person writes, terminal input, and the
+Go agent's own PowerShell strings (see *Not scanned*). **Not run on GitHub
+yet**: the first CI run is the evidence for the build step, the runner's
+`pwsh` and Semgrep's time with the new flags.
 
 ## The weekly quality run (0.233)
 
@@ -491,12 +616,17 @@ twice a week (Monday on their own, Saturday inside the weekly run).
   triaged below, in *GitHub code scanning, first run*.
 - **The Caddyfile and the systemd units** have no scanner in Trivy's set; they
   were checked by `caddy validate` and `systemd-analyze security` instead.
-- **Files over 1 MB, by Semgrep.** Semgrep skips any file larger than its
-  `--max-target-bytes` (1,000,000 bytes by default, per its documentation;
-  not yet confirmed against a run's list of skipped files), and
-  `security-scans.yml` does not set it, so `scripts/check-security-invariants.mjs`
-  (1.9 MB) and `CHANGELOG.md` (2.3 MB) are not read by Semgrep. Found in
-  0.225; `sec.semgrep-large-files`.
+- **Three large files, by Semgrep, by name** (0.236): `CHANGELOG.md`
+  (prose), `apps/web/public/world-basemap-detail.json` (map data) and
+  `scripts/check-security-invariants.mjs` (CI-only tooling, the owner's
+  decision), excluded in `.semgrepignore` and registered in
+  `.scan-exceptions.json`. Until 0.236 Semgrep skipped these and the docs
+  bundle for their size, silently; see *Large files and run-time
+  PowerShell*.
+- **PowerShell nothing static holds** (0.236): a library script a person
+  writes (a database row; `sec.script-library-pssa-review`, future),
+  what a person types into a background terminal, and the PowerShell the Go
+  agent builds in its own code (`sec.psscriptanalyzer-agent-powershell`).
 - **The production host itself.** Nothing here scanned `/opt/reboot-remote` or
   a live server; Admin → Security (§84) reads the host.
 

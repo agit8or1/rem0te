@@ -8408,4 +8408,148 @@ is absent (an exception is a change of its own, with §219's fields). **It has
 not denied anything on GitHub yet**: no pull request since has added a
 copyleft dependency.
 
+§231 (0.236) is what Semgrep and PSScriptAnalyzer were not given
+(`sec.semgrep-large-files`, `sec.psscriptanalyzer-runtime-powershell`).
+
+**Semgrep.** It skipped every file over 1,000,000 bytes, and said so only in
+a JSON report the workflow did not write; the SARIF the gate read has no
+list of skipped files. A run of Semgrep 1.189 with the workflow's
+configuration, whose SARIF was byte-identical to CI's, listed four files
+with `--verbose`.
+
+- The scan now sets `--max-target-bytes 8000000`,
+  `--timeout 60 --timeout-threshold 0` and `--verbose`, and keeps
+  `--json-output=semgrep.json`.
+- `scan-gate.mjs --semgrep` refuses to run without that report. It blocks a
+  file skipped for its size or after timeouts, and any rule timeout but the
+  two generic rules on the docs bundle that `.semgrep-gate.json` lists in
+  `knownTimeouts`.
+- The docs bundle, which ships, is scanned. The changelog, the basemap data
+  and, by the owner's decision of 2026-12-19, this script (CI-only tooling)
+  are excluded by name and registered under §220.
+
+**PSScriptAnalyzer.** It now also reads the PowerShell the API assembles at
+run time, built from the compiled API with synthetic inputs
+(`scripts/powershell-runtime-files.mjs`):
+
+- RustDesk setup, Connect, the technician check and the elevated repair;
+- what `windows.ps1` serves;
+- the console's commands;
+- the starter catalog.
+
+It is gated against its own baseline, measured at 119 warnings with the
+pinned 1.25.0, and an Error or ParseError blocks.
+
+Proof: this script pins the limit, the flags and the JSON report in the
+workflow, and the gate's blocking rows. It checks that no tracked file
+would be skipped for its size: each over the old default is scanned or
+excluded by an exact `.semgrepignore` line. It also pins the
+PSScriptAnalyzer job's build step, the second report and its baseline, and
+the sources the extraction loads.
+
+`unit-security-scans.mjs` drives the gate with the four files the 0.235 run
+skipped, timeouts listed and unlisted, a report without `--verbose`, and the
+command line without `--semgrep-json`. Its new gate tests fail against
+0.235.1's `scan-gate.mjs`.
+
+**Neither has run on GitHub yet.** PowerShell that nothing static holds (a
+person's library script, terminal input, the Go agent's own strings) is not
+read.
+
+§232 (0.236.1) is two measurements that could report what did not happen:
+API start-up time (`quality.startup-time`) and the in-app docs' heading
+anchors (`docs.anchor-slug-parity`).
+
+- **Start-up time.** Until 0.236.1 the weekly run (§225) wrote start-up as
+  NOT RUN, because the API does not start without PostgreSQL and its secrets.
+  Its `regression` job now has a PostgreSQL service, pinned by digest
+  (`postgres:16.16@sha256:…`), whose URL only the start-up step is given, so
+  no unit suite sees a database. `quality-measure.mjs startup --migrate`
+  refuses a database whose name has neither `scratch` nor `test` in it (as
+  `run-e2e.sh` does) and never listens on 443, 3000, 3001, 4000 or 4001. It
+  runs `prisma migrate deploy`, then starts `node dist/main.js` five times.
+  Each start gets new scratch secrets, checked against the API's own
+  `secret-rules.ts` before use (the launcher secret is never the JWT secret,
+  §173/§176), `NODE_ENV=test`, and every background switch the API's source
+  reads turned off. The switches are found by name in `apps/api/src`, so a
+  sweep added later is off too. Nothing but `PATH` and `HOME` is inherited.
+  Each start is timed from spawn to the first 200 `{"status":"ok"}` from
+  `/api/v1/healthz`, the route an outside monitor reads, and the median is the
+  figure. A failed migration, or any start that exits or does not answer
+  within 120 s, is FAIL, however fast the other starts were. A figure is
+  compared only with a baseline from the same kind of environment (a CI
+  runner's with a CI runner's); without one it is WARNING, never PASS.
+  `quality-report.mjs` believes a start-up PASS or WARNING only when it
+  carries its runs, no failed one and a median (`startupState`): a result
+  that says PASS with a failed start is FAIL there, so a measuring script
+  that misjudged still cannot report a failed start as a pass. The figure
+  goes into the report's performance section and the step summary, with its
+  state and where it was measured. The baseline's start-up entry stays
+  NOT RUN until a CI run's result is recorded with `--record-from`, which
+  refuses a result with a failed start or one measured anywhere but CI. The
+  development host's figure is kept beside it, labelled local, and is never
+  compared.
+- **Docs anchors.** `gen-docs-bundle.mjs` made its own heading ids: it
+  collapsed whitespace runs, cut at 80 characters and numbered a repeat `-2`,
+  where GitHub turns each space into a hyphen, keeps the whole heading and
+  numbers repeats `-1`. So 83 of the 1,394 bundled headings had a different
+  anchor in the app, and a link written for one renderer was broken in the
+  other: two in-doc links (in `troubleshooting.md` and `security-reports.md`)
+  went nowhere in the app, and one search hit (`sso-keycloak.md`) pointed at
+  no heading. From 0.236.1 the bundle takes its ids from
+  `apps/web/scripts/lib/docs-anchors.mjs`, which uses the same `slugger` and
+  `headingText` that `check-markdown-links.mjs` (§228) checks every markdown
+  anchor with. A `page.md#anchor` link therefore means the same heading on
+  GitHub and at `/docs/page#anchor`, and §228's check covers both. All 26
+  hard-coded `/docs/<page>#<anchor>` links in the console and the API resolve
+  under both rules, so none had to move.
+
+Proof: `unit-quality-report.mjs` (CI) covers the start-up judgement. A failed
+migration and any failed start are FAIL, checked across a matrix of runs,
+baselines and environments. A missing or other-environment baseline is
+WARNING, and the +50% tolerance is tested at its boundary. It also covers the
+scratch-name refusal; the switches found in the source (a superset of every
+sweep `run-e2e.sh` and `e2e-ui.mjs` turn off); the environment, which inherits
+nothing; and the secrets, which pass `secret-rules.ts`, loaded from source.
+The script itself runs with no database and with a non-scratch one, and is
+UNAVAILABLE both times. `startupState` turns a PASS with a failed start into
+FAIL. The figure reaches the performance section and the summary, and the
+workflow's service and step are checked. Against 0.235.1's scripts those
+tests fail. `unit-docs-anchors.mjs` (CI) runs the bundle into a temporary
+file and checks, page by page, that its heading ids are exactly the anchors
+`check-markdown-links.mjs` computes, in both directions. It also checks that
+every contents entry and search section points at a heading, that every
+`page.md#anchor` between bundled pages and every hard-coded `/docs/…#…`
+resolves, and that the GitHub slug fixtures of `unit-markdown-links.mjs`
+hold. With 0.235.1's slug rules it fails four of its ten tests. This script
+runs the start-up judgement and the report's matrix itself, and checks the
+workflow, the bundle's import and CI's steps. **The weekly workflow has not
+run on GitHub yet, so no CI runner has measured start-up time**; the one
+figure so far is the development host's.
+
+§233 (0.237) is a Windows build out of servicing, shown where patching reads
+as healthy (`pm.os-servicing-visible`). A computer whose release no longer
+receives security updates is offered none by Windows Update, so a patch policy
+over it recorded "nothing to install" every window, and nothing in patching said
+why. Diagnostics knew (`OS_SUPPORT`, *Windows support*), but patching never asked.
+From 0.237, `PatchPolicyService` adds the out-of-servicing computers to the
+"nothing to install" result, on both the all-at-once and the canary path. It
+names each computer and the date its updates ended, says what fixes it, and lists
+them in `lastProposal.outOfServicing`. `GET /endpoints/:id/patches` carries
+`osSupport`, which the device's Patch status card shows. Both use the same pure
+`osSupport()` from `diagnostics-catalog/interpret.ts`: one table, one rule, no
+lookup. Unknown, a build missing from the table or a table more than a year old,
+is never reported as ended. The outcome stays an ok "nothing to install": no
+deployment is proposed, and nothing is installed or refused because of it.
+
+Proof: `unit-os-servicing.mjs` (CI) covers which builds count as ended, the
+Enterprise date, Unknown never counting as ended, and the sentence.
+`e2e-patch-policies.mjs` (CI) runs an approved all-at-once policy over a
+Windows 11 21H2 Pro computer and a 25H2 one that are offered only a Defender
+update. The window records nothing to install, names the 21H2 computer with
+2023-10-10 and not the other, lists it in `outOfServicing` and proposes no
+deployment; each device's Patching view reads critical and healthy. Against
+0.236's code those five checks fail. This script checks that both paths add the
+sentence and the list, and that the device route returns `osSupport`.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

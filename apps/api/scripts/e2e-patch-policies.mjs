@@ -695,6 +695,42 @@ async function all() {
     check(!!done, 'the deployment completes with no canary confirmed effective');
   }
 
+  section('0.237 (§233): nothing to install because Windows no longer receives security updates — the policy and the device say so');
+  {
+    // Out of servicing, Windows Update offers no security update; what it still
+    // offers (Defender definitions here) is not a class this policy installs.
+    const DEFS = 'e0789628-ce08-4437-be74-2495b842f43b';
+    const DEF = u('5a1b2c3d-0000-4000-8000-000000000021', 1, 'KB2267602', 'Security Intelligence Update for Microsoft Defender Antivirus - KB2267602', DEFS, 'Definition Updates');
+    const old = await mkPc('PP-EOS-21H2', [DEF]), cur = await mkPc('PP-EOS-25H2', [DEF]);
+    for (const pc of [old, cur]) { await sleep(1100); await heartbeat(pc, { patchPosture: scan(pc) }); }
+    const inv = async (pc, osCaption, osBuild) => prisma.endpointInventory.upsert({ where: { endpointId: pc.id }, create: { endpointId: pc.id, osCaption, osBuild, collectedAt: new Date() }, update: { osCaption, osBuild, collectedAt: new Date() } });
+    await inv(old, 'Microsoft Windows 11 Pro', '22000');
+    await inv(cur, 'Microsoft Windows 11 Pro', '26200');
+    let r = await req('POST', '/patching/policies', { s: S.owenF, business: acme.id, body: { ...body, name: 'Acme EOS check', rings: [[old.id, cur.id]], staging: 'none', soakHours: 0, failureThreshold: 25 } });
+    const eos = r.body?.data;
+    check(r.status === 201 && !!eos, 'an all-at-once policy over a 21H2 computer and a 25H2 computer', msg(r));
+    if (!eos) throw new Error('no EOS policy; stopping');
+    await approvePolicy(eos.id, pk.olivia);
+    const ok = await approvePolicy(eos.id, pk.quinn);
+    check(ok.body?.status === 'ACTIVE', 'approved by two', JSON.stringify(ok.body).slice(0, 200));
+    const lp = await until('nothing_to_install', async () => {
+      const p = await prisma.patchPolicy.findUnique({ where: { id: eos.id } });
+      return p?.lastProposal?.code === 'nothing_to_install' ? p.lastProposal : null;
+    });
+    check(!!lp && /^Windows Update offers the 2 ready computer\(s\) nothing this policy installs\. 1 of them run Windows that no longer receives security updates/.test(lp.message),
+      'the window finds nothing to install, and says one of the two runs Windows out of servicing', JSON.stringify(lp));
+    check(!!lp && lp.message.includes('PP-EOS-21H2') && lp.message.includes('2023-10-10') && !lp.message.includes('PP-EOS-25H2'),
+      'it names the 21H2 computer and the date its updates ended, and not the supported one', lp?.message ?? '');
+    check(lp?.outOfServicing?.length === 1 && lp.outOfServicing[0].endpointId === old.id && lp.outOfServicing[0].endsOn === '2023-10-10',
+      'lastProposal.outOfServicing lists it, for the console', JSON.stringify(lp?.outOfServicing));
+    check(lp?.ok === true && !(await prisma.patchDeployment.findFirst({ where: { policyId: eos.id } })), 'still an ok outcome with no deployment: nothing was wrongly proposed', JSON.stringify(lp));
+    const dev = async (pc) => (await req('GET', `/endpoints/${pc.id}/patches`, { s: S.owen, business: acme.id })).body?.data?.osSupport;
+    const a = await dev(old), b = await dev(cur);
+    check(a?.state === 'critical' && a.endsOn === '2023-10-10' && /stopped receiving security updates/.test(a.detail), "the 21H2 computer's Patching view: Windows support ended", JSON.stringify(a));
+    check(b?.state === 'healthy', "the 25H2 computer's: supported", JSON.stringify(b));
+    await req('POST', `/patching/policies/${eos.id}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'e2e: EOS check done' } });
+  }
+
   section('Revoke: one-way, and it reaches the signer');
   {
     let r = await req('POST', `/patching/policies/${pol.id}/revoke`, { s: S.owen, business: acme.id, body: { reason: 'pausing for the holidays' } });
