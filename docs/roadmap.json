@@ -7355,6 +7355,237 @@
       "readiness": "none",
       "release": "0.237.0",
       "note": "Found 2026-12-20 asking why Windows updates were not being applied: a production patch policy recorded 'Windows Update offers the 2 ready computer(s) nothing this policy installs' every Saturday, correctly, because one computer ran Windows 11 21H2 Pro (build 22000, out of servicing 2023-10-10) and the other Windows 10 22H2 at its October 2025 build with no Extended Security Updates arriving; Windows Update offered them only definitions, MSRT and drivers. Diagnostics' end-of-servicing table knew both had ended; patching never asked. 0.237 (§233): both 'nothing to install' paths name the out-of-servicing computers with the date and the fix and list them in lastProposal.outOfServicing; GET /endpoints/:id/patches returns osSupport and the Patch status card shows a Windows support row and sentence. Same osSupport() as Diagnostics; Unknown never counts as ended. Evidence: unit-os-servicing 18/0; e2e-patch-policies 154/0 on a scratch database, its new section failing 5 checks against 0.236's code. Readiness none until deployed."
+    },
+    {
+      "id": "ra.session-recording",
+      "area": "remote-access",
+      "title": "Session recording under an organization policy: notification, retention, encryption at rest, playback, export and audit",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Nothing records a session today (14 recording capabilities and policy-controlled recording are missing). RustDesk records on the technician's machine only; central recording needs a design that never records outside a configured policy and tells the participant."
+    },
+    {
+      "id": "ra.browser-remote-desktop",
+      "area": "remote-access",
+      "title": "Browser-based remote desktop for technicians, where RustDesk's web client can carry it",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). The technician needs the RustDesk desktop client today. 6 of 12 competitors offer a browser viewer."
+    },
+    {
+      "id": "ra.support-invitations",
+      "area": "remote-access",
+      "title": "Single-use, expiring support invitations for attended sessions",
+      "docs": "docs/support-requests.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Quick Connect and temporary sessions exist; a one-time link a customer opens to start an attended session does not."
+    },
+    {
+      "id": "ra.session-transfer-collaboration",
+      "area": "remote-access",
+      "title": "Session transfer between technicians and technician collaboration",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither exists; 8 of 12 competitors document one or both."
+    },
+    {
+      "id": "ra.rustdesk-session-features-real",
+      "area": "remote-access",
+      "title": "RustDesk session features (monitors, quality, bandwidth, reconnection, disconnect) tested on real clients",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). These are RustDesk's own features: Rem0te neither governs nor tests them, so nothing here can claim them yet."
+    },
+    {
+      "id": "dm.printer-inventory",
+      "area": "device-management",
+      "title": "Printer inventory",
+      "docs": "docs/inventory.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No printer data is collected."
+    },
+    {
+      "id": "pm.feature-upgrade-policy",
+      "area": "patch-management",
+      "title": "Feature upgrades (Windows 10 to 11, release upgrades) as a separate, explicit policy",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No plan installs a feature update by design; computers out of servicing (pm.os-servicing-visible, 0.237) need one, so it needs its own opt-in policy."
+    },
+    {
+      "id": "pm.user-deferral",
+      "area": "patch-management",
+      "title": "User notifications and deferral limits for installs and restarts",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing."
+    },
+    {
+      "id": "pm.update-rollback",
+      "area": "patch-management",
+      "title": "Rollback of an installed Windows update where Windows supports it",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No uninstall-update workflow exists."
+    },
+    {
+      "id": "sw.third-party-catalog",
+      "area": "patch-management",
+      "title": "A curated third-party application catalog with publisher verification and vendor rollback",
+      "docs": "docs/software-deployment.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). winget deployment is hash-pinned with approvals, but there is no curated list of named business apps, no Authenticode publisher check and no rollback."
+    },
+    {
+      "id": "dm.windows-agent-removal",
+      "area": "device-management",
+      "title": "Removing the Windows agent cleanly, from the console and at the device",
+      "docs": "docs/clients.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Linux and macOS have removal; Windows has none."
+    },
+    {
+      "id": "mdm.macos-and-profiles",
+      "area": "device-management",
+      "title": "macOS MDM, configuration profiles, managed apps and managed Wi-Fi",
+      "docs": "docs/mobile-devices.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). The MDM covers iOS/iPadOS and Android inventory and commands only."
+    },
+    {
+      "id": "mon.disk-forecast",
+      "area": "monitoring",
+      "title": "Disk capacity forecasting from metric history",
+      "docs": "docs/monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Disk thresholds exist; no forecast of when a disk fills."
+    },
+    {
+      "id": "mon.snmp-network",
+      "area": "monitoring",
+      "title": "Network device and SNMP monitoring, and internet connectivity probes",
+      "docs": "docs/monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No SNMP, network-device or connectivity monitoring exists; all 12 competitors document some."
+    },
+    {
+      "id": "sec.edr-integrations",
+      "area": "security",
+      "title": "EDR presence and health through documented vendor APIs (third-party antivirus judged too)",
+      "docs": "docs/security-center.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Defender health is collected; no EDR or third-party AV is judged."
+    },
+    {
+      "id": "sec.device-control",
+      "area": "security",
+      "title": "Removable-storage and application allow/block policy reporting",
+      "docs": "docs/security-policies.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither is checked or reported."
+    },
+    {
+      "id": "sec.app-lifecycle",
+      "area": "security",
+      "title": "Installed-application lifecycle (end of support) reporting",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Windows builds have an end-of-servicing table (0.237); installed applications do not."
+    },
+    {
+      "id": "ops.high-availability",
+      "area": "releases",
+      "title": "A high-availability deployment option beside the single server",
+      "docs": "docs/deployment.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). One API process and one database today; the single-server option stays."
+    },
+    {
+      "id": "ops.sizing-calculator",
+      "area": "releases",
+      "title": "A sizing calculator for endpoint count, retention and concurrent sessions",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). server-sizing.md gives figures; there is no calculator."
+    },
+    {
+      "id": "ops.capacity-matrix",
+      "area": "releases",
+      "title": "Repeatable capacity runs from 100 to 25,000 simulated endpoints, including 1,200 across 60 customers",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Benchmarks exist at 1,200 and 5,000 and are run by hand; the other sizes and the 60-customer shape are not."
+    },
+    {
+      "id": "ux.groups-search-views",
+      "area": "console",
+      "title": "Device groups, dynamic groups, saved device views and global search",
+      "docs": "docs/group-policies.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-group-policies.mjs",
+        "apps/api/scripts/e2e-dynamic-groups.mjs",
+        "apps/api/scripts/e2e-device-views.mjs",
+        "apps/api/scripts/e2e-search.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.238.0",
+      "note": "Found ungraded in the Phase 0 review (2026-12-20): built and run in CI by the four suites named, but no roadmap item graded them. Graded complete with automated tests; readiness none: no evidence of their use on the production fleet was found."
+    },
+    {
+      "id": "docs.competitive-readiness",
+      "area": "releases",
+      "title": "Competitive matrix, readiness, tracker, evidence, limitations and ClientSt0r compatibility, generated from data",
+      "docs": "docs/PRODUCTION_READINESS.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-competitive-docs.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.238.0",
+      "note": "0.238 (§234): the owner's directive of 2026-12-20 asked for six documents. scripts/gen-competitive-docs.mjs writes them from docs/competitive/*.json (vendor research from official pages with sources; 334 Rem0te capabilities; the ClientSt0r comparison) and docs/roadmap.json; ci.yml checks they are current. The five measures are computed, never graded by the script. Readiness none: documentation."
     }
   ]
 }

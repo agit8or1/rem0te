@@ -19755,6 +19755,24 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§233 A Windows build out of servicing, named where patching finds nothing (0.237)');
 }
 
+{
+  // §234 (0.238): the competitive-readiness documents are generated, checked in CI, and the generator refuses inflating data.
+  const gen = read('scripts/gen-competitive-docs.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  check('§234: CI runs the generator\'s unit test and fails on a stale or hand-edited document',
+    /run: \|\n\s+node scripts\/unit-competitive-docs\.mjs\n\s+node scripts\/gen-competitive-docs\.mjs --check\n/.test(ci), 'ci.yml');
+  check('§234: the generator refuses validated without real-device evidence, missing/planned with it, and unsourced vendor claims',
+    /validated needs real-device evidence/.test(gen) && /cannot carry real-device evidence/.test(gen) && /a claim needs an official https source/.test(gen)
+      && /if \(bad\.length\) throw new Error/.test(gen), 'gen-competitive-docs.mjs');
+  check('§234: the five measures stay separate, and a simulated row never counts as real-device or production',
+    /production: sum\(\(r\) => \(r\.status === 'validated' \? 1 : 0\)\)/.test(gen) && /realDevice: sum\(\(r\) => \(r\.realDevice === true \? 1 : r\.realDevice === 'partial' \? 0\.5 : 0\)\)/.test(gen)
+      && !/overall|score/.test(gen.slice(gen.indexOf('export function measures'), gen.indexOf('const p = (x)'))), 'measures()');
+  check('§234: the six documents exist, and docs/security-invariants.md describes it',
+    ['COMPETITIVE_FEATURE_MATRIX', 'PRODUCTION_READINESS', 'IMPLEMENTATION_TRACKER', 'TEST_EVIDENCE', 'KNOWN_LIMITATIONS', 'CLIENTST0R_COMPATIBILITY'].every((d) => existsSync(join(ROOT, `docs/${d}.md`)))
+      && read('docs/security-invariants.md').includes('§234 (0.238)'), 'docs');
+  console.log('\n§234 The competitive-readiness documents, generated from data (0.238)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
