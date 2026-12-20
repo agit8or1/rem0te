@@ -5,6 +5,189 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.241.0] — 2026-12-20 · *Isobar*
+
+**Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**
+
+**The gap.** Quick Connect works by phone. The person downloads a client from `/quick` and reads out an ID and a password, and the technician types both in. Nothing let a technician send a link that only that person could use, that expired, and that the technician could withdraw. The Phase 0 competitive review (0.238) recorded this capability as *missing*.
+
+**How it works.** It reuses Quick Connect; it is not a second remote-access system.
+1. **Making one.** *Remote support → Quick Connect → Support invitations*. It needs what Quick Connect needs: the platform switch, the customer's switch and **Use Quick Connect**. The technician chooses an expiry from 5 to 120 minutes (30 by default). The invitation is bound to them and to the customer they are working in. A fresh confirmation is asked under a new catalog key, `support.invitation`, which defaults to off like every key but two.
+2. **The link.** It is `/support/invite#<token>`, shown once. The token is 32 random bytes. Only its SHA-256 is stored, and the token sits in the fragment, so no server log, `Referer` or audit row ever sees it.
+3. **The person's page.** It names the technician (never an email address), the organization and their company, and says what will happen. It offers the same preconfigured client as `/quick`, plus the relay's host and public key for someone who already has RustDesk. It takes back the ID RustDesk shows, after the person ticks that they understand they must accept on their screen and can disconnect at any time. Sending the ID uses the link.
+4. **Connect.** The invitation shows *Used* with the ID, and **Connect** appears for the technician who made it, for an hour. It is Quick Connect's own launch (`QuickConnectService.connectInvitation`): the same containment and fleet limits, the same pooled-ID refusal, and the same session record. No password is needed: RustDesk on the person's screen asks them to accept. If their RustDesk asks for one instead, they read it out, and it is relayed to RustDesk exactly as typed Quick Connect relays it, never stored.
+
+**What RustDesk enforces, and what Rem0te does.**
+- **RustDesk:** the person's consent (the accept prompt) and the session itself. Rem0te cannot observe either, and the page and the docs say so. No session control from Managed Secure Access applies.
+- **Rem0te:** who may make an invitation, and for which customer; single use; expiry; revocation; who may connect with the ID, and for how long; and the audit trail.
+- **Fail closed:** with Quick Connect off for the platform or the customer, or the technician's account no longer active, a live link answers *not valid*.
+
+**Audit.** Every step is a row written in the same transaction as the step: `SUPPORT_INVITATION_CREATED`, `_OPENED` (the first time), `_USED`, `_REVOKED`, `_EXPIRED` (by the person's request or a one-minute sweep), and `_REFUSED` (a known link tried after it stopped working, with the reason). A row that cannot be written rolls the step back with 503 `AUDIT_UNAVAILABLE`, as §226 does for file transfers. An unknown token writes nothing.
+
+**Limits.**
+- **Answers:** every refusal is one 410 `INVITATION_NOT_VALID`, so a link cannot be probed for its state.
+- **Rate:** the two public routes take the token in the body and allow 20 opens and 5 sends a minute per address.
+- **Volume:** a technician can have 10 invitations waiting at a time.
+- **Retention:** invitation rows go after 30 days, and the audit rows stay.
+
+**Schema.** Migration `0187_support_invitations` adds the `SupportInvitation` table, its status enum and six audit actions. It CHECKs that the stored token is a SHA-256 digest and that `expiresAt` is no later than `createdAt` plus 120 minutes, so the database holds the same maximum as the service. It is additive, so a deploy needs `prisma migrate deploy` and `prisma generate` at the target (CLAUDE.md, *A schema change needs two more steps*).
+
+**Quick Connect** itself is unchanged in behaviour. `connect()` now shares its session-and-audit code with the invitation path (`startSession`), and `QUICK_CONNECT_INITIATED` carries `invitationId` when an invitation started it.
+
+**Tests** (all on a scratch API and database, never a real machine):
+- `unit-support-invitations.mjs` (new, in CI) passes 109/0. It covers the token's shape and uniqueness, the `timingSafeEqual` comparison (false without throwing on a short, long, upper-case or missing digest), the 5..120 bounds never clamped, single use under eight racing sends, expiry, revocation, the audit rollback, cross-customer refusal and the step-up.
+- `e2e-support-invitations.mjs` (new, in `run-e2e.sh`, port 4961) passes 64/0. It covers creation through step-up, the public page by token, a second use, expired and revoked links, cross-customer (create, list, revoke), connect by the maker only, the database CHECKs, every audit action, fail-closed and both rate limits.
+- `e2e-ui.mjs` gains `supportInvitationsUi`, run by itself (`UI_SECTIONS=invitations`) on a scratch stack at both widths and in both themes. axe reported nothing on `/quick-connect` and `/support/invite`. The full browser suite was not run for this release.
+- Against 0.240's code, the unit and e2e suites both fail: the module and routes do not exist.
+- `check-design-tokens` and `unit-a11y` pass.
+
+**Roadmap.** `ra.support-invitations` is complete in implementation and has automated tests, with readiness none. Nobody has yet opened an invitation on a real machine, sent an ID and accepted a session, so it has no real-device evidence. Building it found one gap, now its own item: offboarding does not revoke a departing technician's waiting invitations. Such a link still takes an ID that nobody can then connect with. In the competitive data, the capability moves from missing to simulated, and area 2 (attended and ad-hoc support) from partial to yes, on simulated evidence.
+
+A minor release: a new page, routes and a capability.
+
+Roadmap: `ra.support-invitations` (complete, automated), `ra.support-invitations-offboarding` (new, not started)
+
+---
+
+## [0.240.0] — 2026-12-20 · *Isobar*
+
+**Printers in the inventory, configuration only, and `rem0te-agent.exe uninstall`: a clean removal of the Windows agent at the computer, by an elevated administrator and never by SYSTEM (§236, `dm.printer-inventory`, `dm.windows-agent-removal`).**
+
+*What was missing.* The Phase 0 review of the competitive-readiness directive (0.238) found both. No printer data was collected anywhere: the only printer feature was the Print Spooler start action. Linux and macOS installers have had `--uninstall` since 0.32/0.33, but the signed Windows agent had no way to remove itself. An administrator had to delete two scheduled tasks, a Run value, two folders and a registry tree by hand, and the `.msi`'s uninstall deliberately leaves the agent in place.
+
+**Printers.**
+- **Windows.** The six-hourly inventory pass asks `Win32_Printer` for seven fields: name, driver, port, shared, default, network, status, and the offline flag. It never asks `Win32_PrintJob` or `Get-PrintJob`. A job name is whatever someone printed, such as a file name or an e-mail subject, so no job, document name, owner or count leaves the computer.
+- **Linux and macOS.** The shared POSIX agent runs `lpstat -p -d -v` (CUPS) with `LC_ALL=C` and a 10-second limit. It sends the name, whether the queue is the default, its state word, and the device URI's **scheme** as the port. It never sends the URI, because `smb://user:password@server/printer` is a real form. `lpstat` gives no driver and no shared flag, so those stay unknown there.
+- **Server.** `sanitizePrinters` keeps exactly those seven fields from whatever arrives, at most 64 queues. Win32 status numbers become words (*idle*, *printing*, *warming_up*, *stopped*, *offline*, …).
+- **Read as SYSTEM.** The Windows heartbeat runs as SYSTEM, so it lists the computer's own queues and connections made for the whole computer. It does not list a network printer a person connected for themselves, and its *default* is the SYSTEM account's. The card says *default for SYSTEM* and states the limit. Reading each signed-in user's connections would need the tray, and is not attempted.
+- **Unknown, not "none".** An agent older than 0.240, a stopped spooler, no `cupsd` and no `lpstat` all send no list. The server then keeps the last list with its own time (`printersCollectedAt`, separate from `collectedAt`). Only a list that arrived empty reads *No printers installed*.
+- **Storage and UI.** `EndpointInventory.printers` and `printersCollectedAt` are new columns (migration `0185_inventory_printers`, additive). The device's Overview tab shows a *Printers* card once a list has arrived, with a status badge in words.
+- **History.** A queue added, removed, or with a new driver or port is change history. Status and the default printer move all day and are not. The first list after an upgrade is a baseline.
+
+**Removing the Windows agent.** `rem0te-agent.exe uninstall [--yes] [--keep-rustdesk | --remove-rustdesk]`:
+- **Who may run it.** An elevated administrator only. It refuses SYSTEM first, then an unelevated token, the same way `repin` does (§214). The heartbeat and everything the portal starts run as SYSTEM, so nothing the portal drives can uninstall an agent. It is not an approved action, and the heartbeat never names it.
+- **Confirmation.** It asks before removing anything. With nobody at a console (a GPO or RMM script) it needs `--yes`, or it refuses and changes nothing.
+- **What it removes, by exact name:** the `Rem0teHeartbeat` and `Rem0teEnrollment` tasks (a running heartbeat is ended first with `schtasks /End`), the `Rem0teTray` Run value, the agent and tray processes by their exact installed paths (never itself), `C:\Program Files\Rem0te`, `C:\ProgramData\Rem0te`, and the verified bootstrap's `Rem0te-install-<32 hex>` folders. It also removes `HKLM\SOFTWARE\Rem0te` in both registry views, including `InstallTrust` and the `.msi`'s marker. Every name is a constant, and the Windows side checks each one again.
+- **Links.** A symbolic link or junction inside those folders is removed as a link and never followed. A linked agent folder is refused. SYSTEM-only folders such as `msa\enforce` are taken back with `SecureDir` before they are read.
+- **RustDesk.** It is kept unless the administrator asks, because it may predate Rem0te. When asked, RustDesk's own uninstaller runs (`rustdesk.exe --uninstall`), and the command waits for `rustdesk.exe` to be gone. **Fail closed:** keeping RustDesk after a Managed Secure Access grant changed its settings is refused, because the saved originals are in a SYSTEM-only folder and RustDesk would keep whatever the grant set.
+- **Its own file.** The running program cannot delete itself, so its file and folder go on Windows' delete-at-restart list. The summary lists them.
+- **The last report.** It reads the computer's identity before removing anything and posts it to the new `POST /enrollment/agent-removed` with the device secret. The route is `@Public`, `RateLimit(10)` and `ObjectScope('credential')`. A wrong secret is audited as `agent_removed_unauthenticated`. A valid report is written with `logOrFail` as **`AGENT_REMOVED_AT_DEVICE`** (migration `0186_agent_removed_at_device`, one enum value). The row records the local account, what happened to RustDesk and two counts; the body carries no path or error text. Nothing else changes: the computer's record, business, device secret and history stay until someone archives or forgets it. An unreachable portal costs the record, never the removal, and the summary says the portal was not told.
+- **Not built: removing it from the console.** That path is `dm.windows-agent-removal-console`, new and not started. The only route from the console to a signed agent is an approved action, which the agent runs as SYSTEM, and the device command refuses SYSTEM by design. A console removal therefore needs its own catalog action in the portal, signer and agent (kept equal by §89), two approvals, a fresh confirmation, and a result that survives the agent deleting its own journal. Building a second channel instead was out of scope.
+
+**Evidence.**
+- **Go** (`tools/windows-installer`): `go test ./...` passes, with `internal/agent/uninstall_test.go` 9/0. The tests cover SYSTEM, unelevated and an unreadable token refused with nothing changed; no `--yes` without a console, a *no* and no answer refused; RustDesk kept by default, removed when asked, and a failed RustDesk uninstall reported; the Managed Secure Access refusal; a symbolic link not followed and a linked state folder refused; the running program left for the restart with its folder; the report's portal (pin, then `heartbeat.dat`) and identity; an unreachable portal never stopping the removal; and the exact names. `GOOS=windows go vet ./...` and `GOOS=windows go vet -tags labwindows .` are clean.
+- **`unit-printers.mjs`** (new, in CI) 55/0 with `PWSH`. It runs the served `Get-Rem0teInventory` under PowerShell over `scripts/fixtures/win32-printer.json` (four `Win32_Printer` objects with comments, locations, share names and job counts that must not be sent), over a single printer, and over a spooler that throws. It also covers the sanitiser, change history, and a static check that the collector never names a print job.
+- **e2e, on a scratch database:** `e2e-monitoring` 154/0 (new *Printers in the inventory* section: no list stays null; hostile fields and job lists dropped; status 3/7 and the offline flag; baseline; a pass without a list keeps the last; added, two removed and a new driver recorded; the device page and change history in scope). `e2e-agent-upgrade` 147/0 (new section: wrong secret 401 and audited, unknown ID 401, five malformed bodies 400, a valid report recorded once as the computer's, the record unchanged). `e2e-linux-agent` 128/0 and `e2e-macos-agent` 140/0 (lpstat stubs with credentials in URIs; anything but `-p -d -v` is a marker). `e2e-monitoring` needs `e2e-presets` first on a fresh database (`ops.e2e-preset-seed-precondition`); it was run after it (117/0).
+- **Unchanged suites over the changed scripts:** `unit-software`, `unit-system-inventory`, `unit-diagnostics-catalog`, `unit-diagnostics-palette`, `unit-monitoring`, `unit-macos-agent`, `unit-posix-verify`, `unit-signed-installer`, `unit-security-posix`, `unit-security-findings`, `unit-security-authority`, `unit-security-certificates`, `unit-security-audit-0185`, `unit-rustdesk-permissions`, `unit-agent-auto-update`, `unit-agent-identity` and `unit-agent-migration`. All pass.
+- **Wire compatibility:** `compat-wire.sh` 1869/0 over 20 agent × release sets (Windows v0.42–v0.73, Linux v0.32–v0.73, macOS v0.33–v0.73), none of which sends printers: their inventory still lands and printers stay unknown. No fixture was added; the format only gained an optional field.
+- **Checks:** `check-security-invariants` passes (§236 adds eight checks), as do `check-versions`, `dev-status --check`, `roadmap-reconcile`, `check-migration-integrity` (two new migrations recorded), `check-markdown-links`, `gen-competitive-docs --check` with `unit-competitive-docs` 10/0, `gen-route-inventory` (859 routes) and `gen-api-reference --check` against the runtime route table (886/886). Also clean: `check-design-tokens` 160/0, web `tsc`, eslint `--max-warnings 0` on every changed API and web file, actionlint on both workflows, and gitleaks on the diff. Local Semgrep 1.56 with `semgrep-rules/nodejs-security.yml` found nothing on the changed API files.
+- **Not run:** the registry Semgrep packs (local Semgrep cannot load them), the browser suite (`e2e-ui.mjs`, so the *Printers* card has not been seen in a browser or through axe), and the Windows lab job. `agent-lab-windows-uninstall` runs on the pull request; no result is recorded here. The real command has not run on any real Windows computer, and printer collection has not run on any real Windows, Linux or macOS computer.
+- **Against 0.238:** not re-run. There is no collector, column, command or route there, so the new checks cannot pass; that was not measured.
+
+**Also.** `lab-windows.yml` gains `agent-lab-windows-uninstall`, its own runner and not a required check. The Go lab job skips that one test, and `merge-evidence.mjs` reads its part. `docs/inventory.md` (*Printers (0.240)*), `docs/clients.md` (*Removing the Windows agent*), `docs/deployment.md` (the `.msi` note) and `docs/security-invariants.md` (§236) describe it. `docs/competitive/capabilities.json` moves *P2 Printer inventory* to simulated and the three *P4 Windows … agent removal* rows to partial; the six documents are regenerated. Old agents need nothing: no fixture in `scripts/compat/wire` sends printers, and the server treats a missing list as unknown.
+
+Schema: two migrations, both additive. Run `prisma migrate deploy` and `prisma generate` at the target (CLAUDE.md *Deploying*). The signed release must be republished for Windows computers to collect printers (`heartbeat.ps1` is written by the signed install script) and to have `uninstall` (`rem0te-agent.exe`). No dependency changed. A minor release: a new inventory card, a new agent command and a new device route.
+
+
+**Scan exception.** The uninstaller's one `exec` (RustDesk's own `--uninstall`, from its fixed install path, no shell) carries an inline Semgrep suppression. It is registered in `.scan-exceptions.json` with its reason, evidence, owner and review date, as §219 and §220 require, beside the matching `--get-id` site.
+Roadmap: `dm.printer-inventory` (windows complete, linux and macos substantial; automated), `dm.printer-inventory-per-user` (new, not started), `dm.windows-agent-removal` (substantial, automated), `dm.windows-agent-removal-console` (new, not started), `dm.agent-removed-on-device-page` (new, not started)
+
+## [0.239.0] — 2026-12-20 · *Isobar*
+
+**Two items from the Phase 0 review: a forecast of when each disk fills, from the history the server already keeps (`mon.disk-forecast`), and a server sizing calculator built on the measured figures (`ops.sizing-calculator`), §235.**
+
+### Disk forecast
+
+**What was missing.** Drive space alerted only once a drive was already below its line. The metric store has kept every volume's used share since 0.33, one reading per six-hourly inventory pass for 90 days, but nothing read it forwards. So a drive filling at a point a day went unflagged until it was nearly full.
+
+**The forecast** (`apps/api/src/metrics/disk-forecast.ts`, pure) is a Theil–Sen line through a volume's readings over the last 7, 14 or 30 days.
+- **Why Theil–Sen.** The slope is the median of the slopes between every pair of readings, so a temporary file or a glitched reading barely moves it; least squares would follow it.
+- **Days to full** are (100 − level) ÷ slope.
+- **Range and confidence** come from Sen's 95% rank interval: *high* when the latest is within 1.5× the soonest and there are at least 20 readings, *medium* within 3×, otherwise *low*.
+- **Cost.** More than 120 readings are first reduced to bucket medians, so a pass is at most 7,140 pairs per drive.
+
+**It never invents a date.** It answers *insufficient*, with the reason, when:
+- there are fewer than 8 readings, or under 3 days of them;
+- the newest reading is more than 48 hours old;
+- the line is level or falling;
+- the slope's interval reaches zero (growth indistinguishable from noise).
+
+A drop of 5 points or more that lasts is a clean-up. The window restarts after it, because a line across a clean-up says the disk is emptying. One low reading between normal ones is an outlier, not a clean-up.
+
+**The monitor** is a new opt-in kind, *Disk forecast to fill* (`DISK_FORECAST`), modelled on 0.211's credential rotation monitor.
+- **Parameters:** `days` 1–180 (default 14), `windowDays` 7, 14 or 30 (default 14), `drives` and `exceptDrives`.
+- **One alert per drive letter.** It is raised when the forecast is within `days` and its confidence is not low.
+- **What clears it:** a clean-up, a level or shrinking drive, or a forecast past `days` × 1.25 (at least two days, so it does not flap).
+- **Everything else holds.** Missing or uncertain evidence never raises or clears an alert.
+- **The ordinary lifecycle applies:** notification policies, maintenance windows, quality rules and automatic tickets.
+- **Opt-in.** It is never in *Add recommended*, and no code or migration creates one.
+- **Cadence.** It is redrawn at most every `MONITOR_FORECAST_SECONDS` (one hour; the readings arrive six-hourly). It reads only `EndpointDiskSample` and the inventory's sizes.
+- **Migration 0184** adds the enum value and re-makes the automatic-ticket kinds CHECK. Four pinned kind-count unit tests move to the new form, as 0.211's did.
+
+**The Performance tab** shows each volume's forecast under its chart, with its basis: "At the last 14 days' rate (1 points a day), full in about 10 days (high confidence)", or why there is none ("No forecast: not enough history yet (5 samples over 1 day)"). It comes from the metrics response's new `diskForecast` field, computed by the same function.
+
+**Limits.**
+- **Linux and macOS mount points** are forecast on the tab but not alerted, because alert keys take a drive letter as Drive space's do (`mon.disk-forecast-posix-volumes`, new).
+- **It is a trend.** A disk that fills in bursts may forecast early between them.
+
+### Server sizing calculator
+
+**Administration → Server sizing** (`/admin/sizing`, Platform Admins) and `node scripts/sizing.mjs` both run `apps/web/lib/sizing.ts`, which is pure and reads nothing from the server. The page is linked from System status and found with Ctrl+K; the menu's Administration group is full.
+- **Inputs:** devices, customers, heartbeat interval, the `METRIC_*` and `RETENTION_*` windows, remote sessions a month, sessions at once and the relayed share, and terminal transcripts.
+- **Outputs:** vCPU, RAM, disk and `shared_buffers`; API and PostgreSQL CPU, commits and one API process's headroom; API memory; the database once every window is full and its growth a month; a transcript upper bound; relay and heartbeat bandwidth.
+
+**Every figure says how it was reached**, as one of:
+- *measured*: a coefficient from bench-heartbeat or bench-console, or a row size;
+- *interpolated*;
+- *extrapolated*: everything heartbeat-driven above 5,000 devices, until `ops.capacity-matrix` measures it;
+- *estimated*: row sizes × the code's cadences × your windows;
+- *documented*: the short-answer table, or RustDesk's documentation.
+
+Each figure also cites its source. The coefficients are listed in docs/server-sizing.md, "Sizing calculator".
+
+**Relay bandwidth** is RustDesk's own documented range: 30 K/s–3 M/s per relayed connection at 1920×1080, about 100 K/s for office work. The documentation does not say bits or bytes, so bytes is used (the larger reading) and the figure is labelled unmeasured. docs/server-sizing.md's old "a few hundred kbit/s to 2 Mbit/s" estimate is replaced by it.
+
+**What the test proves.** `unit-sizing.mjs` (CI, 60 checks) reproduces the page's figures:
+- at 1,000 and 5,000 devices: 5.6 and 27.8 heartbeats a second, about 0.2 and 1.4 cores, 510 and 575 MB, and the documented 4/8/80 and 8/16/200;
+- metric-history.md's ≈ 770 MB per 1,000 devices.
+
+**1,200 devices has no kept measurement.** The 0.108 console run's 1,200 figures were not kept, and heartbeats were never run there. So it is interpolated, and says so.
+
+The calculator does not model other audit entries, chat, client downloads or database backups. Customers have no measured effect.
+
+### Tests and checks
+
+- **Unit tests:**
+  - `unit-disk-forecast.mjs` (new, CI): 67 passed.
+  - `unit-sizing.mjs` (new, CI): 60 passed.
+  - Also passing: `unit-monitoring`, `unit-alert-conditions`, `unit-backups`, `unit-security-alerts`, `unit-rotation-alerts` (kind counts updated), `unit-metric-history` and `unit-nav-model` (`/admin/sizing` added to the Platform Admin pages).
+- **End-to-end** (`e2e-disk-forecast.mjs`, new, run-e2e.sh): 27 passed on a scratch database.
+  - It covers opt-in, bounds, raising with the tab's text, a loopback webhook and a maintenance-window hold.
+  - It also covers recovery after a clean-up with the resolve notification, and the alert closing when the monitor is removed.
+  - `e2e-monitoring` (142/0) and `e2e-metric-history` (59/0) still pass.
+- **Against 0.238's build:**
+  - `unit-disk-forecast` cannot load (there is no forecast module).
+  - `e2e-disk-forecast` fails: a `DISK_FORECAST` monitor is refused (400), and the metrics response has no forecast.
+  - §235 fails.
+
+**§235** checks:
+- the forecast refuses before it computes a date, in that order;
+- missing evidence holds;
+- the kind is opt-in;
+- the sweep only reads the history and goes through `raise` and `resolveOpen`;
+- the calculator is pure, says extrapolated above 5,000 and takes relay from RustDesk's documentation;
+- CI and run-e2e.sh run the proofs.
+
+The competitive rows for disk capacity forecasting and a sizing calculator move from *missing* to *simulated*, and the six documents are regenerated.
+
+A minor release: a new monitor kind, a migration, a new page and a new field on the metrics response. No dependency changed.
+
+Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (complete, automated), `mon.disk-forecast-posix-volumes` (new, not started)
+
+---
+
+||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
+||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**

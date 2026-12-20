@@ -7,14 +7,14 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 1: remote desktop and support
 
-55 capabilities. Development 55%, automated 53%, real device 11%, production 11%.
+55 capabilities. Development 56%, automated 55%, real device 11%, production 11%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
 | Remote desktop | Unattended access to enrolled endpoints | Validated on real machines | yes | yes | roadmap: ra.rustdesk (windows complete/validated/production, '109 completed sessions'); apps/api/src/security-controls/access-policy.service.ts:165 (unattended_off) | Linux/macOS: a real installed endpoint |
 | Remote desktop | Attended Quick Connect with user approval | Simulated only | yes | no | roadmap: ra.quick-connect (complete/automated/none); apps/api/src/quick-connect/quick-connect.service.ts:37-45 ('reading out the password IS the consent') | A real unmanaged PC running the Quick Connect client and a technician machine |
 | Remote desktop | Temporary support sessions | Simulated only | yes | no | roadmap: ra.quick-connect; apps/api/src/security-controls/temporary-access.service.ts (request/decide/activate, expiry) | Real endpoint to show expiry ends nothing on Legacy and ends an MSA session |
-| Remote desktop | Single-use expiring support invitations | Missing | no | no | apps/api/src/tray/assist.service.ts (60 s one-time chat code, device-initiated); docs/rustdesk-security.md 'Connect paths' (120 s single-use launcher token, technician side) | None to build (host-buildable); a real end-user PC to validate |
+| Remote desktop | Single-use expiring support invitations | Simulated only | yes | no | roadmap: ra.support-invitations (complete/automated/none, 0.241); apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237) | A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting |
 | Remote desktop | Browser-based remote desktop | Missing | no | no | README.md:595 ('No in-browser remote control'); docs/rmm-gap-analysis.md:124 (listed as a gap) | Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint |
 | Remote desktop | Native desktop remote access | Validated on real machines | yes | yes | roadmap: ra.rustdesk; docs/connecting.md §2 launcher, Connect script | Linux/macOS technician clients untested on real machines |
 | Remote desktop | Multiple monitor selection | Implemented, not tested | no | no | docs/rmm-gap-analysis.md:118 ('multi-monitor selection' listed as a gap); no Rem0te code (grep of apps/api/src, apps/web) | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
@@ -69,7 +69,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 2: background management
 
-24 capabilities. Development 92%, automated 96%, real device 88%, production 83%.
+24 capabilities. Development 96%, automated 100%, real device 88%, production 83%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -84,7 +84,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Background management | Disk utilization | Validated on real machines | yes | yes | roadmap: dm.metrics, mon.basic (windows validated/production) |  |
 | Background management | Network config | Validated on real machines | yes | yes | roadmap: dm.diagnostics (network adapters on the fleet); catalog.ts:376 network_adapters, :418 route_table |  |
 | Background management | Connectivity diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics-palette (validated/lab); catalog.ts:346 network_connectivity, :351 dns_resolution, :408 dns_lookup, :413 tcp_port | Desktop run |
-| Background management | Printer inventory | Missing | no | no | no Win32_Printer/Get-Printer in apps/api/src or tools/windows-installer |  |
+| Background management | Printer inventory | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0teInventory: Win32_Printer, 0.240); apps/api/src/public/posix-agent.ts (printers_fields: lpstat -p -d -v) | A real Windows, Linux and macOS computer with printers |
 | Background management | Logged-in users | Validated on real machines | yes | yes | apps/api/src/public/windows-script.ts:1485 (loggedOnUser); catalog.ts:443 signed_in_sessions (palette, lab) |  |
 | Background management | Hardware info | Validated on real machines | yes | yes | roadmap: dm.inventory (validated/production) |  |
 | Background management | Pending reboot | Validated on real machines | yes | yes | catalog.ts:361 reboot_status; roadmap: pm.scan, mon.basic (validated/production) |  |
@@ -146,7 +146,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 4: cross-platform
 
-90 capabilities. Development 73%, automated 83%, real device 20%, production 20%.
+90 capabilities. Development 75%, automated 87%, real device 20%, production 20%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -159,7 +159,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows 10: diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics (production), dm.diagnostics-palette (lab, Server only) |  |
 | Cross-platform | Windows 10: admin operations | Simulated only | yes | no | roadmap: sc.run, ra.terminal, au.service-process (lab on Server), pm.software-remove (one fleet removal), sec.signer (production direct mode); roadmap: agent.windows-fixes-desktop (not_started) | Windows 10/11 desktop with a standard user |
 | Cross-platform | Windows 10: agent updates | Validated on real machines | yes | yes | roadmap: dm.agent-update (windows production: ten self-updates, nine migrations); dm.signed-releases (production) |  |
-| Cross-platform | Windows 10: agent removal | Missing | no | no | docs/deployment.md:158 (.msi uninstall never removes the agent); tools/windows-installer/main.go (no uninstall subcommand) |  |
+| Cross-platform | Windows 10: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | Cross-platform | Windows 11: install | Validated on real machines | yes | yes | roadmap: dm.enrolment (windows production); docs/readiness.md fleet table (Win11 Pro 22000, 22631, 26100) |  |
 | Cross-platform | Windows 11: enrollment | Validated on real machines | yes | yes | roadmap: dm.enrolment (validated/production); docs/readiness.md fleet table (Win11 Pro 22000, 22631, 26100) |  |
 | Cross-platform | Windows 11: inventory | Validated on real machines | yes | yes | roadmap: dm.inventory (validated/production); readiness.md: 430 inventory passes |  |
@@ -169,7 +169,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows 11: diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics (production), dm.diagnostics-palette (lab, Server only) |  |
 | Cross-platform | Windows 11: admin operations | Simulated only | yes | no | roadmap: sc.run, ra.terminal, au.service-process (lab on Server), pm.software-remove (one fleet removal), sec.signer (production direct mode); roadmap: agent.windows-fixes-desktop (not_started) | Windows 10/11 desktop with a standard user |
 | Cross-platform | Windows 11: agent updates | Validated on real machines | yes | yes | roadmap: dm.agent-update (windows production: ten self-updates, nine migrations); dm.signed-releases (production) |  |
-| Cross-platform | Windows 11: agent removal | Missing | no | no | docs/deployment.md:158 (.msi uninstall never removes the agent); tools/windows-installer/main.go (no uninstall subcommand) |  |
+| Cross-platform | Windows 11: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | Cross-platform | Windows Server: install | Simulated only | yes | no | docs/readiness.md ('No Windows Server ... has ever been enrolled'); apps/api/scripts/e2e-windows-verified-install.mjs (pwsh on Linux) | Windows Server VM |
 | Cross-platform | Windows Server: enrollment | Simulated only | yes | no | docs/readiness.md | Windows Server VM |
 | Cross-platform | Windows Server: inventory | Simulated only | yes | no | roadmap: dm.inventory (windows grade from desktops) | Windows Server VM |
@@ -179,7 +179,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows Server: diagnostics | Validated on real machines | yes | yes | roadmap: dm.diagnostics-palette (validated/lab, Windows Server); .github/workflows/lab-windows.yml |  |
 | Cross-platform | Windows Server: admin operations | Validated on real machines | yes | yes | roadmap: ra.terminal, ra.files, sc.run, au.service-process, pm.software-remove (validated/lab on Server) |  |
 | Cross-platform | Windows Server: agent updates | Simulated only | yes | no | apps/api/scripts/e2e-signed-updates.mjs, e2e-signed-release.mjs | Windows Server VM |
-| Cross-platform | Windows Server: agent removal | Missing | no | no | tools/windows-installer/main.go |  |
+| Cross-platform | Windows Server: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | Cross-platform | Ubuntu LTS: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Ubuntu LTS: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux) | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Ubuntu LTS: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real Ubuntu LTS host under systemd as root |
@@ -268,7 +268,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 6: monitoring and automation
 
-41 capabilities. Development 74%, automated 88%, real device 28%, production 22%.
+41 capabilities. Development 77%, automated 90%, real device 28%, production 22%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -277,7 +277,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Monitoring | dynamic baselines | Planned | no | no | roadmap: mon.posture (not_started, future: "baselines and flapping"); docs/readiness.md §7 Monitoring (Phase 7) |  |
 | Monitoring | service availability | Simulated only | yes | partly | roadmap: mon.events-services (windows validated/production); apps/api/src/monitoring/engine.ts SERVICE_STOPPED (alertIfMissing, ignoreDisabled) | A real Windows service stopped on a fleet or lab machine. |
 | Monitoring | event log monitoring | Validated on real machines | yes | yes | roadmap: mon.events-services, mon.quality; apps/api/src/monitoring/engine.ts EVENT_MATCH; apps/api/src/monitoring/classify.ts; quality-rules.ts |  |
-| Monitoring | disk capacity forecasting | Missing | no | no | apps/api/src/metrics/metrics-math.ts (history only); grep: no forecast/slope/projection in apps/api/src |  |
+| Monitoring | disk capacity forecasting | Simulated only | yes | no | roadmap: mon.disk-forecast (complete/automated/none, 0.239); apps/api/src/metrics/disk-forecast.ts (Theil–Sen over EndpointDiskSample, refusals) | A real device's disk history forecast and compared with when it actually filled |
 | Monitoring | memory | Validated on real machines | yes | yes | roadmap: mon.basic, dm.metrics; apps/api/src/monitoring/engine.ts MEMORY_HIGH |  |
 | Monitoring | CPU | Validated on real machines | yes | yes | roadmap: mon.basic, dm.metrics; apps/api/src/monitoring/engine.ts CPU_HIGH |  |
 | Monitoring | certificate expiration | Partial | yes | yes | roadmap: sec.certificates (automated), sec.baseline-lab (validated/lab), sec.certificates-chain-verify (not_started); apps/api/src/security-center/controls.ts win.certs.expiring |  |
@@ -344,7 +344,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 9: scalability and reliability
 
-24 capabilities. Development 79%, automated 42%, real device 8%, production 8%.
+24 capabilities. Development 83%, automated 46%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -371,7 +371,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Scale | DR docs | Implemented, not tested | no | no | docs/incident-recovery.md "Restoring from backup", "The portal is down"; docs/update-signing.md#recovery | A DR drill on a second host. |
 | Scale | HA options | Missing | no | no | docs/server-sizing.md:81 "Running two API processes ... is not supported"; docs/rmm-gap-analysis.md:159 |  |
 | Scale | single-server option | Validated on real machines | no | yes | docs/architecture.md; CLAUDE.md Deploying (one host, /opt/reboot-remote) |  |
-| Scale | a sizing calculator | Missing | no | no | docs/server-sizing.md "The short answer" (static table) |  |
+| Scale | a sizing calculator | Simulated only | yes | no | roadmap: ops.sizing-calculator (complete/automated/none, 0.239); apps/web/lib/sizing.ts | Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate |
 
 ## Phase 10: user experience
 

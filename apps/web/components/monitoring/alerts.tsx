@@ -132,6 +132,8 @@ const INVESTIGATE: Record<string, { tab: string; label: string }> = {
   SECURITY_POLICY_DRIFT: { tab: 'security', label: 'Security' },
   // 0.211: Diagnostics says how long a staged rotation has waited, and offers Rotate credential when none is staged.
   CREDENTIAL_ROTATION: { tab: 'diagnostics', label: 'Diagnostics (Rotate credential)' },
+  // 0.239: the volume's history and its forecast.
+  DISK_FORECAST: { tab: 'performance', label: 'Performance (disk forecast)' },
 };
 
 const STATUS_WORD: Record<string, string> = {

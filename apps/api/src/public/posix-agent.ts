@@ -186,7 +186,59 @@ software_fields() {
     END { if (shown) printf "],\"softwareTotal\":%d", total }' "$TMPD/sw.sorted"
 }
 
-# Security facts (0.126): the platform's security_list prints one "key=value"
+# Printers (0.240, dm.printer-inventory): the CUPS queues lpstat lists, on
+# Linux and macOS alike. Configuration only: each queue's name, whether it is
+# the default, its state word (idle, printing, disabled), and its device URI's
+# scheme as the port, never the URI itself (an smb:// or ipp:// URI can carry
+# a user name and password). lpstat is asked for -p, -d and -v only, never -o
+# or -W: no job, title or owner is read. Without lpstat, or when it fails
+# (cupsd not running), nothing is sent and the server keeps "unknown", never
+# "no printers".
+PR_MAX=64
+printers_fields() {
+  command -v lpstat >/dev/null 2>&1 || return 0
+  if command -v timeout >/dev/null 2>&1; then
+    LC_ALL=C timeout 10 lpstat -p -d -v > "$TMPD/lp.out" 2>/dev/null || return 0
+  else
+    LC_ALL=C lpstat -p -d -v > "$TMPD/lp.out" 2>/dev/null || return 0
+  fi
+  awk -v max="$PR_MAX" '
+    function clean(s, n) { gsub(/[^ -~]/, "", s); gsub(/["\\]/, "", s); return substr(s, 1, n) }
+    function add(q) { if (q == "" || (q in seen) || cnt >= max) return 0; seen[q] = 1; order[++cnt] = q; return 1 }
+    /^printer / {
+      q = clean($2, 128); add(q)
+      st = "unknown"
+      if ($0 ~ / is idle\./) st = "idle"
+      if ($0 ~ / now printing /) st = "printing"
+      if ($0 ~ /disabled since /) st = "disabled"
+      if (q in seen) S[q] = st
+      next
+    }
+    /^system default destination: / { d = clean($4, 128); next }
+    /^device for / {
+      q = $3; sub(/:$/, "", q); q = clean(q, 128); add(q)
+      sch = tolower($4); sub(/:.*/, "", sch); gsub(/[^a-z0-9+.-]/, "", sch); sch = substr(sch, 1, 32)
+      if (!(q in seen)) next
+      P[q] = sch
+      if (sch ~ /^(ipp|ipps|http|https|socket|lpd|smb|dnssd)$/) N[q] = "true"
+      else if (sch ~ /^(usb|parallel|serial|file|ippusb|cups-pdf)$/) N[q] = "false"
+      else if (sch ~ /^(hp|hpfax)$/) N[q] = ($4 ~ /\/net\//) ? "true" : "false"
+      next
+    }
+    END {
+      printf ",\"printers\":["
+      for (i = 1; i <= cnt; i++) {
+        q = order[i]
+        printf "%s{\"name\":\"%s\",\"status\":\"%s\",\"isDefault\":%s", (i > 1 ? "," : ""), q, (q in S) ? S[q] : "unknown", (q == d) ? "true" : "false"
+        if (P[q] != "") printf ",\"port\":\"%s\"", P[q]
+        if (N[q] != "") printf ",\"network\":%s", N[q]
+        printf "}"
+      }
+      printf "]"
+    }' "$TMPD/lp.out"
+}
+
+# Security facts (0.126): the platform's security_list prints one "key=value\"
 # line per fact it could read. Here each key must be a short name and each
 # value is reduced the way txt reduces (printable ASCII without " or \) and
 # clamped to 32; the first line for a key wins, at most SEC_MAX are sent, and

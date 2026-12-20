@@ -7381,10 +7381,25 @@
       "area": "remote-access",
       "title": "Single-use, expiring support invitations for attended sessions",
       "docs": "docs/support-requests.md",
+      "release": "0.241",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-support-invitations.mjs",
+        "apps/api/scripts/e2e-support-invitations.mjs"
+      ],
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20). Built in 0.241 (§237): a technician with Quick Connect makes a link (256-bit token, stored as its SHA-256, 5 to 120 minutes, bound to them and one customer, step-up key support.invitation); the person's page (/support/invite#token) names the technician and organization, hands out the /quick client and the relay's public key, and takes their RustDesk ID, which uses the link; Connect is Quick Connect's launch for the maker only, for an hour; created, opened, used, revoked, expired and refused are audited in the step's own transaction. Evidence: unit-support-invitations.mjs (CI, 109 checks), e2e-support-invitations.mjs (run-e2e.sh, 64 checks on a scratch API and database), and e2e-ui.mjs's supportInvitationsUi section, run by itself on a scratch stack at both widths and in both themes, with axe at zero on /quick-connect and /support/invite. The full browser suite was not run for this release. Not validated: no person on a real machine has opened an invitation, run the client, sent an ID and accepted a session. Real-device testing is 0 until one does, and readiness is none."
+    },
+    {
+      "id": "ra.support-invitations-offboarding",
+      "area": "remote-access",
+      "title": "Offboarding revokes a departing technician's waiting support invitations",
+      "docs": "docs/support-requests.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Quick Connect and temporary sessions exist; a one-time link a customer opens to start an attended session does not."
+      "note": "Found while building ra.support-invitations (0.241). An invitation fails closed when its technician's account is no longer ACTIVE, and only its maker can connect with it, so a waiting link is inert once they lose Quick Connect. But a technician whose membership is removed while their account stays active leaves links that still take a person's RustDesk ID, which nobody can then connect with. Offboarding (offboarding.service.ts) should revoke them with an audited reason."
     },
     {
       "id": "ra.session-transfer-collaboration",
@@ -7411,10 +7426,47 @@
       "area": "device-management",
       "title": "Printer inventory",
       "docs": "docs/inventory.md",
+      "release": "0.240",
+      "platforms": {
+        "windows": {
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/unit-printers.mjs",
+            "apps/api/scripts/e2e-monitoring.mjs"
+          ],
+          "note": "Built in 0.240 (§236): the inventory pass asks Win32_Printer for name, driver, port, shared, default, network, status and WorkOffline, and never Win32_PrintJob or Get-PrintJob (no job, document name, owner or count). sanitizePrinters keeps exactly seven fields; a pass whose query failed sends no list, which stays unknown (never \"no printers\"). Stored in EndpointInventory.printers with printersCollectedAt (migration 0184); shown in a Printers card on the Overview tab; added, removed and driver/port changes are change history. unit-printers.mjs runs the served collector under PowerShell over fixture Win32_Printer output and over a spooler that does not answer; e2e-monitoring.mjs covers ingest, hostile fields, history and the device page. Never run on a real Windows computer, so readiness none."
+        },
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs"
+          ],
+          "note": "Built in 0.240: lpstat -p -d -v (CUPS) with LC_ALL=C and a 10 s limit: name, default, state word and the device URI's scheme as the port (never the URI, which can carry credentials); network from the scheme. lpstat does not give the driver or whether a queue is shared, so those stay unknown (substantial, not complete). e2e-linux-agent.mjs stubs lpstat with credentials in its URIs and a marker on any other use. Never run against a real CUPS."
+        },
+        "macos": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs"
+          ],
+          "note": "As Linux (the shared printers_fields in posix-agent.ts): driver and shared unknown. e2e-macos-agent.mjs stubs lpstat (a Bonjour queue, an ipps URI with credentials). Never run on a real Mac."
+        }
+      }
+    },
+    {
+      "id": "dm.printer-inventory-per-user",
+      "area": "device-management",
+      "title": "Printers each signed-in person connected for themselves, on Windows",
+      "docs": "docs/inventory.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No printer data is collected."
+      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed."
     },
     {
       "id": "pm.feature-upgrade-policy",
@@ -7461,10 +7513,35 @@
       "area": "device-management",
       "title": "Removing the Windows agent cleanly, from the console and at the device",
       "docs": "docs/clients.md",
+      "release": "0.240",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/agent/uninstall_test.go",
+        "apps/api/scripts/e2e-agent-upgrade.mjs"
+      ],
+      "note": "At the device, built in 0.240 (§236): `rem0te-agent.exe uninstall [--yes] [--keep-rustdesk | --remove-rustdesk]`, an elevated administrator only, never SYSTEM (as repin, §214), so nothing the portal drives can run it. It removes by exact name the Rem0teHeartbeat and Rem0teEnrollment tasks (a running heartbeat ended first), the Rem0teTray Run value, the agent and tray processes by their installed paths, C:\\Program Files\\Rem0te, C:\\ProgramData\\Rem0te, the verified bootstrap's Rem0te-install-<32 hex> folders and HKLM\\SOFTWARE\\Rem0te in both views (InstallTrust included); links are removed, never followed; its own running file goes at the next restart (MoveFileEx). It asks before removing and asks about RustDesk (kept by default; removed only on request, with rustdesk.exe --uninstall); keeping RustDesk after Managed Secure Access changed it is refused. Last it reports POST /enrollment/agent-removed with the device secret, audited as AGENT_REMOVED_AT_DEVICE (logOrFail); the computer's record is unchanged. Tests: uninstall_test.go (CI on Linux, Windows and macOS) and e2e-agent-upgrade.mjs (the route). TestLabAgentUninstall in lab-windows.yml (agent-lab-windows-uninstall, not required) runs the real command from its installed path against a stand-in install; it had not run on GitHub when this was written, so testing stays automated and readiness none until a passing lab run is recorded. RustDesk removal is not exercised in the lab (no RustDesk installed there). The console half is not built: dm.windows-agent-removal-console, so this item is substantial, not complete."
+    },
+    {
+      "id": "dm.windows-agent-removal-console",
+      "area": "device-management",
+      "title": "Removing the Windows agent from the console, as an approved action",
+      "docs": "docs/clients.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Linux and macOS have removal; Windows has none."
+      "note": "Found while building dm.windows-agent-removal (0.240). The device-side `uninstall` refuses SYSTEM by design (§236), and the only path the console has to a signed agent is an approved action, which the agent runs as SYSTEM from the heartbeat. A console removal therefore needs its own catalog action (portal, approval signer and the agent's compiled catalog, kept equal by §89), two approvals like other destructive actions, a fresh confirmation, and a result that survives the agent deleting its own journal and reporting channel. Not attempted in 0.240 rather than invent a second channel."
+    },
+    {
+      "id": "dm.agent-removed-on-device-page",
+      "area": "device-management",
+      "title": "The device page says when the agent was removed at the computer",
+      "docs": "docs/clients.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.240: after `rem0te-agent.exe uninstall` reports, the audit log records AGENT_REMOVED_AT_DEVICE, but the device page only shows the computer going offline. Nothing on the page or the device list says the agent was removed, or offers archiving it."
     },
     {
       "id": "mdm.macos-and-profiles",
@@ -7481,10 +7558,26 @@
       "area": "monitoring",
       "title": "Disk capacity forecasting from metric history",
       "docs": "docs/monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Disk thresholds exist; no forecast of when a disk fills. Built in 0.239 (§235): metrics/disk-forecast.ts (pure) draws a Theil–Sen line through a volume's EndpointDiskSample readings over the last 7, 14 or 30 days, with Sen's 95% interval giving a range and a confidence, and refuses (insufficient, with the reason) on fewer than 8 readings, under 3 days, no reading in 48 h, a level, falling or noise-level trend; a lasting drop of 5 points resets the window. An opt-in monitor kind, DISK_FORECAST (never in Add recommended, created by no code or migration; migration 0184 adds the kind and re-makes the auto-ticket CHECK): one alert per drive letter when forecast full within `days` (default 14) with confidence not low; clears after a clean-up, a level or shrinking drive, or past days × 1.25; missing evidence holds. Through the ordinary lifecycle (policies, maintenance windows, quality rules, tickets), redrawn every MONITOR_FORECAST_SECONDS (1 h). The Performance tab shows each volume's forecast with its basis (GET /endpoints/:id/metrics diskForecast). Proof: unit-disk-forecast.mjs (CI; 67 checks: linear, noise, outliers, clean-up, flat, decreasing, too few, too short, stale, large disk, nearly full, verdicts, kind, 0184) and e2e-disk-forecast.mjs (run-e2e.sh; 27 checks: opt-in, bounds, raise, the tab's text, the webhook, a maintenance-window hold, recovery after a clean-up, closed with the monitor). Linux and macOS mount points get a forecast but no alert (mon.disk-forecast-posix-volumes).",
+      "release": "0.239",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-disk-forecast.mjs"
+      ],
+      "blockedBy": "Proved against a scratch database with synthetic volume history and a loopback webhook receiver only; not deployed, and no real device's disk has been forecast."
+    },
+    {
+      "id": "mon.disk-forecast-posix-volumes",
+      "area": "monitoring",
+      "title": "Disk forecast alerts for Linux and macOS mount points",
+      "docs": "docs/monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Disk thresholds exist; no forecast of when a disk fills."
+      "note": "Found building mon.disk-forecast (0.239, §235). The Performance tab forecasts every volume, but the DISK_FORECAST monitor (like DRIVE_FREE) keys one alert per drive letter (driveKeyOf takes the letter), so a Linux or macOS mount point such as / or /home is forecast and never alerted. Needs a stable per-mount alert key and a parameter that names mounts."
     },
     {
       "id": "mon.snmp-network",
@@ -7541,10 +7634,15 @@
       "area": "releases",
       "title": "A sizing calculator for endpoint count, retention and concurrent sessions",
       "docs": "docs/server-sizing.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). server-sizing.md gives figures; there is no calculator."
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). server-sizing.md gives figures; there is no calculator. Built in 0.239 (§235): apps/web/lib/sizing.ts (pure), Administration → Server sizing (/admin/sizing, Platform Admins; linked from System status, Ctrl+K) and scripts/sizing.mjs. Inputs: devices, customers, heartbeat interval, the metric and RETENTION_* windows, sessions a month, sessions at once and relayed share, terminal transcripts. Outputs vCPU, RAM, disk, shared_buffers, API and PostgreSQL CPU, commits, one process's headroom, API memory, the database once retention is full and its growth a month, a transcript upper bound, relay and heartbeat bandwidth. Every figure carries its basis (measured, interpolated, extrapolated, estimated, documented) and source; above 5,000 devices it says extrapolated; relay is RustDesk's documented 30 K/s–3 M/s (≈100 K/s office) and says it is not measured. unit-sizing.mjs (CI, 60 checks) reproduces server-sizing.md at 1,000 and 5,000 devices (5.6 / 27.8 heartbeats/s, ≈0.2 / 1.4 cores, 510 / 575 MB, the documented tiers) and metric-history.md's ≈770 MB per 1,000. No figure at 1,200 was kept (the 0.108 console run's were not, and heartbeats were not run there), so 1,200 is interpolated and labelled so.",
+      "release": "0.239",
+      "tests": [
+        "apps/web/scripts/unit-sizing.mjs"
+      ],
+      "blockedBy": "A calculation over the benchmarks' figures; no real fleet has been sized with it and compared, and heartbeat load is measured only at 1,000 and 5,000 synthetic devices (ops.capacity-matrix)."
     },
     {
       "id": "ops.capacity-matrix",

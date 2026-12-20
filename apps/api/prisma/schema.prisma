@@ -302,6 +302,8 @@ enum ActivityAction {
   AGENT_DUAL_REPORT
   // 0.219 (§214): a signed Windows agent reported an administrator's local relay re-pin.
   AGENT_RELAY_REPINNED
+  // 0.240 (§236): an administrator at a Windows computer removed the signed agent (rem0te-agent.exe uninstall).
+  AGENT_REMOVED_AT_DEVICE
   // 0.37: automatic migration to the signed agent, canary first.
   AGENT_AUTO_MIGRATION_SETTINGS_CHANGED
   AGENT_AUTO_MIGRATION_CANARY_CHOSEN
@@ -343,6 +345,13 @@ enum ActivityAction {
   QUICK_CONNECT_ENDED
   QUICK_CONNECT_DENIED
   QUICK_CONNECT_SETTING_CHANGED
+  // 0.241 (§237): single-use, expiring support invitations, one row per step.
+  SUPPORT_INVITATION_CREATED
+  SUPPORT_INVITATION_OPENED
+  SUPPORT_INVITATION_USED
+  SUPPORT_INVITATION_REVOKED
+  SUPPORT_INVITATION_EXPIRED
+  SUPPORT_INVITATION_REFUSED
   TECHNICIAN_ASSIGNMENT_CREATED
   TECHNICIAN_ASSIGNMENT_REQUESTED
   TECHNICIAN_ASSIGNMENT_APPROVED
@@ -617,6 +626,7 @@ model Tenant {
   deviceClaimTokens DeviceClaimToken[]
   launcherTokens    LauncherToken[]
   supportSessions   SupportSession[]
+  supportInvitations SupportInvitation[]
   computerAccess    ComputerAccess[]
   connectionGrants  ConnectionGrant[]
 
@@ -711,6 +721,7 @@ model User {
   technicianDevices      TechnicianDevice[]
   launcherTokens         LauncherToken[]
   supportSessions        SupportSession[]
+  supportInvitations     SupportInvitation[]
   invitationsSent        Invitation[]
   computerAccess         ComputerAccess[]
   connectionGrants       ConnectionGrant[]
@@ -898,6 +909,7 @@ model Customer {
 
   activityLogs    ActivityLog[]
   supportSessions SupportSession[]
+  supportInvitations SupportInvitation[]
   apiKeys         ApiKey[]
 
   createdAt            DateTime               @default(now())
@@ -1783,6 +1795,16 @@ model EndpointInventory {
   software          Json?
   softwareCount     Int?
 
+  // 0.240 (dm.printer-inventory): print queues from the inventory pass,
+  // configuration only (name, driver, port, shared, default, network, status;
+  // never a job or document name). Null: never reported (an agent before
+  // 0.240, or one whose spooler never answered). printersCollectedAt is when
+  // this list was taken, separate from collectedAt because a pass whose
+  // printer query failed leaves the previous list in place.
+  //   printers [{ name, driver, port, shared, isDefault, network, status }]
+  printers            Json?
+  printersCollectedAt DateTime?
+
   // When the last full inventory pass landed. Null means the endpoint has
   // never run one: its installer predates this feature and needs re-running.
   collectedAt DateTime?
@@ -2541,6 +2563,47 @@ enum SupportRequestStatus {
   COMPLETED
   CANCELED
   EXPIRED
+}
+
+/// 0.241 (§237, ra.support-invitations): a single-use, expiring link a
+/// technician sends to a person with no Rem0te agent. The person opens it,
+/// runs the preconfigured RustDesk client and sends back the ID it shows;
+/// the technician then connects through Quick Connect and the person accepts
+/// on their own screen. Only the token's SHA-256 is stored. Bound to the
+/// technician who made it and to one customer.
+model SupportInvitation {
+  id          String                  @id @default(cuid())
+  tenantId    String
+  tenant      Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId  String
+  customer    Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User                    @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  tokenHash   String                  @unique
+  status      SupportInvitationStatus @default(CREATED)
+  contactName String?
+  note        String?
+  expiresAt   DateTime
+  openedAt    DateTime?
+  usedAt      DateTime?
+  rustdeskId  String?
+  revokedAt   DateTime?
+  revokedById String?
+  expiredAt   DateTime?
+  sessionId   String?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, expiresAt])
+}
+
+enum SupportInvitationStatus {
+  CREATED
+  OPENED
+  USED
+  EXPIRED
+  REVOKED
 }
 
 model SupportRequest {
@@ -3682,6 +3745,7 @@ enum MonitorKind {
   RPO_EXCEEDED // 0.81: the newest recovery point is older than the RPO target (opt-in)
   SECURITY_POLICY_DRIFT // 0.133: a computer out of a security policy's compliance, from the drift history (opt-in, §125)
   CREDENTIAL_ROTATION // 0.211: a staged password rotation not acknowledged in time, or rotate after use given up (opt-in, §206)
+  DISK_FORECAST // 0.239: a fixed drive forecast to be full within N days, from its stored volume history (opt-in, §235)
 }
 
 enum AlertSeverity {

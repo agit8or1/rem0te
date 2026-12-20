@@ -4861,6 +4861,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'security-center/security-policy-rollouts.service.ts': ['security.policy'],
     // 0.132 (§124): creating or changing a security webhook. Switching one off, deleting and testing never ask.
     'security-webhooks/security-webhooks.service.ts': ['security.webhook'],
+    // 0.241 (§237): making a single-use support invitation. Revoking one never asks.
+    'support-invitations/support-invitations.service.ts': ['support.invitation'],
   };
   const named = {};
   for (const f of files) {
@@ -19771,6 +19773,134 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     ['COMPETITIVE_FEATURE_MATRIX', 'PRODUCTION_READINESS', 'IMPLEMENTATION_TRACKER', 'TEST_EVIDENCE', 'KNOWN_LIMITATIONS', 'CLIENTST0R_COMPATIBILITY'].every((d) => existsSync(join(ROOT, `docs/${d}.md`)))
       && read('docs/security-invariants.md').includes('§234 (0.238)'), 'docs');
   console.log('\n§234 The competitive-readiness documents, generated from data (0.238)');
+}
+
+{
+  // §235 (0.239): a disk forecast never invents a date or acts on missing evidence; the sizing calculator labels every figure's basis.
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const fc = read('apps/api/src/metrics/disk-forecast.ts');
+  const fa = read('apps/api/src/monitoring/forecast-alerts.ts');
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  const svc = read('apps/api/src/monitoring/monitoring.service.ts');
+  const body = fc.slice(fc.indexOf('export function forecastDisk'), fc.indexOf('const REASON_TEXT'));
+  const order = ['none(\'stale\')', 'FORECAST.minPoints', 'FORECAST.minSpanDays', 'if (f.slope <= 0)', 'if (f.low <= 0)', 'const daysToFull'].map((x) => body.indexOf(x));
+  check('§235: the forecast refuses before it computes a date: stale, too few points, too short a span, flat or decreasing, uncertain',
+    order.every((x, k) => x > 0 && (k === 0 || x > order[k - 1])) && /minPoints: 8,/.test(fc) && /minSpanDays: 3,/.test(fc) && /staleHours: 48,/.test(fc) && /cleanupDropPct: 5,/.test(fc)
+      && !/^import /m.test(fc), 'disk-forecast.ts');
+  const ins = fa.slice(fa.indexOf("if (f.status === 'insufficient')"), fa.indexOf('if (f.daysToFull <= i.days)'));
+  check('§235: missing evidence never raises or clears: only cleanup, flat and decreasing clear; the rest hold; a low-confidence forecast holds',
+    /if \(f\.reason === 'cleanup'\) return \{ verdict: 'ok'/.test(ins) && /if \(f\.reason === 'flat' \|\| f\.reason === 'decreasing'\) return \{ verdict: 'ok'/.test(ins) && /return \{ verdict: 'hold', reason: f\.reason \};/.test(ins) && !/breach/.test(ins)
+      && /if \(f\.confidence === 'low'\) return \{ verdict: 'hold', reason: 'low_confidence' \};/.test(fa), 'forecast-alerts.ts');
+  const recBlock = eng.slice(eng.indexOf('export const RECOMMENDED:'), eng.indexOf('export const RECOMMENDED_KEYS'));
+  const creators = walk('apps/api/src').filter((f) => !/monitoring\/engine\.ts$/.test(f) && /kind: 'DISK_FORECAST'/.test(code(read(f))));
+  const migInserts = walk('apps/api/prisma/migrations').filter((f) => /INSERT INTO "MonitorRule"[\s\S]*DISK_FORECAST/.test(read(f)));
+  check('§235: DISK_FORECAST is opt-in: never in RECOMMENDED, created by no code or migration, in FORECAST_KINDS alone',
+    recBlock.length > 0 && !recBlock.includes('DISK_FORECAST') && creators.length === 0 && migInserts.length === 0
+      && /export const FORECAST_KINDS: ReadonlySet<MonitorKind> = new Set\(\['DISK_FORECAST'\]\);/.test(eng), `creators ${creators.join(',')}`);
+  const ev = svc.slice(svc.indexOf('private async evaluateForecastRules'), svc.indexOf('0.55: drive space, uptime'));
+  check('§235: the sweep only reads the volume history, and raises and clears through the ordinary lifecycle (policies, maintenance, quality rules, tickets)',
+    /this\.prisma\.endpointDiskSample\.findMany\(/.test(ev) && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ev.replace(/this\.raise\(|this\.resolveOpen\(/g, ''))
+      && /await this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(ev) && /await this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now\)/.test(ev), 'monitoring.service.ts');
+  const sz = read('apps/web/lib/sizing.ts');
+  const calc = sz.slice(sz.indexOf('export function calculate'));
+  check('§235: the sizing calculator is pure, marks everything past the measured 5,000 as extrapolated, and takes relay bandwidth from RustDesk\'s documentation, never its own number',
+    !/^import /m.test(sz) && /export const MEASURED_MAX = 5000;/.test(sz) && /const extrapolated = load > MEASURED_MAX;/.test(calc)
+      && /export const RELAY_PER_SESSION_KBPS = \{ low: 30, typical: 100, high: 3000 \} as const;/.test(sz) && /RustDesk documentation[^']*Not measured by Rem0te\./.test(sz)
+      && (calc.match(/basis: /g) ?? []).length >= 10 && (calc.match(/source: /g) ?? []).length >= 10, 'apps/web/lib/sizing.ts');
+  const ci = read('.github/workflows/ci.yml');
+  check('§235: CI runs both unit tests, run-e2e.sh the forecast suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-disk-forecast\.mjs/.test(ci) && /run: node apps\/web\/scripts\/unit-sizing\.mjs/.test(ci) && /\bdisk-forecast\b/.test(read('scripts/run-e2e.sh').split('\n').filter((l) => /^for t in /.test(l)).join(' '))
+      && read('docs/security-invariants.md').includes('§235 (0.239)') && /### Disk forecast \(0\.239\)/.test(read('docs/monitoring.md')) && /## Sizing calculator \(0\.239\)/.test(read('docs/server-sizing.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§235 Disk forecasts never invent a date; sizing figures say how they were reached (0.239)');
+}
+
+{
+  // §236 (0.240): printers are inventoried as configuration only, and the
+  // Windows agent is removed at the computer by an elevated administrator,
+  // never by SYSTEM or anything the portal drives.
+  const GO = 'tools/windows-installer';
+  const un = read(`${GO}/internal/agent/uninstall.go`);
+  const unWin = read(`${GO}/uninstall_windows.go`);
+  const mainGo = read(`${GO}/main.go`);
+  const opFn = un.slice(un.indexOf('func uninstallOperator('), un.indexOf('func ask('));
+  check('§236: uninstall refuses SYSTEM before anything else, then a token that is not elevated (as repin, §214)',
+    /case system:\n\s*return "", fmt\.Errorf\("%w: uninstall is run by an administrator at the computer, never as SYSTEM/.test(opFn) && opFn.indexOf('case system:') < opFn.indexOf('case !elevated:')
+      && un.indexOf('op, err := uninstallOperator(ops)') > 0 && un.indexOf('op, err := uninstallOperator(ops)') < un.indexOf('ops.TaskExists(t)'), 'internal/agent/uninstall.go');
+  check('§236: it acts on exact names only, and the Windows side checks each name again',
+    /var UninstallTasks = \[\]string\{SharedHeartbeatTask, "Rem0teEnrollment"\}/.test(un) && /const RegistryKey = `SOFTWARE\\Rem0te`/.test(un)
+      && /var BootstrapDirRE = regexp\.MustCompile\(`\^Rem0te-install-\[0-9a-f\]\{32\}\$`\)/.test(un)
+      && /if !allowedUninstallTask\(name\) \{\n\s*return false, fmt\.Errorf\("refusing to look up task/.test(unWin) && /if !allowedUninstallTask\(name\) \{\n\s*return fmt\.Errorf\("refusing to delete task/.test(unWin)
+      && /if name != agent\.UninstallRunValue \{/.test(unWin) && /return false, fmt\.Errorf\("refusing registry view %q", view\)/.test(unWin), 'uninstall.go / uninstall_windows.go');
+  check('§236: a link or junction is removed as a link and never followed; a linked agent folder is refused',
+    /func isLink\(fi os\.FileInfo\) bool \{\n\s*return fi\.Mode\(\)&\(os\.ModeSymlink\|os\.ModeIrregular\) != 0\n\}/.test(un) && /if fi\.IsDir\(\) && !isLink\(fi\) \{/.test(un)
+      && /if isLink\(fi\) \|\| !fi\.IsDir\(\) \{\n\s*res\.Errors = append\(res\.Errors, dir\+": not a plain directory; left alone"\)/.test(un)
+      && /attrs&windows\.FILE_ATTRIBUTE_REPARSE_POINT != 0 \{\n\s*return errors\.New\("not a plain directory; left alone"\)/.test(unWin), 'uninstall.go removeTree / Unlock');
+  check('§236: RustDesk is kept unless asked, and kept RustDesk after Managed Secure Access is refused (fail closed)',
+    /choice := o\.Rustdesk\n\s*if choice == RustdeskAsk \{\n\s*choice = RustdeskKeep\n/.test(un) && /if choice == RustdeskRemove \{/.test(un)
+      && /if choice == RustdeskKeep && ops\.RustdeskInstalled\(\) \{\n\s*if _, err := os\.Lstat\(o\.Paths\.MsaEnforceDir\(\)\); err == nil \|\| !errors\.Is\(err, os\.ErrNotExist\) \{/.test(un)
+      && /if !o\.Interactive \{\n\s*return res, fmt\.Errorf\("%w: nobody is at a console to confirm/.test(un), 'internal/agent/uninstall.go');
+  const hb = read('apps/api/src/public/windows-script.ts');
+  check('§236: nothing the portal drives can start it: the heartbeat never names it, and it is not an approved action',
+    !/['"]uninstall['"]/.test(hb) && !/agent\.uninstall|windows\.agent\.(uninstall|remove)/.test(read('apps/api/src/actions/catalog.ts') + read(`${GO}/internal/action/catalog.go`))
+      && /if args\[0\] == "uninstall" \{\n\s*return cmdUninstall\(args\[1:\]\)\n\s*\}/.test(mainGo), 'windows-script.ts / catalogs / main.go');
+  const ctl = read('apps/api/src/enrollment/enrollment.controller.ts');
+  const svc = read('apps/api/src/enrollment/enrollment.service.ts');
+  const ar = svc.slice(svc.indexOf('async agentRemoved('), svc.indexOf('async monitorReport('));
+  check('§236: the last report needs the device secret, must be audited or is refused, and changes nothing but the audit log',
+    /@ObjectScope\('credential'\)\n\s*@Post\('agent-removed'\)\n\s*@Public\(\)\n\s*@RateLimit\(10\)/.test(ctl)
+      && /await this\.authenticateDevice\(dto\.rustdeskId, dto\.agentSecret, 'agent_removed_unauthenticated'\)/.test(ar) && /await this\.audit\.logOrFail\(\{/.test(ar)
+      && !/\.(update|updateMany|delete|deleteMany|upsert|create)\(/.test(ar) && /agentRemoved: 'device',/.test(read('apps/api/src/common/route-access.ts')), 'enrollment agentRemoved');
+  const code = hb.slice(hb.indexOf('function Get-Rem0teInventory'), hb.indexOf('function Get-Rem0tePendingUpdates')).replace(/^\s*#.*$/gm, '');
+  const posix = read('apps/api/src/public/posix-agent.ts');
+  const pr = posix.slice(posix.indexOf('printers_fields() {'), posix.indexOf('# Security facts (0.126)'));
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  check('§236: printers are configuration only: no print job is asked for (Windows), lpstat is asked -p -d -v only and sends a URI\'s scheme, never the URI',
+    /Get-CimInstance Win32_Printer -ErrorAction Stop/.test(code) && !/PrintJob|Get-PrintJob|JobCount|Document/i.test(code)
+      && (pr.match(/\blpstat\b[^\n]*/g) ?? []).filter((l) => !/^lpstat >\/dev\/null/.test(l)).every((l) => /^lpstat -p -d -v > "\$TMPD\/lp\.out"/.test(l))
+      && /sch = tolower\(\$4\); sub\(\/:\.\*\/, "", sch\)/.test(pr) && !/printf[^\n]*\$4/.test(pr)
+      && /out\.push\(\{\n\s*name, driver: cleanStr\(o\.driver, 128\), port: cleanStr\(o\.port, 128\),\n\s*shared: boolOrNull\(o\.shared\), isDefault: boolOrNull\(o\.isDefault\), network: boolOrNull\(o\.network\), status,\n\s*\}\);/.test(eng), 'windows-script.ts / posix-agent.ts / engine.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const lab = read('.github/workflows/lab-windows.yml');
+  check('§236: CI runs the printer unit test and the Go tests; the removal lab job exists; the docs describe it',
+    /run: node apps\/api\/scripts\/unit-printers\.mjs/.test(ci) && /func TestUninstallRefusesSystemAndUnelevated\(t \*testing\.T\)/.test(read(`${GO}/internal/agent/uninstall_test.go`))
+      && /agent-lab-windows-uninstall:/.test(lab) && /-run '\^TestLabAgentUninstall\$' \./.test(lab) && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/lab_uninstall_windows_test.go`))
+      && read('docs/security-invariants.md').includes('§236 (0.240)') && /rem0te-agent\.exe uninstall/.test(read('docs/clients.md')) && /## Printers \(0\.240\)/.test(read('docs/inventory.md')), 'ci.yml / lab-windows.yml / docs');
+  console.log('\n§236 Printers as configuration only; removing the Windows agent at the computer (0.240)');
+}
+
+{
+  // §237 (0.241): single-use, expiring support invitations: entropy, single use, expiry max, scoping, audit, rate limit.
+  const pol = read('apps/api/src/support-invitations/invitation-policy.ts');
+  const svc = read('apps/api/src/support-invitations/support-invitations.service.ts');
+  const ctl = read('apps/api/src/support-invitations/support-invitations.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0187_support_invitations/migration.sql');
+  check('§237: the token is 32 CSPRNG bytes, stored only as its SHA-256, looked up by it and compared with timingSafeEqual',
+    /export const TOKEN_BYTES = 32;/.test(pol) && /const token = randomBytes\(TOKEN_BYTES\)\.toString\('base64url'\);/.test(pol)
+      && /createHash\('sha256'\)\.update\(token, 'utf8'\)\.digest\('hex'\)/.test(pol) && /return timingSafeEqual\(Buffer\.from\(a, 'hex'\), Buffer\.from\(b, 'hex'\)\);/.test(pol)
+      && /where: \{ tokenHash: hash \},/.test(svc) && /if \(!row \|\| !digestsEqual\(row\.tokenHash, hash\)\) return null;/.test(svc)
+      && /CHECK \("tokenHash" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(mig) && !/\btoken\b[^H]*:/.test(svc.slice(svc.indexOf('data: { tenantId: customer.tenantId'), svc.indexOf('createdAt: now }'))), 'invitation-policy.ts / service / 0184');
+  check('§237: the link is used once: one conditional update from a live, in-date status to USED',
+    /\{ id: row\.id, status: \{ in: \[\.\.\.LIVE_STATUSES\] \}, expiresAt: \{ gt: now \} \},\s*\{ status: 'USED', usedAt: now, rustdeskId,/.test(svc)
+      && /export const LIVE_STATUSES: readonly InvitationStatus\[\] = \['CREATED', 'OPENED'\];/.test(pol) && /if \(r\.count !== 1\) return false;/.test(svc), 'publicAccept / step');
+  check('§237: the expiry is 5 to 120 minutes, refused outside and never clamped; the database refuses past 120',
+    /export const EXPIRY_MAX_MINUTES = 120;/.test(pol) && /return v >= EXPIRY_MIN_MINUTES && v <= EXPIRY_MAX_MINUTES \? v : null;/.test(pol)
+      && /if \(minutes === null\) \{\s*throw new BadRequestException/.test(svc) && /"expiresAt" <= "createdAt" \+ INTERVAL '120 minutes'/.test(mig), 'expiryMinutes / 0184');
+  check('§237: scoped: the customer from requireScope, every technician read through businessWhere, connect only by the maker',
+    /const customerId = this\.acl\.requireScope\(actor, dto\.businessId\);/.test(svc) && /where: \{ id, \.\.\.this\.acl\.businessWhere\(actor\) \}/.test(svc)
+      && /if \(row\.createdById !== userId\) return 'not_yours';/.test(pol) && /assertFresh\(freshMethod, \{ action: 'support\.invitation'/.test(svc)
+      && /if \(actor\.machine\) throw new ForbiddenException/.test(svc), 'service / policy');
+  const acts = ['CREATED', 'OPENED', 'USED', 'REVOKED', 'EXPIRED', 'REFUSED'];
+  check('§237: every step is audited, the row in the same transaction as the step, a refused row rolling it back',
+    acts.every((a) => svc.includes(`'SUPPORT_INVITATION_${a}'`) && mig.includes(`ADD VALUE 'SUPPORT_INVITATION_${a}'`))
+      && /const r = await tx\.supportInvitation\.updateMany\(\{ where, data \}\);\s*if \(r\.count !== 1\) return false;\s*try \{\s*await tx\.activityLog\.create\(\{ data: this\.audit\.entry\(entry\) \}\);\s*\} catch \{\s*throw new ServiceUnavailableException\(AUDIT_FAILED\);/.test(svc), 'step()');
+  const pubs = ctl.match(/@Public\(\)/g) ?? [];
+  check('§237: exactly two public routes, the token in the body, rate-limited 20 and 5 a minute',
+    pubs.length === 2 && /@Post\('open'\)\s*\n\s*@Public\(\)\s*\n\s*@RateLimit\(20\)/.test(ctl) && /@Post\('accept'\)\s*\n\s*@Public\(\)\s*\n\s*@RateLimit\(5\)/.test(ctl)
+      && !/public\/support-invitations\/[^']*:token/.test(ctl) && /@ObjectScope\('credential'\)\s*\n@Controller\('public\/support-invitations'\)/.test(ctl), 'controller');
+  check('§237: CI runs the unit suite and the e2e suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-support-invitations\.mjs/.test(read('.github/workflows/ci.yml')) && / support-invitations device-secret-rotation; do run/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§237 (0.241)') && /## Support invitations \(0\.241\)/.test(read('docs/support-requests.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§237 Single-use, expiring support invitations (0.241)');
 }
 
 if (failures.length > 0) {

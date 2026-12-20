@@ -480,6 +480,17 @@ export const quickConnectApi = {
   sessions: (params?: Record<string, string>) => api.get('/quick-connect/sessions', { params }),
 };
 
+// 0.241 (§237): single-use, expiring support invitations. `create` may answer
+// 403 STEP_UP_REQUIRED (support.invitation), which the interceptor answers;
+// its token is in that one answer and nowhere else.
+export const supportInvitationsApi = {
+  list: () => api.get('/support-invitations'),
+  create: (data: { expiresInMinutes: number; contactName?: string; note?: string; businessId?: string }) =>
+    api.post('/support-invitations', data),
+  revoke: (id: string) => api.post(`/support-invitations/${id}/revoke`, {}),
+  connect: (id: string, password?: string) => api.post(`/support-invitations/${id}/connect`, password ? { password } : {}),
+};
+
 // ─── Audit ───────────────────────────────────────────────────────────────────
 export const auditApi = {
   list: (params?: Record<string, string>) => api.get('/audit', { params }),
@@ -828,6 +839,14 @@ export const publicSupportApi = {
   cancel: (token: string) => api.post(`/public/support/status/${encodeURIComponent(token)}/cancel`),
 };
 
+// 0.241 (§237): the person's side of a support invitation. The token travels
+// in the body, never a path, so it is in no access log.
+export const publicInvitationApi = {
+  open: (token: string) => api.post('/public/support-invitations/open', { token }),
+  accept: (token: string, rustdeskId: string, acknowledged: boolean) =>
+    api.post('/public/support-invitations/accept', { token, rustdeskId, acknowledged }),
+};
+
 // ─── v0.20: staged endpoint updates ──────────────────────────────────────────
 export const rolloutsApi = {
   list: () => api.get('/admin/rollouts'),
@@ -1013,7 +1032,8 @@ export type MonitorKindId = 'OFFLINE' | 'DISK_FREE' | 'CPU_HIGH' | 'MEMORY_HIGH'
   | 'WARRANTY_EXPIRING' // 0.56
   | 'BACKUP_STALE' | 'BACKUP_FAILED' | 'DRILL_FAILED' | 'RPO_EXCEEDED' // 0.81
   | 'SECURITY_POLICY_DRIFT' // 0.133
-  | 'CREDENTIAL_ROTATION'; // 0.211
+  | 'CREDENTIAL_ROTATION' // 0.211
+  | 'DISK_FORECAST'; // 0.239
 /** A notification destination: a webhook, or (0.34) a confirmed email recipient of the policy's own scope. */
 export type NotifyDestination = { label: string; url: string } | { label: string; recipientId: string };
 const bq = (businessId?: string | null) => ({ params: businessId ? { businessId } : {} });

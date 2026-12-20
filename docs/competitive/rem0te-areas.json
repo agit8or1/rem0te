@@ -8,9 +8,9 @@
    "note": "RustDesk through the signed agent; in use on the production Windows fleet."
   },
   "2": {
-   "value": "partial",
+   "value": "yes",
    "evidence": "simulated",
-   "note": "Quick Connect and temporary sessions exist; single-use, expiring customer invitations do not."
+   "note": "Quick Connect, temporary sessions and (0.241) single-use, expiring support invitations; none has run on a real unmanaged PC."
   },
   "3": {
    "value": "no",

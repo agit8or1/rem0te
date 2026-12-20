@@ -172,6 +172,8 @@ const TITLES = {
   // 0.36: four controllers in tray.controller.ts.
   // 0.84: two controllers in mdm/apple/apple.controller.ts.
   'apple-mdmapple-appledevice': 'Apple MDM (device-authenticated)', 'apple-mdmapple-appleadmin': 'Apple MDM enrollment links and devices',
+  // 0.241: two controllers in support-invitations.controller.ts.
+  'support-invitations-supportinvitations': 'Support invitations', 'support-invitations-publicsupportinvitations': 'Support invitations (public)',
   'tray-tray': 'Tray (device-authenticated)', 'tray-endpointsidtray': 'Tray on a computer', 'tray-chatrecording': 'Chat recording', 'tray-assist': 'Tray chat page (/assist)',
   auth: 'Authentication', mfa: 'Multi-factor authentication', users: 'Users',
   businesses: 'Businesses', sites: 'Sites', endpoints: 'Computers',

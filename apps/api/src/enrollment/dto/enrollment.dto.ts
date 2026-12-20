@@ -285,6 +285,38 @@ export class ConfirmRotationDto {
   agentSecret!: string;
 }
 
+/**
+ * 0.240 (§236, dm.windows-agent-removal): the signed Windows agent's last
+ * report, after an administrator at the computer ran `rem0te-agent.exe
+ * uninstall`. Device secret required. Only what the audit row records: the
+ * local account (made inert on the computer: the same charset), what
+ * happened to RustDesk, and two counts. No path, file name or error text.
+ */
+export class AgentRemovedDto {
+  @IsString()
+  @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
+  rustdeskId!: string;
+
+  @IsString()
+  @Length(16, 128)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'agentSecret must be URL-safe base64' })
+  agentSecret!: string;
+
+  @IsString()
+  @Length(1, 64)
+  @Matches(/^[A-Za-z0-9 ._@$\\-]+$/, { message: 'operator must be an account name' })
+  operator!: string;
+
+  @IsIn(['kept', 'removed', 'not_removed'])
+  rustdesk!: 'kept' | 'removed' | 'not_removed';
+
+  @IsInt() @Min(0) @Max(10_000)
+  leftovers!: number;
+
+  @IsInt() @Min(0) @Max(10_000)
+  failed!: number;
+}
+
 // ── Device-secret rotation (0.201, §198; enrollment/secret-rotation.ts) ─────
 
 /** Step 3: the CURRENT secret authenticates; only the new one's digest is sent. */

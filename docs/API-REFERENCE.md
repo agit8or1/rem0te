@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **885** of them across
-**150** controllers.
+integration, under `/api/integration/v1`). There are **892** of them across
+**152** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -585,6 +585,7 @@ Admins and Business Owners are not confined by it; see
 
 | Method | Path | Access | Capability |
 |---|---|---|---|
+| `POST` | `/api/v1/enrollment/agent-removed` | public, throttled | — |
 | `POST` | `/api/v1/enrollment/chat/poll` | public, throttled | — |
 | `POST` | `/api/v1/enrollment/chat/reply` | public, throttled | — |
 | `POST` | `/api/v1/enrollment/claim` | public, throttled | — |
@@ -1664,6 +1665,26 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/endpoints/:id/ticket-links` | signed in | — |
 | `POST` | `/api/v1/endpoints/:id/ticket-links` | signed in, throttled | — |
 | `DELETE` | `/api/v1/endpoints/:id/ticket-links/:linkId` | signed in, throttled | — |
+
+## Support invitations (public)
+
+`apps/api/src/support-invitations/support-invitations.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/public/support-invitations/accept` | public, throttled | — |
+| `POST` | `/api/v1/public/support-invitations/open` | public, throttled | — |
+
+## Support invitations
+
+`apps/api/src/support-invitations/support-invitations.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/support-invitations` | signed in | `QUICK_CONNECT` |
+| `POST` | `/api/v1/support-invitations` | signed in, throttled | `QUICK_CONNECT` |
+| `POST` | `/api/v1/support-invitations/:id/connect` | signed in, throttled | `QUICK_CONNECT` |
+| `POST` | `/api/v1/support-invitations/:id/revoke` | signed in | `QUICK_CONNECT` |
 
 ## Support requests publicsupport
 

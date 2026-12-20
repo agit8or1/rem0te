@@ -8572,4 +8572,132 @@ plus a build over the committed data. ci.yml fails when a page differs from
 its regenerated form. This script checks that the CI step runs both, and that
 the generator still carries those refusals.
 
+§235 (0.239) is the disk capacity forecast and the server sizing calculator
+(`mon.disk-forecast`, `ops.sizing-calculator`). A forecast is a claim about the
+future, so it must never be drawn from too little. `forecastDisk`
+(`metrics/disk-forecast.ts`, pure) refuses before it computes a date: no
+reading in 48 hours, fewer than 8 readings, under 3 days of them, a level or
+falling line, or a rising one whose 95% interval reaches zero; a drop of 5
+points that lasts restarts the window. The DISK_FORECAST monitor acts only on
+evidence: a clean-up, a level or a shrinking drive clears; a missing or
+uncertain forecast, or a low-confidence one, holds, so it neither raises nor
+clears. It is opt-in (never in RECOMMENDED, created by no code or migration),
+read-only over `EndpointDiskSample`, and raises and clears through `raise` and
+`resolveOpen`, so notification policies, maintenance windows, quality rules
+and tickets apply. The sizing calculator (`apps/web/lib/sizing.ts`, pure)
+gives every figure a basis and a source, marks everything past the measured
+5,000 devices as extrapolated, and takes relay bandwidth from RustDesk's own
+documentation, saying Rem0te has not measured it.
+
+Proof: `unit-disk-forecast.mjs` (CI) runs the forecast over linear growth,
+noise, outliers, a clean-up step, flat, decreasing, too few readings, too
+short a span, a silent device, a large disk and a nearly full one, and every
+alert verdict. `e2e-disk-forecast.mjs` (run-e2e.sh) raises on a scratch API from
+synthetic history, holds in a maintenance window, recovers after a clean-up
+and closes when the monitor goes. Against 0.238's code both fail (there is no
+forecast module and DISK_FORECAST is refused as a kind). `unit-sizing.mjs` (CI)
+reproduces the measured figures at 1,000 and 5,000 devices. This script checks
+the refusal order, the verdicts, opt-in, the read-only sweep and the
+calculator's labels.
+
+§236 (0.240) is printer inventory as configuration only, and removing the
+Windows agent at the computer (`dm.printer-inventory`,
+`dm.windows-agent-removal`). The inventory pass now lists printers: on Windows
+seven `Win32_Printer` fields (name, driver, port, shared, default, network,
+status and the offline flag), on Linux and macOS `lpstat -p -d -v`. No print
+job is ever asked for (`Win32_PrintJob`, `Get-PrintJob`, `lpstat -o` or `-W`),
+because a job name is whatever someone printed. `lpstat`'s device URI can carry
+a user name and password, so only its scheme is sent. `sanitizePrinters`
+keeps exactly the seven fields from whatever arrives, and no list is unknown,
+never "no printers".
+
+`rem0te-agent.exe uninstall` removes the signed agent: its two scheduled
+tasks, the tray's Run value, its running processes by exact path, its two
+folders and the verified bootstrap's, and `HKLM\SOFTWARE\Rem0te` in both
+views. Every name is a constant and the Windows side checks it again. A link
+or junction inside is removed as a link and never followed, and a linked agent
+folder is refused. Like `repin` (§214), it refuses SYSTEM and an unelevated
+token before it touches anything, so the heartbeat and everything the portal
+starts cannot run it. It is not an approved action, and the heartbeat never
+names it. With nobody at the console it needs `--yes`. RustDesk stays unless
+the administrator asks. Keeping RustDesk after Managed Secure Access changed
+its settings is refused (fail closed), since the saved originals are in a
+folder only SYSTEM reads. The agent's last report, `POST
+/enrollment/agent-removed`, needs the device secret
+(`agent_removed_unauthenticated` is audited). It is recorded with `logOrFail`
+as `AGENT_REMOVED_AT_DEVICE` and changes nothing else: the record, its secret
+and its history stay until someone archives the computer. Removing the agent
+from the console is not built (`dm.windows-agent-removal-console`): it would
+need an approved action that the agent runs as SYSTEM.
+
+Proof: the Go tests in `internal/agent/uninstall_test.go` (CI, Linux, Windows
+and macOS) cover the refusals (SYSTEM, unelevated, an unreadable token, no
+confirmation, no `--yes` without a console) and show they change nothing.
+They check that RustDesk is kept by default and removed only when asked, the
+Managed Secure Access refusal, that a symbolic link is never followed and a
+linked state folder is refused, that the running program is left for the
+restart, and that neighbouring tasks, Run values and folders survive. They
+also cover the report's portal and identity. `TestLabAgentUninstall`
+(`lab-windows.yml`, its own runner, not a required check) builds the agent and
+runs `uninstall --yes --keep-rustdesk` from its installed path as the runner's
+administrator, against a stand-in install made by the exact names. It checks
+that nothing is left but the program's own file and folder, both on the
+delete-at-restart list, and that a junction's target and the neighbours
+survive. It has not run on GitHub at the time of writing. `e2e-agent-upgrade.mjs`
+(CI) refuses a wrong secret, an unknown ID and five malformed bodies, records
+one valid report as the computer's, and shows the record unchanged.
+`unit-printers.mjs` (CI) runs the served collector under PowerShell over
+fixture `Win32_Printer` output and over a spooler that does not answer, then
+through the sanitiser. `e2e-monitoring.mjs` covers ingest, history and the
+device page. `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` stub `lpstat`
+with credentials in its URIs and a marker on any other use. Against 0.238's
+code the printer tests fail, because there is no collector or column, and so
+do the removal tests, because there is no command or route. This script checks
+each rule above in the source.
+
+§237 (0.241) is single-use, expiring support invitations
+(`ra.support-invitations`). A technician sends a link to a person with no
+Rem0te agent, who uses it to start an attended RustDesk session. The link is
+a credential, so each of its properties is pinned:
+- **Entropy.** The token is 32 bytes from `crypto.randomBytes` (256 bits,
+  43 base64url characters). Only its SHA-256 is stored; migration 0184
+  CHECKs the column is a digest. A lookup is by that digest, and the digest
+  found is compared again with `timingSafeEqual`.
+- **Single use.** Sending the ID is one conditional update from a live
+  status (`CREATED` or `OPENED`) and an in-date expiry to `USED`. Eight
+  racing sends get one winner. After that, the link answers like an unknown
+  one: 410 `INVITATION_NOT_VALID`, the same for used, expired, revoked and
+  unavailable.
+- **Expiry.** The technician chooses 5 to 120 minutes, 30 by default. A
+  value outside that range is refused, never clamped. Migration 0184 refuses
+  an `expiresAt` past `createdAt` plus 120 minutes.
+- **Scoping.** The customer comes from `requireScope`, so a technician in one
+  customer naming another is refused. Every technician route reads through
+  `businessWhere`. Only the technician who made an invitation connects with
+  it, and only for an hour after the person sent their ID. Making one needs
+  the Quick Connect permission and switches, and a fresh confirmation under
+  the new catalog key `support.invitation`. That key defaults to off, like
+  every key but `terminal.open` and `policy.neverexpire`. An API key cannot
+  make one.
+- **Audit.** Every step (created, opened, used, revoked, expired, refused) is
+  an `ActivityLog` row written in the same transaction as the step. A
+  refused row rolls the step back with 503 `AUDIT_UNAVAILABLE`, as in §226.
+  No row carries the token or its digest.
+- **Rate limit.** The two public routes take the token in the body, never
+  the path. They allow 20 opens and 5 sends a minute per address.
+- **Fail closed.** Quick Connect switched off, a customer inactive, or the
+  technician's account no longer active: a live link answers 410.
+
+What RustDesk enforces is stated, not claimed: the person's consent (the
+accept prompt on their screen) and the session itself. Rem0te cannot
+observe either.
+
+Proof: `unit-support-invitations.mjs` (CI) runs the token, the comparison,
+the bounds, single use under a race, expiry, revocation, the audit rollback
+and the step-up. `e2e-support-invitations.mjs` (run-e2e.sh) runs creation,
+the public page by token, second use, expiry, revocation, cross-customer,
+the audit rows, the database CHECKs and both rate limits. Against 0.240's
+code neither runs: the module and the routes do not exist. This script checks
+each property above in the code.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
