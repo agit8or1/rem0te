@@ -5,6 +5,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.241.0] — 2026-12-20 · *Isobar*
+
+**Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**
+
+**The gap.** Quick Connect works by phone. The person downloads a client from `/quick` and reads out an ID and a password, and the technician types both in. Nothing let a technician send a link that only that person could use, that expired, and that the technician could withdraw. The Phase 0 competitive review (0.238) recorded this capability as *missing*.
+
+**How it works.** It reuses Quick Connect; it is not a second remote-access system.
+1. **Making one.** *Remote support → Quick Connect → Support invitations*. It needs what Quick Connect needs: the platform switch, the customer's switch and **Use Quick Connect**. The technician chooses an expiry from 5 to 120 minutes (30 by default). The invitation is bound to them and to the customer they are working in. A fresh confirmation is asked under a new catalog key, `support.invitation`, which defaults to off like every key but two.
+2. **The link.** It is `/support/invite#<token>`, shown once. The token is 32 random bytes. Only its SHA-256 is stored, and the token sits in the fragment, so no server log, `Referer` or audit row ever sees it.
+3. **The person's page.** It names the technician (never an email address), the organization and their company, and says what will happen. It offers the same preconfigured client as `/quick`, plus the relay's host and public key for someone who already has RustDesk. It takes back the ID RustDesk shows, after the person ticks that they understand they must accept on their screen and can disconnect at any time. Sending the ID uses the link.
+4. **Connect.** The invitation shows *Used* with the ID, and **Connect** appears for the technician who made it, for an hour. It is Quick Connect's own launch (`QuickConnectService.connectInvitation`): the same containment and fleet limits, the same pooled-ID refusal, and the same session record. No password is needed: RustDesk on the person's screen asks them to accept. If their RustDesk asks for one instead, they read it out, and it is relayed to RustDesk exactly as typed Quick Connect relays it, never stored.
+
+**What RustDesk enforces, and what Rem0te does.**
+- **RustDesk:** the person's consent (the accept prompt) and the session itself. Rem0te cannot observe either, and the page and the docs say so. No session control from Managed Secure Access applies.
+- **Rem0te:** who may make an invitation, and for which customer; single use; expiry; revocation; who may connect with the ID, and for how long; and the audit trail.
+- **Fail closed:** with Quick Connect off for the platform or the customer, or the technician's account no longer active, a live link answers *not valid*.
+
+**Audit.** Every step is a row written in the same transaction as the step: `SUPPORT_INVITATION_CREATED`, `_OPENED` (the first time), `_USED`, `_REVOKED`, `_EXPIRED` (by the person's request or a one-minute sweep), and `_REFUSED` (a known link tried after it stopped working, with the reason). A row that cannot be written rolls the step back with 503 `AUDIT_UNAVAILABLE`, as §226 does for file transfers. An unknown token writes nothing.
+
+**Limits.**
+- **Answers:** every refusal is one 410 `INVITATION_NOT_VALID`, so a link cannot be probed for its state.
+- **Rate:** the two public routes take the token in the body and allow 20 opens and 5 sends a minute per address.
+- **Volume:** a technician can have 10 invitations waiting at a time.
+- **Retention:** invitation rows go after 30 days, and the audit rows stay.
+
+**Schema.** Migration `0187_support_invitations` adds the `SupportInvitation` table, its status enum and six audit actions. It CHECKs that the stored token is a SHA-256 digest and that `expiresAt` is no later than `createdAt` plus 120 minutes, so the database holds the same maximum as the service. It is additive, so a deploy needs `prisma migrate deploy` and `prisma generate` at the target (CLAUDE.md, *A schema change needs two more steps*).
+
+**Quick Connect** itself is unchanged in behaviour. `connect()` now shares its session-and-audit code with the invitation path (`startSession`), and `QUICK_CONNECT_INITIATED` carries `invitationId` when an invitation started it.
+
+**Tests** (all on a scratch API and database, never a real machine):
+- `unit-support-invitations.mjs` (new, in CI) passes 109/0. It covers the token's shape and uniqueness, the `timingSafeEqual` comparison (false without throwing on a short, long, upper-case or missing digest), the 5..120 bounds never clamped, single use under eight racing sends, expiry, revocation, the audit rollback, cross-customer refusal and the step-up.
+- `e2e-support-invitations.mjs` (new, in `run-e2e.sh`, port 4961) passes 64/0. It covers creation through step-up, the public page by token, a second use, expired and revoked links, cross-customer (create, list, revoke), connect by the maker only, the database CHECKs, every audit action, fail-closed and both rate limits.
+- `e2e-ui.mjs` gains `supportInvitationsUi`, run by itself (`UI_SECTIONS=invitations`) on a scratch stack at both widths and in both themes. axe reported nothing on `/quick-connect` and `/support/invite`. The full browser suite was not run for this release.
+- Against 0.240's code, the unit and e2e suites both fail: the module and routes do not exist.
+- `check-design-tokens` and `unit-a11y` pass.
+
+**Roadmap.** `ra.support-invitations` is complete in implementation and has automated tests, with readiness none. Nobody has yet opened an invitation on a real machine, sent an ID and accepted a session, so it has no real-device evidence. Building it found one gap, now its own item: offboarding does not revoke a departing technician's waiting invitations. Such a link still takes an ID that nobody can then connect with. In the competitive data, the capability moves from missing to simulated, and area 2 (attended and ad-hoc support) from partial to yes, on simulated evidence.
+
+A minor release: a new page, routes and a capability.
+
+Roadmap: `ra.support-invitations` (complete, automated), `ra.support-invitations-offboarding` (new, not started)
+
+---
+
 ## [0.240.0] — 2026-12-20 · *Isobar*
 
 **Printers in the inventory, configuration only, and `rem0te-agent.exe uninstall`: a clean removal of the Windows agent at the computer, by an elevated administrator and never by SYSTEM (§236, `dm.printer-inventory`, `dm.windows-agent-removal`).**
@@ -143,6 +187,7 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 ---
 
 ||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
+||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**

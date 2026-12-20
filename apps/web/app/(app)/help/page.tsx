@@ -2472,6 +2472,14 @@ const SECTIONS: Section[] = [
           per-customer switch, and the individual&apos;s{' '}
           <strong className="text-foreground">Use Quick Connect</strong> permission.
         </p>
+        <p>
+          <strong className="text-foreground">Support invitations</strong> (0.241) are the same session started by a link
+          instead of a phone call. Under Support invitations on the Quick Connect page, make a single-use link that
+          expires in 5 minutes to 2 hours, and send it to the person. They open it, run the same client, and send you
+          the ID it shows. The link then stops working. Connect appears for you only, for an hour. RustDesk on their
+          screen asks them to accept, and they can disconnect at any time. Rem0te cannot see whether they accepted.
+          Every step is in the audit log.
+        </p>
       </div>
     ),
   },

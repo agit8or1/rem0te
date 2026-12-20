@@ -95,6 +95,7 @@ import { PublicApiModule } from './public-api/public-api.module';
 import { SecurityWebhooksModule } from './security-webhooks/security-webhooks.module';
 import { PlatformModule } from './platform/platform.module';
 import { QuickConnectModule } from './quick-connect/quick-connect.module';
+import { SupportInvitationsModule } from './support-invitations/support-invitations.module';
 import { DownloadsModule } from './downloads/downloads.module';
 import { TechniciansModule } from './technicians/technicians.module';
 import { EffectivePermissionsModule } from './effective-permissions/effective-permissions.module';
@@ -205,6 +206,7 @@ import { TrayModule } from './tray/tray.module';
     SecurityWebhooksModule,
     PlatformModule,
     QuickConnectModule,
+    SupportInvitationsModule,
     DownloadsModule,
     TechniciansModule,
     EffectivePermissionsModule,

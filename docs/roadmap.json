@@ -7381,10 +7381,25 @@
       "area": "remote-access",
       "title": "Single-use, expiring support invitations for attended sessions",
       "docs": "docs/support-requests.md",
+      "release": "0.241",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-support-invitations.mjs",
+        "apps/api/scripts/e2e-support-invitations.mjs"
+      ],
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20). Built in 0.241 (§237): a technician with Quick Connect makes a link (256-bit token, stored as its SHA-256, 5 to 120 minutes, bound to them and one customer, step-up key support.invitation); the person's page (/support/invite#token) names the technician and organization, hands out the /quick client and the relay's public key, and takes their RustDesk ID, which uses the link; Connect is Quick Connect's launch for the maker only, for an hour; created, opened, used, revoked, expired and refused are audited in the step's own transaction. Evidence: unit-support-invitations.mjs (CI, 109 checks), e2e-support-invitations.mjs (run-e2e.sh, 64 checks on a scratch API and database), and e2e-ui.mjs's supportInvitationsUi section, run by itself on a scratch stack at both widths and in both themes, with axe at zero on /quick-connect and /support/invite. The full browser suite was not run for this release. Not validated: no person on a real machine has opened an invitation, run the client, sent an ID and accepted a session. Real-device testing is 0 until one does, and readiness is none."
+    },
+    {
+      "id": "ra.support-invitations-offboarding",
+      "area": "remote-access",
+      "title": "Offboarding revokes a departing technician's waiting support invitations",
+      "docs": "docs/support-requests.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Quick Connect and temporary sessions exist; a one-time link a customer opens to start an attended session does not."
+      "note": "Found while building ra.support-invitations (0.241). An invitation fails closed when its technician's account is no longer ACTIVE, and only its maker can connect with it, so a waiting link is inert once they lose Quick Connect. But a technician whose membership is removed while their account stays active leaves links that still take a person's RustDesk ID, which nobody can then connect with. Offboarding (offboarding.service.ts) should revoke them with an audited reason."
     },
     {
       "id": "ra.session-transfer-collaboration",

@@ -840,6 +840,13 @@ jobs:
           node apps/api/scripts/unit-invite-accept.mjs
           node apps/web/scripts/unit-invite-page.mjs
 
+      # Support invitations (0.241, §237): the token (256 bits, stored as its
+      # SHA-256, compared with timingSafeEqual), the expiry bounds, single use
+      # under a race, expiry and revocation, the audit row in the same
+      # transaction as each step, and connect only by the maker.
+      - name: Support invitations (unit)
+        run: node apps/api/scripts/unit-support-invitations.mjs
+
       # The tenant's password rule and enrolling an authenticator at sign-in
       # (0.178, §168): the pure rule and its web copy, which tenant governs,
       # the enrolment decision, the token under its own key and never a

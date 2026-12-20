@@ -345,6 +345,13 @@ enum ActivityAction {
   QUICK_CONNECT_ENDED
   QUICK_CONNECT_DENIED
   QUICK_CONNECT_SETTING_CHANGED
+  // 0.241 (§237): single-use, expiring support invitations, one row per step.
+  SUPPORT_INVITATION_CREATED
+  SUPPORT_INVITATION_OPENED
+  SUPPORT_INVITATION_USED
+  SUPPORT_INVITATION_REVOKED
+  SUPPORT_INVITATION_EXPIRED
+  SUPPORT_INVITATION_REFUSED
   TECHNICIAN_ASSIGNMENT_CREATED
   TECHNICIAN_ASSIGNMENT_REQUESTED
   TECHNICIAN_ASSIGNMENT_APPROVED
@@ -619,6 +626,7 @@ model Tenant {
   deviceClaimTokens DeviceClaimToken[]
   launcherTokens    LauncherToken[]
   supportSessions   SupportSession[]
+  supportInvitations SupportInvitation[]
   computerAccess    ComputerAccess[]
   connectionGrants  ConnectionGrant[]
 
@@ -713,6 +721,7 @@ model User {
   technicianDevices      TechnicianDevice[]
   launcherTokens         LauncherToken[]
   supportSessions        SupportSession[]
+  supportInvitations     SupportInvitation[]
   invitationsSent        Invitation[]
   computerAccess         ComputerAccess[]
   connectionGrants       ConnectionGrant[]
@@ -900,6 +909,7 @@ model Customer {
 
   activityLogs    ActivityLog[]
   supportSessions SupportSession[]
+  supportInvitations SupportInvitation[]
   apiKeys         ApiKey[]
 
   createdAt            DateTime               @default(now())
@@ -2553,6 +2563,47 @@ enum SupportRequestStatus {
   COMPLETED
   CANCELED
   EXPIRED
+}
+
+/// 0.241 (§237, ra.support-invitations): a single-use, expiring link a
+/// technician sends to a person with no Rem0te agent. The person opens it,
+/// runs the preconfigured RustDesk client and sends back the ID it shows;
+/// the technician then connects through Quick Connect and the person accepts
+/// on their own screen. Only the token's SHA-256 is stored. Bound to the
+/// technician who made it and to one customer.
+model SupportInvitation {
+  id          String                  @id @default(cuid())
+  tenantId    String
+  tenant      Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId  String
+  customer    Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User                    @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  tokenHash   String                  @unique
+  status      SupportInvitationStatus @default(CREATED)
+  contactName String?
+  note        String?
+  expiresAt   DateTime
+  openedAt    DateTime?
+  usedAt      DateTime?
+  rustdeskId  String?
+  revokedAt   DateTime?
+  revokedById String?
+  expiredAt   DateTime?
+  sessionId   String?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, expiresAt])
+}
+
+enum SupportInvitationStatus {
+  CREATED
+  OPENED
+  USED
+  EXPIRED
+  REVOKED
 }
 
 model SupportRequest {

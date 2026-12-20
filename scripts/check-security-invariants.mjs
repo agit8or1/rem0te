@@ -4861,6 +4861,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'security-center/security-policy-rollouts.service.ts': ['security.policy'],
     // 0.132 (§124): creating or changing a security webhook. Switching one off, deleting and testing never ask.
     'security-webhooks/security-webhooks.service.ts': ['security.webhook'],
+    // 0.241 (§237): making a single-use support invitation. Revoking one never asks.
+    'support-invitations/support-invitations.service.ts': ['support.invitation'],
   };
   const named = {};
   for (const f of files) {
@@ -19864,6 +19866,41 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /agent-lab-windows-uninstall:/.test(lab) && /-run '\^TestLabAgentUninstall\$' \./.test(lab) && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/lab_uninstall_windows_test.go`))
       && read('docs/security-invariants.md').includes('§236 (0.240)') && /rem0te-agent\.exe uninstall/.test(read('docs/clients.md')) && /## Printers \(0\.240\)/.test(read('docs/inventory.md')), 'ci.yml / lab-windows.yml / docs');
   console.log('\n§236 Printers as configuration only; removing the Windows agent at the computer (0.240)');
+}
+
+{
+  // §237 (0.241): single-use, expiring support invitations: entropy, single use, expiry max, scoping, audit, rate limit.
+  const pol = read('apps/api/src/support-invitations/invitation-policy.ts');
+  const svc = read('apps/api/src/support-invitations/support-invitations.service.ts');
+  const ctl = read('apps/api/src/support-invitations/support-invitations.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0187_support_invitations/migration.sql');
+  check('§237: the token is 32 CSPRNG bytes, stored only as its SHA-256, looked up by it and compared with timingSafeEqual',
+    /export const TOKEN_BYTES = 32;/.test(pol) && /const token = randomBytes\(TOKEN_BYTES\)\.toString\('base64url'\);/.test(pol)
+      && /createHash\('sha256'\)\.update\(token, 'utf8'\)\.digest\('hex'\)/.test(pol) && /return timingSafeEqual\(Buffer\.from\(a, 'hex'\), Buffer\.from\(b, 'hex'\)\);/.test(pol)
+      && /where: \{ tokenHash: hash \},/.test(svc) && /if \(!row \|\| !digestsEqual\(row\.tokenHash, hash\)\) return null;/.test(svc)
+      && /CHECK \("tokenHash" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(mig) && !/\btoken\b[^H]*:/.test(svc.slice(svc.indexOf('data: { tenantId: customer.tenantId'), svc.indexOf('createdAt: now }'))), 'invitation-policy.ts / service / 0184');
+  check('§237: the link is used once: one conditional update from a live, in-date status to USED',
+    /\{ id: row\.id, status: \{ in: \[\.\.\.LIVE_STATUSES\] \}, expiresAt: \{ gt: now \} \},\s*\{ status: 'USED', usedAt: now, rustdeskId,/.test(svc)
+      && /export const LIVE_STATUSES: readonly InvitationStatus\[\] = \['CREATED', 'OPENED'\];/.test(pol) && /if \(r\.count !== 1\) return false;/.test(svc), 'publicAccept / step');
+  check('§237: the expiry is 5 to 120 minutes, refused outside and never clamped; the database refuses past 120',
+    /export const EXPIRY_MAX_MINUTES = 120;/.test(pol) && /return v >= EXPIRY_MIN_MINUTES && v <= EXPIRY_MAX_MINUTES \? v : null;/.test(pol)
+      && /if \(minutes === null\) \{\s*throw new BadRequestException/.test(svc) && /"expiresAt" <= "createdAt" \+ INTERVAL '120 minutes'/.test(mig), 'expiryMinutes / 0184');
+  check('§237: scoped: the customer from requireScope, every technician read through businessWhere, connect only by the maker',
+    /const customerId = this\.acl\.requireScope\(actor, dto\.businessId\);/.test(svc) && /where: \{ id, \.\.\.this\.acl\.businessWhere\(actor\) \}/.test(svc)
+      && /if \(row\.createdById !== userId\) return 'not_yours';/.test(pol) && /assertFresh\(freshMethod, \{ action: 'support\.invitation'/.test(svc)
+      && /if \(actor\.machine\) throw new ForbiddenException/.test(svc), 'service / policy');
+  const acts = ['CREATED', 'OPENED', 'USED', 'REVOKED', 'EXPIRED', 'REFUSED'];
+  check('§237: every step is audited, the row in the same transaction as the step, a refused row rolling it back',
+    acts.every((a) => svc.includes(`'SUPPORT_INVITATION_${a}'`) && mig.includes(`ADD VALUE 'SUPPORT_INVITATION_${a}'`))
+      && /const r = await tx\.supportInvitation\.updateMany\(\{ where, data \}\);\s*if \(r\.count !== 1\) return false;\s*try \{\s*await tx\.activityLog\.create\(\{ data: this\.audit\.entry\(entry\) \}\);\s*\} catch \{\s*throw new ServiceUnavailableException\(AUDIT_FAILED\);/.test(svc), 'step()');
+  const pubs = ctl.match(/@Public\(\)/g) ?? [];
+  check('§237: exactly two public routes, the token in the body, rate-limited 20 and 5 a minute',
+    pubs.length === 2 && /@Post\('open'\)\s*\n\s*@Public\(\)\s*\n\s*@RateLimit\(20\)/.test(ctl) && /@Post\('accept'\)\s*\n\s*@Public\(\)\s*\n\s*@RateLimit\(5\)/.test(ctl)
+      && !/public\/support-invitations\/[^']*:token/.test(ctl) && /@ObjectScope\('credential'\)\s*\n@Controller\('public\/support-invitations'\)/.test(ctl), 'controller');
+  check('§237: CI runs the unit suite and the e2e suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-support-invitations\.mjs/.test(read('.github/workflows/ci.yml')) && / support-invitations device-secret-rotation; do run/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§237 (0.241)') && /## Support invitations \(0\.241\)/.test(read('docs/support-requests.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§237 Single-use, expiring support invitations (0.241)');
 }
 
 if (failures.length > 0) {

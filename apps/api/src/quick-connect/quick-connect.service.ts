@@ -155,13 +155,7 @@ export class QuickConnectService {
 
   // ── Connect ───────────────────────────────────────────────────────────────
 
-  /**
-   * Start a Quick Connect session.
-   *
-   * No Endpoint row is created and nothing is enrolled — this is deliberately
-   * a session record and nothing more, so a support call can never quietly
-   * turn a stranger's machine into a permanently managed device.
-   */
+  /** Start a Quick Connect session from an ID and password the person read out. */
   async connect(actor: ActorContext, dto: QuickConnectRequest) {
     await this.assertUsable(actor);
     await this.admitLaunch(actor, 'ui');
@@ -184,16 +178,80 @@ export class QuickConnectService {
       ? await this.supportRequests.forQuickConnect(actor, dto.supportRequestId)
       : null;
 
+    return this.startSession(actor, {
+      tenantId: actor.tenantId, customerId: actor.businessId, rustdeskId, password: dto.password,
+      contactName: dto.contactName ?? null, issueDescription: dto.issueDescription ?? null, supportRequestId,
+    });
+  }
+
+  /**
+   * 0.241 (§237): whether Quick Connect is usable for this caller in the
+   * named customer: the platform switch, that customer's switch (and that it
+   * is active), and the capability. An invitation is made, and connected
+   * with, in one customer, which for a Platform Admin is not their own.
+   * Returns the reason it is not, or null.
+   */
+  async refusalIn(actor: ActorContext, customerId: string): Promise<string | null> {
+    const settings = await this.platformSettings.get();
+    if (!settings.quickConnectEnabled) return 'Quick Connect is turned off for this Rem0te platform.';
+    const c = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { quickConnectEnabled: true, isActive: true } });
+    if (!c?.isActive || !c.quickConnectEnabled) return 'Quick Connect is turned off for this customer.';
+    if (!this.acl.can(actor, CAP.QUICK_CONNECT)) return 'You do not have the Use Quick Connect permission.';
+    return null;
+  }
+
+  /**
+   * 0.241 (§237): connect to the ID a person sent back through a support
+   * invitation. The invitation service has already checked it is the
+   * caller's, used, and inside its connect window. The same launch admission
+   * (containment, the fleet limits) and the same pooled-ID refusal as typed
+   * Quick Connect. The password is optional here: RustDesk on the person's
+   * screen asks them to accept the connection, and that, not anything Rem0te
+   * holds, is what lets the technician in. When the person reads the
+   * password out instead, it is relayed to the caller's launcher exactly as
+   * typed Quick Connect relays it, never stored.
+   */
+  async connectInvitation(actor: ActorContext, inv: { id: string; tenantId: string; customerId: string; rustdeskId: string; contactName: string | null }, password?: string | null) {
+    const why = await this.refusalIn(actor, inv.customerId);
+    if (why) throw new ForbiddenException(why);
+    await this.containment.assertOpen('remote', inv.customerId);
+    const r = await this.abuse.admit({
+      identity: `user:${actor.userId}`, tier: this.policy.tierFor(actor, null), kind: 'LAUNCH',
+      endpointId: null, customerId: inv.customerId, entryPoint: 'ui',
+    });
+    if (!r.ok) throw new ForbiddenException({ code: r.reason.toUpperCase(), message: r.message });
+    await this.refusePooled(inv.rustdeskId);
+    if (password !== undefined && password !== null && password !== '' && (password.length < 4 || password.length > 128)) {
+      throw new BadRequestException('Enter the password shown by the Quick Connect client, or leave it empty for the person to accept on their screen.');
+    }
+    return this.startSession(actor, {
+      tenantId: inv.tenantId, customerId: inv.customerId, rustdeskId: inv.rustdeskId, password: password || null,
+      contactName: inv.contactName, issueDescription: null, supportRequestId: null, invitationId: inv.id,
+    });
+  }
+
+  /**
+   * The session record and its audit row; shared by typed Quick Connect and
+   * an invitation's Connect.
+   *
+   * No Endpoint row is created and nothing is enrolled — this is deliberately
+   * a session record and nothing more, so a support call can never quietly
+   * turn a stranger's machine into a permanently managed device.
+   */
+  private async startSession(actor: ActorContext, s: {
+    tenantId: string; customerId: string | null; rustdeskId: string; password: string | null;
+    contactName: string | null; issueDescription: string | null; supportRequestId: string | null; invitationId?: string;
+  }) {
     const session = await this.prisma.supportSession.create({
       data: {
-        tenantId: actor.tenantId,
-        customerId: actor.businessId,
+        tenantId: s.tenantId,
+        customerId: s.customerId,
         technicianId: actor.userId,
         endpointId: null,
         isAdHoc: true,
-        adHocRustdeskId: rustdeskId,
-        contactName: dto.contactName ?? null,
-        issueDescription: dto.issueDescription ?? null,
+        adHocRustdeskId: s.rustdeskId,
+        contactName: s.contactName,
+        issueDescription: s.issueDescription,
         // A launch request, not a connection: Quick Connect machines have no
         // Rem0te agent, so nothing on the remote side can confirm one. Only
         // the technician's own report ("connected") can, and it is labelled
@@ -203,7 +261,7 @@ export class QuickConnectService {
         statusSource: 'server',
         statusChangedAt: new Date(),
         timingQuality: 'UNKNOWN',
-        supportRequestId,
+        supportRequestId: s.supportRequestId,
         events: { create: { event: 'launch_requested', source: 'server', dedupeKey: 'server:launch' } },
       },
       select: { id: true, createdAt: true },
@@ -211,22 +269,22 @@ export class QuickConnectService {
 
     // The remote ID is recorded; the password never is.
     await this.audit.log({
-      tenantId: actor.tenantId,
-      customerId: actor.businessId ?? undefined,
+      tenantId: s.tenantId,
+      customerId: s.customerId ?? undefined,
       actorId: actor.userId,
       actorIp: actor.ip,
       action: 'QUICK_CONNECT_INITIATED',
       resource: 'support_session',
       resourceId: session.id,
-      meta: { rustdeskId, result: 'connected' },
+      meta: { rustdeskId: s.rustdeskId, result: 'connected', ...(s.invitationId ? { invitationId: s.invitationId, passwordGiven: !!s.password } : {}) },
     });
 
     return {
       sessionId: session.id,
-      rustdeskId,
+      rustdeskId: s.rustdeskId,
       // Passed straight through to the caller's own launcher. Not persisted.
-      password: dto.password,
-      launchUri: `rustdesk://connection/new/${rustdeskId}`,
+      password: s.password,
+      launchUri: `rustdesk://connection/new/${s.rustdeskId}`,
       startedAt: session.createdAt,
     };
   }

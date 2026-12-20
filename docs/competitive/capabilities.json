@@ -89,17 +89,19 @@
    "phase": "P1",
    "area": "Remote desktop",
    "capability": "Single-use expiring support invitations",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/tray/assist.service.ts (60 s one-time chat code, device-initiated)",
-    "docs/rustdesk-security.md 'Connect paths' (120 s single-use launcher token, technician side)",
-    "docs/own-mdm.md (one-time Apple enrolment links)"
+    "roadmap: ra.support-invitations (complete/automated/none, 0.241)",
+    "apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237)",
+    "apps/api/scripts/unit-support-invitations.mjs",
+    "apps/api/scripts/e2e-support-invitations.mjs",
+    "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)"
    ],
-   "notes": "No technician-issued, single-use, expiring invitation link that a customer opens to start a remote session; not on the roadmap. Adjacent single-use tokens exist (launcher token, tray chat code, enrolment token) but none is a support invitation.",
-   "blocker": "None to build (host-buildable); a real end-user PC to validate"
+   "notes": "0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies.",
+   "blocker": "A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting"
   },
   {
    "id": "P1-remote-desktop-browser-based-remote-desktop",

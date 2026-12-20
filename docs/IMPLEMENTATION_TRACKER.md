@@ -7,14 +7,14 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 1: remote desktop and support
 
-55 capabilities. Development 55%, automated 53%, real device 11%, production 11%.
+55 capabilities. Development 56%, automated 55%, real device 11%, production 11%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
 | Remote desktop | Unattended access to enrolled endpoints | Validated on real machines | yes | yes | roadmap: ra.rustdesk (windows complete/validated/production, '109 completed sessions'); apps/api/src/security-controls/access-policy.service.ts:165 (unattended_off) | Linux/macOS: a real installed endpoint |
 | Remote desktop | Attended Quick Connect with user approval | Simulated only | yes | no | roadmap: ra.quick-connect (complete/automated/none); apps/api/src/quick-connect/quick-connect.service.ts:37-45 ('reading out the password IS the consent') | A real unmanaged PC running the Quick Connect client and a technician machine |
 | Remote desktop | Temporary support sessions | Simulated only | yes | no | roadmap: ra.quick-connect; apps/api/src/security-controls/temporary-access.service.ts (request/decide/activate, expiry) | Real endpoint to show expiry ends nothing on Legacy and ends an MSA session |
-| Remote desktop | Single-use expiring support invitations | Missing | no | no | apps/api/src/tray/assist.service.ts (60 s one-time chat code, device-initiated); docs/rustdesk-security.md 'Connect paths' (120 s single-use launcher token, technician side) | None to build (host-buildable); a real end-user PC to validate |
+| Remote desktop | Single-use expiring support invitations | Simulated only | yes | no | roadmap: ra.support-invitations (complete/automated/none, 0.241); apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237) | A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting |
 | Remote desktop | Browser-based remote desktop | Missing | no | no | README.md:595 ('No in-browser remote control'); docs/rmm-gap-analysis.md:124 (listed as a gap) | Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint |
 | Remote desktop | Native desktop remote access | Validated on real machines | yes | yes | roadmap: ra.rustdesk; docs/connecting.md §2 launcher, Connect script | Linux/macOS technician clients untested on real machines |
 | Remote desktop | Multiple monitor selection | Implemented, not tested | no | no | docs/rmm-gap-analysis.md:118 ('multi-monitor selection' listed as a gap); no Rem0te code (grep of apps/api/src, apps/web) | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |

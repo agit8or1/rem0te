@@ -8655,4 +8655,49 @@ code the printer tests fail, because there is no collector or column, and so
 do the removal tests, because there is no command or route. This script checks
 each rule above in the source.
 
+§237 (0.241) is single-use, expiring support invitations
+(`ra.support-invitations`). A technician sends a link to a person with no
+Rem0te agent, who uses it to start an attended RustDesk session. The link is
+a credential, so each of its properties is pinned:
+- **Entropy.** The token is 32 bytes from `crypto.randomBytes` (256 bits,
+  43 base64url characters). Only its SHA-256 is stored; migration 0184
+  CHECKs the column is a digest. A lookup is by that digest, and the digest
+  found is compared again with `timingSafeEqual`.
+- **Single use.** Sending the ID is one conditional update from a live
+  status (`CREATED` or `OPENED`) and an in-date expiry to `USED`. Eight
+  racing sends get one winner. After that, the link answers like an unknown
+  one: 410 `INVITATION_NOT_VALID`, the same for used, expired, revoked and
+  unavailable.
+- **Expiry.** The technician chooses 5 to 120 minutes, 30 by default. A
+  value outside that range is refused, never clamped. Migration 0184 refuses
+  an `expiresAt` past `createdAt` plus 120 minutes.
+- **Scoping.** The customer comes from `requireScope`, so a technician in one
+  customer naming another is refused. Every technician route reads through
+  `businessWhere`. Only the technician who made an invitation connects with
+  it, and only for an hour after the person sent their ID. Making one needs
+  the Quick Connect permission and switches, and a fresh confirmation under
+  the new catalog key `support.invitation`. That key defaults to off, like
+  every key but `terminal.open` and `policy.neverexpire`. An API key cannot
+  make one.
+- **Audit.** Every step (created, opened, used, revoked, expired, refused) is
+  an `ActivityLog` row written in the same transaction as the step. A
+  refused row rolls the step back with 503 `AUDIT_UNAVAILABLE`, as in §226.
+  No row carries the token or its digest.
+- **Rate limit.** The two public routes take the token in the body, never
+  the path. They allow 20 opens and 5 sends a minute per address.
+- **Fail closed.** Quick Connect switched off, a customer inactive, or the
+  technician's account no longer active: a live link answers 410.
+
+What RustDesk enforces is stated, not claimed: the person's consent (the
+accept prompt on their screen) and the session itself. Rem0te cannot
+observe either.
+
+Proof: `unit-support-invitations.mjs` (CI) runs the token, the comparison,
+the bounds, single use under a race, expiry, revocation, the audit rollback
+and the step-up. `e2e-support-invitations.mjs` (run-e2e.sh) runs creation,
+the public page by token, second use, expiry, revocation, cross-customer,
+the audit rows, the database CHECKs and both rate limits. Against 0.240's
+code neither runs: the module and the routes do not exist. This script checks
+each property above in the code.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

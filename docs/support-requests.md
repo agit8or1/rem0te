@@ -66,6 +66,42 @@ The form is unauthenticated, so it is limited in layers:
 
 A request still `WAITING` after 24 hours expires. Closed requests are anonymized after 30 days, which removes the name, contact details and description, and deletes any screenshot or usage attachment.
 
+## Support invitations (0.241)
+
+A support request is the customer asking. A **support invitation** is the other way round: a technician sends one person a link, and that person, who has no Rem0te agent and no account, uses it to start an attended RustDesk session.
+
+**Making one.** *Remote support → Quick Connect → Support invitations*. It needs what Quick Connect needs: the platform switch, the customer's switch and the **Use Quick Connect** permission. The invitation belongs to the customer you are working in and to you. A technician scoped to one customer cannot make one for another. Choose how long the link lives, from 5 minutes to 2 hours (30 by default). The server refuses anything longer, and so does the database. Making one asks you to confirm it is you when *Settings → Confirm it is you → Support invitations* is set to ask. It is off by default, like every key but two.
+
+The link is shown **once**. It is `https://<your server>/support/invite#<token>`, and the token is 32 random bytes. The server keeps only its SHA-256, and the token sits after `#`, which a browser never sends to a server. So it is not in any access log, `Referer` or audit row. Each technician can have 10 invitations waiting at a time.
+
+**What the person sees.** Your name (never your email address), your organization and their company. Then what will happen:
+
+1. They download RustDesk, set up for this server. It is the same download as `/quick`. The relay's address and public key are shown too, for someone who already has RustDesk. The key is public, and no password or secret is on the page.
+2. They enter the ID RustDesk shows, and tick a box saying they understand you will see and control their screen once they accept, and that they can disconnect at any time.
+3. Sending the ID **uses the link up**. A second visit, a second send, an expired link and a revoked link all get the same answer: *This support link is not valid*. Nothing tells someone probing it which of those applies.
+
+**Connecting.** Once the person has sent their ID, the invitation shows **Used** with that ID, and **Connect** appears, for you only, for an hour. It is the normal Quick Connect launch: a session record, `rustdesk://connection/new/<id>`, and nothing enrolled. You do not need their password. RustDesk on their screen asks them to **accept** the connection. If their RustDesk asks for a password instead, they read the one-time password to you, and you type it beside Connect. It goes straight to RustDesk and is never stored, as with typed Quick Connect.
+
+**Statuses.** *Created*, *Opened* (the person's page loaded), *Used*, *Expired*, *Revoked*. Revoke one at any time before it expires, including after it was used. That ends its hour of Connect. It does **not** end a RustDesk session already open. Close that in RustDesk. You or a Business Owner of the customer can revoke an invitation.
+
+**Audit.** Every step is a row in the audit log: `SUPPORT_INVITATION_CREATED`, `_OPENED` (the first time), `_USED` (with the ID), `_REVOKED`, `_EXPIRED`, and `_REFUSED` (a known link tried after it stopped working, with the reason). Each row is written in the same transaction as the step, so a step whose row cannot be written does not happen (503 `AUDIT_UNAVAILABLE`). An unknown token writes nothing, because it names no customer. Connecting is also recorded as `QUICK_CONNECT_INITIATED`, with the invitation named.
+
+**Limits.** The person's page and its send are rate-limited per address: 20 page loads and 5 sends a minute. If Quick Connect is switched off for the platform or the customer, or the technician's account is no longer active, a live link answers *not valid* (fail closed). Invitation rows are deleted 30 days after they were made, and the audit rows stay.
+
+### What RustDesk enforces, and what Rem0te does
+
+| | Who enforces it |
+|---|---|
+| The person accepts the connection on their screen | **RustDesk**, on their machine. Rem0te cannot see whether they did. |
+| The person can end the session at any time | **RustDesk** (Disconnect, or closing it) |
+| What you can do once connected (control, files, clipboard) | **RustDesk**, as with typed Quick Connect. None of [Managed Secure Access](managed-secure-access.md)'s session controls apply. |
+| Who may make an invitation, for which customer | Rem0te |
+| The link works once, expires, can be revoked | Rem0te |
+| Who may connect with the ID, and for how long | Rem0te, in the console. Anyone who has the ID and the password could still connect with RustDesk directly, as with any RustDesk. |
+| The audit trail | Rem0te |
+
+Nothing on the person's machine reports back to Rem0te, so a session started from an invitation never gets past *Authorization granted* on evidence. This has been tested only against the API and a browser in CI, never by a person on a real machine (`ra.support-invitations`).
+
 ## See also
 
 - [The tray icon](tray.md)

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.240.0",
+  "version": "0.241.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 485,
-    "development": 88,
+    "items": 486,
+    "development": 89,
     "testing": 49,
     "readiness": 11
   },
-  "tracked": 532,
+  "tracked": 533,
   "futureItems": 47,
-  "grades": 501,
+  "grades": 502,
   "levels": {
     "implementation": {
-      "complete": 445,
+      "complete": 446,
       "substantial": 3,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 363,
+      "automated": 364,
       "none": 71
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 434
+      "none": 435
     }
   },
   "builtUntested": [
@@ -406,6 +406,7 @@
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
     "pm.os-servicing-visible",
+    "ra.support-invitations",
     "dm.printer-inventory (windows)",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -451,7 +452,7 @@
     "quality.coverage-web-agent",
     "ra.session-recording",
     "ra.browser-remote-desktop",
-    "ra.support-invitations",
+    "ra.support-invitations-offboarding",
     "ra.session-transfer-collaboration",
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
@@ -749,7 +750,7 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 38,
+      "items": 39,
       "development": 76,
       "testing": 45,
       "readiness": 11
@@ -4753,6 +4754,14 @@
     },
     {
       "id": "ra.support-invitations",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.support-invitations-offboarding",
       "area": "remote-access",
       "scope": "current",
       "development": 0,

@@ -669,6 +669,10 @@
     {
       "name": "0186_agent_removed_at_device",
       "sha256": "92daba4ffb88a98723b88caf57d89e6534cef526339c9a17319821889fd65412"
+    },
+    {
+      "name": "0187_support_invitations",
+      "sha256": "ec75e4a87926714078ad9a78419b49799b9b775a4b20b9a57e10f8314febd697"
     }
   ]
 }

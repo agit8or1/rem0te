@@ -5,11 +5,10 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (35)
+## Missing (34)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
-| P1 | Single-use expiring support invitations | No technician-issued, single-use, expiring invitation link that a customer opens to start a remote session; not on the roadmap. Adjacent single-use tokens exist (launcher token, tray chat code, enrolment token) but none is a support invitation. | None to build (host-buildable); a real end-user PC to validate |
 | P1 | Browser-based remote desktop | Not built and not in docs/roadmap.json (only the possibly stale gap analysis lists it). RustDesk's web client is not served by Rem0te. | Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint |
 | P1 | Session transfer between technicians | A support request can be handed off to another technician, but a live remote session cannot; not on the roadmap. | Needs design; RustDesk OSS has no session handover |
 | P1 | Technician collaboration | No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic). | Design; real endpoint with two technicians |
@@ -162,12 +161,13 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (133)
+## Simulated only (134)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
 | P1 | Attended Quick Connect with user approval | Ad-hoc RustDesk client from /quick; the person reads the ID and one-time password to the technician, which is the consent. Session evidence never passes 'Authorization granted' (no agent). | A real unmanaged PC running the Quick Connect client and a technician machine |
 | P1 | Temporary support sessions | Quick Connect gives one-off sessions to non-enrolled machines; temporary access grants give time-limited control on enrolled ones (independent approval, fresh auth). Legacy sessions are not ended when the grant expires; only MSA re-checks live terms (sec.live-session-policy-narrowing). | Real endpoint to show expiry ends nothing on Legacy and ends an MSA session |
+| P1 | Single-use expiring support invitations | 0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies. | A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting |
 | P1 | Customer self-service remote access to assigned devices | Business Users with computers:connect and a per-device grant see My devices and Connect; proven against a scratch API only. | A real customer user and endpoint |
 | P1 | Customer-specific permissions | Business isolation on every route family, 404 for another customer; proven on scratch databases. Production has had few customers to separate. |  |
 | P1 | Device-specific permissions | Per-computer grants for Business Users and technician assignments naming computers; capability and computer must come from one grant. |  |

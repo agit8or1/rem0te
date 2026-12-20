@@ -480,6 +480,17 @@ export const quickConnectApi = {
   sessions: (params?: Record<string, string>) => api.get('/quick-connect/sessions', { params }),
 };
 
+// 0.241 (§237): single-use, expiring support invitations. `create` may answer
+// 403 STEP_UP_REQUIRED (support.invitation), which the interceptor answers;
+// its token is in that one answer and nowhere else.
+export const supportInvitationsApi = {
+  list: () => api.get('/support-invitations'),
+  create: (data: { expiresInMinutes: number; contactName?: string; note?: string; businessId?: string }) =>
+    api.post('/support-invitations', data),
+  revoke: (id: string) => api.post(`/support-invitations/${id}/revoke`, {}),
+  connect: (id: string, password?: string) => api.post(`/support-invitations/${id}/connect`, password ? { password } : {}),
+};
+
 // ─── Audit ───────────────────────────────────────────────────────────────────
 export const auditApi = {
   list: (params?: Record<string, string>) => api.get('/audit', { params }),
@@ -826,6 +837,14 @@ export const publicSupportApi = {
   submit: (slug: string, data: Record<string, unknown>) => api.post(`/public/support/intake/${encodeURIComponent(slug)}`, data),
   status: (token: string) => api.get(`/public/support/status/${encodeURIComponent(token)}`),
   cancel: (token: string) => api.post(`/public/support/status/${encodeURIComponent(token)}/cancel`),
+};
+
+// 0.241 (§237): the person's side of a support invitation. The token travels
+// in the body, never a path, so it is in no access log.
+export const publicInvitationApi = {
+  open: (token: string) => api.post('/public/support-invitations/open', { token }),
+  accept: (token: string, rustdeskId: string, acknowledged: boolean) =>
+    api.post('/public/support-invitations/accept', { token, rustdeskId, acknowledged }),
 };
 
 // ─── v0.20: staged endpoint updates ──────────────────────────────────────────

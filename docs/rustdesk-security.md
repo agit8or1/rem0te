@@ -138,6 +138,13 @@ the launcher's token redemption too).
   visible to other processes of the same user while RustDesk starts.** From
   0.189 the script no longer copies the password to the clipboard, and it
   checks the RustDesk client it downloads before running it.
+- **Support invitations** (0.241, §237): the person's link carries a
+  256-bit token in its fragment, stored as its SHA-256, used once, expiring in
+  at most two hours. It hands out only the relay's host and public key and
+  takes back a RustDesk ID. Connect is Quick Connect's launch, for the
+  technician who made it. The person's consent is RustDesk's accept prompt on
+  their screen, which Rem0te cannot observe. See
+  [support-requests.md](support-requests.md#support-invitations-0241).
 - **Managed Secure Access**: a one-time password per session, applied by the
   signed agent and handed once to the grant's own technician (§83). Behind
   `MSA_GRANTS`, off.

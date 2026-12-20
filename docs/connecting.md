@@ -38,7 +38,8 @@ UI shows a green dot next to a machine that RustDesk will tell you is offline.
 
 ## The connect paths
 
-There are three, and they are not equivalent.
+There are three, and they are not equivalent. A fourth, support invitations
+(0.241), is Quick Connect started from a single-use link.
 
 ![Connect, on a device you have access to](screenshots/guide/tech-03-connect.png)
 
@@ -96,6 +97,14 @@ For someone with no enrolled machine and no account. They download a client
 from the public `/quick` page, read you a 9-digit ID, and you connect to it.
 The client configures itself: its server settings travel **in its filename**,
 which RustDesk reads on first run.
+
+### 4. Support invitations (0.241) — a link instead of a phone call
+
+The same attended path as Quick Connect, started by a link instead of a phone
+call. A technician sends one person a single-use, expiring link. They open it,
+run the same preconfigured client, and send their ID back through the page.
+The technician connects with it, and RustDesk on the person's screen asks them
+to accept. See [Support invitations](support-requests.md#support-invitations-0241).
 
 ---
 
@@ -277,6 +286,7 @@ switches it on.
 | Legacy, permanent password | No | No (refused, not recorded) | **Only all at once**: *Unlock remote desktop* (an approved action, agent 0.192 or later) restarts RustDesk and ends every session on the device once the agent runs it. It cannot end one session, and does nothing while the device is offline. Revoking or rotating ends nothing | Partly: rotating or revoking stops new Connects from Rem0te, not someone who already has the password, until the device acknowledges a rotation (rotate after use stages one automatically) |
 | Legacy, no password | No | No (refused) | **Only all at once**, as above | Partly, as above |
 | Managed Secure Access, one-time | Yes | Yes | **Once the agent polls**: a signed revocation ends it then, not before | Yes: each session needs its own signed grant |
+| Quick Connect or a support invitation (0.241) | **RustDesk's own**: the person reads out the password, or accepts on their screen. Rem0te cannot see which | No | No: the person closes RustDesk | Revoking an invitation stops its Connect in Rem0te, not someone who already has the ID and password |
 
 Marking a Legacy session cancelled or completed on the Sessions page, or a
 Quick Connect session finished, is a record in Rem0te. It does not end the
