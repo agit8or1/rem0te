@@ -20004,6 +20004,42 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§239 Device-control reporting, removable storage and application control, reported only (0.243)');
 }
 
+{
+  // §240 (0.244): the agent removed at the computer, on the device page and in the list, from the audit row; a re-enrolment clears it.
+  const ar = read('apps/api/src/endpoints/agent-removal.ts');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const list = read('apps/api/src/endpoints/endpoint-list.service.ts');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  check('§240: the marker is read from the AGENT_REMOVED_AT_DEVICE audit row, never stored beside it, and only after the current device secret was bound',
+    /WHERE a\.action = 'AGENT_REMOVED_AT_DEVICE' AND a\.resource = 'endpoint'/.test(ar)
+      && /AND \(rn\."agentSecretSetAt" IS NULL OR a\."createdAt" > rn\."agentSecretSetAt"\)/.test(ar)
+      && !/\.(update|updateMany|create|upsert|delete|deleteMany|\$executeRaw)\b/.test(ar)
+      && !/agentRemoved(At|By|Operator)\s/.test(read('apps/api/prisma/schema.prisma')), 'endpoints/agent-removal.ts');
+  check('§240: the device page and the device list (and its export) read it the same way',
+    /const agentRemoval = \(await agentRemovalsOf\(this\.prisma, \[endpoint\.id\]\)\)\.get\(endpoint\.id\) \?\? null;/.test(eps)
+      && /const removed = await agentRemovalsOf\(this\.prisma, pageIds\);/.test(list) && /removedAt: r\.agentRemovedAt,/.test(list), 'endpoints.service findOne / endpoint-list rowsOf');
+  const accept = eps.slice(eps.indexOf('async acceptDeviceSecret('), eps.indexOf('ENDPOINT_DEVICE_SECRET_ACCEPTED'));
+  const claim = enr.slice(enr.indexOf('private async claimWithConsumedToken('), enr.indexOf('private async enrolWithDeploymentKey('));
+  const dkey = enr.slice(enr.indexOf('private async enrolWithDeploymentKey('), enr.indexOf('async heartbeat('));
+  check('§240: every re-enrolment binds a new device secret and moves agentSecretSetAt (claim, deployment key, accepted secret), which is what clears it',
+    /agentSecretHash: this\.hashSecret\(dto\.agentSecret\), agentSecretSetAt: new Date\(\)/.test(claim)
+      && /agentSecretHash: this\.hashSecret\(dto\.agentSecret\), agentSecretSetAt: new Date\(\)/.test(dkey)
+      && /if \(!existing\.agentSecretHash \|\| !this\.secretMatches\(existing\.agentSecretHash, dto\.agentSecret\)\) throw refused\(\);/.test(dkey)
+      && /agentSecretHash: node\.candidateSecretHash,\s*agentSecretSetAt: new Date\(\),/.test(accept), 'claimWithConsumedToken / enrolWithDeploymentKey / acceptDeviceSecret');
+  const notice = read('apps/web/components/endpoints/workspace/agent-removed-notice.tsx');
+  const cols = read('apps/web/components/endpoints/list/columns.tsx');
+  check('§240: the page archives through the existing route, asked with useConfirm, only with computers:remove; the status is a StatusBadge with a word',
+    /mutationFn: \(\) => endpointsApi\.archive\(endpointId\)/.test(notice) && /const ok = await confirmAsk\(\{/.test(notice) && /destructive: true,/.test(notice)
+      && /const canArchive = can\(CAP\.COMPUTERS_REMOVE\) && !archived;/.test(notice) && !/window\.confirm|confirm\(/.test(notice.replace(/confirmAsk\(|useConfirm\(/g, ''))
+      && /<StatusBadge tone="warning" label="Agent removed"/.test(notice) && /<StatusBadge tone="warning" label="Agent removed"/.test(cols)
+      && /<AgentRemovedNotice endpointId=\{id\} ep=\{ep\} \/>/.test(read('apps/web/app/(app)/endpoints/[id]/page.tsx')), 'agent-removed-notice.tsx / columns.tsx / device page');
+  check('§240: the e2e proves it (run-e2e.sh runs it) and the docs describe it',
+    /section\('0\.244 \(§240\): the agent removed at the computer, on the device page and in the list, until a re-enrolment'\)/.test(read('apps/api/scripts/e2e-agent-upgrade.mjs'))
+      && / agent-upgrade /.test(read('scripts/run-e2e.sh')) && read('docs/security-invariants.md').includes('§240 (0.244)')
+      && /\*\*The device page and the device list say so \(0\.244\)\.\*\*/.test(read('docs/clients.md')), 'e2e-agent-upgrade.mjs / run-e2e.sh / docs');
+  console.log('\n§240 The agent removed at the computer, on the device page and in the device list (0.244)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

@@ -219,8 +219,26 @@ portal (`POST /enrollment/agent-removed`, with its device secret), and the
 audit log records **Agent removed at the device** with the local account, what
 happened to RustDesk and how many items were left. If the portal cannot be
 reached the removal still happens and the summary says the portal was not
-told. Nothing in the console changes: archive or forget the computer there
-when you no longer need its record (re-installing needs a new enrolment link).
+told. The report changes nothing in the computer's record: archive or forget
+the computer in the console when you no longer need it (re-installing needs a
+new enrolment link).
+
+**The device page and the device list say so (0.244).** From 0.244 the device
+page shows an **Agent removed** notice under its header: when the report
+arrived, the local account that ran the command (as the computer reported it)
+and whether RustDesk was kept. With `computers:remove` (archive devices) it
+offers **Archive device…**, which asks first and is the same archive as
+*More → Archive device* (it leaves the list, nobody can connect, its history
+is kept); with `computers:add` it links to **Reinstall the agent**, the
+enrolment link made for this computer. The device list marks the row
+**Agent removed** under its name. Both read the audit row the report wrote,
+so neither can say "removed" without it. A later re-enrolment clears the
+notice: the removal deleted the device secret at the computer, so every way
+back binds a new one (the reinstall link or another claim token, a deployment
+key, or accepting the new device secret the reinstalled agent offers), and a
+removal reported before the current secret was bound is not shown. Archiving
+or restoring the computer is not a re-enrolment and leaves it in place; the
+audit row itself always stays.
 **Removing it from the console** is not built yet (`dm.windows-agent-removal-console`):
 it would need a new approved action that the signed agent runs as SYSTEM,
 which this command refuses by design. The command has run in GitHub's Windows

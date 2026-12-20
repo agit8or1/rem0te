@@ -24,6 +24,10 @@
  * Connect page through step-up, the person's signed-out page by its link,
  * the ID sent, the link refused on a second visit, and the list saying Used.
  *
+ * 0.244: the agent removed at the computer (agentRemovedUi): the list's
+ * marker, the device page's notice, Archive device… through the console's
+ * confirmation, and a view-only user offered nothing.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -2297,6 +2301,77 @@ async function supportInvitationsUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * The agent removed at the computer (0.244, §240): a computer whose agent
+ * reported `rem0te-agent.exe uninstall` (its AGENT_REMOVED_AT_DEVICE audit
+ * row, written here as the report writes it). The device list marks the row
+ * "Agent removed"; the device page says when and by whom and offers Archive
+ * device…, which asks with the console's confirmation (axe on the open
+ * dialog), is cancelled once and then archives through the existing route
+ * and returns to the list. A Business User with computers:view only sees the
+ * notice and no Archive button. A fresh computer per combination.
+ */
+async function agentRemovedUi(browser, f, vp, theme, label) {
+  const name = `${TAG}-GONE-${vp[0]}${theme[0]}`;
+  const gone = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name, hostname: `${name.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: false, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(Date.now() - 2 * 3600_000), deviceClass: 'WORKSTATION', updateChannel: 'signed',
+  } });
+  await prisma.activityLog.create({ data: {
+    action: 'AGENT_REMOVED_AT_DEVICE', tenantId: f.tenant.id, customerId: f.A.id, resource: 'endpoint', resourceId: gone.id,
+    metadata: { rustdeskId: null, hostname: gone.hostname, reportedBy: 'device', operator: 'CONTOSO\\admin', rustdesk: 'kept', leftovers: 0, failed: 0 },
+  } });
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, agent removed)`, theme);
+    await go(page, `/endpoints?search=${encodeURIComponent(name)}`);
+    const mark = page.getByTestId('row-agent-removed').first();
+    await mark.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mark.isVisible() && (await mark.innerText()).trim() === 'Agent removed', `${label}: the device list marks the row "Agent removed"`, await mark.innerText().catch(() => '(missing)'));
+    await cleanCheck(page, `${label} device list, agent removed`);
+
+    await go(page, `/endpoints/${gone.id}`);
+    const notice = page.getByTestId('agent-removed-notice');
+    await notice.waitFor({ timeout: 20_000 }).catch(() => {});
+    const words = (await notice.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(await notice.isVisible() && /Agent removed/.test(words) && /removed at this device/.test(words) && /CONTOSO\\admin/.test(words) && /RustDesk was kept/.test(words),
+      `${label}: the device page says the agent was removed at the device, when, by which account, and that RustDesk was kept`, words.slice(0, 400));
+    await noSideScroll(page, `${label} device page, agent removed`);
+    await shot(page, `${label}-agent-removed`);
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await page.getByTestId('agent-removed-archive').click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const q = await ask.innerText().catch(() => '');
+    check(/Archive this device\?/.test(q) && /nobody can connect/.test(q) && /history is kept/.test(q), `${label}: Archive device… asks first, in the archive's own words`, q.slice(0, 300));
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the archive confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    check((await prisma.endpoint.findUnique({ where: { id: gone.id } })).status === 'ACTIVE', `${label}: cancelled, nothing is archived`);
+    await page.getByTestId('agent-removed-archive').click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    await ask.getByRole('button', { name: 'Archive device' }).click().catch(() => {});
+    if (await stepUpDialog(page).isVisible().catch(() => false)) await confirmStepUp(page, label, 'archiving a device');
+    await page.waitForURL((u) => u.pathname === '/endpoints', { timeout: 15_000 }).catch(() => {});
+    check((await prisma.endpoint.findUnique({ where: { id: gone.id } })).status === 'ARCHIVED' && new URL(page.url()).pathname === '/endpoints',
+      `${label}: confirmed, it is archived through the existing route and the list opens`, page.url());
+    await cleanCheck(page, `${label} archive from the agent-removed notice`, stepUp403);
+
+    // computers:view only: told, offered nothing (restored first, so it is in their list).
+    await prisma.endpoint.update({ where: { id: gone.id }, data: { status: 'ACTIVE' } });
+    const mp = await signIn(mctx, f.member.email, `${label} (member, agent removed)`, theme);
+    await go(mp, `/endpoints/${gone.id}`);
+    const mn = mp.getByTestId('agent-removed-notice');
+    await mn.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mn.isVisible() && await mp.getByTestId('agent-removed-archive').count() === 0 && await mp.getByTestId('agent-removed-reinstall').count() === 0,
+      `${label}: a Business User with computers:view sees the notice and no Archive or Reinstall`);
+    await cleanCheck(mp, `${label} member device page, agent removed`);
+  } finally {
+    await ctx.close(); await mctx.close();
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -2957,6 +3032,8 @@ async function combo(browser, f, vp, theme) {
   }
   // UI_SECTIONS=invitations (debugging, 0.241): only support invitations; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'invitations') { await supportInvitationsUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=agent-removed (debugging, 0.244): only the agent-removed notice and marker; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -3034,6 +3111,7 @@ async function combo(browser, f, vp, theme) {
     await centerNoRefusalFlash(page, label);
     await acceptInviteUi(browser, f, vp, theme, label);
     await supportInvitationsUi(browser, f, vp, theme, label);
+    await agentRemovedUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

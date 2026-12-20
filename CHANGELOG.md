@@ -5,6 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.244.0] — 2026-12-20 · *Lodestar*
+
+**The device page and the device list say when the agent was removed at the computer, and offer archiving it; a re-enrolment clears it (§240, `dm.agent-removed-on-device-page`).**
+
+**The symptom.** From 0.240 an administrator can remove the Windows agent at the computer with `rem0te-agent.exe uninstall`, and the agent's last report (`POST /enrollment/agent-removed`, with its device secret) writes an `AGENT_REMOVED_AT_DEVICE` row to the audit log. Nothing else showed it. The device page and the device list only showed the computer going offline (*Offline since …*), which reads as a network or power fault, and a technician would chase it before thinking to look in the audit log.
+
+**What it shows now.**
+- **Device page.** Under the header, an **Agent removed** notice (`StatusBadge`, a word, never colour alone): when the report arrived, the Windows account that ran the command *as the computer reported it*, and whether RustDesk was kept or removed. With `computers:remove` it offers **Archive device…**: the existing `PATCH /endpoints/:id/archive`, asked first with `useConfirm` in the same words as *More → Archive device*, then back to the list. With `computers:add` it links to **Reinstall the agent**, the enrolment link made for this computer (the same one *More* offers). A `computers:view` user sees the notice and neither button.
+- **Device list.** An **Agent removed** badge under the device's name (the always-visible column), with the time in its tooltip. The list's API row carries `agent.removedAt`; the CSV export is unchanged.
+
+**Why it is read from the audit row, not stored.** §236 (0.240) pins that the computer's own report changes nothing in its record: an audit row and nothing else. So the marker is *derived* from that row (`apps/api/src/endpoints/agent-removal.ts`, one query for the page and one per list page, on the existing `(resource, resourceId)` and `action` indexes). It cannot say "removed" without the evidence, cannot miss evidence that landed (the report is refused with 503 `AUDIT_UNAVAILABLE` when its row cannot be written), and needs no migration. Migration 0190, reserved for this batch, is unused by this release.
+
+**How a re-enrolment clears it.** The uninstall deletes `C:\ProgramData\Rem0te`, device secret included, so every way back binds a new secret and moves `RustdeskNode.agentSecretSetAt`: a claim token or the page's reinstall link (`claimWithConsumedToken`), a deployment key, or accepting the new device secret the reinstalled agent offers (`acceptDeviceSecret`). Only a removal row newer than that time is shown, and the report itself needs the then-current secret, so it is always later than the binding it is about. If the notice will not go away after a reinstall, look at the node's `agentSecretSetAt` against the row's `createdAt`. A secret merely *offered* by a heartbeat (refused until accepted) clears nothing, and archiving or restoring the computer is not a re-enrolment. The audit rows themselves always stay.
+
+**Found, not fixed.** The server keeps accepting the removed agent's old device secret until the computer is re-enrolled or forgotten (§236 keeps the report from changing the record). A copy of it taken before the removal would still authenticate a heartbeat. New item `dm.agent-removed-secret-retire`; retiring it on the report changes §236's rule and needs the owner's decision.
+
+**Tests** (scratch API and database only):
+- `e2e-agent-upgrade.mjs` (run-e2e.sh) gains a 0.244 section of 20 checks; the suite passes 167/0. No marker before a report. After one, the page shows the audit row's time, the operator and the RustDesk outcome, to the owner and a `computers:view` user, and another business's owner is refused. The list row carries it and a computer that was not removed has none. A view-only user cannot archive; the owner archives through the existing route (audited); the marker survives archive and restore. A claim token made for the computer clears it, a later report under the new enrolment shows again, and on a second computer an offered secret does not clear it while accepting it does. Not run against the old code; before 0.244 the section cannot pass, because neither the page nor the list has the field.
+- `e2e-ui.mjs` gains `agentRemovedUi` (also in the full run). Run by itself (`UI_SECTIONS=agent-removed`) on a scratch stack at both widths and in both themes: 103 checks passed; the run's two failures are the suite's own markers for a partial run (a partial run always fails) and for how many page views axe scanned. axe reported nothing on `/endpoints`, `/endpoints/:id` or the open archive confirmation. The list marks the row; the page names the time, the account and RustDesk kept; Archive device… asks, a Cancel archives nothing, a confirm archives through the existing route and opens the list; a `computers:view` user sees the notice and no buttons. The full browser suite was not run for this release.
+- `check-security-invariants.mjs` gains §240 (five checks) and passes.
+
+**Roadmap.** `dm.agent-removed-on-device-page` is complete, with automated tests, and readiness none: no real computer has run the uninstall and then been shown on this page. The two Windows agent-removal rows of the competitive data gain the evidence; their status stays *partial*.
+
+A minor release: something a user notices as new on the device page and the list.
+
+Roadmap: `dm.agent-removed-on-device-page` (complete, automated), `dm.agent-removed-secret-retire` (new, not started)
+
+---
+
 ## [0.243.0] — 2026-12-20 · *Lodestar*
 
 **Device control, reported only: on Windows, the removable-storage policy and application control (AppLocker, App Control for Business) are read, judged into two controls a security policy can require in audit mode, and shown on the device's Security tab. Rem0te sets and enforces neither (§239, `sec.device-control`).**
@@ -134,6 +163,7 @@ A minor release: a new view, card and two routes.
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
 
 ||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
+||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**

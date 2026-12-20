@@ -8783,4 +8783,31 @@ report do not exist. Nothing has run on a real Windows computer
 (`sec.device-control-windows-validation`). This script checks each property
 above in the code.
 
+
+§240 (0.244) is the agent removed at the computer, on the device page and in
+the device list (`dm.agent-removed-on-device-page`). 0.240's report
+(`POST /enrollment/agent-removed`, §236) writes one `AGENT_REMOVED_AT_DEVICE`
+row and nothing else, and §236 keeps it that way. The marker is read from that
+row (`endpoints/agent-removal.ts`), never stored beside it, so the page cannot
+say "removed" without the evidence and cannot miss evidence that landed. It
+counts only a row newer than `RustdeskNode.agentSecretSetAt`: the removal
+deletes the device secret at the computer, so every way back (a claim token or
+the page's reinstall link, a deployment key, an accepted device secret) binds
+a new one and moves that time, and a removal reported under an earlier
+enrolment is not shown. Restoring an archived computer is not a re-enrolment
+and leaves it. Archiving from the notice is the existing
+`PATCH /endpoints/:id/archive` (`computers:remove`, audited, grants revoked as
+ever), asked with `useConfirm`, never `window.confirm`; the status is a
+`StatusBadge` with a word.
+
+Proof: `e2e-agent-upgrade.mjs` (run-e2e.sh), section *0.244 (§240)*: no
+marker before a report; after one, the page shows the audit row's time, the
+operator and the RustDesk outcome, to an owner and a `computers:view` user,
+never to another business; the list row carries it; a view-only user cannot
+archive, the owner can, and an archived or restored computer still shows it;
+a claim token made for the computer, and separately an accepted device
+secret, clear it, while an offered secret alone does not; the audit rows stay.
+Before 0.244 the section cannot pass (not run against the old code): neither the page
+nor the list has the field. This script checks each rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

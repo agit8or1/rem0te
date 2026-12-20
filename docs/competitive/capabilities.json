@@ -2102,9 +2102,11 @@
     "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
     "tools/windows-installer/internal/agent/uninstall_test.go",
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
+    "apps/api/src/endpoints/agent-removal.ts and the device page notice (0.244, §240)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
    "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
@@ -2261,9 +2263,11 @@
     "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
     "tools/windows-installer/internal/agent/uninstall_test.go",
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
+    "apps/api/src/endpoints/agent-removal.ts and the device page notice (0.244, §240)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
    "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
