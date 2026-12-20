@@ -19738,6 +19738,23 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§232 API start-up time measured on a scratch stack; in-app docs anchors are GitHub\'s (0.236.1)');
 }
 
+{
+  // §233 (0.237): a Windows build out of servicing is named where patching finds nothing to install, and on the device's Patching view.
+  const pol = read('apps/api/src/patching/policies.service.ts');
+  const ps = read('apps/api/src/patching/patching.service.ts');
+  const helper = read('apps/api/src/patching/os-servicing.ts');
+  const paths = pol.match(/const ended = await this\.outOfServicing\([^;]*?, now\);\n\s*await rec\(true, 'nothing_to_install', `[^`]*\$\{servicingSentence\(ended, [^)]*\)\}`, ended\.length \? \{ outOfServicing: ended \} : \{\}, false\);/g) ?? [];
+  check('§233: both "nothing to install" paths (all at once, canary) name out-of-servicing computers and list them',
+    paths.length === 2 && !/'nothing_to_install', `[^`]*nothing this policy installs[^`$]*`, \{\}/.test(pol), `paths ${paths.length}`);
+  check('§233: it is Diagnostics\' own end-of-servicing rule (osSupport, critical only), not a second table',
+    /import \{ osSupport \} from '\.\.\/diagnostics-catalog\/interpret';/.test(helper) && /if \(s\.state === 'critical' && s\.endsOn\)/.test(helper) && !/OS_SUPPORT|'\d{4}-\d{2}-\d{2}'/.test(helper.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n'))
+      && /osSupport: osSupport\(inv\?\.osCaption, inv\?\.osBuild, inv\?\.collectedAt\?\.toISOString\(\) \?\? null, Date\.now\(\)\),/.test(ps), 'os-servicing.ts / patching.service.ts');
+  check('§233: CI runs its unit test, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-os-servicing\.mjs/.test(read('.github/workflows/ci.yml')) && read('docs/security-invariants.md').includes('§233 (0.237)')
+      && /A Windows build out of servicing \(0\.237, §233\)/.test(read('docs/staged-patching.md')), 'ci.yml / docs');
+  console.log('\n§233 A Windows build out of servicing, named where patching finds nothing (0.237)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

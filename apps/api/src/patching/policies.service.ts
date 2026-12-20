@@ -29,6 +29,7 @@ import { PatchingService } from './patching.service';
 import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
 import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
 import { bindingDigest, identityDigest } from '../enrollment/enrolment-identity';
+import { servicingEnded, servicingSentence, type ServicingEnded } from './os-servicing';
 
 /**
  * Automatic patch policies (v0.32).
@@ -123,7 +124,11 @@ export interface SeriesHooks {
 }
 export type CreatePolicy = z.infer<typeof CreatePolicyDto>;
 
-type LastProposal = { at: string; windowKey: string | null; ok: boolean; code: string; message: string; deploymentId?: string | null; ring?: number | null; jobId?: string | null };
+type LastProposal = {
+  at: string; windowKey: string | null; ok: boolean; code: string; message: string; deploymentId?: string | null; ring?: number | null; jobId?: string | null;
+  /** 0.237 (§233): with "nothing to install", the computers whose Windows no longer receives security updates. */
+  outOfServicing?: ServicingEnded[];
+};
 
 @Injectable()
 export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
@@ -335,6 +340,16 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     await this.nextRing(r, doc, actor, d, windowKey, now, notAfter, rec);
   }
 
+  /** 0.237 (§233): which of these computers run a Windows build out of servicing, from their inventory. */
+  private async outOfServicing(endpointIds: string[], now: Date): Promise<ServicingEnded[]> {
+    if (!endpointIds.length) return [];
+    const rows = await this.prisma.endpoint.findMany({
+      where: { id: { in: endpointIds } },
+      select: { id: true, name: true, hostname: true, inventory: { select: { osCaption: true, osBuild: true, collectedAt: true } } },
+    });
+    return servicingEnded(rows.map((e) => ({ endpointId: e.id, hostname: e.hostname ?? e.name, osCaption: e.inventory?.osCaption ?? null, osBuild: e.inventory?.osBuild ?? null, inventoryAt: e.inventory?.collectedAt ?? null })), now.getTime());
+  }
+
   /**
    * The canary's offered, installable, policy-allowed updates become this
    * window's deployment. 0.62, all at once: there is no canary, so they are
@@ -362,14 +377,22 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
         }
       }
       updates = [...seen.values()].slice(0, MAX_UPDATES_PER_PLAN);
-      if (!updates.length) { await rec(true, 'nothing_to_install', `Windows Update offers the ${ready.length} ready computer(s) nothing this policy installs.`, {}, false); return null; }
+      if (!updates.length) {
+        const ended = await this.outOfServicing(ready, now);
+        await rec(true, 'nothing_to_install', `Windows Update offers the ${ready.length} ready computer(s) nothing this policy installs.${servicingSentence(ended, ready.length)}`, ended.length ? { outOfServicing: ended } : {}, false);
+        return null;
+      }
     } else {
       const canary = doc.rings[0][0];
       const why = await this.notReady(actor, canary, doc.rings.length > 1, r.id);
       if (why) { await rec(false, 'canary_not_ready', `The canary, ${canary.hostname}: ${why}`); return null; }
       const posture = (await this.patching.postures([canary.endpointId])).get(canary.endpointId)!;
       updates = posture.updates.filter((u) => eligibility(u).ok && policyAllowsUpdate(doc.allow, u).ok).slice(0, MAX_UPDATES_PER_PLAN);
-      if (!updates.length) { await rec(true, 'nothing_to_install', `Windows Update offers the canary nothing this policy installs (scan of ${posture.scannedAt}).`, {}, false); return null; }
+      if (!updates.length) {
+        const ended = await this.outOfServicing([canary.endpointId], now);
+        await rec(true, 'nothing_to_install', `Windows Update offers the canary nothing this policy installs (scan of ${posture.scannedAt}).${servicingSentence(ended, 1)}`, ended.length ? { outOfServicing: ended } : {}, false);
+        return null;
+      }
     }
     // 0.169 (§159): a KB held on any of the policy's computers waits this
     // window for all of them: one ring plan names one list of updates.

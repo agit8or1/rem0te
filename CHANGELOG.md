@@ -5,6 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.237.0] — 2026-12-20 · *Meridian*
+
+**Patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as if all were well (§233, `pm.os-servicing-visible`).**
+
+*What prompted it.* Asked why Windows updates were not being applied, the production patch policy's record showed it running every Saturday window and finding "Windows Update offers the 2 ready computer(s) nothing this policy installs." That was correct, and it was also the whole problem:
+- One computer ran Windows 11 21H2 Pro (build 22000), out of servicing since 2023-10-10.
+- The other ran Windows 10 22H2 at its October 2025 build, with no Extended Security Updates arriving.
+- Windows Update offered them only Defender definitions, the Malicious Software Removal Tool and drivers. None is a class the policy installs, and none carries a severity.
+- Diagnostics' end-of-servicing table already said both builds had ended. Patching never asked it, so a policy over an unsupported computer looked like a healthy one.
+
+**What changed.**
+- **The policy's result.** On both the all-at-once and the canary path, "nothing to install" now names each computer that runs a Windows build out of servicing. It gives the release and edition, the date its security updates ended, and the fix: upgrade to a supported release, or enrol in Extended Security Updates where Microsoft offers them. They are listed in `lastProposal.outOfServicing` too. The outcome is still an ok "nothing to install". No deployment is proposed, and nothing is installed, refused or paused because of it.
+- **The device's Patching tab.** `GET /endpoints/:id/patches` returns `osSupport`. The Patch status card shows a *Windows support* row (ended, ends or until a date), and for an ended or ending build, the sentence and the fix.
+- **One rule.** Both use Diagnostics' own `osSupport()` and its `OS_SUPPORT` table (reviewed 2026-11-20) through a small pure helper, `patching/os-servicing.ts`. There is no second table and no lookup. A build the table does not know, a device with no inventory, or a table more than a year old is Unknown and never reported as ended. Extended Security Updates cannot be seen from the device's inventory, so an enrolled device is still named, and the sentence says ESU may apply.
+
+**Evidence.**
+- `unit-os-servicing` (new, in CI) 18/0: which builds count as ended (Home and Pro against Enterprise dates, Server, 25H2), Unknown never counting as ended, and the sentence.
+- `e2e-patch-policies` 154/0 on a scratch database. A new section runs an approved all-at-once policy over a 21H2 Pro computer and a 25H2 one that are offered only a Defender update. The window records nothing to install, names the 21H2 computer with 2023-10-10 and not the other, lists it in `outOfServicing` and proposes no deployment; each device's Patching view reads critical and healthy.
+- Against 0.236's API code, those five checks fail (149 passed, 5 failed).
+- **§233** checks that both paths add the sentence and the list, that it is Diagnostics' rule and not a copy, and that the device route returns `osSupport`.
+- Web `tsc`, eslint and `check-design-tokens` 160/0 pass.
+- **Not run:** the browser suite for the Patching tab.
+
+**Not changed.** The two production computers still need their fix on the device, which no plan can do. DEWEY-WKS2022 needs a feature update to a supported Windows 11 release, and has had a restart pending since 2026-11-14, which is why its one-off deployment from that day is still open. DS-HOME1 needs Windows 10 Extended Security Updates or Windows 11.
+
+No dependency or schema changed. A minor release: a new field on two responses and a new row on the device's Patching tab.
+
+Roadmap: `pm.os-servicing-visible` (new, complete)
+
 ## [0.236.2] — 2026-12-19 · *Lodestar*
 
 **Six e2e suites no longer fail when run on their own, and `e2e-security-features` checks the update-signing label for the state it sets instead of the one `run-e2e.sh` leaves behind (`ops.e2e-standalone-fallback-precondition`, `ops.e2e-security-features-unsigned-label`).** Test only: no product code, route, schema, dependency or invariant changed. In both cases the product was right and the suites were missing a precondition.
@@ -216,6 +245,7 @@ Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-pow
 
 ||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
 ||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
+||||||| parent of 68fb5d79 (v0.237.0 Meridian: patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as healthy (§233, pm.os-servicing-visible))
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.

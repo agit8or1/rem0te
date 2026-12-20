@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.236.2",
+  "version": "0.237.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 458,
+    "items": 459,
     "development": 92,
     "testing": 51,
     "readiness": 11
   },
-  "tracked": 505,
+  "tracked": 506,
   "futureItems": 47,
-  "grades": 472,
+  "grades": 473,
   "levels": {
     "implementation": {
-      "complete": 439,
+      "complete": 440,
       "substantial": 0,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 354,
+      "automated": 355,
       "none": 51
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 405
+      "none": 406
     }
   },
   "builtUntested": [
@@ -404,7 +404,8 @@
     "sec.semgrep-preexisting-findings",
     "ops.e2e-files-audit-race",
     "sec.file-transfer-end-audit-atomic",
-    "sec.terminal-end-audit-atomic"
+    "sec.terminal-end-audit-atomic",
+    "pm.os-servicing-visible"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -733,7 +734,7 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 18,
+      "items": 19,
       "development": 94,
       "testing": 56,
       "readiness": 12
@@ -4690,6 +4691,14 @@
     {
       "id": "sec.terminal-end-audit-atomic",
       "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.os-servicing-visible",
+      "area": "patch-management",
       "scope": "current",
       "development": 100,
       "testing": 50,

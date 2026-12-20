@@ -8527,4 +8527,29 @@ workflow, the bundle's import and CI's steps. **The weekly workflow has not
 run on GitHub yet, so no CI runner has measured start-up time**; the one
 figure so far is the development host's.
 
+§233 (0.237) is a Windows build out of servicing, shown where patching reads
+as healthy (`pm.os-servicing-visible`). A computer whose release no longer
+receives security updates is offered none by Windows Update, so a patch policy
+over it recorded "nothing to install" every window, and nothing in patching said
+why. Diagnostics knew (`OS_SUPPORT`, *Windows support*), but patching never asked.
+From 0.237, `PatchPolicyService` adds the out-of-servicing computers to the
+"nothing to install" result, on both the all-at-once and the canary path. It
+names each computer and the date its updates ended, says what fixes it, and lists
+them in `lastProposal.outOfServicing`. `GET /endpoints/:id/patches` carries
+`osSupport`, which the device's Patch status card shows. Both use the same pure
+`osSupport()` from `diagnostics-catalog/interpret.ts`: one table, one rule, no
+lookup. Unknown, a build missing from the table or a table more than a year old,
+is never reported as ended. The outcome stays an ok "nothing to install": no
+deployment is proposed, and nothing is installed or refused because of it.
+
+Proof: `unit-os-servicing.mjs` (CI) covers which builds count as ended, the
+Enterprise date, Unknown never counting as ended, and the sentence.
+`e2e-patch-policies.mjs` (CI) runs an approved all-at-once policy over a
+Windows 11 21H2 Pro computer and a 25H2 one that are offered only a Defender
+update. The window records nothing to install, names the 21H2 computer with
+2023-10-10 and not the other, lists it in `outOfServicing` and proposes no
+deployment; each device's Patching view reads critical and healthy. Against
+0.236's code those five checks fail. This script checks that both paths add the
+sentence and the list, and that the device route returns `osSupport`.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -7340,6 +7340,21 @@
         "scripts/check-security-invariants.mjs"
       ],
       "release": "0.233.3"
+    },
+    {
+      "id": "pm.os-servicing-visible",
+      "area": "patch-management",
+      "title": "Patching says when a computer's Windows no longer receives security updates",
+      "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-os-servicing.mjs",
+        "apps/api/scripts/e2e-patch-policies.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.237.0",
+      "note": "Found 2026-12-20 asking why Windows updates were not being applied: a production patch policy recorded 'Windows Update offers the 2 ready computer(s) nothing this policy installs' every Saturday, correctly, because one computer ran Windows 11 21H2 Pro (build 22000, out of servicing 2023-10-10) and the other Windows 10 22H2 at its October 2025 build with no Extended Security Updates arriving; Windows Update offered them only definitions, MSRT and drivers. Diagnostics' end-of-servicing table knew both had ended; patching never asked. 0.237 (§233): both 'nothing to install' paths name the out-of-servicing computers with the date and the fix and list them in lastProposal.outOfServicing; GET /endpoints/:id/patches returns osSupport and the Patch status card shows a Windows support row and sentence. Same osSupport() as Diagnostics; Unknown never counts as ended. Evidence: unit-os-servicing 18/0; e2e-patch-policies 154/0 on a scratch database, its new section failing 5 checks against 0.236's code. Readiness none until deployed."
     }
   ]
 }
