@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.237.0",
+  "version": "0.238.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 459,
-    "development": 92,
-    "testing": 51,
+    "items": 481,
+    "development": 88,
+    "testing": 49,
     "readiness": 11
   },
-  "tracked": 506,
+  "tracked": 528,
   "futureItems": 47,
-  "grades": 473,
+  "grades": 495,
   "levels": {
     "implementation": {
-      "complete": 440,
+      "complete": 442,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 33
+      "not_started": 53
     },
     "testing": {
       "validated": 67,
-      "automated": 355,
-      "none": 51
+      "automated": 357,
+      "none": 71
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 406
+      "none": 428
     }
   },
   "builtUntested": [
@@ -405,7 +405,9 @@
     "ops.e2e-files-audit-race",
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
-    "pm.os-servicing-visible"
+    "pm.os-servicing-visible",
+    "ux.groups-search-views",
+    "docs.competitive-readiness"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -440,7 +442,27 @@
     "quality.coverage-target-80",
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
-    "quality.coverage-web-agent"
+    "quality.coverage-web-agent",
+    "ra.session-recording",
+    "ra.browser-remote-desktop",
+    "ra.support-invitations",
+    "ra.session-transfer-collaboration",
+    "ra.rustdesk-session-features-real",
+    "dm.printer-inventory",
+    "pm.feature-upgrade-policy",
+    "pm.user-deferral",
+    "pm.update-rollback",
+    "sw.third-party-catalog",
+    "dm.windows-agent-removal",
+    "mdm.macos-and-profiles",
+    "mon.disk-forecast",
+    "mon.snmp-network",
+    "sec.edr-integrations",
+    "sec.device-control",
+    "sec.app-lifecycle",
+    "ops.high-availability",
+    "ops.sizing-calculator",
+    "ops.capacity-matrix"
   ],
   "future": [
     {
@@ -710,34 +732,34 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 17,
-      "development": 94,
-      "testing": 65,
-      "readiness": 31
+      "items": 20,
+      "development": 80,
+      "testing": 55,
+      "readiness": 26
     },
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 33,
-      "development": 87,
-      "testing": 52,
-      "readiness": 13
+      "items": 38,
+      "development": 76,
+      "testing": 45,
+      "readiness": 11
     },
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 9,
-      "development": 88,
-      "testing": 57,
-      "readiness": 25
+      "items": 11,
+      "development": 72,
+      "testing": 46,
+      "readiness": 21
     },
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 19,
-      "development": 94,
-      "testing": 56,
-      "readiness": 12
+      "items": 23,
+      "development": 78,
+      "testing": 46,
+      "readiness": 10
     },
     {
       "id": "scripting",
@@ -758,9 +780,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 205,
-      "development": 91,
-      "testing": 48,
+      "items": 208,
+      "development": 90,
+      "testing": 47,
       "readiness": 6
     },
     {
@@ -782,7 +804,7 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 79,
+      "items": 80,
       "development": 100,
       "testing": 62,
       "readiness": 30
@@ -790,9 +812,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 51,
-      "development": 86,
-      "testing": 39,
+      "items": 55,
+      "development": 81,
+      "testing": 37,
       "readiness": 1
     }
   ],
@@ -4699,6 +4721,182 @@
     {
       "id": "pm.os-servicing-visible",
       "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.session-recording",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.browser-remote-desktop",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.support-invitations",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.session-transfer-collaboration",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.rustdesk-session-features-real",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.printer-inventory",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.feature-upgrade-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.user-deferral",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.update-rollback",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sw.third-party-catalog",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.windows-agent-removal",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mdm.macos-and-profiles",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mon.disk-forecast",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mon.snmp-network",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.edr-integrations",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.device-control",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.app-lifecycle",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.high-availability",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.sizing-calculator",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.capacity-matrix",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.groups-search-views",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "docs.competitive-readiness",
+      "area": "releases",
       "scope": "current",
       "development": 100,
       "testing": 50,

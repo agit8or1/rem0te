@@ -1,0 +1,1988 @@
+{
+ "$comment": "What each competitor documents, from official vendor pages only, researched 2026-12-20. value: yes | partial | addon | no | unknown. A note marked (snippet) rests on a search engine's excerpt of the official page, which refused a direct fetch. Vendors change their products: re-check before quoting.",
+ "researchedAt": "2026-12-20",
+ "vendors": [
+  "NinjaOne",
+  "Datto RMM",
+  "ConnectWise RMM",
+  "ConnectWise ScreenConnect",
+  "Syncro RMM",
+  "Atera",
+  "SuperOps",
+  "N-able N-central",
+  "N-able N-sight",
+  "Splashtop",
+  "TeamViewer",
+  "Action1"
+ ],
+ "areas": [
+  {
+   "id": "1",
+   "name": "Unattended remote desktop to managed endpoints"
+  },
+  {
+   "id": "2",
+   "name": "Attended / ad-hoc support (Quick Connect, PIN or invite)"
+  },
+  {
+   "id": "3",
+   "name": "Browser-based remote desktop (no client install for the technician)"
+  },
+  {
+   "id": "4",
+   "name": "Multi-monitor (select / show all)"
+  },
+  {
+   "id": "5",
+   "name": "Session recording, with retention and playback"
+  },
+  {
+   "id": "6",
+   "name": "Session chat"
+  },
+  {
+   "id": "7",
+   "name": "Remote file transfer"
+  },
+  {
+   "id": "8",
+   "name": "Clipboard sync controls"
+  },
+  {
+   "id": "9",
+   "name": "View-only sessions"
+  },
+  {
+   "id": "10",
+   "name": "End-user consent prompts / consent policies"
+  },
+  {
+   "id": "11",
+   "name": "Session transfer / collaboration between technicians"
+  },
+  {
+   "id": "12",
+   "name": "Background terminal / remote shell"
+  },
+  {
+   "id": "13",
+   "name": "Background tools: processes, services, event viewer, registry, file browser"
+  },
+  {
+   "id": "14",
+   "name": "Windows OS patching, with approval, rings/staging, deferrals and reboot policies"
+  },
+  {
+   "id": "15",
+   "name": "Feature-upgrade management (Windows 10 -> 11, release upgrades)"
+  },
+  {
+   "id": "16",
+   "name": "Third-party application patching catalog"
+  },
+  {
+   "id": "17",
+   "name": "macOS management (agent, patching, remote)"
+  },
+  {
+   "id": "18",
+   "name": "Linux management (agent, patching, remote)"
+  },
+  {
+   "id": "19",
+   "name": "Windows Server support"
+  },
+  {
+   "id": "20",
+   "name": "Mobile device management (iOS/iPadOS, Android)"
+  },
+  {
+   "id": "21",
+   "name": "Monitoring: thresholds, services, event logs, SNMP/network, suppression, escalation"
+  },
+  {
+   "id": "22",
+   "name": "Scripting / automation library, scheduling, policy inheritance"
+  },
+  {
+   "id": "23",
+   "name": "Endpoint security: AV/EDR health, EDR integrations, BitLocker, LAPS"
+  },
+  {
+   "id": "24",
+   "name": "Vulnerability / CVE management (OS and third-party)"
+  },
+  {
+   "id": "25",
+   "name": "Backup integration or native backup"
+  },
+  {
+   "id": "26",
+   "name": "PSA / ticketing"
+  },
+  {
+   "id": "27",
+   "name": "Reporting and dashboards"
+  },
+  {
+   "id": "28",
+   "name": "Self-hosted / on-premises option"
+  },
+  {
+   "id": "29",
+   "name": "Licensing model and free tier"
+  },
+  {
+   "id": "30",
+   "name": "API / integrations"
+  }
+ ],
+ "cells": {
+  "NinjaOne": {
+   "1": {
+    "value": "yes",
+    "note": "NinjaOne Remote connects to managed devices without end-user confirmation, including from the mobile app; relayed over 443 with TCP 7075 fallback.",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/getting-started-with-remote-access/"
+   },
+   "2": {
+    "value": "yes",
+    "note": "Quick Connect: the technician creates an invitation (email link to a branded page with a PIN or connection link); the end user installs the launcher without admin rights (snippet).",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/quick-connect/quick-connect-remote-access/"
+   },
+   "3": {
+    "value": "unknown",
+    "note": "No browser-based technician client found; the FAQ says launching remote connections from a mobile browser is not supported (use the app).",
+    "source": null
+   },
+   "4": {
+    "value": "partial",
+    "note": "Multi-monitor is supported by starting a separate remote session for each monitor; no 'show all' view documented.",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/getting-started-with-remote-access/"
+   },
+   "5": {
+    "value": "partial",
+    "note": "Sessions can be recorded, with an Auto record setting; recordings save to the technician's own computer (Videos/Movies folder). No server-side retention or central playback documented (snippet).",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/getting-started-with-remote-access/"
+   },
+   "6": {
+    "value": "yes",
+    "note": "In-session chat window (minimizes to a flashing icon on new messages by default, configurable in Advanced Settings).",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/ninjaone-remote-frequently-asked-questions-faq/"
+   },
+   "7": {
+    "value": "yes",
+    "note": "Native file transfer tool plus drag-and-drop/copy-paste; user input pauses until the transfer completes.",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/ninjaone-remote-frequently-asked-questions-faq/"
+   },
+   "8": {
+    "value": "yes",
+    "note": "Settings to synchronize the clipboard and to clear it when the session closes.",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/getting-started-with-remote-access/"
+   },
+   "9": {
+    "value": "partial",
+    "note": "A setting prevents technician keyboard/mouse input; view-only is otherwise documented as an OS limit (Apple mobile, Android Enterprise COPE/BYOD).",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/getting-started-with-remote-access/"
+   },
+   "10": {
+    "value": "yes",
+    "note": "'Ask the end-user for a confirmation before connecting' per device role, with timeout and proceed-if-no-response options; Windows option to auto-allow when nobody is logged in (snippet).",
+    "source": "https://www.ninjaone.com/docs/endpoint-management/remote-control/ninjaone-remote/"
+   },
+   "11": {
+    "value": "partial",
+    "note": "Up to three technicians can connect to one device at once; a session hand-off/transfer feature was not found.",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/ninjaone-remote-frequently-asked-questions-faq/"
+   },
+   "12": {
+    "value": "yes",
+    "note": "Remote terminal is among the default remote tools for all supported OSes; Background Mode runs PowerShell/CMD under SYSTEM on a hidden desktop (snippet).",
+    "source": "https://www.ninjaone.com/docs/endpoint-management/remote-tools/remote-tools/"
+   },
+   "13": {
+    "value": "yes",
+    "note": "Task Manager, File Browser and Service Manager on all OSes; Remote Registry on Windows only. Event Viewer: Background Mode page lists it, Remote Tools FAQ says no dedicated event log viewer (conflict) (snippet).",
+    "source": "https://www.ninjaone.com/docs/endpoint-management/remote-tools/remote-tools/"
+   },
+   "14": {
+    "value": "yes",
+    "note": "Windows patch policies with Approve/Manual/Reject approvals, deferral up to 30 days (feature updates 365), reboot behaviour and pre-patch scripts; rings are a documented pattern (one device role + policy per ring), not a dedicated object.",
+    "source": "https://www.ninjaone.com/docs/patch-management/windows-patch-ring-deployment-strategy/"
+   },
+   "15": {
+    "value": "yes",
+    "note": "Feature Updates toggle in the Windows Patches policy (Approve/Manual/Reject); approving the Windows 11 feature update upgrades Windows 10 devices; safeguard holds hide the update (snippet).",
+    "source": "https://www.ninjaone.com/docs/patch-management/windows-patch-management-faq/"
+   },
+   "16": {
+    "value": "yes",
+    "note": "Windows catalog lists 64 publishers (~300 product rows, counted from the page), e.g. Google Chrome, Mozilla Firefox, Zoom Workplace, Adobe Acrobat Reader DC, 7-Zip, Notepad++, VS Code, VLC, WinRAR, TeamViewer; Java not listed. Separate macOS catalog.",
+    "source": "https://www.ninjaone.com/docs/patch-management/third-party-patching-3pp/supported-third-party-software-catalog-microsoft-windows/"
+   },
+   "17": {
+    "value": "yes",
+    "note": "macOS agent, OS patching (Catalina+, needs a volume-owner credential on Apple silicon), a macOS third-party catalog, and NinjaOne Remote streamer on macOS.",
+    "source": "https://www.ninjaone.com/docs/patch-management/macos-patching/"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Linux agent with OS/package patching through the distro package manager (schedules, approvals, reboot); NinjaOne Remote on Linux is Early Access; docs conflict on Linux third-party software patching.",
+    "source": "https://www.ninjaone.com/docs/patch-management/linux-policy-setup/"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Agent covers Windows desktop and server; Remote streamer supports Windows Server 2008 R2 and later.",
+    "source": "https://www.ninjaone.com/docs/remote-and-quick-connect/getting-started-with-remote-access/"
+   },
+   "20": {
+    "value": "addon",
+    "note": "NinjaOne MDM for iOS/iPadOS (APNs, ADE/ABM, supervised) and Android Enterprise; listed as a separate product on the pricing page.",
+    "source": "https://www.ninjaone.com/docs/mdm/getting-started-with-mdm/"
+   },
+   "21": {
+    "value": "partial",
+    "note": "Policy conditions with thresholds, NMS with SNMP polling/traps, syslog and custom SNMP; Maintenance Mode suppresses alerts. Escalation chains appear only in a blog as best practice, not as a documented feature.",
+    "source": "https://www.ninjaone.com/docs/network-management-system/policy-management/"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Automation library, scheduled scripts in policies, and real-time parent/child policy inheritance with per-setting overrides and revert.",
+    "source": "https://www.ninjaone.com/docs/new-to-ninjaone/getting-started/best-practice-guides/automation-and-efficiency/"
+   },
+   "23": {
+    "value": "yes",
+    "note": "Managed AV/EDR integrations: SentinelOne, CrowdStrike Falcon, Bitdefender GravityZone, Webroot; BitLocker and FileVault key management. LAPS not found.",
+    "source": "https://www.ninjaone.com/docs/endpoint-management/bitlocker-filevault-encryption-key-management/"
+   },
+   "24": {
+    "value": "addon",
+    "note": "Vulnerability Management (separate product on pricing page): native CVE detection from software inventory (Windows per MSP page) plus CSV importers for Qualys, Tenable, Rapid7, Microsoft Defender, ConnectSecure.",
+    "source": "https://www.ninjaone.com/docs/integrations/vulnerability-management/importing-vulnerability-scan-data/"
+   },
+   "25": {
+    "value": "addon",
+    "note": "NinjaOne Backup (image backup with retention options, SaaS backup) sold as a separate product.",
+    "source": "https://www.ninjaone.com/docs/backup/image-backup-and-restore/image-backup-retention-options/"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Native NinjaOne Ticketing; integrations with Autotask and ConnectWise PSA (alert reset closes ticket).",
+    "source": "https://www.ninjaone.com/docs/ticketing/ticketing-resource-catalog/"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Customizable summary reports (Management Summary, Patch Compliance, Ticketing, Asset, Blank), scheduled e-mail delivery per organization; an MDM page says recipients must be NinjaOne admins/technicians, which limits direct client delivery.",
+    "source": "https://www.ninjaone.com/docs/reporting/scheduled-reports/"
+   },
+   "28": {
+    "value": "partial",
+    "note": "SaaS (commercial and FedRAMP instances); no self-hosted edition found. An on-premises Disconnected Client Controller (Relay) manages air-gapped endpoints.",
+    "source": "https://www.ninjaone.com/docs/administration/ninjaone-relay/"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Per-device pricing with volume tiers ($3.75/mo at <=50 endpoints down to $1.50 at 10,000, commercial); 14-day free trial, no free tier.",
+    "source": "https://www.ninjaone.com/pricing/"
+   },
+   "30": {
+    "value": "yes",
+    "note": "Public REST API (OpenAPI 3) with OAuth 2.0 (monitoring/management/control scopes) and webhooks for activity notifications.",
+    "source": "https://www.ninjaone.com/docs/application-programming-interface-api/public-api-operations/"
+   }
+  },
+  "Datto RMM": {
+   "1": {
+    "value": "yes",
+    "note": "Web Remote controls Windows and macOS devices with a Managed Agent; launches Control Screen automatically when no user is logged in.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "2": {
+    "value": "partial",
+    "note": "OnDemand agents: remote takeover only with end-user permission (RDP, VNC, Splashtop), user requests support from the tray icon; still requires an installed agent.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Devices/ManagedOnDemandAgent.htm"
+   },
+   "3": {
+    "value": "yes",
+    "note": "Web Remote is a browser-based HTML5 remote control, chat and PowerShell tool (Chrome, Firefox, Edge, Safari).",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "4": {
+    "value": "yes",
+    "note": "Windows multi-monitor with 'All Monitors' and 'Single Monitor' navigation.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "5": {
+    "value": "unknown",
+    "note": "Help pages document Activity Log entries for Web Remote sessions and file transfers, but no video session recording; a Datto blog claims recordings without detail.",
+    "source": null
+   },
+   "6": {
+    "value": "yes",
+    "note": "Chat after the end user accepts; 2048-char messages, history export as TXT, idle chats close after 30 minutes.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "7": {
+    "value": "yes",
+    "note": "Upload/download during Web Remote (1 GB per upload; needs File Manager permission and .NET Core agent); Agent Browser File Manager.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "8": {
+    "value": "yes",
+    "note": "'Sync Clipboard' option (not in Safari) and 'Send clipboard as keystrokes' (ASCII, <=256 chars).",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "9": {
+    "value": "yes",
+    "note": "View-only mode: mouse and keyboard are not sent to the remote device; separate Block Remote Input.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "10": {
+    "value": "yes",
+    "note": "Privacy Mode prompts the end user to accept or decline, showing the technician's name.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "11": {
+    "value": "partial",
+    "note": "Up to four users can connect to one Windows/macOS device simultaneously; session transfer not documented.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "12": {
+    "value": "yes",
+    "note": "Web Remote PowerShell sessions (Win10 1809+/Server 2019+); Agent Browser Command Shell and PowerShell; Connect (Telnet/SSH) for Linux.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/WebRemote/WebRemote.htm"
+   },
+   "13": {
+    "value": "partial",
+    "note": "Agent Browser: Services, Command Shell, File Manager, Registry Editor, Event Viewer; Agent Browser is Windows Managed Agents only (snippet).",
+    "source": "https://rmm.datto.com/help/en/Content/5AGENT/AgentBrowserTools.htm"
+   },
+   "14": {
+    "value": "yes",
+    "note": "Windows Patch Management policies with approval rules, 1-24 h patch window, maintenance mode, restart options and reminders; deferrals via Windows Update for Business guidance. No native ring object found.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Management/PatchManagement.htm"
+   },
+   "15": {
+    "value": "partial",
+    "note": "Feature updates can be handled via Patch Management with reduced timing control, or with ComStore upgrade components (optionally from a disc image).",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Management/PatchManagementAndWindowsAsAService.htm"
+   },
+   "16": {
+    "value": "yes",
+    "note": "Standard Software Management names apps such as 7-Zip, Acrobat Reader DC, Chrome, Firefox, Thunderbird, Java, .NET Desktop Runtime, Office 365, Notepad++, PuTTY, VLC, Zoom; paid Advanced Software Management add-on covers 200+ apps (Windows only).",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Management/AdvancedSoftwareManagement.htm"
+   },
+   "17": {
+    "value": "yes",
+    "note": "macOS agent (15, 26, 27), Web Remote control, macOS updates via ComStore 'Install Updates with SUPER [MAC]' component, some software management titles on macOS.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Management/PatchManagement.htm"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Linux agent (Fedora, Debian, CentOS Stream, Ubuntu, RHEL, Rocky); Patch Management is Windows-only, Linux updated via apt/yum/dnf components; no Web Remote control or Agent Browser on Linux.",
+    "source": "https://rmm.datto.com/help/en/Content/5AGENT/AgentFeatureComparison.htm"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Windows Server 2016-2025 supported (2012/2012 R2 dropped in 15.1.0).",
+    "source": "https://rmm.datto.com/help/de/Content/1INTRODUCTION/Requirements/AgentRequirements.htm"
+   },
+   "20": {
+    "value": "no",
+    "note": "The Mobile Device Management module was completely deprecated.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/NEWUI.htm"
+   },
+   "21": {
+    "value": "partial",
+    "note": "Monitors incl. event log, services, thresholds; SNMP polling via a Network Node (traps not supported); maintenance windows suppress alerts/tickets; multi-level escalation not found.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Monitors/Monitors.htm"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Component Library and ComStore, scheduled jobs (one-time/daily/weekly/monthly), global and site-level policies with site overrides.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Automation/Jobs/ScheduledJobs.htm"
+   },
+   "23": {
+    "value": "yes",
+    "note": "Antivirus detection (e.g. Bitdefender, SentinelOne, Windows Defender), Datto EDR/AV status integration, Bitdefender GravityZone integration; BitLocker via ComStore audit/monitor components. LAPS not found.",
+    "source": "https://rmm.datto.com/help/de/Content/3NEWUI/AntivirusDetection.htm"
+   },
+   "24": {
+    "value": "unknown",
+    "note": "No CVE/vulnerability management feature for endpoints found in Datto RMM help; only advisories about Datto's own bundled components.",
+    "source": null
+   },
+   "25": {
+    "value": "addon",
+    "note": "Datto Continuity integration (replaces legacy BCDR integration) and Datto Endpoint Backup deployed from RMM; separate Datto/Kaseya products (Endpoint Backup in Kaseya 365).",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Setup/Kaseya365.htm"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Standalone ticketing deprecated; PSA integrations with Autotask and ConnectWise PSA (one active at a time).",
+    "source": "https://rmm.datto.com/help/en/Content/2SETUP/Integrations/AutotaskIntegration.htm"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Scheduled reports (aggregate or per-site, emailed to site-level lists), quick reports, customizable shareable dashboards; client-portal-style dashboards not found.",
+    "source": "https://rmm.datto.com/help/en/Content/3NEWUI/Analytics/Reports/Reports.htm"
+   },
+   "28": {
+    "value": "no",
+    "note": "Documented only as a hosted service on AWS regions chosen by the partner; no self-hosted edition found.",
+    "source": "https://rmm.datto.com/help/en/Content/1INTRODUCTION/Infrastructure/INFRASTRUCTUREANDSECURITY.htm"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Per-device licences, quote only; Committed Minimum Quantity billing from Dec 2025; also in per-endpoint Kaseya 365 bundle. No free tier found.",
+    "source": "https://rmm.datto.com/help/en/Content/Troubleshooting/FAQs/CMQBilling.htm"
+   },
+   "30": {
+    "value": "yes",
+    "note": "REST API v2 (Swagger) incl. activity logs; third-party integrations (Autotask, ConnectWise PSA, Splashtop, Bitdefender) and an early-access MCP server.",
+    "source": "https://rmm.datto.com/help/en/Content/2SETUP/APIv2.htm"
+   }
+  },
+  "ConnectWise RMM": {
+   "1": {
+    "value": "yes",
+    "note": "Package includes 'ScreenConnect Remote Access' for behind-the-scenes unattended troubleshooting.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "2": {
+    "value": "addon",
+    "note": "Attended sessions come with the 'ScreenConnect Remote Support' add-on (attended sessions, camera sharing, session recording).",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "3": {
+    "value": "unknown",
+    "note": "No browser-based technician client documented for the RMM-bundled ScreenConnect.",
+    "source": null
+   },
+   "4": {
+    "value": "partial",
+    "note": "Via bundled ScreenConnect: host View menu selects one or all monitors; RMM package does not itemize it.",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Host_client/View_menu"
+   },
+   "5": {
+    "value": "addon",
+    "note": "Session recording is part of the ScreenConnect Remote Support add-on, not the included Remote Access.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "6": {
+    "value": "partial",
+    "note": "Via bundled ScreenConnect (in-session chat in every ScreenConnect tier); RMM package does not itemize it.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "7": {
+    "value": "partial",
+    "note": "Via bundled ScreenConnect file transfer; RMM package does not itemize it.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "8": {
+    "value": "partial",
+    "note": "Via bundled ScreenConnect: Share Clipboard, admin-disableable clipboard capture (snippet).",
+    "source": "https://docs.connectwise.com/ConnectWise_ScreenConnect_Documentation/Get_started/Host_client/Essentials_menu"
+   },
+   "9": {
+    "value": "unknown",
+    "note": "No RMM-specific view-only documentation found.",
+    "source": null
+   },
+   "10": {
+    "value": "yes",
+    "note": "ScreenConnect consent prompts apply; an AllowConsentBypass permission exists only for CW RMM-integrated instances so RMM users can connect regardless of consent (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Administration_page/Security_page/Define_user_roles_and_permissions/List_of_role-based_security_permissions"
+   },
+   "11": {
+    "value": "unknown",
+    "note": "Not documented for the RMM bundle (ScreenConnect itself has TransferSession).",
+    "source": null
+   },
+   "12": {
+    "value": "partial",
+    "note": "Scripts (PowerShell, batch, bash) run from RMM; interactive shell via ScreenConnect Backstage/Commands; no RMM-native terminal doc found.",
+    "source": "https://www.connectwise.com/platform/rmm/it-automation"
+   },
+   "13": {
+    "value": "partial",
+    "note": "Via ScreenConnect Backstage: file manager, PowerShell, CMD, Registry Editor, Event Viewer, Services, Computer Management (snippet); RMM-native tool list not found.",
+    "source": "https://docs.connectwise.com/ConnectWise_ScreenConnect_Documentation/Get_started/Host_client/View_menu/Backstage_mode"
+   },
+   "14": {
+    "value": "yes",
+    "note": "Automated Windows OS patching with per-policy approval rules (auto, never, or approved by you or the ConnectWise NOC) and monthly expert analysis; rings/deferrals not found; reboot policies documented for Automate.",
+    "source": "https://www.connectwise.com/platform/rmm/patch-management"
+   },
+   "15": {
+    "value": "partial",
+    "note": "Automate docs: feature updates are not controlled by Patch Manager; a Windows 11 feature update script is provided in the Solution Center (snippet). RMM-specific method not found.",
+    "source": "https://docs.connectwise.com/ConnectWise_Automate_Documentation/ConnectWise_Automate_Knowledge_Base_Articles/Scripting:_Windows_Feature_Update_Script?psa=1"
+   },
+   "16": {
+    "value": "yes",
+    "note": "'Over 7,000' third-party applications at no extra cost; named examples include Chrome, Zoom, Adobe, Dropbox, Notepad, Slack, Discord, Brave, OBS Studio, Webex, Notion. No public full list.",
+    "source": "https://www.connectwise.com/platform/rmm/patch-management/third-party-patching"
+   },
+   "17": {
+    "value": "yes",
+    "note": "Windows, Mac and Linux agents; package lists automated Windows and Mac OS patching (snippet); remote via ScreenConnect.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Linux devices supported for monitoring/scripting (bash); Linux OS patching not found.",
+    "source": "https://www.connectwise.com/platform/rmm"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Manages servers and workstations; NOC add-on offers 24/7 server monitoring.",
+    "source": "https://www.connectwise.com/platform/rmm"
+   },
+   "20": {
+    "value": "partial",
+    "note": "No native MDM; Microsoft Intune integration listed.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "21": {
+    "value": "yes",
+    "note": "1,000+ alerts, customizable thresholds and suppression rules, SNMP for network/IoT devices, live topology mapping; deeper Network Monitoring and Management (Auvik-based) is an add-on. Maintenance windows not found.",
+    "source": "https://www.connectwise.com/platform/rmm/monitoring-alerting"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Custom PowerShell/batch/bash scripts, hundreds of pre-built tasks (300+ free scripts added Nov 2025), policies by client/site/device group, ConnectWise RPA.",
+    "source": "https://www.connectwise.com/platform/rmm/it-automation"
+   },
+   "23": {
+    "value": "partial",
+    "note": "Security dashboards included; Security360 integrations with Microsoft Defender for Business, Bitdefender, SentinelOne, Sophos, Webroot, Acronis EDR; BitLocker/LAPS not found.",
+    "source": "https://www.connectwise.com/company/press/releases/connectwise-expands-asio-platform-with-security360-backup360"
+   },
+   "24": {
+    "value": "partial",
+    "note": "Package says vulnerability management is included within the Backup and Security dashboards; dedicated scanning is the separate ConnectWise Vulnerability Management product.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "25": {
+    "value": "partial",
+    "note": "Backup dashboard integrations (Acronis, Axcient, ConnectWise SaaS Backup, Datto, Veeam); BCDR products sold separately.",
+    "source": "https://www.connectwise.com/platform/bcdr/backup-dashboard"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Integration with ConnectWise PSA (separate product); alerts can auto-create PSA tickets.",
+    "source": "https://www.connectwise.com/platform/rmm/monitoring-alerting"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Reports and Dashboards (formerly BrightGauge) included for operational reporting and analytics.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "28": {
+    "value": "partial",
+    "note": "ConnectWise RMM is cloud-native SaaS; ConnectWise Automate (the legacy lineage) offers on-premises or cloud hosting.",
+    "source": "https://www.connectwise.com/platform/automate"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Quote only ('Request RMM Pricing'); unit (per endpoint/technician) not stated; no free tier found.",
+    "source": "https://www.connectwise.com/rmm-packages"
+   },
+   "30": {
+    "value": "yes",
+    "note": "Partner API via the ConnectWise Developer Portal (token auth, gated docs); RMM page cites an API for alerts, scripts, device data and tickets.",
+    "source": "https://developers.cloudservices.connectwise.com/Guides/Authentication"
+   }
+  },
+  "ConnectWise ScreenConnect": {
+   "1": {
+    "value": "yes",
+    "note": "Unattended access agents: 10 on One, unlimited on Standard/Premium.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "2": {
+    "value": "yes",
+    "note": "Ad-hoc support sessions via session link or email invitation from the Host page.",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Host_page/Invite_a_guest_to_join_a_session"
+   },
+   "3": {
+    "value": "partial",
+    "note": "Marketing says technicians connect through any web browser and supported browsers are listed, but the host is a native/Java client per host requirements (snippet).",
+    "source": "https://www.screenconnect.com/on-premise"
+   },
+   "4": {
+    "value": "yes",
+    "note": "Select a single monitor or all monitors (Windows/macOS), optionally split into separate windows (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Host_client/View_menu"
+   },
+   "5": {
+    "value": "yes",
+    "note": "Recording on Standard, video auditing on Premium; Extended Auditing records all sessions server-side (30-min clips), AVI download from Audit page; PCI guidance retains logs/video for a year via database plans (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Administration_page/Audit_page/Enable_extended_auditing"
+   },
+   "6": {
+    "value": "yes",
+    "note": "In-session chat in all tiers.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "7": {
+    "value": "yes",
+    "note": "File transfer in all tiers; host and guest-initiated transfers configurable (snippet).",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "8": {
+    "value": "yes",
+    "note": "Share Clipboard command; admins can disable clipboard capture entirely or off-by-default (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Supported_extensions/Administration/Advanced_Configuration_Editor?psa=1"
+   },
+   "9": {
+    "value": "yes",
+    "note": "Temporary host passes can grant a view-only mode; Suspend My Input in the host client (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Host_page/Create_a_temporary_host_pass_to_join_a_session"
+   },
+   "10": {
+    "value": "yes",
+    "note": "Consent Required per session or by removing HostSessionWithoutConsent from a role; consent valid 3600 s by default; auto-consent when no user is logged in (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Knowledge_base/Prompt_guest_for_consent_before_connecting_to_a_remote_machine"
+   },
+   "11": {
+    "value": "yes",
+    "note": "TransferSession permission transfers a session between technicians; multiple hosts can join; concurrent tech licensing (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Administration_page/Security_page/Define_user_roles_and_permissions/List_of_role-based_security_permissions"
+   },
+   "12": {
+    "value": "partial",
+    "note": "Commands tab runs elevated commands on Windows/Linux/Mac but is 'not a true terminal' (10 s default timeout, 10,000-char output); Backstage gives full PowerShell/CMD (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Host_page/Run_a_command_from_the_Host_page"
+   },
+   "13": {
+    "value": "yes",
+    "note": "Backstage mode (Standard+): file manager, PowerShell, CMD, Registry Editor, Event Viewer, Services; Remote Diagnostics Toolkit extension adds Processes, Software, Event Log, Services, Updates (snippet).",
+    "source": "https://docs.connectwise.com/ConnectWise_ScreenConnect_Documentation/Get_started/Host_client/View_menu/Backstage_mode"
+   },
+   "14": {
+    "value": "no",
+    "note": "Remote support/access product; no OS patch management in its feature or pricing pages (Remote Diagnostics Toolkit only lists Updates).",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "15": {
+    "value": "no",
+    "note": "Not a patch/endpoint management product; no feature-upgrade management.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "16": {
+    "value": "no",
+    "note": "No third-party patching catalog; remote support product only.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "17": {
+    "value": "partial",
+    "note": "Remote access/support to macOS (current and previous two versions); no macOS management or patching.",
+    "source": "https://www.screenconnect.com/features/compatibility"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Remote access/support to Linux (x86_64, glibc 2.17+); no Linux management or patching.",
+    "source": "https://www.screenconnect.com/features/compatibility"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Windows Server 2016, 2019, 2022 and 2025 supported.",
+    "source": "https://www.screenconnect.com/features/compatibility"
+   },
+   "20": {
+    "value": "no",
+    "note": "No MDM; iOS/Android guest clients (Standard+) for screen sharing/control and mobile technician apps only.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "21": {
+    "value": "partial",
+    "note": "No RMM monitoring; offline-machine notification extensions only.",
+    "source": "https://www.screenconnect.com/features/extensions"
+   },
+   "22": {
+    "value": "partial",
+    "note": "Shared Command Toolbox, run commands/tools on multiple machines, event-triggered automations in extensions; no time-based scheduling found.",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Get_started/Host_page/Run_a_command_or_toolbox_item_on_multiple_machines"
+   },
+   "23": {
+    "value": "no",
+    "note": "Remote support product; no AV/EDR health, BitLocker or LAPS management documented.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "24": {
+    "value": "no",
+    "note": "No vulnerability management; remote support product.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "25": {
+    "value": "no",
+    "note": "No backup product or integration documented; remote support product.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Integrations with ConnectWise PSA (sessions from tickets, time entries, video links), ServiceNow, Zendesk, Freshdesk; Autotask/HaloPSA not confirmed. No native ticketing.",
+    "source": "https://www.screenconnect.com/integrations"
+   },
+   "27": {
+    "value": "partial",
+    "note": "Audit page reports and a premium Reports/Report Manager extension for session-activity queries; no dashboards/client-facing reports.",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Supported_extensions/Administration/Report_Manager"
+   },
+   "28": {
+    "value": "yes",
+    "note": "ScreenConnect On-premise (self-hosted), perpetual per-technician licence.",
+    "source": "https://www.screenconnect.com/on-premise"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Cloud: One $30/mo (1 session), Standard $47 and Premium $57 per concurrent tech/mo (annual), Enterprise custom; free trial, no free tier.",
+    "source": "https://www.screenconnect.com/pricing"
+   },
+   "30": {
+    "value": "partial",
+    "note": "RESTful API Manager extension (GetSessionsByName, SendCommandToSession) and extension SDK; Developers page says public API docs/developer licences are no longer provided (snippet).",
+    "source": "https://docs.connectwise.com/ScreenConnect_Documentation/Developers/RESTful_API_Manager"
+   }
+  },
+  "Syncro RMM": {
+   "1": {
+    "value": "yes",
+    "note": "Unattended remote desktop via bundled Splashtop, deployed by the Syncro agent when enabled in a policy; applies to Windows, Mac and Linux assets.",
+    "source": "https://docs.syncrosecure.com/remote-access/enable-remote-access"
+   },
+   "2": {
+    "value": "addon",
+    "note": "Splashtop SOS: technician sends a link, end user runs the streamer and reads a one-time 9-digit code; works with or without the agent; billed per enabled technician per month.",
+    "source": "https://docs.syncrosecure.com/remote-access/splashtop-sos"
+   },
+   "3": {
+    "value": "partial",
+    "note": "Backgrounding Tools (terminal, files, registry etc.) run in the browser (Chrome recommended); the Splashtop desktop session itself needs the Splashtop Viewer installed on the technician machine.",
+    "source": "https://docs.syncrosecure.com/remote-access/splashtop-sos"
+   },
+   "4": {
+    "value": "partial",
+    "note": "Multi-monitor toggling and a Multi-Window mode are documented, but unlocked only on the Team plan (snippet of the legacy docs.syncromsp.com page).",
+    "source": "https://docs.syncromsp.com/remotely-access-a-machine"
+   },
+   "5": {
+    "value": "partial",
+    "note": "Automatic recording of remote sessions is a Team-plan feature, not in Core; retention/playback details not stated by Syncro (Splashtop records locally).",
+    "source": "https://syncrosecure.com/pricing-packages/"
+   },
+   "6": {
+    "value": "yes",
+    "note": "In-session chat window for technician input listed among Splashtop session features (snippet of legacy docs page).",
+    "source": "https://docs.syncromsp.com/remotely-access-a-machine"
+   },
+   "7": {
+    "value": "yes",
+    "note": "Secure file transfer in both plans; Backgrounding Tools File System uploads/downloads files and folders without a desktop session.",
+    "source": "https://docs.syncrosecure.com/en_US/remote-access/backgrounding-tools"
+   },
+   "8": {
+    "value": "unknown",
+    "note": "No official page found describing clipboard sync controls.",
+    "source": null
+   },
+   "9": {
+    "value": "unknown",
+    "note": "No official page found describing a view-only session mode.",
+    "source": null
+   },
+   "10": {
+    "value": "yes",
+    "note": "Optional \"Require Client Permission For Remote Access\" popup (Accept/Decline, 30 s timeout with configurable outcome incl. login-screen handling); session notification popup/banner for HIPAA.",
+    "source": "https://docs.syncrosecure.com/remote-access/enable-remote-access"
+   },
+   "11": {
+    "value": "partial",
+    "note": "\"Multi-user sessions\" for Splashtop unlocked on the Team plan (snippet); no documented hand-off/transfer between technicians.",
+    "source": "https://docs.syncromsp.com/remotely-access-a-machine"
+   },
+   "12": {
+    "value": "yes",
+    "note": "Backgrounding Tools Terminal runs Command Line or PowerShell live with tab completion; Linux agent offers background CLI tools.",
+    "source": "https://docs.syncrosecure.com/en_US/remote-access/backgrounding-tools"
+   },
+   "13": {
+    "value": "yes",
+    "note": "Task Manager, Service Manager, Event Viewer, Registry Editor, File System and System Information without screen takeover (Windows-oriented; Mac agent page says backgrounding tools not supported on Mac).",
+    "source": "https://docs.syncrosecure.com/en_US/remote-access/backgrounding-tools"
+   },
+   "14": {
+    "value": "partial",
+    "note": "Per-severity Approve/Defer (up to 52 weeks)/Reject/Manual, KB exclusions, daily/weekly/monthly schedule, run-after-boot, four reboot options incl. prompt-then-reboot-by; no rings/staged rollout documented (separate policies only).",
+    "source": "https://docs.syncrosecure.com/windows-update-management"
+   },
+   "15": {
+    "value": "partial",
+    "note": "Windows Update module cannot install feature updates; Syncro supplies feature-update scripts in the community library and a Win10->Win11 upgrade doc.",
+    "source": "https://docs.syncrosecure.com/scripting-apis/update-win10to11"
+   },
+   "16": {
+    "value": "partial",
+    "note": "Chocolatey-based Third-Party Patch Management policy with per-app modes (e.g. UPDATE IF PRESENT, DO NOT INSTALL), Windows only; no catalog size or app list published on the page.",
+    "source": "https://docs.syncrosecure.com/policies/3p-patch-management"
+   },
+   "17": {
+    "value": "partial",
+    "note": "Mac agent for current + 3 prior macOS (12-27, Intel/ARM) with scripts (bash); no OS or third-party patching and no backgrounding tools on Mac; Splashtop remote applies to Mac.",
+    "source": "https://docs.syncrosecure.com/agents-alerts-automations/mac-agent"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Linux agent (RHEL, Ubuntu LTS; x64/arm64) with Splashtop GUI access, background CLI and monitoring; patching only via scripted fleet-wide updates, not a patch module.",
+    "source": "https://docs.syncrosecure.com/agents-alerts-automations/work-with-the-syncro-linux-agent"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Agent on Windows Server 2012 R2 and newer (Server Core not compatible); Windows updates on Server 2012 R2-2025.",
+    "source": "https://docs.syncrosecure.com/supported-versions"
+   },
+   "20": {
+    "value": "no",
+    "note": "Syncro does not manage phones; its own comparison article says it pairs with Intune for mobile. The Syncro mobile app is a technician app (snippet).",
+    "source": "https://syncrosecure.com/blog/unified-endpoint-management-tools/"
+   },
+   "21": {
+    "value": "yes",
+    "note": "Event Log policies, process/service monitors with threshold+duration, SNMP OID monitors (60 s), per-alert mute, asset maintenance mode (5 min-7 days, bulk), automated remediations (convert to ticket, run script, email, Slack); no multi-level escalation chain documented.",
+    "source": "https://docs.syncrosecure.com/agents-alerts-automations/automated-remediation"
+   },
+   "22": {
+    "value": "yes",
+    "note": "PowerShell/Batch/VBScript/bash scripts, community script library, scheduled scripts in policies (15 min to monthly), setup scripts; policy folders cascade with additive inheritance.",
+    "source": "https://docs.syncrosecure.com/policies/policy-builder"
+   },
+   "23": {
+    "value": "partial",
+    "note": "Managed Bitdefender GravityZone (incl. EDR/MDR bundle, North America accounts only), managed Microsoft Defender, Huntress integration; BitLocker status and recovery keys on asset page (Oct 2026); LAPS not found.",
+    "source": "https://docs.syncrosecure.com/2026/october-2026-release-notes"
+   },
+   "24": {
+    "value": "no",
+    "note": "Syncro CTO stated in the April 2026 release webinar that Syncro lacks a native vulnerability scanner and pointed to ThreatDown/Bitdefender in the App Center (snippet); M365 Snapshot/baselines assess tenant config, not CVEs.",
+    "source": "https://syncrosecure.com/resources/syncro-april-2026-release-webinar/"
+   },
+   "25": {
+    "value": "addon",
+    "note": "Syncro Cloud Backup for Microsoft 365 (Exchange, OneDrive, SharePoint, Teams) at $1.90/user/month; no endpoint/server backup integrations on the integrations page.",
+    "source": "https://syncrosecure.com/pricing-packages/"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Native PSA in both plans: ticketing, estimates, invoicing, payments, recurring billing; alerts become tickets in the shared database.",
+    "source": "https://syncrosecure.com/pricing-packages/"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Executive Summary (customer-facing) and Internal report builders with block templates, scheduled reports, Power BI templates; Team adds real-time ticket dashboard.",
+    "source": "https://docs.syncrosecure.com/reporting/report-builders"
+   },
+   "28": {
+    "value": "no",
+    "note": "Vendor describes Syncro as cloud-native, managed through a web console with no servers to add; no self-hosted edition on official pages.",
+    "source": "https://syncrosecure.com/blog/how-cloud-based-rmm/"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Per technician with unlimited endpoints: Core $129/user/mo annual ($159 monthly), Team $179 ($209); no free tier, 14-day trial.",
+    "source": "https://syncrosecure.com/pricing-packages/"
+   },
+   "30": {
+    "value": "yes",
+    "note": "REST API (Swagger, 30+ entities) with permission-based tokens; integrations incl. Huntress, ScreenConnect, TeamViewer, IT Glue, Hudu, Pax8, Domotz, Zapier, Power BI, Microsoft 365.",
+    "source": "https://docs.syncrosecure.com/scripting-apis/syncro-rest-api"
+   }
+  },
+  "Atera": {
+   "1": {
+    "value": "yes",
+    "note": "Unattended remote via bundled Splashtop (unattended by default) and AnyDesk depending on plan; TeamViewer and ScreenConnect integrations (snippet; support site blocks fetches).",
+    "source": "https://support.atera.com/hc/en-us/articles/115001957308-Splashtop-remote-access"
+   },
+   "2": {
+    "value": "partial",
+    "note": "Splashtop SOS for agentless devices: end user runs SOS app from sos.splashtop.com and gives a single-session 9-digit code; not included in the Atera subscription (bring your own licence) (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/115003075568-Splashtop-SOS-on-demand-remote-support"
+   },
+   "3": {
+    "value": "unknown",
+    "note": "No official page found confirming a browser-only technician viewer; Splashtop/AnyDesk sessions use their apps.",
+    "source": null
+   },
+   "4": {
+    "value": "partial",
+    "note": "Standard Splashtop shows one screen at a time; multi-monitor needs Splashtop Premium (paid add-on) (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/23312365115676-Work-From-Home-FAQ"
+   },
+   "5": {
+    "value": "partial",
+    "note": "Recording requires Splashtop Premium (stored locally on the technician machine) or AnyDesk; SOS has no recording; connection activity in the audit log (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/10811809441564-Remote-access-FAQ"
+   },
+   "6": {
+    "value": "yes",
+    "note": "Splashtop module includes chat with the end user during sessions (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/115001957308-Splashtop-remote-access"
+   },
+   "7": {
+    "value": "yes",
+    "note": "Splashtop file transfer, plus the background File transfer tool to search, upload, download and delete files (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/15621576353180-The-Customer-page"
+   },
+   "8": {
+    "value": "unknown",
+    "note": "No official page found describing clipboard sync controls.",
+    "source": null
+   },
+   "9": {
+    "value": "unknown",
+    "note": "No view-only option found in Atera Splashtop documentation.",
+    "source": null
+   },
+   "10": {
+    "value": "yes",
+    "note": "Splashtop attended access setting requests end-user permission to connect, enforceable via configuration policies (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/360014755839-Splashtop-attended-access-Request-permission-to-connect-remotely"
+   },
+   "11": {
+    "value": "unknown",
+    "note": "No official page found on transferring or sharing sessions between technicians.",
+    "source": null
+   },
+   "12": {
+    "value": "yes",
+    "note": "Terminal access for CMD, PowerShell, Terminal and SSH under role permissions (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/218007917-Roles-and-permissions"
+   },
+   "13": {
+    "value": "yes",
+    "note": "Manage tools: Task Manager (Windows; limited on Mac), Service Manager, Event Viewer, Registry Editor, File transfer/explorer, PowerShell (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/15621576353180-The-Customer-page"
+   },
+   "14": {
+    "value": "partial",
+    "note": "IT automation profiles: Always approve or Postpone up to 30 days, patch approval, schedules, Reboot-if-needed with configuration-policy restart rules (delays, active hours, forced after ignored prompts); no rings documented (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/10895690966428-Patch-management-and-IT-automation-FAQ"
+   },
+   "15": {
+    "value": "yes",
+    "note": "Automation profile option \"Upgrade to latest Windows 11 build\" (and Windows 10), with eligibility and licence checks; mandatory restart (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/360017733079-Windows-version-updates-and-upgrades"
+   },
+   "16": {
+    "value": "yes",
+    "note": "Third-party updates via WinGet (Windows) and Homebrew (Mac); named apps incl. Chrome, Firefox, Edge, Acrobat Reader DC, Notepad++, Dropbox, TeamViewer, VLC, 7-Zip; no total count (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/360015462840-Automate-software-patching-via-automation-profiles"
+   },
+   "17": {
+    "value": "yes",
+    "note": "Mac agent (macOS 14/15/26), recommended Mac updates in patch profiles, Homebrew app updates, Splashtop to Mac agents (snippet). Detail partly from the 2026-12-10 lead file; page re-surfaced in search but not re-fetched (403).",
+    "source": "https://support.atera.com/hc/en-us/articles/10799709643804-Atera-agent-FAQ"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Linux agent (Debian, Ubuntu, CentOS Stream, RHEL, Rocky); APT patching only on Ubuntu 18+/Debian 11+ and cannot be postponed; Linux remote-desktop support not confirmed (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/360015433133-View-available-and-installed-patches-and-packages"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Agent supports Windows Server 2019-2025 (x64 only) (snippet). Detail partly from the 2026-12-10 lead file; page re-surfaced in search but not re-fetched (403).",
+    "source": "https://support.atera.com/hc/en-us/articles/10799709643804-Atera-agent-FAQ"
+   },
+   "20": {
+    "value": "addon",
+    "note": "No native MDM; mobile devices cannot run the agent. MDM via Miradore (GoTo) integration as a paid add-on (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/15641901585308-Miradore-MDM"
+   },
+   "21": {
+    "value": "yes",
+    "note": "Threshold profiles (CPU, RAM, disk, services, event logs, SNMP) with severities and Agent>Folder>Site>Global precedence; SNMP via Windows agent on subnet; snooze and Pause alerts; escalation chains not documented (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/22684848202780-Alerts-FAQ"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Scripts (PowerShell, Batch, Shell) for Windows/Mac/Linux, moderated Shared Script Library, scheduled IT automation profiles, AI Copilot script generation (snippet). Detail partly from the 2026-12-10 lead file; page re-surfaced in search but not re-fetched (403).",
+    "source": "https://support.atera.com/hc/en-us/articles/23346314457628-Scripts-FAQ"
+   },
+   "23": {
+    "value": "partial",
+    "note": "Integrations with Bitdefender GravityZone (incl. EDR add-on), Webroot, Emsisoft (Atera pages); BitLocker only via scripts (no built-in enablement); LAPS not found (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/360017260779-Atera-and-Bitdefender-additional-add-ons"
+   },
+   "24": {
+    "value": "partial",
+    "note": "Network Discovery maps open ports to CVEs (Windows agent only); patch dashboard shows CVSS 3.1 for Windows patches; endpoint CVE management via Vicarius add-on (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/19246548331804-Atera-and-Vicarius"
+   },
+   "25": {
+    "value": "addon",
+    "note": "No native backup; Acronis (pay-as-you-go) and Axcient integrations (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/4406265862684-Atera-and-Axcient"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Native PSA: ticketing, customer portal, contracts, billing/invoicing (MSP edition) with QuickBooks/Xero sync (snippet). Detail partly from the 2026-12-10 lead file; page re-surfaced in search but not re-fetched (403).",
+    "source": "https://support.atera.com/hc/en-us/articles/10875484776604-Atera-FAQ"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Operational and analytical reports; advanced reports emailed one-time or recurring to technicians and customers; custom (Explore) reports only on Power/Superpower/Master/Enterprise (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/6461075581468-Schedule-advanced-reports"
+   },
+   "28": {
+    "value": "no",
+    "note": "Support article: Atera is a pure SaaS solution with no on-premise version; hosted on Microsoft Azure (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/205116338-Can-I-install-your-software-locally-on-premise"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Per technician with unlimited devices/customers; MSP tiers Pro $129, Growth $159/$179 (sources conflict), Power $209, Superpower quote; free trial, no free tier found (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/22825846191260-Atera-Subscription-FAQ"
+   },
+   "30": {
+    "value": "yes",
+    "note": "REST API included after trial; legacy API keys deprecated 2027-01-26; App Center integrations (snippet).",
+    "source": "https://support.atera.com/hc/en-us/articles/11071761826844-API-FAQ"
+   }
+  },
+  "SuperOps": {
+   "1": {
+    "value": "yes",
+    "note": "Unattended via bundled Splashtop (streamer auto-installed by the agent), native ISL Online, plus TeamViewer and ConnectWise Control integrations.",
+    "source": "https://superops.com/rmm/remote-access"
+   },
+   "2": {
+    "value": "yes",
+    "note": "Remote-access page says the bundled Splashtop subscription includes Splashtop SOS (and Premium, WFH) at no cost; ISL Online also offers end-user support.",
+    "source": "https://superops.com/rmm/remote-access"
+   },
+   "3": {
+    "value": "unknown",
+    "note": "No official page found describing a browser-only technician remote-desktop viewer.",
+    "source": null
+   },
+   "4": {
+    "value": "partial",
+    "note": "Multi-monitor listed as a Splashtop Premium feature (for MSP admins/technicians) and in the ISL Online integration.",
+    "source": "https://support.superops.com/en/articles/8795848-setting-up-splashtop-premium"
+   },
+   "5": {
+    "value": "yes",
+    "note": "Session recording via Splashtop (Premium per support article) and ISL Online \"comprehensive session logs and recordings\"; retention not stated.",
+    "source": "https://superops.com/media-release/superops-isl-online-integration-remote-support"
+   },
+   "6": {
+    "value": "yes",
+    "note": "Chat during Splashtop remote sessions.",
+    "source": "https://superops.com/marketplace/splashtop"
+   },
+   "7": {
+    "value": "yes",
+    "note": "File transfer in Splashtop and ISL Online sessions; remote File Explorer on Windows/Mac/Linux.",
+    "source": "https://superops.com/marketplace/splashtop"
+   },
+   "8": {
+    "value": "unknown",
+    "note": "No official page found describing clipboard sync controls.",
+    "source": null
+   },
+   "9": {
+    "value": "unknown",
+    "note": "No official page found describing a view-only session mode.",
+    "source": null
+   },
+   "10": {
+    "value": "unknown",
+    "note": "Official pages found do not describe end-user consent prompts for SuperOps remote sessions.",
+    "source": null
+   },
+   "11": {
+    "value": "unknown",
+    "note": "No official page found on session transfer between technicians (Splashtop Premium lists concurrent sessions only).",
+    "source": null
+   },
+   "12": {
+    "value": "yes",
+    "note": "Terminal on Windows, Mac and Linux; separate SSH terminal for network devices.",
+    "source": "https://support.superops.com/en/articles/8544174-feature-comparison-for-windows-mac-and-linux-os-management"
+   },
+   "13": {
+    "value": "yes",
+    "note": "Processes (all OSes), Windows services / daemons, Registry Editor (Windows), File Explorer (all), Event log (Windows only).",
+    "source": "https://support.superops.com/en/articles/8544174-feature-comparison-for-windows-mac-and-linux-os-management"
+   },
+   "14": {
+    "value": "partial",
+    "note": "Approve/Manual/Reject/Defer statuses, deferral (e.g. 7 days) suggested for testing, reboot options for logged-in/out users, manual>policy>global override precedence; no rings documented.",
+    "source": "https://support.superops.com/en/articles/6740764-how-to-defer-patch-deployment"
+   },
+   "15": {
+    "value": "unknown",
+    "note": "No official page found on Windows 10->11 / feature-update upgrade management.",
+    "source": null
+   },
+   "16": {
+    "value": "yes",
+    "note": "Chocolatey and WinGet on Windows, Homebrew on macOS/Linux; 19 named Chocolatey apps incl. Chrome, Firefox, Zoom, Teams, 7-Zip, Notepad++, VLC, Foxit, Dropbox, LibreOffice; no total count.",
+    "source": "https://support.superops.com/en/articles/6632104-how-to-use-third-party-software-management-in-superops"
+   },
+   "17": {
+    "value": "yes",
+    "note": "Mac agent with patch management, terminal, file explorer, Splashtop and ConnectWise Control; macOS MDM in Super Plus.",
+    "source": "https://support.superops.com/en/articles/8544174-feature-comparison-for-windows-mac-and-linux-os-management"
+   },
+   "18": {
+    "value": "yes",
+    "note": "Linux agent (Ubuntu, Fedora, Debian, RHEL, SUSE), terminal, Splashtop; Linux OS patching article lists Ubuntu, Debian, RHEL, CentOS, Fedora, SUSE (an older comparison table still shows Linux patching unsupported).",
+    "source": "https://support.superops.com/en/articles/13859601-patch-management-for-linux-os-devices"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Windows Server 2016 and later fully supported; 2012 R2 frozen (snippet).",
+    "source": "https://support.superops.com/en/articles/12068179-defining-support-for-operating-systems-nearing-end-of-life"
+   },
+   "20": {
+    "value": "partial",
+    "note": "MDM for iOS/iPadOS, Android and macOS (ABM, zero-touch, BYOD, lost mode) only in the Super Plus / Prime Plus tier.",
+    "source": "https://superops.com/pricing?prod=msp"
+   },
+   "21": {
+    "value": "yes",
+    "note": "Default/custom monitors, event-count thresholds (Mar/Apr 2026), cooling-off suppression, SNMP/ICMP network monitoring (advanced alerting in Super Plus), alerts can create tickets; escalation chains not documented.",
+    "source": "https://support.superops.com/en/articles/8866670-faqs-network-monitoring"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Script library, scheduled scripts at global/client/site/asset level, hierarchical Global>Client>Site>Asset policies and advanced policy inheritance.",
+    "source": "https://support.superops.com/en/articles/7054997-using-scripts-in-superops"
+   },
+   "23": {
+    "value": "yes",
+    "note": "Integrations: SentinelOne, Sophos, Huntress, Bitdefender, ESET, Emsisoft, ThreatDown, Webroot, Guardz; BitLocker encryption status monitored on Windows; LAPS not found.",
+    "source": "https://superops.com/pricing?prod=msp"
+   },
+   "24": {
+    "value": "partial",
+    "note": "Patching uses CVSS severity to prioritise; no dedicated endpoint CVE scanner found in official docs (snippet).",
+    "source": "https://superops.com/blog/cloud-based-patch-management"
+   },
+   "25": {
+    "value": "partial",
+    "note": "No native backup; integrations with Axcient, Acronis and Dropsuite.",
+    "source": "https://superops.com/pricing?prod=msp"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Native PSA bundled with RMM in Super and Super Plus plans.",
+    "source": "https://superops.com/pricing?prod=msp"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Default and custom dashboards, PDF reports, report sharing, scheduled and data reports.",
+    "source": "https://superops.com/pricing?prod=msp"
+   },
+   "28": {
+    "value": "no",
+    "note": "SuperOps states it is a fully cloud-based RMM/PSA operating entirely through the cloud (snippet).",
+    "source": "https://superops.com/seven-benefits-of-cloud-based-rmm"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Pricing page: per endpoint per month, unlimited technicians, 150-endpoint minimum, price on request; free trial, no free tier. Some SuperOps blogs still quote per-technician prices.",
+    "source": "https://superops.com/pricing?prod=msp"
+   },
+   "30": {
+    "value": "yes",
+    "note": "GraphQL API (RMM and PSA) with developer portal, US/EU endpoints, MCP access; marketplace integrations.",
+    "source": "https://developer.superops.com/"
+   }
+  },
+  "N-able N-central": {
+   "1": {
+    "value": "yes",
+    "note": "Take Control (N-able native) plus Remote Desktop, SSH, Telnet, web page or custom connections from N-central.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "2": {
+    "value": "yes",
+    "note": "Take Control attended sessions via downloaded applet, PIN connect to unenrolled devices and emailed session links (Take Control product comparison page).",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "3": {
+    "value": "no",
+    "note": "Docs state the Take Control Viewer must be installed on the device initiating the session; the browser hands off to the installed app.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/MSPA/MSPC_InstallViewer.htm"
+   },
+   "4": {
+    "value": "yes",
+    "note": "Dynamic multi-monitor support, 4K, monitor switch button in viewer.",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "5": {
+    "value": "yes",
+    "note": "Session recording stored locally for Take Control and the integrated editions (cloud storage up to two years only in standalone Take Control Plus).",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "6": {
+    "value": "yes",
+    "note": "In-session and pre-session chat, VoIP and remote audio.",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "7": {
+    "value": "yes",
+    "note": "File transfer via copy/paste and drag-and-drop; Direct Support File System tool.",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "8": {
+    "value": "partial",
+    "note": "Only documented control is that clipboard contents are cleared at the end of each session; no per-direction sync policy found.",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "9": {
+    "value": "partial",
+    "note": "No explicit view-only mode; blocking the remote keyboard and mouse is the closest documented option.",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "10": {
+    "value": "yes",
+    "note": "Request User Permission per device or via Remote Control Defaults, with display duration and timeout-allow option.",
+    "source": "https://documentation.n-able.com/N-central/troubleshooting/Content/kb/Take-Control-for-N-central-Enabling-Request-User-Permission-before-Connecting.htm"
+   },
+   "11": {
+    "value": "yes",
+    "note": "Transfer sessions between technicians and technician screen sharing.",
+    "source": "https://www.n-able.com/products/take-control/compare-versions"
+   },
+   "12": {
+    "value": "yes",
+    "note": "Direct Support Command Prompt session in the N-central UI with saved history; Take Control offers PowerShell/CMD as SYSTEM.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Devices/Direct%20Support/DS_CMD_Prompt.htm"
+   },
+   "13": {
+    "value": "yes",
+    "note": "Direct Support Tools tab: Applications, Processes, Services, Registry, File System, Command Prompt (each permissioned); event logs via the Windows Event Log monitoring service.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Devices/Devices_Tabs/DevicesTabs_Tools.htm"
+   },
+   "14": {
+    "value": "partial",
+    "note": "Manual approval by patch/device or automatic approval rules, delayed auto-approval, installs in maintenance windows; no rings; new unified Windows patch policies (Nov 2026) plan \"Approval Delays\".",
+    "source": "https://status.n-able.com/2026/11/18/one-patch-policy-experience-now-across-windows-macos-and-linux/"
+   },
+   "15": {
+    "value": "yes",
+    "note": "Windows 11 upgrades through Patch Management Engine; PME 2.14.3 (Nov 2026) adds Windows 11 26H2 via Enablement Package (snippet).",
+    "source": "https://status.n-able.com/2021/11/25/windows-11-upgrade-via-patch-management-n-central/"
+   },
+   "16": {
+    "value": "yes",
+    "note": "New engine launched (public preview, July 2026) with 550+ managed third-party applications across Windows, macOS and Linux (earlier 340+); 2022 additions name Edge, LibreOffice, Dropbox, Webex, Bitwarden, Docker Desktop.",
+    "source": "https://status.n-able.com/2026/07/24/ai-accelerated-vulnerability-and-patch-management/"
+   },
+   "17": {
+    "value": "yes",
+    "note": "Agent on macOS 12-26; Patch Management for Apple (OS, App Store, third-party); Device Management for Apple profiles; Take Control on Mac.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Deploying/Agent/Agents_SupportedOSs.html"
+   },
+   "18": {
+    "value": "yes",
+    "note": "Agent on AlmaLinux 9, RHEL/CentOS 7-9, Ubuntu 20.04-24, Debian 11/12; Linux patch management (preview in 2025.4, policies GA); SSH remote.",
+    "source": "https://documentation.n-able.com/N-central/Release_Notes/RC/Content/N-central_2025.4_Release_Notes.htm"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Windows Server 2012 R2 through 2025 supported.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Deploying/Agent/Agents_SupportedOSs.html"
+   },
+   "20": {
+    "value": "partial",
+    "note": "iOS/iPadOS (and macOS) via Device Management for Apple with APNs and Apple Business Manager; legacy MDM (incl. Android) retired, Intune suggested for Android; Intune integration listed.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/dma/add_ios_device.htm"
+   },
+   "21": {
+    "value": "yes",
+    "note": "Services/service templates with thresholds, SNMP and syslog, Windows Event Log service, downtime maintenance windows, suspend/suppress escalations, correlated notifications, PSA tickets.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Devices/Devices_Downtime_Maint_window.htm"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Automation Manager (drag-and-drop, PowerShell 7 object), script repository, rules/filters and recurring scheduled tasks, tag-based policies.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "23": {
+    "value": "yes",
+    "note": "SentinelOne-based EDR integration, Security Manager AV Defender, Disk Encryption Manager (BitLocker, recovery code retrieval); LAPS not found.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "24": {
+    "value": "yes",
+    "note": "Endpoint Remediation / Vulnerability Management: CVE details, exploitability, Security Insights dashboard, third-party patch remediation (public preview, N-central 26.2+); Windows OS patching in it \"coming soon\".",
+    "source": "https://status.n-able.com/2026/07/24/ai-accelerated-vulnerability-and-patch-management/"
+   },
+   "25": {
+    "value": "addon",
+    "note": "Cove Data Protection (N-able, separate product) for servers, workstations, M365, Windows/macOS/Linux, integrated into N-central; also N-able Backup.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "26": {
+    "value": "yes",
+    "note": "No native PSA; built-in integrations with Autotask, ConnectWise, MSP Manager, Marval, Tigerpaw, HaloPSA and a custom PSA integration.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Customisable online reports, Report Manager, Power BI analytics dashboards, dashboards per customer.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "28": {
+    "value": "yes",
+    "note": "On-premises (own hardware, AWS, Azure) or N-able hosted.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Per-device licensing (Professional per device class for MSPs, per individual device internal; restricted Essential mode); quote only; 30-day trial, no free tier found.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/ReleaseDocs/Install_Config/Professional-Essential-Licenses.htm"
+   },
+   "30": {
+    "value": "yes",
+    "note": "REST and classic (SOAP) APIs; PSA, Intune, SentinelOne, Cove integrations.",
+    "source": "https://documentation.n-able.com/N-central/userguide/Content/Introduction-GettingStarted/Features-and-functionality.htm"
+   }
+  },
+  "N-able N-sight": {
+   "1": {
+    "value": "yes",
+    "note": "Take Control is built in. It connects from All Devices to monitored Windows servers, Windows workstations and Macs. The remote support page says it covers both live and behind-the-scenes (unattended) work.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/feature_list.htm"
+   },
+   "2": {
+    "value": "yes",
+    "note": "Take Control Fast Assist gives the end user a 9-digit PIN to enter at startcontrol.com, or a download URL. It needs a standalone Take Control account and the 'Attended Take Control' role permission.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/take-control/take-control-create-fast-assist-session.htm"
+   },
+   "3": {
+    "value": "no",
+    "note": "An N-able KB says the Take Control Viewer must be installed on the technician's machine to run sessions (Windows and Mac viewers; the Linux viewer is a manual install). Sessions launch from the web console, but no browser-only viewer was found.",
+    "source": "https://documentation.n-able.com/remote-management/troubleshooting/Content/kb/Where-can-I-download-the-Take-Control-Viewer.htm"
+   },
+   "4": {
+    "value": "yes",
+    "note": "A Monitor menu lists the active monitors and lets the technician switch between them during a session. Full multi-monitor support in N-sight was announced in December 2024.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/take-control/take-control-multi-monitor-support.htm"
+   },
+   "5": {
+    "value": "partial",
+    "note": "The viewer can record sessions (FLV, to a selectable local folder), and a Take Control report lists session times. No server-side retention or central playback is documented for N-sight.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/take-control/take-control-options.htm"
+   },
+   "6": {
+    "value": "yes",
+    "note": "Live chat runs inside sessions. User Chat also offers two-way chat with a logged-on user outside a remote session.",
+    "source": "https://www.n-able.com/products/n-sight-rmm/remote-support"
+   },
+   "7": {
+    "value": "yes",
+    "note": "Take Control has drag-and-drop file transfer. Remote Background Manager Advanced also has File Transfer on Windows and macOS.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/rbm_overview.htm"
+   },
+   "8": {
+    "value": "yes",
+    "note": "The viewer options list Shared Clipboards (local/remote sync) and advanced copy-paste for locked machines. The product page cites automatic clipboard clearing after sessions.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/take-control/take-control-options.htm"
+   },
+   "9": {
+    "value": "partial",
+    "note": "View Only mode (Shift+Ctrl+L, disables local input) is documented for the Take Control product in general. No N-sight-specific page confirms it.",
+    "source": "https://documentation.n-able.com/takecontrol/troubleshooting/Content/kb/Take-Control-How-to-enable-disable-View-Only-mode-on-a-remote-support-session.htm"
+   },
+   "10": {
+    "value": "yes",
+    "note": "Take Control policies (Settings > Take Control > Policy > Security) have Request User Permission with custom prompt text, a timeout, and a choice to allow or deny when no one answers.",
+    "source": "https://documentation.n-able.com/remote-management/troubleshooting/Content/kb/Take-Control-N-able-Enable-Request-User-Permission.htm"
+   },
+   "11": {
+    "value": "partial",
+    "note": "Take Control can Invite To Join or Transfer To another technician. This is documented for the Take Control product; transfer needs Take Control Plus and only works from the Windows Console. Not confirmed for N-sight's integrated Take Control.",
+    "source": "https://documentation.n-able.com/takecontrol/userguide/Content/Share-support-session-with-another-technician.htm"
+   },
+   "12": {
+    "value": "yes",
+    "note": "Remote Background Manager: Standard gives a Remote Command Line (Windows). Advanced gives System Shell (CMD on Windows and macOS, PowerShell on Windows).",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/rbm_overview.htm"
+   },
+   "13": {
+    "value": "yes",
+    "note": "RBM Advanced: processes, services, file transfer (Windows and macOS), Events and Remote Registry (Windows only), plus drivers, startup and Windows Updates views. Standard covers command line, process and service control on Windows.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/rbm_overview.htm"
+   },
+   "14": {
+    "value": "partial",
+    "note": "Patch approval workflow (Approve/Ignore/Uninstall per client or site), installation schedules, and reboot options Never/When Required/Always. No rings or approval-delay setting is documented for N-sight (N-central has a delay setting). A new Endpoint Remediation patch-policy experience is rolling out; Windows OS patching in it is 'coming soon' (July 2026).",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/Patch-Management/pm_approval_lifecycle.htm"
+   },
+   "15": {
+    "value": "partial",
+    "note": "Windows 11 upgrade is offered as a patch through Patch Management, set to manual approval (2021/2022 status posts). PME 2.8 added enablement-package feature updates for the N-sight agent. No current (2026) document confirms this.",
+    "source": "https://status.n-able.com/2021/11/25/windows-11-upgrade-via-patch-management-rmm/"
+   },
+   "16": {
+    "value": "yes",
+    "note": "A unified third-party patching engine (July 2026) covers 'over 550 managed third-party applications' at launch, on Windows, macOS and Linux. Classic patching is Windows-only, with its list kept off-page; 2022 additions included OpenVPN, Sumatra PDF, IrfanView, Git and Temurin JDK.",
+    "source": "https://status.n-able.com/2026/07/24/ai-accelerated-vulnerability-and-patch-management/"
+   },
+   "17": {
+    "value": "yes",
+    "note": "macOS agent with monitoring checks, scripts, Take Control and RBM Advanced, Patch Management for Apple (with a reboot dialog), and a Mac Documents backup edition.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/feature_list.htm"
+   },
+   "18": {
+    "value": "partial",
+    "note": "The Linux agent (DEB/RPM) is supported on servers only. It gives monitoring, alerting, reporting, asset data and scripts. The features summary lists Linux patching, and the 2026 third-party engine covers Linux. Take Control can reach Linux devices.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/linux_agent_installation.htm"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Windows servers are monitored and managed (Take Control, checks, patching); a supported Windows OS page exists.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/supported_operating_systems.htm"
+   },
+   "20": {
+    "value": "partial",
+    "note": "iOS devices enrolled through Apple device management (Apple Business Manager, profile deployment) appear in All Devices > Mobile Devices. No current Android MDM documentation was found.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/dma/monitor_manage_mobile_devices.htm"
+   },
+   "21": {
+    "value": "yes",
+    "note": "24x7 and daily checks: system, application, custom SNMP, script and event checks. Agentless SNMP network device monitoring. Alert policies with a consecutive-failure threshold. Maintenance Mode suppresses alerts and PSA tickets on a schedule. The network monitoring add-ons cost $29 per tech.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/maintenance_mode.htm"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Script Checks and Automated Tasks on Windows, Linux and Mac. Automation Manager is a drag-and-drop builder. N-able cites 650+ to 700+ prebuilt scripts. Monitoring templates and tag-based policy configuration apply settings to devices.",
+    "source": "https://www.n-able.com/products/n-sight-rmm/features-summary"
+   },
+   "23": {
+    "value": "yes",
+    "note": "Integrated SentinelOne EDR (Windows), Bitdefender-based Managed Antivirus, and Disk Encryption Manager, which manages BitLocker and stores recovery keys. ESET and Kaspersky integrations are listed. No LAPS documentation was found.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/feature_list.htm"
+   },
+   "24": {
+    "value": "yes",
+    "note": "Endpoint Remediation / Security Insights dashboard shows CVE details and exploitability context, with a closed loop of identify, prioritise, remediate (third-party patching) and verify, and N-zo AI guidance (July 2026).",
+    "source": "https://status.n-able.com/2026/07/24/ai-accelerated-vulnerability-and-patch-management/"
+   },
+   "25": {
+    "value": "yes",
+    "note": "Integrated Backup & Recovery based on Cove Data Protection: file, application or machine level, physical and virtual. Datto appliance monitoring is also listed.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/feature_list.htm"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Native ticketing and billing via MSP Manager: tickets, time tracking, billing, customer portal. Integrations: Autotask, ConnectWise Manage, HaloPSA, RangerMSP, RepairShopr, Accelo and others, plus email-to-ticket.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/integration.htm"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Client-facing emailed reports (Executive Summary, Daily, Weekly, Monthly), staff-only reports, a Patch Overview Report, and a BrightGauge integration for custom dashboards.",
+    "source": "https://documentation.n-able.com/remote-management/userguide/Content/feature_list.htm"
+   },
+   "28": {
+    "value": "no",
+    "note": "N-able describes N-sight as cloud-delivered, with no infrastructure to deploy. Its on-premises option is the separate N-central product.",
+    "source": "https://www.n-able.com/compare/n-sight-vs-n-central"
+   },
+   "29": {
+    "value": "partial",
+    "note": "N-able's pricing page says endpoint management uses per-device pricing on annual terms, quote only. Network monitoring add-ons are $29 per tech. The trial is capped at 10 devices. No free tier.",
+    "source": "https://www.n-able.com/pricing"
+   },
+   "30": {
+    "value": "yes",
+    "note": "REST and GraphQL APIs via the N-able developer portal, an MCP server, and '75+ out-of-the-box integrations'.",
+    "source": "https://www.n-able.com/products/n-sight-rmm"
+   }
+  },
+  "Splashtop": {
+   "1": {
+    "value": "yes",
+    "note": "Remote Support (SOS) and Enterprise: unattended access to Windows, Mac and Linux through the installed Streamer. Unattended Android is Enterprise only.",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "2": {
+    "value": "yes",
+    "note": "SOS attended support uses a 9-digit session code with no pre-installed agent, on Windows, Mac, iOS, Android and Chromebook.",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "3": {
+    "value": "partial",
+    "note": "Splashtop says the Web App connects from a browser to unattended computers with no local install, Enterprise accounts only (snippet). The web console's Connect button otherwise needs the Business app installed.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/360041209052-Use-Chromebook-to-access-your-remote-computer"
+   },
+   "4": {
+    "value": "yes",
+    "note": "Multi-to-multi monitor. Switching remote screens works on all tiers; one remote display per local monitor needs higher tiers (snippet).",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "5": {
+    "value": "yes",
+    "note": "Recording is in SOS. Enterprise adds cloud session recording, kept 90 days on Splashtop servers and played back or downloaded in the web console, by default by the team owner only. On-Prem Gateway keeps recordings 30 days (configurable).",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/14135732749595-Cloud-Session-Recording"
+   },
+   "6": {
+    "value": "yes",
+    "note": "Chat in and out of session, with in-session transcripts saved to the web console's Chat Transcript Logs (snippet).",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "7": {
+    "value": "yes",
+    "note": "Drag-and-drop and copy-paste file transfer, up to 64 GB per file in v3.2.6.0 (snippet).",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/212725323-File-Transfer"
+   },
+   "8": {
+    "value": "yes",
+    "note": "Text clipboard copy-paste is a team-level setting, and paste-clipboard-as-keystrokes is available (snippet).",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/13015244356891-Splashtop-Team-Settings"
+   },
+   "9": {
+    "value": "yes",
+    "note": "A 'View Only' toolbar option lets the technician view and annotate without control (snippet). Enterprise can also broadcast a Windows desktop view-only via a web link.",
+    "source": "https://www.splashtop.com/enterprise-"
+   },
+   "10": {
+    "value": "yes",
+    "note": "Streamer 'Request permission' setting: the user accepts or declines; after 30 s it auto-declines or auto-accepts, depending on the variant, with login-screen bypass options (snippet).",
+    "source": "https://support-splashtoponprem.splashtop.com/hc/en-us/articles/900000397406-Splashtop-Streamer-settings"
+   },
+   "11": {
+    "value": "yes",
+    "note": "Up to 3 technicians in one session (needs multiple licences). Enterprise adds session assign/reassign and transfer between channels or team members.",
+    "source": "https://www.splashtop.com/products/enterprise"
+   },
+   "12": {
+    "value": "yes",
+    "note": "Remote Command opens a background Command Prompt, PowerShell or terminal on Windows, Mac or Android devices. The Linux feature list also lists remote command.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/360005129812-Remote-Command"
+   },
+   "13": {
+    "value": "partial",
+    "note": "Background Actions: task manager, registry editor, device manager, service manager and remote command without interrupting the user. No event viewer or file browser was found among them.",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "14": {
+    "value": "addon",
+    "note": "Through the AEM add-on (also sold standalone): Windows and macOS OS patch policies with version approvals, update rings, staged rollouts and policy inheritance, 'Postpone updates', and auto-restart with a 15 to 60 minute delay.",
+    "source": "https://www.splashtop.com/products/autonomous-endpoint-management"
+   },
+   "15": {
+    "value": "partial",
+    "note": "AEM 'Core Updates', from Windows Streamer 3.7.4.3, performs major Windows upgrades (10 to 11, 22H1 to 22H2) (snippet). An older article said feature upgrades were not supported.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/35301581186459-OS-Patch-in-Endpoint-Policies"
+   },
+   "16": {
+    "value": "addon",
+    "note": "AEM Software Patch: 100+ third-party apps on Windows and macOS, under separate policies. Named apps: Chrome, Firefox, Edge, Zoom, Slack, Webex, Dropbox, Foxit Reader, Adobe Acrobat Reader, 7-Zip and VS Code. The catalogue article was 403 to fetches (snippet).",
+    "source": "https://www.splashtop.com/blog/automate-third-party-app-patch-splashtop-aem"
+   },
+   "17": {
+    "value": "yes",
+    "note": "Mac Streamer for attended and unattended remote access. AEM adds macOS OS and third-party patching, vulnerability scans and inventory.",
+    "source": "https://www.splashtop.com/products/autonomous-endpoint-management"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Remote access only: a Linux Streamer (apt/dnf) supports unattended access, remote command and reboot. AEM patching is Windows and macOS; a 2026 Splashtop comparison lists Linux patching as roadmap.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/5640339299611-Linux-feature-list"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Streamer supports Windows Server 2012 to 2022 (and 2025 per the Personal page). Server Core is not supported.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/212729003-System-Requirements"
+   },
+   "20": {
+    "value": "partial",
+    "note": "No native MDM. Attended iOS/Android support, unattended Android (Enterprise), and integrations: Intune app config for SOS, plus Jamf, MaaS360 and AppTec360 (mostly iOS view-only).",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/46267330551451-Locking-Down-the-Splashtop-SOS-Mobile-App-for-Exclusive-Team-Use-iOS-and-Android"
+   },
+   "21": {
+    "value": "partial",
+    "note": "Alert Profiles: CPU and memory threshold for a set duration, low disk, Windows Event Log event, service status, and Smart Actions triggered on alert. This is AEM or Premium/Enterprise. No SNMP/network device monitoring or escalation/maintenance-window suppression was found.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/360001840851-Configurable-Alerts-Alert-Profiles"
+   },
+   "22": {
+    "value": "partial",
+    "note": "AEM runs scripts and tasks one-to-many, scheduled or recurring, with event-triggered remediation and policy inheritance. No built-in script library was documented.",
+    "source": "https://www.splashtop.com/products/autonomous-endpoint-management"
+   },
+   "23": {
+    "value": "addon",
+    "note": "Add-ons: Splashtop Antivirus (Bitdefender) and EDR/MDR from Bitdefender, SentinelOne or CrowdStrike. Endpoint Configuration enables BitLocker with key escrow (preview), and Device Health grades encryption. No LAPS found.",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "24": {
+    "value": "yes",
+    "note": "Free Vulnerability Insights gives CVE and CISA KEV visibility with AI prioritisation. AEM continuously scans Windows and macOS and links findings to patching.",
+    "source": "https://www.splashtop.com/products/autonomous-endpoint-management"
+   },
+   "25": {
+    "value": "unknown",
+    "note": "No endpoint backup product or backup integration found (the On-Prem Gateway backup covers only its own configuration).",
+    "source": null
+   },
+   "26": {
+    "value": "yes",
+    "note": "Integrations: Freshservice, Freshdesk, Zendesk, Spiceworks, Jira, ServiceNow, Salesforce, Autotask PSA and Microsoft Teams. Enterprise adds a service-desk queue with technician grouping and session routing. No native ticketing.",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "27": {
+    "value": "partial",
+    "note": "Session logs, chat transcripts, inventory export (all or filtered), AEM dashboards, an endpoint security overview report, and SIEM log push. No scheduled or client-facing reports found.",
+    "source": "https://support-splashtopbusiness.splashtop.com/hc/en-us/articles/360005183691-How-to-Set-Up-Splashtop-Remote-Support-Premium-System-Inventory"
+   },
+   "28": {
+    "value": "yes",
+    "note": "Splashtop On-Prem is a self-hosted edition (Gateway) of Remote Access/Support/Enterprise, with its own Open API.",
+    "source": "https://www.splashtop.com/products/enterprise"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Remote Support is per concurrent technician, annual only: $259 or $399 per year, covering 10 or 300 computers per licence, up to 1,200. Enterprise is quote-based with 300 unattended computers per licence. AEM is under $1 per endpoint per month. No free tier.",
+    "source": "https://www.splashtop.com/products/remote-support"
+   },
+   "30": {
+    "value": "yes",
+    "note": "Open APIs are Enterprise or by request; read-only API tokens exist for the cloud. The On-Prem Open API (OAuth 2.0, REST, 200 calls/min) includes PSA endpoints. SIEM logging is available.",
+    "source": "https://support-splashtoponprem.splashtop.com/hc/en-us/articles/13733293752089-How-to-use-Open-API"
+   }
+  },
+  "TeamViewer": {
+   "1": {
+    "value": "yes",
+    "note": "Tensor supports fully unattended access to devices (any OS, mobile and POS) at scale, with conditional access rules.",
+    "source": "https://www.teamviewer.com/en/products/tensor/"
+   },
+   "2": {
+    "value": "yes",
+    "note": "Attended support by session code or link. The end user runs QuickSupport, a single executable with no install or admin rights; browser-based screen sharing is view-only until QuickSupport is downloaded.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/remote-control/provide-attended-remote-support/"
+   },
+   "3": {
+    "value": "yes",
+    "note": "The Tensor licence feature overview lists the 'Web app' for technicians. Customers can also share a screen from a browser with no install.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/licenses/licenses-and-features/tensor-license-feature-overview/"
+   },
+   "4": {
+    "value": "yes",
+    "note": "The Tensor licence lists 'Use Multi-Monitor Support'.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/licenses/licenses-and-features/tensor-license-feature-overview/"
+   },
+   "5": {
+    "value": "yes",
+    "note": "Record and play back sessions. Policies can auto-record and forbid stopping. Tensor uploads recordings to a customer-run SFTP server, so retention is the customer's. Incoming-session recording is Windows-only.",
+    "source": "https://www.teamviewer.com/apac/global/support/knowledge-base/teamviewer-tensor/security/record-teamviewer-sessions-and-upload-them-to-your-cloud-storage/"
+   },
+   "6": {
+    "value": "yes",
+    "note": "The Remote Session Toolbar has voice, video and chat. Service case chat and a Web Chat SDK are listed.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/licenses/licenses-and-features/tensor-license-feature-overview/"
+   },
+   "7": {
+    "value": "yes",
+    "note": "File transfer sessions with queuing. Transfers are event-logged and can be restricted by conditional access rules.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/licenses/licenses-and-features/tensor-license-feature-overview/"
+   },
+   "8": {
+    "value": "yes",
+    "note": "Default clipboard sync can be turned off in settings and changed in session (Actions > Clipboard). From v15.73 sync happens only while the session window has focus (Windows).",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/remote-control/control-clipboard-sync-during-remote-support-sessions/"
+   },
+   "9": {
+    "value": "yes",
+    "note": "The 'View and show' access-control level limits the supporter to viewing. Black Screen and disable-remote-input are also available.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/devices/policy-settings/"
+   },
+   "10": {
+    "value": "yes",
+    "note": "Access control levels for incoming connections: Full access, Confirm all (the user approves each feature), View and show, or Deny. Enforced through policies.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/devices/policy-settings/"
+   },
+   "11": {
+    "value": "yes",
+    "note": "The Tensor product description lists 'Invite additional participant and session handover'. Per-tier marks were not readable; event logs record participants joining and leaving.",
+    "source": "https://www.teamviewer.com/en-cis/legal/product-descriptions/teamviewer-tensor/"
+   },
+   "12": {
+    "value": "partial",
+    "note": "No interactive remote shell found. Remote Management runs scripts on one or many devices (Execute Script), and Classic runs scripts in session.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/remote-management/teamviewer-monitoring/execute-scripts-remotely/"
+   },
+   "13": {
+    "value": "addon",
+    "note": "Remote Management add-on: Remote Task Manager (Windows only) ends processes and stops or restarts services. The newer 1E-based version adds an Event Log tab. No registry or file browser tool found outside file transfer.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/remote-management/teamviewer-monitoring/advanced-monitoring-using-1e-technology/"
+   },
+   "14": {
+    "value": "addon",
+    "note": "Patch Management (part of the Remote Management add-on; also in TeamViewer ONE Advanced/Enterprise): Windows and macOS OS patches, manual or automated and policy-driven, with schedules and manual control of sensitive apps. No rings, deferral or reboot policy documented.",
+    "source": "https://www.teamviewer.com/en-us/solutions/use-cases/patch-management-software/"
+   },
+   "15": {
+    "value": "unknown",
+    "note": "No official page on Windows feature-upgrade management found.",
+    "source": null
+   },
+   "16": {
+    "value": "addon",
+    "note": "'Hundreds of supported third-party applications' (no current count). A 2021 catalogue PDF lists 7-Zip, Adobe, Chrome, Firefox, Notepad++, Zoom and Microsoft products, marked Windows or macOS.",
+    "source": "https://static.teamviewer.com/resources/2021/10/TeamViewer-PatchManagement-SoftwareCatalog-en.pdf"
+   },
+   "17": {
+    "value": "yes",
+    "note": "Remote access on macOS 13 to 15, plus Apple silicon. Remote Management: Monitoring, Asset Management, Endpoint Protection/EDR (macOS 12 to 26) and Backup. macOS patching via Patch Management.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/remote-management/supported-operating-systems-for-remote-management/"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Remote access on Linux (Classic list; Wayland experimental). Remote Management Monitoring and Endpoint Protection/EDR support Ubuntu, Debian, RHEL/CentOS and others. Asset Management and patching do not list Linux.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/remote-management/supported-operating-systems-for-remote-management/"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Remote access supports Server 2016/2019/2022 (not Server Core). Remote Management Monitoring and Asset Management support Server 2012 to 2022, and EPP/EDR 2016 to 2022.",
+    "source": "https://support.teamviewer.com/en/support/solutions/articles/75000128754-supported-operating-systems-for-teamviewer"
+   },
+   "20": {
+    "value": "addon",
+    "note": "Mobile Device Management add-on (powered by Ivanti) for iOS and Android: enrolment, policies, apps, lock and wipe, in Essential, Advanced and Enterprise tiers. A separate mobile support add-on covers remote control of mobiles.",
+    "source": "https://www.teamviewer.com/en/products/add-ons/mobile-device-management/"
+   },
+   "21": {
+    "value": "addon",
+    "note": "Remote Management: device checks (CPU on all OS; disk, event log by log/ID/source, service, process and system update on Windows), network device monitoring, policies and instant alerting. No escalation or maintenance-window suppression documented.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/remote-management/remote-management-policies/"
+   },
+   "22": {
+    "value": "partial",
+    "note": "Remote Management executes scripts on single or multiple devices (needs the execute-script permission). Script Library and Tia scripts are in TeamViewer ONE/DEX (10 devices at once). Tensor policies apply at group or device level.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/remote-management/teamviewer-monitoring/execute-scripts-remotely/"
+   },
+   "23": {
+    "value": "addon",
+    "note": "Endpoint Protection and EDR add-on powered by Malwarebytes/ThreatDown, with 72-hour ransomware rollback on Windows. Tensor integrates Windows LAPS for just-in-time privileged access. No BitLocker management found.",
+    "source": "https://www.teamviewer.com/en-us/products/add-ons/endpoint-protection/"
+   },
+   "24": {
+    "value": "partial",
+    "note": "Patch/Asset Management detects vulnerabilities from outdated software and OS (Windows and macOS) on one dashboard. No CVE-level vulnerability management described.",
+    "source": "https://www.teamviewer.com/en/products/add-ons/patch-management/"
+   },
+   "25": {
+    "value": "addon",
+    "note": "Backup add-on: managed cloud backup of files and folders, Windows 11 and macOS 12 to 26. Listed in the product description as an add-on.",
+    "source": "https://www.teamviewer.com/en/remote-management/backup/"
+   },
+   "26": {
+    "value": "yes",
+    "note": "Integrations (Tensor): ServiceNow, Freshservice, Jira, Zendesk Support and Chat, Microsoft Dynamics, Salesforce, Teams and Slack. No native PSA.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/licenses/licenses-and-features/tensor-license-feature-overview/"
+   },
+   "27": {
+    "value": "partial",
+    "note": "Connection reports for outgoing (per user) and incoming (per device) sessions, filterable and exportable to CSV (Premium/Corporate/Tensor), plus audit and event logs. No custom, scheduled or client-facing reports found.",
+    "source": "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/security/connection-reports/"
+   },
+   "28": {
+    "value": "unknown",
+    "note": "The Tensor page says 'cloud-based'; the only on-prem parts found are an AD connector and the Conditional Access Router. No official statement either way on a self-hosted server.",
+    "source": null
+   },
+   "29": {
+    "value": "yes",
+    "note": "Tensor: named-user, channel (concurrent connection) and endpoint-based models. Remote Management is a device-based licence from 5 devices. TeamViewer is free for personal, non-commercial use only.",
+    "source": "https://www.teamviewer.com/en-ca/legal/product-descriptions/teamviewer-remote-management/"
+   },
+   "30": {
+    "value": "yes",
+    "note": "TeamViewer Web API (48,000 requests/24 h), REACH API, SCIM with Entra ID, SAML SSO (Entra, Okta, OneLogin, ADFS, Google), an Intune integration, and a Jamf Pro integration.",
+    "source": "https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-remote/licenses/licenses-and-features/tensor-license-feature-overview/"
+   }
+  },
+  "Action1": {
+   "1": {
+    "value": "partial",
+    "note": "Remote desktop from the cloud console with no VPN, to agent-managed endpoints. Remote desktop is documented as Windows endpoints only (snippet).",
+    "source": "https://www.action1.com/documentation/remote-desktop/"
+   },
+   "2": {
+    "value": "unknown",
+    "note": "No ad-hoc, agentless PIN or invite support session found; remote desktop targets endpoints with the Action1 agent.",
+    "source": null
+   },
+   "3": {
+    "value": "yes",
+    "note": "Remote sessions open in the technician's web browser from the Action1 console (snippet).",
+    "source": "https://www.action1.com/remote-access/web-browser-based/"
+   },
+   "4": {
+    "value": "partial",
+    "note": "A release note says the technician can switch between monitors; it does not show all monitors at once (snippet).",
+    "source": "https://www.action1.com/service-releases/"
+   },
+   "5": {
+    "value": "unknown",
+    "note": "No session video recording found. The audit trail logs remote desktop sessions as events only.",
+    "source": null
+   },
+   "6": {
+    "value": "unknown",
+    "note": "No end-user chat feature found on Action1 pages.",
+    "source": null
+   },
+   "7": {
+    "value": "unknown",
+    "note": "A remote-support page listed in-session file sharing as 'coming soon' (page about 3 years old); no current confirmation.",
+    "source": null
+   },
+   "8": {
+    "value": "partial",
+    "note": "Marketing pages list a shared clipboard for remote sessions (snippet). No admin controls for it were found.",
+    "source": "https://www.action1.com/remote-access/support/"
+   },
+   "9": {
+    "value": "unknown",
+    "note": "No view-only remote session mode found.",
+    "source": null
+   },
+   "10": {
+    "value": "yes",
+    "note": "A signed-in user is asked to allow or deny. The prompt lasts 15 s; with no answer the session starts automatically. Admins configure connection requests (snippet).",
+    "source": "https://www.action1.com/documentation/remote-desktop/"
+   },
+   "11": {
+    "value": "unknown",
+    "note": "No session transfer or multi-technician collaboration found.",
+    "source": null
+   },
+   "12": {
+    "value": "partial",
+    "note": "No interactive shell documented. Scripts (PowerShell, CMD, Bash) run remotely on endpoints from the console (snippet).",
+    "source": "https://www.action1.com/documentation/run-scripts-remotely/"
+   },
+   "13": {
+    "value": "partial",
+    "note": "Remote Task Manager reports processes, startup programs and Windows services. Windows Event Logs appear as a report data source. No registry editor or file browser found (snippet).",
+    "source": "https://www.action1.com/documentation/remote-actions/"
+   },
+   "14": {
+    "value": "yes",
+    "note": "Patch policies with approval per organisation. Update rings advance from inner to outer rings on success criteria (Windows and macOS). Reboot options include a user warning and user postponement up to an admin maximum (snippet).",
+    "source": "https://www.action1.com/documentation/update-rings/update-ring-configuration/"
+   },
+   "15": {
+    "value": "yes",
+    "note": "Windows 10 to 11 and Windows 11 version feature updates are deployed from the Software Repository with approval control, a Windows 11 hardware compatibility report, and queuing for offline endpoints. Major macOS upgrades are not supported (snippet).",
+    "source": "https://www.action1.com/windows-feature-update-deployment/"
+   },
+   "16": {
+    "value": "yes",
+    "note": "A privately maintained third-party repository: 700+ apps per the H1 2026 announcement; other pages say 600 to 630+. Named apps on its pages were not captured. Linux app updates come from distribution repositories (snippet).",
+    "source": "https://www.action1.com/company-news/action1-accelerates-enterprise-expansion-in-h1-2026-with-275-growth-in-six-figure-deal-arr/"
+   },
+   "17": {
+    "value": "partial",
+    "note": "macOS agent (daemon), OS and third-party patching on macOS 12 to 26, and scripts. Remote desktop is Windows only; no major macOS upgrades (snippet).",
+    "source": "https://www.action1.com/patch-management/macos/"
+   },
+   "18": {
+    "value": "partial",
+    "note": "Linux agent (DEB/RPM) with patching from distribution repositories, Bash scripts, and vulnerability assessment. No update rings on Linux; no remote desktop to Linux (snippet).",
+    "source": "https://www.action1.com/documentation/getting-started-with-action1/"
+   },
+   "19": {
+    "value": "yes",
+    "note": "Windows Server patch management is a documented use case (snippet).",
+    "source": "https://www.action1.com/patch-management/windows-server/"
+   },
+   "20": {
+    "value": "no",
+    "note": "Action1's own comparison says it does not provide MDM, DLP profiles or app provisioning for iOS and Android (snippet).",
+    "source": "https://www.action1.com/blog/comparison/microsoft-intune-alternatives/"
+   },
+   "21": {
+    "value": "partial",
+    "note": "Uptime alerts email when an endpoint group member is offline past a set time, plus alerts on software and hardware changes. No CPU or disk thresholds, SNMP, or escalation; disk/CPU monitoring is an open roadmap request (snippet).",
+    "source": "https://www.action1.com/documentation/uptime-alerts/"
+   },
+   "22": {
+    "value": "yes",
+    "note": "Script Library of prebuilt PowerShell, Bash and CMD scripts maintained by Action1 (e.g. disable USB, toggle firewall, restore points), plus custom scripts. Automations can be scheduled (snippet).",
+    "source": "https://www.action1.com/documentation/script-library/"
+   },
+   "23": {
+    "value": "partial",
+    "note": "Built-in Antivirus Status report (Defender, Sophos, Bitdefender detection), 'Disks w/o BitLocker' and BitLocker Key reports, and CrowdStrike Falcon Spotlight correlation via a GitHub script. No native EDR or LAPS management (snippet).",
+    "source": "https://www.action1.com/documentation/built-in-reports/"
+   },
+   "24": {
+    "value": "yes",
+    "note": "Vulnerability assessment and remediation for OS and third-party software on Windows and macOS (Linux: Debian and Ubuntu per a blog). A one-time assessment is free for any number of endpoints (snippet).",
+    "source": "https://www.action1.com/free-edition/"
+   },
+   "25": {
+    "value": "unknown",
+    "note": "No backup product or backup integration found.",
+    "source": null
+   },
+   "26": {
+    "value": "partial",
+    "note": "No native ticketing; PSA ticketing is a roadmap request. Comparison pages list ServiceNow, HaloPSA, ConnectWise Manage, Autotask and Jira integrations, with no detail (snippet).",
+    "source": "https://features.action1.com/tabs/6-future-release"
+   },
+   "27": {
+    "value": "yes",
+    "note": "Built-in and custom reports (Enterprise-level definitions), periodic email subscriptions, and CSV/HTML export (snippet).",
+    "source": "https://www.action1.com/documentation/custom-reports/"
+   },
+   "28": {
+    "value": "no",
+    "note": "Action1 calls itself cloud-native with no on-premises infrastructure. The only on-prem component is the optional Action1 Deployer agent-rollout service, and its comparison points to PDQ for self-hosted (snippet).",
+    "source": "https://www.action1.com/blog/action1-vs-pdq-connect-vs-pdq-deploy-inventory-comparing-patch-and-deployment-tools/"
+   },
+   "29": {
+    "value": "yes",
+    "note": "Per endpoint, quote-based above the free tier. The first 200 endpoints are free forever with no feature limits (raised from 100 in Feb 2025). A 15-day trial covers larger estates (snippet).",
+    "source": "https://www.action1.com/documentation/licensing-and-subscription-allowance/"
+   },
+   "30": {
+    "value": "yes",
+    "note": "REST API (OAuth 2.0) at no extra charge; report subscriptions via the API are limited to two patch-statistics reports.",
+    "source": "https://app.action1.com/apidocs/"
+   }
+  }
+ },
+ "notes": [
+  "Every cell comes from official vendor pages, found by web search on 2026-12-20. A note marked '(snippet)' rests on the search engine's excerpt of an official page, because the site refused direct fetches or required sign-in: docs.connectwise.com, support.atera.com/atera.com, action1.com and the Splashtop help centre. Check those cells against the live page before quoting them.",
+  "'unknown' means the cell could not be confirmed on an official page in the time budget. It does not mean the product lacks the capability.",
+  "Researched 2026-12-20 from official vendor pages; many facts come from search-engine excerpts of official pages rather than full fetches. docs.connectwise.com redirects to sign-in, so every docs.connectwise.com citation is snippet-only.",
+  "ConnectWise RMM: remote control is the bundled ScreenConnect Remote Access; attended support and recording need the ScreenConnect Remote Support add-on. Cells 4,6,7,8 are graded partial because the RMM package page does not itemize those ScreenConnect features. Cell 15 and reboot policies cite ConnectWise Automate docs (legacy lineage), not current RMM.",
+  "NinjaOne: pricing page lists Remote, Backup, MDM, Vulnerability Management, Ticketing etc. as separate products; it does not say which are bundled, so MDM/Backup/Vulnerability are graded addon. Remote recordings are stored on the technician's machine.",
+  "Datto RMM: MDM module and standalone ticketing are deprecated; Datto help pages for Agent Browser tools are old (search metadata ~4.5 years). No endpoint CVE feature found (unknown, not no).",
+  "ScreenConnect: a remote-support product, so RMM-only areas (14-16, 23-25) are graded no by category. Its Developers page says public API documentation is no longer provided.",
+  "NinjaOne Windows 3PP title count (~300 rows, 64 publishers) was counted from the catalog page by the fetch tool, not stated by NinjaOne.",
+  "Syncro rebranded domains: syncromsp.com / docs.syncromsp.com redirect to syncrosecure.com; a few remote-access details (multi-monitor, chat, multi-user) come only from a search snippet of the legacy docs.syncromsp.com page.",
+  "Atera support.atera.com and atera.com returned HTTP 403 to fetches; all Atera cells are from search-engine excerpts of official pages (snippet). Atera tier prices conflict across its own pages.",
+  "SuperOps: pricing page (superops.com/pricing?prod=msp) shows per-endpoint pricing with unlimited technicians, but several SuperOps blog pages still quote per-technician prices. Its OS feature-comparison table (older) shows Linux patching unsupported while a newer Linux patching article documents it. Remote control is integration-based (Splashtop bundled, ISL Online \"native\" partner, TeamViewer, ConnectWise Control).",
+  "N-able N-central: many remote-session cells cite the Take Control product comparison page, which covers standalone Take Control/Plus and the \"Integrated N-central\" edition together; table alignment was imperfect. The new vulnerability/third-party patch engine (550+ apps) was Public Preview as of July 2026; unified Windows patch policies announced Nov 2026.",
+  "Patch \"rings/staging\" was not documented by any of the four vendors; area 14 is graded partial for all four for that reason.",
+  "Session recording retention/playback specifics are generally not stated (Splashtop-based tools record locally).",
+  "Atera cells 17, 19, 22 and 26 rely partly on details recorded in the 2026-12-10 lead file for pages (Atera agent FAQ, Scripts FAQ, Atera FAQ) that could not be re-fetched (403); they were only re-seen as search results.",
+  "N-able N-sight was previously N-able RMM / SolarWinds RMM. Its docs sit under documentation.n-able.com/remote-management; Take Control also has standalone docs (documentation.n-able.com/takecontrol), and cells 9 and 11 rely on those, not N-sight-specific pages. N-sight is mid-migration (2026) from Patch Management (classic) to Endpoint Remediation; Windows OS patching in the new experience is 'coming soon' per the 2026-07-24 status post.",
+  "Splashtop: cells cover Splashtop Remote Support (SOS) and Splashtop Enterprise, with AEM (Autonomous Endpoint Management) as a paid add-on or standalone product. support-splashtopbusiness.splashtop.com returned HTTP 403 to fetches, so the cells citing support articles rest on search excerpts (snippet). Feature-matrix PDFs could not be decoded. Splashtop's own pages conflict on Linux patching.",
+  "TeamViewer: Tensor is the enterprise remote access/support licence. RMM functions come from the separate 'Remote Management' add-on (Monitoring, Asset and Patch Management, Remote Task Manager), plus separate add-ons for Endpoint Protection/EDR (Malwarebytes/ThreatDown), Backup and MDM (powered by Ivanti). TeamViewer ONE / DEX (1E technology) is a further product line with a script library. teamviewer.com/en-ca/products/add-ons/remote-management returned 403. Several KB pages are 1 to 2 years old.",
+  "Action1: action1.com returned HTTP 403 to every fetch. All action1.com claims come from search-engine excerpts of official pages, which are snippet-only even where '(snippet)' is not repeated. Many are vendor blog or marketing pages rather than product docs, and repository counts conflict (310+ to 700+); the 700+ figure is from the vendor's H1 2026 announcement.",
+  "'no' is used only where an official page says so (N-sight browser viewer per the KB, N-sight self-hosted per the N-able comparison, Action1 MDM and self-hosted per Action1's own comparison pages)."
+ ]
+}

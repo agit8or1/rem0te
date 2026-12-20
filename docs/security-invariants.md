@@ -8552,4 +8552,24 @@ deployment; each device's Patching view reads critical and healthy. Against
 0.236's code those five checks fail. This script checks that both paths add the
 sentence and the list, and that the device route returns `osSupport`.
 
+§234 (0.238) is the competitive-readiness documents, generated from data
+(`docs.competitive-readiness`; the owner's directive of 2026-12-20). The
+matrix, readiness, tracker, evidence, limitations and ClientSt0r pages are
+written by `scripts/gen-competitive-docs.mjs` from `docs/competitive/*.json`
+and never by hand, so a figure cannot be raised by editing a page. Before
+writing, the script refuses data that would inflate a measure:
+- a capability graded validated with no real-device evidence;
+- a missing or planned one claiming real-device evidence;
+- an unknown status or phase, or a duplicate;
+- a competitor claim with no official https source.
+
+The five measures (development, automated tests, integration, real device,
+production) are computed shares and are never combined. A simulated test
+counts toward integration and never toward real-device or production.
+
+Proof: `unit-competitive-docs.mjs` (CI) runs each refusal and each measure,
+plus a build over the committed data. ci.yml fails when a page differs from
+its regenerated form. This script checks that the CI step runs both, and that
+the generator still carries those refusals.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

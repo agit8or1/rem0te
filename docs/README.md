@@ -221,6 +221,15 @@ page and search across all of it (press <kbd>/</kbd>).
   response shapes, errors, worked examples.
 - **[SECURITY-AUDIT.md](SECURITY-AUDIT.md)** — security posture and findings.
 
+## Where it stands (0.238)
+
+Generated from data and checked in CI, so none of these can drift from the evidence behind it:
+
+- **[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md)**: five separate measures. They are development, automated tests, integration, real device and production, each per phase, and never combined into one figure.
+- **[COMPETITIVE_FEATURE_MATRIX.md](COMPETITIVE_FEATURE_MATRIX.md)**: Rem0te beside twelve RMM and remote-support products, each claim sourced from the vendor's own documentation.
+- **[IMPLEMENTATION_TRACKER.md](IMPLEMENTATION_TRACKER.md)**, **[TEST_EVIDENCE.md](TEST_EVIDENCE.md)** and **[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)**: every capability, its evidence and what blocks it.
+- **[CLIENTST0R_COMPATIBILITY.md](CLIENTST0R_COMPATIBILITY.md)**: both sides of the integration, and where they disagree.
+
 ## Security & Code Quality
 
 Security, reliability and code quality are ongoing priorities throughout Rem0te's

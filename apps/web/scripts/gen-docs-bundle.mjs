@@ -142,6 +142,14 @@ const NOT_IN_APP = new Set([
   'TESTING.md', // 0.231: the test layers and how to run each on scratch only, for contributors and agents
   'RELEASE_CHECKLIST.md', // 0.231: the release steps in order, for the maintainer
   'quality-metrics.md', // 0.233: the weekly quality run, its baselines and report, for maintainers
+  // 0.238 (§234): the competitive-readiness documents, generated from
+  // docs/competitive/*.json; planning records for maintainers, like rmm-gap-analysis.md.
+  'COMPETITIVE_FEATURE_MATRIX.md',
+  'PRODUCTION_READINESS.md',
+  'IMPLEMENTATION_TRACKER.md',
+  'TEST_EVIDENCE.md',
+  'KNOWN_LIMITATIONS.md',
+  'CLIENTST0R_COMPATIBILITY.md',
   // The GitHub gallery. Its images live in docs/images/github/, which this
   // script does not copy (it only mirrors docs/screenshots/), so bundling the
   // page would put 30 broken images inside /docs. It is a repository landing
