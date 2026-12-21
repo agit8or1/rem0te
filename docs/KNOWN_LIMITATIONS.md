@@ -37,15 +37,12 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap. | Lab network devices. |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
-## Planned (19)
+## Planned (16)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
-| P4 | Ubuntu LTS: admin operations | Read-only agent acts on nothing; future scope. | Signed Go agent port to Linux |
 | P4 | Ubuntu LTS: agent updates | Re-run the installer by hand. | Signed POSIX agent |
-| P4 | Debian: admin operations | Read-only agent acts on nothing; future scope. | Signed Go agent port to Linux |
 | P4 | Debian: agent updates | Re-run the installer by hand. | Signed POSIX agent |
-| P4 | RHEL-compatible: admin operations | Read-only agent acts on nothing; future scope. | Signed Go agent port to Linux |
 | P4 | RHEL-compatible: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P4 | macOS current: admin operations | Read-only agent; future scope. | Signed Go agent port to macOS |
 | P4 | macOS current: agent updates | Re-run the installer by hand. | Signed POSIX agent |
@@ -61,7 +58,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (74)
+## Partial (77)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -92,12 +89,15 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P4 | Ubuntu LTS: monitoring | Offline, disk, CPU, memory, restart pending only. | A real Ubuntu LTS host under systemd as root |
 | P4 | Ubuntu LTS: updates | Read-only pending list from the package cache; installing is future scope (read-only agent). | A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future) |
 | P4 | Ubuntu LTS: diagnostics | No diagnostics catalog; only security facts in the inventory. Security reads also run on GitHub's ubuntu-latest (lab-posix.yml). | A real Ubuntu LTS host under systemd as root |
+| P4 | Ubuntu LTS: admin operations | 0.256: the opt-in signed Linux management worker (install.sh --worker) runs approved, signed catalog actions through the Windows agent's own verifier; its one action is the read-only health check (lock state, package database check, free space and inodes, competing automatic updaters). Package installs, scripts and restarts are not built yet; the read-only agent still acts on nothing. | No real Linux server enrolled yet; package operations not built |
 | P4 | Debian: monitoring | Offline, disk, CPU, memory, restart pending only. | A real Debian host under systemd as root |
 | P4 | Debian: updates | Read-only pending list from the package cache; installing is future scope (read-only agent). | A real Debian host under systemd as root; the signed POSIX agent (future) |
 | P4 | Debian: diagnostics | No diagnostics catalog; only security facts in the inventory. | A real Debian host under systemd as root |
+| P4 | Debian: admin operations | 0.256: the opt-in signed Linux management worker (install.sh --worker) runs approved, signed catalog actions through the Windows agent's own verifier; its one action is the read-only health check (lock state, package database check, free space and inodes, competing automatic updaters). Package installs, scripts and restarts are not built yet; the read-only agent still acts on nothing. | No real Linux server enrolled yet; package operations not built |
 | P4 | RHEL-compatible: monitoring | Offline, disk, CPU, memory, restart pending only. | A real RHEL-compatible host under systemd as root |
 | P4 | RHEL-compatible: updates | Read-only pending list from the package cache; installing is future scope (read-only agent). | A real RHEL-compatible host under systemd as root; the signed POSIX agent (future) |
 | P4 | RHEL-compatible: diagnostics | No diagnostics catalog; only security facts in the inventory. | A real RHEL-compatible host under systemd as root |
+| P4 | RHEL-compatible: admin operations | 0.256: the opt-in signed Linux management worker (install.sh --worker) runs approved, signed catalog actions through the Windows agent's own verifier; its one action is the read-only health check (lock state, package database check, free space and inodes, competing automatic updaters). Package installs, scripts and restarts are not built yet; the read-only agent still acts on nothing. | No real Linux server enrolled yet; package operations not built |
 | P4 | macOS current: monitoring | Offline, disk, CPU, memory; no services, events or restart pending. | A real current-macOS Mac under launchd |
 | P4 | macOS current: updates | Reads what macOS last found; never runs softwareupdate. | A real current-macOS Mac under launchd |
 | P4 | macOS current: diagnostics | Security facts only (FileVault, Gatekeeper, SIP, firewall, XProtect). Security reads run on GitHub's macos-latest (arm64) runner. | A real current-macOS Mac under launchd |
@@ -210,17 +210,17 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P4 | Windows Server: remote access | RustDesk preflight and MSA enforcement lab-run on Server; never a real session. | Real session to a Server |
 | P4 | Windows Server: agent updates | TUF chain proven in tests; never on an enrolled Server. | Windows Server VM |
 | P4 | Ubuntu LTS: install | Real script against a scratch API, unprivileged, on this host's userland. | A real Ubuntu LTS host under systemd as root |
-| P4 | Ubuntu LTS: enrollment | Never enrolled a real host. | A real Ubuntu LTS host under systemd as root |
+| P4 | Ubuntu LTS: enrollment | Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only. | No real Linux server enrolled yet |
 | P4 | Ubuntu LTS: inventory | os-release, kernel, CPU, memory, disks, users, DMI, packages. Security reads also run on GitHub's ubuntu-latest (lab-posix.yml). | A real Ubuntu LTS host under systemd as root |
 | P4 | Ubuntu LTS: remote access | RustDesk installed with signed digests; no rotation, MSA or consent enforcement. Wayland sessions untested. | A real Ubuntu LTS host under systemd as root with X11 and Wayland |
 | P4 | Ubuntu LTS: agent removal | Installer --uninstall removes the agent and leaves RustDesk; never run on a real host. | A real Ubuntu LTS host under systemd as root |
 | P4 | Debian: install | Real script against a scratch API, unprivileged, on this host's userland. | A real Debian host under systemd as root |
-| P4 | Debian: enrollment | Never enrolled a real host. | A real Debian host under systemd as root |
+| P4 | Debian: enrollment | Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only. | No real Linux server enrolled yet |
 | P4 | Debian: inventory | os-release, kernel, CPU, memory, disks, users, DMI, packages. | A real Debian host under systemd as root |
 | P4 | Debian: remote access | RustDesk installed with signed digests; no rotation, MSA or consent enforcement. Wayland sessions untested. | A real Debian host under systemd as root with X11 and Wayland |
 | P4 | Debian: agent removal | Installer --uninstall removes the agent and leaves RustDesk; never run on a real host. | A real Debian host under systemd as root |
 | P4 | RHEL-compatible: install | Real script against a scratch API, unprivileged, on this host's userland. dnf path against stubs; Fedora/RHEL variants are future (sec.posix-lab-variants). | A real RHEL-compatible host under systemd as root |
-| P4 | RHEL-compatible: enrollment | Never enrolled a real host. | A real RHEL-compatible host under systemd as root |
+| P4 | RHEL-compatible: enrollment | Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only. | No real Linux server enrolled yet |
 | P4 | RHEL-compatible: inventory | os-release, kernel, CPU, memory, disks, users, DMI, packages. | A real RHEL-compatible host under systemd as root |
 | P4 | RHEL-compatible: remote access | RustDesk installed with signed digests; no rotation, MSA or consent enforcement. Wayland sessions untested. | A real RHEL-compatible host under systemd as root with X11 and Wayland |
 | P4 | RHEL-compatible: agent removal | Installer --uninstall removes the agent and leaves RustDesk; never run on a real host. | A real RHEL-compatible host under systemd as root |

@@ -246,12 +246,21 @@ export class DiagnosticsService {
       });
 
       // Live: is RustDesk on this computer registered with hbbs right now?
-      const online = await queryHbbsOnline([node.rustdeskId], {
+      // 0.256 (§258): a headless computer has no RustDesk to ask about.
+      const rid = node.rustdeskId;
+      const online = rid ? await queryHbbsOnline([rid], {
         host: process.env.HBBS_PRESENCE_HOST || undefined,
         port: Number(process.env.HBBS_PRESENCE_PORT) || undefined,
-      });
-      const ever = await this.enrollment.peerRegisteredWithHbbs(node.rustdeskId);
-      if (online === null) {
+      }) : null;
+      const ever = rid ? await this.enrollment.peerRegisteredWithHbbs(rid) : null;
+      if (!rid) {
+        checks.push({
+          key: 'rustdesk_presence', label: 'RustDesk registration (live)', location: 'endpoint', status: 'unavailable',
+          source: 'Enrolment', observedAt: nowIso,
+          summary: 'No remote control installed: this computer was enrolled headless, with no RustDesk.',
+          nextSteps: [], actions: [],
+        });
+      } else if (online === null) {
         checks.push({
           key: 'rustdesk_presence', label: 'RustDesk registration (live)', location: 'server', status: 'unavailable',
           source: 'hbbs OnlineRequest from the Rem0te server', observedAt: nowIso,
@@ -259,7 +268,7 @@ export class DiagnosticsService {
           nextSteps: ['If hbbs runs on another host, set HBBS_PRESENCE_HOST so the API can query it.'], actions: [],
         });
       } else {
-        const on = online.has(node.rustdeskId);
+        const on = online.has(rid);
         checks.push({
           key: 'rustdesk_presence', label: 'RustDesk registration (live)', location: 'endpoint', status: on ? 'pass' : 'fail',
           source: 'hbbs OnlineRequest from the Rem0te server', observedAt: nowIso,

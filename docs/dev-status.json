@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.255.1",
+  "version": "0.256.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 523,
-    "development": 87,
+    "items": 530,
+    "development": 86,
     "testing": 47,
     "readiness": 10
   },
-  "tracked": 578,
+  "tracked": 585,
   "futureItems": 55,
-  "grades": 539,
+  "grades": 546,
   "levels": {
     "implementation": {
-      "complete": 468,
-      "substantial": 3,
+      "complete": 469,
+      "substantial": 5,
       "partial": 4,
       "early": 0,
-      "not_started": 64
+      "not_started": 68
     },
     "testing": {
       "validated": 67,
-      "automated": 388,
-      "none": 84
+      "automated": 391,
+      "none": 88
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 472
+      "none": 479
     }
   },
   "builtUntested": [
@@ -436,7 +436,10 @@
     "ops.sizing-calculator",
     "ops.capacity-matrix",
     "ux.groups-search-views",
-    "docs.competitive-readiness"
+    "docs.competitive-readiness",
+    "linux.headless-enrolment",
+    "linux.management-worker",
+    "linux.health-check"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -509,7 +512,13 @@
     "ops.capacity-matrix",
     "ops.capacity-large-runs",
     "ops.capacity-ci-run",
-    "ops.sizing-recalibrate"
+    "ops.sizing-recalibrate",
+    "linux.headless-enrolment",
+    "linux.management-worker",
+    "linux.headless-add-device-option",
+    "linux.worker-self-update",
+    "linux.worker-identity-across-rotation",
+    "linux.worker-real-server-lab"
   ],
   "future": [
     {
@@ -811,10 +820,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 25,
-      "development": 81,
-      "testing": 52,
-      "readiness": 21
+      "items": 27,
+      "development": 78,
+      "testing": 50,
+      "readiness": 19
     },
     {
       "id": "remote-access",
@@ -835,10 +844,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 35,
-      "development": 71,
-      "testing": 40,
-      "readiness": 6
+      "items": 39,
+      "development": 68,
+      "testing": 38,
+      "readiness": 5
     },
     {
       "id": "scripting",
@@ -859,9 +868,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 222,
-      "development": 88,
-      "testing": 46,
+      "items": 223,
+      "development": 87,
+      "testing": 45,
       "readiness": 6
     },
     {
@@ -5355,6 +5364,62 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "linux.headless-enrolment",
+      "area": "device-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "linux.management-worker",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "linux.health-check",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "linux.headless-add-device-option",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "linux.worker-self-update",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "linux.worker-identity-across-rotation",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "linux.worker-real-server-lab",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     }
   ]

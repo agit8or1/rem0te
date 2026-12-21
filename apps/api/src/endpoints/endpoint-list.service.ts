@@ -68,6 +68,8 @@ interface SqlRow {
   id: string; name: string; hostname: string | null; platform: string | null; osVersion: string | null;
   status: string; isOnline: boolean; lastSeenAt: Date | null; accessMode: string; deviceClass: string;
   hbbsSeenAt: Date | null; hasRustdesk: boolean;
+  /** 0.256 (§258): enrolled headless — named by a management ID, with no RustDesk. */
+  headless: boolean;
   agentVersion: string | null; updateChannel: string | null; agentSha256: string | null;
   customerId: string | null; customerName: string | null; siteId: string | null; siteName: string | null;
   groups: { id: string; name: string; kind?: 'static' | 'rule' }[] | null;
@@ -372,7 +374,8 @@ export class EndpointListService {
     const pageIds = page.map((r) => r.id);
     const rows = await this.prisma.$queryRaw<Omit<SqlRow, 'total' | 'agentRemovedAt'>[]>`
       SELECT e.id, e.name, e.hostname, e.platform, e."osVersion", e.status::text AS status, e."isOnline", e."lastSeenAt",
-             e."hbbsSeenAt", EXISTS (SELECT 1 FROM "RustdeskNode" rn WHERE rn."endpointId" = e.id) AS "hasRustdesk",
+             e."hbbsSeenAt", EXISTS (SELECT 1 FROM "RustdeskNode" rn WHERE rn."endpointId" = e.id AND rn."rustdeskId" IS NOT NULL) AS "hasRustdesk",
+             EXISTS (SELECT 1 FROM "RustdeskNode" rn WHERE rn."endpointId" = e.id AND rn."rustdeskId" IS NULL AND rn."managementId" IS NOT NULL) AS "headless",
              e."accessMode"::text AS "accessMode", e."deviceClass"::text AS "deviceClass", e."agentVersion", e."updateChannel", e."agentSha256",
              e."customerId", c.name AS "customerName", e."siteId", s.name AS "siteName",
              gm.groups,
@@ -583,6 +586,8 @@ export class EndpointListService {
       // server-wide: GET remote-health/relay.
       remote: this.remoteHealth.listFactsFor(r, now),
       deviceClass: r.deviceClass, accessMode: r.accessMode,
+      // 0.256 (§258): 'none' for a computer enrolled headless; the list says so in place of Connect.
+      remoteControl: r.headless ? 'none' as const : 'rustdesk' as const,
       business: r.customerId ? { id: r.customerId, name: r.customerName } : null,
       site: r.siteId ? { id: r.siteId, name: r.siteName } : null,
       groups: r.groups ?? [],

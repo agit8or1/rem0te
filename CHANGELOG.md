@@ -5,6 +5,84 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.256.0] — 2026-12-21 · *Keel*
+
+**A Linux computer can now be enrolled and managed with no RustDesk installed (`install.sh --headless`), and approved plans can run on Linux through a new, opt-in, signed Linux management worker (`--worker`). Its one action in this release is `linux.health.check@1`, which reads a computer's health and changes nothing (§258, `linux.headless-enrolment`, `linux.management-worker`, `linux.health-check`). None of it has run on a real Linux server yet.**
+
+**What was missing.** Every device route named a computer by its RustDesk ID, and the device credential (`RustdeskNode.agentSecretHash`) hung off a `NOT NULL` RustDesk ID. A Linux server with no desktop and no RustDesk could not enrol at all: the Linux agent exited with "RustDesk has no ID yet" and sent nothing. On Linux nothing could act either. The only agent there is the read-only `sh` agent (§24), and it ignores every `actions` field by design.
+
+**Headless identity, not a made-up RustDesk ID.** Migration 0202 makes `RustdeskNode.rustdeskId` nullable and adds `managementId`, a unique column of its own, with two CHECKs: every node has at least one name (`RustdeskNode_identity_present`), and a management ID is exactly `rm-` followed by 32 lower-case hex characters (`RustdeskNode_managementId_format`). Existing rows are untouched, because each has a RustDesk ID. The installer makes the management ID from `/dev/urandom` and keeps it in `/etc/rem0te-agent.conf` (`MANAGEMENT_ID=`) so that a re-run keeps the same record.
+
+The following routes take exactly one of the two names, through `common/management-id.ts` `deviceKeyOf`: `claim` (token and deployment key), `heartbeat`, `command-result`, `rotate-secret`, `rotate-secret/confirm` and the worker's poll. A request with both names or with neither is refused (400) before anything is looked up. Every enrolment refusal holds for a management ID too:
+
+- a token is single-use;
+- the secret must be proven;
+- another business's token or deployment key cannot adopt a computer that is already enrolled. This is the cross-customer case, and `e2e-linux-worker.mjs` proves it for both.
+
+A headless install refuses to run without a token or key. An unknown management ID never creates a row in the Unassigned pool: the heartbeat answers 401 and audits `management_id_unknown`. A RustDesk claim clears a stale management ID, and a headless claim clears a stale RustDesk ID, so a node keeps one name. The device page shows **No remote control installed** where the Connect button would be, and so does the device list (`remoteControl: 'none'`). The *Connect view-only* item is not drawn. hbbs presence and the stale sweep only ask about nodes that have a RustDesk ID.
+
+**The read-only agent still never acts.** The shared POSIX fragments (`posix-agent.ts`) now put `$IDJ` in all four requests where they put `"rustdeskId":"$RID"` before. The Linux identity block sets it to the management ID when the config names one in the right shape, and otherwise to the RustDesk ID, exactly as before. The macOS identity block always sets the RustDesk ID, so a Mac sends the same bytes as before (its script text changed by two lines). §24's checks and its seven response reads are unchanged.
+
+**The Linux management worker.** `tools/windows-installer/cmd/rem0te-linux-worker` (linux/amd64 and linux/arm64) is a new signed Go binary, installed only with `--worker` and run as `rem0te-linux-worker.service`. It does not fork the Windows agent's decision code. Every envelope goes through `internal/action.Run`, which covers the journal, signature, catalog, target, window, artifact, approvals, signed pause, revocations and signed result. The new `Options.Worker` changes three checks and nothing else:
+
+- the artifact must be the worker build's own TUF target (`linux/<arch>/rem0te-linux-worker`);
+- the worker's catalog is exactly the actions marked `Linux`, and the two catalogs are disjoint. The Windows agent refuses a Linux action and the worker refuses a Windows one, both as `unknown_action`. `Supported()` still lists only the Windows ones;
+- the target must name this computer's endpoint id, its enrolment identity and exactly one of its RustDesk ID or management ID (`internal/action/worker.go`). The endpoint id is pinned at the worker's first authenticated poll and never moved by a later answer; re-running the installer clears the pin.
+
+The Windows path through step 4 is the same code, unchanged. The worker takes approval keys and the pause from the signed chain through the owner's root, which is built in at link time (`-X main.trustRootB64`; §183's embed list is unchanged). A build without a root runs nothing.
+
+**How envelopes reach it, and why.** The worker polls its own route, `POST /enrollment/worker/poll`, about once a minute, with the same device secret and name as the `sh` agent. The portal hands it the Linux actions due for this computer through the same delivery code the heartbeat uses: `ActionsService.forHeartbeat` with a `linux_worker` channel, so there is still exactly one place that dispatches. A heartbeat is never handed a Linux plan, whether it claims the signed channel or not. The poll records only what the worker says about itself (version, SHA-256, architecture and the Linux actions it implements, in five new `Endpoint.linuxWorker*` columns), takes its results and moves no liveness. It is not a second heartbeat, and the inventory stays the `sh` agent's. A Windows computer's secret cannot turn it into a Linux worker (400).
+
+The alternative was a root-owned spool that the `sh` agent writes from the heartbeat answer and the worker reads. It was rejected for three reasons: it would make the read-only agent the courier of plans, it would add a directory that both agents must trust, and it would tie delivery to the 3-minute timer. `docs/architecture.md` has the reasoning.
+
+**The worker's unit.** It runs as root, because the package managers it will run in later releases need root. It is hardened only where that cannot break apt, dnf or zypper:
+
+- no `ProtectSystem` and no `ProtectKernelTunables`, because a package script may write `/usr`, `/etc` and `/boot` or run sysctl;
+- no `NoNewPrivileges`, because on SELinux it stops rpm scriptlets changing domain;
+- no `RestrictSUIDSGID`, because packages install setuid programs;
+- `UMask=0022`;
+- a private `StateDirectory` (0700) and `PrivateTmp`;
+- no module loading, raw I/O, ptrace, clock or reboot capability.
+
+**`linux.health.check@1`.** The action is low risk on any computer, takes one computer and has closed, empty parameters. It is read-only, and it is in the portal, signer and Go catalogs. It is not offered to ClientSt0r. It reads:
+
+- boot id, kernel and uptime;
+- free bytes and inodes on `/` and `/var`;
+- package-manager lock state, from `/proc/locks` and the dnf and zypper pid files. A lock is never taken, deleted or broken, and no process is signalled;
+- `dpkg --audit` or `rpmdb --verifydb`, skipped while a lock is held;
+- competing automatic updaters: unattended-upgrades (with APT::Periodic), dnf-automatic, dnf5-automatic, PackageKit, transactional-update and YaST online update.
+
+The worker has one exec site (`internal/linuxhost`). It runs a program from a compiled-in list of absolute paths with fixed arguments: `--audit`, `--verifydb`, or `is-enabled` / `is-active` on a listed unit. There is no shell. Anything the worker cannot read is reported as null, never as fine, and a computer where nothing can be read fails the check. The console's job view shows the facts.
+
+**Signed release.** `rem0te-signed-publish` builds the worker for amd64 and arm64 with the root built in. It refuses a binary that does not carry the root, and signs both builds as `linux/amd64/rem0te-linux-worker` and `linux/arm64/rem0te-linux-worker` with `{version, commit}`. `lib.sh`'s `gobuild` takes an optional architecture (amd64 by default). The installer downloads the worker from the server's mirror into a private directory over https, and installs it only if its SHA-256 is the signed one. That digest is written in by the server for the plain installer, or for the verified command, passed by the verifying bootstrap after it has read it from the signed targets (`--worker`). A release without the worker is refused. **This release changes `deploy/release/` (`rem0te-signed-publish` and `lib.sh`): before the next publish, re-install the signing commands with `sudo ./deploy/release/rem0te-signed-setup.sh --no-publish` (it keeps every key and the repository). From 0.223, publish refuses until you do (§218).**
+
+**Disclosed changes to existing checks and pinned lists.** §14's and §89's catalog lists gained `linux.health.check` (fifteen). §14's count of actions not offered to ClientSt0r went from twelve to thirteen. The Go tests that pin the catalog changed: the rollback fixture `testdata/rollback-repeat.json` gained the entry, and `TestOnlyTheSpoolerStartIsLowRisk` now applies its Windows rule to Windows actions and allows only the health check among Linux ones. The unit tests that pin the catalog (`unit-update-uninstall`, `unit-service-process`, `unit-script-run`, `unit-action-rollback`, and `unit-action-retry`, whose eligible count went from eleven to twelve) were updated. So were the e2e suites that compare `GET /actions/catalog` (`agent-removal-console`, `service-process`, `update-uninstall`, `software-deploy`, `script-run`, `software-catalog` and `maintenance-actions`): each expects the fourteen Windows actions and then `linux.health.check@1`.
+
+`.scan-exceptions.json` gains one entry: the worker's single `exec.CommandContext` site (`internal/linuxhost`, Semgrep `dangerous-exec-command`), with its reason, evidence, owner and a review date of 2027-06-21 (§219, §220). No invariant check was rewritten. Three existing checks pin exact text, and the new code was shaped to keep that text:
+
+- `ActionsService.endpointFor` keeps its exact `rustdeskNode` select (§210) and reads the management ID in a second query;
+- `peerRegisteredWithHbbs` is unchanged (its callers skip a headless computer);
+- the *Connect view-only* item keeps its `perms.technician` form inside a headless guard.
+
+**Tests.**
+
+- Go: `internal/action/worker_test.go`, `internal/linuxhost` and `internal/linuxworker` (9 tests with 5 negative-control subtests for the binding, and 14 in `internal/linuxhost` and `internal/linuxworker`, all passing; `go test ./...` over the whole module passes; `go vet` is clean; and the module builds for windows, darwin and linux/arm64).
+- `unit-linux-worker.mjs` (CI, new): 41 passed, 0 failed.
+- `e2e-linux-worker.mjs` (`run-e2e.sh`, new; a scratch database, ports 3761-3763): 50 passed, 0 failed.
+- `e2e-linux-agent.mjs` gained a headless section that runs the generated agent with no RustDesk and with everything staged, and shows it acts on nothing: 136 passed, 0 failed (the base 0.255.1 passes 128 on the same helper; the new section adds 8).
+- Regressions: each on a fresh scratch database with simulators built from this branch: `macos-agent` 140/0, `device-secret-rotation` 116/0, `approved-action` 91/0, `revocation` 44/0, `add-device` 87/0, `enrol-stepup` 69/0, `adoption` 178/0, `route-access` 34/0, `agent-removal-console` 54/0, `update-uninstall` 50/0, `posix-verified-install` 46/0, `service-process` 96/0, `script-run` 90/0, `software-deploy` 157/0, `maintenance-actions` 73/0 and `software-catalog` 84/0. `e2e-signed-release` passes 95/0: the real publish, run against a test prefix and building from the committed HEAD, signs 11 targets, and both worker targets carry `{version, commit}` and the root. This suite's two pinned target counts went from 9 to 11. The unit suites that pin the catalog, and `unit-posix-verify`, `unit-signed-installer`, `unit-approval-signer`, `unit-security-posix`, `unit-macos-agent` and `unit-remote-health`, all pass. One ordering effect is not a regression: `e2e-macos-agent` and `e2e-linux-agent` fail one check (*the heartbeat response does carry the staged rotation*) when they run on a database that an `UPDATE_REPO_DIR` suite such as `e2e-linux-worker` has just used, because that API records the trust mode as `signed_only`. Each passes on a fresh database. `run-e2e.sh` runs the `RELEASE_BIN` suites after them.
+
+**Not done.**
+
+- Add device and the public API do not offer the two options yet; they are appended by hand (`linux.headless-add-device-option`).
+- The worker does not update itself (`linux.worker-self-update`).
+- A POSIX device-secret rotation changes the worker's enrolment identity, so a plan signed before the rotation is refused (`linux.worker-identity-across-rotation`).
+- No real server has run any of this (`linux.worker-real-server-lab`).
+
+Roadmap: `linux.headless-enrolment` (new, substantial, automated), `linux.management-worker` (new, substantial, automated), `linux.health-check` (new, complete, automated), `linux.headless-add-device-option` (new, not started), `linux.worker-self-update` (new, not started), `linux.worker-identity-across-rotation` (new, not started), `linux.worker-real-server-lab` (new, not started)
+
+---
+
 ## [0.255.1] — 2026-12-21 · *Bulwark*
 
 **Tests of 0.253.0's notices and deferral, and one accessibility fix they found. Nothing an endpoint runs changes. The policy sweep is now driven end to end with notices on, through the approval signer and the simulated agent (`pm.user-deferral-sweep-e2e`), and the console's notice fields, the policy page's notice card and the device's *Notices and deferrals* run in a real browser with axe (`pm.user-deferral-browser-test`). Neither found a fault in 0.253.0's sweep, its deferral rules or its cards. axe found the patch policy form's class and severity checkboxes below WCAG 2.2's target size (`ux.policy-form-target-size`), fixed here.**

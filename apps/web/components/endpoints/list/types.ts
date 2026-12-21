@@ -78,6 +78,8 @@ export interface DeviceRow {
   /** 0.35, from the server: isOnline alone is "reachable" (lib/connectivity.ts). */
   connectivity?: 'online' | 'agent_silent' | 'offline';
   lastSeenAt: string | null;
+  /** 0.256 (§258), from the server: 'none' for a computer enrolled headless (no RustDesk). */
+  remoteControl?: 'rustdesk' | 'none';
   /**
    * 0.171 (§161), from the server: the agent's check-in and hbbs's
    * registration, each with its own time (remote-health/facts.ts listFacts).

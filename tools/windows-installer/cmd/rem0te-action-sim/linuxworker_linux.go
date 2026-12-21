@@ -1,0 +1,131 @@
+//go:build linux
+
+package main
+
+// rem0te-action-sim linux-worker (0.256, §258): one poll of the Linux
+// management worker, with the worker's own code (internal/linuxworker and
+// internal/action), against a portal on this computer. Only what a test
+// cannot have is replaced: the approval keys come from -keys (and the pause
+// from -pause) instead of the signed update chain, "this build" is -self-sha,
+// and the health the probe reads is -health (a LinuxHealth JSON) or, with
+// -host-root, the worker's real probe (internal/linuxhost) over a fixture
+// tree, which runs no program.
+//
+//	rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json \
+//	    -self-sha HEX [-arch amd64|arm64] [-rot-dir DIR] [-rustdesk-config FILE]
+//	    [-pause FILE] [-health health.json | -host-root DIR]
+//
+// It prints {endpointId, reported, acked, ran} as JSON; the state directory
+// carries the journal and the endpoint pin, as on a real computer.
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/agit8or1/rem0te/windows-installer/internal/action"
+	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxhost"
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxworker"
+)
+
+type fixedHealth struct{ h action.LinuxHealth }
+
+func (f fixedHealth) Health() action.LinuxHealth { return f.h }
+
+func linuxWorkerMain(args []string) int {
+	fs := flag.NewFlagSet("linux-worker", flag.ContinueOnError)
+	conf := fs.String("conf", "", "rem0te-agent.conf (API_BASE, MANAGEMENT_ID)")
+	secretFile := fs.String("secret-file", "", "the device secret file")
+	rotDir := fs.String("rot-dir", "", "the rotated-secret directory")
+	state := fs.String("state", "", "the worker's state directory")
+	rdConf := fs.String("rustdesk-config", "", "RustDesk config files, comma-separated (a computer with RustDesk)")
+	keysPath := fs.String("keys", "", "approval/keys.json")
+	pausePath := fs.String("pause", "", "control/pause.json, if published")
+	self := fs.String("self-sha", "", "sha256 of 'this' worker build")
+	arch := fs.String("arch", "amd64", "this build's architecture")
+	healthPath := fs.String("health", "", "what the probe reads (action.LinuxHealth JSON)")
+	hostRoot := fs.String("host-root", "", "read health with internal/linuxhost from this fixture tree (runs nothing)")
+	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
+		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
+		return 2
+	}
+	rawKeys, err := os.ReadFile(*keysPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	keys, err := action.ParseKeys(rawKeys)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	var pause *action.Pause
+	if *pausePath != "" {
+		raw, err := os.ReadFile(*pausePath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if pause, err = action.ParsePause(raw); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+	var probe action.LinuxProbe
+	switch {
+	case *healthPath != "":
+		raw, err := os.ReadFile(*healthPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		var h action.LinuxHealth
+		if err := json.Unmarshal(raw, &h); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		probe = fixedHealth{h}
+	case *hostRoot != "":
+		probe = linuxhost.Host{Root: *hostRoot}
+	}
+	var rds []string
+	if *rdConf != "" {
+		rds = strings.Split(*rdConf, ",")
+	}
+	o := linuxworker.Options{
+		Conf: *conf, SecretFile: *secretFile, RotDir: *rotDir, StateDir: *state, RustdeskConfigs: rds,
+		Arch: *arch, Version: "sim", Probe: probe, Now: time.Now,
+		SelfSHA256: func() (string, error) { return *self, nil },
+		Logf:       func(f string, a ...any) { fmt.Fprintf(os.Stderr, "linux-worker: "+f+"\n", a...) },
+		Trust:      func(string) ([]action.Key, *action.Pause, error) { return keys, pause, nil },
+		Revocations: func(apiBase string) []byte {
+			host, scheme, err := linuxworker.PortalHost(apiBase)
+			if err != nil {
+				return nil
+			}
+			b, err := agent.FetchRevocations(agent.Options{PortalHost: host, Scheme: scheme})
+			if err != nil {
+				return nil
+			}
+			return b
+		},
+	}
+	s, err := linuxworker.PollOnce(o)
+	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran}
+	if s.Ran == nil {
+		out["ran"] = []action.Result{}
+	}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	b, _ := json.Marshal(out)
+	fmt.Println(string(b))
+	if err != nil {
+		return 1
+	}
+	return 0
+}

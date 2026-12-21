@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { EnrollmentService } from './enrollment.service';
-import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto, AgentRemovedDto } from './dto/enrollment.dto';
+import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto, AgentRemovedDto, WorkerPollDto } from './dto/enrollment.dto';
 import { ChatService } from '../chat/chat.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -212,6 +212,20 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   @HttpCode(HttpStatus.OK)
   async rotateSecretConfirm(@Body() dto: RotateSecretConfirmDto) {
     return { success: true, data: await this.enrollment.confirmSecretRotation(dto) };
+  }
+
+  // Public endpoint — the Linux management worker (0.256, §258): what is due
+  // for this computer's worker, and the results of what it ran. Device secret
+  // required, with the RustDesk ID or (headless) the management ID. Not a
+  // heartbeat: it marks nothing online and takes no inventory. Linux actions
+  // only; the read-only sh agent is never handed one.
+  @ObjectScope('credential', 'endpoint', 'owner')
+  @Post('worker/poll')
+  @Public()
+  @RateLimit(30)
+  @HttpCode(HttpStatus.OK)
+  async workerPoll(@Body() dto: WorkerPollDto) {
+    return { success: true, data: await this.enrollment.workerPoll(dto) };
   }
 
   // Public endpoint — the signed agent's chat host (0.34), while a chat is

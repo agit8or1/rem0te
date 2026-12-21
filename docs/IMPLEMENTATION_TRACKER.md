@@ -146,7 +146,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 4: cross-platform
 
-90 capabilities. Development 75%, automated 87%, real device 20%, production 20%.
+90 capabilities. Development 77%, automated 90%, real device 20%, production 20%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -181,33 +181,33 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Windows Server: agent updates | Simulated only | yes | no | apps/api/scripts/e2e-signed-updates.mjs, e2e-signed-release.mjs | Windows Server VM |
 | Cross-platform | Windows Server: agent removal | Partial | yes | no | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go | A passing GitHub Windows lab run and a real Windows computer, for the command and for the console path (lab.windows-agent-removal-console) |
 | Cross-platform | Ubuntu LTS: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real Ubuntu LTS host under systemd as root |
-| Cross-platform | Ubuntu LTS: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux) | A real Ubuntu LTS host under systemd as root |
+| Cross-platform | Ubuntu LTS: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none) | No real Linux server enrolled yet |
 | Cross-platform | Ubuntu LTS: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Ubuntu LTS: monitoring | Partial | yes | no | roadmap: mon.basic (linux automated/none); docs/capabilities.md (no services or events) | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Ubuntu LTS: updates | Partial | yes | no | roadmap: pm.scan (linux automated), pm.install (linux future) | A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future) |
 | Cross-platform | Ubuntu LTS: remote access | Simulated only | yes | no | roadmap: ra.rustdesk (linux automated/none), ra.credentials (linux future) | A real Ubuntu LTS host under systemd as root with X11 and Wayland |
 | Cross-platform | Ubuntu LTS: diagnostics | Partial | yes | no | docs/capabilities.md (Linux agent reads no diagnostics); roadmap: sec.assessment-posix, sec.posix-lab | A real Ubuntu LTS host under systemd as root |
-| Cross-platform | Ubuntu LTS: admin operations | Planned | no | no | roadmap: sc.run, au.* (linux future: 'read-only by design'); docs/implementation-status.md:199 (POSIX execution, Design A) | Signed Go agent port to Linux |
+| Cross-platform | Ubuntu LTS: admin operations | Partial | yes | no | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost | No real Linux server enrolled yet; package operations not built |
 | Cross-platform | Ubuntu LTS: agent updates | Planned | no | no | roadmap: dm.agent-update (linux future: 'never asked to update') | Signed POSIX agent |
 | Cross-platform | Ubuntu LTS: agent removal | Simulated only | yes | no | docs/clients.md:167,175 (--uninstall); apps/api/scripts/e2e-linux-agent.mjs | A real Ubuntu LTS host under systemd as root |
 | Cross-platform | Debian: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real Debian host under systemd as root |
-| Cross-platform | Debian: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux) | A real Debian host under systemd as root |
+| Cross-platform | Debian: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none) | No real Linux server enrolled yet |
 | Cross-platform | Debian: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real Debian host under systemd as root |
 | Cross-platform | Debian: monitoring | Partial | yes | no | roadmap: mon.basic (linux automated/none); docs/capabilities.md (no services or events) | A real Debian host under systemd as root |
 | Cross-platform | Debian: updates | Partial | yes | no | roadmap: pm.scan (linux automated), pm.install (linux future) | A real Debian host under systemd as root; the signed POSIX agent (future) |
 | Cross-platform | Debian: remote access | Simulated only | yes | no | roadmap: ra.rustdesk (linux automated/none), ra.credentials (linux future) | A real Debian host under systemd as root with X11 and Wayland |
 | Cross-platform | Debian: diagnostics | Partial | yes | no | docs/capabilities.md (Linux agent reads no diagnostics); roadmap: sec.assessment-posix, sec.posix-lab | A real Debian host under systemd as root |
-| Cross-platform | Debian: admin operations | Planned | no | no | roadmap: sc.run, au.* (linux future: 'read-only by design'); docs/implementation-status.md:199 (POSIX execution, Design A) | Signed Go agent port to Linux |
+| Cross-platform | Debian: admin operations | Partial | yes | no | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost | No real Linux server enrolled yet; package operations not built |
 | Cross-platform | Debian: agent updates | Planned | no | no | roadmap: dm.agent-update (linux future: 'never asked to update') | Signed POSIX agent |
 | Cross-platform | Debian: agent removal | Simulated only | yes | no | docs/clients.md:167,175 (--uninstall); apps/api/scripts/e2e-linux-agent.mjs | A real Debian host under systemd as root |
 | Cross-platform | RHEL-compatible: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real RHEL-compatible host under systemd as root |
-| Cross-platform | RHEL-compatible: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux) | A real RHEL-compatible host under systemd as root |
+| Cross-platform | RHEL-compatible: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none) | No real Linux server enrolled yet |
 | Cross-platform | RHEL-compatible: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real RHEL-compatible host under systemd as root |
 | Cross-platform | RHEL-compatible: monitoring | Partial | yes | no | roadmap: mon.basic (linux automated/none); docs/capabilities.md (no services or events) | A real RHEL-compatible host under systemd as root |
 | Cross-platform | RHEL-compatible: updates | Partial | yes | no | roadmap: pm.scan (linux automated), pm.install (linux future) | A real RHEL-compatible host under systemd as root; the signed POSIX agent (future) |
 | Cross-platform | RHEL-compatible: remote access | Simulated only | yes | no | roadmap: ra.rustdesk (linux automated/none), ra.credentials (linux future) | A real RHEL-compatible host under systemd as root with X11 and Wayland |
 | Cross-platform | RHEL-compatible: diagnostics | Partial | yes | no | docs/capabilities.md (Linux agent reads no diagnostics); roadmap: sec.assessment-posix, sec.posix-lab | A real RHEL-compatible host under systemd as root |
-| Cross-platform | RHEL-compatible: admin operations | Planned | no | no | roadmap: sc.run, au.* (linux future: 'read-only by design'); docs/implementation-status.md:199 (POSIX execution, Design A) | Signed Go agent port to Linux |
+| Cross-platform | RHEL-compatible: admin operations | Partial | yes | no | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost | No real Linux server enrolled yet; package operations not built |
 | Cross-platform | RHEL-compatible: agent updates | Planned | no | no | roadmap: dm.agent-update (linux future: 'never asked to update') | Signed POSIX agent |
 | Cross-platform | RHEL-compatible: agent removal | Simulated only | yes | no | docs/clients.md:167,175 (--uninstall); apps/api/scripts/e2e-linux-agent.mjs | A real RHEL-compatible host under systemd as root |
 | Cross-platform | macOS current: install | Simulated only | yes | no | roadmap: dm.enrolment (macos automated/none: 'Never installed under launchd'); apps/api/scripts/e2e-macos-agent.mjs, unit-macos-agent.mjs | A real current-macOS Mac under launchd |

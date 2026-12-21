@@ -654,7 +654,11 @@ export function DeviceList() {
                 {shown.map((c) => <td key={c.id} className={cn(pad, 'align-top', c.className, c.hideBelow && HIDE_BELOW[c.hideBelow])}>{c.cell?.(r, ctx)}</td>)}
                 <td className={cn(pad, 'align-top text-right whitespace-nowrap sticky right-0 bg-background shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]')}>
                   <div className="flex justify-end items-center gap-1">
-                    {canConnect && (
+                    {/* 0.256 (§258): a computer enrolled headless has no RustDesk; it says so instead of a Connect button. */}
+                    {canConnect && r.remoteControl === 'none' && (
+                      <span className="text-xs text-muted-foreground px-1" data-testid="row-no-remote-control">No remote control installed</span>
+                    )}
+                    {canConnect && r.remoteControl !== 'none' && (
                       <Button size="sm" variant={r.isOnline ? 'default' : 'outline'} className={density === 'compact' ? 'h-7' : 'h-8'}
                         disabled={!r.isOnline || r.status !== 'ACTIVE'} onClick={() => connect(r)}
                         title={r.isOnline ? 'Connect (the server checks your access first)' : 'Offline — nothing to connect to'}>

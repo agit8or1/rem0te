@@ -9354,4 +9354,62 @@ the module moved with the two routes (its route count, 21 to 23, and the
 controller's fresh-sign-in pass count, 9 to 10).
 **No curated application has been installed on a real Windows computer, and the Authenticode check has never run on Windows.**
 
+
+§258 (0.256) is headless Linux enrolment and the Linux management worker
+(`linux.headless-enrolment`, `linux.management-worker`,
+`linux.health-check`). **A headless computer is named by a management ID,
+never a made-up RustDesk ID.** Its installer (`install.sh --headless`, or
+the verifying bootstrap's `--headless`) makes `rm-` and 32 lower-case hex
+characters from `/dev/urandom`, keeps it in `/etc/rem0te-agent.conf`, and
+claims with it and the device secret, with an enrolment token or deployment
+key only (no token, no install; an unknown management ID never lands in the
+unassigned pool). `RustdeskNode.rustdeskId` became nullable and
+`managementId` is its own unique column; migration 0202's CHECKs hold that
+every node has at least one name and that a management ID has exactly that
+shape. Every device route that names a computer (`claim`, `heartbeat`,
+`command-result`, `rotate-secret`, `rotate-secret/confirm`, the worker's
+poll) takes exactly one of the two (`common/management-id.ts`
+`deviceKeyOf`); both or neither is refused before anything is looked up, and
+every enrolment refusal holds for either name (single-use token, secret
+proof, another business's token or deployment key for a computer already
+enrolled). The console shows "No remote control installed" where a Connect
+button would be. **The read-only sh agent still never acts.** Its four
+requests name the computer by `$IDJ` (its RustDesk ID or management ID; a
+Mac's bytes on the wire are unchanged), it still reads only command ids and
+three fixed names, and §24's checks are unchanged. **The worker is a separate
+signed Go binary** (`tools/windows-installer/cmd/rem0te-linux-worker`, opt-in
+with `--worker`) that polls `POST /enrollment/worker/poll` with the same
+device secret and name; the portal hands it Linux actions only, through the
+one delivery path (`ActionsService.forHeartbeat`, channel `linux_worker`), and
+never hands a heartbeat a Linux plan. The poll records only what the worker
+says about itself and moves no liveness; nothing passes between the two
+agents. The worker runs every envelope through `internal/action.Run` (the
+Windows agent's verifier, not a fork) with `Options.Worker`, which changes
+three checks only: the artifact is the worker build's TUF target
+(`linux/<arch>/rem0te-linux-worker`); its catalog is exactly the actions
+marked `Linux` (the Windows agent refuses those, and it refuses the Windows
+ones, as `unknown_action`); and the target must name its endpoint id
+(pinned at its first authenticated poll, never moved by a later answer), its
+enrolment identity and exactly one of its RustDesk ID or management ID.
+**No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
+read only, closed empty parameters), reads boot id, kernel, uptime, free
+bytes and inodes on `/` and `/var`, the package manager's lock state from
+`/proc/locks` and its pid files (never taking, deleting or breaking a lock,
+never signalling a process), the package database's own check and the
+competing automatic updaters; the worker's one exec site runs `dpkg --audit`,
+`rpmdb --verifydb` or `systemctl is-enabled|is-active <listed unit>` from a
+compiled-in list of absolute paths with fixed arguments. Unknown is null,
+never fine. It is published by `rem0te-signed-publish` as two signed targets
+with the owner's root built in at link time (`-X main.trustRootB64`;
+§183's embed list is unchanged) and installed only when its SHA-256 is the
+signed one. The pinned catalog lists of §14 and §89 grew by this one action
+(fifteen), and §14's count of actions not offered to ClientSt0r from twelve to
+thirteen; no other check changed. Tested by the Go tests
+(`internal/action/worker_test.go`, `internal/linuxhost`,
+`internal/linuxworker`), `unit-linux-worker.mjs` (CI) and
+`e2e-linux-worker.mjs` (`run-e2e.sh`, the worker's own code as the
+simulator's `linux-worker` mode against the real API and signer, with a
+fixture for the health it reads).
+**No real Linux server has enrolled headless or run the worker.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

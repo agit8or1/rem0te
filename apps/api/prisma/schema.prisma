@@ -1085,6 +1085,18 @@ model Endpoint {
   signedSeenAt         DateTime?
   legacySeenAt         DateTime?
   legacySeenVersion    String?
+  // The Linux management worker (0.256, §258): what the signed worker
+  // binary last reported on POST /enrollment/worker/poll with the device
+  // secret — its version, its own SHA-256, its architecture (amd64 or
+  // arm64), the catalog actions it implements and when it last polled.
+  // Self-reported; it decides only whether the portal offers a Linux plan,
+  // which the worker verifies itself. Never written by the read-only sh
+  // agent's heartbeat.
+  linuxWorkerVersion   String?
+  linuxWorkerSha256    String?
+  linuxWorkerArch      String?
+  linuxWorkerActions   String[]  @default([])
+  linuxWorkerSeenAt    DateTime?
   // Hardware warranty (0.56, migration 0077). Entered by hand (source
   // 'manual', which the vendor sweep never overwrites) or read from a vendor's
   // warranty API (source 'dell' / 'lenovo'). warrantyCheckedAt is when the
@@ -1450,7 +1462,14 @@ model RustdeskNode {
   endpointId String   @unique
   endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
 
-  rustdeskId        String    @unique
+  // The RustDesk ID, when this computer has RustDesk (0.256, §258). A
+  // headless Linux computer has none: it is named by managementId instead, a
+  // random identifier its installer made (`rm-` + 32 hex), never a made-up
+  // RustDesk ID. A CHECK (migration 0202) holds at least one of the two. The
+  // RustDesk ID stays a remote-access attribute, never a management
+  // prerequisite; the device secret below authenticates either.
+  rustdeskId        String?   @unique
+  managementId      String?   @unique
   lastSeenAt        DateTime?
   platform          String?
   version           String?

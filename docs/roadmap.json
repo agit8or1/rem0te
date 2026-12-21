@@ -8279,6 +8279,99 @@
       "readiness": "none",
       "release": "0.238.0",
       "note": "0.238 (§234): the owner's directive of 2026-12-20 asked for six documents. scripts/gen-competitive-docs.mjs writes them from docs/competitive/*.json (vendor research from official pages with sources; 334 Rem0te capabilities; the ClientSt0r comparison) and docs/roadmap.json; ci.yml checks they are current. The five measures are computed, never graded by the script. Readiness none: documentation."
+    },
+    {
+      "id": "linux.headless-enrolment",
+      "area": "device-management",
+      "title": "Enrol and manage a Linux computer with no RustDesk installed (headless)",
+      "docs": "docs/clients.md",
+      "release": "0.256",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-worker.mjs",
+        "apps/api/scripts/e2e-linux-worker.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs"
+      ],
+      "blockedBy": "No real Linux server enrolled yet: everything here ran against a scratch API and database, the worker's own code as the simulator's linux-worker mode, and recorded or fixture inputs; nothing has been installed as root under systemd on a real Linux machine.",
+      "note": "Built in 0.256 (Keel, §258, migration 0202). A headless computer is named by a management ID (rm- and 32 lower-case hex from /dev/urandom, made by install.sh --headless or the verifying bootstrap's --headless, kept in /etc/rem0te-agent.conf), never a made-up RustDesk ID: RustdeskNode.rustdeskId became nullable, managementId is its own unique column, and two CHECKs hold that every node has a name and that a management ID has that shape. claim, heartbeat, command-result, rotate-secret and rotate-secret/confirm take exactly one of the two names (common/management-id.ts deviceKeyOf); every enrolment refusal holds for either (single-use token, secret proof, another business's token or deployment key for an enrolled computer); an unknown management ID never lands in the pool, and a headless install refuses to run without a token. The read-only agent names its requests by $IDJ (macOS wire bytes unchanged). The device page and the list say 'No remote control installed' in place of Connect. Substantial, not complete: Add device and the public API's verified command do not offer the option yet; it is appended by hand (linux.headless-add-device-option). Tests: unit-linux-worker.mjs (CI), e2e-linux-worker.mjs and e2e-linux-agent.mjs (run-e2e.sh)."
+    },
+    {
+      "id": "linux.management-worker",
+      "area": "patch-management",
+      "title": "The signed Linux management worker: approved plans on Linux, verified by the agent's own verifier",
+      "docs": "docs/architecture.md",
+      "release": "0.256",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-worker.mjs",
+        "apps/api/scripts/e2e-linux-worker.mjs"
+      ],
+      "blockedBy": "No real Linux server enrolled yet: everything here ran against a scratch API and database, the worker's own code as the simulator's linux-worker mode, and recorded or fixture inputs; nothing has been installed as root under systemd on a real Linux machine.",
+      "note": "Built in 0.256 (Keel, §258). tools/windows-installer/cmd/rem0te-linux-worker (linux/amd64 and linux/arm64), opt-in with install.sh --worker, run as rem0te-linux-worker.service (root, hardened only where apt, dnf and zypper still work later: no ProtectSystem). It polls POST /enrollment/worker/poll with the device secret (no second heartbeat; the sh agent stays read-only and is never handed a plan), and runs every envelope through internal/action.Run, not a fork: signature, catalog (the Windows agent's and the worker's are disjoint, Action.Linux), target (endpoint id pinned at first poll, enrolment identity, management ID or RustDesk ID: internal/action/worker.go), window, artifact (its own TUF target), approvals, signed pause, revocations, journal, signed result. Approval keys and the pause come from the signed chain through the root built in at link time. Published by rem0te-signed-publish as linux/amd64/rem0te-linux-worker and linux/arm64/rem0te-linux-worker with {version, commit}; installed only with the signed SHA-256. Go tests internal/action/worker_test.go (negative controls for another identity, endpoint, management ID and RustDesk ID), internal/linuxworker, internal/linuxhost run in CI's go test ./... Substantial: it does not update itself (re-run the installer; linux.worker-self-update), and a POSIX device-secret rotation changes its enrolment identity, refusing plans signed before it (linux.worker-identity-across-rotation)."
+    },
+    {
+      "id": "linux.health-check",
+      "area": "patch-management",
+      "title": "linux.health.check@1: read a Linux computer's health before patching",
+      "docs": "docs/inventory.md",
+      "release": "0.256",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-worker.mjs",
+        "apps/api/scripts/e2e-linux-worker.mjs"
+      ],
+      "blockedBy": "No real Linux server enrolled yet: everything here ran against a scratch API and database, the worker's own code as the simulator's linux-worker mode, and recorded or fixture inputs; nothing has been installed as root under systemd on a real Linux machine.",
+      "note": "Built in 0.256 (Keel, §258), the worker's first and only action: low risk on any computer, one computer, closed empty parameters, read only, not offered to ClientSt0r, in the portal, signer and Go catalogs (§14 and §89's lists grew to fifteen). Reads boot id, kernel, uptime, free bytes and inodes on / and /var, package-manager lock state from /proc/locks and dnf/zypper pid files (never taking, deleting or breaking a lock, never signalling), dpkg --audit or rpmdb --verifydb (skipped while a lock is held) and competing automatic updaters (unattended-upgrades with APT::Periodic, dnf-automatic, dnf5-automatic, PackageKit, transactional-update, YaST online update) through systemctl is-enabled/is-active on a fixed unit list; one exec site, absolute paths, fixed arguments, no shell. Unknown is null, never fine; nothing readable at all is a failure. Tests: internal/linuxhost (fixture trees, a fake runner recording every argv), internal/action/worker_test.go, unit-linux-worker.mjs, e2e-linux-worker.mjs (a fixture for what it reads). Never run on a real Linux server."
+    },
+    {
+      "id": "linux.headless-add-device-option",
+      "area": "device-management",
+      "title": "Offer --headless and --worker in Add device and the public API's install command",
+      "docs": "docs/clients.md",
+      "release": "0.256",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md)."
+    },
+    {
+      "id": "linux.worker-self-update",
+      "area": "patch-management",
+      "title": "The Linux management worker updates itself from the signed release",
+      "docs": "docs/inventory.md",
+      "release": "0.256",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.256: a worker that is not the published build is refused a plan (readiness says to re-run the installer with --worker). Nothing updates it on its own, unlike the Windows agent's signed self-update."
+    },
+    {
+      "id": "linux.worker-identity-across-rotation",
+      "area": "security",
+      "title": "Keep a Linux computer's enrolment identity across a device-secret rotation",
+      "docs": "docs/security-invariants.md",
+      "release": "0.256",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides."
+    },
+    {
+      "id": "linux.worker-real-server-lab",
+      "area": "patch-management",
+      "title": "Run headless enrolment and the Linux worker on real Linux servers (Debian, Ubuntu, Proxmox, RHEL-family)",
+      "docs": "docs/readiness.md",
+      "release": "0.256",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.256: the evidence a real machine would give and nothing here gives: install.sh --headless --worker as root under systemd, the worker's unit hardening with real apt/dnf, /proc/locks during a real dpkg run, dpkg --audit and rpmdb --verifydb on real databases, systemctl answers for the updaters, the signed worker download through a real portal's TLS, arm64."
     }
   ]
 }

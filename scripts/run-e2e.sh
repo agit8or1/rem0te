@@ -373,6 +373,9 @@ else skip agent-removal-console 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Uninstalling an installed update (0.252, §253): the agent's decision code over a simulated servicing stack.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run update-uninstall node scripts/e2e-update-uninstall.mjs
 else skip update-uninstall 'RELEASE_BIN / ACTION_SIM not set'; fi
+# Headless Linux enrolment and the Linux management worker (0.256, §258): the worker's own poll loop and verifier (the simulator's linux-worker mode) against the real API and signer.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-worker node scripts/e2e-linux-worker.mjs
+else skip linux-worker 'RELEASE_BIN / ACTION_SIM not set'; fi
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
 else skip posix-verified-install 'RELEASE_BIN not set'; fi

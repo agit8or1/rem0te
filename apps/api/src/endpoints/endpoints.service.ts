@@ -258,7 +258,7 @@ export class EndpointsService {
         // Plaintext is reachable only through the audited password route.
         rustdeskNode: {
           select: {
-            id: true, rustdeskId: true, hostname: true, platform: true,
+            id: true, rustdeskId: true, managementId: true, hostname: true, platform: true,
             version: true, lastSeenAt: true, createdAt: true, permanentPassword: true,
           },
         },

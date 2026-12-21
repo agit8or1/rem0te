@@ -15,6 +15,7 @@
     { "id": "windows.service.control", "version": 1, "rollback": "inverse", "via": "windows.service.control", "repeatable": true },
     { "id": "windows.process.stop", "version": 1, "rollback": "none", "via": "", "repeatable": true },
     { "id": "windows.agent.remove", "version": 1, "rollback": "none", "via": "", "repeatable": false },
-    { "id": "windows.update.uninstall", "version": 1, "rollback": "none", "via": "", "repeatable": true }
+    { "id": "windows.update.uninstall", "version": 1, "rollback": "none", "via": "", "repeatable": true },
+    { "id": "linux.health.check", "version": 1, "rollback": "read_only", "via": "", "repeatable": true }
   ]
 }

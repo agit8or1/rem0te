@@ -424,8 +424,9 @@ check(
   // review.
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
   // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
-  // 0.252 windows.update.uninstall (§253).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
+  // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
+  // worker's linux.health.check (§258), the one Linux action.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -504,8 +505,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 12 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 13 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -8067,7 +8068,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252) says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252, fifteen from 0.256) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8084,7 +8085,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20896,6 +20897,111 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.slice(md.indexOf('§257 (0.255)'), md.indexOf('§257 (0.255)') + 5000).includes('**No curated application has been installed on a real Windows computer, and the Authenticode check has never run on Windows.**'),
     'ci.yml / docs');
   console.log('\n§257 Curated applications: publisher verified on the device, a closed request, untested in words (0.255)');
+}
+
+{
+  // §258 (0.256): headless Linux enrolment and the Linux management worker (linux.headless-enrolment,
+  // linux.management-worker, linux.health-check). The read-only sh agent still never acts; the signed Go
+  // worker runs catalog actions only, through internal/action, and no shell; a headless computer is named
+  // by a management ID (never a made-up RustDesk ID), and a Linux plan's target binds its endpoint, its
+  // enrolment identity and that name.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer';
+  const goFilesIn = (d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).map((f) => `${d}/${f}`);
+  // 1. The sh agent still never acts.
+  const shCode = shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts');
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const asvc = strip(read('apps/api/src/actions/actions.service.ts'));
+  const fh = asvc.slice(asvc.indexOf('  async forHeartbeat('), asvc.indexOf('  async forWorker('));
+  check('§258: the read-only Linux agent still never acts: one curl, no envelope, action, worker or poll in its text, the same three command names',
+    (shCode.match(/\bcurl -/g) ?? []).length === 1 && !/envelope|actions|worker|\/poll\b|rem0te-linux-worker/i.test(shCode) && posixResponseReadsOk(shCode)
+      && /grep -oE '\\\{"id":"\[A-Za-z0-9_-\]\{1,64\}","type":"\(INVENTORY_REFRESH\|UPDATE_SCAN\|EVENT_LOG_QUERY\)"'/.test(shCode),
+    'linux-agent.ts / posix-agent.ts');
+  check('§258: a heartbeat is never handed a Linux plan; only the worker\'s own poll is, through the one delivery path',
+    /const kind = channel === 'linux_worker' \? \{ startsWith: 'linux\.' \} : \{ not: \{ startsWith: 'linux\.' \} \};/.test(fh) && /job: \{ status: \{ in: LIVE_JOB \}, actionId: kind \}/.test(fh)
+      && /async forWorker\(endpointId: string, now = new Date\(\)\) \{\s*return this\.forHeartbeat\(endpointId, now, 'linux_worker'\);/.test(asvc)
+      && /if \(dto\.updateChannel === 'signed'\) actions = await this\.actions\.forHeartbeat\(node\.endpointId\);/.test(enr)
+      && (enr.match(/this\.actions\.forWorker\(/g) ?? []).length === 1 && !/forHeartbeat\([^)]*'linux_worker'/.test(enr),
+    'actions.service.ts forHeartbeat / forWorker; enrollment.service.ts');
+  const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
+  check('§258: the worker\'s poll authenticates by the device secret first, is Linux only, records only what the worker says about itself, and moves no liveness',
+    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'isLinuxPlatform(ep.platform)', 'linuxWorkerSeenAt: new Date()', 'isUnassigned(ep)', 'this.actions.forWorker(ep.id)')
+      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp),
+    'EnrollmentService.workerPoll');
+  // 2. The worker runs only catalog actions, through internal/action.
+  const goCat = read(`${W}/internal/action/catalog.go`);
+  const goAct = read(`${W}/internal/action/action.go`);
+  const lwk = strip(read(`${W}/internal/linuxworker/worker.go`));
+  const linuxEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).filter((e) => /\bLinux: true\b/.test(e));
+  check('§258: the worker\'s catalog is exactly linux.health.check@1, closed, low risk, read only; the Windows agent and the worker refuse each other\'s actions',
+    linuxEntries.length === 1 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+      && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
+      && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
+      && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
+    'internal/action/catalog.go / action.go');
+  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else',
+    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art\}/.test(lwk)
+      && /if !jobRE\.MatchString\(a\.JobID\) \|\| len\(a\.Envelope\) == 0 \|\| len\(a\.Envelope\) > maxEnvelope \{/.test(lwk),
+    'internal/linuxworker/worker.go');
+  // 3. No shell in the worker.
+  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`];
+  const execSites = workerGo.flatMap((f) => [...strip(read(f)).matchAll(/exec\.Command(?:Context)?\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`));
+  const lh = strip(read(`${W}/internal/linuxhost/linuxhost.go`));
+  const progs = (lh.match(/var Programs = map\[string\]\[\]string\{([\s\S]*?)\n\}/) ?? [])[1] ?? '';
+  check('§258: no shell anywhere in the worker: one exec site, of a program from a compiled-in list of absolute paths, with fixed arguments',
+    workerGo.length >= 5 && JSON.stringify(execSites) === JSON.stringify([`${W}/internal/linuxhost/linuxhost.go: ctx, exe, args...`])
+      && !workerGo.some((f) => /"\/bin\/(?:ba|da|z)?sh"|"(?:ba|da|z)?sh"|"-c"|os\.StartProcess|syscall\.Exec/.test(strip(read(f))))
+      && JSON.stringify([...progs.matchAll(/"([a-z]+)":\s*\{([^}]*)\}/g)].map((m) => [m[1], [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])]))
+        === JSON.stringify([['dpkg', ['/usr/bin/dpkg']], ['rpmdb', ['/usr/bin/rpmdb']], ['systemctl', ['/usr/bin/systemctl', '/bin/systemctl']]])
+      && /argsDpkgAudit\s+= \[\]string\{"--audit"\}/.test(lh) && /argsRpmVerifyDB = \[\]string\{"--verifydb"\}/.test(lh)
+      && /if \(verb != "is-enabled" && verb != "is-active"\) \|\| !unitRE\.MatchString\(unit\) \{/.test(lh)
+      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)),
+    `exec sites: ${JSON.stringify(execSites)}`);
+  check('§258: the health check never takes, deletes or breaks a lock and signals nothing: locks are read from /proc/locks and pid files',
+    !/os\.Remove|unix\.Flock|syscall\.Flock|F_SETLK|F_OFD_SETLK|\.Kill\(|unix\.Kill|syscall\.Kill|os\.WriteFile|os\.Create\(/.test(lh) && /h\.read\("\/proc\/locks", 1<<20\)/.test(lh),
+    'internal/linuxhost/linuxhost.go');
+  // 4. The headless target binding.
+  const ww = strip(read(`${W}/internal/action/worker.go`));
+  check('§258: a Linux plan\'s target binds the endpoint id, the enrolment identity and exactly one name (RustDesk ID or management ID); Windows is unchanged',
+    /if t\.EndpointID == w\.EndpointID && t\.RustdeskID == rid && t\.ManagementID == w\.ManagementID && strings\.EqualFold\(t\.DeviceSecretSHA256, sec\) \{\s*return nil/.test(ww)
+      && /if \(rid == ""\) == \(w\.ManagementID == ""\) \|\| \(w\.ManagementID != "" && !ManagementIDRE\.MatchString\(w\.ManagementID\)\) \{/.test(ww)
+      && /if !endpointIDRE\.MatchString\(w\.EndpointID\) \{/.test(ww)
+      && inOrder(goAct, 'if o.Worker != nil {', 'o.Worker.targetRefusal(p.Targets, rid, sec, err)', '} else {', 'if err != nil || rid == "" || sec == "" {', 'if t.RustdeskID == rid && strings.EqualFold(t.DeviceSecretSHA256, sec) {')
+      && /artifact := "windows\/rem0te-agent\.exe"\s*if o\.Worker != nil \{\s*artifact = o\.Worker\.ArtifactTarget\s*\}/.test(goAct),
+    'internal/action/worker.go / action.go');
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  check('§258: the portal and the signer: a headless target has an empty RustDesk ID and a management ID, never both or neither; a Linux action names the worker build, a Windows one the Windows agent',
+    /rustdeskId: z\.union\(\[z\.string\(\)\.regex\(\/\^\[0-9\]\{6,15\}\$\/\), z\.literal\(''\)\]\),/.test(tsCat) && /managementId: z\.string\(\)\.regex\(\/\^rm-\[0-9a-f\]\{32\}\$\/\)\.optional\(\),/.test(tsCat)
+      && /\.refine\(\(t\) => \(t\.rustdeskId === ''\) !== \(t\.managementId === undefined\)/.test(tsCat)
+      && /if \(linux !== p\.artifact\.target\.startsWith\('linux\/'\)\) return \{ ok: false, reason: 'artifact_mismatch' \};/.test(tsCat)
+      && /if \(!linux && p\.targets\.some\(\(t\) => t\.rustdeskId === '' \|\| t\.managementId !== undefined\)\) return \{ ok: false, reason: 'bad_targets' \};/.test(tsCat),
+    'apps/api/src/actions/catalog.ts');
+  // 5. Never a made-up RustDesk ID.
+  const mig = read('apps/api/prisma/migrations/0202_headless_identity_linux_worker/migration.sql');
+  check('§258: the management ID is its own column, of its own shape, and every node has a name; an unknown management ID never lands in the pool',
+    /CHECK \("rustdeskId" IS NOT NULL OR "managementId" IS NOT NULL\)/.test(mig) && /CHECK \("managementId" IS NULL OR "managementId" ~ '\^rm-\[0-9a-f\]\{32\}\$'\)/.test(mig)
+      && /if \(key\.managementId !== undefined\) \{\s*await this\.auditRejected\(null, null, label, 'management_id_unknown'\);\s*throw new UnauthorizedException/.test(enr)
+      && (enr.match(/deviceKeyOf\(dto\)/g) ?? []).length >= 6,
+    'migration 0202 / enrollment.service.ts');
+  // 6. The release and the installer.
+  const pub = read('deploy/release/rem0te-signed-publish');
+  const pi = read('apps/api/src/public/posix-installers.ts');
+  const boot = read('tools/posix-installer/rem0te-install-verified.sh');
+  check('§258: the worker is published as signed targets for amd64 and arm64 with the owner\'s root built in, and installed only with its signed digest',
+    /-add "linux\/amd64\/rem0te-linux-worker=\$BUILD\/out\/rem0te-linux-worker-amd64" -custom "linux\/amd64\/rem0te-linux-worker=\$custom"/.test(pub)
+      && /-add "linux\/arm64\/rem0te-linux-worker=\$BUILD\/out\/rem0te-linux-worker-arm64" -custom "linux\/arm64\/rem0te-linux-worker=\$custom"/.test(pub)
+      && /grep -Fq "\$ROOT_B64" "\$BUILD\/out\/rem0te-linux-worker-\$warch" \|\| die/.test(pub)
+      && /if \[ "\\\$\{W_GOT\}" != "\\\$\{W_SHA\}" \]; then/.test(pi) && pi.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') < pi.indexOf('install -m 0755 -o root -g root "\\${W_DIR}/rem0te-linux-worker"')
+      && /WK_SHA=\$\(jget "\$WORK\/targets\.flat" "signed\|targets\|\$WK_NAME\|hashes\|sha256"\)/.test(boot) && /only "\$WK_SHA" "\$HEX" 64 64 \|\| die/.test(boot),
+    'rem0te-signed-publish / posix-installers.ts / rem0te-install-verified.sh');
+  const md = read('docs/security-invariants.md');
+  check('§258: CI runs unit-linux-worker and the Go tests, run-e2e.sh runs e2e-linux-worker; the paragraph says no real Linux server has run it',
+    /run: node apps\/api\/scripts\/unit-linux-worker\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && /func TestWorkerRefusesAPlanForAnotherComputer\(/.test(read(`${W}/internal/action/worker_test.go`))
+      && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 6000).includes('**No real Linux server has enrolled headless or run the worker.**'),
+    'ci.yml / run-e2e.sh / worker_test.go / docs');
+  console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
 }
 
 if (failures.length > 0) {

@@ -13,6 +13,12 @@
 //  2. The signature, the key id, and the plan's job id.
 //  3. The action and its parameters against the catalog compiled in here.
 //  4. The target: this machine's own RustDesk ID and sha256(device secret).
+//     (0.256, §258) On the Linux management worker (Options.Worker) the
+//     target names the machine by its endpoint id, its enrolment identity
+//     and its RustDesk ID or management ID, one of which is empty: a
+//     headless machine has no RustDesk ID (worker.go). The plan's artifact
+//     is then the worker build's own target, and only the Linux actions
+//     are in its catalog; none of them is in the Windows agent's.
 //  5. The window, by this machine's clock.
 //  6. The artifact: the plan names the signed agent build; it must be this one.
 //  7. The approvals: enough distinct approvers for the risk THIS machine
@@ -98,6 +104,10 @@ type Target struct {
 	DeviceClass        string `json:"deviceClass"`
 	RustdeskID         string `json:"rustdeskId"`
 	DeviceSecretSHA256 string `json:"deviceSecretSha256"`
+	// ManagementID (0.256, §258): a headless Linux machine's management
+	// identity (`rm-` and 32 hex), present only on a Linux worker plan;
+	// RustdeskID is then empty. The Windows agent never sees one.
+	ManagementID string `json:"managementId,omitempty"`
 }
 type Approver struct {
 	UserID           string `json:"userId"`
@@ -178,6 +188,9 @@ type Result struct {
 	Signed *devsig.Signed `json:"signed,omitempty"`
 	// Script: windows.script.run only (v0.34). Bounded and redacted (script.go).
 	Script *ScriptResult `json:"script,omitempty"`
+	// LinuxHealth: linux.health.check only (0.256, linuxhealth.go). What was
+	// read; null fields are unknown, never "fine".
+	LinuxHealth *LinuxHealth `json:"linuxHealth,omitempty"`
 }
 
 type journal struct {
@@ -261,6 +274,15 @@ type Options struct {
 	// revocation.go verifies it, keeps the newest, and refuses a plan
 	// signed after the newest it holds.
 	Revocations []byte
+	// Worker (0.256, §258, worker.go): set only by the Linux management
+	// worker, nil on the Windows agent. It changes exactly three checks:
+	// the artifact must be the worker build's TUF target, only actions
+	// marked Linux are in the catalog, and the target binds the endpoint
+	// id, the enrolment identity and the RustDesk ID or management ID.
+	Worker *Worker
+	// Linux (0.256, linuxhealth.go): what linux.health.check reads on the
+	// worker's machine; nil where not available.
+	Linux LinuxProbe
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -437,7 +459,9 @@ func verify(jobID string, raw []byte, o Options) (*Plan, *Result) {
 		return nil, refuse("not_signed", "the plan carries no signing time")
 	}
 	a := Lookup(p.Action.ID, p.Action.Version)
-	if a == nil {
+	// 0.256 (§258): the Windows agent's catalog and the Linux worker's are
+	// disjoint, though compiled from one list: each refuses the other's.
+	if a == nil || a.Linux != (o.Worker != nil) {
 		return nil, refuse("unknown_action", "this agent's catalog does not contain that action")
 	}
 	if !a.ParamsOK(p.Params) {
@@ -448,23 +472,34 @@ func verify(jobID string, raw []byte, o Options) (*Plan, *Result) {
 	}
 	ids, eps := map[string]bool{}, map[string]bool{}
 	for _, t := range p.Targets {
-		if ids[t.RustdeskID] || eps[t.EndpointID] {
+		// A headless target has no RustDesk ID (0.256): it is keyed by its
+		// management ID instead, never by the empty string.
+		k := t.RustdeskID + "|" + t.ManagementID
+		if ids[k] || eps[t.EndpointID] {
 			return nil, refuse("bad_targets", "a computer is named twice")
 		}
-		ids[t.RustdeskID], eps[t.EndpointID] = true, true
+		ids[k], eps[t.EndpointID] = true, true
 	}
 	rid, sec, err := o.Platform.DeviceIdentity()
-	if err != nil || rid == "" || sec == "" {
-		return nil, refuse("no_identity", "this machine cannot read its own enrolled identity")
-	}
-	mine := false
-	for _, t := range p.Targets {
-		if t.RustdeskID == rid && strings.EqualFold(t.DeviceSecretSHA256, sec) {
-			mine = true
+	if o.Worker != nil {
+		// The Linux worker (0.256, §258): worker.go. The Windows path below
+		// is unchanged.
+		if r := o.Worker.targetRefusal(p.Targets, rid, sec, err); r != nil {
+			return nil, r
 		}
-	}
-	if !mine {
-		return nil, refuse("wrong_target", "this plan names a different computer")
+	} else {
+		if err != nil || rid == "" || sec == "" {
+			return nil, refuse("no_identity", "this machine cannot read its own enrolled identity")
+		}
+		mine := false
+		for _, t := range p.Targets {
+			if t.RustdeskID == rid && strings.EqualFold(t.DeviceSecretSHA256, sec) {
+				mine = true
+			}
+		}
+		if !mine {
+			return nil, refuse("wrong_target", "this plan names a different computer")
+		}
 	}
 	nb, e1 := time.Parse(time.RFC3339Nano, p.Window.NotBefore)
 	na, e2 := time.Parse(time.RFC3339Nano, p.Window.NotAfter)
@@ -482,7 +517,11 @@ func verify(jobID string, raw []byte, o Options) (*Plan, *Result) {
 		return nil, &Result{Outcome: "not_executed", Reason: "expired", Detail: "the plan's window closed before it reached this computer"}
 	}
 	self, err := o.Platform.SelfSHA256()
-	if err != nil || p.Artifact.Target != "windows/rem0te-agent.exe" || !strings.EqualFold(self, p.Artifact.SHA256) {
+	artifact := "windows/rem0te-agent.exe"
+	if o.Worker != nil {
+		artifact = o.Worker.ArtifactTarget
+	}
+	if err != nil || artifact == "" || p.Artifact.Target != artifact || !strings.EqualFold(self, p.Artifact.SHA256) {
 		return nil, refuse("artifact_mismatch", "the plan names a different agent build from this one")
 	}
 	pt, err := o.Platform.ProductType()

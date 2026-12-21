@@ -929,6 +929,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       rotateSecretConfirm: 'device',
       chatPoll: 'device',
       chatReply: 'device',
+      // 0.256 (§258): the Linux management worker's poll, by the same device secret.
+      workerPoll: 'device',
       // 0.240 (§236): the signed Windows agent's last report after `uninstall`.
       agentRemoved: 'device',
     },

@@ -155,10 +155,10 @@ json_version() { # file → .version, validated
 # 0 when $1 < $2 (dotted numeric versions).
 ver_lt() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1) == "$1" ]]; }
 
-gobuild() { # srcdir out goos ldflags pkg
+gobuild() { # srcdir out goos ldflags pkg [goarch, amd64 by default; 0.256: arm64 for the Linux worker]
   as_release 022 env -i PATH="$SAFE_PATH" HOME="$STATE_DIR" GOPATH="$STATE_DIR/go" \
     GOMODCACHE="$GOMODCACHE" GOCACHE="$GOCACHE" GOTOOLCHAIN="$GOTOOLCHAIN_SET" GOFLAGS=-mod=readonly \
-    CGO_ENABLED=0 GOOS="$3" GOARCH=amd64 TMPDIR="$TMP_DIR" \
+    CGO_ENABLED=0 GOOS="$3" GOARCH="${6:-amd64}" TMPDIR="$TMP_DIR" \
     /bin/sh -c 'cd "$0" && exec "$@"' "$1" "$GO" build -trimpath -buildvcs=false -ldflags "$4" -o "$2" "$5"
 }
 
