@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { patchingApi } from '@/lib/api-client';
+import { patchingApi, type UserNoticeSettings } from '@/lib/api-client';
+import { PolicyUserNoticeCard, type NoticeRow } from '@/components/patching/user-notice';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -68,6 +69,8 @@ interface Policy {
   /** 0.34: each computer's result-key fingerprint as this portal holds it (null: none, a pre-0.34 agent). */
   resultKeys?: Record<string, string | null>;
   mayRevoke: boolean;
+  /** 0.253 (§254): notices to the person at the device and deferral limits, and what came of them. */
+  userNotice?: UserNoticeSettings | null; userNoticeWords?: string; userNoticeFrom?: 'policy' | 'series'; mayChangeUserNotice?: boolean; userNotices?: NoticeRow[];
   /** 0.245 (§242): 'patch' or 'feature_upgrade'; for a feature upgrade its target and the server's sentence that nothing runs. */
   kind?: 'patch' | 'feature_upgrade';
   featureUpgrade?: { version: number; product: string; release: string; unvalidated: string } | null;
@@ -207,6 +210,11 @@ export default function PolicyPage() {
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {p.userNoticeWords && (
+        <PolicyUserNoticeCard policyId={p.id} setting={p.userNotice ?? null} words={p.userNoticeWords} from={p.userNoticeFrom ?? 'policy'}
+          mayChange={!!p.mayChangeUserNotice} notices={p.userNotices ?? []} hostnames={new Map(d.rings.flat().map((c) => [c.endpointId, c.hostname]))} />
       )}
 
       {p.computerStates && (

@@ -100,7 +100,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 3: patch management
 
-39 capabilities. Development 82%, automated 90%, real device 8%, production 8%.
+39 capabilities. Development 86%, automated 92%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -119,8 +119,8 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Windows patching | Auto-suspension on failure thresholds | Simulated only | yes | no | apps/api/src/actions/patch-policy.ts:259 failureThreshold; roadmap: ux.queue-ring-gate-e2e (too_many_failures) | Real pilot |
 | Windows patching | Blackouts | Simulated only | yes | no | roadmap: pm.blackout (automated/none), pm.blackout-recurring (future) |  |
 | Windows patching | Reboot scheduling | Simulated only | yes | no | roadmap: pm.restart (automated/none: 'Has never restarted a real device'); apps/api/src/actions/patch-policy.ts:183 (if_required/always) | Real pilot restart |
-| Windows patching | User notifications | Partial | yes | no | apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe) | Real desktop with a signed-in user |
-| Windows patching | User deferral limits | Missing | no | no | docs/rmm-gap-analysis.md ('letting the person at the computer postpone it' not implemented) |  |
+| Windows patching | User notifications | Simulated only | yes | no | apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe); apps/api/src/patching/user-deferral.ts, user-notice.service.ts (0.253, §254: a notice before installs and restart-window restarts, issued by the policy sweep) | Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation) |
+| Windows patching | User deferral limits | Simulated only | yes | no | apps/api/src/patching/user-deferral.ts decideDeferral (count, length, deadline; the API decides); migration 0201 (PatchUserNotice, PatchUserDeferral; a deferral never past the deadline) | Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation) |
 | Windows patching | Pending reboot detection | Validated on real machines | yes | yes | roadmap: pm.scan (validated/production); apps/api/src/patching/compliance.ts:20 (rebootRequired) |  |
 | Windows patching | Post-install verification | Simulated only | yes | no | roadmap: patch.device-states ('No real Windows install has been verified this way'); apps/api/src/patching/device-state.ts | Real pilot |
 | Windows patching | Compliance reports | Simulated only | yes | no | apps/api/src/reports/reports.controller.ts:37 (patch-compliance, CSV); apps/api/src/patching/compliance.ts |  |

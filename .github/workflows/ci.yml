@@ -394,6 +394,12 @@ jobs:
       # approval page saying so.
       - name: Feature upgrade policy tests
         run: node apps/api/scripts/unit-feature-upgrade.mjs
+      # Notices to the person at the device and deferral limits (0.253, §254):
+      # the setting's bounds (anything unreadable is off), the sweep's wait /
+      # leave out / go ahead, "not notified" never recorded as shown, and the
+      # API's decision on each deferral (count, length, deadline).
+      - name: User deferral tests
+        run: node apps/api/scripts/unit-user-deferral.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry

@@ -9232,4 +9232,43 @@ catalog list, closed-parameter list and the count of actions not offered to
 ClientSt0r (eleven to twelve), §89's catalog list, and §62's step-up file
 list. **No update has been uninstalled by it on a real Windows computer.**
 
+
+§254 (0.253) is notices to the person at the device before a patch policy
+installs updates or restarts it, and deferral limits (`pm.user-deferral`). The
+setting (notify before installs and/or restart-window restarts, 0-10
+deferrals of 15 minutes to 3 days, a deadline 1-336 hours after the first
+notice, and go ahead or wait for the deadline when no one could be notified)
+is the portal's own, kept on the policy row (or its series) beside the signed
+document and never in it: it can only hold a device back from a plan, never
+widen what the signer signs. Anything unreadable is off, and off is every
+policy before 0.253. Changing it needs the people who may revoke the policy
+and a fresh sign-in (`patching.policy`), and is audited with before and after.
+The sweep asks `UserNoticeService.gate` before each device goes into an
+install ring plan and before each restart plan: it waits (at most 15 minutes a
+round), leaves the device out while it is deferred or held, or lets it go
+ahead; at the deadline it goes ahead and `PATCH_FORCED_AFTER_DEADLINE` is
+written. **The API decides every deferral**, never the device: `POST
+/tray/notice` (a device route on the reviewed list) is checked by
+`decideDeferral` (shown this round, the count, the deadline, clamped to it)
+and taken by one conditional update on the round the tray saw; 0201's CHECK
+refuses a deferral past the deadline and its partial unique index a second
+open notice per device and kind, so a new window cannot reset the count. **Not
+notified is never notified**: a notice is offered only to a tray that names a
+Windows account, is shown only on a tray's word (the tray reports it just
+before drawing the box and takes it back with `cannot_show`), and a round no
+tray showed is recorded as not notified with the reason and audited once
+(`PATCH_USER_NOT_NOTIFIED`). Every deferral is audited (`PATCH_USER_DEFERRED`,
+refusals `PATCH_USER_DEFERRAL_REFUSED`); the Windows account is on the deferral
+row and never in an audit row. The tray's new `notice` frame carries only a
+request id, a portal id, a round and one of four answers, and the signed tray
+host answers with the session's account as it read it from the token. The
+check reads the setting's storage, the route, the decision and its
+conditional update, the gate's two call sites, the audit rows, the Go frame
+rules and the tray's order of report and display. Tested by
+`unit-user-deferral.mjs` (CI), `e2e-user-deferral.mjs` (`run-e2e.sh`, the gate
+from dist and the tray simulated over its real routes) and Go tests in
+`internal/tray`. The sweep's ring and restart proposals have not been driven
+end to end with notices on (`pm.user-deferral-sweep-e2e`).
+**No notice has been shown in a real Windows session.**
+(`pm.user-deferral-windows-validation`)
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

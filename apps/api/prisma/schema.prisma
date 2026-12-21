@@ -113,6 +113,12 @@ enum ActivityAction {
   PATCH_POLICY_SERIES_CREATED
   PATCH_POLICY_SERIES_RETIRED
   PATCH_POLICY_OVERRIDE_SET
+  // 0.253 (§254): notices to the person at the device, and their deferrals.
+  PATCH_USER_NOTICE_SETTINGS_CHANGED
+  PATCH_USER_DEFERRED
+  PATCH_USER_DEFERRAL_REFUSED
+  PATCH_USER_NOT_NOTIFIED
+  PATCH_FORCED_AFTER_DEADLINE
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1120,6 +1126,8 @@ model Endpoint {
   patchPolicyMembers   PatchPolicyComputer[]
   // 0.54: restarts a patch policy's restart rule proposed for this computer.
   patchPolicyRestarts  PatchPolicyRestart[]
+  /// 0.253 (§254): notices to the person at the device, and their deferrals.
+  patchUserNotices     PatchUserNotice[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -3574,6 +3582,14 @@ model PatchPolicy {
   /// names one target Windows release and only the Upgrades class. CHECKed to
   /// those two, and a feature upgrade policy is never a series revision.
   kind            String            @default("patch")
+  /// 0.253 (§254, migration 0201): notices to the person at the device and
+  /// deferral limits (patching/user-deferral.ts UserNoticeSettings). The
+  /// portal's own setting, not part of the signed document: it only holds a
+  /// device back from a plan, never widens one. Null (every policy before
+  /// 0.253) is no notice and no deferral, today's behaviour. A series
+  /// revision reads its series' setting instead.
+  userNotice      Json?
+  userNotices     PatchUserNotice[]
 
   @@unique([seriesId, revision])
   @@index([customerId, createdAt])
@@ -3624,6 +3640,8 @@ model PatchPolicySeries {
   updatedAt         DateTime  @updatedAt
   revisions         PatchPolicy[]
   endpoints         Endpoint[]
+  /// 0.253 (§254, 0201): the series' notice and deferral setting, read by every revision. Null: off.
+  userNotice        Json?
 
   @@index([customerId, status])
 }
@@ -3668,6 +3686,70 @@ model PatchPolicyRestart {
 
   @@unique([policyId, endpointId, windowKey, attempt])
   @@index([endpointId, createdAt])
+}
+
+/// 0.253 (§254, migration 0201): one notice to the person at a device that
+/// the policy is about to install updates on it (kind 'install') or restart
+/// it (kind 'restart'), and what came of it. At most one open notice per
+/// device and kind (partial unique in 0201); it carries across windows,
+/// deployments and series revisions until it is resolved, so the deferral
+/// count and the deadline cannot be reset by waiting for a new window.
+/// The API decides every deferral (user-deferral.ts decideDeferral); the
+/// device only asks. shownAt is set only when a tray in a signed-in session
+/// said it showed the notice: a notice no tray showed is never recorded as
+/// shown (notNotifiedReason).
+model PatchUserNotice {
+  id                String              @id @default(cuid())
+  endpointId        String
+  endpoint          Endpoint            @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  customerId        String
+  tenantId          String?
+  policyId          String
+  policy            PatchPolicy         @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  /// 'install' | 'restart' (CHECK).
+  kind              String
+  issuedAt          DateTime            @default(now())
+  /// When the current round began: the issue, or the end of the last deferral.
+  roundStartedAt    DateTime
+  /// After this no deferral is accepted and the policy goes ahead.
+  deadlineAt        DateTime
+  deferrals         Int                 @default(0)
+  deferredUntil     DateTime?
+  /// This round: shown by a tray in a signed-in session, and to whom.
+  shownAt           DateTime?
+  shownUser         String?
+  /// This round: the person chose to go ahead now.
+  continuedAt       DateTime?
+  continuedUser     String?
+  /// This round: a tray said it could not show the notice, and why.
+  cannotShow        String?
+  /// The last round no tray showed: when and why.
+  notNotifiedAt     DateTime?
+  notNotifiedReason String?
+  resolvedAt        DateTime?
+  /// 'continued' | 'no_answer' | 'not_notified' | 'deadline' | 'notices_off' (CHECK).
+  resolution        String?
+  deferralRows      PatchUserDeferral[]
+
+  @@index([endpointId, kind, resolvedAt])
+  @@index([policyId, issuedAt])
+}
+
+/// 0.253 (§254, 0201): one accepted deferral of a notice, by the Windows
+/// account the tray (or the signed tray host) named.
+model PatchUserDeferral {
+  id         String          @id @default(cuid())
+  noticeId   String
+  notice     PatchUserNotice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  endpointId String
+  customerId String
+  number     Int
+  localUser  String
+  at         DateTime        @default(now())
+  until      DateTime
+
+  @@unique([noticeId, number])
+  @@index([endpointId, at])
 }
 
 /// 0.50: the per-business bound on automatic revisions — one claim per

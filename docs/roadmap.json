@@ -7593,10 +7593,45 @@
       "area": "patch-management",
       "title": "User notifications and deferral limits for installs and restarts",
       "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing. Built in 0.253 (Wicket, §254, migration 0201). The setting is the portal's own, beside the signed policy document (PatchPolicy.userNotice, PatchPolicySeries.userNotice for a series): notify before installs and/or restart-window restarts, 0-10 deferrals of 15 minutes to 3 days, a deadline 1-336 hours after the first notice, and go ahead or wait for the deadline when no one could be notified. Null (every existing policy) is off, today's behaviour. PUT /patching/policies/:id/user-notice (fresh sign-in patching.policy, the people who may revoke, audited before/after). The sweep calls UserNoticeService.gate before each device goes into an install ring plan or a restart plan: wait (bounded, 15 minutes a round), leave out while deferred or held, or go ahead; at the deadline it goes ahead and is audited PATCH_FORCED_AFTER_DEADLINE. Device side: the existing tray (0.36) shows a Windows message box in each signed-in session; the signed tray host relays a new notice frame with the session's account (internal/tray notice.go, protocol, serve, backend; cmd/rem0te-tray showNotice); POST /tray/notice reports shown, defer, continue or cannot_show. The API decides every deferral (decideDeferral: count, length, deadline, one per round by a conditional update; a CHECK keeps a deferral within the deadline). A notice is shown only when a tray said so; none in its round is recorded as not notified with the reason and audited PATCH_USER_NOT_NOTIFIED. Every deferral is audited (PATCH_USER_DEFERRED, refusals PATCH_USER_DEFERRAL_REFUSED), with the Windows account on the deferral row, never in the audit log. Console: the policy form, a card on the policy page (setting, change with useConfirm, notices) and Notices and deferrals on each device's Patches tab (StatusBadge). Tested: unit-user-deferral.mjs (CI, 45/0), e2e-user-deferral.mjs (run-e2e.sh, on a scratch database: the setting's access and bounds, the gate from dist, the tray over its real routes, count, deadline, not notified both ways, console reads, no account in the audit log), Go tests internal/tray/notice_test.go (CI go test). Not driven end to end through the sweep's ring and restart proposals with notices on (pm.user-deferral-sweep-e2e); the message box has never been shown in a real Windows session, so readiness none (pm.user-deferral-windows-validation). A deferred device is left out of that ring's plan and installs with the next deployment (docs/staged-patching.md, Known limits).",
+      "release": "0.253.0",
+      "tests": [
+        "apps/api/scripts/unit-user-deferral.mjs",
+        "apps/api/scripts/e2e-user-deferral.mjs"
+      ]
+    },
+    {
+      "id": "pm.user-deferral-windows-validation",
+      "area": "patch-management",
+      "title": "Patch notices and deferral shown and answered in a real Windows user session",
+      "docs": "docs/staged-patching.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing."
+      "note": "Found building pm.user-deferral (0.253): the tray's notice (a MessageBoxW in each signed-in session, relayed by the signed tray host) has been tested by Go unit tests and by the API end to end with the tray simulated over its real routes, never on a real Windows desktop. Needs a lab run with a signed-in user: the notice appears in the console and an RDP session, Yes defers and the portal records the account, No goes ahead, a locked or disconnected session is recorded as not notified, and the box does not block the tray's menu."
+    },
+    {
+      "id": "pm.user-deferral-sweep-e2e",
+      "area": "patch-management",
+      "title": "Policy sweep with notices on, driven end to end through ring and restart plans",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.user-deferral (0.253): e2e-user-deferral.mjs drives UserNoticeService.gate, the function the sweep calls, but not the sweep itself with notices on. Needs a section in e2e-patch-policies.mjs (signer and simulated agent): a ring waits with awaiting_person, a deferred device is left out of the signed plan, a deferred canary holds the ring (canary_deferred), the restart window waits, and at the deadline the device is in the next plan."
+    },
+    {
+      "id": "pm.user-deferral-browser-test",
+      "area": "patch-management",
+      "title": "Browser test of the notice setting and the deferral history",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.user-deferral (0.253): the policy form's notice fields, the policy page's card (change with useConfirm) and the device page's Notices and deferrals card are type-checked and linted, but no browser suite opens them (axe included)."
     },
     {
       "id": "pm.update-rollback",

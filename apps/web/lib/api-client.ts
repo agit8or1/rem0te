@@ -114,6 +114,9 @@ export const patchingApi = {
   // Creating and revoking need a fresh sign-in (the interceptor prompts).
   createPolicy: (body: PatchPolicyInput) => api.post('/patching/policies', body),
   revokePolicy: (id: string, reason: string) => api.post(`/patching/policies/${id}/revoke`, { reason }),
+  // 0.253 (§254): notices to the person at the device and deferral limits (a fresh sign-in; the interceptor prompts), and one device's notices.
+  setUserNotice: (id: string, userNotice: UserNoticeSettings | null) => api.put(`/patching/policies/${id}/user-notice`, { userNotice }),
+  endpointNotices: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/patch-notices`),
   // 0.50: company-wide and assignable policies, and each computer's Patch
   // policy setting. Each revision is still a signed closed list; the portal
   // proposes revisions itself. Writes need a fresh sign-in (the interceptor prompts).
@@ -215,6 +218,14 @@ export interface PatchPolicyInput {
   reboot: 'never' | 'if_required_in_window'; reason: string;
   /** 0.62: 'none' (all at once) or 'canary' (Test on one computer first). The API reads absent as canary. */
   staging?: PatchStaging;
+  /** 0.253 (§254): notices to the person at the device and deferral limits; absent or null is off. */
+  userNotice?: UserNoticeSettings | null;
+}
+
+/** 0.253 (§254): the API's UserNoticeSettings (apps/api/src/patching/user-deferral.ts). */
+export interface UserNoticeSettings {
+  install: boolean; restart: boolean; maxDeferrals: number; deferralMinutes: number; deadlineHours: number;
+  whenNotNotified: 'proceed' | 'hold_until_deadline';
 }
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **903** of them across
+integration, under `/api/integration/v1`). There are **906** of them across
 **157** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1001,6 +1001,7 @@ Admins and Business Owners are not confined by it; see
 
 | Method | Path | Access | Capability |
 |---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/patch-notices` | signed in | — |
 | `GET` | `/api/v1/endpoints/:id/patch-policy` | signed in | — |
 | `PUT` | `/api/v1/endpoints/:id/patch-policy` | signed in, throttled | — |
 | `GET` | `/api/v1/endpoints/:id/patches` | signed in | — |
@@ -1020,6 +1021,7 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/patching/policies` | signed in, throttled | — |
 | `GET` | `/api/v1/patching/policies/:id` | signed in | — |
 | `POST` | `/api/v1/patching/policies/:id/revoke` | signed in | — |
+| `PUT` | `/api/v1/patching/policies/:id/user-notice` | signed in, throttled | — |
 | `GET` | `/api/v1/patching/preflight` | signed in | — |
 | `GET` | `/api/v1/patching/references` | signed in, throttled | — |
 | `GET` | `/api/v1/patching/series` | signed in | — |
@@ -1905,6 +1907,7 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `POST` | `/api/v1/tray/chat-code` | public, throttled | — |
+| `POST` | `/api/v1/tray/notice` | public, throttled | — |
 | `POST` | `/api/v1/tray/pair` | public, throttled | — |
 | `POST` | `/api/v1/tray/self-help/begin` | public, throttled | — |
 | `POST` | `/api/v1/tray/self-help/result` | public, throttled | — |

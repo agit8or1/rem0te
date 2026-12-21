@@ -15,6 +15,7 @@ import { deviceName } from '../chat/chat-policy';
 import { EnrollmentService } from '../enrollment/enrollment.service';
 import { SupportRequestsService } from '../support-requests/support-requests.service';
 import { PsaService } from '../psa/psa.service';
+import { UserNoticeService } from '../patching/user-notice.service';
 import { runsSignedAgent } from '../common/agent-identity';
 import {
   CODE_TTL_MS, MAX_CODES_PER_10_MIN, SELF_HELP_OUTCOMES, SELF_HELP_PER_HOUR, accent, detailLines, hashMatches, newSecret,
@@ -84,6 +85,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
     private readonly enrollment: EnrollmentService,
     private readonly support: SupportRequestsService,
     private readonly psa: PsaService,
+    private readonly notices: UserNoticeService,
   ) {}
 
   onModuleInit() {
@@ -255,11 +257,13 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
   async status(dev: TrayDevice, body: { delivered?: unknown; localUser?: unknown }) {
     const localUser = this.userOf(dev, body.localUser);
     const ep = await this.context(dev);
-    const [chat, contained, recordNew, supportRequests] = await Promise.all([
+    const [chat, contained, recordNew, supportRequests, notice] = await Promise.all([
       this.chat.forTray(dev.endpointId, body.delivered),
       this.pauses(dev.customerId),
       this.chat.recordingFor(ep.customer?.chatRecording),
       this.psa.trayOffered(dev.customerId),
+      // 0.253 (§254): a patch notice for the person at the device, only to a named Windows account.
+      this.notices.forTray(dev.endpointId, localUser),
     ]);
     const c = chat?.conversation;
     // 0.185 (§175): a chat is shown only to a known account, and only to its
@@ -292,8 +296,18 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
       })),
       // While a chat is open the tray asks every 10 s (for its badge); otherwise
       // it learns of a new chat from the heartbeat's signal file.
-      pollSeconds: c ? 10 : 600,
+      // 0.253 (§254): an open notice is asked about every minute, so its answer lands inside the round.
+      notice,
+      pollSeconds: c ? 10 : notice ? 60 : 600,
     };
+  }
+
+  // ── POST /tray/notice ─────────────────────────────────────────────────────
+
+  /** 0.253 (§254): the person's answer to a patch notice; UserNoticeService decides it. The account is the one the credential names (signed: the host's session; standard: the key's). */
+  async notice(dev: TrayDevice, body: { localUser?: unknown; noticeId?: unknown; round?: unknown; answer?: unknown; reason?: unknown }) {
+    const { noticeId, round, answer, reason } = body;
+    return this.notices.answer(dev, this.userOf(dev, body.localUser), { noticeId, round, answer, ...(reason !== undefined ? { reason } : {}) });
   }
 
   // ── POST /tray/chat-code ──────────────────────────────────────────────────

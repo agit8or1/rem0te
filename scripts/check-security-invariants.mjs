@@ -20639,6 +20639,76 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§253 Uninstalling an installed Windows update: one KB, two approvers, decided from DISM on the device, verified afterwards (0.252)');
 }
 
+{
+  // §254 (0.253): notices to the person at the device before a patch policy installs or restarts, and deferral limits (pm.user-deferral).
+  // The setting only holds a device back; the API decides every deferral; a notice no tray showed is never "notified"; every deferral and forced go-ahead is audited, never with the Windows account.
+  const J = JSON.stringify;
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const fn = (src, sig) => (src.match(new RegExp(`\\n {2}(?:private )?(?:async )?${sig}\\([\\s\\S]*?\\n {2}\\}\\n`)) ?? [''])[0];
+  const lib = strip(read('apps/api/src/patching/user-deferral.ts'));
+  const svc = strip(read('apps/api/src/patching/user-notice.service.ts'));
+  const pol = strip(read('apps/api/src/patching/policies.service.ts'));
+  const pp = read('apps/api/src/actions/patch-policy.ts');
+  const ctl = strip(read('apps/api/src/patching/patching.controller.ts'));
+  const tsv = strip(read('apps/api/src/tray/tray.service.ts'));
+  const ra = read('apps/api/src/common/route-access.ts');
+  const sql = read('apps/api/prisma/migrations/0201_patch_user_deferral/migration.sql');
+  const proto = read('tools/windows-installer/internal/tray/protocol.go');
+  const serve = read('tools/windows-installer/internal/tray/serve.go');
+  const trayMain = read('tools/windows-installer/cmd/rem0te-tray/main_windows.go');
+  const gate = fn(svc, 'gate'), answer = fn(svc, 'answer'), forTray = fn(svc, 'forTray');
+  check('§254: the setting is beside the signed document, never in it; anything unreadable is off; a revision reads its series\'; off is today\'s behaviour',
+    !/userNotice/.test(pp) && /\.\.\.\(!feature && !series && settingsOf\(dto\.userNotice \?\? null\) \? \{ userNotice: dto\.userNotice as unknown as Prisma\.InputJsonValue \} : \{\}\),/.test(pol)
+      && /const p = UserNoticeSettings\.safeParse\(raw\);\s*return p\.success && \(p\.data\.install \|\| p\.data\.restart\) \? p\.data : null;/.test(lib)
+      && /if \(r\.seriesId\) \{[\s\S]{0,200}patchPolicySeries\.findUnique[\s\S]{0,200}return settingsOf\(s\?\.userNotice \?\? null\);\s*\}\s*return settingsOf\(r\.userNotice\);/.test(svc)
+      && /if \(!noticeFor\(s, kind\)\) return \{ go: 'proceed', resolve: n \? 'notices_off' : null/.test(lib)
+      && /ALTER TABLE "PatchPolicy" ADD COLUMN "userNotice" JSONB;/.test(sql) && !/^\s*(UPDATE|DELETE FROM)\b/im.test(sql),
+    'patch-policy.ts / policies.service.ts admit / user-deferral.ts settingsOf / user-notice.service.ts settingsFor / 0201');
+  check('§254: changing it needs the people who may revoke and a fresh sign-in (patching.policy), and is audited with before and after',
+    /@StepUp\('patching\.policy'\)\s*@Put\('patching\/policies\/:id\/user-notice'\)\s*@RateLimit\(20\)\s*async setUserNotice\([^\n]*\) \{\s*this\.fresh\(req\);/.test(ctl)
+      && inOrder(fn(pol, 'setUserNotice'), 'const r = await this.scoped(actor, id);', 'if (!this.mayManage(actor, r))', "if (r.kind !== 'patch')", "action: 'PATCH_USER_NOTICE_SETTINGS_CHANGED'", 'meta: { before, after: next')
+      && /setUserNotice: 'service',\s*endpointNotices: 'service',/.test(ra),
+    'patching.controller.ts / policies.service.ts setUserNotice / route-access.ts');
+  check('§254: the API decides every deferral (decideDeferral: shown, count, deadline, clamped to it) and takes it by one conditional update on the round it read; the database refuses one past the deadline and a second open notice',
+    inOrder(answer, 'if (n.deferrals !== round)', "case 'defer': {", 'const d = decideDeferral(s, kind, n, now);', "action: 'PATCH_USER_DEFERRAL_REFUSED'", 'tx.patchUserNotice.updateMany({', 'where: { ...base, shownAt: { not: null } },', 'if (u.count !== 1) return false;', 'tx.patchUserDeferral.create(', "action: 'PATCH_USER_DEFERRED'")
+      && /const base = \{ id: n\.id, deferrals: round, resolvedAt: null \};/.test(answer)
+      && inOrder((lib.match(/\nexport function decideDeferral\([\s\S]*?\n\}\n/) ?? [''])[0], "if (!noticeFor(s, kind))", 'if (t >= n.deadlineAt.getTime())', 'if (n.deferrals >= s!.maxDeferrals)', 'if (!n.shownAt)', 'Math.min(t + s!.deferralMinutes * 60_000, n.deadlineAt.getTime())')
+      && /CHECK \("deferredUntil" IS NULL OR "deferredUntil" <= "deadlineAt"\)/.test(sql)
+      && /CREATE UNIQUE INDEX "PatchUserNotice_one_open" ON "PatchUserNotice"\("endpointId", "kind"\) WHERE "resolvedAt" IS NULL;/.test(sql),
+    'user-notice.service.ts answer / user-deferral.ts decideDeferral / 0201');
+  check('§254: a notice is shown only on a tray\'s word, offered only to a named account, taken back by cannot_show; none in its round is "not notified" with the reason, audited once',
+    /if \(!localUser\) return null;/.test(forTray) && (svc.match(/shownAt: now, shownUser: localUser/g) ?? []).length === 1
+      && /data: \{ cannotShow: why, shownAt: null, shownUser: null \}/.test(answer)
+      && /if \(n\.shownAt\) return \{ go: 'proceed', resolve: 'no_answer'/.test(lib) && /const reason = notNotifiedReason\(n\);/.test(lib)
+      && /if \(g\.go === 'exclude' && g\.notNotified && !n\.notNotifiedAt\) \{\s*const marked = await this\.prisma\.patchUserNotice\.updateMany\(\{ where: \{ id: n\.id, notNotifiedAt: null, resolvedAt: null \}/.test(gate)
+      && /if \(marked\.count === 1\) await this\.auditNotNotified/.test(gate)
+      && /this\.notices\.forTray\(dev\.endpointId, localUser\)/.test(tsv) && /return this\.notices\.answer\(dev, this\.userOf\(dev, body\.localUser\),/.test(tsv),
+    'user-notice.service.ts forTray / answer / gate; user-deferral.ts decideGate; tray.service.ts');
+  check('§254: the sweep asks the gate before each install ring plan and each restart plan; at the deadline the go-ahead is audited; no Windows account in any of its audit rows',
+    inOrder(fn(pol, 'requestPolicyRing'), "const g = await this.notices.gate(r, c.endpointId, 'install', now);", "return rec(true, 'awaiting_person',", "return rec(false, 'canary_deferred',", 'await this.patching.requestRing(')
+      && inOrder(fn(pol, 'restartOne'), 'if (await this.restartSkip(r, rule, c)) return;', "if ((await this.notices.gate(r, c.endpointId, 'restart', now)).go !== 'proceed') return;", 'this.prisma.patchPolicyRestart.create(')
+      && /if \(g\.resolve === 'deadline'\) \{\s*await this\.audit\.log\(\{[^}]*action: 'PATCH_FORCED_AFTER_DEADLINE'/.test(gate)
+      && [...svc.matchAll(/this\.audit\.log\(\{[\s\S]*?\n\s*\}\);/g)].every((m) => !/localUser|shownUser|continuedUser/.test(m[0])) && (svc.match(/this\.audit\.log\(/g) ?? []).length === 4,
+    'policies.service.ts requestPolicyRing / restartOne; user-notice.service.ts');
+  check('§254: the tray\'s notice frame carries only a request id, a portal id, a round 0-10 and one of four answers (a reason only for cannot_show); the host answers with the session\'s account; the tray reports shown before drawing the box',
+    /case FrameNotice:\s*if err := onlyFields\(f, "id", "notice", "round", "answer", "reason"\); err != nil \{/.test(proto)
+      && /if !ValidID\(f\.Notice\) \|\| f\.Round < 0 \|\| f\.Round > 10 \|\| !ValidAnswer\(f\.Answer\) \{/.test(proto)
+      && /if f\.Reason != "" && f\.Answer != AnswerCannotShow \{/.test(proto)
+      && /case FrameNotice:[\s\S]{0,200}msg, err := c\.Notice\(ctx, user, f\.Notice, f\.Round, f\.Answer, f\.Reason\)/.test(serve)
+      && J([...ra.matchAll(/TrayDeviceController: \{[\s\S]*?routes: \{([^}]*)\}/g)].map((m) => m[1].includes("notice: 'device'"))) === J([true])
+      && inOrder(trayMain, 'func (a *app) showNotice(', 'a.backend.Notice(ctx, n.ID, n.Round, tray.AnswerShown, "")', 'r := msgBox(a.hwnd, tray.NoticeText(n, provider, time.Local), title, flags)', 'answer, why = tray.AnswerCannotShow,'),
+    'internal/tray protocol.go / serve.go; route-access.ts; cmd/rem0te-tray main_windows.go');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  check('§254: CI runs unit-user-deferral; run-e2e.sh runs e2e-user-deferral; the docs say none of it has been shown in a real Windows session',
+    /node apps\/api\/scripts\/unit-user-deferral\.mjs/.test(ci) && /\suser-deferral support-invitations\s/.test(run)
+      && md.includes('§254 (0.253)') && md.slice(md.indexOf('§254 (0.253)'), md.indexOf('§254 (0.253)') + 5000).includes('**No notice has been shown in a real Windows session.**')
+      && /## Notices to the person at the device, and deferral \(0\.253\)/.test(read('docs/staged-patching.md')),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§254 Notices to the person at the device and deferral limits: the API decides, not notified is never notified (0.253)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

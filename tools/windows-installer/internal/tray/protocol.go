@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"time"
 )
 
 // ProtocolVersion is what agent-status.json reports as `tray` (signed agent)
@@ -53,6 +54,7 @@ const (
 	FrameSupport  = "support"  // a support request: ID, Text, Usage, Shot
 	FrameSelfHelp = "selfhelp" // run a tool: ID, Tool
 	FrameSeen     = "seen"     // the tray showed these unread technician messages (badge or balloon): IDs
+	FrameNotice   = "notice"   // 0.253 (§254): what the person did with a patch notice: ID, Notice, Round, Answer, Reason (cannot_show only)
 	// host → tray
 	FrameState = "state" // State
 	FrameReply = "reply" // the answer to ID: OK, Reason, URL, Outcome, Summary, Lines
@@ -78,6 +80,11 @@ type Frame struct {
 	// became, on the reply to a support frame. Shown as text, never a link.
 	Ticket string `json:"ticket,omitempty"`
 	State  *State `json:"state,omitempty"`
+	// 0.253 (§254): a notice frame names the portal's notice, the round the
+	// tray saw, and the answer. The portal decides every deferral.
+	Notice string `json:"notice,omitempty"`
+	Round  int    `json:"round,omitempty"`
+	Answer string `json:"answer,omitempty"`
 }
 
 // State is what the tray shows: who it is for, whether a chat is open (and
@@ -103,6 +110,34 @@ type State struct {
 	Tools       []ToolState `json:"tools"`
 	Console     bool        `json:"console"` // this session is the one at the screen
 	Offline     bool        `json:"offline"` // the portal could not be reached
+	// Notice (0.253, §254): a patch policy is about to install updates or
+	// restart, and the person may be asked. Nil: nothing to show.
+	Notice *NoticeState `json:"notice,omitempty"`
+}
+
+// NoticeState is one patch notice as the portal named it. The tray shows it
+// once per round; the deferral itself is the portal's decision.
+type NoticeState struct {
+	ID              string `json:"id"`
+	Kind            string `json:"kind"` // install | restart
+	Round           int    `json:"round"`
+	Policy          string `json:"policy"`
+	DeferralsLeft   int    `json:"deferralsLeft"`
+	DeferralMinutes int    `json:"deferralMinutes"`
+	Deadline        string `json:"deadline"` // RFC 3339
+}
+
+// Notice answers (0.253, §254).
+const (
+	AnswerShown      = "shown"
+	AnswerDefer      = "defer"
+	AnswerContinue   = "continue"
+	AnswerCannotShow = "cannot_show"
+)
+
+// ValidAnswer is one of the four answers a tray may send.
+func ValidAnswer(a string) bool {
+	return a == AnswerShown || a == AnswerDefer || a == AnswerContinue || a == AnswerCannotShow
 }
 
 type ChatState struct {
@@ -205,6 +240,7 @@ func onlyFields(f Frame, allowed ...string) error {
 		"nonce": f.Nonce != "", "id": f.ID != "", "text": f.Text != "", "usage": f.Usage, "shot": f.Shot != "", "tool": f.Tool != "",
 		"ids": len(f.IDs) > 0, "ok": f.OK, "reason": f.Reason != "", "url": f.URL != "", "outcome": f.Outcome != "",
 		"summary": f.Summary != "", "lines": len(f.Lines) > 0, "ticket": f.Ticket != "", "state": f.State != nil,
+		"notice": f.Notice != "", "round": f.Round != 0, "answer": f.Answer != "",
 	}
 	for k, v := range present {
 		if v && !set[k] {
@@ -265,6 +301,20 @@ func CheckFromTray(f Frame) (Frame, error) {
 		if _, ok := Tool(f.Tool); !ok {
 			return Frame{}, fmt.Errorf("%w: %q is not a self-help tool", ErrFrame, f.Tool)
 		}
+	case FrameNotice:
+		if err := onlyFields(f, "id", "notice", "round", "answer", "reason"); err != nil {
+			return Frame{}, err
+		}
+		if err := needID(); err != nil {
+			return Frame{}, err
+		}
+		if !ValidID(f.Notice) || f.Round < 0 || f.Round > 10 || !ValidAnswer(f.Answer) {
+			return Frame{}, fmt.Errorf("%w: bad notice answer", ErrFrame)
+		}
+		if f.Reason != "" && f.Answer != AnswerCannotShow {
+			return Frame{}, fmt.Errorf("%w: a reason only says why a notice could not be shown", ErrFrame)
+		}
+		f.Reason = CleanLine(f.Reason, 200)
 	case FrameSeen:
 		if err := onlyFields(f, "ids"); err != nil {
 			return Frame{}, err
@@ -353,7 +403,25 @@ func CleanState(s State) State {
 		tools = append(tools, ToolState{ID: def.ID, Title: def.Title, Elevated: def.Elevated, Blocked: CleanLine(t.Blocked, 300)})
 	}
 	s.Tools = tools
+	s.Notice = cleanNotice(s.Notice)
 	return s
+}
+
+// cleanNotice keeps a notice only if every field is one the portal could
+// have sent: a portal id, a known kind, bounded numbers and an RFC 3339
+// deadline. Anything else is dropped: the tray shows no notice rather than
+// a wrong one.
+func cleanNotice(n *NoticeState) *NoticeState {
+	if n == nil || !ValidID(n.ID) || (n.Kind != "install" && n.Kind != "restart") || n.Round < 0 || n.Round > 10 ||
+		n.DeferralsLeft < 0 || n.DeferralsLeft > 10 || n.DeferralMinutes < 15 || n.DeferralMinutes > 72*60 {
+		return nil
+	}
+	if _, err := time.Parse(time.RFC3339, n.Deadline); err != nil {
+		return nil
+	}
+	c := *n
+	c.Policy = CleanLine(c.Policy, 120)
+	return &c
 }
 
 var accentRE = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)

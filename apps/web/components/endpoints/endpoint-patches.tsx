@@ -22,6 +22,7 @@ import { DIRECT_TOAST, oldAgentUpdateRefusal } from '@/lib/direct-mode';
 import { useAsks } from '@/lib/confirm-policy';
 import { PatchPolicySetting, type EffectivePolicy } from '@/components/patching/patch-policy-setting';
 import { EffectivePatchPolicyCard } from '@/components/patching/effective-patch-policy-card';
+import { DeviceUserNoticesCard } from '@/components/patching/user-notice';
 import { RestartOptions, defaultRestart, restartAtBody, restartParams, type RestartValue } from '@/components/endpoints/restart-options';
 import { ScheduleChoice, defaultSchedule, scheduleBody, type ScheduleValue } from '@/components/patching/schedule-choice';
 import { CancelTask, TaskItems, TaskSteps } from '@/components/tasks/task-ui';
@@ -448,6 +449,8 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
         <InstallUpdates endpointId={endpointId} p={p} onOpenAgentCard={onOpenAgentCard} />
         {os !== 'Linux' && os !== 'macOS' && <PatchPolicySetting endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <EffectivePatchPolicyCard endpointId={endpointId} />}
+        {/* 0.253 (§254): drawn only once a policy has notified the person at this device. */}
+        {os !== 'Linux' && os !== 'macOS' && <DeviceUserNoticesCard endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <ComputerRestartWindowCard endpointId={endpointId} />}
         <Card>
           <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
