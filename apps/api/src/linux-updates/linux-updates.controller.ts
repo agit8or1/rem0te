@@ -25,7 +25,8 @@ import { LinuxUpdatesService } from './linux-updates.service';
 export class LinuxUpdatesController {
   constructor(private readonly svc: LinuxUpdatesService) {}
 
-  @ObjectScope('endpoint', 'owner')
+  // 0.258.1: 'filtered' too: the CVE context reads the device's third-party view (VulnAppsService.forDevice, endpointVisibilityWhere).
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Get('endpoints/:id/linux-updates')
   async endpoint(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.endpointView(actor, id) };

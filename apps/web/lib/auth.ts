@@ -40,6 +40,7 @@ export const CAP = {
   MOBILE_VIEW: 'mobile:view',
   // 0.86: lock a mobile device, start or stop lost mode (off for a Business User by default).
   MOBILE_ACT: 'mobile:act',
+  PATCHING_APPROVE: 'patching:approve',
   // 0.81: see a business's backup status (assets, jobs, recovery points, drills).
   BACKUPS_VIEW: 'backups:view',
   // 0.123: the Security & Compliance Center pages (off for a Business User by default).

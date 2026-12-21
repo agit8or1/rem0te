@@ -12,7 +12,7 @@ Every customer kept apart, every technician scoped, every change to an endpoint 
 
 [![CI](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml)
 [![Security scans](https://github.com/agit8or1/rem0te/actions/workflows/security-scans.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/security-scans.yml)
-[![Version](https://img.shields.io/badge/version-0.258.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.258.1-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/github/license/agit8or1/rem0te)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/deploy-self--hosted-informational)](#quick-start)
 [![RustDesk OSS](https://img.shields.io/badge/RustDesk-OSS%20server-informational)](#does-it-need-rustdesk-pro)

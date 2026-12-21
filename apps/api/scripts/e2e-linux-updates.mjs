@@ -146,12 +146,14 @@ async function all() {
   created.businesses.push(acme.id, birch.id);
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const mkUser = async (tag) => { const u = await prisma.user.create({ data: { email: `linux-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: tag, lastName: 'Linux', status: 'ACTIVE' } }); created.users.push(u.id); return u; };
-  const owen = await mkUser('owen'), olga = await mkUser('olga'), tara = await mkUser('tara'), vic = await mkUser('vic'), bea = await mkUser('bea');
+  const owen = await mkUser('owen'), olga = await mkUser('olga'), tara = await mkUser('tara'), vic = await mkUser('vic'), bea = await mkUser('bea'), pam = await mkUser('pam');
   await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id } });
   await prisma.membership.create({ data: { userId: olga.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id } });
   await prisma.membership.create({ data: { userId: tara.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'actions:request'] } });
   await prisma.membership.create({ data: { userId: vic.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view'] } });
   await prisma.membership.create({ data: { userId: bea.id, tenantId: tenant.id, customerId: birch.id, roleId: roleOwner.id } });
+  // 0.258.1: a Business User granted only Approve Linux updates (patching:approve).
+  await prisma.membership.create({ data: { userId: pam.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'patching:approve'] } });
   const mkEp = async (biz, hostname) => {
     const e = await prisma.endpoint.create({ data: {
       tenantId: tenant.id, customerId: biz.id, name: hostname, hostname, platform: 'Linux', status: 'ACTIVE', isOnline: true, isManaged: true,
@@ -164,11 +166,13 @@ async function all() {
   };
   const lin1 = await mkEp(acme, 'ACME-WEB1'), lin2 = await mkEp(acme, 'ACME-DB1'), lin3 = await mkEp(acme, 'ACME-OLD'), blin = await mkEp(birch, 'BIRCH-SRV');
   for (const ep of [lin1, lin2, lin3]) await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: ep.id, userId: tara.id } });
+  // 0.258.1: pam is a Business User too, so (accessMode ASSIGNED_USERS) sees only the computers assigned to them.
+  for (const ep of [lin1, lin2, lin3]) await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: ep.id, userId: pam.id } });
   await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: lin1.id, userId: vic.id } });
 
   startApi();
   await waitUp();
-  const S = { owen: await login(owen.email), olga: await login(olga.email), tara: await login(tara.email), vic: await login(vic.email), bea: await login(bea.email) };
+  const S = { owen: await login(owen.email), olga: await login(olga.email), tara: await login(tara.email), vic: await login(vic.email), bea: await login(bea.email), pam: await login(pam.email) };
   const k1 = deviceKey(), kOther = deviceKey(), kBirch = deviceKey();
   let r;
 
@@ -273,7 +277,10 @@ async function all() {
   await prisma.linuxPackageUpdate.updateMany({ where: { endpointId: lin1.id, name: 'openssl' }, data: { firstSeenAt: new Date(Date.now() - 73 * 3_600_000) } });
   r = await req('GET', `/endpoints/${lin1.id}/linux-updates`, { s: S.owen });
   check(byName(r.data, 'openssl').decision.state === 'auto_approved', 'after 72 hours the security rule approves it');
-  // lin2's update has unknown security; even 30 days after it was first seen no rule approves it.
+  // lin2's update has unknown security (scanned again: the failed scan above carried the default, known one);
+  // even 30 days after it was first seen no rule approves it.
+  r = await scan(lin2, signed(k2, statement(lin2, { updates: [upd({ security: null, severity: null })] })));
+  check(r.status === 200, 'lin2 rescanned with security unknown', msg(r));
   await prisma.linuxPackageUpdate.updateMany({ where: { endpointId: lin2.id }, data: { firstSeenAt: new Date(Date.now() - 30 * 86_400_000) } });
   r = await req('GET', `/endpoints/${lin2.id}/linux-updates`, { s: S.owen });
   check(r.data.updates[0].decision.state === 'needs_approval' && /not known/.test(r.data.updates[0].decision.words), 'security unknown is never approved by a rule, however old', JSON.stringify(r.data.updates[0]?.decision));
@@ -295,7 +302,7 @@ async function all() {
   check(r.status === 200 && r.data.results[0].ok, 'the owner requests the kernel update', msg(r));
   r = await req('POST', '/linux-updates/decisions', { s: S.owen, body: { action: 'approve', kernel: true, items: [item(lin1, 'linux-image-generic', '5.15.0.107.107')], reason: 'approving my own' } });
   check(r.status === 200 && r.data.results[0].ok === false && r.data.results[0].code === 'self_approval', 'the owner cannot approve their own request', msg(r));
-  r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'approve', items: [item(lin1, 'linux-image-generic', '5.15.0.107.107')], reason: 'ok' } });
+  r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'approve', items: [item(lin1, 'linux-image-generic', '5.15.0.107.107')], reason: 'kernel without the flag' } });
   check(r.data?.results?.[0]?.code === 'kernel_separate', 'a kernel update without the kernel approval: refused', msg(r));
   r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'approve', kernel: true, items: [item(lin1, 'linux-image-generic', '5.15.0.107.107'), item(lin1, 'curl', '7.81.0-1ubuntu1.16')], reason: 'ok both' } });
   check(r.data?.results?.find((x) => x.name === 'curl')?.code === 'kernel_separate' && r.data.results.find((x) => x.name === 'linux-image-generic').ok, 'a kernel approval carries kernel packages only', msg(r));
@@ -303,6 +310,9 @@ async function all() {
   check(kRec?.kind === 'kernel' && kRec.decidedById === olga.id && kRec.requestedById === owen.id && kRec.version === '5.15.0.107.107', 'the kernel approval: kind kernel, the other owner, the exact version');
   r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'approve', items: [item(lin1, 'curl', '7.81.0-1ubuntu1.16')], reason: 'tested in staging' } });
   check(r.data?.results?.[0]?.ok === true, 'another approver approves the requester\'s curl', msg(r));
+  r = await req('POST', '/linux-updates/decisions', { s: S.pam, body: { action: 'request', items: [item(lin1, 'curl', '7.81.0-1ubuntu1.16')], reason: 'approver asking' } });
+  check(r.status === 403, 'patching:approve alone cannot request (that is actions:request)', msg(r));
+
   const curlRec = await prisma.linuxPackageApproval.findFirst({ where: { endpointId: lin1.id, name: 'curl', status: 'approved' } });
   check(!!curlRec?.expiresAt && Math.abs(curlRec.expiresAt.getTime() - Date.now() - 14 * 86_400_000) < 120_000, 'the approval expires after the rules\' 14 days');
   const aud = await prisma.activityLog.findFirst({ where: { action: 'LINUX_UPDATE_APPROVED', resourceId: curlRec.id } });
@@ -310,15 +320,17 @@ async function all() {
   let dbRefused = false;
   try { await prisma.linuxPackageApproval.update({ where: { id: curlRec.id }, data: { decidedById: tara.id } }); } catch { dbRefused = true; }
   check(dbRefused, 'the database refuses an approval whose decider is its requester (CHECK)');
-  r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'deny', items: [item(lin1, 'tzdata', '2024b-0ubuntu0.22.04')], reason: 'breaks the reporting app' } });
-  check(r.data?.results?.[0]?.ok === true, 'a request denied with a reason', msg(r));
+  // 0.258.1: the denial is decided by a Business User granted only patching:approve.
+  r = await req('POST', '/linux-updates/decisions', { s: S.pam, body: { action: 'deny', items: [item(lin1, 'tzdata', '2024b-0ubuntu0.22.04')], reason: 'breaks the reporting app' } });
+  check(r.data?.results?.[0]?.ok === true, 'a request denied with a reason, by a Business User granted patching:approve', msg(r));
+  check((await prisma.linuxPackageApproval.findFirst({ where: { endpointId: lin1.id, name: 'tzdata', status: 'denied' } }))?.decidedById === pam.id, 'the denial names that approver');
   r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'defer', until: new Date(Date.now() + 3 * 86_400_000).toISOString(), items: [item(lin1, 'vim', '2:8.2.3995-1ubuntu2.16')], reason: 'after the release' } });
   check(r.data?.results?.[0]?.ok === true, 'a request deferred three days with a reason', msg(r));
   r = await req('POST', '/linux-updates/decisions', { s: S.olga, body: { action: 'defer', until: new Date(Date.now() + 200 * 86_400_000).toISOString(), items: [item(lin2, 'openssl', '3.0.2-0ubuntu1.18')], reason: 'too long' } });
   check(r.status === 400, 'a deferral past 90 days: refused', msg(r));
   r = await req('GET', `/endpoints/${lin1.id}/linux-updates`, { s: S.vic });
   check(byName(r.data, 'curl').decision.state === 'approved' && byName(r.data, 'tzdata').decision.state === 'denied' && byName(r.data, 'vim').decision.state === 'deferred' && byName(r.data, 'linux-image-generic').decision.state === 'approved', 'the device page shows approved, denied, deferred and the kernel approval', JSON.stringify(r.data.updates.map((u) => [u.name, u.decision.state])));
-  check((await prisma.activityLog.count({ where: { action: { in: ['LINUX_UPDATE_DENIED', 'LINUX_UPDATE_DEFERRED'] }, actorId: olga.id } })) === 2, 'denial and deferral audited');
+  check((await prisma.activityLog.count({ where: { action: { in: ['LINUX_UPDATE_DENIED', 'LINUX_UPDATE_DEFERRED'] }, actorId: { in: [olga.id, pam.id] } } })) === 2, 'denial and deferral audited');
 
   section('An approval is bound to its version: a new candidate needs a new approval');
   const st2 = statement(lin1, { updates: UPDATES().map((u) => (u.name === 'curl' ? { ...u, candidate: '7.81.0-1ubuntu1.17' } : u)) });

@@ -3927,6 +3927,13 @@ opens the key once too and hands it only to `fetchNvdApps`.
     `assertEndpointInScope`, then `endpointVisibilityWhere` AND the id.
 
   No export in 0.148.
+- **0.258.1 (owner decision 2026-12-21).** The Linux update inventory
+  (`linux-updates.service.ts`, §260) is a fourth reader of the view, through
+  `VulnAppsService.forDevice` only: the caller's own scope, under §149's rules
+  (only while the distribution feed is on and fresh, and only a well-formed
+  "fixed" advisory). A CVE on an update row is shown as fixed in the installed
+  build only when the distribution says exactly the installed version carries
+  the fix. When the view fails or says nothing, every CVE stays possible.
 
 Behavioural proof: `e2e-vuln-apps.mjs` (port 4481, a loopback NVD stand-in on
 4482, 4483 reserved, `VULN_FEED_SWEEP` on every 2 s, in `run-e2e.sh`). Unit:
@@ -9499,8 +9506,9 @@ not covered (shown with the version the old approval named), and a request or
 decision naming any version but the current candidate is `version_changed`.
 An approval answers a request by someone else (`self_approval`, and a
 database CHECK); requesting needs `actions:request` on the device, deciding
-needs approver reach over the whole customer (or its Business Owners only,
-when its rules say so); a kernel package is approved only as a kernel
+needs approver reach over the whole customer (from 0.258.1 the
+`patching:approve` permission, held by a Business Owner and the MSP; or its
+Business Owners only, when its rules say so); a kernel package is approved only as a kernel
 approval, on its own. Every request, decision, revocation and rule change is
 audited in the transaction that makes it. The console draws no install,
 download, scan, refresh or restart control for Linux: those arrive with the

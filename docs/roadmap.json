@@ -7789,20 +7789,28 @@
       "docs": "docs/linux-updates.md",
       "id": "pm.linux-cve-osv-candidates",
       "title": "Linux update inventory reads the distribution advisory feed, and asks it about every package it lists",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.258: the distribution feed (OSV.dev, VulnDistroQuery/VulnDistroVerdict) could say an installed build already carries a fix (a backport), but §140 and §149 allow only the feed and the third-party view to read those tables and VulnAppsService, so the update inventory does not read them and every CVE stays possible. Needs the owner's decision to add LinuxUpdatesService to those invariants' reader lists (a change of the rules, in its own commit), and VulnFeedService's candidates to include LinuxPackageUpdate rows."
+      "note": "Found in 0.258: the distribution feed (OSV.dev, VulnDistroQuery/VulnDistroVerdict) could say an installed build already carries a fix (a backport), but §140 and §149 allow only the feed and the third-party view to read those tables and VulnAppsService, so the update inventory does not read them and every CVE stays possible. Needs the owner's decision to add LinuxUpdatesService to those invariants' reader lists (a change of the rules, in its own commit), and VulnFeedService's candidates to include LinuxPackageUpdate rows. 0.258.1 (the owner's decision of 2026-12-21): the first half is built. The update inventory reads the distribution's verdicts through VulnAppsService.forDevice (the device view's own scoped read; §140's reader list gains linux-updates.service.ts, disclosed), and a CVE the distribution says is fixed in exactly the installed build shows as fixed in the installed build with the advisory. A failed or empty view leaves every CVE possible. unit-linux-updates.mjs covers it with stubbed views. Not built: the feed asking about every LinuxPackageUpdate row (its candidates are still the third-party view's possible matches), so a CVE known only from the scan's advisory is never asked about."
     },
     {
       "area": "patch-management",
       "docs": "docs/linux-updates.md",
       "id": "pm.linux-approver-capability",
-      "title": "Owner decision: a dedicated patching approver capability instead of approver reach",
-      "implementation": "not_started",
-      "testing": "none",
+      "title": "A dedicated Linux update approver permission (patching:approve)",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.258: Linux package approvals reuse the KB-hold reach rule (Business Owner, MSP, whole-customer technician with computers:edit and actions:request) as the approver permission, separate from actions:request. A dedicated capability (e.g. patching:approve) in presets and the permission editors would let an MSP give approval without computers:edit. Needs the owner's decision; not built."
+      "note": "Found in 0.258: Linux package approvals reuse the KB-hold reach rule (Business Owner, MSP, whole-customer technician with computers:edit and actions:request) as the approver permission, separate from actions:request. A dedicated capability (e.g. patching:approve) in presets and the permission editors would let an MSP give approval without computers:edit. Needs the owner's decision; not built. 0.258.1 (the owner's decision of 2026-12-21): built. Approving, denying, deferring, revoking and editing the rules need Approve Linux updates (patching:approve), apart from actions:request and computers:edit. A Business Owner and the MSP hold it; a Business User only when granted; no technician preset; a technician on a whole-customer assignment. e2e-linux-updates.mjs: a Business User with only patching:approve decides a denial and cannot request."
     },
     {
       "area": "patch-management",

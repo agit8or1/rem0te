@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.258.0",
+  "version": "0.258.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 566,
   "levels": {
     "implementation": {
-      "complete": 479,
+      "complete": 480,
       "substantial": 6,
-      "partial": 4,
+      "partial": 5,
       "early": 0,
-      "not_started": 77
+      "not_started": 75
     },
     "testing": {
       "validated": 67,
-      "automated": 401,
-      "none": 98
+      "automated": 403,
+      "none": 96
     },
     "readiness": {
       "production": 52,
@@ -427,6 +427,7 @@
     "pm.linux-approval-rules",
     "pm.linux-package-approvals",
     "pm.linux-approvals-console",
+    "pm.linux-approver-capability",
     "pm.update-rollback",
     "sw.third-party-catalog",
     "dm.windows-agent-removal",
@@ -500,7 +501,6 @@
     "pm.user-deferral-closed-notice-limit",
     "pm.linux-scan-real-machine",
     "pm.linux-cve-osv-candidates",
-    "pm.linux-approver-capability",
     "pm.linux-pending-indicator",
     "pm.linux-compliance-report",
     "lab.update-uninstall-real-device",
@@ -870,8 +870,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 59,
-      "development": 63,
-      "testing": 34,
+      "development": 66,
+      "testing": 35,
       "readiness": 3
     },
     {
@@ -5083,16 +5083,16 @@
       "id": "pm.linux-cve-osv-candidates",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 50,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "pm.linux-approver-capability",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

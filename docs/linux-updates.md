@@ -236,8 +236,13 @@ signs it.
   reported could pin their own key; the device secret is what authenticates
   that first statement (`docs/staged-patching.md`, "Signed results", has
   the same window for Windows).
-- **Who may approve** reuses existing permissions: approver reach is the same
-  reach that sets a KB hold or a blackout. There is no separate
-  `patching:approve` capability (`pm.linux-approver-capability`).
+- **Who may approve** (0.258.1, `pm.linux-approver-capability`): approving,
+  denying, deferring, revoking and editing the rules is its own permission,
+  *Approve Linux updates* (`patching:approve`), apart from requesting
+  (`actions:request`) and from `computers:edit`. A Business Owner and the MSP
+  hold it. A Business User holds it only when granted. No technician preset
+  produces it, and a technician needs it on an assignment covering the whole
+  customer. A customer's rules can still narrow approving to its Business
+  Owners only. Nobody approves their own request.
 - **Pending approvals are not in the header's pending-approvals indicator**
   (`pm.linux-pending-indicator`).

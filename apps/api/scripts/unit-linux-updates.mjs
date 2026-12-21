@@ -236,6 +236,33 @@ const D = (upd, rules, recs, h) => L.decideUpdate(upd, rules, recs ?? [], at(h))
   check('a deferral ends within 90 days and in the future', L.deferUntilOk(at(24).toISOString(), T0) && !L.deferUntilOk(at(-1).toISOString(), T0) && !L.deferUntilOk(at(24 * 91).toISOString(), T0));
 }
 
+// 0.258.1 (owner decision 2026-12-21, pm.linux-cve-osv-candidates): the distribution's
+// fixed-in-installed verdict, read only through the device's third-party view.
+{
+  const S = require(join(here, '..', 'dist', 'linux-updates', 'linux-updates.service.js'));
+  const feeds = { views: async () => [], kevIds: () => new Set(['CVE-2024-0002']) };
+  const row = (installed, cves) => ({ name: 'openssl', arch: 'amd64', installed, candidate: '3.0.2-0ubuntu1.18', cves });
+  const fixedView = { matches: [{ package: { name: 'openssl', version: '3.0.2-0ubuntu1.15' }, distroFixed: [{ cve: 'CVE-2024-0001', advisory: 'USN-6000-1' }] }], withdrawn: [] };
+  const mk = (forDevice) => new S.LinuxUpdatesService(null, null, null, feeds, { forDevice });
+  const actor = { userId: 'u1' };
+  let asked = null;
+  let f = await mk(async (a, id) => { asked = [a, id]; return fixedView; }).cveContext(actor, 'ep1', [row('3.0.2-0ubuntu1.15', ['CVE-2024-0001', 'CVE-2024-0002'])]);
+  let v = f(row('3.0.2-0ubuntu1.15', ['CVE-2024-0001', 'CVE-2024-0002']));
+  check('the view is read with the caller and the device', asked?.[0] === actor && asked?.[1] === 'ep1');
+  check('a CVE the distribution fixed in exactly the installed build reads fixed_in_installed, naming the advisory',
+    v[0].match === 'fixed_in_installed' && /USN-6000-1/.test(v[0].words) && /3\.0\.2-0ubuntu1\.15/.test(v[0].words), JSON.stringify(v[0]));
+  check('a CVE the distribution did not fix stays possible, KEV still marked', v[1].match === 'possible' && v[1].kev === true);
+  v = f(row('3.0.2-0ubuntu1.14', ['CVE-2024-0001']));
+  check('a fix in another build is not this build\'s: possible', v[0].match === 'possible');
+  v = f(row(null, ['CVE-2024-0001']));
+  check('no installed version: possible', v[0].match === 'possible');
+  f = await mk(async () => { throw new Error('feed off'); }).cveContext(actor, 'ep1', [row('3.0.2-0ubuntu1.15', ['CVE-2024-0001'])]);
+  check('the view failing leaves every CVE possible', f(row('3.0.2-0ubuntu1.15', ['CVE-2024-0001']))[0].match === 'possible');
+  asked = null;
+  await mk(async (a, id) => { asked = [a, id]; return fixedView; }).cveContext(actor, 'ep1', [row('3.0.2-0ubuntu1.15', [])]);
+  check('no CVEs: the view is not asked', asked === null);
+}
+
 if (failures.length) {
   for (const f of failures) console.error(`  ✗ ${f}`);
   console.error(`unit-linux-updates: ${passed} passed, ${failures.length} failed`);

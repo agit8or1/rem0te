@@ -10,6 +10,7 @@ import { RejectionGate } from '../common/rejection-audit';
 import { identityDigest } from '../enrollment/enrolment-identity';
 import { linuxScanClaimedKey, openLinuxScan } from '../actions/device-result';
 import { VulnFeedService } from '../security-center/feeds/vuln-feed.service';
+import { VulnAppsService } from '../security-center/vuln-apps.service';
 import {
   DecisionInput, LINUX_RULE_TEMPLATES, LinuxApprovalRules, RevokeInput, decideUpdate, deferUntilOk, emergencyActive, inForce, inventoryFromStatement,
   itemRefusal, linuxCompliance, packageFromStatement, packagesFromReadonly, parseLinuxScan, readRules,
@@ -29,7 +30,7 @@ export const PENDING_MAX = 1000;
 type InvRow = LinuxUpdateInventory;
 type PkgRow = LinuxPackageUpdate;
 type ApprovalRow = LinuxPackageApproval;
-type CveView = { id: string; kev: boolean; match: 'possible'; words: string }[];
+type CveView = { id: string; kev: boolean; match: 'possible' | 'fixed_in_installed'; words: string }[];
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const isLinux = (platform: string | null | undefined) => (platform ?? '').toLowerCase().startsWith('linux');
@@ -77,10 +78,11 @@ function forDecision(p: PkgRow) {
  * The console side: computers:view reads a device's inventory and the
  * decision for each update; actions:request on the device requests an
  * approval; approving, denying, deferring, revoking and editing the rules
- * need approver reach over the whole customer (a Business Owner, the MSP, or
- * a technician whose whole-customer assignment grants computers:edit and
- * actions:request; or, when the customer's rules say so, its Business Owners
- * only). An approval answers a request by someone else, never the
+ * need approver reach over the whole customer: a Business Owner, the MSP,
+ * a Business User granted patching:approve, or a technician whose
+ * whole-customer assignment grants patching:approve (0.258.1; before it,
+ * computers:edit and actions:request); or, when the customer's rules say so,
+ * its Business Owners only. An approval answers a request by someone else, never the
  * approver's own. Every change is audited in the transaction that makes it.
  */
 @Injectable()
@@ -94,6 +96,9 @@ export class LinuxUpdatesService {
     private readonly acl: AccessControlService,
     // The KEV ids, only while that feed is on (VulnFeedService.kevIds).
     private readonly feeds: VulnFeedService,
+    // 0.258.1 (§140, owner decision 2026-12-21): the device's third-party view, for the
+    // distribution's verdict that an installed build already carries a CVE's fix (a backport).
+    private readonly vulnApps: VulnAppsService,
   ) {}
 
   // ── The device ───────────────────────────────────────────────────────────
@@ -245,14 +250,15 @@ export class LinuxUpdatesService {
       return 'This customer\'s rules say only its Business Owners approve Linux updates and change these rules.';
     }
     if (this.isMsp(a)) return null;
+    // 0.258.1 (owner decision 2026-12-21): approving is its own permission, patching:approve.
     if (a.technician) {
       if (a.technician.businessId !== customerId) return 'You are not assigned to this customer.';
-      const whole = a.technician.sources.some((s) => s.endpointIds === null && (s.capabilities as string[]).includes(CAP.COMPUTERS_EDIT) && (s.capabilities as string[]).includes(CAP.ACTIONS_REQUEST));
-      return whole ? null : 'Approving needs an assignment that grants computers:edit and actions:request over the whole customer.';
+      const whole = a.technician.sources.some((s) => s.endpointIds === null && (s.capabilities as string[]).includes(CAP.PATCHING_APPROVE));
+      return whole ? null : 'Approving needs an assignment that grants Approve Linux updates (patching:approve) over the whole customer.';
     }
     if (a.businessId !== customerId) return 'You do not have access to that customer.';
-    if (this.acl.isBusinessOwner(a)) return null;
-    return 'Linux updates are approved by a Business Owner of this customer, the MSP, or a technician with computers:edit and actions:request over the whole customer.';
+    if (this.acl.isBusinessOwner(a) || this.acl.can(a, CAP.PATCHING_APPROVE)) return null;
+    return 'Linux updates are approved by a Business Owner of this customer, the MSP, or someone granted Approve Linux updates (patching:approve).';
   }
 
   /** Why this person may not request an approval on this computer, or null. */
@@ -275,16 +281,39 @@ export class LinuxUpdatesService {
    * scan's advisory names the candidate as the distribution's own fixed
    * version (a backport keeps the upstream version), so the installed build
    * is compared with that, never with an upstream range. KEV is marked only
-   * while the KEV feed is on. The distribution feed's cached verdicts are not
-   * read here (§140/§149 keep them to the feed and the third-party view;
-   * pm.linux-cve-osv-candidates).
+   * while the KEV feed is on.
+   *
+   * 0.258.1 (owner decision 2026-12-21, pm.linux-cve-osv-candidates): the
+   * distribution feed's verdicts are read through the device's own
+   * third-party view (VulnAppsService.forDevice: the caller's scope, and the
+   * feed's rules: only while it is on and fresh, only a well-formed "fixed"
+   * advisory). A CVE the distribution says is fixed in exactly the installed
+   * build is shown as fixed in the installed build, with the advisory. That
+   * view failing or saying nothing leaves every CVE possible: it never makes
+   * one less possible by default.
    */
-  private async cveContext(rows: PkgRow[]): Promise<(r: PkgRow) => CveView> {
-    const kev = rows.some((r) => r.cves.length) ? await this.feeds.views().then((v) => this.feeds.kevIds(v)).catch(() => null) : null;
-    return (r: PkgRow) => r.cves.map((c) => ({
-      id: c, kev: !!kev?.has(c), match: 'possible' as const,
-      words: `Possible: the advisory names ${r.candidate} as the distribution's fixed version${r.installed ? `; ${r.installed} is installed` : ''}.`,
-    }));
+  private async cveContext(actor: ActorContext, endpointId: string, rows: PkgRow[]): Promise<(r: PkgRow) => CveView> {
+    const any = rows.some((r) => r.cves.length);
+    const kev = any ? await this.feeds.views().then((v) => this.feeds.kevIds(v)).catch(() => null) : null;
+    const fixed = new Map<string, Map<string, string>>();
+    if (any) {
+      const view = await this.vulnApps.forDevice(actor, endpointId).catch(() => null);
+      for (const m of [...(view?.matches ?? []), ...(view?.withdrawn ?? [])]) {
+        if (!m.package || !m.distroFixed?.length) continue;
+        const k = `${m.package.name}\u0000${m.package.version}`;
+        const byCve = fixed.get(k) ?? new Map<string, string>();
+        for (const f of m.distroFixed) byCve.set(f.cve, f.advisory);
+        fixed.set(k, byCve);
+      }
+    }
+    return (r: PkgRow) => r.cves.map((c) => {
+      const advisory = r.installed ? fixed.get(`${r.name}\u0000${r.installed}`)?.get(c) : undefined;
+      if (advisory) {
+        return { id: c, kev: !!kev?.has(c), match: 'fixed_in_installed' as const, words: `The distribution's advisory ${advisory} says ${r.installed}, the installed build, already carries this fix.` };
+      }
+      return { id: c, kev: !!kev?.has(c), match: 'possible' as const,
+        words: `Possible: the advisory names ${r.candidate} as the distribution's fixed version${r.installed ? `; ${r.installed} is installed` : ''}.` };
+    });
   }
 
   private view(p: PkgRow, d: Decision, cves: CveView) {
@@ -311,7 +340,7 @@ export class LinuxUpdatesService {
       full?.customerId ? this.rulesOf(full.customerId) : Promise.resolve({ rules: null, revision: null, updatedAt: null, unreadable: false }),
     ]);
     if (!linux && !inv) return { linux: false, inventory: null, updates: [], compliance: null };
-    const cve = await this.cveContext(pkgs);
+    const cve = await this.cveContext(actor, ep.id, pkgs);
     const recs = new Map<string, ApprovalRecord[]>();
     for (const a of approvals) { const k = `${a.name}\u0000${a.arch}`; recs.set(k, [...(recs.get(k) ?? []), recordOf(a)]); }
     const updates = pkgs.map((p) => this.view(p, decideUpdate(forDecision(p), rs.rules, recs.get(`${p.name}\u0000${p.arch}`) ?? [], now), cve(p)));

@@ -5,6 +5,57 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.258.1] — 2026-12-21 · *Keel*
+
+Two of 0.258's open questions, decided by the owner on 2026-12-21. Nothing on a device changes.
+
+### Changed: approving Linux updates is its own permission (`patching:approve`)
+
+0.258 let anyone with "approver reach" approve Linux updates. That reach was borrowed from KB holds and blackouts: a Business Owner, the MSP, or a technician whose whole-customer assignment granted both `computers:edit` and `actions:request`. So an MSP could not let someone approve updates without also giving them device administration and the right to ask for actions.
+
+The new permission, *Approve Linux updates* (`patching:approve`), now covers approving, denying, deferring and revoking Linux update approvals, and editing a customer's Linux approval rules. It is separate from requesting (`actions:request`) and from `computers:edit`.
+- **Who holds it:** a Business Owner and the MSP. A Business User only when granted. No technician preset produces it, and a technician needs it on an assignment covering the whole customer.
+- **What is unchanged:**
+  - A customer's rules can still narrow approving to its Business Owners.
+  - Nobody approves their own request; the API refuses it and the database CHECK still backs that up.
+  - API keys still never approve.
+- **Upgrade note:** 0.258 has never been released, so no existing assignment loses anything.
+
+### Changed: a backported fix shows as fixed in the installed build
+
+Every CVE on a Linux update row was "possible", even when the distribution's own advisory said the installed build already carries the fix. Debian, Ubuntu, AlmaLinux and Rocky backport fixes without moving the upstream version.
+
+The update inventory now reads the distribution feed's verdicts through `VulnAppsService.forDevice`. That is the device's third-party view, read in the caller's own scope and under §149's rules:
+- only while the distribution feed is on and fresh;
+- only a well-formed "fixed" advisory counts.
+
+A CVE the distribution says is fixed in exactly the installed version is shown as *already fixed in the installed build*, with the advisory. A fix in any other build does not count. If the view fails or says nothing, every CVE stays possible.
+
+Not built yet: the feed still asks only about the third-party view's possible matches, not about every listed package. That half of `pm.linux-cve-osv-candidates` stays open.
+
+### Disclosed rule change
+§140's reader list gains `apps/api/src/linux-updates/linux-updates.service.ts`, with the owner's agreement (2026-12-21), and its paragraph in `docs/security-invariants.md` says so. §149 is unchanged: the inventory never reads its tables directly.
+
+### Tests
+- `unit-linux-updates.mjs`, the backport mapping with stubbed views. It checks:
+  - the caller and the device are passed through;
+  - a fix in exactly the installed build is shown as fixed;
+  - a CVE not fixed stays possible, and the KEV mark is kept;
+  - a fix in another build doesn't count;
+  - with no installed version, the CVE stays possible;
+  - a failed view leaves every CVE possible;
+  - with no CVEs, the view isn't asked.
+- `e2e-linux-updates.mjs`: a Business User holding only `patching:approve` decides a denial and cannot request. The deny/defer audit count now counts that approver.
+
+
+The device route `GET /endpoints/:id/linux-updates` now also declares the `filtered` object scope, because its CVE context reaches `endpointVisibilityWhere` through `forDevice`; `docs/route-inventory.json` is regenerated (§166/§196).
+
+Fixed at integration, in `e2e-linux-updates.mjs` only (no product code): the Business User granted `patching:approve` is now assigned the Linux computers (they use `ASSIGNED_USERS`, so a Business User sees only assigned computers and the decisions route answered 404); the "security unknown, however old" check rescans the device with unknown security first (the failed-scan fixture before it had replaced the update with a known-security one); and 0.258.0's kernel-flag check sent a two-character reason, which the decision schema refuses (`BAD_DECISION`) before the kernel rule is reached, so it now sends a valid one. 88 passed, 0 failed.
+
+Roadmap: `pm.linux-approver-capability` (complete, automated), `pm.linux-cve-osv-candidates` (partial, automated)
+
+---
+
 ## [0.258.0] — 2026-12-21 · *Keel*
 
 **The server and console half of Linux patch management, part C of batch 10 (§260). Each Linux device gets an update inventory. The management worker's signed `rem0te-linux-scan/1` statement fills it, verified under a key pinned to the device's enrolment identity. The read-only agent's scan fills it too, with security always unknown. A device whose security, restart state or scan is not known is never counted compliant. Each customer has approval rules, edited from templates and never applied by default. People request and approve package versions: approving is a separate permission from requesting, an approval is never the requester's own, and it binds the exact version, so a new version needs a new approval. Nothing installs, downloads, scans or restarts on Linux yet, and the console draws no button for it. No real Linux machine has sent a signed scan.**

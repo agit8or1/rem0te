@@ -60,6 +60,16 @@ export const CAP = {
   // people on the approval signer's roster, which is not a capability and is
   // not stored in this database.
   ACTIONS_REQUEST: 'actions:request',
+  // Approving Linux package updates (0.258.1, the owner's decision of
+  // 2026-12-21, pm.linux-approver-capability): approve, deny, defer and
+  // revoke Linux update approvals and edit a customer's approval rules. Its
+  // own permission, apart from actions:request (who asks) and computers:edit,
+  // so an MSP can give someone approval without device administration, and a
+  // requester never approves their own (the API and the database refuse it).
+  // A Business Owner holds it; a Business User does not by default; no
+  // technician preset produces it, and a technician needs it on an
+  // assignment covering the whole customer. It runs nothing on a device.
+  PATCHING_APPROVE: 'patching:approve',
 
   // Monitoring (v0.29). Seeing alerts for the computers you can already see,
   // and acknowledging or resolving them. Grants nothing on the computer.
@@ -245,6 +255,7 @@ export const CAPABILITY_GROUPS: {
     group: 'Actions',
     items: [
       { key: CAP.ACTIONS_REQUEST, label: 'Request approved actions', description: 'Ask for a catalog action (such as starting the Print Spooler) on a device they can reach. Nothing runs until people on the approval roster approve it with their passkeys; this permission never approves.' },
+      { key: CAP.PATCHING_APPROVE, label: 'Approve Linux updates', description: "Approve, deny, defer and revoke Linux package updates for this customer, and edit its Linux approval rules. Never an update they requested themselves. Runs nothing on a device. Not a default; a technician needs it on an assignment covering the whole customer." },
     ],
   },
   {
