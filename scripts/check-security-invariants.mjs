@@ -10163,7 +10163,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -19901,6 +19902,169 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /run: node apps\/api\/scripts\/unit-support-invitations\.mjs/.test(read('.github/workflows/ci.yml')) && / support-invitations device-secret-rotation; do run/.test(read('scripts/run-e2e.sh'))
       && read('docs/security-invariants.md').includes('§237 (0.241)') && /## Support invitations \(0\.241\)/.test(read('docs/support-requests.md')), 'ci.yml / run-e2e.sh / docs');
   console.log('\n§237 Single-use, expiring support invitations (0.241)');
+}
+
+{
+  // §238 (0.242): installed-application end of support from a bundled, sourced table; unknown is never "supported".
+  const lib = read('apps/api/src/security-center/app-lifecycle.ts');
+  const svc = read('apps/api/src/security-center/app-lifecycle.service.ts');
+  const ctl = read('apps/api/src/security-center/app-lifecycle.controller.ts');
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const cat = lib.slice(lib.indexOf('export const LIFECYCLE_CATALOG'), lib.indexOf('// ── Matching'));
+  const products = cat.match(/^\s{4}id: '[a-z0-9-]+'/gm) ?? [];
+  const sources = [...cat.matchAll(/\bsource: ('[^'\n]*'|`[^`\n]*`|[^,}\n]+)/g)].map((m) => m[1].trim());
+  const reviewed = (lib.match(/export const LIFECYCLE_TABLE_REVIEWED = '([0-9-]+)';/) ?? [])[1];
+  check('§238: every catalog product and line has an https source (a literal or Microsoft\'s https lifecycle base) and the checked date, a real day',
+    products.length >= 6 && sources.length > products.length
+      && sources.every((v) => /^'https:\/\/[^']+'$/.test(v) || /^`\$\{MS\}[a-z0-9-]+`$/.test(v))
+      && /^const MS = 'https:\/\/learn\.microsoft\.com\/en-us\/lifecycle\/products\/';$/m.test(lib)
+      && (cat.match(/checked: CHECKED,/g) ?? []).length === products.length && /^const CHECKED = LIFECYCLE_TABLE_REVIEWED;$/m.test(lib)
+      && /^20[0-9]{2}-[01][0-9]-[0-3][0-9]$/.test(reviewed ?? '') && !Number.isNaN(Date.parse(`${reviewed}T00:00:00Z`))
+      && [...cat.matchAll(/endsOn: '([^']+)'/g)].every((m) => /^20[0-9]{2}-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?$/.test(m[1])), 'app-lifecycle.ts LIFECYCLE_CATALOG');
+  check('§238: the table is bundled: app-lifecycle.ts imports nothing, and neither it nor the service reaches the network',
+    !/^\s*import\b/m.test(strip(lib)) && !/\bfetch\(|https?\.request|safe-https|axios|\.\/feeds\//.test(strip(lib) + strip(svc)), 'app-lifecycle.ts / service');
+  const mp = lib.slice(lib.indexOf('export function matchProgram('), lib.indexOf('// ── Per device'));
+  check('§238: an unmatched program gets no state; a line not in the table, or a stale table, is unknown; "supported" only last, after a sourced date',
+    inOrder(mp, 'if (!p) return null;', 'if (!line) return unknown(', 'if (!row) return unknown(', 'if (tableStale(now, reviewed)) {', 'if (!span) return', "state: 'ended'", "state: 'ending'", "state: 'supported'")
+      && (mp.match(/state: 'supported'/g) ?? []).length === 1
+      && /if \(!m\) \{ notInCatalog\+\+; continue; \}/.test(lib), 'matchProgram / lifecycleMatchesOf');
+  const dl = lib.slice(lib.indexOf('export function deviceLifecycle('), lib.indexOf('/** Devices by state'));
+  check('§238: a device is Unknown or Not assessed first (not Windows, no inventory, stale inventory, stale table), none_found only last',
+    inOrder(dl, "if (!windows) return out('not_assessed', 'not_windows');", "return out('unknown', 'no_inventory');", "return out('unknown', 'stale_inventory', m);",
+      "if (tableStale(now)) return out('unknown', 'table_stale', m);", "return out('ended', null, m);", "return out('ending', null, m);", "return out('none_found', null, m);")
+      && !/'supported'/.test(dl) && /platforms: \['windows'\]/.test(cat) && !/platforms: \[[^\]]*'(linux|macos)'/.test(cat), 'deviceLifecycle');
+  check('§238: the fleet route is security:view through the Center\'s scope(); the device route is computers:view behind assertEndpointInScope and endpointVisibilityWhere; neither writes',
+    /@ObjectScope\('filtered'\)\n@Controller\('security\/compliance\/application-lifecycle'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && /@ObjectScope\('endpoint', 'filtered'\)\n@Controller\('endpoints\/:id\/application-lifecycle'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && (ctl.match(/@RequireCapability\(CAP\.SECURITY_VIEW\)/g) ?? []).length === 1 && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 1
+      && !/@(Post|Put|Patch|Delete)\(/.test(ctl) && /const s = await this\.center\.scope\(actor, q\);/.test(svc)
+      && inOrder(svc, "this.acl.assertCapability(actor, 'computers:view');", "await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');", 'where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }')
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(strip(svc)), 'app-lifecycle.controller.ts / service');
+  check('§238: the statement says it is not a vulnerability finding nor a vulnerability-management or EDR product, and the docs say so',
+    /export const LIFECYCLE_STATEMENT =[\s\S]{0,900}never reported as supported[\s\S]{0,600}not a substitute for a vulnerability-management or EDR product/.test(lib)
+      && /## Application end of support \(0\.242\)/.test(read('docs/vulnerabilities.md')) && /\*\*Unknown is never "supported"\.\*\*/.test(read('docs/vulnerabilities.md')), 'LIFECYCLE_STATEMENT / docs');
+  check('§238: CI runs the unit suite and the e2e suite, and the invariants page describes it',
+    /run: node apps\/api\/scripts\/unit-app-lifecycle\.mjs/.test(read('.github/workflows/ci.yml')) && /^for t in credentials [^;\n]* app-lifecycle [^;\n]*device-secret-rotation; do run/m.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§238 (0.242)'), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§238 Installed-application end of support, from a bundled, sourced table (0.242)');
+}
+
+{
+  // §239 (0.243): device-control reporting (sec.device-control). Reporting only: the collector reads,
+  // the sanitiser keeps the shape, unknown is never allowed or blocked, and nothing sets either policy.
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const cat = read('apps/api/src/diagnostics-catalog/catalog.ts');
+  const ctl = read('apps/api/src/security-center/controls.ts');
+  const a = ws.indexOf('\n# ---- Read-only palette (0.76)');
+  const pal = ws.slice(a, ws.indexOf('\n# ---- Snapshots (0.33)', a));
+  const fnAt = pal.indexOf('function Get-Rem0tePalDeviceControl {');
+  const fn = fnAt < 0 ? '' : pal.slice(fnAt, pal.indexOf('\n}\n', fnAt) + 3);
+  const code = fn.replace(/^\s*#.*$/gm, '');
+  check('§239: the collector is in the guarded palette block, before the certificate read, and the baseline calls it once',
+    a > 0 && fnAt > 0 && fnAt < pal.indexOf('function Get-Rem0tePalCerts {') && (ws.match(/Get-Rem0tePalDeviceControl\b/g) ?? []).length === 2
+      && /listeners = \\\$ls; deviceControl = \(Get-Rem0tePalDeviceControl\); certificates = \(Get-Rem0tePalCerts\) \}/.test(pal), 'windows-script.ts Get-Rem0tePalDeviceControl');
+  const cmds = [...new Set([...code.replace(/'[^'\n]*'/g, "''").matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)].map((m) => m[0]))].sort();
+  check('§239: it only reads: Get-Command, Get-AppLockerPolicy, Get-Service, Get-CimInstance, Select-Object and the palette helpers; no write, tool or call operator',
+    JSON.stringify(cmds) === JSON.stringify(['Get-AppLockerPolicy', 'Get-CimInstance', 'Get-Command', 'Get-Rem0teDiagErrText', 'Get-Rem0tePalDeviceControl', 'Get-Rem0tePalInt', 'Get-Rem0tePalMatch', 'Get-Rem0tePalReg', 'Get-Service', 'Select-Object'])
+      && !/\b(Set|New|Remove|Add|Clear|Enable|Disable|Start|Stop|Restart|Invoke|Register|Update|Install)-[A-Za-z]|-Value\b|&\s*['"(\\]|reg(\.exe)?\s+(add|delete|import)|CiTool/i.test(code), `commands: ${cmds.join(', ')}`);
+  const specs = [...code.matchAll(/^\s*,@\('([A-Za-z]+)', '([^']+)', '([A-Za-z_]+)'\)$/gm)].map((m) => ({ id: m[1], path: m[2], name: m[3] }));
+  check('§239: it asks for seventeen HKLM values only (the Removable Storage Access policy, the MDM Storage value, USBSTOR Start), each through Get-Rem0tePalReg',
+    specs.length === 17 && specs.every((x) => (x.path.startsWith('HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Windows\\\\RemovableStorageDevices') && /^Deny_(All|Read|Write|Execute)$/.test(x.name))
+      || (x.id === 'mdmRemovableDiskDenyWrite' && x.name === 'RemovableDiskDenyWriteAccess') || (x.id === 'usbstorStart' && x.path === 'HKLM:\\\\SYSTEM\\\\CurrentControlSet\\\\Services\\\\USBSTOR' && x.name === 'Start'))
+      && /\\\$rs\[\\\$s\[0\]\] = Get-Rem0tePalReg \\\$s\[1\] \\\$s\[2\]/.test(code), JSON.stringify(specs.map((x) => x.id)));
+  check('§239: AppLocker is read -Effective -Xml and only a collection\'s Type, EnforcementMode and its children\'s names are touched; no rule content',
+    /\[xml\]\\\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop/.test(code)
+      && JSON.stringify([...new Set([...code.matchAll(/\\\$(?:rc|k)\.([A-Za-z]+)/g)].map((m) => m[1]))].sort()) === JSON.stringify(['ChildNodes', 'EnforcementMode', 'LocalName', 'Type'])
+      && !/Condition|UserOrGroupSid|PublisherName|SourceFileHash|\.Path\b|\.Name\b|\.Description\b/.test(code), 'Get-Rem0tePalDeviceControl AppLocker read');
+  const sanAt = cat.indexOf('function sanitizeDeviceControl(v: unknown) {');
+  const san = sanAt < 0 ? '' : cat.slice(sanAt, cat.indexOf('\n}\n', sanAt));
+  check('§239: the sanitiser keeps exactly the listed readings, a listed collection and mode or null, a service state from the list, Code Integrity 0–2',
+    /deviceControl: sanitizeDeviceControl\(r\.deviceControl\),/.test(cat) && /for \(const s of DEVICE_CONTROL_VALUES\) removableStorage\[s\.id\] = regReading\(reported \? rsIn\[s\.id\] : undefined, false, false\);/.test(san)
+      && /type: oneOfOrNull\(c\.type, APPLOCKER_COLLECTIONS\),/.test(san) && /mode: oneOfOrNull\(c\.mode, APPLOCKER_MODES\),/.test(san)
+      && /kernel: ciRead \? int\(ci\.kernel, 0, 2\) : null,/.test(san) && /usermode: ciRead \? int\(ci\.usermode, 0, 2\) : null,/.test(san) && /status: svcRead \? oneOf\(svc\.status, STATES, 'Unknown'\) : null,/.test(san), 'catalog.ts sanitizeDeviceControl');
+  const rj = ctl.slice(ctl.indexOf('function removableWriteJudge('), ctl.indexOf('function appControlJudge('));
+  const aj = ctl.slice(ctl.indexOf('function appControlJudge('), ctl.indexOf('\n}\n', ctl.indexOf('function appControlJudge(')));
+  check('§239: unknown is never allowed or blocked: only a set number is a denial, and both judges answer unknown before fail when something deciding was not read',
+    /if \(x\.state === 'set'\) return typeof x\.value === 'number' \? \(x\.value === 1 \? 'denied' : 'not_denied'\) : 'unknown';\n\s*if \(x\.state === 'absent' \|\| x\.state === 'nokey'\) return 'not_set';\n\s*return 'unknown';/.test(ctl)
+      && /if \(!r\.reported\) return judged\('unknown', NOT_REPORTED_DC/.test(rj) && rj.indexOf("if (unread.length) return judged('unknown'") > 0 && rj.indexOf("if (unread.length) return judged('unknown'") < rj.indexOf("return judged('fail'")
+      && /if \(!r\.reported\) return judged\('unknown', NOT_REPORTED_DC/.test(aj) && aj.indexOf("if (!alDecided || ci.usermode === 'unknown') {") > 0 && aj.indexOf("if (!alDecided || ci.usermode === 'unknown') {") < aj.indexOf("return judged('fail'")
+      && /const alEnforced = enforcedCols\.length > 0 && svc\.running === true;/.test(aj), 'controls.ts dcState / removableWriteJudge / appControlJudge');
+  const goFiles = [];
+  const goWalk = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goWalk(r); else if (n.endsWith('.go')) goFiles.push(r); } };
+  goWalk('tools/windows-installer');
+  // The web's generated documentation bundle quotes the docs page, which names the keys; it is text, not code.
+  const writers = [...walk('apps/api/src'), ...walk('apps/web').filter((f) => !f.endsWith('.generated.ts')), ...goFiles].filter((f) => /Set-AppLockerPolicy|New-AppLockerPolicy|CiTool(\.exe)?['"\s]+(-up|--update-policy|-rp|--remove-policy)|RemovableStorageDevices|RemovableDiskDenyWriteAccess|USBSTOR/.test(read(f).replace(/^\s*(\*|\/\/|#).*$/gm, '')));
+  check('§239: nothing sets either policy: the removable-storage keys are named only by the catalog, the read-only collector and the judges\' words, and no code sets an AppLocker or App Control policy',
+    JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts'])
+      && ['win.removable_storage.write_denied', 'win.app_control.enforced'].every((id) => new RegExp(`id: '${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'[\\s\\S]{0,1200}?Rem0te reports this setting and does not change it\\.`).test(ctl)), writers.join(', '));
+  check('§239: CI runs the unit suite, run-e2e.sh the e2e suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-security-device-control\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-device-control\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§239 (0.243)') && /## Device control: removable storage and application control \(0\.243\)/.test(read('docs/security-policies.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§239 Device-control reporting, removable storage and application control, reported only (0.243)');
+}
+
+{
+  // §240 (0.244): the agent removed at the computer, on the device page and in the list, from the audit row; a re-enrolment clears it.
+  const ar = read('apps/api/src/endpoints/agent-removal.ts');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const list = read('apps/api/src/endpoints/endpoint-list.service.ts');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  check('§240: the marker is read from the AGENT_REMOVED_AT_DEVICE audit row, never stored beside it, and only after the current device secret was bound',
+    /WHERE a\.action = 'AGENT_REMOVED_AT_DEVICE' AND a\.resource = 'endpoint'/.test(ar)
+      && /AND \(rn\."agentSecretSetAt" IS NULL OR a\."createdAt" > rn\."agentSecretSetAt"\)/.test(ar)
+      && !/\.(update|updateMany|create|upsert|delete|deleteMany|\$executeRaw)\b/.test(ar)
+      && !/agentRemoved(At|By|Operator)\s/.test(read('apps/api/prisma/schema.prisma')), 'endpoints/agent-removal.ts');
+  check('§240: the device page and the device list (and its export) read it the same way',
+    /const agentRemoval = \(await agentRemovalsOf\(this\.prisma, \[endpoint\.id\]\)\)\.get\(endpoint\.id\) \?\? null;/.test(eps)
+      && /const removed = await agentRemovalsOf\(this\.prisma, pageIds\);/.test(list) && /removedAt: r\.agentRemovedAt,/.test(list), 'endpoints.service findOne / endpoint-list rowsOf');
+  const accept = eps.slice(eps.indexOf('async acceptDeviceSecret('), eps.indexOf('ENDPOINT_DEVICE_SECRET_ACCEPTED'));
+  const claim = enr.slice(enr.indexOf('private async claimWithConsumedToken('), enr.indexOf('private async enrolWithDeploymentKey('));
+  const dkey = enr.slice(enr.indexOf('private async enrolWithDeploymentKey('), enr.indexOf('async heartbeat('));
+  check('§240: every re-enrolment binds a new device secret and moves agentSecretSetAt (claim, deployment key, accepted secret), which is what clears it',
+    /agentSecretHash: this\.hashSecret\(dto\.agentSecret\), agentSecretSetAt: new Date\(\)/.test(claim)
+      && /agentSecretHash: this\.hashSecret\(dto\.agentSecret\), agentSecretSetAt: new Date\(\)/.test(dkey)
+      && /if \(!existing\.agentSecretHash \|\| !this\.secretMatches\(existing\.agentSecretHash, dto\.agentSecret\)\) throw refused\(\);/.test(dkey)
+      && /agentSecretHash: node\.candidateSecretHash,\s*agentSecretSetAt: new Date\(\),/.test(accept), 'claimWithConsumedToken / enrolWithDeploymentKey / acceptDeviceSecret');
+  const notice = read('apps/web/components/endpoints/workspace/agent-removed-notice.tsx');
+  const cols = read('apps/web/components/endpoints/list/columns.tsx');
+  check('§240: the page archives through the existing route, asked with useConfirm, only with computers:remove; the status is a StatusBadge with a word',
+    /mutationFn: \(\) => endpointsApi\.archive\(endpointId\)/.test(notice) && /const ok = await confirmAsk\(\{/.test(notice) && /destructive: true,/.test(notice)
+      && /const canArchive = can\(CAP\.COMPUTERS_REMOVE\) && !archived;/.test(notice) && !/window\.confirm|confirm\(/.test(notice.replace(/confirmAsk\(|useConfirm\(/g, ''))
+      && /<StatusBadge tone="warning" label="Agent removed"/.test(notice) && /<StatusBadge tone="warning" label="Agent removed"/.test(cols)
+      && /<AgentRemovedNotice endpointId=\{id\} ep=\{ep\} \/>/.test(read('apps/web/app/(app)/endpoints/[id]/page.tsx')), 'agent-removed-notice.tsx / columns.tsx / device page');
+  check('§240: the e2e proves it (run-e2e.sh runs it) and the docs describe it',
+    /section\('0\.244 \(§240\): the agent removed at the computer, on the device page and in the list, until a re-enrolment'\)/.test(read('apps/api/scripts/e2e-agent-upgrade.mjs'))
+      && / agent-upgrade /.test(read('scripts/run-e2e.sh')) && read('docs/security-invariants.md').includes('§240 (0.244)')
+      && /\*\*The device page and the device list say so \(0\.244\)\.\*\*/.test(read('docs/clients.md')), 'e2e-agent-upgrade.mjs / run-e2e.sh / docs');
+  console.log('\n§240 The agent removed at the computer, on the device page and in the device list (0.244)');
+}
+
+{
+  // §241 (0.244.1): a departing technician's waiting support invitations are revoked, with the reason; a link whose maker lost access fails closed.
+  const svc = read('apps/api/src/support-invitations/support-invitations.service.ts');
+  const off = read('apps/api/src/offboarding/offboarding.service.ts');
+  const ex = off.slice(off.indexOf('  async execute('), off.indexOf('// 5. Rotations.'));
+  const mm = svc.slice(svc.indexOf('async makerMayStillInvite('), svc.indexOf('async withdrawForPerson('));
+  const wd = svc.slice(svc.indexOf('async withdrawForPerson('), svc.indexOf('// ── Technician side'));
+  check('§241: offboarding revokes the subject\'s waiting invitations outright, in scope, whether or not the account is suspended, as its own step',
+    /await this\.invitations\.withdrawForPerson\(subject\.id, \{ customerId: scope, reason: 'offboarding', trigger: 'offboarding', actorId: actor\.userId, actorIp: actor\.ip, onlyIfLost: false \}\)/.test(ex)
+      && ex.indexOf('withdrawForPerson(') > ex.indexOf('// 1. Membership(s).') && !/if \(dto\.suspendAccount\)[^}]*withdrawForPerson/.test(ex)
+      && /key: 'support_invitations'/.test(ex) && /supportInvitations,\n/.test(off), 'offboarding.service execute / preview');
+  check('§241: each revocation is the step and its audit row in one transaction, with the reason and the technician',
+    /const ok = await this\.step\(\s*\{ id: row\.id, OR: \[\{ status: \{ in: \[\.\.\.LIVE_STATUSES\] \}, expiresAt: \{ gt: now \} \}, \{ status: 'USED' \}\] \},\s*\{ status: 'REVOKED', revokedAt: now, revokedById: o\.actorId \},\s*this\.entry\(row, 'SUPPORT_INVITATION_REVOKED'/.test(wd)
+      && /meta: \{ from: row\.status, reason: o\.reason, technicianId: userId,/.test(wd)
+      && /\{ status: 'USED', usedAt: \{ gt: new Date\(now\.getTime\(\) - CONNECT_WINDOW_MS\) \} \}/.test(wd), 'withdrawForPerson');
+  check('§241: every access-loss event re-asks whether the maker could still make it (the request actor, the customer, Quick Connect) and revokes where not',
+    /this\.revocations\?\.on\('support-invitations', \(e: AccessRevokedEvent\) => this\.withdrawForPerson\(e\.userId, \{\s*customerId: e\.customerId, reason: 'access_lost', trigger: e\.trigger, actorId: e\.actorId, actorIp: e\.actorIp, onlyIfLost: true,/.test(svc)
+      && /const ctx = await this\.actors\.contextFor\(row\.createdById, row\.tenantId, row\.customerId\);\s*if \(!ctx\) return false;\s*if \(!ctx\.isPlatformAdmin && ctx\.businessId !== row\.customerId\) return false;\s*return this\.acl\.can\(ctx, CAP\.QUICK_CONNECT\);/.test(mm), 'onModuleInit / makerMayStillInvite');
+  check('§241: whatever the path, a link whose maker could not make it now is refused at open and at accept (fail closed)',
+    /else if \(!\(await this\.makerMayStillInvite\(row\)\)\) reason = 'unavailable';/.test(svc), 'refuseOrPass');
+  check('§241: the e2e proves it (run-e2e.sh runs it) and the docs describe it',
+    /section\('0\.244\.1 \(§241\): a departing technician\\'s waiting invitations are revoked, with the reason'\)/.test(read('apps/api/scripts/e2e-support-invitations.mjs'))
+      && / support-invitations /.test(read('scripts/run-e2e.sh')) && read('docs/security-invariants.md').includes('§241 (0.244.1)')
+      && /\*\*When the technician leaves \(0\.244\.1\)\.\*\*/.test(read('docs/support-requests.md')), 'e2e-support-invitations.mjs / run-e2e.sh / docs');
+  console.log('\n§241 Offboarding and every loss of access revoke a technician\'s waiting support invitations (0.244.1)');
 }
 
 if (failures.length > 0) {

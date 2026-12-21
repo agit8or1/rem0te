@@ -286,6 +286,8 @@ export const endpointsApi = {
   kevExposureHistory: (id: string) => api.get(`/endpoints/${id}/security-vulnerabilities/kev-history`),
   // 0.148 (§140): possible CVEs for third-party applications (computers:view, scoped as the lines above).
   thirdPartyVulnerabilities: (id: string) => api.get(`/endpoints/${id}/security-vulnerabilities/third-party`),
+  // 0.242 (§238): recognised applications and their vendor end-of-support dates (computers:view, scoped as the lines above).
+  applicationLifecycle: (id: string) => api.get(`/endpoints/${id}/application-lifecycle`),
   // Chat (0.34): the person at the computer, through the signed Windows agent.
   chat: (id: string) => api.get(`/endpoints/${id}/chat`),
   chatTranscript: (id: string, cid: string) => api.get(`/endpoints/${id}/chat/conversations/${cid}`),

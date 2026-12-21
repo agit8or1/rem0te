@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (34)
+## Missing (31)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -39,9 +39,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | SNMP | No SNMP polling or traps, and no roadmap item. | Network devices to test against. |
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap. | Lab network devices. |
 | P7 | EDR health | No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does. | EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint). |
-| P7 | removable storage policies | Only AutoRun is audited. No USB/removable storage audit or control, and no roadmap item. |  |
-| P7 | app allow/block | No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.) |  |
-| P7 | installed-app lifecycle | Third-party apps are matched to CVEs but not to vendor end-of-support dates; not on the roadmap. |  |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
 ## Planned (19)
@@ -68,7 +65,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (73)
+## Partial (75)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -93,8 +90,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Available version identification | The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version. |  |
 | P3 | Unsupported version reporting | Outdated-vs-catalog and NVD CVE possible matches; no end-of-life/unsupported-version feed. | Real NVD lookups (sec.vuln-third-party-lab) |
 | P3 | Extensible admin catalog format | Admins add entries by hand or from winget manifests; no import/export file format and no non-winget package type. |  |
-| P4 | Windows 10: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
-| P4 | Windows 11: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
+| P4 | Windows 10: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it. | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
+| P4 | Windows 11: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it. | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | P4 | Windows Server: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | P4 | Ubuntu LTS: monitoring | Offline, disk, CPU, memory, restart pending only. | A real Ubuntu LTS host under systemd as root |
 | P4 | Ubuntu LTS: updates | Read-only pending list from the package cache; installing is future scope (read-only agent). | A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future) |
@@ -133,6 +130,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | AV health | Judged only for Microsoft Defender, XProtect and ClamAV. A third-party Windows AV is read only by SecurityCenter2 name (windows-script.ts ~2131); its health is not judged. | Real desktops with Defender and a third-party AV. |
 | P7 | firewall policy | Audits profile on/off per OS and judges it against audit-mode policies. No rule audit or firewall configuration/enforcement. |  |
 | P7 | BitLocker | OS-volume encryption status is audited; no recovery-key escrow, enablement or data-volume policy. | Real desktops with TPM-protected BitLocker. |
+| P7 | removable storage policies | 0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs. | Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
+| P7 | app allow/block | 0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs. | Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
 | P7 | OS lifecycle reporting | A static Windows end-of-servicing table drives a Diagnostics verdict and a patch-policy explanation. No fleet-wide OS lifecycle report and no macOS/Linux lifecycle. |  |
 | P7 | integrations with security products via documented APIs | Outbound only: a documented read API (security:read) and signed security webhooks for PSA tools. No inbound integration with Defender for Endpoint, SentinelOne, CrowdStrike, Huntress or similar APIs. | Security-vendor API accounts. |
 | P7 | not misrepresented as EDR | No document or UI claims EDR, and the Center states it is read-only, but there is no explicit "this is not an EDR/AV" statement in the README, About page or Center. |  |
@@ -161,7 +160,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (134)
+## Simulated only (135)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -267,6 +266,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | output redaction | Agent caps and redacts each stream, and the server decodes, re-redacts and re-caps (control chars, profile paths, long opaque tokens). Pattern-based, not secret-aware. |  |
 | P6 | automation can't exceed the operator's scope | Each occurrence goes through ActionsService.createPlan as the author with scope, access level, containment and readiness checks; proven against scratch stacks only. |  |
 | P7 | encryption compliance | Critical, non-exceptable encryption controls on all three OSes feed scores and audit-mode policy compliance. docs/security-center.md states findings have "never run on real Windows", which contradicts sec.baseline-lab. | Real encrypted Macs/Linux hosts. |
+| P7 | installed-app lifecycle | 0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage), no export (sec.app-lifecycle-exports). Lifecycle reporting, not vulnerability management or EDR. | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |
 | P7 | security baselines | Closed control catalog (UAC, SMB1, NTLM, LSA, VBS, logging, Defender ASR and more) and policy templates, audit mode only. The collector is lab-proven; policy evaluation on real data is not. |  |
 | P7 | drift | Per-device compliance-change chain, opt-in drift monitor with grouping. No enforcement or auto-correction (sec.enforcement future). |  |
 | P7 | customer exceptions | Scoped exceptions (device/site/customer) with reason; critical controls can never be excepted. |  |

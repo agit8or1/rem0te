@@ -2561,6 +2561,71 @@ function Get-Rem0tePalEnrolment {
     if (\$unread) { return 'unreadable' }
     return 'absent'
 }
+# 0.243 (sec.device-control, §239): removable-storage policy and application
+# control, reported only - nothing here sets, adds or removes anything. Each
+# registry value (id, path, value) is read through Get-Rem0tePalReg, so it
+# comes back set, absent, nokey or unreadable and is never a default.
+# AppLocker's effective policy is read as XML and only each rule
+# collection's type, enforcement mode and rule count leave the device: never
+# a rule, a path, a publisher, a hash or a user. The Application Identity
+# service is read for its state (AppLocker enforces nothing without it), and
+# App Control for Business (WDAC) for its two code integrity enforcement
+# states, from Device Guard. A read that fails says so with its error; the
+# server reads it as unknown, never as allowed or blocked.
+function Get-Rem0tePalDeviceControl {
+    \$rs = @{}
+    foreach (\$s in @(
+    ,@('denyAll', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices', 'Deny_All')
+    ,@('removableDisksRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Read')
+    ,@('removableDisksWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Write')
+    ,@('removableDisksExecute', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Execute')
+    ,@('cdDvdRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f56308-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Read')
+    ,@('cdDvdWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f56308-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Write')
+    ,@('cdDvdExecute', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f56308-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Execute')
+    ,@('wpdRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{6AC27878-A6FA-4155-BA85-F98F491D4F33}', 'Deny_Read')
+    ,@('wpdWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{6AC27878-A6FA-4155-BA85-F98F491D4F33}', 'Deny_Write')
+    ,@('tapeRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630b-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Read')
+    ,@('tapeWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630b-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Write')
+    ,@('tapeExecute', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630b-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Execute')
+    ,@('floppyRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f56311-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Read')
+    ,@('floppyWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f56311-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Write')
+    ,@('floppyExecute', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f56311-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Execute')
+    ,@('mdmRemovableDiskDenyWrite', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Storage', 'RemovableDiskDenyWriteAccess')
+    ,@('usbstorStart', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USBSTOR', 'Start')
+    )) {
+        \$rs[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+    }
+    \$al = @{ read = \$false; collections = @(); error = \$null }
+    if (Get-Command -Name Get-AppLockerPolicy -ErrorAction SilentlyContinue) {
+        try {
+            [xml]\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop
+            \$cols = @()
+            foreach (\$rc in @(\$doc.AppLockerPolicy.RuleCollection)) {
+                if (\$null -eq \$rc) { continue }
+                \$n = 0
+                foreach (\$k in @(\$rc.ChildNodes)) { if ([string]\$k.LocalName -like '*Rule') { \$n++ } }
+                \$cols += @{ type = (Get-Rem0tePalMatch \$rc.Type '^[A-Za-z]{1,16}\$' 16); mode = (Get-Rem0tePalMatch \$rc.EnforcementMode '^[A-Za-z]{1,16}\$' 16); rules = \$n }
+            }
+            \$al = @{ read = \$true; collections = \$cols; error = \$null }
+        }
+        catch { \$al['error'] = Get-Rem0teDiagErrText \$_ }
+    }
+    else { \$al['error'] = 'Get-AppLockerPolicy is not available on this computer.' }
+    \$svc = @{ read = \$false; status = \$null; startType = \$null; error = \$null }
+    try {
+        \$g = Get-Service -Name 'AppIDSvc' -ErrorAction Stop
+        \$svc = @{ read = \$true; status = (Get-Rem0tePalMatch \$g.Status '^[A-Za-z]{1,24}\$' 24); startType = (Get-Rem0tePalMatch \$g.StartType '^[A-Za-z]{1,24}\$' 24); error = \$null }
+    }
+    catch { \$svc['error'] = Get-Rem0teDiagErrText \$_ }
+    \$ci = @{ read = \$false; kernel = \$null; usermode = \$null; error = \$null }
+    try {
+        \$d = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
+        if (\$d) { \$ci = @{ read = \$true; kernel = (Get-Rem0tePalInt \$d.CodeIntegrityPolicyEnforcementStatus); usermode = (Get-Rem0tePalInt \$d.UsermodeCodeIntegrityPolicyEnforcementStatus); error = \$null } }
+        else { \$ci['error'] = 'Win32_DeviceGuard returned nothing.' }
+    }
+    catch { \$ci['error'] = Get-Rem0teDiagErrText \$_ }
+    return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci }
+}
 # 0.140 (sec.certificates, §132): the computer's own certificates. Only the
 # LocalMachine stores, by fixed path, never a current user's. Personal (My)
 # is reported: per certificate its thumbprint, expiry and issuer, whether a
@@ -2760,7 +2825,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; certificates = (Get-Rem0tePalCerts) }
+    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's

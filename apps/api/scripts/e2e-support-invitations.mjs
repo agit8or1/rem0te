@@ -21,7 +21,12 @@
  *     Connect session record, with the ID the person sent;
  *   - the database refuses an expiry past 120 minutes, and the API one
  *     outside 5..120;
- *   - both public routes are rate-limited per address (429).
+ *   - both public routes are rate-limited per address (429);
+ *   - 0.244.1 (§241): offboarding revokes a departing technician's waiting
+ *     invitations (account left active), audited with the reason; moving a
+ *     technician to another customer revokes theirs through the access-loss
+ *     listener; a maker who lost Quick Connect by a path that emitted nothing
+ *     leaves a link that is refused when used; nothing else is touched.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name with scratch or test> node scripts/e2e-support-invitations.mjs
@@ -130,12 +135,19 @@ async function all() {
   const plainA = await mk('plaina', A, roleUser, ['computers:view']);
   const ownerA = await mk('ownera', A, roleOwner);
   const tB = await mk('techb', B, roleUser, ['support:quick_connect']);
+  // 0.244.1 (§241): technicians who leave, and a Platform Admin to move one.
+  const tLeave = await mk('techleave', A, roleUser, ['support:quick_connect']);
+  const tMove = await mk('techmove', A, roleUser, ['support:quick_connect']);
+  const tNarrow = await mk('technarrow', A, roleUser, ['support:quick_connect']);
+  const admin = await prisma.user.create({ data: { email: `invt-admin-${sfx}@test.invalid`, passwordHash: hash, firstName: 'Tess', lastName: 'admin', status: 'ACTIVE', isPlatformAdmin: true } });
+  created.users.push(admin.id);
 
   api = spawn(process.execPath, [join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
   await waitUp();
   const sA = await signIn(tA.email); const sA2 = await signIn(tA2.email); const sPlain = await signIn(plainA.email);
   const sOwner = await signIn(ownerA.email); const sB = await signIn(tB.email);
+  const sLeave = await signIn(tLeave.email); const sMove = await signIn(tMove.email); const sNarrow = await signIn(tNarrow.email); const sAdmin = await signIn(admin.email);
   check(!!sA.fresh && !!sB.fresh, 'the technicians sign in and confirm it is them');
   const audits = (id, action) => prisma.activityLog.findMany({ where: { resource: 'support_invitation', resourceId: id, ...(action ? { action } : {}) }, orderBy: { createdAt: 'asc' } });
   const make = (s = sA, body = { expiresInMinutes: 30, contactName: 'Pat Person' }) => call('POST', '/support-invitations', { cookie: s.fresh, body });
@@ -302,6 +314,57 @@ async function all() {
     for (const a of ['SUPPORT_INVITATION_CREATED', 'SUPPORT_INVITATION_OPENED', 'SUPPORT_INVITATION_USED', 'SUPPORT_INVITATION_REVOKED', 'SUPPORT_INVITATION_EXPIRED', 'SUPPORT_INVITATION_REFUSED']) check(acts.has(a), `${a} recorded`);
     const meta = J(await prisma.activityLog.findMany({ where: { resource: 'support_invitation', customerId: A.id } }));
     check(tokens.length >= 7 && tokens.every((t) => !meta.includes(t) && !meta.includes(sha(t))), `no audit row carries any of the ${tokens.length} tokens or their digests`);
+  }
+
+  section('0.244.1 (§241): a departing technician\'s waiting invitations are revoked, with the reason');
+  {
+    const row = async (t) => prisma.supportInvitation.findFirst({ where: { tokenHash: sha(t) } });
+    // Offboarding from the customer, the account left active.
+    const tw = tokenOf(await make(sLeave));
+    const to = tokenOf(await make(sLeave));
+    check((await open(to)).status === 200, 'the leaving technician has one waiting link and one opened');
+    const tu = tokenOf(await make(sLeave));
+    check((await accept(tu, '555 666 777')).status === 200, '…and one the person has used (inside its connect window)');
+    const keep = tokenOf(await make(sA));
+    const pv = await call('GET', `/offboarding/preview?userId=${tLeave.id}&businessId=${A.id}`, { cookie: sOwner.fresh });
+    check(pv.status === 200 && pv.data?.willRevoke?.supportInvitations === 3, 'the offboarding preview counts the three invitations it will revoke', msg(pv));
+    const off = await call('POST', '/offboarding', { cookie: sOwner.fresh, body: { userId: tLeave.id, businessId: A.id, suspendAccount: false } });
+    const step = (off.data?.steps ?? []).find((x) => x.key === 'support_invitations');
+    check(off.status === 200 && step?.state === 'done' && step.count === 3, 'offboarding revokes them as its own step, and says how many', msg(off));
+    check((await prisma.user.findUnique({ where: { id: tLeave.id } })).status === 'ACTIVE' && !(await prisma.membership.findFirst({ where: { userId: tLeave.id, customerId: A.id, isActive: true } })),
+      'the account stays active; only the membership went');
+    const rows = await Promise.all([tw, to, tu].map(row));
+    check(rows.every((r) => r.status === 'REVOKED' && r.revokedById === ownerA.id && r.revokedAt), 'each is REVOKED, by the owner who offboarded', J(rows.map((r) => [r.status, r.revokedById])));
+    const rv = (await Promise.all(rows.map((r) => audits(r.id, 'SUPPORT_INVITATION_REVOKED')))).map((x) => x[0]);
+    check(rv.every((a) => a && a.actorId === ownerA.id && a.customerId === A.id && a.metadata?.reason === 'offboarding' && a.metadata?.technicianId === tLeave.id)
+      && J(rv.map((a) => a.metadata.from)) === J(['CREATED', 'OPENED', 'USED']), 'each revocation is audited with the reason offboarding, the technician, and what it was', J(rv.map((a) => a?.metadata)));
+    check((await open(tw)).status === 410 && (await accept(tw)).status === 410 && (await open(to)).status === 410, 'the links neither open nor take an ID (410)');
+    check((await call('POST', `/support-invitations/${rows[2].id}/connect`, { cookie: sLeave.cookie, body: {} })).status >= 400, 'and the departed technician cannot connect with the used one');
+    check((await row(keep)).status === 'CREATED' && (await open(keep)).status === 200, 'another technician\'s invitation in the same customer is untouched');
+
+    // Moved to another customer (user_moved), the account active: the access-loss listener revokes.
+    const tm = tokenOf(await make(sMove));
+    const mv = await call('PATCH', `/users/${tMove.id}/business`, { cookie: sAdmin.fresh, body: { businessId: B.id } });
+    check(mv.status === 200 && (await prisma.user.findUnique({ where: { id: tMove.id } })).status === 'ACTIVE', 'a Platform Admin moves a technician to another customer; the account stays active', msg(mv));
+    const rm = await row(tm);
+    const am = (await audits(rm.id, 'SUPPORT_INVITATION_REVOKED'))[0];
+    check(rm.status === 'REVOKED' && am?.metadata?.reason === 'access_lost' && am.metadata.trigger === 'user_moved' && am.actorId === admin.id, 'their waiting invitation is revoked as access lost (user_moved), by the admin who moved them', J(am?.metadata));
+    check((await open(tm)).status === 410, 'and refused (410)');
+
+    // A path that says nothing (the permission taken away in the database): the link fails closed when used.
+    const tn = tokenOf(await make(sNarrow));
+    await prisma.membership.updateMany({ where: { userId: tNarrow.id, customerId: A.id }, data: { capabilities: ['computers:view'] } });
+    const on = await open(tn);
+    const rn = await row(tn);
+    const fn = (await audits(rn.id, 'SUPPORT_INVITATION_REFUSED')).at(-1);
+    check(on.status === 410 && (await accept(tn)).status === 410 && rn.status === 'CREATED' && fn?.metadata?.reason === 'unavailable',
+      'a maker without Quick Connect leaves a link that neither opens nor takes an ID (410, refused as unavailable)', msg(on));
+    await prisma.membership.updateMany({ where: { userId: tNarrow.id, customerId: A.id }, data: { capabilities: ['support:quick_connect'] } });
+    check((await open(tn)).status === 200, 'given back, the same link works again: a refusal at use, not a revocation');
+    // An unrelated loss for a technician who keeps their access revokes nothing.
+    const tk = tokenOf(await make(sNarrow));
+    const cap = await call('PATCH', `/businesses/${A.id}/users/${tNarrow.id}/capabilities`, { cookie: sOwner.fresh, body: { capabilities: ['support:quick_connect'] } });
+    check(cap.status === 200 && (await row(tk)).status === 'CREATED', 'a permissions change that keeps Quick Connect revokes nothing', msg(cap));
   }
 
   section('Rate limit');

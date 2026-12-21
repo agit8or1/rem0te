@@ -14,6 +14,7 @@ import { TemporaryAccessCard } from '@/components/security-controls/temporary-ac
 import { DeviceTasks } from '@/components/tasks/device-tasks';
 import { DeviceHeader } from '@/components/endpoints/workspace/device-header';
 import { DeviceActions } from '@/components/endpoints/workspace/device-actions';
+import { AgentRemovedNotice } from '@/components/endpoints/workspace/agent-removed-notice';
 import { DeviceOverviewTab } from '@/components/endpoints/workspace/overview-tab';
 import { DeviceMonitoringTab } from '@/components/endpoints/workspace/monitoring-tab';
 import { DevicePerformanceTab } from '@/components/endpoints/workspace/performance-tab';
@@ -361,6 +362,9 @@ export default function EndpointDetailPage() {
           />
         }
       />
+
+      {/* 0.244 (§240): removed at the computer since its current enrolment. */}
+      <AgentRemovedNotice endpointId={id} ep={ep} />
 
       <TemporaryAccessCard
         endpointId={id}

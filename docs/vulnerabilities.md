@@ -169,6 +169,71 @@ stays Unknown. With the feed off, stale or switched off again, every match is sh
 macOS matches are never touched. An rpm version is reported without its epoch, so a fixed version compared at a higher
 epoch reads as affected (the safe direction).
 
+## Application end of support (0.242)
+
+The **End of support** view of the Vulnerabilities page, and the *Application end of support* card on each device's
+**Security** tab, list installed applications whose vendor has stopped, or within 90 days will stop, releasing
+security fixes for the installed release line.
+
+**This is lifecycle reporting, not a vulnerability finding.** It says the vendor has published a date after which a
+version gets no more fixes. It does not say a computer is vulnerable, it is counted in no CVE figure and no score, and
+it does not see paid extended support (Microsoft's Extended Security Updates). Like the rest of this page, it is RMM
+reporting from an inventory, not a vulnerability-management or EDR product.
+
+**Where the dates come from.** A table bundled with Rem0te (`apps/api/src/security-center/app-lifecycle.ts`), never
+fetched at runtime: nothing is asked of any outside service. Every product and release line in it carries the vendor's
+own page and the day the date was checked against that page. It covers Windows installs of:
+
+| Product | Lines | Vendor page |
+|---|---|---|
+| Microsoft Office (perpetual) | 2010, 2013, 2016, 2019, 2021 / LTSC 2021, 2024 / LTSC 2024 | Microsoft Lifecycle, one page per version |
+| Microsoft SQL Server | 2012, 2014, 2016, 2017, 2019, 2022, 2025 | Microsoft Lifecycle, one page per version |
+| Microsoft .NET (Core) runtimes | .NET Core 2.1 and 3.1, .NET 5 to 10 | [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) |
+| Python (python.org installer) | 2.7, 3.5 to 3.15 | [Python devguide: versions](https://devguide.python.org/versions/) |
+| Node.js | 12 to 26 | [nodejs/Release](https://github.com/nodejs/Release) |
+| PHP (an installer that registers it) | 5.6, 7.0 to 8.5 | [php.net supported versions](https://www.php.net/supported-versions.php) and [end of life](https://www.php.net/eol.php) |
+
+The view lists the whole table under *What the table covers*, with every date and source.
+
+**What is left out, and why.** Adobe Acrobat and Reader (the vendor's matrix refused an automated read when the table
+was checked), Java (Oracle publishes paid-support tiers to the month, and Temurin publishes "at least" dates),
+Microsoft 365 Apps (a servicing channel, not a dated version) and 7-Zip (no published policy) are not in the table.
+No date was invented for anything.
+
+**How a program is matched.** By its display name and version as the software inventory already reports them (0.29;
+no new collector): `Microsoft Office Professional Plus 2016`, `Microsoft SQL Server 2019 (64-bit)`,
+`Microsoft .NET Runtime - 8.0.11 (x64)`, `Python 3.11.4 (64-bit)`, `Node.js` 20.11.0. Look-alikes are not matched:
+Microsoft 365 Apps, Visio and Project, Office proofing tools, SQL Server's client components and Management Studio, the
+.NET SDKs and the .NET Framework, Python's Launcher and its installer parts.
+
+| State | Means |
+|---|---|
+| **End of support** | The vendor's last day of fixes for this line has passed. |
+| **Ends within 90 days** | It ends within 90 days. Where the vendor gives only a month (Python's future lines), the line is ending from 90 days before the month starts, and ended only once the month is over. |
+| **Supported (vendor date)** | The line is in the table with a date more than 90 days away. |
+| **Unknown** | The product is recognised but its line is not in the table (a release newer or older than it), or no line could be read. |
+
+**Unknown is never "supported".** A program the table does not recognise is given no state at all: the card counts
+it as *not in the table* and never calls it supported. A device is:
+
+- **Unknown** when it has no software inventory, when its inventory is more than 36 hours old (its matches are shown,
+  marked unconfirmed, and not counted), or when the table itself was last checked more than a year ago;
+- **Not assessed** on Linux and macOS. The dates are upstream vendors'. A Linux distribution backports security fixes
+  to the Python, Node.js or PHP it ships long after the upstream end of life, so applying upstream dates there would
+  be wrong;
+- **None found** only when its inventory is fresh and no recognised program is past or near its end. That says
+  nothing about programs the table does not cover.
+
+**Who can see it.** The view needs **See the Security & Compliance Center** (`security:view`) and the Center's scope:
+only computers you can see, another business's id is *not found*, and a tenant is a Platform Admin's level only. The
+device card needs **View computers**. Both are read-only, write nothing and are not audited reads. There is no export
+yet.
+
+**Evidence.** The matcher is unit-tested (`unit-app-lifecycle.mjs`) and the routes are tested end to end on a scratch
+database with synthetic inventories (`e2e-app-lifecycle.mjs`). It has not been run against a real computer's
+inventory: the display names above are the ones those vendors' Windows installers register, not names read from a
+managed fleet.
+
 ## The feeds (off by default)
 
 Six public feeds can rank the list, match builds or look up third-party applications. **Each is off until a Platform Admin switches it on** in
@@ -298,6 +363,8 @@ says only that no change was recorded, and when recording is held, that it means
 - **Third-party matches are only possible.** They come from a guessed product name (0.148) and never count as exposed.
   A Linux distribution's backported fixes are checked only on Debian, Ubuntu, AlmaLinux and Rocky Linux, and only with
   the distribution advisory feed on (0.157); no real OSV.dev request has been made from this server.
+- **Application end of support covers a short, sourced list** (0.242): six product families on Windows. Everything
+  else is not assessed, there is no export, and no real computer's inventory has been read by it.
 
 Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
 

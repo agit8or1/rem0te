@@ -8,5 +8,7 @@ import { SupportInvitationsService } from './support-invitations.service';
   imports: [QuickConnectModule],
   controllers: [SupportInvitationsController, PublicSupportInvitationsController],
   providers: [SupportInvitationsService],
+  // 0.244.1 (§241): offboarding revokes a departing technician's waiting invitations.
+  exports: [SupportInvitationsService],
 })
 export class SupportInvitationsModule {}

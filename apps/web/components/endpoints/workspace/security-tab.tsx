@@ -14,10 +14,12 @@ import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
 import { ScoreBandHistoryCard } from './band-history-card';
 import { KevExposureHistoryCard } from './kev-history-card';
 import { ThirdPartyVulnerabilitiesCard } from './third-party-vulns-card';
+import { AppLifecycleCard } from './app-lifecycle-card';
 import { RemediationRequestsCard } from './remediation-requests-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { SecurityShareCard } from './security-share-card';
 import { TicketLinksCard } from './ticket-links-card';
+import { DeviceControlReportCard, type DeviceControlView } from './device-control-report-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { SCORE_ABOUT, SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
@@ -53,6 +55,10 @@ import { SCORE_ABOUT, SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
  * public API, above the findings, for someone with security:configure and
  * only while one is open (remediation-requests-card.tsx). Read and dismiss
  * only.
+ *
+ * 0.243 (sec.device-control): a Device control card under the findings, the
+ * removable-storage and application-control report (device-control-report-card.tsx).
+ * Reported only.
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -99,7 +105,7 @@ interface Finding {
   /** 0.170 (§160): when that reading was made, when the finding stops counting, the antivirus product and a partial count. */
   authorityCheckedAt?: string | null; staleAt?: string | null; provider?: string | null; partial?: string | null;
 }
-interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[]; managementSignals?: ManagementSignals }
+interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[]; managementSignals?: ManagementSignals; deviceControl?: DeviceControlView }
 
 const CATEGORY_LABEL: Record<string, string> = {
   identity: 'Identity and accounts', endpoint_protection: 'Antivirus and protection', patching: 'Patching', network: 'Network',
@@ -339,10 +345,12 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
           )}
         </CardContent>
       </Card>
+      <DeviceControlReportCard view={findings.data?.deviceControl} />
       <DeviceSecurityPolicyCard endpointId={endpointId} />
       <DeviceVulnerabilitiesCard endpointId={endpointId} deviceName={deviceName} groups={groups} />
       <KevExposureHistoryCard endpointId={endpointId} />
       <ThirdPartyVulnerabilitiesCard endpointId={endpointId} />
+      <AppLifecycleCard endpointId={endpointId} />
       <SecurityShareCard endpointId={endpointId} />
       <TicketLinksCard endpointId={endpointId} />
       <AcceptRiskDialog finding={accepting} groups={groups} canWiden={!!findings.data?.canWiden} onClose={() => setAccepting(null)}

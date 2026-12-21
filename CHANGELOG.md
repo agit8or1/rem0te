@@ -5,6 +5,197 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.244.1] — 2026-12-20 · *Lodestar*
+
+**A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
+
+**What broke.** 0.241's support invitations failed closed only when the technician's *account* stopped being active. Offboarding a technician from one customer disables their membership there and, unless the owner also suspends the account (often not allowed: the account may hold work elsewhere), leaves the account active. Their waiting links kept working: the person's page still opened and still took the RustDesk ID, which then sat as *Used* with nobody able to connect (Connect is the maker's only and needs their access). The person was told someone would connect, and nobody could. The same was true after any other path that took a technician out of a customer: a membership removed or moved, an assignment revoked or expired.
+
+**The fix, in three layers.**
+1. **Offboarding** (`OffboardingService.execute`, new step `support_invitations`, *Waiting support invitations revoked*) revokes the subject's invitations in the scope being offboarded (every customer for a platform offboarding): those live and in date, and those used inside their hour of Connect. It does so whether the account is suspended or not. The preview counts them (`willRevoke.supportInvitations`, shown on the Offboarding page as *Waiting support invitations*). Each is a `SUPPORT_INVITATION_REVOKED` row by the person who ran the offboarding, with `reason: offboarding`, `technicianId` and `from` (the state it left), written in the same transaction as the revocation (`step()`, §237). A failure there is recorded as a failed case step, not a failed offboarding.
+2. **Every access-loss event** (§201's `AccessRevocationEvents`, emitted by every path that takes access away or narrows it) now has a listener in `SupportInvitationsService`. It asks whether the maker could make each of their waiting invitations *now*: the actor every request is rebuilt with (`ActorResolverService.contextFor`), a way into that customer (own membership, assignment or Platform Admin), and **Use Quick Connect** there. Where not, the invitation is revoked with `reason: access_lost` and the `trigger` (for example `user_moved`). A loss that leaves Quick Connect in the customer revokes nothing. Note the behaviour change: suspending an account now *revokes* its waiting invitations; before, they were only refused while it was suspended.
+3. **At use.** `refuseOrPass` (open and accept) asks the same question. A path that took access away without emitting an event (a capability narrowed that §201 does not count as a reach capability, a direct database edit) still cannot leave a usable link: it answers *not valid* (410) and is audited as `SUPPORT_INVITATION_REFUSED` with `reason: unavailable`. That is a refusal, not a revocation: if the access comes back, the link works again until it expires.
+
+**Other paths checked** for a waiting invitation usable by a removed member: Connect already requires the maker and their scope (`inScope` through `businessWhere`, then Quick Connect's own permission check), so a departed technician cannot connect with a used one (the e2e proves it); a deleted account deletes its invitations (cascade); a customer disabled or archived was already refused at use. No path remains where the person's page takes an ID for a maker who could not make the link.
+
+**Debugging.** If a link answers *not valid* unexpectedly, look for its `SUPPORT_INVITATION_REVOKED` row (`reason`, `trigger`) or its latest `SUPPORT_INVITATION_REFUSED` row (`unavailable` means the maker could not make it now: check their membership, assignment and Quick Connect permission in that customer). No migration (0190, reserved for this batch, stays unused).
+
+**Found, not fixed.** The Quick Connect page's invitation list says only *Revoked*; the reason and who revoked it are in the audit log alone. New item `ra.support-invitations-revoke-reason-shown`.
+
+**Tests** (scratch API and database only):
+- `e2e-support-invitations.mjs` (run-e2e.sh) gains a 0.244.1 section; the suite passes 80/0. Offboarding a technician (account left active) revokes their waiting, opened and used invitations (preview 3, step done 3, each audited with the reason, the technician and its prior state), the links answer 410, the departed technician cannot connect, another technician's link is untouched. Moving a technician to another customer revokes theirs through the listener (`access_lost`, `user_moved`, by the admin). Quick Connect taken away in the database leaves a link refused at open and accept (`unavailable`) that works again when it is given back. A permissions change that keeps Quick Connect revokes nothing. **Against 0.244.0's code the same suite fails 8 checks (72/8)**: the preview count, the offboarding step, the revocations and their rows, the 410s, the listener and the fail-closed refusal.
+- `unit-support-invitations.mjs` (CI) passes 114/0: its fake service gains the two new dependencies, and four checks cover refusal at open, the listener's revocations and their rows, a loss that keeps Quick Connect, and offboarding's outright revocation.
+- `e2e-revocation-rotation.mjs` 71/0 and `e2e-revocation.mjs` 44/0 on the new code. `e2e-offboarding.mjs` 63/0 against a hand-started scratch API with the confirm policy set first, as run-e2e.sh does (a first attempt without that step failed its step-up checks, and a second could not reach an API that had not started; neither is counted).
+- `check-security-invariants.mjs` gains §241 (five checks) and passes.
+- Not run: the browser suite (the Offboarding page gains one preview row, not covered by e2e-ui).
+
+**Roadmap.** `ra.support-invitations-offboarding` is complete, with automated tests, readiness none. The competitive rows for support invitations and immediate revocation gain the evidence; their status is unchanged.
+
+A patch release: a fix to 0.241's invitations, no new page or route.
+
+Roadmap: `ra.support-invitations-offboarding` (complete, automated), `ra.support-invitations-revoke-reason-shown` (new, not started)
+
+---
+
+## [0.244.0] — 2026-12-20 · *Lodestar*
+
+**The device page and the device list say when the agent was removed at the computer, and offer archiving it; a re-enrolment clears it (§240, `dm.agent-removed-on-device-page`).**
+
+**The symptom.** From 0.240 an administrator can remove the Windows agent at the computer with `rem0te-agent.exe uninstall`, and the agent's last report (`POST /enrollment/agent-removed`, with its device secret) writes an `AGENT_REMOVED_AT_DEVICE` row to the audit log. Nothing else showed it. The device page and the device list only showed the computer going offline (*Offline since …*), which reads as a network or power fault, and a technician would chase it before thinking to look in the audit log.
+
+**What it shows now.**
+- **Device page.** Under the header, an **Agent removed** notice (`StatusBadge`, a word, never colour alone): when the report arrived, the Windows account that ran the command *as the computer reported it*, and whether RustDesk was kept or removed. With `computers:remove` it offers **Archive device…**: the existing `PATCH /endpoints/:id/archive`, asked first with `useConfirm` in the same words as *More → Archive device*, then back to the list. With `computers:add` it links to **Reinstall the agent**, the enrolment link made for this computer (the same one *More* offers). A `computers:view` user sees the notice and neither button.
+- **Device list.** An **Agent removed** badge under the device's name (the always-visible column), with the time in its tooltip. The list's API row carries `agent.removedAt`; the CSV export is unchanged.
+
+**Why it is read from the audit row, not stored.** §236 (0.240) pins that the computer's own report changes nothing in its record: an audit row and nothing else. So the marker is *derived* from that row (`apps/api/src/endpoints/agent-removal.ts`, one query for the page and one per list page, on the existing `(resource, resourceId)` and `action` indexes). It cannot say "removed" without the evidence, cannot miss evidence that landed (the report is refused with 503 `AUDIT_UNAVAILABLE` when its row cannot be written), and needs no migration. Migration 0190, reserved for this batch, is unused by this release.
+
+**How a re-enrolment clears it.** The uninstall deletes `C:\ProgramData\Rem0te`, device secret included, so every way back binds a new secret and moves `RustdeskNode.agentSecretSetAt`: a claim token or the page's reinstall link (`claimWithConsumedToken`), a deployment key, or accepting the new device secret the reinstalled agent offers (`acceptDeviceSecret`). Only a removal row newer than that time is shown, and the report itself needs the then-current secret, so it is always later than the binding it is about. If the notice will not go away after a reinstall, look at the node's `agentSecretSetAt` against the row's `createdAt`. A secret merely *offered* by a heartbeat (refused until accepted) clears nothing, and archiving or restoring the computer is not a re-enrolment. The audit rows themselves always stay.
+
+**Found, not fixed.** The server keeps accepting the removed agent's old device secret until the computer is re-enrolled or forgotten (§236 keeps the report from changing the record). A copy of it taken before the removal would still authenticate a heartbeat. New item `dm.agent-removed-secret-retire`; retiring it on the report changes §236's rule and needs the owner's decision.
+
+**Tests** (scratch API and database only):
+- `e2e-agent-upgrade.mjs` (run-e2e.sh) gains a 0.244 section of 20 checks; the suite passes 167/0. No marker before a report. After one, the page shows the audit row's time, the operator and the RustDesk outcome, to the owner and a `computers:view` user, and another business's owner is refused. The list row carries it and a computer that was not removed has none. A view-only user cannot archive; the owner archives through the existing route (audited); the marker survives archive and restore. A claim token made for the computer clears it, a later report under the new enrolment shows again, and on a second computer an offered secret does not clear it while accepting it does. Not run against the old code; before 0.244 the section cannot pass, because neither the page nor the list has the field.
+- `e2e-ui.mjs` gains `agentRemovedUi` (also in the full run). Run by itself (`UI_SECTIONS=agent-removed`) on a scratch stack at both widths and in both themes: 103 checks passed; the run's two failures are the suite's own markers for a partial run (a partial run always fails) and for how many page views axe scanned. axe reported nothing on `/endpoints`, `/endpoints/:id` or the open archive confirmation. The list marks the row; the page names the time, the account and RustDesk kept; Archive device… asks, a Cancel archives nothing, a confirm archives through the existing route and opens the list; a `computers:view` user sees the notice and no buttons. The full browser suite was not run for this release.
+- `check-security-invariants.mjs` gains §240 (five checks) and passes.
+
+**Roadmap.** `dm.agent-removed-on-device-page` is complete, with automated tests, and readiness none: no real computer has run the uninstall and then been shown on this page. The two Windows agent-removal rows of the competitive data gain the evidence; their status stays *partial*.
+
+A minor release: something a user notices as new on the device page and the list.
+
+Roadmap: `dm.agent-removed-on-device-page` (complete, automated), `dm.agent-removed-secret-retire` (new, not started)
+
+---
+
+## [0.243.0] — 2026-12-20 · *Lodestar*
+
+**Device control, reported only: on Windows, the removable-storage policy and application control (AppLocker, App Control for Business) are read, judged into two controls a security policy can require in audit mode, and shown on the device's Security tab. Rem0te sets and enforces neither (§239, `sec.device-control`).**
+
+**The gap.** The Phase 0 competitive review (0.238) recorded *removable storage policies* and *app allow/block* as missing. Nothing read whether a computer's USB drives could be written to, or whether any allow list was in force. The only related control was AutoRun.
+
+**What is read.** It runs inside the existing `security_baseline` collector: a new function, `Get-Rem0tePalDeviceControl`, sits in the guarded read-only palette block (§86). There is no new catalog key, no new collector, no new policy engine and no migration.
+- **Removable storage.** These values are read under `HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices`:
+  - `Deny_All`;
+  - `Deny_Read`, `Deny_Write` and `Deny_Execute` for removable disks, CD/DVD, WPD (read and write only), tape and floppy, by RemovableStorage.admx's class GUIDs;
+  - the MDM Storage value `RemovableDiskDenyWriteAccess`;
+  - `USBSTOR` `Start`.
+
+  That is seventeen values. Each goes through `Get-Rem0tePalReg`, so it comes back *set*, *absent*, *no key* or *unreadable*.
+- **AppLocker.** `Get-AppLockerPolicy -Effective -Xml` is read. Per rule collection only the type, enforcement mode and rule count leave the computer, never a rule, path, publisher, hash or user. The Application Identity service is read for its state, because AppLocker enforces nothing without it.
+- **App Control for Business (WDAC).** `Win32_DeviceGuard`'s kernel and user-mode code integrity enforcement are read (0 off, 1 audit, 2 enforced). Kernel mode alone is not treated as an allow list, because Microsoft's own driver block list enforces it.
+
+**How it is judged.** Two new Windows controls, both low severity and not critical. Each is `desired: state`, so a policy can require it in audit mode. Neither claims an authority, because who set these values cannot be read reliably.
+- `win.removable_storage.write_denied` (hardening) **passes** when any one of these is read: `Deny_All` = 1, Removable Disks `Deny_Write` = 1, the MDM value = 1, or USBSTOR disabled. Memory-card readers that are not USB storage are not covered, and the evidence says so. It **fails** when all four were read and none denies.
+- `win.app_control.enforced` (applications) **passes** in either of two cases. One is an `Enabled` AppLocker collection while Application Identity is *running*. The other is App Control enforcing user mode. AppLocker enforced while the service is stopped **fails** with "so it blocks nothing".
+
+**Unknown is never allowed or blocked.** These are all *Unknown*:
+- an unreadable value;
+- an unread AppLocker policy;
+- a mode outside AppLocker's three;
+- a Code Integrity state outside 0–2;
+- an agent before 0.243.
+
+A denial or enforcement that *was* read still decides. A failure states what was read. It does not claim the computer allows USB writes, because these are **not read**: per-user policy, the Custom Classes lists, the second WPD key, Defender for Endpoint device control, third-party tools and CiTool's policy list (`sec.device-control-sources`).
+
+**Where it shows.**
+- A Windows device's **Security** tab gains a *Device control* card. It shows each class and right (*Denied*, *Not denied*, *Not set*, *Unknown*), `Deny_All`, the MDM value, the USB driver, each AppLocker collection, the service and both Code Integrity states, with when they were read.
+- `GET /endpoints/:id/security-findings` carries the same report as `deviceControl`, under the route's existing `computers:view` and scope. No route was added.
+- macOS and Linux say **Not collected**; nothing is simulated (`sec.device-control-posix`, future scope).
+
+**Fleet effect, after deploy.** Every Windows computer's next security check creates two findings, each with one finding event, and a `finding.status_changed` webhook fires for each where one listens. This is what 0.140's certificate controls did. Computers without a USB or allow-list policy will show two low-severity failures, which moves the Security Posture score a little in Hardening and Applications. An agent before 0.243 leaves both *Unknown* until it updates.
+
+**Tests** (stubs and a scratch database; nothing has run on a real Windows computer):
+- `unit-security-device-control.mjs` (new, in CI) passes 82/0. It covers:
+  - the closed lists against the signed script's spec lines;
+  - the sanitiser on hostile input (rule paths, publishers, SIDs, a service binary, unlisted values);
+  - every unknown and partial case of both judges;
+  - the device view;
+  - the palette guard refusing `Set-ItemProperty`, `New-Item`, `Remove-ItemProperty`, `Set-AppLockerPolicy`, CiTool and `Start-Service`.
+
+  Under the portable pwsh 7 it also runs the PowerShell **Parser API** over the signed installer, its heartbeat and the legacy installer, with no errors. It then runs the agent's function against stubs in four worlds (locked down, open, unreadable, partial): only the listed values are asked for, no rule content leaves, and nothing that writes is called.
+- `e2e-security-device-control.mjs` (new, in `run-e2e.sh`, port 4925) passes 16/0 on a scratch database. Its stored-shape check compares keys as sets, because jsonb does not keep key order. It covers storage and sanitising, the two findings in the computer's business and tenant, the report through the route, a view-only user given the computer, a 404 for another business's owner and for a user not given it, the older agent, unknown after an unreadable value, and Linux showing *not collected*.
+- These existing suites were updated for the new controls: `unit-security-findings.mjs` (shape, and the hardened world now sets `Deny_All` and enforced code integrity), `unit-security-authority.mjs` (30 settable Windows controls), `unit-security-posix.mjs` (38 Windows controls) and `e2e-security-findings.mjs` (its fixture now carries a device-control section, so its "only the SMB 1.0 client is undecided" check holds as before). On the same scratch database these pass unchanged: `e2e-security-scores`, `-center`, `-policies`, `-authority`, `-webhook-events`, `-public-api`, `-reports`, `-alerts`, `-exceptions`, `-policy-lifecycle`, `-policy-rollout`, `-certificates` and `e2e-diagnostics-palette`. `tools/lab/windows/diagnostics-lab.mjs` points `controls.ts`'s catalog import at the file, because that import now carries values.
+- Against 0.241's code, both new suites fail: the function, the controls and the report do not exist.
+
+A minor release: new controls, a new card and new collected data.
+
+Roadmap: `sec.device-control` (complete, automated), `sec.device-control-windows-validation` (new, not started), `sec.device-control-sources` (new, not started), `sec.device-control-posix` (new, future)
+
+---
+
+## [0.242.0] — 2026-12-20 · *Lodestar*
+
+**Application end of support: which installed applications their vendor has stopped fixing, or will within 90 days, on each computer and across the fleet. The dates come from a bundled table where every date has its source (§238, `sec.app-lifecycle`).**
+
+**The gap.** Since 0.237 a Windows build past its end of servicing has been called out in Diagnostics and in patching. An installed application had nothing similar. SQL Server 2014, Office 2016 or a Python 3.8 left on a server read as nothing at all. The Phase 0 competitive review recorded the capability as *missing*.
+
+**The table.** `apps/api/src/security-center/app-lifecycle.ts` is bundled with Rem0te and never fetched: no outside service is asked anything, at runtime or at build. It covers Windows installs of six product families:
+- Microsoft Office (perpetual): 2010, 2013, 2016, 2019, 2021 / LTSC 2021, 2024 / LTSC 2024;
+- SQL Server: 2012 to 2025;
+- .NET (Core) runtimes: .NET Core 2.1 and 3.1, .NET 5 to 10;
+- Python: 2.7, 3.5 to 3.15;
+- Node.js: 12 to 26;
+- PHP: 5.6, 7.0 to 8.5.
+
+Every product and line carries the vendor's own https page. Every date was read from that page on 2026-12-20, the table's `checked` date. Microsoft's pages give each end as an instant early the next morning, Pacific time. The table records the last day covered, as the Windows table does: SQL Server 2016's `7/15/2026 6:59:59 AM` is `2026-07-14`. Python gives its future ends only as a month (`2027-10`), and the table keeps the month. Such a line counts as *ending* from 90 days before the month starts, and *ended* only once the month is over.
+
+**What was left out, and why.** No date was invented.
+- **Adobe Acrobat and Reader:** the vendor's EOL matrix answered 403 to an automated read.
+- **Java:** Oracle publishes paid-support tiers to the month, and Temurin publishes "at least" dates.
+- **Microsoft 365 Apps:** it is serviced by channel, with no single end date per version.
+- **7-Zip:** there is no published policy.
+
+All four are now `sec.app-lifecycle-coverage`.
+
+**Matching.** A program is matched by its display name and version, as the software inventory already stores them (0.29). There is no new collector and no new field. The patterns are the names these vendors' Windows installers register, such as `Microsoft SQL Server 2019 (64-bit)`, `Microsoft .NET Runtime - 8.0.11 (x64)` and `Python 3.11.4 (64-bit)`. Look-alikes are refused: Microsoft 365 Apps, Visio and Project, proofing tools, SQL Server's client components and Management Studio, the .NET SDKs and the .NET Framework, and Python's Launcher and installer parts. The .NET line comes from the name, because the version column of those packages is not the runtime's.
+
+**States.** Each match is one of four:
+- *End of support:* the vendor's last day has passed.
+- *Ends within 90 days.*
+- *Supported (vendor date):* the line is in the table with a date more than 90 days away.
+- *Unknown:* the product is recognised but its line is not in the table, or no line could be read.
+
+**Unknown is never "supported".** A program the table does not recognise gets no state and is only counted, as *not in the table*. Once the table is more than a year old, every match is Unknown, as the Windows table does. A device is Unknown when it has no inventory, when its inventory is more than 36 hours old (its matches are shown as unconfirmed and not counted), or when the table is stale. Linux and macOS devices are *Not assessed*: a distribution backports fixes to its Python, Node.js or PHP long after the upstream end of life, so upstream dates would be wrong there. *None found* is decided last, and says nothing about programs the table does not cover.
+
+**Where it shows.**
+- **The fleet:** the Vulnerabilities page has an *End of support* view, by product line (devices, date, vendor page and date checked) or by device. A summary counts every state, and *What the table covers* lists the whole table. The route is `GET /security/compliance/application-lifecycle`, under `security:view` through the Center's `scope()`. As with the Center's other level views, a Platform Admin may name a tenant and anyone else gets 404.
+- **The device:** the Security tab has an *Application end of support* card with each recognised program, its state, date and source link. The route is `GET /endpoints/:id/application-lifecycle`, under `computers:view` behind `assertEndpointInScope` and `endpointVisibilityWhere`, as the third-party card's route is.
+- Both routes are read-only and write nothing.
+
+**What it is not.** End of support is a vendor's statement that fixes stop. It is not a vulnerability finding: it is counted in no CVE figure and no score, and it cannot see paid extended support such as Microsoft's ESUs. Every response carries a statement saying it is not a substitute for a vulnerability-management or EDR product, and `docs/vulnerabilities.md` says the same.
+
+**Tests** (synthetic data only, never a real machine):
+- `unit-app-lifecycle.mjs` (new, in CI) passes 84/0. It covers:
+  - the table's validator, and that it refuses each defect;
+  - 16 real-shaped names and 19 look-alikes;
+  - the last day and the day after; 90 and 91 days before; a month date through and after its month;
+  - unknown lines, a stale table, and every device state.
+- A compiled matcher mutated to call an unlisted line *supported* fails 2 of those checks.
+- `e2e-app-lifecycle.mjs` (new, in `run-e2e.sh`, port 4981) passes 32/0 on a scratch API and database. Synthetic inventories sit in two businesses and a second tenant. It covers:
+  - each device state, with dates and sources;
+  - a business seeing only its own, and another business's device refused;
+  - another business or a tenant by id: 404;
+  - `security:view` required for the fleet view but not for the device card;
+  - unknown filters refused (400);
+  - a Platform Admin at tenant level.
+- Against 0.241's code, neither suite runs: the module and routes do not exist.
+- No browser test covers the view or the card; `e2e-ui.mjs` was not run for this release.
+
+**Invariant §238** pins the table's https sources and checked date, that the module imports nothing and reaches no network, the order that keeps Unknown ahead of *supported*, the device-state order, the routes' capabilities and scope, the statement, and the CI wiring. The allowlist of files that name `security:view` gains the new controller, with its reason, in this commit.
+
+**Roadmap.** `sec.app-lifecycle` is complete in implementation, with automated tests and readiness none. The display-name patterns were never read from a managed fleet's inventory, so real-device testing stays 0. Building it found four gaps, each now its own item:
+- no export, schedule or PDF section;
+- the products left out;
+- no recurring review of the table before it expires;
+- Linux and macOS.
+
+In the competitive data, *installed-app lifecycle* moves from missing to simulated. Area 24 (vulnerability management) keeps its judgement.
+
+A minor release: a new view, card and two routes.
+
+Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
+
+||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
+||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**

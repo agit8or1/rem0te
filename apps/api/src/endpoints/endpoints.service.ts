@@ -30,6 +30,7 @@ import { ALIASES_PER_COMPUTER } from './dto/create-endpoint.dto';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
 import { likeEscape } from '../common/like';
 import { EndpointListService } from './endpoint-list.service';
+import { agentRemovalsOf } from './agent-removal';
 import { connectivityOf } from '../common/connectivity';
 import { LEGACY_REFUSED_MESSAGE, legacyRefused } from '../msa/managed';
 import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
@@ -286,7 +287,10 @@ export class EndpointsService {
     // 0.70.1: `agentVersion` stays the recorded label; `agentVersionView` is
     // what the page shows (a signed agent on the published build shows the
     // published release).
-    return this.stripSecrets({ ...rest, groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint) });
+    // 0.244 (§240): the agent removed at the computer since its current
+    // enrolment, from the audit row its report wrote (agent-removal.ts).
+    const agentRemoval = (await agentRemovalsOf(this.prisma, [endpoint.id])).get(endpoint.id) ?? null;
+    return this.stripSecrets({ ...rest, groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval });
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────

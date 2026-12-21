@@ -8700,4 +8700,150 @@ the audit rows, the database CHECKs and both rate limits. Against 0.240's
 code neither runs: the module and the routes do not exist. This script checks
 each property above in the code.
 
+§238 (0.242) is installed-application end of support (`sec.app-lifecycle`).
+The Vulnerabilities page's *End of support* view and each device's
+*Application end of support* card say which installed applications are past
+or within 90 days of their vendor's end-of-support date. The rules pinned:
+- **Sourced and bundled.** The table is `app-lifecycle.ts`, which imports
+  nothing; neither it nor its service reaches the network. Every product and
+  every line has an https source (a literal, or Microsoft's https lifecycle
+  base) and the checked date, `LIFECYCLE_TABLE_REVIEWED`, a real day. Every
+  end date is a day or, where the vendor gives only that, a month.
+- **Unknown is never "supported".** A program the table does not recognise
+  gets no state at all and is only counted. A recognised product on a line
+  the table does not list, or with no readable line, is `unknown`, and so is
+  everything once the table is more than a year old. `supported` is decided
+  last, once, after a sourced date. A device is `not_assessed` off Windows
+  (a distribution backports fixes past upstream end of life), `unknown` with
+  no or a stale inventory or a stale table, and `none_found` only last.
+- **Scoped as its neighbours.** The fleet route is `security:view` through
+  the Center's `scope()`; the device route is `computers:view` behind
+  `assertEndpointInScope` and `endpointVisibilityWhere`. Neither has a write
+  twin, and the service writes nothing.
+- **Honest about what it is.** The statement every response carries says it
+  is not a vulnerability finding and not a substitute for a
+  vulnerability-management or EDR product; `docs/vulnerabilities.md` says the
+  same.
+
+Proof: `unit-app-lifecycle.mjs` (CI) runs the table's validator (and that it
+refuses each defect), matching on the names the vendors' Windows installers
+register and their look-alikes, the last day, the day after, 90 and 91 days
+before, a month-precision date through and after its month, unknown lines, a
+stale table, and every device state. `e2e-app-lifecycle.mjs` (run-e2e.sh)
+reads both routes on a scratch database with synthetic inventories in two
+businesses and a second tenant: each state, the sources, a business seeing
+only its own, another business or a tenant by id refused, `security:view`
+required for the fleet view and not for the device's. Against 0.241's code
+neither runs: the module and the routes do not exist. No real computer's
+inventory has been read by it. This script checks each rule above in the
+source.
+
+§239 (0.243) is device-control reporting: removable-storage policy and
+application control on Windows (`sec.device-control`). It is **reporting
+only**: Rem0te reads these settings and never sets, enforces or claims to
+enforce them.
+
+- **The collector only reads.** `Get-Rem0tePalDeviceControl` sits inside the
+  guarded read-only palette block (§86), before the certificate read, and
+  the baseline calls it once. Its only commands are `Get-Command`,
+  `Get-AppLockerPolicy`, `Get-Service`, `Get-CimInstance`, `Select-Object`
+  and the palette's own helpers. It contains no `Set-`, `New-`, `Remove-`,
+  `Add-`, `Clear-`, `Enable-`, `Disable-`, `Start-`, `Stop-` or `Invoke-`
+  command, no `-Value`, no call operator, no `reg.exe` and no CiTool.
+- **It asks only for the listed values.** The registry values it reads are
+  the spec lines rendered from `DEVICE_CONTROL_VALUES` (catalog.ts), each
+  through `Get-Rem0tePalReg`, so an unread value is `unreadable`, never a
+  default. From AppLocker's effective policy, only a collection's `Type`,
+  `EnforcementMode` and its children's element names are touched. No rule,
+  path, publisher, hash or user leaves the computer.
+- **The sanitiser keeps the shape.** It keeps exactly the seventeen
+  readings, a listed collection type, a listed mode or null, a rule count,
+  a service state from the closed list, and Code Integrity 0–2 or null.
+- **Unknown is never allowed or blocked.** `dcState` maps only `set` with a
+  number to denied or not denied. Absent or no key is `not_set`, and
+  anything else is `unknown`. Both judges return `unknown` before they can
+  return `fail` when something deciding could not be read, and an agent
+  before 0.243 is unknown. A denial or enforcement that was read decides.
+- **No enforcement surface.** No route, catalog action or script sets a
+  removable-storage, AppLocker or App Control policy. Both controls' fixes
+  say Rem0te does not change the setting, and policies stay audit-only
+  (§120).
+
+Proof: `unit-security-device-control.mjs` (CI) covers the closed lists
+against the signed script and the sanitiser on hostile input. It checks
+every unknown and partial case of both judges, and that the palette guard
+refuses a registry write, a key created, a value removed, an AppLocker
+policy set, CiTool and a service started. Under pwsh it runs the Parser API
+over the shipped installers and heartbeat, and the agent's function against
+stubs in four worlds (locked, open, unreadable, partial), where nothing
+that writes is called. `e2e-security-device-control.mjs` (run-e2e.sh) covers
+storage, the sanitising, the report, tenant scoping, an older agent and
+Linux. Against 0.241's code neither runs: the function, the controls and the
+report do not exist. Nothing has run on a real Windows computer
+(`sec.device-control-windows-validation`). This script checks each property
+above in the code.
+
+
+§240 (0.244) is the agent removed at the computer, on the device page and in
+the device list (`dm.agent-removed-on-device-page`). 0.240's report
+(`POST /enrollment/agent-removed`, §236) writes one `AGENT_REMOVED_AT_DEVICE`
+row and nothing else, and §236 keeps it that way. The marker is read from that
+row (`endpoints/agent-removal.ts`), never stored beside it, so the page cannot
+say "removed" without the evidence and cannot miss evidence that landed. It
+counts only a row newer than `RustdeskNode.agentSecretSetAt`: the removal
+deletes the device secret at the computer, so every way back (a claim token or
+the page's reinstall link, a deployment key, an accepted device secret) binds
+a new one and moves that time, and a removal reported under an earlier
+enrolment is not shown. Restoring an archived computer is not a re-enrolment
+and leaves it. Archiving from the notice is the existing
+`PATCH /endpoints/:id/archive` (`computers:remove`, audited, grants revoked as
+ever), asked with `useConfirm`, never `window.confirm`; the status is a
+`StatusBadge` with a word.
+
+Proof: `e2e-agent-upgrade.mjs` (run-e2e.sh), section *0.244 (§240)*: no
+marker before a report; after one, the page shows the audit row's time, the
+operator and the RustDesk outcome, to an owner and a `computers:view` user,
+never to another business; the list row carries it; a view-only user cannot
+archive, the owner can, and an archived or restored computer still shows it;
+a claim token made for the computer, and separately an accepted device
+secret, clear it, while an offered secret alone does not; the audit rows stay.
+Before 0.244 the section cannot pass (not run against the old code): neither the page
+nor the list has the field. This script checks each rule above in the source.
+
+
+§241 (0.244.1) is a departing technician's waiting support invitations
+(`ra.support-invitations-offboarding`). Before it, an invitation failed
+closed only when its maker's account stopped being active, so a technician
+removed from a customer with the account left active left links that still
+took a person's RustDesk ID. Three layers now:
+- **Offboarding** revokes the subject's invitations in scope outright (live
+  and in date, or used inside the hour of Connect), suspended or not, as its
+  own case step (`support_invitations`), each a `SUPPORT_INVITATION_REVOKED`
+  row with `reason: offboarding`, the technician and the state it left, by
+  the person who offboarded. The preview counts them.
+- **Every access-loss event** (§201, `access-revocation-events.ts`) makes the
+  service ask again whether the maker could make the invitation now: the same
+  actor every request is rebuilt with (`ActorResolverService.contextFor`), a
+  way into that customer, and Quick Connect there. Where not, it is revoked
+  with `reason: access_lost` and the trigger.
+- **At use**, whatever path took the access away and whether or not it said
+  so, `refuseOrPass` asks the same question and refuses (`unavailable`),
+  audited. A refusal, not a revocation: access given back makes the link work
+  until it expires.
+Each revocation is `step()`: the conditional update and its audit row in one
+transaction, as §237 requires. Connect was already the maker's only, through
+`businessWhere` and Quick Connect's own permission check.
+
+Proof: `e2e-support-invitations.mjs` (run-e2e.sh), section *0.244.1 (§241)*:
+offboarding a technician with the account left active revokes their waiting,
+opened and used invitations (preview 3, step done 3, each audited with the
+reason and its prior state), the links answer 410 and the departed technician
+cannot connect, another technician's link is untouched; moving a technician to
+another customer revokes theirs through the listener (`access_lost`,
+`user_moved`); a permission taken away in the database, which emits nothing,
+leaves a link refused at open and accept that works again when it is given
+back; a permissions change that keeps Quick Connect revokes nothing. Run
+against 0.244.0's code the suite fails 8 checks (72/8); on 0.244.1 it passes
+80/0. This script checks each rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

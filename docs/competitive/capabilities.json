@@ -98,7 +98,8 @@
     "apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237)",
     "apps/api/scripts/unit-support-invitations.mjs",
     "apps/api/scripts/e2e-support-invitations.mjs",
-    "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)"
+    "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)",
+    "roadmap: ra.support-invitations-offboarding (complete/automated/none, 0.244.1, §241): offboarding and every loss of access revoke a technician's waiting invitations"
    ],
    "notes": "0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies.",
    "blocker": "A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting"
@@ -573,7 +574,8 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/rustdesk-security.md 'When someone loses access'",
-    "roadmap: sec.offboarding-rotation, sec.access-loss-event-gaps, sec.offboarding-msa-revocation-proof (automated)"
+    "roadmap: sec.offboarding-rotation, sec.access-loss-event-gaps, sec.offboarding-msa-revocation-proof (automated)",
+    "roadmap: ra.support-invitations-offboarding (automated, 0.244.1): waiting support invitations revoked on offboarding and on every access-loss event, refused at use otherwise"
    ],
    "notes": "New connections are refused at once (grants re-authorized at redemption) and rotations are staged; a Legacy password already seen keeps working until the device confirms a rotation, and an open Legacy session continues.",
    "blocker": "real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs)"
@@ -2102,9 +2104,11 @@
     "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
     "tools/windows-installer/internal/agent/uninstall_test.go",
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
+    "apps/api/src/endpoints/agent-removal.ts and the device page notice (0.244, §240)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
    "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
@@ -2261,9 +2265,11 @@
     "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
     "tools/windows-installer/internal/agent/uninstall_test.go",
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
+    "apps/api/src/endpoints/agent-removal.ts and the device page notice (0.244, §240)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
    "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
@@ -4453,32 +4459,36 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "removable storage policies",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/security-center-design.md §2 \"USB and peripherals\" (design only)",
-    "apps/api/src/security-center/controls.ts win.autorun.disabled (AutoRun only)"
+    "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
+    "apps/api/src/security-center/controls.ts win.removable_storage.write_denied",
+    "apps/api/scripts/unit-security-device-control.mjs",
+    "apps/api/scripts/e2e-security-device-control.mjs"
    ],
-   "notes": "Only AutoRun is audited. No USB/removable storage audit or control, and no roadmap item.",
-   "blocker": null
+   "notes": "0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs.",
+   "blocker": "Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-app-allow-block",
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "app allow/block",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/security-center-design.md §2 \"Application control\" (design only)",
-    "grep: no AppLocker/WDAC in apps/api/src"
+    "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
+    "apps/api/src/security-center/controls.ts win.app_control.enforced",
+    "apps/api/scripts/unit-security-device-control.mjs",
+    "apps/api/scripts/e2e-security-device-control.mjs"
    ],
-   "notes": "No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.)",
-   "blocker": null
+   "notes": "0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs.",
+   "blocker": "Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-os-lifecycle-reporting",
@@ -4502,16 +4512,18 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "installed-app lifecycle",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sec.vuln-third-party (CVE matching only)",
-    "grep: no end-of-life data for applications"
+    "roadmap: sec.app-lifecycle (complete/automated/none, 0.242)",
+    "apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238)",
+    "apps/api/scripts/unit-app-lifecycle.mjs",
+    "apps/api/scripts/e2e-app-lifecycle.mjs"
    ],
-   "notes": "Third-party apps are matched to CVEs but not to vendor end-of-support dates; not on the roadmap.",
-   "blocker": null
+   "notes": "0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage), no export (sec.app-lifecycle-exports). Lifecycle reporting, not vulnerability management or EDR.",
+   "blocker": "A real Windows fleet's software inventory, to confirm the display names match and nothing is missed"
   },
   {
    "id": "P7-endpoint-security-security-baselines",
