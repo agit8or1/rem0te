@@ -5,6 +5,46 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.246.1] — 2026-12-20 · *Halyard*
+
+**The support invitations list says why an invitation was revoked, who did it and when: by hand, by offboarding, or by a loss of access and which one. A name is shown only where the viewer already sees that person (§245, `ra.support-invitations-revoke-reason-shown`).**
+
+**The symptom.** From 0.244.1, offboarding and every loss of access revoke a technician's waiting support invitations (§241). The Quick Connect page still showed each of them only as *Revoked*, the same as one revoked by hand. Why it was revoked (`reason: offboarding`, or `access_lost` with its `trigger`), and who did it, were only in the `SUPPORT_INVITATION_REVOKED` audit rows. A technician whose link stopped working had no way to tell from the list, and a Business Owner had to search the audit log.
+
+**The fix.** Migration **0193** adds `revokeReason` (`manual`, `offboarding`, `access_lost`) and `revokeTrigger` (the access-loss path, for example `user_moved`) to `SupportInvitation`. They are written in the same conditional update as `status: REVOKED`, inside `step()`'s transaction with the audit row (§237), so a refused audit row undoes the reason with the revocation. The manual revoke's audit row now carries `reason: manual` as well. CHECK constraints hold the vocabulary: a reason only on a revoked row, one of the three, and a trigger only with offboarding or a loss of access. The trigger is stored only if it has that shape, so a new trigger word can never make a revocation fail.
+
+The reason lives on the row, not in the audit log, so the list reads stay bounded: the list is still one query of at most 50 rows, plus one lookup for revokers' names, only when the viewer may see names. `GET /support-invitations` gains `revocation: { reason, trigger, reasonText, by, at }` (null unless revoked). The card shows `reasonText` and *By …, <when>.* under the *Revoked* badge.
+
+**Who is named.** `revokerFor` names *you*, the technician who made the invitation (already named on the row), or someone the viewer may list. That means a Platform Admin sees everyone; anyone else needs **View business users** (`users:view`), and the revoker must be a member of that invitation's business, which is who `GET /users` lists. Anyone else who revoked it reads *an administrator*. A revocation with a reason and no person (an assignment expiry noticed by the sweep, `actorId: null`) reads *the system*.
+
+**Older rows.** No backfill. A row revoked before 0.246.1 has no reason and reads *Revoked* with no reason. If the row records who revoked it, that is still said. If it records nobody, nobody is named, not even *the system*. Nothing is inferred from the audit log.
+
+**Debugging.** If an invitation reads *Revoked* with no reason, it was revoked before 0.246.1. Its `SUPPORT_INVITATION_REVOKED` audit row has the detail. *An administrator* where you expected a name means the viewer lacks `users:view`, or the revoker is not a member of that business (a Platform Admin, typically).
+
+**Tests** (scratch API and database only):
+- `unit-support-invitations.mjs` (CI) passes 149/0, with 35 new checks: every write path stores its reason, and a refused audit row undoes the reason too. Every `REVOCATION_TRIGGERS` entry has its words. Each viewer case is covered: you, the maker, a person, an administrator, the system, and an old row. No person is looked up without `users:view`, and the lookup is one query for the whole list. On 0.244.1's code the suite crashes on the missing helpers.
+- `e2e-support-invitations.mjs` (run-e2e.sh) passes 104/0. Its new 0.246.1 section has 24 checks:
+  - a revoke by hand, by the maker and by the owner;
+  - offboarding;
+  - `user_moved` by a Platform Admin who is not a member of the business;
+  - an expired technician assignment noticed by the sweep, shown as *the system*;
+  - what a technician sees without and with `users:view`, and what a Platform Admin sees;
+  - two pre-0.246.1 rows, which show no reason;
+  - the three 0193 CHECKs;
+  - and none of it appearing in another business's list.
+
+  **Against 0.244.1's code the same suite fails 19 of the 24 new checks (85/19).** The five that pass need nothing from the new code: the CHECK refusals come from the migration applied to the scratch database, plus the steps that set up the section.
+- Browser: `e2e-ui.mjs` `supportInvitationsUi` gains a revoke through the list (asked with `useConfirm`) and checks the reason and *By you, …* under the badge, a row revoked by the system, phone width and axe. Run alone (`UI_SECTIONS=invitations`, four combinations) on a scratch stack: 110 passed, and axe found 0 violations on 12 page views. The 3 failures are the ones a narrowed run always reports (*a partial run*, the minimum page-view count, and an MSA check that needs the device pages this section does not open). The full browser suite was **not run**. The first run of this section found a real bug, now fixed: since 0.241 the invitations table's `ScrollRegion` had no `overflow-x-auto`, so at 375 px the table pushed the whole page sideways. It now scrolls inside its own box.
+- `check-security-invariants.mjs` gains §245 (five checks) and passes. §237 and §241 pin `step()` and the revocation literals, so the reason goes through `step()`'s new fourth argument and those checks are unchanged.
+
+**Roadmap.** `ra.support-invitations-revoke-reason-shown` is complete, with automated tests; readiness none (no real machine). The competitive row for support invitations gains the evidence; its status is unchanged.
+
+A patch release: a fix to how 0.244.1's revocations are shown, with no new page or route (one new field in an existing answer).
+
+Roadmap: `ra.support-invitations-revoke-reason-shown` (complete, automated)
+
+---
+
 ## [0.246.0] — 2026-12-20 · *Halyard*
 
 **Drive space and Disk forecast alert on Linux and macOS mount points: one alert per mount, under a stable, bounded, sanitised key; Windows drive keys are exactly as before (§243, `mon.disk-forecast-posix-volumes`).**
@@ -78,6 +118,7 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 ---
 
 ||||||| parent of 1afcbacb (v0.246.0 Halyard: Drive space and Disk forecast alert on Linux and macOS mount points, one alert per mount under a stable, bounded, sanitised key; Windows drive keys unchanged; pseudo filesystems never (§243, mon.disk-forecast-posix-volumes))
+||||||| parent of 539b2ab7 (v0.246.1 Halyard: the support invitations list says why an invitation was revoked, by whom and when; the reason is stored on the row in the revocation's audited transaction, a name only where the viewer may see that person (§245, ra.support-invitations-revoke-reason-shown))
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**

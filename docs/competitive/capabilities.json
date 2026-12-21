@@ -99,7 +99,8 @@
     "apps/api/scripts/unit-support-invitations.mjs",
     "apps/api/scripts/e2e-support-invitations.mjs",
     "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)",
-    "roadmap: ra.support-invitations-offboarding (complete/automated/none, 0.244.1, §241): offboarding and every loss of access revoke a technician's waiting invitations"
+    "roadmap: ra.support-invitations-offboarding (complete/automated/none, 0.244.1, §241): offboarding and every loss of access revoke a technician's waiting invitations",
+    "roadmap: ra.support-invitations-revoke-reason-shown (complete/automated/none, 0.246.1, §245): the list says why each was revoked, by whom (a name only where the viewer may see that person) and when"
    ],
    "notes": "0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies.",
    "blocker": "A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting"

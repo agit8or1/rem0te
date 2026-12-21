@@ -7411,10 +7411,15 @@
       "area": "remote-access",
       "title": "The invitations list says why an invitation was revoked",
       "docs": "docs/support-requests.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.246",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.244.1 (ra.support-invitations-offboarding). An invitation revoked by offboarding or by a loss of access shows only Revoked on the Quick Connect page; the reason (offboarding, access_lost and its trigger) and who revoked it are only in the audit log. The list should say it, as the case page says each offboarding step."
+      "tests": [
+        "apps/api/scripts/e2e-support-invitations.mjs",
+        "apps/api/scripts/unit-support-invitations.mjs"
+      ],
+      "note": "Found in 0.244.1 (ra.support-invitations-offboarding): a revoked invitation read only Revoked; why and who were in the audit log alone. Built in 0.246.1 (§245): migration 0193 stores revokeReason (manual, offboarding, access_lost) and revokeTrigger on the row, in the same conditional update as status REVOKED inside the audit row's transaction, with CHECKs and no backfill. GET /support-invitations returns revocation {reason, trigger, reasonText, by, at}; the Quick Connect card shows the reason and 'By …, <when>' under the badge. A name only where the viewer already sees that person (you, the maker, users:view and a member of that business, or Platform Admin), one bounded lookup; else 'an administrator', or 'the system' with no actor. Rows revoked before 0.246.1 show no reason. Evidence: unit-support-invitations.mjs (CI) 149/0 (35 new checks); e2e-support-invitations.mjs (run-e2e.sh) 104/0 on a scratch API and database, its 0.246.1 section (24 checks: each revoke path by hand, offboarding, user_moved, and an assignment expiry noticed by the sweep as the system; viewers with and without users:view; pre-0.246.1 rows; the 0193 CHECKs; another business's list) failing 19 against 0.244.1's code (85/19), where the unit suite crashes on the missing helpers. Not validated on a real machine, so readiness is none."
     },
     {
       "id": "ra.session-transfer-collaboration",

@@ -20166,6 +20166,43 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§243 Linux and macOS mount points in the drive monitors; Windows drive keys unchanged (0.246)');
 }
 
+{
+  // §245 (0.246.1): why a support invitation was revoked, on the row with the revocation, shown in the list; a name only where the viewer may see that person.
+  const svc = read('apps/api/src/support-invitations/support-invitations.service.ts');
+  const pol = read('apps/api/src/support-invitations/invitation-policy.ts');
+  const mig = read('apps/api/prisma/migrations/0193_support_invitation_revoke_reason/migration.sql');
+  const wd = svc.slice(svc.indexOf('async withdrawForPerson('), svc.indexOf('// ── Technician side'));
+  const rv = svc.slice(svc.indexOf('  async revoke('), svc.indexOf('  async connect('));
+  const ls = svc.slice(svc.indexOf('  async list('), svc.indexOf('  private async inScope('));
+  const by = pol.slice(pol.indexOf('export function revokerFor('));
+  check('§245: every revocation writes its reason in the same step as status REVOKED, inside the audit row\'s transaction',
+    /\{ status: 'REVOKED', revokedAt: now, revokedById: o\.actorId \},\s*this\.entry\(row, 'SUPPORT_INVITATION_REVOKED', \{[\s\S]*?\}\),\s*\{ revokeReason: o\.reason, revokeTrigger \},\s*\);/.test(wd)
+      && /const revokeTrigger = storedRevokeTrigger\(o\.trigger\);/.test(wd)
+      && /\{ status: 'REVOKED', revokedAt: now, revokedById: actor\.userId \},\s*this\.entry\(row, 'SUPPORT_INVITATION_REVOKED', \{ actorId: actor\.userId, ip: actor\.ip, meta: \{ from: s, reason: 'manual' \} \}\),\s*\{ revokeReason: 'manual', revokeTrigger: null \},\s*\);/.test(rv)
+      && /revocation\?: \{ revokeReason: RevokeReason; revokeTrigger: string \| null \},\s*\): Promise<boolean> \{\s*if \(revocation\) data = \{ \.\.\.data, \.\.\.revocation \};\s*return this\.prisma\.\$transaction\(async \(tx\) => \{\s*const r = await tx\.supportInvitation\.updateMany\(\{ where, data \}\);[\s\S]{0,120}await tx\.activityLog\.create/.test(svc)
+      && (svc.match(/revokeReason: ['o]/g) ?? []).length === 2, 'withdrawForPerson / revoke / step');
+  check('§245: migration 0193 adds the columns with no backfill, and the database holds the vocabulary',
+    /ADD COLUMN "revokeReason" TEXT;/.test(mig) && /ADD COLUMN "revokeTrigger" TEXT;/.test(mig) && !/\bUPDATE\b/.test(mig)
+      && /CHECK \("revokeReason" IS NULL OR \("revokeReason" IN \('manual', 'offboarding', 'access_lost'\) AND "status" = 'REVOKED'\)\)/.test(mig)
+      && /CHECK \("revokeTrigger" IS NULL OR \("revokeReason" IN \('offboarding', 'access_lost'\)/.test(mig), '0193');
+  check('§245: no reason is invented for a row without one, and nobody is named with neither person nor reason',
+    /if \(!a\.revokedById\) return a\.reason \? \{ kind: 'system', name: null, text: 'the system' \} : null;/.test(by)
+      && /export function revokeReasonText\([\s\S]*?\n  return null;\n\}/.test(pol)
+      && /const reason = \(REVOKE_REASONS as readonly string\[\]\)\.includes\(r\.revokeReason \?\? ''\) \? r\.revokeReason : null;/.test(ls), 'revokerFor / revokeReasonText / list');
+  check('§245: a name only where the viewer already sees that person (you, the maker, users:view and a member of the business, or Platform Admin); else "an administrator"',
+    /if \(a\.revokedById === a\.viewerId\) return \{ kind: 'you'/.test(by) && /if \(a\.revokedById === a\.makerId\) return \{ kind: 'maker', name: a\.makerName/.test(by)
+      && /if \(a\.visibleName\) return \{ kind: 'person'/.test(by) && /return \{ kind: 'administrator', name: null, text: 'an administrator' \};/.test(by)
+      && /if \(!actor\.isPlatformAdmin && !this\.acl\.can\(actor, CAP\.USERS_VIEW\)\) return out;/.test(svc)
+      && /if \(!actor\.isPlatformAdmin && !u\.memberships\.some\(\(m\) => m\.customerId === r\.customerId\)\) continue;/.test(svc)
+      && /const names = await this\.revokerNames\(actor, rows\);/.test(ls) && /take: 50,/.test(ls), 'revokerFor / revokerNames');
+  check('§245: the list shows it under the badge, and the e2e (run-e2e.sh), unit (CI) and docs say it',
+    /data-testid="invitation-revocation"/.test(read('apps/web/components/quick-connect/support-invitations-card.tsx'))
+      && /section\('0\.246\.1 \(§245\): the list says why, who and when'\)/.test(read('apps/api/scripts/e2e-support-invitations.mjs'))
+      && / support-invitations /.test(read('scripts/run-e2e.sh')) && /unit-support-invitations\.mjs/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§245 (0.246.1)') && /\*\*Why it was revoked \(0\.246\.1\)\.\*\*/.test(read('docs/support-requests.md')), 'card / e2e / unit / docs');
+  console.log('\n§245 Why a support invitation was revoked, on its row and in the list (0.246.1)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

@@ -8921,4 +8921,34 @@ and resolves `/home` when it has room. Those checks fail against the code before
 (a mount was not a volume). No real Linux or macOS computer has raised one.
 This script checks each rule above in the source.
 
+
+§245 (0.246.1) is the reason a support invitation was revoked, shown in the
+list (`ra.support-invitations-revoke-reason-shown`). Before it, an invitation
+revoked by offboarding or a loss of access (§241) read only *Revoked*; why,
+and who did it, were in the audit log alone. Now:
+- **On the row, in the same step.** `revokeReason` (`manual`,
+  `offboarding`, `access_lost`) and `revokeTrigger` (the access-loss path) go
+  in the same conditional update as `status: REVOKED` inside `step()`, the
+  transaction that writes the `SUPPORT_INVITATION_REVOKED` row (§237). A
+  refused audit row undoes both. Migration 0193 adds the columns with no
+  backfill, and CHECKs the vocabulary: a reason only on a revoked row, one of
+  the three, and a trigger only with offboarding or a loss of access.
+- **No reason invented.** A row revoked before 0.246.1 has none and the list
+  says *Revoked* with no reason; with nobody recorded either, nobody is named.
+- **A name only where the viewer already sees that person**
+  (`revokerFor`): the viewer (*you*), the maker (named on the same row), or,
+  with `users:view`, a member of that invitation's business (a Platform
+  Admin sees everyone), looked up in one query bounded by the list's 50 rows
+  (`revokerNames`). Anyone else is *an administrator*; nobody, with a reason,
+  is *the system*.
+
+Proof: `unit-support-invitations.mjs` (CI) checks each write, the rollback,
+every trigger's words and each viewer; `e2e-support-invitations.mjs`
+(run-e2e.sh), section *0.246.1 (§245)*, shows each path's reason on a scratch
+API and database: by hand (maker and owner), offboarding, `user_moved`, and an
+expired assignment noticed by the sweep (*the system*), what a technician with
+and without `users:view` sees, a pre-0.246.1 row with no reason, the 0193
+CHECKs, and nothing of it in another business's list. This script checks each
+rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

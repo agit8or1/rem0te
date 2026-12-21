@@ -677,6 +677,10 @@
     {
       "name": "0191_feature_upgrade_policy",
       "sha256": "bfeccf4b60284cc8040f0aa36f0b4f353507315ea2a0fe73e24df1439a4c1b93"
+    },
+    {
+      "name": "0193_support_invitation_revoke_reason",
+      "sha256": "7733c4ee526f944bd11575bdb1a15c6ae42a20fbbda063ebb83f34b7c5da56df"
     }
   ]
 }

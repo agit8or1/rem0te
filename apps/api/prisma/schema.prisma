@@ -2589,6 +2589,11 @@ model SupportInvitation {
   rustdeskId  String?
   revokedAt   DateTime?
   revokedById String?
+  // 0.246.1 (§245): why it was revoked: manual, offboarding or access_lost
+  // (CHECK in 0193), and for the last two the path that triggered it. NULL on
+  // a row revoked before 0.246.1, which the list shows with no reason.
+  revokeReason  String?
+  revokeTrigger String?
   expiredAt   DateTime?
   sessionId   String?
   createdAt   DateTime                @default(now())
