@@ -728,6 +728,17 @@ jobs:
       - name: Security device-control tests
         run: node apps/api/scripts/unit-security-device-control.mjs
 
+      # 0.254 (sec.edr-integrations, §256): third-party antivirus through
+      # Windows Security Center. productState decoding (unofficial) against
+      # published example values; the four Defender controls judged on a
+      # third-party product that reports itself on, off, out of date,
+      # unrecognised or silent; Windows Server as not available; the
+      # sanitiser keeping a name and a number per product; the palette guard
+      # over the two new functions — and, with the runner's pwsh, the agent's
+      # Get-Rem0tePalDefender against stub CIM and Defender cmdlets.
+      - name: Security Center antivirus tests
+        run: node apps/api/scripts/unit-security-av-products.mjs
+
       # The Windows lab harness, off Windows (0.140, sec.baseline-lab): the
       # diagnostics lab's own --dry-run under the runner's pwsh. It proves the
       # plumbing the Windows job relies on (every file parses, every run
@@ -1220,6 +1231,14 @@ jobs:
       # honoured only for a loopback http URL.
       - name: Software deployment tests
         run: node apps/api/scripts/unit-software.mjs
+      # The curated application catalog (0.255, §257, sw.third-party-catalog):
+      # the shipped curated-apps.json validates and every entry is untested;
+      # a malformed file is refused whole; the detection rule an install
+      # signs; the publisher rule over the fixture the agent's Go test runs;
+      # the closed install request; and the agent's compiled-in table is
+      # what scripts/gen-curated-publishers.mjs writes.
+      - name: Curated application catalog tests
+        run: node apps/api/scripts/unit-curated-catalog.mjs
 
       # Printer inventory (0.240, §236, dm.printer-inventory): the sanitiser
       # (seven configuration fields, never a job, document or owner; "not

@@ -47,6 +47,13 @@
  * this export into the schedule form's end-of-support state with nothing
  * saved, the device card, and axe on each.
  *
+ * 0.255.1: notices to the person at the device (userNoticesUi), in a business
+ * of its own: the policy form's notice fields with their bounds, the policy
+ * page's card (the setting in words, its notices, Change through the
+ * console's confirmation, cancelled and then saved through step-up, audited
+ * before and after), and a device's Notices and deferrals with seeded
+ * deferrals, each state a StatusBadge; axe on each.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -2962,6 +2969,177 @@ async function appLifecycleUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.255.1 (pm.user-deferral-browser-test): notices to the person at the
+ * device and their deferrals (0.253, §254), in a business of its own so no
+ * other section's counts move. One device with three notices from one
+ * policy (deferred once, forced at the deadline after two deferrals, and not
+ * notified), and one device no policy has notified. The policy's setting is
+ * put back to the seeded one at the start of each combination.
+ */
+// Postgres keeps a jsonb object's keys in its own order.
+const canon = (o) => JSON.stringify(o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).sort(([x], [y]) => x.localeCompare(y))) : o);
+const UN_SETTING = { install: true, restart: true, maxDeferrals: 2, deferralMinutes: 240, deadlineHours: 48, whenNotNotified: 'proceed' };
+async function seedUserNotices(f) {
+  const pp = apiRequire(path.join(API_DIR, 'dist/actions/patch-policy.js'));
+  const N = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UN ${sfx} Notices` } });
+  created.businesses.push(N.id);
+  const mk = (tag) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: N.id, name: `UN-${sfx}-${tag}`, hostname: `un-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: '0.253.0', ipAddress: '10.20.0.8',
+  } });
+  const told = await mk('TOLD'), quiet = await mk('QUIET');
+  const now = Date.now();
+  const window = { days: ['sat'], start: '22:00', end: '23:59', timezone: 'UTC' };
+  const doc = {
+    schema: pp.POLICY_SCHEMA, policyId: randomBytes(16).toString('hex'), name: `UN ${sfx} weekly, the person is asked first`, businessId: N.id, businessName: N.name,
+    rings: [[{ endpointId: told.id, hostname: told.hostname, rustdeskId: '123456780', deviceSecretSha256: 'c'.repeat(64) }], [{ endpointId: quiet.id, hostname: quiet.hostname, rustdeskId: '123456781', deviceSecretSha256: 'd'.repeat(64) }]],
+    staging: 'canary', allow: { classifications: ['0fa1201d-4330-4fa8-8ae9-b877473b6441'] }, soakHours: 0, failureThreshold: 0, window, reboot: 'never',
+    createdAt: new Date(now).toISOString(), expiry: 'never', createdBy: { userId: f.admin.id, name: 'UI admin' }, reason: 'e2e: notices to the person at the device',
+  };
+  const parsed = pp.PolicyDoc.parse(doc);
+  const policy = await prisma.patchPolicy.create({ data: {
+    id: doc.policyId, tenantId: f.tenant.id, customerId: N.id, name: doc.name, document: parsed, digest: pp.policyDigest(parsed),
+    status: 'ACTIVE', approvalUrl: `https://approve.example.com/p/${doc.policyId}`, expiresAt: null, createdById: f.admin.id, userNotice: UN_SETTING,
+  } });
+  const h = (x) => new Date(now + x * 3600_000);
+  const base = { endpointId: told.id, customerId: N.id, tenantId: f.tenant.id, policyId: policy.id };
+  // Deferred once by alice, until three hours from now (one of two left).
+  const deferred = await prisma.patchUserNotice.create({ data: { ...base, kind: 'install', issuedAt: h(-2), roundStartedAt: h(3), deadlineAt: h(46), deferrals: 1, deferredUntil: h(3) } });
+  await prisma.patchUserDeferral.create({ data: { noticeId: deferred.id, endpointId: told.id, customerId: N.id, number: 1, localUser: 'UNOTICE\\alice', at: h(-1), until: h(3) } });
+  // A restart deferred twice by bob, then forced at the deadline.
+  const forced = await prisma.patchUserNotice.create({ data: { ...base, kind: 'restart', issuedAt: h(-50), roundStartedAt: h(-6), deadlineAt: h(-2), deferrals: 2, deferredUntil: h(-6), resolvedAt: h(-1.9), resolution: 'deadline' } });
+  await prisma.patchUserDeferral.create({ data: { noticeId: forced.id, endpointId: told.id, customerId: N.id, number: 1, localUser: 'UNOTICE\\bob', at: h(-49), until: h(-45) } });
+  await prisma.patchUserDeferral.create({ data: { noticeId: forced.id, endpointId: told.id, customerId: N.id, number: 2, localUser: 'UNOTICE\\bob', at: h(-10), until: h(-6) } });
+  // The next restart: no tray showed it, so it is recorded "not notified" and still open.
+  const reason = 'Not notified: no tray in a signed-in session showed the notice within 15 minutes (no one signed in, or the tray is not running).';
+  const notNotified = await prisma.patchUserNotice.create({ data: { ...base, kind: 'restart', issuedAt: h(-1), roundStartedAt: h(-1), deadlineAt: h(47), notNotifiedAt: h(-0.7), notNotifiedReason: reason } });
+  return { business: N, told, quiet, policy, notices: { deferred, forced, notNotified }, reason };
+}
+
+async function userNoticesUi(browser, f, vp, theme, label) {
+  const u = f.un;
+  const ud = apiRequire(path.join(API_DIR, 'dist/patching/user-deferral.js'));
+  await prisma.patchPolicy.update({ where: { id: u.policy.id }, data: { userNotice: UN_SETTING } });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} notices`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, notices and deferrals)`, theme);
+    const puts = [];
+    page.on('request', (q) => { if (q.method() === 'PUT' && /\/api\/v1\/patching\/policies\/[^/]+\/user-notice$/.test(q.url())) { let b = null; try { b = q.postDataJSON(); } catch { b = '(unreadable)'; } puts.push(b); } });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
+      const all = found.length ? await page.evaluate(async (tags) => (await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] })).violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')}`)), ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).catch(() => []) : [];
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, all.join(' | ') || found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    // ── The policy form's fields ─────────────────────────────────────────────
+    await go(page, '/patching');
+    await page.locator('main select').first().selectOption(u.business.id);
+    await settled(page);
+    await page.getByRole('button', { name: 'New policy' }).click();
+    const ed = page.locator('[data-testid="pol-user-notice"]');
+    await ed.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ed.isVisible() && !(await page.getByTestId('pol-notice-install').isChecked()) && !(await page.getByTestId('pol-notice-restart').isChecked()) && !(await page.getByTestId('pol-max-deferrals').isVisible()),
+      `${L}: a new policy notifies no one: both boxes unticked, no deferral fields`);
+    check(/^Off: no notice and no deferral/.test(await text(page.getByTestId('pol-notice-explained'))), `${L}: and says so in words`, await text(page.getByTestId('pol-notice-explained')));
+    await page.getByLabel('Before installing updates').check();
+    await page.getByTestId('pol-max-deferrals').waitFor({ timeout: 5_000 }).catch(() => {});
+    const fields = {
+      max: await page.getByLabel('Times the person may put it off').inputValue().catch(() => null),
+      len: await page.getByLabel('Each time, for').inputValue().catch(() => null),
+      deadline: await page.getByLabel('Deadline, hours after the first notice (1 to 336)').inputValue().catch(() => null),
+      nn: await page.getByLabel('If no one could be notified').inputValue().catch(() => null),
+    };
+    check(fields.max === '2' && fields.len === '240' && fields.deadline === '48' && fields.nn === 'proceed',
+      `${L}: ticking "Before installing updates" shows four labelled fields with their defaults (2 deferrals of 4 hours, 48-hour deadline, go ahead)`, JSON.stringify(fields));
+    const bounds = { max: [await page.getByTestId('pol-max-deferrals').getAttribute('min'), await page.getByTestId('pol-max-deferrals').getAttribute('max')], dl: [await page.getByTestId('pol-deadline').getAttribute('min'), await page.getByTestId('pol-deadline').getAttribute('max')] };
+    const lengths = await page.getByTestId('pol-deferral-length').locator('option').evaluateAll((os) => os.map((o) => Number(o.value)));
+    check(JSON.stringify(bounds) === JSON.stringify({ max: ['0', String(ud.MAX_DEFERRALS)], dl: [String(ud.MIN_DEADLINE_HOURS), String(ud.MAX_DEADLINE_HOURS)] }) && lengths[0] === ud.MIN_DEFERRAL_MINUTES && lengths[lengths.length - 1] === ud.MAX_DEFERRAL_MINUTES,
+      `${L}: the fields carry the API's bounds (0-${ud.MAX_DEFERRALS} deferrals, ${ud.MIN_DEFERRAL_MINUTES} minutes to ${ud.MAX_DEFERRAL_MINUTES / 1440} days, 1-${ud.MAX_DEADLINE_HOURS} hours)`, JSON.stringify({ bounds, lengths }));
+    check(/never as notified/.test(await text(page.getByTestId('pol-notice-explained'))) && /has not run on a real Windows device/.test(await text(page.getByTestId('pol-notice-explained'))),
+      `${L}: on, it says a device no tray told is "not notified", never notified, and that it has not run on real Windows`);
+    await page.getByLabel('If no one could be notified').selectOption('hold_until_deadline');
+    await axe('the policy form with the notice fields open');
+    if (vp === 'phone') await noSideScroll(page, `${L} policy form`);
+    await shot(page, `${label}-policy-form-notices`);
+    await page.getByRole('button', { name: 'Cancel' }).first().click();
+    await cleanCheck(page, `${L} policy form`);
+
+    // ── The policy page's card: the setting in words, its notices, Change ────
+    await go(page, `/patching/policies/${u.policy.id}`);
+    const card = page.getByTestId('policy-user-notice');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await text(card.getByTestId('policy-user-notice-words')) === ud.settingsInWords(UN_SETTING), `${L}: the policy page says the setting in the server's words`, await text(card.getByTestId('policy-user-notice-words')));
+    const rows = await card.getByTestId('user-notice-row').evaluateAll((els) => els.map((el) => ({ badge: el.querySelector('[data-tone]')?.textContent?.trim() ?? el.firstElementChild?.firstElementChild?.textContent?.trim(), text: el.textContent.replace(/\s+/g, ' ') })));
+    const has = (re) => rows.some((r) => re.test(r.text));
+    check(rows.length === 3 && has(/Deferred.*Install.*Deferred 1 of 2; 1 remain\. Deferred until/) && has(/Forced at deadline.*Restart.*Deferred 2 of 2; none remain \(closed\)\. Went ahead at the deadline/) && has(/Not notified.*Restart.*Deferred 0 of 2; 2 remain/),
+      `${L}: its three notices, each a badge with a word: Deferred (1 of 2, until), Forced at deadline (2 of 2), Not notified`, JSON.stringify(rows.map((r) => r.text.slice(0, 160))));
+    check(rows.every((r) => r.text.includes(u.told.hostname)) && has(/Deferral 1 by UNOTICE\\alice/) && has(/Deferral 2 by UNOTICE\\bob/) && rows.some((r) => r.text.includes(u.reason)),
+      `${L}: each names the device, who deferred and when, and the not-notified reason`);
+    await axe('the policy page with its notices');
+    // Change: cancelled in the confirmation first, then saved through it and step-up.
+    await card.getByTestId('policy-user-notice-edit').click();
+    await card.getByTestId('pun-max-deferrals').waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await card.getByTestId('pun-notice-install').isChecked() && await card.getByTestId('pun-notice-restart').isChecked() && await card.getByLabel('Times the person may put it off').inputValue() === '2',
+      `${L}: Change opens the fields with the policy's own setting`);
+    await card.getByLabel('Times the person may put it off').fill('3');
+    await card.getByLabel('If no one could be notified').selectOption('hold_until_deadline');
+    await card.getByLabel('Deadline, hours after the first notice (1 to 336)').fill('400');
+    check(await card.getByTestId('policy-user-notice-save').isDisabled(), `${L}: a deadline past 336 hours cannot be saved`);
+    await card.getByLabel('Deadline, hours after the first notice (1 to 336)').fill('72');
+    await axe('the policy page with the notice fields open');
+    const ask = page.getByRole('dialog').filter({ hasText: 'Notify and allow deferral?' });
+    await card.getByTestId('policy-user-notice-save').click();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/up to 3 time\(s\), never past 72 hours after the first notice/.test(await text(ask)), `${L}: Save asks first, in the console's dialog, saying what it allows`, await text(ask));
+    await axe('the notice confirmation');
+    await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    await sleep(300);
+    check(puts.length === 0 && canon((await prisma.patchPolicy.findUnique({ where: { id: u.policy.id } }))?.userNotice) === canon(UN_SETTING), `${L}: cancelled, nothing is sent and the setting is unchanged`);
+    await forgetStepUp(page);
+    await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
+    await card.getByTestId('policy-user-notice-save').click();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    await ask.getByRole('button', { name: 'Save', exact: true }).click();
+    await confirmStepUp(page, L, 'saving the notice setting');
+    const want = { ...UN_SETTING, maxDeferrals: 3, deadlineHours: 72, whenNotNotified: 'hold_until_deadline' };
+    await page.waitForFunction((w) => document.querySelector('[data-testid="policy-user-notice-words"]')?.textContent?.trim() === w, ud.settingsInWords(want), { timeout: 15_000 }).catch(() => {});
+    const row = await prisma.patchPolicy.findUnique({ where: { id: u.policy.id } });
+    check(canon(row?.userNotice) === canon(want) && canon(puts[puts.length - 1]?.userNotice) === canon(want),
+      `${L}: confirmed and past step-up, the setting sent is the one chosen and the policy holds it`, JSON.stringify({ row: row?.userNotice, sent: puts }));
+    check(await text(card.getByTestId('policy-user-notice-words')) === ud.settingsInWords(want) && !(await card.getByTestId('pun-max-deferrals').isVisible().catch(() => false)),
+      `${L}: the card closes its fields and says the new setting in words`, await text(card.getByTestId('policy-user-notice-words')));
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'PATCH_USER_NOTICE_SETTINGS_CHANGED', resourceId: u.policy.id, actorId: f.admin.id }, orderBy: { createdAt: 'desc' } });
+    check(canon(audit?.metadata?.before) === canon(UN_SETTING) && canon(audit?.metadata?.after) === canon(want), `${L}: audited with the setting before and after`, JSON.stringify(audit?.metadata));
+    if (vp === 'phone') await noSideScroll(page, `${L} policy page`);
+    await shot(page, `${label}-policy-notices`);
+    await cleanCheck(page, `${L} policy page`, stepUp403);
+
+    // ── The device page: Notices and deferrals ──────────────────────────────
+    await go(page, `/endpoints/${u.told.id}?tab=patches`);
+    const dev = page.getByTestId('device-user-notices');
+    await dev.waitFor({ timeout: 20_000 }).catch(() => {});
+    const drows = await dev.getByTestId('user-notice-row').allInnerTexts().catch(() => []);
+    const dtext = drows.join(' | ').replace(/\s+/g, ' ');
+    check(await dev.isVisible() && /Notices and deferrals/.test(await text(dev)) && drows.length === 3, `${L}: the device's Patches tab has "Notices and deferrals" with its three notices`, dtext.slice(0, 400));
+    // The setting was changed to 3 deferrals above: every open notice is read against the policy's setting now.
+    check(/Deferred 1 of 3; 2 remain/.test(dtext) && /Deferred 2 of 3; none remain \(closed\)/.test(dtext) && /Deferral 1 by UNOTICE\\alice/.test(dtext) && /Deferral 2 by UNOTICE\\bob/.test(dtext) && /Forced at deadline/.test(dtext) && /Not notified/.test(dtext) && dtext.includes(u.reason) && dtext.includes(u.policy.name),
+      `${L}: who deferred, when and until when, how many remain under the setting as changed, how each ended, and the policy`, dtext.slice(0, 600));
+    const tones = await dev.locator('[data-testid="user-notice-row"] [data-tone]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tone')));
+    check(tones.length === 3 && tones.every(Boolean), `${L}: each state is a StatusBadge`, JSON.stringify(tones));
+    await axe('the device\'s Notices and deferrals');
+    if (vp === 'phone') await noSideScroll(page, `${L} device page`);
+    await shot(page, `${label}-device-notices`);
+    await go(page, `/endpoints/${u.quiet.id}?tab=patches`);
+    await sleep(800);
+    check(!(await page.getByTestId('device-user-notices').isVisible().catch(() => false)), `${L}: a device no policy has notified draws no card`);
+    await cleanCheck(page, `${L} device page`);
+  } finally { await ctx.close(); }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -3630,6 +3808,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'reason-prompts') { await reasonPromptsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=end-of-support (debugging, 0.253.1): only the End of support view, its exports, the schedule form and the device card; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'end-of-support') { await appLifecycleUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -3711,6 +3891,7 @@ async function combo(browser, f, vp, theme) {
     await featureUpgradesUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
     await appLifecycleUi(browser, f, vp, theme, label);
+    await userNoticesUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -8212,6 +8393,7 @@ async function main() {
   f.backups = await seedBackups(f);
   f.mdmSetup = await seedMdmSetup(f);
   f.eos = await seedAppLifecycle(f);
+  f.un = await seedUserNotices(f);
   if (process.env.UI_HOLD === '1') {
     // Debugging only: leave the stack and fixtures up until interrupted.
     console.log(`  holding: ${WEB}  admin ${f.admin.email} / owner ${f.owner.email}  password in UI_HOLD_PW_FILE`);

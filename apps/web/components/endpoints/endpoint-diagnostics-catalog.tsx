@@ -191,6 +191,33 @@ function Steps({ run }: { run: Run }) {
   );
 }
 
+/**
+ * 0.254 (sec.edr-integrations, §256): the products Windows Security Center
+ * lists, as the agent read them: name and the raw productState. The device's
+ * Security tab shows them decoded (an unofficial reading) and says which one
+ * the findings were judged on. Windows Server has no Security Center: said
+ * as not available on this edition, never as none installed.
+ */
+function SecurityCenterLists({ r }: { r: Record<string, unknown> }) {
+  const sc = r.securityCenter && typeof r.securityCenter === 'object' ? (r.securityCenter as Record<string, unknown>) : null;
+  const state = sc ? s(sc.state) : r.securityCenterRead === true ? 'read' : null;
+  const lists: [string, Record<string, unknown>[]][] = sc
+    ? [['Antivirus', arr(sc.antivirus)], ['Antispyware', arr(sc.antispyware)], ['Firewall', arr(sc.firewall)]]
+    : [['Antivirus', arr(r.registeredAntivirus)]];
+  const hex = (v: unknown) => (typeof v === 'number' ? `0x${v.toString(16).padStart(6, '0')}` : 'Not reported');
+  return (
+    <div data-testid="diag-security-center" data-state={state ?? 'not_reported'}>
+      <h4 className="text-xs font-medium mb-1">Registered with Windows Security Center</h4>
+      {state === 'not_available' && <p className="text-xs text-muted-foreground">Not available on this edition of Windows (Windows Server has no Security Center), so other antivirus is not read here.</p>}
+      {state === 'unreadable' && <p className="text-xs text-muted-foreground">Could not be read{sc?.error ? `: ${s(sc.error)}` : '.'}</p>}
+      {state === null && <p className="text-xs text-muted-foreground">Not reported by this agent.</p>}
+      {state === 'read' && (lists.every(([, l]) => l.length === 0)
+        ? <p className="text-xs text-muted-foreground">No products are registered.</p>
+        : <Table head={['Kind', 'Product', 'Reported state (raw)']} rows={lists.flatMap(([kind, l]) => l.map((a) => [kind, s(a.name), <span key="p" className="font-mono">{hex(a.productState)}</span>]))} />)}
+    </div>
+  );
+}
+
 function Table({ head, rows }: { head: string[]; rows: (string | React.ReactNode)[][] }) {
   if (!rows.length) return <p className="text-sm text-muted-foreground">Nothing to report.</p>;
   return (
@@ -295,20 +322,18 @@ function Result({ run }: { run: Run }) {
       return <p className="text-sm">Inventory collected: {s(r.osCaption)} build {s(r.osBuild)}, {s(r.disks)} disk(s), {s(r.networks)} network adapter(s), {s(r.software)} installed program(s). The Specs tab has been updated.</p>;
     // ── 0.76: the palette ──
     case 'defender_status': {
-      if (r.supported === false) return <p className="text-xs text-muted-foreground">{r.reason === 'not_running' ? 'Microsoft Defender did not answer.' : 'Microsoft Defender is not installed.'}{r.error ? ` (${s(r.error)})` : ''}</p>;
       const yn = (v: unknown) => (v === true ? 'On' : v === false ? 'Off' : 'Not reported');
       return (
         <div className="space-y-3">
-          <Table head={['Setting', 'Value']} rows={[
-            ['Defender service', yn(r.amServiceEnabled)], ['Antivirus', yn(r.antivirusEnabled)], ['Real-time protection', yn(r.realTimeProtectionEnabled)],
-            ['Behaviour monitoring', yn(r.behaviorMonitorEnabled)], ['Tamper protection', yn(r.isTamperProtected)], ['Mode', s(r.runningMode)],
-            ['Signatures', `${s(r.signatureVersion)}${r.signatureLastUpdated ? ` · ${formatDate(r.signatureLastUpdated as string)}` : ''}`],
-            ['Last quick scan', r.quickScanEndAt ? formatDate(r.quickScanEndAt as string) : '—'], ['Last full scan', r.fullScanEndAt ? formatDate(r.fullScanEndAt as string) : '—'],
-          ]} />
-          {arr(r.registeredAntivirus).length > 0 && (
-            <div><h4 className="text-xs font-medium mb-1">Registered with Windows Security</h4>
-              <Table head={['Product', 'State']} rows={arr(r.registeredAntivirus).map((a) => [s(a.name), <span key="p" className="font-mono">{s(a.productState)}</span>])} /></div>
-          )}
+          {r.supported === false
+            ? <p className="text-xs text-muted-foreground">{r.reason === 'not_running' ? 'Microsoft Defender did not answer.' : 'Microsoft Defender is not installed.'}{r.error ? ` (${s(r.error)})` : ''}</p>
+            : <Table head={['Setting', 'Value']} rows={[
+              ['Defender service', yn(r.amServiceEnabled)], ['Antivirus', yn(r.antivirusEnabled)], ['Real-time protection', yn(r.realTimeProtectionEnabled)],
+              ['Behaviour monitoring', yn(r.behaviorMonitorEnabled)], ['Tamper protection', yn(r.isTamperProtected)], ['Mode', s(r.runningMode)],
+              ['Signatures', `${s(r.signatureVersion)}${r.signatureLastUpdated ? ` · ${formatDate(r.signatureLastUpdated as string)}` : ''}`],
+              ['Last quick scan', r.quickScanEndAt ? formatDate(r.quickScanEndAt as string) : '—'], ['Last full scan', r.fullScanEndAt ? formatDate(r.fullScanEndAt as string) : '—'],
+            ]} />}
+          <SecurityCenterLists r={r} />
         </div>
       );
     }

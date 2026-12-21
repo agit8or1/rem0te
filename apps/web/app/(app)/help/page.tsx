@@ -1019,6 +1019,15 @@ const SECTIONS: Section[] = [
           than a year old says <em>Unknown</em> rather than <em>Supported</em>.
         </p>
         <p>
+          From 0.254 the Microsoft Defender check also lists the antivirus, antispyware and firewall products Windows
+          Security Center knows, each as it reports itself. When Defender&apos;s real-time protection is off and another
+          antivirus reports itself on, the device&apos;s antivirus findings are judged on that product and name it,
+          instead of failing as &quot;Defender off&quot;. Windows Server has no Security Center, so there it says{' '}
+          <em>Not available on this edition</em>, never that nothing is installed. This is what Windows reports; Rem0te
+          is not an EDR and does not connect to any security vendor&apos;s console. More in{' '}
+          <Link href="/docs/security-findings" className="underline text-foreground">Security findings</Link>.
+        </p>
+        <p>
           <em>DNS lookup</em> takes a host name, and <em>TCP port test</em> a host, a port and a timeout of 1, 2, 3, 5
           or 10 seconds: letters, digits, hyphens and dots only, checked here, again on the server and again on the
           device. They make the device reach a host you name, so they need the <em>Remote connect</em> permission. The
@@ -2247,6 +2256,16 @@ const SECTIONS: Section[] = [
           already there, or was refused and why. <em>Remove</em> archives the ticked rows&apos; entries in that catalog.
           A device&apos;s Software tab lists its customer&apos;s and the global catalog first, each with{' '}
           <em>Install</em>, and the winget search below it.
+        </p>
+        <p data-help="curated-apps">
+          <strong className="text-foreground">Curated applications (0.255).</strong> The catalog page and each
+          device&apos;s Software tab list twelve well-known workplace applications (Chrome, Firefox, Adobe Acrobat Reader,
+          Zoom and others), each with the publisher whose Authenticode signature its installer must carry, how it is
+          detected, and whether it can go back to an older version. <em>Install</em> is the same one-click install,
+          approved the same way. Before running the installer the device checks its signature, after the hash: valid,
+          and signed by that publisher exactly, or it refuses and runs nothing. Every one of them is marked{' '}
+          <em>Untested</em>: none has been installed on a real device yet. The list and how to add to it are in{' '}
+          <Link href="/docs/software-catalog-format" className="underline text-foreground">Curated application catalog format</Link>.
         </p>
         <p data-help="remove-program">
           <strong className="text-foreground">Uninstall anything installed (0.41).</strong> Each program in a

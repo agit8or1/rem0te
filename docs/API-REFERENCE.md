@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **906** of them across
+integration, under `/api/integration/v1`). There are **908** of them across
 **157** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1629,6 +1629,7 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `POST` | `/api/v1/endpoints/:id/software/:entryId/:operation` | signed in, throttled | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/endpoints/:id/software/catalog` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/software/curated-install` | signed in, throttled | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/software/remove-program` | signed in, throttled | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/software/winget-install` | signed in, throttled | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/software/catalog` | signed in | `COMPUTERS_VIEW` |
@@ -1636,6 +1637,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/software/catalog/:id` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/software/catalog/:id` | signed in, throttled | `COMPUTERS_EDIT` |
 | `POST` | `/api/v1/software/catalog/:id/archive` | signed in, throttled | `COMPUTERS_EDIT` |
+| `GET` | `/api/v1/software/curated` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/software/deployments` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/software/deployments` | signed in, throttled | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/software/deployments/:id` | signed in | `COMPUTERS_VIEW` |

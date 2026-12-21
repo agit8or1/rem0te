@@ -3,9 +3,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
+import { thirdPartyAntivirus } from '../diagnostics-catalog/interpret';
 import {
-  ANTIVIRUS_PROVIDERS, ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, DEFAULT_FRESHNESS_MS, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, deviceControlReport, effectiveAuthority, effectiveStatus,
-  fingerprintOf, isStale, partialNote, type Authority, type Control, type ControlStatus,
+  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, DEFAULT_FRESHNESS_MS, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, deviceControlReport, effectiveAuthority, effectiveStatus,
+  fingerprintOf, isStale, partialNote, providerOf, type Authority, type Control, type ControlStatus,
 } from './controls';
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
 import { notExceptableWhy } from './exceptions';
@@ -18,6 +19,7 @@ import { readManagementSignals } from './management-signals';
 interface AuthorityEvidence { result: unknown; at: Date }
 /** The collector key whose result carries the authority readings (catalog.ts AUTHORITY_HINTS and the rest). */
 const AUTHORITY_KEY = 'security_baseline';
+const DEFENDER_KEY = 'defender_status';
 
 /** The facts of a completed security run that assessment needs. */
 export interface CompletedRun {
@@ -122,9 +124,13 @@ export class SecurityFindingsService {
   }
 
   /** 0.128: the newest completed security_baseline result of a computer, for the authority of the other keys' findings. */
-  private async latestBaseline(endpointId: string): Promise<AuthorityEvidence | null> {
+  private latestBaseline(endpointId: string): Promise<AuthorityEvidence | null> {
+    return this.latestRun(endpointId, AUTHORITY_KEY);
+  }
+
+  private async latestRun(endpointId: string, key: string): Promise<AuthorityEvidence | null> {
     const r = await this.prisma.diagnosticRun.findFirst({
-      where: { endpointId, key: AUTHORITY_KEY, status: 'COMPLETED', completedAt: { not: null } },
+      where: { endpointId, key, status: 'COMPLETED', completedAt: { not: null } },
       orderBy: { completedAt: 'desc' }, select: { result: true, completedAt: true },
     });
     return r?.completedAt ? { result: r.result, at: r.completedAt } : null;
@@ -225,13 +231,15 @@ export class SecurityFindingsService {
     const platform = assessedPlatform(ep.platform);
     const supported = platform !== null;
     const now = Date.now();
-    const [rows, events, signalMap, baseline] = await Promise.all([
+    const [rows, events, signalMap, baseline, defenderRun] = await Promise.all([
       this.prisma.endpointSecurityFinding.findMany({ where: { endpointId } }),
       this.prisma.securityFindingEvent.findMany({ where: { endpointId }, orderBy: { at: 'desc' }, take: 50 }),
       // 0.142 (sec.policy-authority, §134): an MDM or ConfigMgr on this device, from its stored Windows Update scan.
       readManagementSignals(this.prisma, [endpointId], now),
       // 0.243 (sec.device-control, §239): the newest baseline's device-control section, Windows only.
       platform === 'windows' ? this.latestBaseline(endpointId) : Promise.resolve(null),
+      // 0.254 (sec.edr-integrations, §256): the newest Defender check's Security Center products, Windows only.
+      platform === 'windows' ? this.latestRun(endpointId, DEFENDER_KEY) : Promise.resolve(null),
     ]);
     const signals = signalMap.get(endpointId) ?? NO_SIGNALS;
     const byId = new Map(rows.map((r) => [r.controlId, r]));
@@ -263,7 +271,8 @@ export class SecurityFindingsService {
         stale,
         // 0.170 (§160): when a stored finding stops counting (its control's freshness limit), the antivirus product it reads, and a partial count in words.
         staleAt: row ? new Date(row.checkedAt.getTime() + c.freshnessMs) : null,
-        provider: c.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null,
+        // 0.254 (§256): a third-party product the finding was judged on is named instead (providerOf).
+        provider: providerOf(c, row),
         partial: row ? partialNote(c, row.basis) : null,
         reason: !row ? 'not_checked' : stale ? 'stale' : null,
       };
@@ -289,6 +298,7 @@ export class SecurityFindingsService {
       managementSignals: { known: signals.known, signals: signals.signals, scannedAt: signals.scannedAt === null ? null : new Date(signals.scannedAt).toISOString(), note: signalNote(signals) },
       events: events.map((e) => ({ controlId: e.controlId, fromStatus: e.fromStatus, toStatus: e.toStatus, checkedAt: e.checkedAt, at: e.at })),
       deviceControl: deviceControlView(platform, baseline, now),
+      antivirusProducts: antivirusProductsView(platform, defenderRun, now),
     };
   }
 }
@@ -311,5 +321,38 @@ export function deviceControlView(platform: string | null, baseline: AuthorityEv
   return {
     collected: report.reported, reason: report.reported ? null : ('agent_too_old' as const), platform, report,
     checkedAt: baseline.at.toISOString(), stale: now - baseline.at.getTime() > DEFAULT_FRESHNESS_MS,
+  };
+}
+
+/**
+ * 0.254 (sec.edr-integrations, §256): the antivirus, antispyware and
+ * firewall products Windows Security Center lists, for the device's Security
+ * tab, from the newest completed defender_status run, with which one (if
+ * any) is judged to be protecting the device in Defender's place.
+ *
+ * Reported as Security Center says it: a product's own word, decoded by an
+ * unofficial reading of productState (interpret.ts decodeProductState). It
+ * is not a vendor API and not EDR telemetry. Windows Server has no Security
+ * Center: `not_available`, never "none installed". macOS and Linux:
+ * `not_collected`. Windows never checked: `not_checked`. A reading from an
+ * agent before 0.254 that never said: `not_reported`.
+ */
+export function antivirusProductsView(platform: string | null, run: AuthorityEvidence | null, now: number) {
+  const base = { platform, checkedAt: null as string | null, stale: false, defender: null as null | { supported: boolean; realTimeProtection: boolean | null; runningMode: string | null }, protectedBy: [] as string[] };
+  if (platform === 'macos' || platform === 'linux') return { ...base, reason: 'not_collected' as const, securityCenter: null };
+  if (platform !== 'windows') return { ...base, reason: 'unsupported' as const, securityCenter: null };
+  if (!run) return { ...base, reason: 'not_checked' as const, securityCenter: null };
+  const r = (run.result && typeof run.result === 'object' ? run.result : {}) as Record<string, unknown>;
+  const third = thirdPartyAntivirus(r);
+  const rtp = typeof r.realTimeProtectionEnabled === 'boolean' ? r.realTimeProtectionEnabled : null;
+  return {
+    ...base,
+    reason: null,
+    checkedAt: run.at.toISOString(),
+    stale: now - run.at.getTime() > DEFAULT_FRESHNESS_MS,
+    defender: { supported: r.supported === true, realTimeProtection: r.supported === true ? rtp : null, runningMode: typeof r.runningMode === 'string' ? r.runningMode : null },
+    // The products judged to protect in Defender's place (the same rule as the findings): only when Defender's real-time protection is not on.
+    protectedBy: r.supported === true && rtp === true ? [] : third.on.map((p) => p.name),
+    securityCenter: third.reading,
   };
 }

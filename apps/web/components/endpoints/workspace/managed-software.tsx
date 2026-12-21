@@ -20,6 +20,7 @@ import { usePermissions } from '@/lib/auth';
 import { useAsks } from '@/lib/confirm-policy';
 import { ago } from './device-model';
 import { ScheduleChoice, defaultSchedule, scheduleBody, type ScheduleValue } from '@/components/patching/schedule-choice';
+import { CuratedApps, type CuratedApp } from '@/components/software/curated-apps';
 
 /**
  * Managed software on one computer (0.34): every catalog entry that applies
@@ -87,7 +88,8 @@ function NotPossible({ op, a }: { op: string; a: Availability }) {
 
 type Asking =
   | { kind: 'entry'; row: Row; op: 'install' | 'uninstall' }
-  | { kind: 'winget'; hit: WingetHit };
+  | { kind: 'winget'; hit: WingetHit }
+  | { kind: 'curated'; app: CuratedApp; version: string | null };
 
 export function ManagedSoftware({ endpointId }: { endpointId: string }) {
   const { data, error, isLoading } = useEndpointSoftware(endpointId);
@@ -163,6 +165,7 @@ export function ManagedSoftware({ endpointId }: { endpointId: string }) {
                   </table>
                 </div>
               )}</CatalogPicker>
+              <CuratedApps canInstall={data.install.possible} onInstall={(app, version) => setAsking({ kind: 'curated', app, version })} />
               <WingetSearch canInstall={data.install.possible} architecture={data.architecture} onInstall={(hit) => setAsking({ kind: 'winget', hit })} />
               {data.inventoryAt && <p className="text-xs text-muted-foreground">Inventory {ago(data.inventoryAt)}. Only display-name rules are read from it; the other rules are known once a software plan has run here.</p>}
             </>
@@ -176,6 +179,18 @@ export function ManagedSoftware({ endpointId }: { endpointId: string }) {
           verb={asking.op}
           send={(reason, windowHours, schedule) => softwareApi.single(endpointId, asking.row.id, asking.op, { reason, windowHours, ...schedule })}
           schedulable
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking?.kind === 'curated' && data && (
+        <RequestDialog
+          endpointId={endpointId} direct={direct} actionId="windows.software.install" warning={data.install.warning}
+          title={`Install ${asking.app.name}${asking.version ? ` ${asking.version} (an older version)` : ''}`}
+          fallback={`Installs ${asking.app.wingetId} on this device.`}
+          verb="install"
+          note={`${asking.app.validation.words} The server reads ${asking.app.wingetId}'s installer manifest from winget-pkgs${asking.version ? ` for ${asking.version}` : ' for its newest version'}, pins the installer's SHA-256 and uses the curated detection rule. The device hashes what winget downloads, then refuses the installer unless its Authenticode signature is valid and signed by ${asking.app.signers.map((x) => `“${x}”`).join(' or ')}. If this customer's catalog has no entry for it at that version, one is added (Business Owner or Platform Admin only${askCatalog ? ', with a fresh sign-in' : ''}).${asking.version ? ' An older version over a newer one is reported as already installed: uninstall the newer one first.' : ''}`}
+          send={(reason, windowHours) => softwareApi.curatedInstall(endpointId, { curatedId: asking.app.id, ...(asking.version ? { version: asking.version } : {}), ...(reason ? { reason } : {}), windowHours })}
+          optionalReason
           onClose={() => setAsking(null)}
         />
       )}

@@ -137,6 +137,9 @@ page and search across all of it (press <kbd>/</kbd>).
   as signed two-approver actions; detection rules, version compliance, who verifies what, and what is not proven.
   Searching winget and adding with one click (0.41), browsing the whole catalog and adding up to 25 at once (0.43),
   and removing an installed program from the Software tab (0.41, more uninstaller kinds in 0.42).
+- **[software-catalog-format.md](software-catalog-format.md)** — the curated application catalog (0.255): its
+  schema, how the API and the agent read it and refuse it whole when malformed, how to add an entry, and how the
+  twelve shipped entries were checked. Every entry is untested on a real device.
 - **[script-library.md](script-library.md)**: the script library. PowerShell scripts with immutable, hashed
   versions, static-check warnings, and review by someone other than the author. From 0.34 an approved version
   runs on Windows as the signed action `windows.script.run@1`, only once its hash is on the approval signer's own

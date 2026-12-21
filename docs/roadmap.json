@@ -7611,11 +7611,13 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing. Built in 0.253 (Wicket, §254, migration 0201). The setting is the portal's own, beside the signed policy document (PatchPolicy.userNotice, PatchPolicySeries.userNotice for a series): notify before installs and/or restart-window restarts, 0-10 deferrals of 15 minutes to 3 days, a deadline 1-336 hours after the first notice, and go ahead or wait for the deadline when no one could be notified. Null (every existing policy) is off, today's behaviour. PUT /patching/policies/:id/user-notice (fresh sign-in patching.policy, the people who may revoke, audited before/after). The sweep calls UserNoticeService.gate before each device goes into an install ring plan or a restart plan: wait (bounded, 15 minutes a round), leave out while deferred or held, or go ahead; at the deadline it goes ahead and is audited PATCH_FORCED_AFTER_DEADLINE. Device side: the existing tray (0.36) shows a Windows message box in each signed-in session; the signed tray host relays a new notice frame with the session's account (internal/tray notice.go, protocol, serve, backend; cmd/rem0te-tray showNotice); POST /tray/notice reports shown, defer, continue or cannot_show. The API decides every deferral (decideDeferral: count, length, deadline, one per round by a conditional update; a CHECK keeps a deferral within the deadline). A notice is shown only when a tray said so; none in its round is recorded as not notified with the reason and audited PATCH_USER_NOT_NOTIFIED. Every deferral is audited (PATCH_USER_DEFERRED, refusals PATCH_USER_DEFERRAL_REFUSED), with the Windows account on the deferral row, never in the audit log. Console: the policy form, a card on the policy page (setting, change with useConfirm, notices) and Notices and deferrals on each device's Patches tab (StatusBadge). Tested: unit-user-deferral.mjs (CI, 45/0), e2e-user-deferral.mjs (run-e2e.sh, on a scratch database: the setting's access and bounds, the gate from dist, the tray over its real routes, count, deadline, not notified both ways, console reads, no account in the audit log), Go tests internal/tray/notice_test.go (CI go test). Not driven end to end through the sweep's ring and restart proposals with notices on (pm.user-deferral-sweep-e2e); the message box has never been shown in a real Windows session, so readiness none (pm.user-deferral-windows-validation). A deferred device is left out of that ring's plan and installs with the next deployment (docs/staged-patching.md, Known limits).",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing. Built in 0.253 (Wicket, §254, migration 0201). The setting is the portal's own, beside the signed policy document (PatchPolicy.userNotice, PatchPolicySeries.userNotice for a series): notify before installs and/or restart-window restarts, 0-10 deferrals of 15 minutes to 3 days, a deadline 1-336 hours after the first notice, and go ahead or wait for the deadline when no one could be notified. Null (every existing policy) is off, today's behaviour. PUT /patching/policies/:id/user-notice (fresh sign-in patching.policy, the people who may revoke, audited before/after). The sweep calls UserNoticeService.gate before each device goes into an install ring plan or a restart plan: wait (bounded, 15 minutes a round), leave out while deferred or held, or go ahead; at the deadline it goes ahead and is audited PATCH_FORCED_AFTER_DEADLINE. Device side: the existing tray (0.36) shows a Windows message box in each signed-in session; the signed tray host relays a new notice frame with the session's account (internal/tray notice.go, protocol, serve, backend; cmd/rem0te-tray showNotice); POST /tray/notice reports shown, defer, continue or cannot_show. The API decides every deferral (decideDeferral: count, length, deadline, one per round by a conditional update; a CHECK keeps a deferral within the deadline). A notice is shown only when a tray said so; none in its round is recorded as not notified with the reason and audited PATCH_USER_NOT_NOTIFIED. Every deferral is audited (PATCH_USER_DEFERRED, refusals PATCH_USER_DEFERRAL_REFUSED), with the Windows account on the deferral row, never in the audit log. Console: the policy form, a card on the policy page (setting, change with useConfirm, notices) and Notices and deferrals on each device's Patches tab (StatusBadge). Tested: unit-user-deferral.mjs (CI, 45/0), e2e-user-deferral.mjs (run-e2e.sh, on a scratch database: the setting's access and bounds, the gate from dist, the tray over its real routes, count, deadline, not notified both ways, console reads, no account in the audit log), Go tests internal/tray/notice_test.go (CI go test). From 0.255.1 the sweep's ring and restart proposals are driven end to end with notices on (e2e-patch-policies.mjs, pm.user-deferral-sweep-e2e) and the three console screens run in the browser suite with axe (pm.user-deferral-browser-test); the message box has never been shown in a real Windows session, so readiness none (pm.user-deferral-windows-validation). A deferred device is left out of that ring's plan and installs with the next deployment (docs/staged-patching.md, Known limits).",
       "release": "0.253.0",
       "tests": [
         "apps/api/scripts/unit-user-deferral.mjs",
-        "apps/api/scripts/e2e-user-deferral.mjs"
+        "apps/api/scripts/e2e-user-deferral.mjs",
+        "apps/api/scripts/e2e-patch-policies.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
       ]
     },
     {
@@ -7633,20 +7635,52 @@
       "area": "patch-management",
       "title": "Policy sweep with notices on, driven end to end through ring and restart plans",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.user-deferral (0.253): e2e-user-deferral.mjs drives UserNoticeService.gate, the function the sweep calls, but not the sweep itself with notices on. Needs a section in e2e-patch-policies.mjs (signer and simulated agent): a ring waits with awaiting_person, a deferred device is left out of the signed plan, a deferred canary holds the ring (canary_deferred), the restart window waits, and at the deadline the device is in the next plan."
+      "note": "Found building pm.user-deferral (0.253): e2e-user-deferral.mjs drives UserNoticeService.gate, the function the sweep calls, but not the sweep itself with notices on. Needs a section in e2e-patch-policies.mjs (signer and simulated agent): a ring waits with awaiting_person, a deferred device is left out of the signed plan, a deferred canary holds the ring (canary_deferred), the restart window waits, and at the deadline the device is in the next plan. Built in 0.255.1 (Bulwark): a section of e2e-patch-policies.mjs (run-e2e.sh; 49 checks, 229/0 for the suite locally on a scratch database with simulators built from the branch) drives the real policy sweep with notices on through the approval signer and the simulated agent, with two policies approved by passkey: ring 0 waits (awaiting_person) and issues one notice; a deferred canary holds the ring (canary_deferred) and nothing is signed; after the deferral the person goes ahead and the canary is signed; in ring 1 the deferred device is absent from the signed plan and recorded in PATCH_RING_REQUESTED; in ring 2 a device no tray showed is recorded not notified, audited once, and held under hold_until_deadline (ring_deferred); at the deadline both held devices (one deferred, one never notified) are in the next plan, each audited PATCH_FORCED_AFTER_DEADLINE; in the restart window a notice waits, a deferred restart is not proposed, and under 'go ahead' a not-notified device gets its windows.reboot.schedule plan (PATCH_USER_NOT_NOTIFIED then: proceed). Time is moved by shifting the notice's own timestamps. Found no fault in 0.253.0. The suite's local wall time grew by about 40 s (140 s to 180 s). Testing is automated, not validated: no real Windows device (pm.user-deferral-windows-validation).",
+      "release": "0.255.1",
+      "tests": [
+        "apps/api/scripts/e2e-patch-policies.mjs"
+      ]
     },
     {
       "id": "pm.user-deferral-browser-test",
       "area": "patch-management",
       "title": "Browser test of the notice setting and the deferral history",
       "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building pm.user-deferral (0.253): the policy form's notice fields, the policy page's card (change with useConfirm) and the device page's Notices and deferrals card are type-checked and linted, but no browser suite opens them (axe included). Built in 0.255.1 (Bulwark): userNoticesUi in e2e-ui.mjs (CI e2e job), every combination (desktop and phone, light and dark), with seedUserNotices in a business of its own seeded before the first combination: the policy form's notice fields (off by default, four labelled fields with the API's bounds read from dist, the not-notified and not-on-Windows sentences); the policy page's card (the setting in the server's words, three notices each a StatusBadge with who deferred and the not-notified reason, Change through useConfirm cancelled and then confirmed through step-up, the row, the request body and the before/after audit row checked); the device page's Notices and deferrals with seeded deferrals, and no card on a device never notified; axe (scanPage, baseline zero) on the form, the policy page with its fields open, the confirmation dialog and the device card. It found ux.policy-form-target-size (fixed) and pm.user-deferral-closed-notice-limit (not fixed). Full local e2e-ui results are in the 0.255.1 changelog.",
+      "release": "0.255.1",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.policy-form-target-size",
+      "area": "console",
+      "title": "The patch policy form's class and severity checkboxes meet WCAG 2.2 target size",
+      "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found by pm.user-deferral-browser-test (0.255.1): the open patch policy form had never been scanned by axe (the 0.53 window test cancels it first). At desktop width its Classes it may install and Severities checkboxes sat 16 px apart, under WCAG 2.2 target size (2.5.8): seven target-size nodes in desktop/light and desktop/dark (phone passed). Fixed in 0.255.1: each row is at least 24 px tall (min-h-6) in components/patching/patch-policies.tsx, so each checkbox meets it by spacing. Proven by userNoticesUi's axe scan of the open form, failing with the seven nodes before and passing after; the a11y baseline was not changed.",
+      "release": "0.255.1",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "pm.user-deferral-closed-notice-limit",
+      "area": "patch-management",
+      "title": "A closed notice shows the deferral limit it was issued under",
+      "docs": "docs/staged-patching.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.user-deferral (0.253): the policy form's notice fields, the policy page's card (change with useConfirm) and the device page's Notices and deferrals card are type-checked and linted, but no browser suite opens them (axe included)."
+      "note": "Found by pm.user-deferral-browser-test (0.255.1): UserNoticeService.view reads maxDeferrals from the policy's setting as it is now, so after the setting moves from 2 deferrals to 3 a notice forced at the deadline after 2 reads 'Deferred 2 of 3' on the policy page and the device's Notices and deferrals. The notice row does not keep the limit (or the deadline rule) it was issued under. Needs a column on PatchUserNotice written at issue (a migration), and the views to read it for closed notices. The browser check asserts today's behaviour and says why. Open notices reading the current setting is intended (0.253: a changed setting applies to an open notice)."
     },
     {
       "id": "pm.update-rollback",
@@ -7703,10 +7737,79 @@
       "area": "patch-management",
       "title": "A curated third-party application catalog with publisher verification and vendor rollback",
       "docs": "docs/software-deployment.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). winget deployment is hash-pinned with approvals, but there is no curated list of named business apps, no Authenticode publisher check and no rollback. Built in 0.255 (Bulwark, §257, no migration). A curated catalog of twelve business applications (Chrome, Firefox, Adobe Acrobat Reader 64-bit, Zoom Workplace, Notepad++, VLC, Visual Studio Code, PuTTY, WinSCP, LibreOffice, KeePassXC, Citrix Workspace) is a reviewed data file, apps/api/src/software/curated-apps.json, with a documented schema (docs/software-catalog-format.md) validated at load and refused whole when malformed (503 CURATED_CATALOG_INVALID). Each entry gives name, publisher, winget id, the expected Authenticode signer, a detection rule, uninstall (the existing winget uninstall), rollback (uninstall then install an older version where the vendor and winget keep older installers; 'no vendor rollback' with the reason otherwise: Chrome) and its source; every winget id, manifest and signer was checked on 2026-12-21 against winget-pkgs (gh api) and the downloaded installer (SHA-256 matched, Authenticode primary signer read on Linux). 7-Zip was left out because its installer is unsigned, Teams because winget offers it as MSIX. Every entry is validation state 'untested', shown as Untested in words, never supported. GET /software/curated and POST /endpoints/:id/software/curated-install (a catalog id, never a package id or URL; the one-click path: resolveWinget, wingetEntry audited via 'curated', single; actions.direct + software.catalog step-up, signed approval; refused for an agent before 0.255, AGENT_TOO_OLD_FOR_PUBLISHER_CHECK; an older version only with vendor rollback, NO_VENDOR_ROLLBACK). The agent holds the signers compiled in (internal/action/curated_publishers.go, generated by scripts/gen-curated-publishers.mjs and compared with the JSON by a Go test and §257), so plan parameters are unchanged; installSoftware checks the downloaded installer's Authenticode signature after the hash and manifest checks and before winget's settings or install (PublisherDecision: valid and an exact expected signer, else refused publisher_unsigned / publisher_mismatch / signature_invalid / signature_unverifiable, nothing run). The Windows check (software_signature_windows.go: WinVerifyTrust with whole-chain revocation, then the primary signer's simple display name) is compiled and vetted for Windows but has never run there. Console: a Curated applications section on Automation -> Software catalog and on each device's Software tab (Install, Install an older version), StatusBadge Untested. Tested: unit-curated-catalog.mjs (CI, 110/0), Go tests internal/action/publisher_test.go (decision over a fixture shared with the TS copy, the table against the JSON, install refused for another signer / unsigned / invalid / untrusted / unverifiable / no verifier with nothing run, hash first, uncurated unchanged; they fail with the check removed), e2e-curated-catalog.mjs (run-e2e.sh, the simulators built from this branch). Readiness none: nothing has run on Windows (sw.third-party-catalog-windows-validation) and no entry on a real device (sw.third-party-catalog-entry-validation).",
+      "release": "0.255.0",
+      "tests": [
+        "apps/api/scripts/unit-curated-catalog.mjs",
+        "apps/api/scripts/e2e-curated-catalog.mjs"
+      ]
+    },
+    {
+      "id": "sw.third-party-catalog-windows-validation",
+      "area": "patch-management",
+      "title": "The curated install's Authenticode check run on a real Windows computer",
+      "docs": "docs/software-deployment.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). winget deployment is hash-pinned with approvals, but there is no curated list of named business apps, no Authenticode publisher check and no rollback."
+      "note": "Found building sw.third-party-catalog (0.255): software_signature_windows.go (WinVerifyTrust with WTD_REVOKE_WHOLECHAIN, then CryptQueryObject, CMSG_SIGNER_INFO_PARAM, CertFindCertificateInStore and CertGetNameString) has been compiled and vetted with GOOS=windows but never run. Needs a lab run: a curated installer signed by its publisher is valid with the expected name (including WinSCP's non-ASCII 'Martin Přikryl'), a tampered copy is invalid, an unsigned file is not_signed, an MSI's signature is read as well as an EXE's, and a revocation server that cannot be reached is refused rather than trusted."
+    },
+    {
+      "id": "sw.third-party-catalog-entry-validation",
+      "area": "patch-management",
+      "title": "Each curated application validated on a real device: detection, deployment and verification",
+      "docs": "docs/software-catalog-format.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sw.third-party-catalog (0.255): all twelve entries are 'untested'. Each detection rule is a reading of the package's manifest (for example that Zoom's, Notepad++'s and Citrix's DisplayVersion equal the winget package version, and that a LibreOffice help pack does not confuse the LibreOffice prefix), not a device observation. Each entry needs a dated run on a real Windows device (install from the curated catalog, the detection rule holds, the publisher check passes, uninstall removes it, and for vendor-rollback entries an older version installs after the uninstall) before its validation state may become 'validated'."
+    },
+    {
+      "id": "sw.curated-publisher-other-paths-old-agents",
+      "area": "patch-management",
+      "title": "Refuse curated packages to pre-0.255 agents on every software path, not only the curated route",
+      "docs": "docs/software-deployment.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sw.third-party-catalog (0.255): the agent checks a curated package's publisher however it was requested, and the curated route refuses a device whose agent predates 0.255 (AGENT_TOO_OLD_FOR_PUBLISHER_CHECK). But the same package requested from the winget search, a catalog entry, a ring deployment or an automation schedule still reaches a pre-0.255 agent, which installs it hash-pinned only, as before 0.255. Fix: the same agent-version gate in single, build and requestRing for a package the curated catalog names."
+    },
+    {
+      "id": "sw.third-party-catalog-browser-test",
+      "area": "patch-management",
+      "title": "A browser test of the Curated applications section on the catalog page and the Software tab",
+      "docs": "docs/software-deployment.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sw.third-party-catalog (0.255): the CuratedApps component (Automation -> Software catalog, and each device's Software tab with Install and Install an older version) passed lint and the design-token check, and the API it reads is driven end to end by e2e-curated-catalog.mjs, but no e2e-ui.mjs section opens it: the Untested badge and words, the install dialog's note, the older-version form and axe on the section have not run in a browser."
+    },
+    {
+      "id": "sw.curated-catalog-runtime-extension",
+      "area": "patch-management",
+      "title": "Extending the curated catalog without a new signed agent release",
+      "docs": "docs/software-catalog-format.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "By design in 0.255 an entry is added by a reviewed change to curated-apps.json and a signed agent release, because the expected signer must reach the device inside its signed build, never in a plan. A runtime extension needs a signed channel for signer names first (for example in the update repository metadata), which is a design decision for the owner.",
+      "note": "Found building sw.third-party-catalog (0.255). docs/software-catalog-format.md documents the format and how to add an entry; there is no administrator upload or local override file."
+    },
+    {
+      "id": "sw.curated-one-step-rollback",
+      "area": "patch-management",
+      "title": "One-step rollback of a curated application to its previous version",
+      "docs": "docs/software-deployment.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Going back in 0.255 is two ordinary approved requests (uninstall, then install the older version) where the vendor keeps older installers. A single action that downgrades would be a new catalog action with its own parameters and approvals, and many installers refuse a downgrade in place.",
+      "note": "Found building sw.third-party-catalog (0.255)."
     },
     {
       "id": "dm.windows-agent-removal",
@@ -7877,10 +7980,57 @@
       "area": "security",
       "title": "EDR presence and health through documented vendor APIs (third-party antivirus judged too)",
       "docs": "docs/security-center.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Built in 0.254 (§256), the half that needs no vendor account: third-party antivirus through Windows Security Center. Before it, a device protected by another vendor's antivirus with Defender off was judged as if Defender were its only protection (real-time protection failed 'Off.', Defender's stale signatures and scans failed too, and the posture was capped by the critical failure); Security Center was read only when Defender answered, antivirus only. Now the defender_status palette check (no new agent, no new catalog key, no migration) reads root/SecurityCenter2 AntiVirusProduct, AntiSpywareProduct and FirewallProduct (display name and productState only) whether or not Defender answers, and reports Windows Server (ProductType not 1, or 'Invalid namespace') as not_available, never 'none installed'. productState is decoded by an unofficial, community reading (Microsoft does not document it; sources in the 0.254 changelog): a value not recognised is never counted as on. With Defender's real-time protection not on, a third-party product reporting itself on passes real-time protection and is judged for signatures (scan unknown, Defender tamper not applicable unless Defender is passive); one reporting off, an unrecognised state or nothing fails, naming it. Each finding names the product it was judged on (Security tab and Center findings list); the device's Security tab has an 'Antivirus registered with Windows' card that says it is not an EDR. Tested by unit-security-av-products.mjs (CI; fixtures synthesized from published example values, and the agent's function under pwsh against stub cmdlets) and e2e-security-av-products.mjs (run-e2e.sh; through the API to the findings, the view and the posture). No sample from a real Windows computer exists in the repository and none was run: readiness none (sec.av-products-windows-validation). NOT built, blocked: vendor EDR APIs (CrowdStrike Falcon, SentinelOne, Sophos Central, Microsoft Defender for Endpoint, and others) need vendor tenants, API credentials and accounts Rem0te does not have; nothing was simulated or faked (sec.edr-vendor-apis, future). Third-party firewalls are listed, not judged (sec.third-party-firewall-judgement); Windows Server's third-party antivirus is not read (sec.third-party-av-server).",
+      "release": "0.254",
+      "tests": [
+        "apps/api/scripts/unit-security-av-products.mjs",
+        "apps/api/scripts/e2e-security-av-products.mjs"
+      ]
+    },
+    {
+      "id": "sec.av-products-windows-validation",
+      "area": "security",
+      "title": "Third-party antivirus through Windows Security Center validated on real Windows 10 and 11 computers",
+      "docs": "docs/security-findings.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Defender health is collected; no EDR or third-party AV is judged."
+      "note": "Found building sec.edr-integrations (0.254). Get-Rem0tePalSecurityCenter has run only against stub CIM cmdlets under PowerShell 7 on Linux, and the productState fixtures are synthesized from published example values; no sample from a real computer is in the repository. A real run is still needed on Windows 10 and 11 with Defender alone, with a third-party antivirus (on, turned off, signatures out of date, expired licence) and with Defender passive under Defender for Endpoint, plus a Windows Server: confirm what SecurityCenter2 returns as SYSTEM, that the unofficial decoding agrees with what each product's console shows, and that Server reports not_available."
+    },
+    {
+      "id": "sec.edr-vendor-apis",
+      "area": "security",
+      "title": "EDR vendor console integrations (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint)",
+      "docs": "docs/security-findings.md",
+      "scope": "future",
+      "scopeReason": "Blocked: each vendor's documented API needs a tenant, API credentials and an account Rem0te does not have, so nothing can be built or tested honestly; no integration is simulated. Revisit when the owner provides vendor test tenants.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split out of sec.edr-integrations in 0.254. Sensor presence, health and detections from the vendors' own consoles (CrowdStrike Falcon, SentinelOne, Sophos Central, Microsoft Defender for Endpoint, and others). Until then Rem0te reports only what Windows Security Center says, and says it is not an EDR."
+    },
+    {
+      "id": "sec.third-party-firewall-judgement",
+      "area": "security",
+      "title": "Third-party firewalls registered with Windows Security Center judged by the firewall controls",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.edr-integrations (0.254). The Defender check now lists Security Center's FirewallProduct entries, but the three firewall-profile controls read only Windows Firewall (firewall_status), so a device whose Windows Firewall is off for a third-party firewall still fails them. Judging it needs the firewall check to read the list too (or the controls to read two keys), with the same unofficial decoding."
+    },
+    {
+      "id": "sec.third-party-av-server",
+      "area": "security",
+      "title": "Third-party antivirus on Windows Server (no Security Center)",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.edr-integrations (0.254). Windows Server has no root/SecurityCenter2, so the view says not available on this edition and a Server protected by another antivirus with Defender removed or off is still judged on Defender (real-time protection fails 'Off.'). A source is needed that does not depend on Security Center, for example a closed list of vendor service names, with its own limits said."
     },
     {
       "id": "sec.device-control",

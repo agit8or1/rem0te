@@ -20,6 +20,7 @@ import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { SecurityShareCard } from './security-share-card';
 import { TicketLinksCard } from './ticket-links-card';
 import { DeviceControlReportCard, type DeviceControlView } from './device-control-report-card';
+import { AntivirusProductsCard, type AntivirusProductsView } from './antivirus-products-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { SCORE_ABOUT, SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
@@ -105,7 +106,7 @@ interface Finding {
   /** 0.170 (§160): when that reading was made, when the finding stops counting, the antivirus product and a partial count. */
   authorityCheckedAt?: string | null; staleAt?: string | null; provider?: string | null; partial?: string | null;
 }
-interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[]; managementSignals?: ManagementSignals; deviceControl?: DeviceControlView }
+interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[]; managementSignals?: ManagementSignals; deviceControl?: DeviceControlView; antivirusProducts?: AntivirusProductsView }
 
 const CATEGORY_LABEL: Record<string, string> = {
   identity: 'Identity and accounts', endpoint_protection: 'Antivirus and protection', patching: 'Patching', network: 'Network',
@@ -345,6 +346,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
           )}
         </CardContent>
       </Card>
+      <AntivirusProductsCard view={findings.data?.antivirusProducts} />
       <DeviceControlReportCard view={findings.data?.deviceControl} />
       <DeviceSecurityPolicyCard endpointId={endpointId} />
       <DeviceVulnerabilitiesCard endpointId={endpointId} deviceName={deviceName} groups={groups} />

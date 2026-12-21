@@ -6,7 +6,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { assessedPlatform } from './posix-facts';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
-import { ANTIVIRUS_PROVIDERS, CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveAuthority, effectiveStatus, isStale, labelledTitle, partialNote } from './controls';
+import { CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveAuthority, effectiveStatus, isStale, labelledTitle, partialNote, providerOf } from './controls';
 import { NO_SIGNALS, withSignals, type Signals } from './authority-signals';
 import { readManagementSignals } from './management-signals';
 import { SCORES_VERSION, utcDay, type Confidence } from './scores';
@@ -479,7 +479,7 @@ export class SecurityComplianceService {
       staleAt: c ? new Date(r.checkedAt.getTime() + c.freshnessMs).toISOString() : null,
       authority: c ? withSignals(effectiveAuthority(c, r.authority, r.authorityCheckedAt, now), signals?.get(r.endpoint.id) ?? NO_SIGNALS) : 'unknown',
       authorityCheckedAt: r.authorityCheckedAt ? r.authorityCheckedAt.toISOString() : null,
-      provider: c?.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null,
+      provider: providerOf(c, r),
       partial: c ? partialNote(c, r.basis) : null,
       // 0.124: the exception that holds (its real status is kept above), whether one could be granted, and by this person.
       exception: excepted.get(r.id) ?? null,

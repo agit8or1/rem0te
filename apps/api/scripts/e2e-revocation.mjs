@@ -70,6 +70,7 @@ const scriptOf = (tag) => ['param([Parameter(Mandatory)][string]$Name)', `Write-
 const S1 = scriptOf('first-script'), S2 = scriptOf('second-script');
 const DECLS = [{ name: 'Name', type: 'string', required: true, charset: 'identifier', maxLength: 32 }];
 const NPP = { id: 'Notepad++.Notepad++', version: '8.7.1', bytes: 'Notepad++ 8.7.1 installer (synthetic)' };
+// 0.255 (§257): Notepad++ is curated; its stub installer carries the curated signer, NOTEPAD++, so the agent's publisher check passes.
 
 // ── The release machine ─────────────────────────────────────────────────────
 const work = mkdtempSync(path.join(tmpdir(), 'rem0te-revocation-'));
@@ -217,7 +218,7 @@ async function all() {
     const secret = randomBytes(24).toString('hex');
     await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: e.id, rustdeskId: rid, agentSecretHash: sha(secret) } });
     const state = path.join(work, `agent-${hostname}`); mkdirSync(state);
-    writeFileSync(path.join(state, 'winget.json'), JSON.stringify({ version: WINGET, packages: { [`${NPP.id}@${NPP.version}`]: { installer: NPP.bytes, displayName: 'Notepad++ (64-bit x64)', displayVersion: NPP.version, uninstallKey: 'Notepad++' } } }));
+    writeFileSync(path.join(state, 'winget.json'), JSON.stringify({ version: WINGET, packages: { [`${NPP.id}@${NPP.version}`]: { installer: NPP.bytes, displayName: 'Notepad++ (64-bit x64)', displayVersion: NPP.version, uninstallKey: 'Notepad++', signature: { status: 'valid', signer: 'NOTEPAD++' } } } }));
     return { id: e.id, rid, secret, state, hostname };
   };
   const fd = await mkEp(acme, 'FRONTDESK'), bo = await mkEp(acme, 'BACKOFFICE'), rc = await mkEp(acme, 'RECEPTION');
