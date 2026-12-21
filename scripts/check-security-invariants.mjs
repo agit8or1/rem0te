@@ -20766,6 +20766,72 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§255 End-to-end suites alone on fresh databases, a weekly rotating sample (0.253.1)');
 }
 
+{
+  // §256 (0.254): third-party antivirus through Windows Security Center (sec.edr-integrations). A device protected by
+  // another vendor's antivirus is judged on that product's own word, never as "Defender off"; the decoding is said to be
+  // unofficial and a state it does not recognise is never on; Windows Server is "not available", never "none
+  // installed"; the read stays inside the guarded palette; and nothing says Rem0te is an EDR.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ipt = read('apps/api/src/diagnostics-catalog/interpret.ts');
+  const dec = ipt.slice(ipt.indexOf('export function decodeProductState('), ipt.indexOf('export function avProductState('));
+  check('§256: productState is decoded in one place: bits 12-15 on only when 1, off only when 0, anything else unrecognised; signatures 0x00 and 0x10 only; said to be unofficial',
+    /const sc = \(state >> 12\) & 0xf, own = \(state >> 8\) & 0xf, sig = state & 0xff;/.test(dec)
+      && /scanner: sc === 1 \? 'on' : sc === 0 \? 'off' : 'unrecognised',/.test(dec)
+      && /signatures: sig === 0x00 \? 'up_to_date' : sig === 0x10 \? 'out_of_date' : 'unrecognised',/.test(dec)
+      && /state < 0 \|\| state > 0xffffff\) \{\n\s+return \{ scanner: 'not_reported'/.test(dec)
+      && /\*\*The decoding is unofficial\.\*\* Microsoft does not document the\s+\*\s+bit layout of root\/SecurityCenter2's productState/.test(ipt)
+      && (ipt.match(/>> 12\)/g) ?? []).length === 1,
+    'interpret.ts decodeProductState');
+  const third = ipt.slice(ipt.indexOf('export function thirdPartyAntivirus('), ipt.indexOf('function firewall(r: R)'));
+  check('§256: a third-party product counts as protecting only when it reports its scanner on, and only when Defender\'s real-time protection is not on',
+    /return \{ reading, products, on: products\.filter\(\(p\) => p\.scanner === 'on'\) \};/.test(third)
+      && /const third = r\.realTimeProtectionEnabled !== true && thirdOn\.length > 0;/.test(third)
+      && /if \(r\.realTimeProtectionEnabled === true\) out\.push\(\{ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `On\$\{r\.runningMode/.test(third)
+      && !/scanner !== 'off'|scanner === 'unrecognised' \?/.test(strip(third)),
+    'interpret.ts thirdPartyAntivirus / defender');
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const a = ws.indexOf('\n# ---- Read-only palette (0.76)');
+  const pal = ws.slice(a, ws.indexOf('\n# ---- Snapshots (0.33)', a));
+  const fnOf = (n) => { const i = pal.indexOf(`function ${n}`); return i < 0 ? '' : pal.slice(i, pal.indexOf('\n}\n', i) + 3); };
+  const scf = fnOf('Get-Rem0tePalSecurityCenter'), lst = fnOf('Get-Rem0tePalWscList'), dfn = fnOf('Get-Rem0tePalDefender');
+  check('§256: Security Center is read inside the guarded palette, before and whether or not Defender answers; Server is not_available; no empty catch',
+    scf.length > 0 && lst.length > 0 && dfn.indexOf('Get-Rem0tePalSecurityCenter') > 0 && dfn.indexOf('Get-Rem0tePalSecurityCenter') < dfn.indexOf('Get-MpComputerStatus')
+      && ["'AntiVirusProduct'", "'AntiSpywareProduct'", "'FirewallProduct'"].every((c) => scf.includes(c))
+      && /-Namespace 'root\/SecurityCenter2' -ClassName \\\$class -ErrorAction Stop/.test(lst)
+      && /if \(\\\$null -ne \\\$pt -and \\\$pt -ne 1\) \{ \\\$sc\['state'\] = 'not_available';/.test(scf)
+      && /'Invalid namespace\|0x8004100E'\) \{ \\\$sc\['state'\] = 'not_available'/.test(scf)
+      && ![scf, lst, dfn].some((f) => /catch\s*\{\s*\}/.test(f))
+      && (dfn.match(/\+ \\\$wsc/g) ?? []).length === 3,
+    'windows-script.ts Get-Rem0tePalSecurityCenter / Get-Rem0tePalWscList / Get-Rem0tePalDefender');
+  const cat = read('apps/api/src/diagnostics-catalog/catalog.ts');
+  check('§256: the sanitiser keeps a name and a number per product and no list unless it was read',
+    /const wscProducts = \(v: unknown\) => list\(v, 8\)\.map\(\(a\) => \(\{ name: str\(a\.name, 128\), productState: int\(a\.productState, 0, 0xFFFFFF\) \}\)\)\.filter\(\(a\) => a\.name\);/.test(cat)
+      && /antivirus: state === 'read' \? wscProducts\(s\.antivirus\) : \[\],/.test(cat) && /export const WSC_STATES = \['read', 'not_available', 'unreadable'\] as const;/.test(cat),
+    'catalog.ts securityCenterOf');
+  const ctl = read('apps/api/src/security-center/controls.ts');
+  check('§256: a finding names the product it was judged on, in both views, only for a Defender control',
+    /if \(c\?\.provider === 'defender' && typeof b\.product === 'string' && b\.product\) return `\$\{b\.product\.slice\(0, 300\)\} \(Windows Security Center\)`;/.test(ctl)
+      && /provider: providerOf\(c, row\),/.test(read('apps/api/src/security-center/security-findings.service.ts'))
+      && /provider: providerOf\(c, r\),/.test(read('apps/api/src/security-center/security-compliance.service.ts')),
+    'controls.ts providerOf; security-findings / security-compliance services');
+  const card = read('apps/web/components/endpoints/workspace/antivirus-products-card.tsx');
+  const webVisible = ['apps/web/components/endpoints/workspace/antivirus-products-card.tsx', 'apps/web/components/endpoints/workspace/security-tab.tsx', 'apps/web/app/(app)/security/compliance/findings/page.tsx', 'apps/web/components/endpoints/endpoint-diagnostics-catalog.tsx']
+    .map((f) => strip(read(f))).join('\n');
+  check('§256: README, the Center\'s page and the device card say Rem0te is not an EDR; no visible text claims EDR protection',
+    /Rem0te reports their state; it is not an EDR, MDR or antivirus and does not replace one\./.test(read('README.md'))
+      && read('docs/security-center.md').includes('**It is not an EDR, MDR or antivirus**, and does not replace one.')
+      && card.includes('It is not an EDR and does not replace one.') && card.includes('Rem0te’s reading of it is unofficial')
+      && !/\b(EDR|XDR|MDR) (protection|solution|platform|coverage)\b|Rem0te (EDR|XDR)|\bas an EDR\b/i.test(webVisible),
+    'README.md / docs/security-center.md / antivirus-products-card.tsx');
+  const md = read('docs/security-invariants.md');
+  check('§256: CI runs unit-security-av-products; run-e2e.sh runs security-av-products; the docs say it has not run on a real Windows computer',
+    /run: node apps\/api\/scripts\/unit-security-av-products\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-device-control security-av-products\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§256 (0.254)') && md.slice(md.indexOf('§256 (0.254)'), md.indexOf('§256 (0.254)') + 4000).includes('**Nothing here has run on a real Windows computer with a third-party antivirus.**')
+      && /## Third-party antivirus: Windows Security Center \(0\.254\)/.test(read('docs/security-findings.md')),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§256 Third-party antivirus through Windows Security Center: judged on its own word, unofficial decoding, Server not available, not an EDR (0.254)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

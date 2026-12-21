@@ -1019,6 +1019,15 @@ const SECTIONS: Section[] = [
           than a year old says <em>Unknown</em> rather than <em>Supported</em>.
         </p>
         <p>
+          From 0.254 the Microsoft Defender check also lists the antivirus, antispyware and firewall products Windows
+          Security Center knows, each as it reports itself. When Defender&apos;s real-time protection is off and another
+          antivirus reports itself on, the device&apos;s antivirus findings are judged on that product and name it,
+          instead of failing as &quot;Defender off&quot;. Windows Server has no Security Center, so there it says{' '}
+          <em>Not available on this edition</em>, never that nothing is installed. This is what Windows reports; Rem0te
+          is not an EDR and does not connect to any security vendor&apos;s console. More in{' '}
+          <Link href="/docs/security-findings" className="underline text-foreground">Security findings</Link>.
+        </p>
+        <p>
           <em>DNS lookup</em> takes a host name, and <em>TCP port test</em> a host, a port and a timeout of 1, 2, 3, 5
           or 10 seconds: letters, digits, hyphens and dots only, checked here, again on the server and again on the
           device. They make the device reach a host you name, so they need the <em>Remote connect</em> permission. The

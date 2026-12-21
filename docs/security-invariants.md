@@ -9293,5 +9293,29 @@ proves those states on fixtures, and reads `run-e2e.sh`'s filter. §225's two
 job lists (the report's `needs` and the jobs that read the repository only)
 gained `alone-sample` in the same commit; nothing else in §225 changed.
 **The alone-sample job has not run on GitHub yet.**
-
+§256 (0.254) is third-party antivirus through Windows Security Center
+(`sec.edr-integrations`). Before it a device protected by another vendor's
+antivirus, with Defender off, failed **Antivirus real-time protection** with
+*Off.*, and Defender's stale signatures, tamper protection and scans failed
+too; Security Center was read only when Defender answered. The Defender
+check now reads `root/SecurityCenter2` (`AntiVirusProduct`,
+`AntiSpywareProduct`, `FirewallProduct`; display name and `productState`
+only) first, inside §86's guarded palette, and reports a Windows Server or a
+missing namespace as `not_available`, never as none installed. `productState`
+is decoded in one function (`decodeProductState`), whose comment says the
+decoding is unofficial: Microsoft does not document the bit layout. A scanner
+value other than 1 or 0, or a signature byte other than 0x00 or 0x10, is
+unrecognised and never counted as on. A third-party product counts as
+protecting only when it reports its scanner on and Defender's real-time
+protection is not on; then the findings are judged on it and name it
+(`providerOf`, on the device and in the Center's list). The check reads the
+decoder, the rule, the three PowerShell functions (no empty catch), the
+sanitiser, both views' provider and the not-an-EDR wording in the README,
+`docs/security-center.md` and the device card. Tested by
+`unit-security-av-products.mjs` (CI; synthesized `productState` values, the
+agent's function under pwsh against stub cmdlets) and
+`e2e-security-av-products.mjs` (`run-e2e.sh`). No vendor EDR API is read:
+those need vendor accounts Rem0te does not have (`sec.edr-vendor-apis`).
+**Nothing here has run on a real Windows computer with a third-party antivirus.**
+(`sec.av-products-windows-validation`)
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

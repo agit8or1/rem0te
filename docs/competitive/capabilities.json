@@ -1256,7 +1256,7 @@
     "apps/api/src/public/windows-script.ts (SecurityCenter2 AntiVirusProduct)",
     "roadmap: mon.posture (future)"
    ],
-   "notes": "Defender read lab-proven; third-party AV read via Security Center not separately proven; no AV monitor (future).",
+   "notes": "Defender read lab-proven; third-party AV via Windows Security Center read and judged from 0.254 (sec.edr-integrations), tested on synthesized results and stub cmdlets only, not on a real desktop; no AV monitor (future).",
    "blocker": "Desktop with a third-party AV"
   },
   {
@@ -4377,9 +4377,10 @@
    "realDeviceNote": "lab: Defender status read validated on GitHub Windows Server runner (dm.diagnostics-palette, sec.baseline-lab)",
    "evidence": [
     "roadmap: sec.assessment-windows, sec.posix-antivirus, sec.posix-av-providers, sec.posix-av-vendors (future)",
-    "apps/api/src/security-center/controls.ts win.defender.realtime/tamper/signatures/scan, mac.xprotect.current, linux.antivirus.clamav"
+    "apps/api/src/security-center/controls.ts win.defender.realtime/tamper/signatures/scan, mac.xprotect.current, linux.antivirus.clamav",
+    "0.254: apps/api/scripts/unit-security-av-products.mjs, e2e-security-av-products.mjs (third-party antivirus via Windows Security Center, synthesized)"
    ],
-   "notes": "Judged only for Microsoft Defender, XProtect and ClamAV. A third-party Windows AV is read only by SecurityCenter2 name (windows-script.ts ~2131); its health is not judged.",
+   "notes": "Judged for Microsoft Defender, XProtect and ClamAV, and from 0.254 for a third-party Windows antivirus that Windows Security Center lists, when Defender's real-time protection is not on (state and signatures as the product reports them; unofficial productState decoding; scan time not reported). Third-party firewalls listed, not judged; Windows Server has no Security Center. The third-party judgement is tested on synthesized results only.",
    "blocker": "Real desktops with Defender and a third-party AV."
   },
   {
@@ -4387,17 +4388,17 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "EDR health",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no EDR product checks in apps/api/src/security-center",
-    "roadmap: sec.posix-av-vendors (future, POSIX only)",
-    "docs/security-center-design.md §2 row \"Third-party AV / EDR presence\" (design only)"
+    "roadmap: sec.edr-integrations (0.254, partial), sec.edr-vendor-apis (future, blocked)",
+    "apps/api/src/diagnostics-catalog/interpret.ts decodeProductState, thirdPartyAntivirus; apps/api/src/public/windows-script.ts Get-Rem0tePalSecurityCenter",
+    "apps/api/scripts/unit-security-av-products.mjs (CI), apps/api/scripts/e2e-security-av-products.mjs (run-e2e.sh)"
    ],
-   "notes": "No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does.",
-   "blocker": "EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint)."
+   "notes": "0.254: third-party antivirus presence and health on Windows 10/11 from Windows Security Center (antivirus, antispyware and firewall products, each in its own words, decoded by an unofficial reading of productState), judged in Defender's place when Defender's real-time protection is not on; Windows Server says not available. Synthesized fixtures and stub cmdlets only. No EDR vendor API (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint): blocked, nothing simulated. Not an EDR.",
+   "blocker": "EDR vendor test tenants and API credentials (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint) for vendor health; a real Windows 10/11 computer with a third-party antivirus for the Security Center read (sec.av-products-windows-validation)."
   },
   {
    "id": "P7-endpoint-security-firewall-policy",
@@ -4712,15 +4713,16 @@
    "area": "Endpoint security",
    "capability": "not misrepresented as EDR",
    "status": "partial",
-   "automated": false,
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/security-center.md intro (\"read-only ... enforces nothing\")",
-    "README.md, COMPARISON.md: no EDR claim found",
-    "docs/security-center.md:169 \"aligned with ... not a certification\""
+    "README.md 'Antivirus health, not an EDR' (0.254)",
+    "docs/security-center.md intro: \"It is not an EDR, MDR or antivirus\" (0.254); docs/security-findings.md Third-party antivirus section",
+    "apps/web/components/endpoints/workspace/antivirus-products-card.tsx \"It is not an EDR and does not replace one\"",
+    "scripts/check-security-invariants.mjs §256 checks the three statements and that no visible text claims EDR"
    ],
-   "notes": "No document or UI claims EDR, and the Center states it is read-only, but there is no explicit \"this is not an EDR/AV\" statement in the README, About page or Center.",
+   "notes": "From 0.254 the README, the Center's page and the device's antivirus card say plainly that Rem0te is not an EDR, MDR or antivirus and does not replace one, and §256 checks it. The About page's Security & Code Quality statement is the owner's (§13) and was not changed.",
    "blocker": null
   },
   {

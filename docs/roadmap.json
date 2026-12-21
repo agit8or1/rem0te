@@ -7877,10 +7877,57 @@
       "area": "security",
       "title": "EDR presence and health through documented vendor APIs (third-party antivirus judged too)",
       "docs": "docs/security-center.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Built in 0.254 (§256), the half that needs no vendor account: third-party antivirus through Windows Security Center. Before it, a device protected by another vendor's antivirus with Defender off was judged as if Defender were its only protection (real-time protection failed 'Off.', Defender's stale signatures and scans failed too, and the posture was capped by the critical failure); Security Center was read only when Defender answered, antivirus only. Now the defender_status palette check (no new agent, no new catalog key, no migration) reads root/SecurityCenter2 AntiVirusProduct, AntiSpywareProduct and FirewallProduct (display name and productState only) whether or not Defender answers, and reports Windows Server (ProductType not 1, or 'Invalid namespace') as not_available, never 'none installed'. productState is decoded by an unofficial, community reading (Microsoft does not document it; sources in the 0.254 changelog): a value not recognised is never counted as on. With Defender's real-time protection not on, a third-party product reporting itself on passes real-time protection and is judged for signatures (scan unknown, Defender tamper not applicable unless Defender is passive); one reporting off, an unrecognised state or nothing fails, naming it. Each finding names the product it was judged on (Security tab and Center findings list); the device's Security tab has an 'Antivirus registered with Windows' card that says it is not an EDR. Tested by unit-security-av-products.mjs (CI; fixtures synthesized from published example values, and the agent's function under pwsh against stub cmdlets) and e2e-security-av-products.mjs (run-e2e.sh; through the API to the findings, the view and the posture). No sample from a real Windows computer exists in the repository and none was run: readiness none (sec.av-products-windows-validation). NOT built, blocked: vendor EDR APIs (CrowdStrike Falcon, SentinelOne, Sophos Central, Microsoft Defender for Endpoint, and others) need vendor tenants, API credentials and accounts Rem0te does not have; nothing was simulated or faked (sec.edr-vendor-apis, future). Third-party firewalls are listed, not judged (sec.third-party-firewall-judgement); Windows Server's third-party antivirus is not read (sec.third-party-av-server).",
+      "release": "0.254",
+      "tests": [
+        "apps/api/scripts/unit-security-av-products.mjs",
+        "apps/api/scripts/e2e-security-av-products.mjs"
+      ]
+    },
+    {
+      "id": "sec.av-products-windows-validation",
+      "area": "security",
+      "title": "Third-party antivirus through Windows Security Center validated on real Windows 10 and 11 computers",
+      "docs": "docs/security-findings.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Defender health is collected; no EDR or third-party AV is judged."
+      "note": "Found building sec.edr-integrations (0.254). Get-Rem0tePalSecurityCenter has run only against stub CIM cmdlets under PowerShell 7 on Linux, and the productState fixtures are synthesized from published example values; no sample from a real computer is in the repository. A real run is still needed on Windows 10 and 11 with Defender alone, with a third-party antivirus (on, turned off, signatures out of date, expired licence) and with Defender passive under Defender for Endpoint, plus a Windows Server: confirm what SecurityCenter2 returns as SYSTEM, that the unofficial decoding agrees with what each product's console shows, and that Server reports not_available."
+    },
+    {
+      "id": "sec.edr-vendor-apis",
+      "area": "security",
+      "title": "EDR vendor console integrations (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint)",
+      "docs": "docs/security-findings.md",
+      "scope": "future",
+      "scopeReason": "Blocked: each vendor's documented API needs a tenant, API credentials and an account Rem0te does not have, so nothing can be built or tested honestly; no integration is simulated. Revisit when the owner provides vendor test tenants.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split out of sec.edr-integrations in 0.254. Sensor presence, health and detections from the vendors' own consoles (CrowdStrike Falcon, SentinelOne, Sophos Central, Microsoft Defender for Endpoint, and others). Until then Rem0te reports only what Windows Security Center says, and says it is not an EDR."
+    },
+    {
+      "id": "sec.third-party-firewall-judgement",
+      "area": "security",
+      "title": "Third-party firewalls registered with Windows Security Center judged by the firewall controls",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.edr-integrations (0.254). The Defender check now lists Security Center's FirewallProduct entries, but the three firewall-profile controls read only Windows Firewall (firewall_status), so a device whose Windows Firewall is off for a third-party firewall still fails them. Judging it needs the firewall check to read the list too (or the controls to read two keys), with the same unofficial decoding."
+    },
+    {
+      "id": "sec.third-party-av-server",
+      "area": "security",
+      "title": "Third-party antivirus on Windows Server (no Security Center)",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.edr-integrations (0.254). Windows Server has no root/SecurityCenter2, so the view says not available on this edition and a Server protected by another antivirus with Defender removed or off is still judged on Defender (real-time protection fails 'Off.'). A source is needed that does not depend on Security Center, for example a closed list of vendor service names, with its own limits said."
     },
     {
       "id": "sec.device-control",

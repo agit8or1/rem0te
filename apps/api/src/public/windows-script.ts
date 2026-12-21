@@ -2123,11 +2123,47 @@ function Test-Rem0tePalKeys(\$p, [string[]]\$names) {
     foreach (\$n in \$names) { if (-not (\$have -ccontains \$n)) { return \$false } }
     return \$true
 }
+# 0.254 (sec.edr-integrations, §256): the products Windows Security Center
+# lists, by display name and productState only. root/SecurityCenter2 exists
+# on client Windows only (Microsoft's Security Center API supports no server
+# edition), so a Windows Server, or a computer without the namespace, is
+# 'not_available' on this edition, never "none installed". productState is
+# sent as the number; the API decodes it, and says the decoding is unofficial.
+function Get-Rem0tePalWscList([string]\$class) {
+    \$rows = @()
+    foreach (\$p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName \$class -ErrorAction Stop | Select-Object -First 8)) {
+        \$n = Get-Rem0tePalText \$p.displayName 128
+        if (\$n) { \$rows += @{ name = \$n; productState = (Get-Rem0tePalInt \$p.productState) } }
+    }
+    return ,\$rows
+}
+function Get-Rem0tePalSecurityCenter {
+    \$sc = @{ state = 'unreadable'; error = \$null; antivirus = @(); antispyware = @(); firewall = @() }
+    \$pt = \$null
+    try { \$pt = Get-Rem0tePalInt (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType }
+    catch { \$sc['error'] = (Get-Rem0teDiagErrText \$_) }
+    if (\$null -ne \$pt -and \$pt -ne 1) { \$sc['state'] = 'not_available'; \$sc['error'] = \$null; return \$sc }
+    try {
+        \$sc['antivirus'] = Get-Rem0tePalWscList 'AntiVirusProduct'
+        \$sc['antispyware'] = Get-Rem0tePalWscList 'AntiSpywareProduct'
+        \$sc['firewall'] = Get-Rem0tePalWscList 'FirewallProduct'
+        \$sc['state'] = 'read'
+        \$sc['error'] = \$null
+    }
+    catch {
+        \$e = Get-Rem0teDiagErrText \$_
+        if (\$e -match 'Invalid namespace|0x8004100E') { \$sc['state'] = 'not_available'; \$sc['error'] = \$null }
+        else { \$sc['state'] = 'unreadable'; \$sc['error'] = \$e }
+    }
+    return \$sc
+}
 function Get-Rem0tePalDefender {
-    if (-not (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return @{ supported = \$false; reason = 'not_installed' } }
-    \$out = @{ supported = \$true }
+    \$sc = Get-Rem0tePalSecurityCenter
+    \$wsc = @{ securityCenter = \$sc; securityCenterRead = (\$sc['state'] -eq 'read'); registeredAntivirus = @(\$sc['antivirus']) }
+    if (-not (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return (@{ supported = \$false; reason = 'not_installed' } + \$wsc) }
+    \$out = @{ supported = \$true } + \$wsc
     try { \$s = Get-MpComputerStatus -ErrorAction Stop }
-    catch { return @{ supported = \$false; reason = 'not_running'; error = (Get-Rem0teDiagErrText \$_) } }
+    catch { return (@{ supported = \$false; reason = 'not_running'; error = (Get-Rem0teDiagErrText \$_) } + \$wsc) }
     \$out['amServiceEnabled'] = Get-Rem0tePalBool \$s.AMServiceEnabled
     \$out['antivirusEnabled'] = Get-Rem0tePalBool \$s.AntivirusEnabled
     \$out['realTimeProtectionEnabled'] = Get-Rem0tePalBool \$s.RealTimeProtectionEnabled
@@ -2139,20 +2175,6 @@ function Get-Rem0tePalDefender {
     \$out['signatureAgeDays'] = Get-Rem0tePalInt \$s.AntivirusSignatureAge
     \$out['quickScanEndAt'] = Get-Rem0tePalIso \$s.QuickScanEndTime
     \$out['fullScanEndAt'] = Get-Rem0tePalIso \$s.FullScanEndTime
-    # Antivirus registered with Security Center: client Windows only (Server
-    # has no root/SecurityCenter2), so unread is said, not guessed.
-    \$av = @()
-    \$avRead = \$false
-    try {
-        foreach (\$p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction Stop | Select-Object -First 8)) {
-            \$n = Get-Rem0tePalText \$p.displayName 128
-            if (\$n) { \$av += @{ name = \$n; productState = (Get-Rem0tePalInt \$p.productState) } }
-        }
-        \$avRead = \$true
-    }
-    catch {}
-    \$out['securityCenterRead'] = \$avRead
-    \$out['registeredAntivirus'] = \$av
     return \$out
 }
 function Get-Rem0tePalFirewall {

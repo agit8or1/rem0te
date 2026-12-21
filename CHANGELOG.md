@@ -5,6 +5,53 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.254.0] — 2026-12-21 · *Bulwark*
+
+**A device protected by another vendor's antivirus is judged on that product, as Windows Security Center reports it, instead of failing as "Defender off" (§256, `sec.edr-integrations`). Rem0te reads the antivirus, antispyware and firewall products Windows lists; it does not connect to any EDR vendor's console and is not an EDR.**
+
+**What broke.** Before 0.254 the Windows security findings judged Microsoft Defender alone. On a Windows 10 or 11 device running, say, a third-party endpoint product, Windows turns Defender's real-time protection off (or Defender reports *Not running*), and `win.defender.realtime` failed with the evidence *Off.*. Because that control is critical, the device's Security Posture was capped at 49. Defender's signatures, no longer updated, failed `win.defender.signatures` ("40 days old"), its tamper protection failed and its last scan warned. The only exception was Defender in *Passive Mode* with a product registered as on. The `defender_status` collector read `root/SecurityCenter2` only when `Get-MpComputerStatus` answered, so a Defender that did not answer left nothing to judge, and it read antivirus entries only. Its `catch {}` was empty: an unreadable namespace and a Windows Server looked the same.
+
+**The collector** (the `defender_status` palette check in `windows-script.ts`; no new agent, catalog key or migration). `Get-Rem0tePalSecurityCenter` runs first, whether or not Defender answers. It reads `AntiVirusProduct`, `AntiSpywareProduct` and `FirewallProduct`, at most eight of each, with the display name and `productState` only. No path, GUID or timestamp is read. Windows Server (`Win32_OperatingSystem.ProductType` not 1), or an *Invalid namespace* error, is `not_available`. Microsoft's Security Center API lists no supported server edition, so the console says "not available on this edition" and never "none installed". Any other failure is `unreadable`, with its error. No catch is empty, so the PSScriptAnalyzer warning count goes down by one (the baseline of 313 may only fall). The sanitiser keeps `securityCenter: { state, error, antivirus, antispyware, firewall }` plus 0.76's `securityCenterRead` and `registeredAntivirus` for older readers.
+
+**Decoding `productState` is unofficial.** Microsoft does not document how root/SecurityCenter2's `productState` is laid out. The documented Security Center API (`iwscapi.h`, `IWscProduct`, `WSC_SECURITY_PRODUCT_STATE`: on 0, off 1, snoozed 2, expired 3) uses different values and is not this number. `interpret.ts decodeProductState` follows the community reading:
+
+- bits 12–15 are the scanner: 1 means on and 0 means off;
+- bits 8–11 are 1 for Microsoft's own product and 0 for another vendor's;
+- bits 0–7 are the signatures: 0x00 up to date, 0x10 out of date.
+
+Any other value is shown as *not recognised* and is never counted as on. The reading was checked only against example values these sources publish: Defender 0x061100 (on, up to date), 0x060100 (off) and 0x061110 (out of date); Trend Micro 266240 = 0x041000 (on) and 262144 = 0x040000 (off). Sources:
+
+- Microsoft Learn, *WSC_SECURITY_PRODUCT_STATE enumeration (iwscapi.h)*, https://learn.microsoft.com/en-us/windows/win32/api/iwscapi/ne-iwscapi-wsc_security_product_state ("Minimum supported server: None supported");
+- OPSWAT, *Windows Security Center: Fooling WMI Consumers*, https://www.opswat.com/blog/windows-security-center-fooling-wmi-consumers (productState values are undocumented, and an administrator can register a product that does not exist);
+- A. Jacas, *How to get Antivirus information with WMI (VBScript)*, MSDN blogs, 2008, https://blogs.msdn.microsoft.com/alejacma/2008/05/12/how-to-get-antivirus-information-with-wmi-vbscript (262144 and 266240);
+- the PowerShell gist https://gist.github.com/MauRiEEZZZ/3adb7fe04a7cdbf7538a55720299b888 (the 0x0000F000 product-state mask);
+- Fortinet Community, *Understanding how zero trust tags for Antivirus…*, https://community.fortinet.com/t5/FortiClient/Technical-Tip-Understanding-how-zero-trust-tags-for-Antivirus/ta-p/307650 (266240 means enabled and up to date).
+
+**The judgement.** When Defender's real-time protection is not on and a third-party product (Defender's own entry is left out by name) reports its scanner on:
+
+- real-time protection passes, naming the product (*Defender's real-time protection is off; Contoso Endpoint reports real-time protection on (Windows Security Center).*);
+- signatures pass or fail on the product's own signature state, or are unknown when that state is not recognised;
+- the scan is *unknown*, because Security Center reports no scan time;
+- Defender tamper protection is *not applicable*, unless Defender is passive (Defender for Endpoint), which still needs it.
+
+A product registered but reporting off, a state that is not recognised, or no state at all fails real-time protection, and the failure names each product and what it reported. A Defender that did not answer is judged the same way. When Defender is on, nothing changes. The findings judged on Defender keep their 0.76 words and basis, so their fingerprints, and any exception on them, do not move. A finding judged on a third-party product carries `product` in its basis, and `providerOf` names it as *Contoso Endpoint (Windows Security Center)* in place of Microsoft Defender Antivirus, on the device's Security tab and in the Center's findings list. Windows Server is judged on Defender as before, because Server has no Security Center (`sec.third-party-av-server`).
+
+**The console.** The device's Security tab has a new **Antivirus registered with Windows** card (`GET /endpoints/:id/security-findings` → `antivirusProducts`). It lists each product with its state and signatures in words (`StatusBadge`), the raw value, which product the findings were judged on and when it was read. It says that the decoding is unofficial, that a product removed without cleaning up can stay listed, that third-party firewalls are listed but not judged, and that this is not an EDR. The Diagnostics tab's Microsoft Defender result shows all three lists, including when Defender did not answer, and *Not available on this edition* on a Server.
+
+**Not an EDR.** Vendor EDR APIs (CrowdStrike Falcon, SentinelOne, Sophos Central, Microsoft Defender for Endpoint) need vendor tenants and API credentials Rem0te does not have. Nothing was built for them and nothing was simulated (`sec.edr-vendor-apis`, future, blocked). The README, `docs/security-center.md` and the new card now say plainly that Rem0te is not an EDR, MDR or antivirus and does not replace one. The About page's Security & Code Quality statement is the owner's (§13) and was not changed.
+
+**Checks changed in this commit, disclosed.** §256 is new. It checks the decoder and its "unofficial" comment, the protecting rule, the three PowerShell functions inside the palette (no empty catch, Server `not_available`), the sanitiser, both views' `providerOf` and the not-an-EDR wording. No existing check changed. §170's rule that `basis` appears only twice in the compliance service is why `providerOf` takes the stored row, not its basis.
+
+**Tests.** All fixtures are synthesized. No `productState` from a real Windows computer is in the repository, and nothing here has run on one.
+
+- `unit-security-av-products.mjs` (new, CI's `check` job, 60 tests): decoding; 15 judgement cases; the sanitiser; `providerOf`; the device view; the palette guard refusing `Set-CimInstance`, `Remove-CimInstance` and `Invoke-CimMethod`; and, under pwsh, the agent's own `Get-Rem0tePalDefender` against stub CIM and Defender cmdlets in six worlds (a client with a third-party antivirus, Defender alone, Server, Security Center unreadable, Defender not running, the namespace missing).
+- `e2e-security-av-products.mjs` (new, `run-e2e.sh`, 21 tests on a scratch database): the collector's result through the API to the stored findings, the device view, the Center's findings list and the posture's critical failures, then off, out of date, Defender not answering, Server and Linux.
+- Run against the base: on 0.253.2's code the same third-party reading fails all four Defender controls (*Off.*, *40 days old*); on this one it gives pass, not applicable, pass and unknown.
+
+Roadmap: `sec.edr-integrations` (partial, automated), `sec.av-products-windows-validation` (new, planned), `sec.edr-vendor-apis` (new, future), `sec.third-party-firewall-judgement` (new, planned), `sec.third-party-av-server` (new, planned)
+
+---
+
 ## [0.253.2] — 2026-12-21 · *Wicket*
 
 **Test fix only; nothing a user or an endpoint runs changes. The browser suite's device-groups check failed in three of its four combinations because of 0.247's own fixtures (`ops.e2e-ui-feature-upgrade-fixture-leak`).**
