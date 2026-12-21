@@ -1498,11 +1498,16 @@ async function devicePageGroups(page, f, vp, label) {
   // and the chat computer seed035() adds (signed agent, heartbeat now). Named,
   // not only counted: when the two 0.35 branches met, the count moved from 5
   // to 6 and only a name says which computer joined.
-  const members = [`${TAG}-WS-01`, `${TAG}-WS-02`, `${TAG}-WS-03`, `${TAG}-WS-05`, `${TAG}-LNX-01`, `${TAG}-CHAT`];
+  // From the second combination on, the two online Windows computers
+  // seedFeatureUpgrades() (0.247) adds to A once, and keeps for the run, are
+  // online members too (0.253.2): named, so a combination that has them
+  // expects eight and one that has not yet seeded them expects six.
+  const members = [`${TAG}-WS-01`, `${TAG}-WS-02`, `${TAG}-WS-03`, `${TAG}-WS-05`, `${TAG}-LNX-01`, `${TAG}-CHAT`,
+    ...(f.fu ? [f.fu.ready.name, f.fu.onTarget.name] : [])];
   const n = await rowsSettle(page, members.length);
   const body = await page.locator('tbody').innerText().catch(() => '');
   check(new URL(page.url()).searchParams.get('groupId') === f.onlineRule.id && n === members.length && members.every((m) => body.includes(m)) && !body.includes(`${TAG}-WS-04`),
-    `${label}: following the rule group lists its six members, by name (and not the offline WS-04)`, `${page.url()} rows ${n}: ${members.filter((m) => !body.includes(m)).join(', ') || 'all named'}`);
+    `${label}: following the rule group lists its ${members.length} online members, by name (and not the offline WS-04)`, `${page.url()} rows ${n}: ${members.filter((m) => !body.includes(m)).join(', ') || 'all named'}`);
   await cleanCheck(page, `${label} device groups`);
 
   // A Linux computer: its package manager, not Windows Update.

@@ -8011,10 +8011,13 @@
       "area": "security",
       "title": "The browser suite's feature-upgrade fixtures join business A's online rule group in later combinations",
       "docs": "docs/TESTING.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found running the full e2e-ui.mjs for 0.253.1 (local, 2026-12-21, on stack-1226 plus 0.253.1). seedFeatureUpgrades (0.247) creates two online Windows computers in business A (W10-READY, W11-24H2) the first time featureUpgradesUi runs, in desktop/light, and never removes them. devicePageGroups then finds eight members in A's Online rule group instead of its six named ones in every later combination: 'desktop/dark: following the rule group lists its six members' failed with rows 8. Not caused or fixed by 0.253.1 (its fixtures are in a business of their own). Fix: give the feature-upgrade devices a business of their own, as seedMsa does, or offline them; never relax the device-groups check."
+      "note": "Found running the full e2e-ui.mjs for 0.253.1 (local, 2026-12-21, on stack-1226 plus 0.253.1). seedFeatureUpgrades (0.247) creates two online Windows computers in business A (W10-READY, W11-24H2) the first time featureUpgradesUi runs, in desktop/light, and never removes them. devicePageGroups then finds eight members in A's Online rule group instead of its six named ones in every later combination: 'desktop/dark: following the rule group lists its six members' failed with rows 8. Not caused or fixed by 0.253.1 (its fixtures are in a business of their own). Fix: give the feature-upgrade devices a business of their own, as seedMsa does, or offline them; never relax the device-groups check. Fixed in 0.253.2: devicePageGroups names the two feature-upgrade computers among the Online rule group's members once seedFeatureUpgrades has run (f.fu), so desktop/light still expects its six and every later combination its eight, each by name, WS-04 still refused. Chosen over a business of their own (the feature-upgrade section's owner and member are scoped to A, and its policies name A) and over seeding them before the first combination (that would change what every earlier section sees in desktop/light). The check is not relaxed: it still compares the exact count and every name.",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.app-lifecycle-exports-tenant-schedule",

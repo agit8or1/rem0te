@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.253.2] — 2026-12-21 · *Wicket*
+
+**Test fix only; nothing a user or an endpoint runs changes. The browser suite's device-groups check failed in three of its four combinations because of 0.247's own fixtures (`ops.e2e-ui-feature-upgrade-fixture-leak`).**
+
+**What broke.** `seedFeatureUpgrades` (0.247, §246) creates two online Windows computers in business A, `W10-READY` and `W11-24H2`, the first time the Feature upgrades section runs (desktop/light), and keeps them for the run, as it caches them on `f.fu`. Business A's *Online* rule group matches every online computer in A, so in desktop/dark, phone/light and phone/dark, which open the device page before the Feature upgrades section, `devicePageGroups` found eight rows where it named six: "following the rule group lists its six members … rows 8". 0.253.1's agent found it running the full suite; it was not caused by 0.253.1, whose fixtures are in a business of their own. CI's `e2e` job does not finish on stacked pull requests, which is why it was not seen on #389.
+
+**The fix.** The check's member list adds the two computers' names when `f.fu` exists, as 0.35 added `CHAT` when that computer joined the group. Desktop/light still expects exactly six and every later combination exactly eight, each by name, and the offline `WS-04` is still refused; the count and the names are compared as before. A business of their own was not used because the Feature upgrades section's owner and member, and its policies, are A's; seeding the computers before the first combination was not used because it would change what every earlier section sees in desktop/light.
+
+**Tests.** The full `e2e-ui.mjs` run on a scratch database, all four combinations (results in the pull request).
+
+Roadmap: `ops.e2e-ui-feature-upgrade-fixture-leak` (complete, automated)
+
+---
+
 ## [0.253.1] — 2026-12-21 · *Wicket*
 
 **Test infrastructure only; nothing a user or an endpoint runs changes. The End of support view, its exports, "Schedule this export" and the device card now run in a real browser in CI (`sec.app-lifecycle-browser-test`), and the weekly quality run checks a rotating sample of end-to-end suites each alone on a fresh database, so a suite that relies on an earlier suite's leftovers is found (§255, `ops.e2e-alone-ci-sample`).**
