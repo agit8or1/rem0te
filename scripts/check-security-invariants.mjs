@@ -20335,6 +20335,46 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§249 No merge-conflict marker in a tracked file (0.248.2)');
 }
 
+{
+  // §250 (0.249): no window.prompt in the console; a reason is asked through the one confirmation dialog, with the API's own bounds.
+  const PROMPT = /(?<![\w.$])(?:window\.|globalThis\.|self\.)?prompt\(|\b(?:window|globalThis|self)\[\s*['"`]prompt['"`]\s*\]/;
+  const uncommented = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|[^:'"`\\])\/\/.*$/, '$1')).join('\n');
+  const callers = [];
+  for (const sub of ['app', 'components', 'lib', 'hooks']) {
+    for (const f of walk(`apps/web/${sub}`)) {
+      if (f === 'apps/web/lib/docs-content.generated.ts') continue;
+      if (PROMPT.test(uncommented(read(f)))) callers.push(f);
+    }
+  }
+  check('§250: no window.prompt (or a bare global prompt) anywhere in apps/web app/, components/, lib/ or hooks/',
+    callers.length === 0, `asks with the browser's prompt: ${callers.join(', ')}`);
+  const lib = read('apps/web/lib/reason-field.ts');
+  const dto = 'const ReasonDto = z.object({ reason: z.string().trim().min(3).max(300) }).strict();';
+  check('§250: the console\'s patching reason bounds are the API\'s ReasonDto (trimmed, 3 to 300) in all three services, counted in code points as zod does',
+    lib.includes('export const PATCHING_REASON_BOUNDS = { required: true, minLength: 3, maxLength: 300 } as const;')
+      && /const value = \(raw \?\? ''\)\.trim\(\);[\s\S]*?const used = Array\.from\(value\)\.length;/.test(lib)
+      && ['policies.service.ts', 'patching.service.ts', 'series.service.ts'].every((f) => read(`apps/api/src/patching/${f}`).includes(dto)), 'lib/reason-field.ts / patching services');
+  const provider = read('apps/web/components/providers/confirm-provider.tsx');
+  const dialog = read('apps/web/components/common/confirm-dialog.tsx');
+  check('§250: the dialog disables confirm until the reason fits, and the provider checks it again before answering (null otherwise)',
+    /const blocked = loading \|\| \(state !== null && !state\.ok\);/.test(dialog) && /disabled=\{blocked\}/.test(dialog)
+      && /r\.resolve\(ok && s\?\.ok \? s\.value : null\);/.test(provider), 'confirm-dialog.tsx / confirm-provider.tsx');
+  const rev = read('apps/web/app/(app)/patching/policies/[id]/page.tsx');
+  const dep = read('apps/web/app/(app)/patching/[id]/page.tsx');
+  const ret = read('apps/web/components/patching/company-policies.tsx');
+  check('§250: Revoke, Retire, and a deployment\'s pause, resume and cancel ask through useConfirm with those bounds; Revoke, Retire and cancel are destructive',
+    /confirmLabel: 'Revoke policy', destructive: true,\s*reason: \{[^}]*\.\.\.PATCHING_REASON_BOUNDS \}/.test(rev)
+      && /confirmLabel: 'Retire policy', destructive: true,\s*reason: \{[^}]*\.\.\.PATCHING_REASON_BOUNDS \}/.test(ret)
+      && /reason: \{ \.\.\.STATUS_ASK\[to\]\.reason, \.\.\.PATCHING_REASON_BOUNDS \}/.test(dep)
+      && /cancel: \{ title: '[^']+', description: '[^']+', confirmLabel: 'Cancel deployment', destructive: true,/.test(dep), 'patching pages');
+  check('§250: the design-drift check counts window.prompt with a ceiling of 0, CI runs the unit test, and the docs say it',
+    /windowPrompt: \/\(\?<!\[\\w\.\$\]\)\(\?:window\\\.\|globalThis\\\.\|self\\\.\)\?prompt\\\(\/g,/.test(read('scripts/check-design-tokens.mjs'))
+      && JSON.parse(read('scripts/design-drift.json')).ceilings.windowPrompt === 0
+      && /node --experimental-strip-types --no-warnings apps\/web\/scripts\/unit-reason-field\.mjs/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§250 (0.249)'), 'check-design-tokens.mjs / design-drift.json / ci.yml / security-invariants.md');
+  console.log('\n§250 No window.prompt in the console: a reason is asked in the confirmation dialog, with the API\'s bounds (0.249)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

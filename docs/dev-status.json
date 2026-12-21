@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.248.2",
+  "version": "0.249.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 521,
   "levels": {
     "implementation": {
-      "complete": 455,
+      "complete": 456,
       "substantial": 4,
       "partial": 1,
       "early": 0,
-      "not_started": 61
+      "not_started": 60
     },
     "testing": {
       "validated": 67,
-      "automated": 375,
-      "none": 79
+      "automated": 376,
+      "none": 78
     },
     "readiness": {
       "production": 52,
@@ -414,6 +414,7 @@
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
     "pm.feature-upgrade-console",
+    "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
     "dm.windows-agent-removal",
     "dm.agent-removed-on-device-page",
@@ -470,7 +471,6 @@
     "pm.feature-upgrade-policy",
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
-    "ux.patching-reason-prompts",
     "pm.user-deferral",
     "pm.update-rollback",
     "sw.third-party-catalog",
@@ -839,8 +839,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 81,
-      "development": 98,
-      "testing": 61,
+      "development": 100,
+      "testing": 62,
       "readiness": 29
     },
     {
@@ -4876,8 +4876,8 @@
       "id": "ux.patching-reason-prompts",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

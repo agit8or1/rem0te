@@ -5,6 +5,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.249.0] — 2026-12-21 · *Trellis*
+
+**Five patching actions used the browser's `window.prompt` to ask for a reason. They now ask in the console's own confirmation dialog, with a labelled field and the API's own limits. Revoke, Retire and Cancel are marked destructive, and the design-drift check and a new invariant (§250) keep `window.prompt` out of the console (`ux.patching-reason-prompts`).**
+
+**The symptom.** These actions asked for their audit reason with `window.prompt`:
+- **Revoke** on a patch policy's page (and on a feature upgrade policy's page, which reuses it);
+- **Pause**, **Resume** and **Cancel** on a deployment's page;
+- **Retire** on a company-wide or assignable policy.
+
+The browser's box ignored the theme and was never checked by axe. It could not show that Revoke, Retire and Cancel can't be undone. A reason under three characters was dropped without a word: the page simply did nothing. The client counted UTF-16 units while the API (zod 4) counts code points, so a short reason containing an emoji passed the client and came back as `INVALID_REQUEST`. `check-design-tokens.mjs` counted `window.confirm` but not `window.prompt`, so nothing flagged any of this.
+
+**The fix.**
+- `useConfirm()` (`components/providers/confirm-provider.tsx`) takes an optional `reason` field. This extends the one confirmation dialog; it is not a second dialog system. With a reason, the answer is the reason (trimmed), or `null` on Cancel, Escape or a click outside. Without one, it still answers `true` or `false`, so the existing callers are unchanged.
+- `ConfirmDialog` draws the field: a `<Label>` tied to a `<textarea>`, a line giving the limits and a count, and a problem line (`At least 3 characters.`) once something has been typed. The confirm button stays disabled until the reason fits. The provider checks it again before answering, so a reason that does not fit is never returned.
+- `apps/web/lib/reason-field.ts` is pure. `PATCHING_REASON_BOUNDS` (required, 3 to 300) is what all three services parse: `PatchPolicyService.revoke`, `PatchingService.setStatus` and `PatchSeriesService.retire` each use `z.string().trim().min(3).max(300)`. The length is counted in code points, as zod counts. The textarea's `maxLength` (UTF-16 units) only ever stops typing sooner than the server would refuse.
+- All five actions ask through it. Revoke, Retire and Cancel are `destructive`. Pause and Resume are not, because each undoes the other. The dialogs' text is what the services do; nothing is claimed beyond that.
+- **Server validation is unchanged.** The API still refuses a reason outside the bounds; the console now refuses it first and says why.
+- No other `window.prompt` existed in `apps/web`. The other reason forms (software deployments, automation schedules) were already inline forms.
+
+**The guards.**
+- `scripts/check-design-tokens.mjs` gains a `windowPrompt` measure: `window.`, `globalThis.` or `self.` `prompt(`, or a bare `prompt(`. Its ceiling in `design-drift.json` is 0. **This adds a rule.** It went in once the count was already 0, so it tightens and loosens nothing; no existing ceiling moved. Against 0.248.2's tree it fails with 3 calls in 3 files.
+- §250 (`check-security-invariants.mjs`) fails on any such call outside a comment in `apps/web` `app/`, `components/`, `lib/` or `hooks/`, including `window['prompt']`. It also checks:
+  - the bounds against the three services' DTO;
+  - the dialog's disabled button and the provider's re-check;
+  - the five call sites and their destructive flags;
+  - the drift ceiling, the CI step and the docs paragraph.
+
+  Against 0.248.2's tree it names the three files.
+
+**Debugging.** If a reason dialog's confirm button stays disabled, the hint under the field gives the limits and the count. The count is in code points and trimmed, so leading and trailing spaces don't count. If the API refuses a reason the console accepted, the bounds have drifted: `unit-reason-field.mjs` and §250 read them from the services and fail first. Use `useConfirm({ …, reason: { label, required, minLength, maxLength } })` for any new reason, and take its limits from the route's DTO.
+
+**Tests** (scratch API and database only, `rem0te_reasons_scratch`, `dist` and the web build from this tree):
+- `apps/web/scripts/unit-reason-field.mjs` (new, CI): 62 passed, 0 failed. It compares the console's rule with zod's, built from the bounds read out of the three services, over 28 inputs (whitespace, emoji, combining marks, 300 and 301 characters). It also checks the field's label, `maxLength`, `aria-required` and description, the disabled button, the provider's re-check, and the five call sites with their destructive flags. Against 0.248.2's call sites, 14 of its checks fail.
+- `e2e-ui.mjs` gains `reasonPromptsUi` (`UI_SECTIONS=reason-prompts`), which runs in every combination of the full suite. In all four combinations (desktop and phone, light and dark), as a Business Owner, it checks:
+  - each dialog's title and labelled field, and the destructive marking;
+  - `maxlength="300"` and `aria-required`;
+  - the confirm button disabled when empty and at two characters, with the reason given;
+  - axe finding nothing on the open dialog;
+  - Pause cancelled sending nothing;
+  - the reason sent being the one typed, trimmed;
+  - Pause and Resume going through with their audit rows and the page's "Paused: …";
+  - Cancel, Revoke (through step-up) and Retire (through step-up) refused because the record changed behind the page, with the server's words in the toast (`The deployment is canceled.`, `The policy is already revoked.`, `The policy is already retired.`);
+  - no browser dialog opened.
+
+  The section run: 265 passed, 3 failed. All three failures are whole-run checks that a sections-only run cannot meet: the "partial run" marker, `axe scanned 16 page views` against a floor of 40, and the MSA readiness check, which needs the device pages. The full `e2e-ui.mjs` was not run here; CI runs it.
+- `check-design-tokens.mjs`, `check-security-invariants.mjs`, `check-terminology.mjs`, `check-markdown-links.mjs`, `check-conflict-markers.mjs`, `check-versions.mjs`, `dev-status.mjs --check`, `roadmap-reconcile.mjs`, web `tsc --noEmit` and the full web and API `eslint` pass (see the report for each run).
+
+**Docs.** `staged-patching.md` (Pause, Resume and Cancel; Revoke; Retire), `patching-setup.md` (Revoke), `UI_DESIGN_SYSTEM.md` (the drift list, and asking for a reason), `docs/ux/SHARED_DESIGN_SYSTEM.md` and `COMPONENT_INVENTORY.md`, and §250 in `security-invariants.md`.
+
+Roadmap: `ux.patching-reason-prompts` (complete, automated)
+
+---
+
 ## [0.248.2] — 2026-12-21 · *Spindle*
 
 **Twenty stray merge-conflict lines are gone from this changelog, and CI now refuses any merge-conflict marker in a tracked file (§249).**

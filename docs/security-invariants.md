@@ -9053,4 +9053,35 @@ files are skipped. It runs its own self-test first. The check confirms the
 script reads `git ls-files`, keeps those two patterns and its self-test, and
 that CI runs it. Against 0.248.1's tree it names the twenty lines.
 
+§250 (0.249) is no `window.prompt` in the console (`ux.patching-reason-prompts`).
+Five patching actions asked for their audit reason with the browser's own
+prompt: a patch policy's Revoke, a deployment's Pause, Resume and Cancel, and
+a company-wide or assignable policy's Retire. It could not be themed, axe never
+saw it, it could not mark Revoke, Retire or Cancel as destructive, and a
+reason under three characters was dropped without a word (the page simply did
+nothing). The design-drift check counted `window.confirm` but not
+`window.prompt`. Now the one confirmation dialog (`useConfirm`) takes an
+optional `reason` field and answers with the reason or null. Its bounds come
+from `apps/web/lib/reason-field.ts` and are the API's own: the three services
+parse `{ reason: z.string().trim().min(3).max(300) }`, and zod 4 counts code
+points, so the console does too. The confirm button stays disabled until the
+reason fits, and the provider checks it again before answering. Nothing on
+the server changed: the API still refuses a reason outside those bounds.
+`scripts/check-design-tokens.mjs` gains a `windowPrompt` measure at a ceiling
+of 0. That is a new rule, added once the count was already 0, so it tightens
+and loosens nothing.
+
+Proof: `apps/web/scripts/unit-reason-field.mjs` (CI) compares the console's
+rule with zod's for 28 inputs (whitespace, emoji, 300 and 301
+characters) using the bounds read from the three services. The browser suite
+(`e2e-ui.mjs`, `UI_SECTIONS=reason-prompts`) opens each dialog, runs axe on
+it, enters a reason and sends it, then shows the server's refusal in its own
+words. This script checks that no file in `apps/web` `app/`, `components/`,
+`lib/` or `hooks/` calls `window.prompt`, `globalThis.prompt`, `self.prompt`
+or a bare `prompt(` outside a comment. It also checks that the bounds match
+the API's DTO, that the dialog and provider gate on them, that the five
+actions ask through `useConfirm` (destructive for Revoke, Retire and Cancel),
+and that the drift ceiling is 0. Against 0.248.2's tree it names the three
+files.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

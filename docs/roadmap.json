@@ -7566,10 +7566,14 @@
       "area": "console",
       "title": "Patching asks for revoke, retire, pause, resume and cancel reasons with the browser's prompt, not the console's dialog",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/unit-reason-field.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
       "readiness": "none",
-      "note": "Found building pm.feature-upgrade-console (0.247): the policy page's Revoke (patching/policies/[id]), a deployment's pause, resume and cancel (patching/[id]) and a company-wide policy's Retire (components/patching/company-policies.tsx) ask with window.prompt. It cannot be themed, is not checked by axe, says nothing about which action is destructive, and check-design-tokens counts window.confirm only. useConfirm has no text field, so the fix is a reason field in the console's dialog (or an inline reason form) used by all five. The feature upgrade policy page reuses the ordinary Revoke, so it has the same prompt."
+      "note": "Found building pm.feature-upgrade-console (0.247): the policy page's Revoke (patching/policies/[id]), a deployment's pause, resume and cancel (patching/[id]) and a company-wide policy's Retire (components/patching/company-policies.tsx) ask with window.prompt. It cannot be themed, is not checked by axe, says nothing about which action is destructive, and check-design-tokens counts window.confirm only. useConfirm has no text field, so the fix is a reason field in the console's dialog (or an inline reason form) used by all five. The feature upgrade policy page reuses the ordinary Revoke, so it has the same prompt. Done in 0.249.0 (§250): useConfirm takes an optional reason field (labelled, with its bounds and a count, the confirm button disabled until it fits, checked again by the provider before it answers), and the five actions ask through it with PATCHING_REASON_BOUNDS, which are the API's ReasonDto (trimmed, 3 to 300, counted in code points as zod 4 counts). Revoke, Retire and Cancel are marked destructive. The feature upgrade policy page's Revoke uses the same dialog. Server validation is unchanged. check-design-tokens.mjs gains windowPrompt at a ceiling of 0, a new rule added once the count was already 0. unit-reason-field.mjs (CI) checks the console's rule against zod for 28 inputs and checks the call sites; against 0.248.2's tree 14 of its checks fail. e2e-ui.mjs reasonPromptsUi (UI_SECTIONS=reason-prompts) checks each dialog with axe, a refused short reason, the trimmed reason sent, Pause and Resume going through, and the server's refusal shown for Cancel, Revoke and Retire. Readiness none: not deployed."
     },
     {
       "id": "docs.changelog-stray-merge-markers",

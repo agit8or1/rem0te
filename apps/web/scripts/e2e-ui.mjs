@@ -33,6 +33,14 @@
  * checks per device, proposing through the console's confirmation and
  * step-up to the server's refusal, and a view-only user offered no form.
  *
+ * 0.249: reason prompts (reasonPromptsUi): a deployment's Pause, Resume and
+ * Cancel, a patch policy's Revoke and an assignable policy's Retire ask for
+ * their reason in the console's confirmation dialog, never window.prompt:
+ * the field is labelled, axe finds nothing on the open dialog, the confirm
+ * button waits for 3 characters, the reason sent is the one typed (trimmed),
+ * Cancel, Revoke and Retire are marked destructive, and a refusal (the record
+ * changed behind the page) is shown in the server's words.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -2563,6 +2571,160 @@ async function featureUpgradesUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.249 (§250, ux.patching-reason-prompts): the five patching actions that
+ * need a reason ask for it in the console's confirmation dialog (useConfirm
+ * with a reason field), not window.prompt. For each: the dialog opens with a
+ * labelled field, axe finds nothing on it, the confirm button stays disabled
+ * under three characters, Cancel sends nothing, and the reason sent is the
+ * one typed, trimmed. Pause and Resume go through; Cancel, Revoke and Retire
+ * are marked destructive and, with the record changed behind the page, the
+ * server's refusal is shown in its own words. Fresh records each combination,
+ * made by the Business Owner who acts on them.
+ */
+async function seedReasonPrompts(f, label) {
+  const pp = apiRequire(path.join(API_DIR, 'dist/actions/patch-policy.js'));
+  const now = new Date();
+  const tag = `${TAG} reasons ${label}`;
+  const deployment = await prisma.patchDeployment.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${tag} deployment`, status: 'ACTIVE', staging: 'none',
+    updates: [{ updateId: '5a1b2c3d-0000-4000-8000-000000000249', revision: 201, kb: 'KB5044284', title: '2026-11 Cumulative Update for Windows 11 (KB5044284)' }],
+    rings: [{ endpointIds: [f.main.id] }], soakHours: 0, failureThreshold: 0, windowHours: 8, createdById: f.owner.id,
+  } });
+  const window = { days: ['sat'], start: '22:00', end: '23:59', timezone: 'UTC' };
+  const doc = {
+    schema: pp.POLICY_SCHEMA, policyId: randomBytes(16).toString('hex'), name: `${tag} policy`, businessId: f.A.id, businessName: f.A.name,
+    rings: [[{ endpointId: f.main.id, hostname: String(f.main.hostname ?? 'ui-main').slice(0, 64), rustdeskId: '123456789', deviceSecretSha256: 'a'.repeat(64) }]],
+    staging: 'none', allow: { classifications: ['0fa1201d-4330-4fa8-8ae9-b877473b6441'] }, soakHours: 0, failureThreshold: 0, window, reboot: 'never',
+    createdAt: now.toISOString(), expiry: 'never', createdBy: { userId: f.owner.id, name: 'UI owner' }, reason: 'e2e: a policy to revoke',
+  };
+  const parsed = pp.PolicyDoc.parse(doc);
+  const policy = await prisma.patchPolicy.create({ data: {
+    id: doc.policyId, tenantId: f.tenant.id, customerId: f.A.id, name: doc.name, document: parsed, digest: pp.policyDigest(parsed),
+    status: 'ACTIVE', approvalUrl: `https://approve.example.com/p/${doc.policyId}`, expiresAt: null, createdById: f.owner.id,
+  } });
+  const series = await prisma.patchPolicySeries.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, scope: 'assigned', name: `${tag} series`, createdById: f.owner.id,
+    settings: { allow: { classifications: ['0fa1201d-4330-4fa8-8ae9-b877473b6441'] }, soakHours: 0, failureThreshold: 0, window, reboot: 'never', reason: 'e2e: a policy to retire', staging: 'none' },
+  } });
+  return { deployment: deployment.id, policy: policy.id, series: series.id, seriesName: series.name };
+}
+
+async function reasonPromptsUi(browser, f, vp, theme, label) {
+  const r = await seedReasonPrompts(f, label);
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, reason prompts)`, theme);
+    let prompted = 0;
+    page.on('dialog', (d) => { prompted++; d.dismiss().catch(() => {}); });
+    const sent = [];
+    page.on('request', (q) => {
+      if (q.method() === 'POST' && /\/api\/v1\/patching\/(deployments\/[^/]+\/(pause|resume|cancel)|policies\/[^/]+\/revoke|series\/[^/]+\/retire)$/.test(q.url())) {
+        let body = null; try { body = q.postDataJSON(); } catch { body = '(unreadable)'; }
+        sent.push({ url: q.url(), body });
+      }
+    });
+    const ask = page.getByRole('dialog').filter({ has: page.getByTestId('confirm-reason') });
+    const toasts = page.locator('[role="region"][aria-label^="Notifications"]').first();
+    const toastSays = async (re) => {
+      await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[role="region"][aria-label^="Notifications"]')?.textContent ?? ''), re.source, { timeout: 15_000 }).catch(() => {});
+      return (await toasts.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    };
+    const refusals = (p) => stepUp403(p) || (p.kind === 'http' && p.status === 409 && /\/patching\/(deployments|policies|series)\//.test(String(p.url))) || (p.kind === 'console' && /409/.test(p.text));
+
+    /** Open the dialog from `button`, check it, and leave a valid reason typed. Returns the reason typed. */
+    const open = async (button, what, { title, field, confirm, destructive }) => {
+      await button.click();
+      await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+      const text = (await ask.innerText().catch(() => '')).replace(/\s+/g, ' ');
+      const box = ask.getByRole('textbox', { name: field });
+      const go_ = ask.getByRole('button', { name: confirm, exact: true });
+      check(text.includes(title) && await box.count() === 1, `${label}: ${what} opens the console's dialog with "${title}" and a field labelled "${field}"`, text.slice(0, 200));
+      check(await ask.getAttribute('data-destructive').catch(() => null) === (destructive ? 'yes' : 'no')
+        && (await go_.getAttribute('class').catch(() => '') ?? '').includes('destructive') === destructive,
+        `${label}: ${what} is ${destructive ? '' : 'not '}marked destructive`);
+      check(await box.getAttribute('maxlength').catch(() => null) === '300' && await box.getAttribute('aria-required').catch(() => null) === 'true',
+        `${label}: ${what}'s field is required and takes at most 300 characters, as the API`);
+      check(await go_.isDisabled().catch(() => false), `${label}: ${what} cannot be sent with no reason`);
+      await box.fill('ab');
+      check(await go_.isDisabled().catch(() => false) && /At least 3 characters\./.test(await ask.innerText().catch(() => '')), `${label}: ${what} cannot be sent with two characters, and says why`);
+      const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, sample: '' }]);
+      check(found.length === 0, `${label}: axe finds nothing on the ${what} dialog`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+      const why = `  e2e: ${what} from the console ${label}  `;
+      await box.fill(why);
+      check(await go_.isEnabled().catch(() => false), `${label}: ${what} can be sent once the reason has 3 characters`);
+      return { why: why.trim(), send: go_ };
+    };
+    const lastSent = (re) => [...sent].reverse().find((x) => re.test(x.url));
+
+    // ── A deployment: Pause (cancelled first, then sent), Resume, then Cancel refused ──
+    await go(page, `/patching/${r.deployment}`);
+    const main = page.locator('main');
+    const btn = (name) => main.getByRole('button', { name, exact: true }).first();
+    await btn('Pause').waitFor({ timeout: 15_000 }).catch(() => {});
+    const pause = { title: 'Pause this deployment?', field: 'Why pause it?', confirm: 'Pause', destructive: false };
+    await open(btn('Pause'), 'Pause', pause);
+    await ask.getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    await sleep(300);
+    check(sent.length === 0 && (await prisma.patchDeployment.findUnique({ where: { id: r.deployment } }))?.status === 'ACTIVE', `${label}: Pause cancelled sends nothing`);
+    let o = await open(btn('Pause'), 'Pause', pause);
+    await o.send.click();
+    await main.getByText(`Paused: ${o.why}`).waitFor({ timeout: 15_000 }).catch(() => {});
+    const paused = await prisma.patchDeployment.findUnique({ where: { id: r.deployment } });
+    check(paused?.status === 'PAUSED' && paused.pausedReason === o.why && lastSent(/\/pause$/)?.body?.reason === o.why,
+      `${label}: Pause sends the reason typed, trimmed; the deployment is paused with it and the page says so`, JSON.stringify({ status: paused?.status, reason: paused?.pausedReason, sent: lastSent(/\/pause$/)?.body }));
+    await btn('Resume').waitFor({ timeout: 15_000 }).catch(() => {});
+    o = await open(btn('Resume'), 'Resume', { title: 'Resume this deployment?', field: 'Why resume it?', confirm: 'Resume', destructive: false });
+    await o.send.click();
+    await btn('Pause').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await prisma.patchDeployment.findUnique({ where: { id: r.deployment } }))?.status === 'ACTIVE' && lastSent(/\/resume$/)?.body?.reason === o.why,
+      `${label}: Resume sends its reason and the deployment is active again`);
+    const audited = await prisma.activityLog.count({ where: { action: 'PATCH_DEPLOYMENT_UPDATED', resourceId: r.deployment } });
+    check(audited === 2, `${label}: pause and resume each wrote their audit row`, String(audited));
+    o = await open(btn('Cancel'), 'Cancel', { title: 'Cancel this deployment?', field: 'Why cancel it?', confirm: 'Cancel deployment', destructive: true });
+    await prisma.patchDeployment.update({ where: { id: r.deployment }, data: { status: 'CANCELED' } }); // behind the page
+    await o.send.click();
+    const t1 = await toastSays(/The deployment is canceled\./);
+    check(/Not changed/.test(t1) && /The deployment is canceled\./.test(t1) && lastSent(/\/cancel$/)?.body?.reason === o.why,
+      `${label}: Cancel sends its reason and, the deployment already cancelled, the server's refusal is shown in its words`, t1.slice(0, 300));
+    await noSideScroll(page, `${label} deployment reasons`);
+    await cleanCheck(page, `${label} deployment reasons`, refusals);
+
+    // ── A patch policy: Revoke, refused (revoked behind the page) ──
+    await forgetStepUp(page);
+    await go(page, `/patching/policies/${r.policy}`);
+    await btn('Revoke').waitFor({ timeout: 15_000 }).catch(() => {});
+    o = await open(btn('Revoke'), 'Revoke', { title: 'Revoke this policy?', field: 'Why revoke it?', confirm: 'Revoke policy', destructive: true });
+    await prisma.patchPolicy.update({ where: { id: r.policy }, data: { status: 'REVOKED', revokedAt: new Date(), revokedById: f.owner.id, revokeReason: 'e2e: revoked behind the page' } });
+    await o.send.click();
+    if (await stepUpDialog(page).waitFor({ timeout: 8_000 }).then(() => true).catch(() => false)) await confirmStepUp(page, label, 'revoking a patch policy');
+    const t2 = await toastSays(/The policy is already revoked\./);
+    const rev = await prisma.patchPolicy.findUnique({ where: { id: r.policy } });
+    check(/Not revoked/.test(t2) && /The policy is already revoked\./.test(t2) && lastSent(/\/revoke$/)?.body?.reason === o.why && rev?.revokeReason === 'e2e: revoked behind the page',
+      `${label}: Revoke sends its reason and, already revoked, the server's refusal is shown in its words; the record keeps its own reason`, t2.slice(0, 300));
+    await cleanCheck(page, `${label} policy revoke reason`, refusals);
+
+    // ── An assignable policy: Retire, refused (retired behind the page) ──
+    await forgetStepUp(page);
+    await go(page, '/patching');
+    const card = page.getByTestId('company-policies');
+    const row = card.locator('div.rounded-md.border', { hasText: r.seriesName }).first();
+    await row.waitFor({ timeout: 20_000 }).catch(() => {});
+    o = await open(row.getByRole('button', { name: 'Retire', exact: true }), 'Retire', { title: `Retire “${r.seriesName}”?`, field: 'Why retire it?', confirm: 'Retire policy', destructive: true });
+    await prisma.patchPolicySeries.update({ where: { id: r.series }, data: { status: 'retired', retiredAt: new Date(), retiredById: f.owner.id, retireReason: 'e2e: retired behind the page' } });
+    await o.send.click();
+    if (await stepUpDialog(page).waitFor({ timeout: 8_000 }).then(() => true).catch(() => false)) await confirmStepUp(page, label, 'retiring a patch policy');
+    const t3 = await toastSays(/The policy is already retired\./);
+    check(/Not retired/.test(t3) && /The policy is already retired\./.test(t3) && lastSent(/\/retire$/)?.body?.reason === o.why,
+      `${label}: Retire sends its reason and, already retired, the server's refusal is shown in its words`, t3.slice(0, 300));
+    await cleanCheck(page, `${label} policy retire reason`, refusals);
+    check(prompted === 0, `${label}: no browser dialog (prompt, confirm or alert) was opened`, String(prompted));
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -3227,6 +3389,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=reason-prompts (debugging, 0.249): only the patching reason dialogs; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'reason-prompts') { await reasonPromptsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -3306,6 +3470,7 @@ async function combo(browser, f, vp, theme) {
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
+    await reasonPromptsUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

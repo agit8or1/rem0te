@@ -10,9 +10,9 @@
 //    DEVIATIONS with its reason; anything else that differs fails.
 // 2. The counts COMPONENT_INVENTORY.md tracks may not rise: hex literals,
 //    amber / yellow / orange / emerald palette classes (status colours
-//    belong in text-status-*), text under 12 px, and window.confirm. The
-//    ceilings live in scripts/design-drift.json; --lower brings them down
-//    after a sweep and never raises one.
+//    belong in text-status-*), text under 12 px, window.confirm and (0.249)
+//    window.prompt. The ceilings live in scripts/design-drift.json; --lower
+//    brings them down after a sweep and never raises one.
 
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, dirname } from 'node:path';
@@ -144,6 +144,9 @@ const MEASURES = {
   textUnder12px: /\btext-\[(?:[0-9]|1[01])(?:\.\d+)?px\]/g,
   // window.confirm and the bare global confirm( (0.100: five of the thirteen were bare); never a method such as api.confirm(.
   windowConfirm: /(?<![\w.$])(?:window\.)?confirm\(/g,
+  // 0.249 (ux.patching-reason-prompts): window.prompt, and the bare global prompt( — a reason is asked through
+  // useConfirm({ reason }). Added at its ceiling of 0 after the last five were replaced; never a method such as ai.prompt(.
+  windowPrompt: /(?<![\w.$])(?:window\.|globalThis\.|self\.)?prompt\(/g,
 };
 // The generated docs bundle is prose; the design system's own showcase names colours on purpose.
 const SKIP = new Set(['lib/docs-content.generated.ts']);

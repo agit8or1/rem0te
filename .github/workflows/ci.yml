@@ -205,6 +205,10 @@ jobs:
       # refusal in the server's words. Pure, transpiled.
       - name: Feature upgrades console (unit)
         run: node apps/web/scripts/unit-feature-upgrades.mjs
+      # The confirmation dialog's reason field (0.249, §250): the API's own
+      # bounds (3 to 300, trimmed), checked against zod; no window.prompt.
+      - name: Confirmation reason field (unit)
+        run: node --experimental-strip-types --no-warnings apps/web/scripts/unit-reason-field.mjs
 
       - name: Remote support states (unit)
         run: node apps/web/scripts/unit-remote-states.mjs
