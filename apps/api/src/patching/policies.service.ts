@@ -32,6 +32,8 @@ import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
 import { bindingDigest, identityDigest } from '../enrollment/enrolment-identity';
 import { servicingEnded, servicingSentence, type ServicingEnded } from './os-servicing';
 import { featureUpgradeEligibility, type UpgradeEligibility, type UpgradeFacts } from './feature-upgrade';
+import { UserNoticeService } from './user-notice.service';
+import { NOTICE_WAIT_MS, UserNoticeInput, UserNoticeSettings, settingsInWords, settingsOf } from './user-deferral';
 
 /**
  * Automatic patch policies (v0.32).
@@ -94,6 +96,8 @@ export const CreatePolicyDto = z.object({
   expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional(),
   neverExpires: z.literal(true).optional(),
   reason: z.string().trim().min(3).max(500),
+  // 0.253 (§254): the portal's notice and deferral setting, kept beside the signed document. Absent or null: off.
+  userNotice: UserNoticeSettings.nullable().optional(),
 }).strict();
 
 /**
@@ -181,6 +185,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     private readonly updateTrust: UpdateTrustService,
     private readonly patching: PatchingService,
     private readonly expiry: PolicyExpiryService,
+    private readonly notices: UserNoticeService,
   ) {}
 
   // ── The sweep ─────────────────────────────────────────────────────────────
@@ -572,6 +577,25 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       }
       if (exclude.length === doc.rings[ring].length) return rec(false, 'kb_held', `No computer in ring ${ring} can take this deployment: ${exclude.map((x) => x.why).slice(0, 2).join('; ')}`, { deploymentId: d.id, ring });
     }
+    // 0.253 (§254): when the policy notifies before installs, each device's
+    // person is asked first. The ring waits while a notice is open in its
+    // round (bounded, NOTICE_WAIT_MS); a device deferred, or held until the
+    // deadline because no one could be notified, is left out with why; at the
+    // deadline it goes ahead. The canary cannot be left out, so a deferred
+    // canary holds the ring, as any canary not ready does.
+    {
+      const waiting: string[] = [];
+      for (const c of doc.rings[ring]) {
+        if (exclude.some((x) => x.endpointId === c.endpointId)) continue;
+        const g = await this.notices.gate(r, c.endpointId, 'install', now);
+        if (g.go === 'wait') waiting.push(`${c.hostname}: ${g.why}`);
+        else if (g.go === 'exclude') exclude.push({ endpointId: c.endpointId, why: g.why.slice(0, 200) });
+      }
+      if (waiting.length) return rec(true, 'awaiting_person', `Ring ${ring} waits for the person at ${waiting.length} device(s) to answer the notice (at most ${NOTICE_WAIT_MS / 60_000} minutes a round): ${waiting.slice(0, 2).join('; ')}`, { deploymentId: d.id, ring }, false);
+      const canaryOut = canary && ring === 0 ? exclude.find((x) => x.endpointId === doc.rings[0][0].endpointId) : undefined;
+      if (canaryOut) return rec(false, 'canary_deferred', `The canary, ${doc.rings[0][0].hostname}: ${canaryOut.why}`, { deploymentId: d.id, ring });
+      if (exclude.length === doc.rings[ring].length) return rec(false, 'ring_deferred', `No device in ring ${ring} can be planned now: ${exclude.map((x) => x.why).slice(0, 2).join('; ')}`, { deploymentId: d.id, ring });
+    }
     try {
       const out = await this.patching.requestRing(actor, d.id, ring, { reason: `Patch policy "${doc.name}", window ${windowKey}`.slice(0, 400), exclude }, {
         policyId: r.id, name: doc.name, digest: r.digest, allow: allowParams(doc.allow), window: { notBefore: now, notAfter },
@@ -665,6 +689,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (await this.restartSkip(r, rule, c)) return;
+    // 0.253 (§254): the person at the device first, when the policy notifies before restarts: wait (bounded), deferred, or go ahead.
+    if ((await this.notices.gate(r, c.endpointId, 'restart', now)).go !== 'proceed') return;
     const attempt = (last?.attempt ?? 0) + 1;
     let row: { id: string };
     try {
@@ -936,6 +962,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
           ...(exception ?? {}),
           ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedesId: series.supersedesId } : {}),
           kind: feature ? 'feature_upgrade' : 'patch',
+          // 0.253 (§254): a hand-made policy's own setting; a revision reads its series'.
+          ...(!feature && !series && settingsOf(dto.userNotice ?? null) ? { userNotice: dto.userNotice as unknown as Prisma.InputJsonValue } : {}),
         },
       }),
       // 0.50: which computers it names, not yet live (goLive, or a series promotion).
@@ -945,7 +973,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     await this.goLive(row);
     await this.audit.log({
       tenantId: tenantId ?? undefined, customerId: dto.businessId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_POLICY_CREATED', resource: 'patch_policy', resourceId: row.id,
-      meta: { name: dto.name, digest, approval: sub.body.direct === true ? 'direct' : 'signed', kind: feature ? 'feature_upgrade' : 'patch', ...(feature ? { featureUpgrade: feature, eligibility } : {}), ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedes: series.supersedesId } : {}), rings: rings.map((x) => x.length), staging: dto.staging, allow: allowParams(dto.allow), window: dto.window, soakHours: dto.soakHours, failureThreshold: dto.failureThreshold, reboot: dto.reboot, restart: dto.restart ?? null, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, ...(exception ? { neverExpireException: true, reviewDueAt: exception.reviewDueAt.toISOString() } : {}), reason: dto.reason },
+      meta: { name: dto.name, digest, approval: sub.body.direct === true ? 'direct' : 'signed', kind: feature ? 'feature_upgrade' : 'patch', ...(feature ? { featureUpgrade: feature, eligibility } : {}), ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedes: series.supersedesId } : {}), rings: rings.map((x) => x.length), staging: dto.staging, allow: allowParams(dto.allow), window: dto.window, soakHours: dto.soakHours, failureThreshold: dto.failureThreshold, reboot: dto.reboot, restart: dto.restart ?? null, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), userNotice: !feature && !series ? settingsOf(dto.userNotice ?? null) : null, expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, ...(exception ? { neverExpireException: true, reviewDueAt: exception.reviewDueAt.toISOString() } : {}), reason: dto.reason },
     });
     return this.detail(actor, row.id, now);
   }
@@ -1165,6 +1193,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       computerStates: await this.computerStates(doc, deployments[0]?.id ?? null, now),
       sweep: { enabled: PatchPolicyService.sweepEnabled(), everySeconds: PatchPolicyService.sweepSeconds() },
       mayRevoke: this.mayManage(actor, r) && !['REVOKED', 'REJECTED', 'EXPIRED'].includes(r.status),
+      // 0.253 (§254): notices to the person at the device and deferral limits (the series' for a revision), and what came of them.
+      ...(await this.userNoticeView(actor, r, now)),
     };
   }
 
@@ -1204,6 +1234,42 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
 
   private mayManage(actor: ActorContext, r: PatchPolicy) {
     return actor.isPlatformAdmin || r.createdById === actor.userId || (!actor.technician && actor.businessId === r.customerId && this.acl.isBusinessOwner(actor));
+  }
+
+  private async userNoticeView(actor: ActorContext, r: PatchPolicy, now: Date) {
+    const settings = r.kind === 'patch' ? await this.notices.settingsFor(r) : null;
+    return {
+      userNotice: settings, userNoticeWords: settingsInWords(settings), userNoticeFrom: r.seriesId ? 'series' as const : 'policy' as const,
+      mayChangeUserNotice: r.kind === 'patch' && this.mayManage(actor, r) && !['REVOKED', 'REJECTED', 'EXPIRED'].includes(r.status),
+      userNotices: r.kind === 'patch' ? await this.notices.forPolicy(r.id, now) : [],
+    };
+  }
+
+  /**
+   * 0.253 (§254): change the notice and deferral setting. The portal's own
+   * setting, beside the signed document (it can only hold a device back from
+   * a plan), so no new approval; a fresh sign-in and the same people as
+   * revoking, and audited with before and after. A series revision's setting
+   * is its series', so every later revision keeps it. An open notice keeps
+   * its deadline; the new limits apply to its next deferral.
+   */
+  async setUserNotice(actor: ActorContext, id: string, raw: unknown) {
+    const dto = UserNoticeInput.safeParse(raw ?? {});
+    if (!dto.success) this.bad('INVALID_REQUEST', dto.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    const r = await this.scoped(actor, id);
+    if (!this.mayManage(actor, r)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Only whoever created the policy, a Business Owner of this customer or a Platform Admin can change its notices.' });
+    if (r.kind !== 'patch') this.bad('NOT_A_PATCH_POLICY', 'A feature upgrade policy never installs in this version; it has no notices.');
+    if (['REVOKED', 'REJECTED', 'EXPIRED'].includes(r.status)) throw new ConflictException({ code: 'NOT_ALLOWED_NOW', message: `The policy is ${r.status.toLowerCase()}.` });
+    const before = await this.notices.settingsFor(r);
+    const next = settingsOf(dto.data!.userNotice);
+    const value = next ? (next as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+    if (r.seriesId) await this.prisma.patchPolicySeries.update({ where: { id: r.seriesId }, data: { userNotice: value } });
+    else await this.prisma.patchPolicy.update({ where: { id: r.id }, data: { userNotice: value } });
+    await this.audit.log({
+      tenantId: r.tenantId ?? undefined, customerId: r.customerId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_USER_NOTICE_SETTINGS_CHANGED', resource: 'patch_policy', resourceId: r.id,
+      meta: { before, after: next, ...(r.seriesId ? { seriesId: r.seriesId } : {}) },
+    });
+    return { userNotice: next, userNoticeWords: settingsInWords(next) };
   }
 
   /** Revoke: the portal stops at once; the signer is told now and on every sweep until it confirms. One-way. */

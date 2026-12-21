@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, Length, Matches, MaxLength, ValidateIf,
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Public } from '../common/decorators/public.decorator';
@@ -50,6 +50,13 @@ export class TrayStatusDto extends TrayAuthDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) delivered?: string[];
 }
 export class TrayCodeDto extends TrayAuthDto {}
+/** 0.253 (§254): checked again, strictly, by UserNoticeService.answer. */
+export class TrayNoticeDto extends TrayAuthDto {
+  @IsString() @Length(20, 40) noticeId!: string;
+  @IsInt() @Min(0) @Max(10) round!: number;
+  @IsIn(['shown', 'defer', 'continue', 'cannot_show']) answer!: string;
+  @IsOptional() @IsString() @MaxLength(400) reason?: string;
+}
 export class TraySupportDto extends TrayAuthDto {
   @IsString() @Length(1, 8000) description!: string;
   // Checked by usageSample() / screenshot(): numbers in range, an inert charset, a real JPEG or PNG.
@@ -132,6 +139,16 @@ export class TrayDeviceController {
   async supportRequest(@Body() dto: TraySupportDto) {
     const dev = await this.tray.identify(dto);
     return { success: true, data: await this.tray.supportRequest(dev, dto) };
+  }
+
+  /** 0.253 (§254): what the person at the device did with a patch notice: shown, defer, continue, or could not show. The API decides every deferral. */
+  @Post('notice')
+  @Public()
+  @RateLimit(30)
+  @HttpCode(HttpStatus.OK)
+  async notice(@Body() dto: TrayNoticeDto) {
+    const dev = await this.tray.identify(dto);
+    return { success: true, data: await this.tray.notice(dev, dto) };
   }
 
   @Post('self-help/begin')

@@ -423,8 +423,9 @@ check(
   // uninstall (§ 40). The list is exact and ordered: anything further is a
   // review.
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
-  // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
+  // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
+  // 0.252 windows.update.uninstall (§253).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -450,7 +451,9 @@ check(
     // 0.45: a service, its display name, an operation and a start type; a process id, name and creation time (§ 60).
     /ParamsOK:\s+serviceControlParamsOK,/, /ParamsOK:\s+processStopParamsOK,/,
     // 0.250: RustDesk kept or removed, nothing else (§251).
-    /ParamsOK:\s+agentRemoveParamsOK,/];
+    /ParamsOK:\s+agentRemoveParamsOK,/,
+    // 0.252: one KB number, nothing else (§253).
+    /ParamsOK:\s+updateUninstallParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -501,8 +504,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 11 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 12 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -4819,6 +4822,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'remote-ops/terminal.service.ts': ['terminal.open'],
     // 0.250 (§251): asking for the agent to be removed from a device.
     'agent-removal/agent-removal.service.ts': ['agent.remove'],
+    // 0.252 (§253): asking for an installed update to be uninstalled from a device.
+    'update-uninstall/update-uninstall.service.ts': ['update.uninstall'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -8062,7 +8067,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250) says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8079,7 +8084,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -19381,11 +19386,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§225: it reads the repository only, calls security-scans.yml rather than copying it, and that workflow accepts the call',
     /^permissions:\n {2}contents: read\n\n/m.test(wq) && /uses: \.\/\.github\/workflows\/security-scans\.yml/.test(wqJob('scans'))
       && /^ {2}workflow_call:\s*$/m.test(/^on:\n([\s\S]*?)\n(?=\S)/m.exec(read('.github/workflows/security-scans.yml'))?.[1] ?? '')
-      && ['dependencies', 'maintainability', 'regression', 'report'].every((j) => /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(wqJob(j))),
+      && ['dependencies', 'maintainability', 'regression', 'alone-sample', 'report'].every((j) => /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(wqJob(j))),
     'weekly-quality.yml jobs');
   const rep = wqJob('report');
   check('§225: the report job runs whatever happened before it, is given every job\'s result, and keeps quality-report.json for 30 days',
-    /needs: \[scans, dependencies, maintainability, regression\]/.test(rep) && /if: \$\{\{ always\(\) \}\}/.test(rep)
+    /needs: \[scans, dependencies, maintainability, regression, alone-sample\]/.test(rep) && /if: \$\{\{ always\(\) \}\}/.test(rep)
       && /NEEDS_JSON: \$\{\{ toJSON\(needs\) \}\}/.test(rep) && /node scripts\/quality-report\.mjs --results/.test(rep)
       && /name: quality-report\n[\s\S]*?retention-days: 30/.test(rep) && !/continue-on-error/.test(/- name: Report\n[\s\S]*?(?=\n {6}- |$)/.exec(rep)?.[0] ?? 'continue-on-error'),
     'weekly-quality.yml report');
@@ -20570,6 +20575,195 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /### Exporting and scheduling it \(0\.251\)/.test(read('docs/vulnerabilities.md')) && /### The end-of-support exports \(0\.251\)/.test(read('docs/security-reports.md')),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§252 Application end of support exported, scheduled and printed: the view\'s scope, Unknown kept Unknown (0.251)');
+}
+
+{
+  // §253 (0.252): uninstalling an installed Windows update as the approved action windows.update.uninstall@1 (pm.update-rollback).
+  // One KB, two approvers, never direct on the agent, decided from DISM and the manifests, one dism.exe exec site, never wusa, "succeeded" only after a fresh list.
+  const GO = 'tools/windows-installer';
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read(`${GO}/internal/action/catalog.go`);
+  const uu = read(`${GO}/internal/action/updateuninstall.go`);
+  const uuWin = read(`${GO}/update_uninstall_windows.go`);
+  const stripGo = (x) => x.replace(/\/\/.*$/gm, '');
+  const entry = (tsCat.match(/export const UPDATE_UNINSTALL: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.update.uninstall"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.update.uninstall"')));
+  const tsKB = (tsCat.match(/export const UNINSTALL_KB_RE = \/(.+)\/;/) ?? [])[1];
+  const goKB = (uu.match(/UninstallKBRE = regexp\.MustCompile\(`([^`]+)`\)/) ?? [])[1];
+  check('§253: the portal\'s entry is one KB, high impact anywhere, one device, not direct, not offered to ClientSt0r, safe to repeat, no rollback, and carries neither neverDirect nor destructive (§251\'s)',
+    /export const UpdateUninstallParams = z\.object\(\{ kb: z\.string\(\)\.regex\(UNINSTALL_KB_RE\) \}\)\.strict\(\);/.test(tsCat)
+      && /\n {2}params: UpdateUninstallParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: true, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && !/neverDirect|destructive/.test(entry)
+      && /rollback: \{ kind: 'inverse', via: 'windows\.update\.uninstall', /.test(tsCat), 'actions/catalog.ts UPDATE_UNINSTALL');
+  check('§253: the KB pattern is the same on both sides, and the agent\'s entry takes exactly it, high impact anywhere, one device, its precheck refusing a direct plan before anything else',
+    tsKB === '^KB[1-9][0-9]{5,7}$' && goKB === tsKB
+      && /func UpdateUninstallParams\(p map\[string\]any\) \(string, error\) \{\s*if !exactKeys\(p, "kb"\) \{[\s\S]{0,200}kb, ok := strField\(p, "kb"\)\s*if !ok \|\| !UninstallKBRE\.MatchString\(kb\) \{/.test(uu)
+      && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+updateUninstallPrecheck,/.test(goEntry) && /Repeatable:\s+true,/.test(goEntry)
+      && /func updateUninstallPrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(uu), `portal ${tsKB}, agent ${goKB}`);
+  const dec = uu.slice(uu.indexOf('func decideUninstall('), uu.indexOf('func updateUninstallPrecheck('));
+  const exe = uu.slice(uu.indexOf('func uninstallUpdate('), uu.indexOf('func updateUninstallInterrupted('));
+  check('§253: the agent refuses what Windows cannot remove (permanent and servicing stack, not installed, ambiguous, unreadable manifest, not an update) before anything runs, and never uses wusa',
+    ['"not_found"', '"not_installed"', '"ambiguous"', '"manifest_unreadable"', '"not_an_update"', '"permanent"', '"uninstall_pending"', '"servicing_unreadable"'].every((r) => dec.includes(`Reason: ${r}`))
+      && /p\.Manifest\.Permanent \|\| strings\.Contains\(strings\.ToLower\(p\.Identity\), "servicingstack"\)/.test(dec) && !/RemovePackage/.test(dec)
+      && !/wusa/i.test(stripGo(uu) + stripGo(uuWin)) && !/"os\/exec"|exec\.Command/.test(uu), 'updateuninstall.go decideUninstall');
+  check('§253: "succeeded" only after a fresh list no longer shows the package; an unreadable list is uncertain; a restart asked for is restart_required; it never restarts',
+    exe.indexOf('decideUninstall(o, kb, r.Observed)') > 0 && exe.indexOf('decideUninstall(o, kb, r.Observed)') < exe.indexOf('o.Servicing.RemovePackage(')
+      && (exe.match(/o\.Servicing\.RemovePackage\(/g) ?? []).length === 1 && exe.indexOf('after := packageStateNow(o, pkg.Identity)') > exe.indexOf('o.Servicing.RemovePackage(')
+      && /case after == "unknown":\s*r\.Outcome, r\.Reason, r\.Detail = "uncertain", "unverified"/.test(exe)
+      && exe.indexOf('case after == "unknown":') < exe.indexOf('r.Outcome, r.Detail = "succeeded"') && exe.indexOf('case restart:') < exe.indexOf('r.Outcome, r.Detail = "succeeded"')
+      && /return \[\]string\{"\/English", "\/Online", "\/Remove-Package", "\/PackageName:" \+ identity, "\/Quiet", "\/NoRestart"\}/.test(uu)
+      && /return \[\]string\{"\/English", "\/Online", "\/Get-Packages", "\/Format:Table"\}/.test(uu), 'updateuninstall.go uninstallUpdate / DismRemoveArgs');
+  check('§253: one exec site on Windows: System32\'s dism.exe with the closed argument lists, a package identity checked again before removal and before a manifest path is built',
+    (uuWin.match(/exec\.Command(?:Context)?\(/g) ?? []).length === 1 && /cmd := exec\.CommandContext\(ctx, path, args\.\.\.\)/.test(uuWin) && /path := filepath\.Join\(d, "dism\.exe"\)/.test(uuWin)
+      && /d, err := windows\.GetSystemDirectory\(\)/.test(uuWin) && (uuWin.match(/runDism\(/g) ?? []).length === 3
+      && /runDism\(action\.DismListArgs\(\), dismListTimeout\)/.test(uuWin) && /runDism\(action\.DismRemoveArgs\(identity\), timeout\)/.test(uuWin)
+      && (uuWin.match(/if !action\.PackageIdentityRE\.MatchString\(identity\) \{/g) ?? []).length === 2
+      && /o\.Servicing = winServicing\{\}/.test(read(`${GO}/action_windows.go`)), 'update_uninstall_windows.go / action_windows.go');
+  const svc = read('apps/api/src/update-uninstall/update-uninstall.service.ts');
+  const ctl = read('apps/api/src/update-uninstall/update-uninstall.controller.ts');
+  const reqFn = svc.slice(svc.indexOf('async request('));
+  check('§253: the request is refused in direct mode, needs a fresh confirmation when update.uninstall asks (off by default), names only a KB the device lists installed, and goes through createPlan only',
+    /@StepUp\('update\.uninstall', 'actions\.direct'\)\n@SignedApproval\('plan'\)/.test(ctl) && /@RequireCapability\(CAP\.COMPUTERS_VIEW\)\n {2}@RateLimit\(5\)/.test(ctl)
+      && /if \(approval === 'direct'\) return no\(/.test(svc)
+      && reqFn.indexOf("assertFresh(freshMethod, { action: 'update.uninstall'") > 0 && reqFn.indexOf("assertFresh(freshMethod, { action: 'update.uninstall'") < reqFn.indexOf('this.actions.createPlan(')
+      && reqFn.indexOf("code: 'UPDATE_NOT_INSTALLED'") < reqFn.indexOf('this.actions.createPlan(')
+      && /action: UPDATE_UNINSTALL, endpointIds: \[endpointId\], params: \{ kb: p\.data\.kb \}/.test(reqFn) && !/actionJob\.(create|update)|signer\.submit/.test(svc)
+      && /\{ key: 'update\.uninstall', group: 'Patching & updates', label: '[^']+', default: 'off',/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'update-uninstall.service.ts / controller / confirm-catalog.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), md = read('docs/security-invariants.md');
+  check('§253: CI runs the Go and unit tests, run-e2e.sh the suite, the scan register holds the exec site, and the docs say it has not run on a real Windows computer',
+    existsSync(join(ROOT, `${GO}/internal/action/updateuninstall_test.go`)) && /internal\/action\/updateuninstall_test\.go/.test(ci) && /node apps\/api\/scripts\/unit-update-uninstall\.mjs/.test(ci)
+      && /run update-uninstall node scripts\/e2e-update-uninstall\.mjs/.test(run)
+      && /"path": "tools\/windows-installer\/update_uninstall_windows\.go", "count": 1/.test(read('.scan-exceptions.json').replace(/\s+/g, ' ').replace(/" ,/g, '",'))
+      && md.includes('§253 (0.252)') && md.slice(md.indexOf('§253 (0.252)'), md.indexOf('§253 (0.252)') + 4000).includes('**No update has been uninstalled by it on a real Windows computer.**')
+      && /## Uninstalling an installed update \(0\.252\)/.test(read('docs/approved-actions.md')), 'tests / scan register / docs');
+  console.log('\n§253 Uninstalling an installed Windows update: one KB, two approvers, decided from DISM on the device, verified afterwards (0.252)');
+}
+
+{
+  // §254 (0.253): notices to the person at the device before a patch policy installs or restarts, and deferral limits (pm.user-deferral).
+  // The setting only holds a device back; the API decides every deferral; a notice no tray showed is never "notified"; every deferral and forced go-ahead is audited, never with the Windows account.
+  const J = JSON.stringify;
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const fn = (src, sig) => (src.match(new RegExp(`\\n {2}(?:private )?(?:async )?${sig}\\([\\s\\S]*?\\n {2}\\}\\n`)) ?? [''])[0];
+  const lib = strip(read('apps/api/src/patching/user-deferral.ts'));
+  const svc = strip(read('apps/api/src/patching/user-notice.service.ts'));
+  const pol = strip(read('apps/api/src/patching/policies.service.ts'));
+  const pp = read('apps/api/src/actions/patch-policy.ts');
+  const ctl = strip(read('apps/api/src/patching/patching.controller.ts'));
+  const tsv = strip(read('apps/api/src/tray/tray.service.ts'));
+  const ra = read('apps/api/src/common/route-access.ts');
+  const sql = read('apps/api/prisma/migrations/0201_patch_user_deferral/migration.sql');
+  const proto = read('tools/windows-installer/internal/tray/protocol.go');
+  const serve = read('tools/windows-installer/internal/tray/serve.go');
+  const trayMain = read('tools/windows-installer/cmd/rem0te-tray/main_windows.go');
+  const gate = fn(svc, 'gate'), answer = fn(svc, 'answer'), forTray = fn(svc, 'forTray');
+  check('§254: the setting is beside the signed document, never in it; anything unreadable is off; a revision reads its series\'; off is today\'s behaviour',
+    !/userNotice/.test(pp) && /\.\.\.\(!feature && !series && settingsOf\(dto\.userNotice \?\? null\) \? \{ userNotice: dto\.userNotice as unknown as Prisma\.InputJsonValue \} : \{\}\),/.test(pol)
+      && /const p = UserNoticeSettings\.safeParse\(raw\);\s*return p\.success && \(p\.data\.install \|\| p\.data\.restart\) \? p\.data : null;/.test(lib)
+      && /if \(r\.seriesId\) \{[\s\S]{0,200}patchPolicySeries\.findUnique[\s\S]{0,200}return settingsOf\(s\?\.userNotice \?\? null\);\s*\}\s*return settingsOf\(r\.userNotice\);/.test(svc)
+      && /if \(!noticeFor\(s, kind\)\) return \{ go: 'proceed', resolve: n \? 'notices_off' : null/.test(lib)
+      && /ALTER TABLE "PatchPolicy" ADD COLUMN "userNotice" JSONB;/.test(sql) && !/^\s*(UPDATE|DELETE FROM)\b/im.test(sql),
+    'patch-policy.ts / policies.service.ts admit / user-deferral.ts settingsOf / user-notice.service.ts settingsFor / 0201');
+  check('§254: changing it needs the people who may revoke and a fresh sign-in (patching.policy), and is audited with before and after',
+    /@StepUp\('patching\.policy'\)\s*@Put\('patching\/policies\/:id\/user-notice'\)\s*@RateLimit\(20\)\s*async setUserNotice\([^\n]*\) \{\s*this\.fresh\(req\);/.test(ctl)
+      && inOrder(fn(pol, 'setUserNotice'), 'const r = await this.scoped(actor, id);', 'if (!this.mayManage(actor, r))', "if (r.kind !== 'patch')", "action: 'PATCH_USER_NOTICE_SETTINGS_CHANGED'", 'meta: { before, after: next')
+      && /setUserNotice: 'service',\s*endpointNotices: 'service',/.test(ra),
+    'patching.controller.ts / policies.service.ts setUserNotice / route-access.ts');
+  check('§254: the API decides every deferral (decideDeferral: shown, count, deadline, clamped to it) and takes it by one conditional update on the round it read; the database refuses one past the deadline and a second open notice',
+    inOrder(answer, 'if (n.deferrals !== round)', "case 'defer': {", 'const d = decideDeferral(s, kind, n, now);', "action: 'PATCH_USER_DEFERRAL_REFUSED'", 'tx.patchUserNotice.updateMany({', 'where: { ...base, shownAt: { not: null } },', 'if (u.count !== 1) return false;', 'tx.patchUserDeferral.create(', "action: 'PATCH_USER_DEFERRED'")
+      && /const base = \{ id: n\.id, deferrals: round, resolvedAt: null \};/.test(answer)
+      && inOrder((lib.match(/\nexport function decideDeferral\([\s\S]*?\n\}\n/) ?? [''])[0], "if (!noticeFor(s, kind))", 'if (t >= n.deadlineAt.getTime())', 'if (n.deferrals >= s!.maxDeferrals)', 'if (!n.shownAt)', 'Math.min(t + s!.deferralMinutes * 60_000, n.deadlineAt.getTime())')
+      && /CHECK \("deferredUntil" IS NULL OR "deferredUntil" <= "deadlineAt"\)/.test(sql)
+      && /CREATE UNIQUE INDEX "PatchUserNotice_one_open" ON "PatchUserNotice"\("endpointId", "kind"\) WHERE "resolvedAt" IS NULL;/.test(sql),
+    'user-notice.service.ts answer / user-deferral.ts decideDeferral / 0201');
+  check('§254: a notice is shown only on a tray\'s word, offered only to a named account, taken back by cannot_show; none in its round is "not notified" with the reason, audited once',
+    /if \(!localUser\) return null;/.test(forTray) && (svc.match(/shownAt: now, shownUser: localUser/g) ?? []).length === 1
+      && /data: \{ cannotShow: why, shownAt: null, shownUser: null \}/.test(answer)
+      && /if \(n\.shownAt\) return \{ go: 'proceed', resolve: 'no_answer'/.test(lib) && /const reason = notNotifiedReason\(n\);/.test(lib)
+      && /if \(g\.go === 'exclude' && g\.notNotified && !n\.notNotifiedAt\) \{\s*const marked = await this\.prisma\.patchUserNotice\.updateMany\(\{ where: \{ id: n\.id, notNotifiedAt: null, resolvedAt: null \}/.test(gate)
+      && /if \(marked\.count === 1\) await this\.auditNotNotified/.test(gate)
+      && /this\.notices\.forTray\(dev\.endpointId, localUser\)/.test(tsv) && /return this\.notices\.answer\(dev, this\.userOf\(dev, body\.localUser\),/.test(tsv),
+    'user-notice.service.ts forTray / answer / gate; user-deferral.ts decideGate; tray.service.ts');
+  check('§254: the sweep asks the gate before each install ring plan and each restart plan; at the deadline the go-ahead is audited; no Windows account in any of its audit rows',
+    inOrder(fn(pol, 'requestPolicyRing'), "const g = await this.notices.gate(r, c.endpointId, 'install', now);", "return rec(true, 'awaiting_person',", "return rec(false, 'canary_deferred',", 'await this.patching.requestRing(')
+      && inOrder(fn(pol, 'restartOne'), 'if (await this.restartSkip(r, rule, c)) return;', "if ((await this.notices.gate(r, c.endpointId, 'restart', now)).go !== 'proceed') return;", 'this.prisma.patchPolicyRestart.create(')
+      && /if \(g\.resolve === 'deadline'\) \{\s*await this\.audit\.log\(\{[^}]*action: 'PATCH_FORCED_AFTER_DEADLINE'/.test(gate)
+      && [...svc.matchAll(/this\.audit\.log\(\{[\s\S]*?\n\s*\}\);/g)].every((m) => !/localUser|shownUser|continuedUser/.test(m[0])) && (svc.match(/this\.audit\.log\(/g) ?? []).length === 4,
+    'policies.service.ts requestPolicyRing / restartOne; user-notice.service.ts');
+  check('§254: the tray\'s notice frame carries only a request id, a portal id, a round 0-10 and one of four answers (a reason only for cannot_show); the host answers with the session\'s account; the tray reports shown before drawing the box',
+    /case FrameNotice:\s*if err := onlyFields\(f, "id", "notice", "round", "answer", "reason"\); err != nil \{/.test(proto)
+      && /if !ValidID\(f\.Notice\) \|\| f\.Round < 0 \|\| f\.Round > 10 \|\| !ValidAnswer\(f\.Answer\) \{/.test(proto)
+      && /if f\.Reason != "" && f\.Answer != AnswerCannotShow \{/.test(proto)
+      && /case FrameNotice:[\s\S]{0,200}msg, err := c\.Notice\(ctx, user, f\.Notice, f\.Round, f\.Answer, f\.Reason\)/.test(serve)
+      && J([...ra.matchAll(/TrayDeviceController: \{[\s\S]*?routes: \{([^}]*)\}/g)].map((m) => m[1].includes("notice: 'device'"))) === J([true])
+      && inOrder(trayMain, 'func (a *app) showNotice(', 'a.backend.Notice(ctx, n.ID, n.Round, tray.AnswerShown, "")', 'r := msgBox(a.hwnd, tray.NoticeText(n, provider, time.Local), title, flags)', 'answer, why = tray.AnswerCannotShow,'),
+    'internal/tray protocol.go / serve.go; route-access.ts; cmd/rem0te-tray main_windows.go');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  check('§254: CI runs unit-user-deferral; run-e2e.sh runs e2e-user-deferral; the docs say none of it has been shown in a real Windows session',
+    /node apps\/api\/scripts\/unit-user-deferral\.mjs/.test(ci) && /\suser-deferral support-invitations\s/.test(run)
+      && md.includes('§254 (0.253)') && md.slice(md.indexOf('§254 (0.253)'), md.indexOf('§254 (0.253)') + 5000).includes('**No notice has been shown in a real Windows session.**')
+      && /## Notices to the person at the device, and deferral \(0\.253\)/.test(read('docs/staged-patching.md')),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§254 Notices to the person at the device and deferral limits: the API decides, not notified is never notified (0.253)');
+}
+
+{
+  // §255 (0.253.1): end-to-end suites alone, a weekly rotating sample. The weekly run gives a few suites each a fresh
+  // scratch database of their own, chosen by the ISO week; a suite that did not run is never PASS, and nothing here can
+  // name a database without "scratch" or "test" in it.
+  const J = JSON.stringify;
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const wq = read('.github/workflows/weekly-quality.yml');
+  const job = /\n {2}alone-sample:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(wq)?.[1] ?? '';
+  const step = /- name: Suites alone on fresh databases\n([\s\S]*?)(?=\n {6}- |$)/.exec(job)?.[1] ?? '';
+  check('§255: the weekly alone-sample job reads the repository only, has a digest-pinned scratch PostgreSQL of its own, and the report waits for it',
+    /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(job) && /\n {4}services:\n {6}postgres:\n {8}image: postgres:[\w.]+@sha256:[0-9a-f]{64}\n/.test(job)
+      && /POSTGRES_DB: rem0te_alone_scratch\n/.test(job) && /\n {10}DATABASE_URL: postgresql:\/\/[^\s/]+\/rem0te_alone_scratch\n/.test(step)
+      && /continue-on-error: true\n/.test(step) && /run: node scripts\/e2e-alone-sample\.mjs --out "\$RUNNER_TEMP\/quality\/e2e-alone-sample\.json"/.test(step)
+      && /name: quality-alone-sample\n/.test(job) && !/secrets\./.test(job)
+      && /needs: \[scans, dependencies, maintainability, regression, alone-sample\]/.test(wq),
+    'weekly-quality.yml alone-sample');
+  let al = null, qr = null;
+  try { al = await import(new URL('./e2e-alone-sample.mjs', import.meta.url).href); qr = await import(new URL('./quality-report.mjs', import.meta.url).href); } catch (e) { al = { error: e.message }; }
+  const bad = [];
+  if (al?.sampleFor && al?.judgeSample && al?.suiteState && qr?.buildReport) {
+    const runE2e = read('scripts/run-e2e.sh');
+    const all = al.runE2eSuites(runE2e), pool = al.suitePool(runE2e);
+    if (pool.length !== all.length - Object.keys(al.NOT_IN_POOL).length || Object.keys(al.NOT_IN_POOL).some((k) => !all.includes(k))) bad.push('the pool is not run-e2e.sh\'s suites less NOT_IN_POOL');
+    if (J(al.sampleFor(pool, '2026-W52').suites) !== J(al.sampleFor([...pool].reverse(), '2026-W52').suites)) bad.push('the sample depends on more than the week');
+    if (J(al.sampleFor(pool, '2026-W52').suites) === J(al.sampleFor(pool, '2026-W53').suites)) bad.push('consecutive weeks give the same sample');
+    const P = { suite: 'a', state: 'PASS' }, N = { suite: 'b', state: 'NOT RUN', reason: 'x' }, F = { suite: 'c', state: 'FAIL', reason: 'x' };
+    for (const rs of [[], [N], [P, N], [P, F], [F]]) if (al.judgeSample(rs).state === 'PASS') bad.push(`judgeSample PASS for ${J(rs)}`);
+    for (const [code, out] of [[0, 'All e2e suites passed'], [1, 'x                      SKIPPED (REMOTE_SIM not set)'], [1, 'x                      exit 1   1 FAILED'], [2, 'Refusing']]) {
+      if (al.suiteState('x', code, out).state === 'PASS') bad.push(`suiteState PASS for exit ${code}`);
+    }
+    for (const n of ['reboot_remote', 'rem0te', '']) if (al.isScratchName(n)) bad.push(`isScratchName accepts "${n}"`);
+    let threw = false; try { al.aloneUrl('postgresql://u@h/reboot_remote', 1); } catch { threw = true; }
+    if (!threw) bad.push('aloneUrl builds a database from a non-scratch base');
+    const c = qr.CHECKS.find((x) => x.check === 'e2e-alone-sample');
+    if (c?.job !== 'alone-sample') bad.push('the report does not bind e2e-alone-sample to the alone-sample job');
+    const pass = { check: 'e2e-alone-sample', state: 'PASS', metrics: { suites: [] } };
+    for (const job of [undefined, 'cancelled', 'skipped', 'failure']) {
+      const st = qr.buildReport({ needs: job ? { 'alone-sample': { result: job } } : {}, results: { 'e2e-alone-sample': pass } }).checks.find((x) => x.check === 'e2e-alone-sample')?.state;
+      if (st === 'PASS') bad.push(`the report keeps PASS for a ${job ?? 'missing'} job`);
+    }
+  } else bad.push(`scripts/e2e-alone-sample.mjs or quality-report.mjs did not load: ${al?.error ?? 'missing exports'}`);
+  check('§255: the sample is the week\'s alone, read from run-e2e.sh; a suite that did not run, failed or was not sampled is never PASS; only scratch databases', bad.length === 0, bad.join('\n      '));
+  const run = read('scripts/run-e2e.sh');
+  check('§255: run-e2e.sh runs only E2E_ONLY\'s suites when it is set, refuses a name that is not a suite before it migrates, and never reports an unsampled suite as skipped',
+    inOrder(run, 'Refusing: DATABASE_URL must name', 'want() {', 'Refusing: E2E_ONLY names', 'npx prisma migrate deploy')
+      && /\n {2}want "\$t" \|\| return 0\n/.test(run) && /\nskip\(\) \{ want "\$1" \|\| return 0;/.test(run) && !/printf '%-22s SKIPPED \([^%]/.test(run)
+      && /matched no suite this script runs/.test(run),
+    'scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  check('§255: CI runs unit-e2e-alone-sample; docs/security-invariants.md and docs/quality-metrics.md describe it, and say it has not run on GitHub',
+    /run: node scripts\/unit-e2e-alone-sample\.mjs/.test(read('.github/workflows/ci.yml')) && md.includes('§255 (0.253.1)')
+      && md.slice(md.indexOf('§255 (0.253.1)'), md.indexOf('§255 (0.253.1)') + 4000).includes('**The alone-sample job has not run on GitHub yet.**')
+      && /## End-to-end suites alone\n\nFrom 0\.253\.1 \(§255\)/.test(read('docs/quality-metrics.md')),
+    'ci.yml / docs');
+  console.log('\n§255 End-to-end suites alone on fresh databases, a weekly rotating sample (0.253.1)');
 }
 
 if (failures.length > 0) {

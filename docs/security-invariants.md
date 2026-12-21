@@ -9198,4 +9198,100 @@ schedulable reports: §144 now compares 0140's CHECK with the list less the two
 new exports, and the `security:view` file list names the new controller.
 **No end-of-support export, schedule or PDF section has run on a real fleet.**
 
+§253 (0.252) is uninstalling an installed Windows update, as the approved
+action `windows.update.uninstall@1` (`pm.update-rollback`). The plan's one
+parameter is a KB number, `^KB[1-9][0-9]{5,7}$`, the same pattern on the
+portal, the signer and the agent; never a package, path or command. It is
+high impact anywhere, one device, not from the Actions tab, not offered to
+ClientSt0r, safe to repeat and has no rollback (an update install's rollback
+is now this action). It is not requested in direct mode: the Patches tab's
+service says why and refuses, and the agent's precheck refuses any plan
+carrying an approval mode before it reads anything. It does not carry the
+catalog's `neverDirect` or `destructive`, which §251 keeps to
+`windows.agent.remove`, so the signer would still sign a direct plan that
+something other than the portal submitted; changing that is the owner's
+(`pm.update-uninstall-never-direct-signer`). The agent decides from Windows
+itself: DISM's package table and each candidate's servicing manifest
+(`internal/action/updateuninstall.go`), refusing not found, not installed,
+ambiguous, an unreadable manifest, not an update and permanent (servicing
+stack updates and packages marked permanent) with nothing run. It never uses
+wusa. It removes one package through `DismRemoveArgs` (`/English /Online
+/Remove-Package /PackageName:<package> /Quiet /NoRestart`) from the one exec
+site in `update_uninstall_windows.go`, System32's `dism.exe` with an argument
+array and a package identity checked against `PackageIdentityRE` again there,
+and never restarts. It says "succeeded" only after a fresh package list no
+longer shows the package installed and DISM asked for no restart; a restart
+asked for, or Uninstall Pending, is `restart_required`; a list it cannot read
+afterwards is `uncertain`. The request needs a fresh confirmation when the new
+key `update.uninstall` asks (off by default) and goes through `createPlan`
+only. The check reads both catalog entries, the agent's precheck, decision and
+verification order, the Windows exec site, the service and controller, the
+confirm key, and that CI and run-e2e.sh run the tests. Three existing checks
+changed only where they enumerate the catalog or the step-up files: §14's
+catalog list, closed-parameter list and the count of actions not offered to
+ClientSt0r (eleven to twelve), §89's catalog list, and §62's step-up file
+list. **No update has been uninstalled by it on a real Windows computer.**
+
+
+§254 (0.253) is notices to the person at the device before a patch policy
+installs updates or restarts it, and deferral limits (`pm.user-deferral`). The
+setting (notify before installs and/or restart-window restarts, 0-10
+deferrals of 15 minutes to 3 days, a deadline 1-336 hours after the first
+notice, and go ahead or wait for the deadline when no one could be notified)
+is the portal's own, kept on the policy row (or its series) beside the signed
+document and never in it: it can only hold a device back from a plan, never
+widen what the signer signs. Anything unreadable is off, and off is every
+policy before 0.253. Changing it needs the people who may revoke the policy
+and a fresh sign-in (`patching.policy`), and is audited with before and after.
+The sweep asks `UserNoticeService.gate` before each device goes into an
+install ring plan and before each restart plan: it waits (at most 15 minutes a
+round), leaves the device out while it is deferred or held, or lets it go
+ahead; at the deadline it goes ahead and `PATCH_FORCED_AFTER_DEADLINE` is
+written. **The API decides every deferral**, never the device: `POST
+/tray/notice` (a device route on the reviewed list) is checked by
+`decideDeferral` (shown this round, the count, the deadline, clamped to it)
+and taken by one conditional update on the round the tray saw; 0201's CHECK
+refuses a deferral past the deadline and its partial unique index a second
+open notice per device and kind, so a new window cannot reset the count. **Not
+notified is never notified**: a notice is offered only to a tray that names a
+Windows account, is shown only on a tray's word (the tray reports it just
+before drawing the box and takes it back with `cannot_show`), and a round no
+tray showed is recorded as not notified with the reason and audited once
+(`PATCH_USER_NOT_NOTIFIED`). Every deferral is audited (`PATCH_USER_DEFERRED`,
+refusals `PATCH_USER_DEFERRAL_REFUSED`); the Windows account is on the deferral
+row and never in an audit row. The tray's new `notice` frame carries only a
+request id, a portal id, a round and one of four answers, and the signed tray
+host answers with the session's account as it read it from the token. The
+check reads the setting's storage, the route, the decision and its
+conditional update, the gate's two call sites, the audit rows, the Go frame
+rules and the tray's order of report and display. Tested by
+`unit-user-deferral.mjs` (CI), `e2e-user-deferral.mjs` (`run-e2e.sh`, the gate
+from dist and the tray simulated over its real routes) and Go tests in
+`internal/tray`. The sweep's ring and restart proposals have not been driven
+end to end with notices on (`pm.user-deferral-sweep-e2e`).
+**No notice has been shown in a real Windows session.**
+(`pm.user-deferral-windows-validation`)
+§255 (0.253.1) is end-to-end suites alone, a weekly rotating sample
+(`ops.e2e-alone-ci-sample`). `run-e2e.sh` runs every suite on one database,
+so a suite relying on an earlier suite's leftovers passed there (0.236.2,
+0.248.1, each found by hand). The weekly quality run's `alone-sample` job
+runs `scripts/e2e-alone-sample.mjs`: six suites a week, each on a database of
+its own (`<name>_alone<i>`, made and dropped by the script on the job's own
+digest-pinned PostgreSQL service), migrated, seeded, given `run-e2e.sh`'s
+preamble and then that suite alone (`E2E_ONLY`). The sample is decided by the
+ISO week alone: the pool is read from `run-e2e.sh` (less two suites that need
+tools only CI's `e2e` job fetches, named with the reason), sorted, cut into
+groups of six, and week *N* takes group *N* mod the groups, so a failure is
+reproduced with `--week`. A suite is PASS only when `run-e2e.sh` ran it and
+it exited 0; skipped for a missing tool, or with no database, it is NOT RUN;
+the check is never PASS unless every sampled suite passed, and the report
+keeps §225's rule (a job that did not succeed is never PASS). Every database
+name must contain `scratch` or `test`. `run-e2e.sh` refuses an `E2E_ONLY`
+that names no suite before it migrates, and never reports a suite it was not
+asked to run as skipped. The check reads the job, loads both scripts and
+proves those states on fixtures, and reads `run-e2e.sh`'s filter. §225's two
+job lists (the report's `needs` and the jobs that read the repository only)
+gained `alone-sample` in the same commit; nothing else in §225 changed.
+**The alone-sample job has not run on GitHub yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

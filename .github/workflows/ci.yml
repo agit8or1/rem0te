@@ -146,6 +146,13 @@ jobs:
       - name: Quality report tests
         run: node apps/api/scripts/unit-quality-report.mjs
 
+      # End-to-end suites alone (0.253.1, §255): the weekly sample's ISO week
+      # and rotation, the pool read from run-e2e.sh, its states (a suite that
+      # did not run is never PASS) and run-e2e.sh's E2E_ONLY refusal. The
+      # running itself is weekly-quality.yml's alone-sample job.
+      - name: End-to-end alone sample tests
+        run: node scripts/unit-e2e-alone-sample.mjs
+
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
       # component inventory tracks (hex literals, amber/yellow/orange/emerald
@@ -394,6 +401,12 @@ jobs:
       # approval page saying so.
       - name: Feature upgrade policy tests
         run: node apps/api/scripts/unit-feature-upgrade.mjs
+      # Notices to the person at the device and deferral limits (0.253, §254):
+      # the setting's bounds (anything unreadable is off), the sweep's wait /
+      # leave out / go ahead, "not notified" never recorded as shown, and the
+      # API's decision on each deferral (count, length, deadline).
+      - name: User deferral tests
+        run: node apps/api/scripts/unit-user-deferral.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -1223,6 +1236,13 @@ jobs:
       - name: Service and process control tests
         run: node apps/api/scripts/unit-service-process.mjs
 
+      # Uninstalling an installed update (0.252, §253): the KB parameter
+      # against the agent's pattern, the catalog entry and its warnings, the
+      # install's rollback, the DTO, what the Patches tab offers from the
+      # Windows Update history, and the refusal words against the agent's.
+      - name: Update uninstall tests
+        run: node apps/api/scripts/unit-update-uninstall.mjs
+
       # Settings → Confirm it is you (0.49, replaces 0.47's routine confirm):
       # the catalog, a key set 'off' skips the step-up and nothing else ever
       # does (always-ask, unknown and unread all ask), and the policy
@@ -1958,6 +1978,11 @@ jobs:
       # removed without its acknowledgement (internal/action/agentremove_test.go);
       # the approved entry SYSTEM-only with a job, the command still refusing
       # SYSTEM (internal/agent/uninstall_approved_test.go).
+      # And uninstalling an installed update (0.252, §253): the KB parameter
+      # and its hostile values, every refusal (permanent, servicing stack, not
+      # installed, ambiguous, not an update, direct) running nothing, and
+      # "succeeded" only when DISM's fresh list no longer shows the package
+      # (internal/action/updateuninstall_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

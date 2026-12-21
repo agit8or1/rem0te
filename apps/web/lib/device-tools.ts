@@ -197,6 +197,8 @@ export function toolCatalog(endpointId: string): ToolDef[] {
     { id: 'restart-pending', group: 'updates', label: 'Restart pending?', description: 'What the last update scan said. Patches tab.', need: { kind: 'status' }, target: { kind: 'tab', tab: 'patches' } },
     { id: 'reboot-status', group: 'updates', label: 'Restart signals', description: 'Which Windows signals say a restart is pending, and the last boot time. Read-only.', need: { kind: 'diagnostic', key: 'reboot_status' }, target: diag('reboot_status') },
     { id: 'install-updates', group: 'updates', label: 'Install updates', description: 'Pick updates and install them on this device as a one-device deployment. Patches tab.', need: { kind: 'action', action: 'windows.update.install', version: 1 }, target: { kind: 'tab', tab: 'patches' } },
+    // 0.252 (§253): uninstalling one installed update, where Windows allows it.
+    { id: 'uninstall-update', group: 'updates', label: 'Uninstall an update', description: 'One installed Windows update, by KB, where Windows allows it; two approvers sign it. Patches tab.', need: { kind: 'action', action: 'windows.update.uninstall', version: 1 }, target: { kind: 'tab', tab: 'patches' } },
 
     // ── Networking ──
     { id: 'network', group: 'networking', label: 'Network adapters', description: 'Addresses, gateways, DNS servers and DHCP for every adapter.', need: { kind: 'view', minAgent: '0.33.0' }, target: { kind: 'tab', tab: 'network' } },

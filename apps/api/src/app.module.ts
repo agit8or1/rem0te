@@ -73,6 +73,7 @@ import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
+import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
 import { DeviceViewsModule } from './device-views/device-views.module';
 import { AdoptionModule } from './adoption/adoption.module';
 import { AgentUpgradeModule } from './agent-upgrade/agent-upgrade.module';
@@ -189,6 +190,7 @@ import { TrayModule } from './tray/tray.module';
     KbHoldModule,
     DeviceControlModule,
     AgentRemovalModule,
+    UpdateUninstallModule,
     AgentUpgradeModule,
     AgentAutoUpdateModule,
     AgentAutoMigrationModule,

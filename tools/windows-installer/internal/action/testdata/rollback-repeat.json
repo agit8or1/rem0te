@@ -3,7 +3,7 @@
   "rollbackKinds": ["none", "inverse", "read_only"],
   "actions": [
     { "id": "windows.service.start", "version": 1, "rollback": "inverse", "via": "windows.service.control", "repeatable": true },
-    { "id": "windows.update.install", "version": 1, "rollback": "none", "via": "", "repeatable": true },
+    { "id": "windows.update.install", "version": 1, "rollback": "inverse", "via": "windows.update.uninstall", "repeatable": true },
     { "id": "windows.service.restart", "version": 1, "rollback": "none", "via": "", "repeatable": true },
     { "id": "windows.reboot.schedule", "version": 1, "rollback": "inverse", "via": "windows.reboot.cancel", "repeatable": false },
     { "id": "windows.reboot.cancel", "version": 1, "rollback": "inverse", "via": "windows.reboot.schedule", "repeatable": true },
@@ -14,6 +14,7 @@
     { "id": "windows.software.remove", "version": 1, "rollback": "none", "via": "", "repeatable": true },
     { "id": "windows.service.control", "version": 1, "rollback": "inverse", "via": "windows.service.control", "repeatable": true },
     { "id": "windows.process.stop", "version": 1, "rollback": "none", "via": "", "repeatable": true },
-    { "id": "windows.agent.remove", "version": 1, "rollback": "none", "via": "", "repeatable": false }
+    { "id": "windows.agent.remove", "version": 1, "rollback": "none", "via": "", "repeatable": false },
+    { "id": "windows.update.uninstall", "version": 1, "rollback": "none", "via": "", "repeatable": true }
   ]
 }

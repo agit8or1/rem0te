@@ -16,8 +16,9 @@ reports that the updates took effect.
 The plan is approved, delivered and executed exactly like the [approved Print Spooler action](approved-actions.md):
 the same approval signer, roster, signature and agent checks. This page covers only what is different for updates.
 
-> **Warning.** An installed update may not stay installable *out*. Some can't be uninstalled, and uninstalling is not
-> built here. By default rem0te never restarts a device, so an update that needs a restart is reported as
+> **Warning.** An installed update may not stay installable *out*. Some can't be uninstalled. From 0.252 one installed
+> update can be uninstalled from the device's Patches tab where Windows allows it, as its own approved action
+> ([Approved actions → Uninstalling an installed update](approved-actions.md#uninstalling-an-installed-update-0252)). By default rem0te never restarts a device, so an update that needs a restart is reported as
 > **restart required** until someone restarts it. With the 0.34 rule *restart if required, inside the window*, the
 > device restarts itself after a fixed warning, unless a technician is connected through RustDesk or the window
 > would close first. From 0.54 a policy can also have a [restart window](#restart-windows-054). A signed-in user does
@@ -1056,6 +1057,74 @@ device's Patch policy card says *Restart planned for …*, or when the next rest
 > **Not proven on Windows.** Restart windows, *only if required* and the exception have been tested against the
 > simulated agent only.
 
+## Notices to the person at the device, and deferral (0.253)
+
+A patch policy can tell the person signed in at each device that it is about to install updates, or restart in its
+restart window, and let them put it off a limited number of times. It is **off** for every policy until someone
+turns it on: a policy made before 0.253, or without the setting, installs and restarts exactly as before.
+
+**The setting.** On the policy form, or *Notices to the person at the device → Change* on the policy page:
+
+| Field | What it means | Bounds |
+|---|---|---|
+| Before installing updates / before a restart | Which of the two the person is told about | either or both |
+| Times the person may put it off | Deferrals of one notice; 0 is a notice with no choice | 0–10 |
+| Each time, for | How long one deferral lasts | 15 minutes to 3 days |
+| Deadline | Hours after the *first* notice; after it no deferral is accepted and the policy goes ahead | 1–336 |
+| If no one could be notified | Go ahead as planned, or wait until the deadline | |
+
+The setting is the portal's own, kept beside the signed policy document, not in it: it can only hold a device back
+from a plan the policy would otherwise propose, never widen what the approval signer signs. So changing it needs a
+fresh sign-in (*patching.policy*) and the same people as revoking the policy, but no new approval. It is audited
+(`PATCH_USER_NOTICE_SETTINGS_CHANGED`, before and after). A company-wide or assignable policy keeps it on the series,
+so every revision uses it.
+
+**What happens on the device.** The tray (0.36) in each signed-in session shows a Windows message box:
+*Acme IT is about to install Windows updates on this computer (Weekly patching). Save your work. Put it off for 4
+hours? Yes: put it off (you can do this 2 more times, and not past Wed 23 Dec 09:00). No: go ahead as planned.* With
+no deferrals left it only informs. The signed agent's tray asks its SYSTEM tray host, which answers the portal with
+the device secret and the account the host read from the session's token (never the tray's word); the standard
+agent's tray answers with its per-user tray key. A tray holding the per-computer key names no account, so it is
+offered no notice: a deferral records who asked.
+
+**Who decides.** The API, never the device. `POST /tray/notice` reports *shown*, *defer*, *continue* or *cannot show*;
+each deferral is checked against the policy's count, length and deadline (`DEFERRAL_LIMIT`, `DEFERRAL_DEADLINE`,
+`ALREADY_DEFERRED`, `NOT_SHOWN`, `NOTICE_STALE`) and taken by one conditional update, so two sessions cannot both defer
+the same round. A deferral never runs past the deadline (also a database CHECK). One open notice per device and kind
+carries across windows, deployments and revisions, so waiting for a new window does not reset the count or the
+deadline.
+
+**What the sweep does.** Before a ring plan, for each device that is otherwise ready:
+
+- a notice is issued and the ring **waits**, at most 15 minutes a round, for the person (`awaiting_person` on the
+  policy page);
+- a device the person deferred, or one held because no one could be notified and the policy waits for the deadline,
+  is **left out** of that plan with the reason, like any device not ready. It is offered the policy's next deployment.
+  The canary cannot be left out, so a deferred canary holds the ring (`canary_deferred`);
+- the device **goes ahead** when the person chose to, when the notice was shown and not answered by the end of the
+  round, when no one could be notified and the policy goes ahead, or at the deadline. At the deadline it is audited
+  as `PATCH_FORCED_AFTER_DEADLINE`.
+
+The restart window does the same before each `windows.reboot.schedule` plan. Windows' own 15-minute restart warning
+still shows after it.
+
+**Not notified is never "notified".** A notice is counted as shown only when a tray in a signed-in session said so,
+just before drawing it, and a tray whose window could not open takes that back (*cannot show*, with why). When no
+tray shows the notice in its round (no one signed in, or the tray is not running) the notice is recorded as *Not
+notified* with the reason and audited once (`PATCH_USER_NOT_NOTIFIED`), and the policy's choice applies. While a
+device is held for the deadline, someone who signs in later is still shown the notice, and a new round starts for
+them.
+
+**Where it is shown.** The policy page lists its notices; each device's Patches tab has *Notices and deferrals*
+(drawn only once a policy has notified someone there): who deferred, when, until when, how many remain, and how
+each notice ended. Every deferral is audited (`PATCH_USER_DEFERRED`; a refused one `PATCH_USER_DEFERRAL_REFUSED`).
+The Windows account is on the deferral record, never in the audit log.
+
+> **Not proven on Windows.** The notice has been tested with Go unit tests of the tray's protocol and words, and
+> end to end against the API on a scratch database with the tray simulated over its real routes. The message box
+> has not been shown in a real Windows session, and the sweep's ring and restart proposals have not been driven end
+> to end with notices on (`pm.user-deferral-windows-validation`, `pm.user-deferral-sweep-e2e`).
+
 ## Blackout windows (0.117)
 
 A blackout is a date range in which nothing planned changes a customer's devices: a quarter close, a go-live, a
@@ -1259,10 +1328,15 @@ There are no new server settings.
 - Installing a driver or a definition update (0.42) has been proven against the simulated Windows Update only. On a
   real device it is the same `IUpdateInstaller` call as any other update, unattended (`ForceQuiet`), but a driver
   that does stop to ask has not been seen yet.
-- The in-window restart has not yet run on a real Windows computer. Its warning is Windows' own shutdown dialog; there
-  is no other notice and no postponing by the user. A deferred install-window restart is retried only by a policy's
-  restart window (0.54).
-- No uninstall or rollback.
+- The in-window restart has not yet run on a real Windows computer. Its warning is Windows' own shutdown dialog. A
+  policy can notify the person first and let them defer (0.253), for installs and for the restart window's restarts;
+  the install window's own restart (`if_required_in_window`) is not asked about separately. A deferred install-window
+  restart is retried only by a policy's restart window (0.54).
+- A device the person deferred is left out of that ring's plan and installs with the policy's next deployment, which
+  may be later than the deferral asked for (0.253).
+- Uninstalling (0.252) is one KB on one device, where Windows allows it, and has not run on a real Windows computer.
+  Servicing stack updates and permanent packages cannot be removed by anyone; a KB with more than one installed
+  package is refused.
 - Rings are chosen by hand for a deployment and for a hand-made policy. A company-wide or assignable policy (0.50)
   builds them in enrolment order. There is no grouping by model, site or role, and device groups are not a policy
   scope.

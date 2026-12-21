@@ -114,6 +114,9 @@ export const patchingApi = {
   // Creating and revoking need a fresh sign-in (the interceptor prompts).
   createPolicy: (body: PatchPolicyInput) => api.post('/patching/policies', body),
   revokePolicy: (id: string, reason: string) => api.post(`/patching/policies/${id}/revoke`, { reason }),
+  // 0.253 (§254): notices to the person at the device and deferral limits (a fresh sign-in; the interceptor prompts), and one device's notices.
+  setUserNotice: (id: string, userNotice: UserNoticeSettings | null) => api.put(`/patching/policies/${id}/user-notice`, { userNotice }),
+  endpointNotices: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/patch-notices`),
   // 0.50: company-wide and assignable policies, and each computer's Patch
   // policy setting. Each revision is still a signed closed list; the portal
   // proposes revisions itself. Writes need a fresh sign-in (the interceptor prompts).
@@ -215,6 +218,14 @@ export interface PatchPolicyInput {
   reboot: 'never' | 'if_required_in_window'; reason: string;
   /** 0.62: 'none' (all at once) or 'canary' (Test on one computer first). The API reads absent as canary. */
   staging?: PatchStaging;
+  /** 0.253 (§254): notices to the person at the device and deferral limits; absent or null is off. */
+  userNotice?: UserNoticeSettings | null;
+}
+
+/** 0.253 (§254): the API's UserNoticeSettings (apps/api/src/patching/user-deferral.ts). */
+export interface UserNoticeSettings {
+  install: boolean; restart: boolean; maxDeferrals: number; deferralMinutes: number; deadlineHours: number;
+  whenNotNotified: 'proceed' | 'hold_until_deadline';
 }
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
@@ -337,6 +348,9 @@ export const endpointsApi = {
   /** 0.250 (§251): removing the agent from the console, an approved action. The request may answer STEP_UP_REQUIRED (agent.remove). */
   agentRemoval: (id: string) => api.get(`/endpoints/${id}/agent-removal`),
   requestAgentRemoval: (id: string, body: { rustdesk: 'keep' | 'remove'; reason: string }) => api.post(`/endpoints/${id}/agent-removal`, body),
+  /** 0.252 (§253): uninstalling an installed Windows update, an approved action. The request may answer STEP_UP_REQUIRED (update.uninstall). */
+  updateUninstall: (id: string) => api.get(`/endpoints/${id}/update-uninstall`),
+  requestUpdateUninstall: (id: string, body: { kb: string; reason: string }) => api.post(`/endpoints/${id}/update-uninstall`, body),
   agentMigrations: (params?: { state?: string; businessId?: string }) => api.get('/agent-migrations', { params }),
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).

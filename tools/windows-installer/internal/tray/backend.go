@@ -20,6 +20,9 @@ type Backend interface {
 	// ("" when it named none).
 	Support(ctx context.Context, text string, usage bool, shot []byte) (string, error)
 	SelfHelp(ctx context.Context, tool string) (Result, error)
+	// Notice (0.253, §254) reports what the person did with a patch notice
+	// and returns what to tell them; a refusal is the portal's own words.
+	Notice(ctx context.Context, noticeID string, round int, answer, reason string) (string, error)
 	Seen(ids []string)
 	Kick()
 	Close()
@@ -148,6 +151,21 @@ func (b *PipeBackend) SelfHelp(ctx context.Context, tool string) (Result, error)
 	return Result{Outcome: r.Outcome, Summary: r.Summary, Lines: r.Lines}, nil
 }
 
+func (b *PipeBackend) Notice(ctx context.Context, noticeID string, round int, answer, why string) (string, error) {
+	f := Frame{T: FrameNotice, Notice: noticeID, Round: round, Answer: answer, Reason: why}
+	if _, err := CheckFromTray(Frame{T: f.T, ID: "00000000", Notice: f.Notice, Round: f.Round, Answer: f.Answer, Reason: f.Reason}); err != nil {
+		return "", err
+	}
+	r, err := b.ask(ctx, f)
+	if err != nil {
+		return "", err
+	}
+	if !r.OK {
+		return "", errors.New(r.Reason)
+	}
+	return r.Summary, nil
+}
+
 func (b *PipeBackend) Seen(ids []string) {
 	if len(ids) == 0 {
 		return
@@ -229,6 +247,15 @@ func (b *LocalBackend) Support(ctx context.Context, text string, usage bool, sho
 
 func (b *LocalBackend) SelfHelp(ctx context.Context, tool string) (Result, error) {
 	return b.Core.SelfHelp(ctx, b.User, tool), nil
+}
+
+func (b *LocalBackend) Notice(ctx context.Context, noticeID string, round int, answer, why string) (string, error) {
+	msg, err := b.Core.Notice(ctx, b.User, noticeID, round, answer, why)
+	if err != nil {
+		return "", errors.New(reason(err, "The answer could not be sent"))
+	}
+	b.Kick()
+	return msg, nil
 }
 
 func (b *LocalBackend) Seen(ids []string) { b.Core.Seen(ids); b.Kick() }

@@ -124,6 +124,11 @@ DATABASE_URL=postgresql://…/rem0te_e2e_scratch scripts/run-e2e.sh
   preset is there, and that check proves the start-up seeding.
   `check-security-invariants.mjs` §248 fails a suite that reads a preset with
   neither before it.
+  From 0.253.1 the weekly quality run checks this: it runs six suites a
+  week, each alone on a fresh database, chosen by the ISO week
+  (`scripts/e2e-alone-sample.mjs`; [quality-metrics.md](quality-metrics.md#end-to-end-suites-alone)).
+  `E2E_ONLY="a b"` makes `run-e2e.sh` run only the named suites after its
+  preamble.
 - The sweeps that act on the whole database (`STALE_SWEEP`, `MONITOR_SWEEP`,
   retention and the others) are switched off or on per suite by the runner.
   Those switches are for test stacks only and must never be set in production

@@ -9,7 +9,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Thirteen actions. Starting the Print Spooler on one computer (0.26); installing
+ * Fourteen actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -21,7 +21,8 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * and (0.45) controlling one Windows service (start, stop, restart, or its
  * startup type and nothing else) and ending one process named by its id,
  * name and creation time; and (0.250) removing the agent itself, with one
- * closed choice, RustDesk kept or removed. Nothing here can carry a
+ * closed choice, RustDesk kept or removed; and (0.252) uninstalling one
+ * installed Windows update named by its KB number. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -231,7 +232,7 @@ export const UPDATE_INSTALL: CatalogAction = {
   indirectVia: 'Windows updates are installed through a patch deployment, ring by ring, not one computer at a time.',
   integration: true,
   acknowledge: 'I understand that these updates change the computers, may need a restart, and that under the in-window rule the computers restart after a fixed warning.',
-  rollback: { kind: 'none', how: 'No catalog action uninstalls an update. Remove it on the computer (Settings, Windows Update, Update history, Uninstall updates) where Microsoft allows it; servicing stack updates and some cumulative updates cannot be removed.' },
+  rollback: { kind: 'inverse', via: 'windows.update.uninstall', how: 'Uninstall it from the device\'s Patches tab (Update history), one KB at a time, where Windows allows it. Servicing stack updates and permanent packages cannot be removed by anyone.' },
   repeat: { safe: true, why: 'Windows Update skips an update that is already installed, so a second run installs nothing and so restarts nothing for this plan.' },
 };
 
@@ -808,7 +809,65 @@ export const AGENT_REMOVE: CatalogAction = {
   destructive: 'This removes the Rem0te agent from the computer. Nothing in the console can reach it again until someone reinstalls the agent there.',
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE];
+// ── Uninstalling an installed Windows update (0.252, §253) ──────────────────
+// Keep in step with tools/windows-installer/internal/action/updateuninstall.go
+// and catalog.go. The plan names a KB number and nothing else; the device
+// finds the KB's one installed servicing package itself (DISM's list and the
+// package's manifest), refuses what Windows cannot remove, removes it with
+// DISM (never wusa) without restarting, and reports "succeeded" only when
+// DISM's list afterwards no longer shows it installed.
+
+/** The one parameter: KB and six to eight digits, never a leading zero (the agent's UninstallKBRE). */
+export const UNINSTALL_KB_RE = /^KB[1-9][0-9]{5,7}$/;
+/** The closed parameters windows.update.uninstall signs. */
+export const UpdateUninstallParams = z.object({ kb: z.string().regex(UNINSTALL_KB_RE) }).strict();
+export type UpdateUninstallParams = z.infer<typeof UpdateUninstallParams>;
+/** Said wherever the action is offered or described. */
+export const UPDATE_UNINSTALL_UNPROVEN = 'Uninstalling an update has been tested against a simulated Windows only, and its Windows lab step is a dry run that removes nothing; it has not yet removed an update on a real Windows computer.';
+/**
+ * Why the device refuses, in the words the console shows beside a result
+ * (the agent's reasons, updateuninstall.go). Nothing decides on these.
+ */
+export const UPDATE_UNINSTALL_REFUSALS: Record<string, string> = {
+  permanent: 'Windows does not allow this update to be uninstalled: it is a servicing stack update, or Microsoft marks it permanent.',
+  not_found: 'The device lists no Windows servicing package for this KB: it was removed already, or it is not a Windows update this action can remove (a Defender definition, an Office, driver or Store update).',
+  not_installed: 'The update is listed but not installed: superseded by a later update, staged, or waiting for a restart to finish installing.',
+  ambiguous: 'More than one installed package names this KB; removing one would leave the update part-installed. Remove it at the device.',
+  manifest_unreadable: 'The package\'s servicing manifest could not be read, so whether Windows allows it to be removed is unknown.',
+  not_an_update: 'The package is part of Windows (a feature, language or foundation package), not an update.',
+  servicing_unreadable: 'The device could not read its list of installed packages (DISM).',
+  direct_not_allowed: 'Uninstalling an update always needs its approvers; it is never signed in direct mode.',
+  uninstall_pending: 'Windows already has it marked for removal at the next restart.',
+};
+
+export const UPDATE_UNINSTALL: CatalogAction = {
+  id: 'windows.update.uninstall',
+  version: 1,
+  title: 'Uninstall a Windows update',
+  description: 'Uninstalls one installed Windows update, named by its KB number, where Windows allows it. The device finds the update\'s installed servicing package itself, refuses one Windows cannot remove (a servicing stack update, a permanent package, one that is superseded or not an update), removes it with DISM, never restarts, and checks afterwards that Windows no longer lists it installed.',
+  params: UpdateUninstallParams,
+  warnings: [
+    'Uninstalling an update removes its fixes, security fixes included: the device is exposed again to whatever the update closed, until it is installed again.',
+    'Windows Update offers the update again at its next scan, and a patch policy or deployment may install it again. To keep it off, add a KB hold for it (Patching).',
+    'Most updates are removed only at the next restart. The device is not restarted: until someone restarts it, the result says restart pending and the update stays in effect.',
+    'Windows cannot remove every update. A servicing stack update (including the servicing stack part of a combined cumulative update) and packages Microsoft marks permanent are refused on the device; nothing is run for them. After a component-store clean-up with /ResetBase, Windows refuses to remove updates installed before it.',
+    'If the device cannot read back what Windows lists afterwards, the outcome is recorded as unknown, never as uninstalled.',
+    UPDATE_UNINSTALL_UNPROVEN,
+  ],
+  verification: 'The device reports the package it found and its state before, DISM\'s exit code, and the package\'s state in a fresh list afterwards; "succeeded" only when it is no longer listed installed and no restart is needed.',
+  doesNotProve: ['that whatever the update broke is fixed', 'that the update will not be installed again', 'that a restart pending was finished (a later scan shows it)'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 120,
+  direct: false,
+  indirectVia: 'An installed update is uninstalled from the device\'s Patches tab (Update history, Uninstall).',
+  integration: false,
+  acknowledge: 'I understand that this removes the update and its security fixes from the device, and that it may need a restart to finish.',
+  rollback: { kind: 'none', how: 'Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first).' },
+  repeat: { safe: true, why: 'The device reads its package list first: once the update is gone, a second run is refused as not found and runs nothing.' },
+};
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

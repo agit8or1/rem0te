@@ -4661,12 +4661,27 @@
     {
       "id": "ops.e2e-alone-ci-sample",
       "area": "security",
-      "title": "No CI step runs an end-to-end suite alone on a fresh database, so reliance on an earlier suite's leftovers stays hidden",
-      "docs": "docs/TESTING.md",
+      "title": "A weekly rotating sample of end-to-end suites, each run alone on a fresh database",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found resolving ops.e2e-preset-seed-precondition (0.248.1); built in 0.253.1 (§255). weekly-quality.yml gains an alone-sample job (contents: read, its own digest-pinned postgres:16.16 service, the three Go tools CI's e2e job builds, msitools, the PostgreSQL 16 client wrapper and the v0.103.0 tag) running scripts/e2e-alone-sample.mjs: six suites a week, each on a database of its own (<name>_alone<i>, made and dropped by the script; scratch or test in every name), migrated, seeded, given run-e2e.sh's preamble and then that suite alone (run-e2e.sh with the new E2E_ONLY filter). The sample is decided by the ISO week only: the pool is read from run-e2e.sh (171 suites in 0.253.1, less mdm-apple and assist-caddy, which need tools only CI's e2e job fetches), sorted, cut into groups of six; week N (from Monday 1970-01-05) takes group N mod 29, so every pooled suite is run alone once per 29 weeks, and --week reproduces a week. A suite is PASS only when run-e2e.sh ran it and it exited 0; skipped or with no database it is NOT RUN; the check is never PASS unless every sampled suite passed; quality-report.mjs binds it to the alone-sample job, so a cancelled, skipped or missing job is NOT RUN. unit-e2e-alone-sample.mjs (CI, 14 tests: ISO weeks across 53-week years, the rotation covering the pool, the pool read from run-e2e.sh, the states, run-e2e.sh's E2E_ONLY refusal, the report). Run locally on 2026-12-21 for week 2026-W52 (ALONE_RECREATE_DB, the host's role cannot create databases): presence-cache, presets, public-address, public-api, public-api-limits, queue-ring-gate each PASS alone, 6 of 6, about 4.5 minutes. The job has not run on GitHub, so readiness none.",
+      "release": "0.253.1",
+      "tests": [
+        "scripts/unit-e2e-alone-sample.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "ops.e2e-alone-sample-tool-suites",
+      "area": "security",
+      "title": "The two end-to-end suites that need tools only CI's e2e job fetches are never run alone",
+      "docs": "docs/quality-metrics.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found resolving ops.e2e-preset-seed-precondition (0.248.1). run-e2e.sh runs every suite on one database after a preamble, so state written by an earlier suite (the presets in 0.248.1, the password fallback and the update-trust mode in 0.236.2) hides a suite that relies on it; each was found by hand. §248 checks the preset case statically and textually only. A CI job, or a weekly-run step, that runs a rotating sample of suites each alone on a fresh scratch database would find the next one; it costs an API boot per suite. Not done here: the static guard is the cheaper one for this case."
+      "note": "Found building ops.e2e-alone-ci-sample (0.253.1). The weekly alone-sample job builds the Go tools CI's e2e job builds, but not mdmb and step-ca (mdm-apple) or Caddy (assist-caddy), which CI's e2e job fetches pinned by hash; copying those pins into weekly-quality.yml would let the two drift. scripts/e2e-alone-sample.mjs keeps both out of the pool by name with the reason (NOT_IN_POOL), so neither is ever checked alone. Fix: one shared, pinned fetch step (a composite action or script) both jobs use, then drop them from NOT_IN_POOL."
     },
     {
       "id": "ra.launcher-token-same-second",
@@ -7593,20 +7608,95 @@
       "area": "patch-management",
       "title": "User notifications and deferral limits for installs and restarts",
       "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing. Built in 0.253 (Wicket, §254, migration 0201). The setting is the portal's own, beside the signed policy document (PatchPolicy.userNotice, PatchPolicySeries.userNotice for a series): notify before installs and/or restart-window restarts, 0-10 deferrals of 15 minutes to 3 days, a deadline 1-336 hours after the first notice, and go ahead or wait for the deadline when no one could be notified. Null (every existing policy) is off, today's behaviour. PUT /patching/policies/:id/user-notice (fresh sign-in patching.policy, the people who may revoke, audited before/after). The sweep calls UserNoticeService.gate before each device goes into an install ring plan or a restart plan: wait (bounded, 15 minutes a round), leave out while deferred or held, or go ahead; at the deadline it goes ahead and is audited PATCH_FORCED_AFTER_DEADLINE. Device side: the existing tray (0.36) shows a Windows message box in each signed-in session; the signed tray host relays a new notice frame with the session's account (internal/tray notice.go, protocol, serve, backend; cmd/rem0te-tray showNotice); POST /tray/notice reports shown, defer, continue or cannot_show. The API decides every deferral (decideDeferral: count, length, deadline, one per round by a conditional update; a CHECK keeps a deferral within the deadline). A notice is shown only when a tray said so; none in its round is recorded as not notified with the reason and audited PATCH_USER_NOT_NOTIFIED. Every deferral is audited (PATCH_USER_DEFERRED, refusals PATCH_USER_DEFERRAL_REFUSED), with the Windows account on the deferral row, never in the audit log. Console: the policy form, a card on the policy page (setting, change with useConfirm, notices) and Notices and deferrals on each device's Patches tab (StatusBadge). Tested: unit-user-deferral.mjs (CI, 45/0), e2e-user-deferral.mjs (run-e2e.sh, on a scratch database: the setting's access and bounds, the gate from dist, the tray over its real routes, count, deadline, not notified both ways, console reads, no account in the audit log), Go tests internal/tray/notice_test.go (CI go test). Not driven end to end through the sweep's ring and restart proposals with notices on (pm.user-deferral-sweep-e2e); the message box has never been shown in a real Windows session, so readiness none (pm.user-deferral-windows-validation). A deferred device is left out of that ring's plan and installs with the next deployment (docs/staged-patching.md, Known limits).",
+      "release": "0.253.0",
+      "tests": [
+        "apps/api/scripts/unit-user-deferral.mjs",
+        "apps/api/scripts/e2e-user-deferral.mjs"
+      ]
+    },
+    {
+      "id": "pm.user-deferral-windows-validation",
+      "area": "patch-management",
+      "title": "Patch notices and deferral shown and answered in a real Windows user session",
+      "docs": "docs/staged-patching.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). User notification is partial and deferral by the person at the device is missing."
+      "note": "Found building pm.user-deferral (0.253): the tray's notice (a MessageBoxW in each signed-in session, relayed by the signed tray host) has been tested by Go unit tests and by the API end to end with the tray simulated over its real routes, never on a real Windows desktop. Needs a lab run with a signed-in user: the notice appears in the console and an RDP session, Yes defers and the portal records the account, No goes ahead, a locked or disconnected session is recorded as not notified, and the box does not block the tray's menu."
+    },
+    {
+      "id": "pm.user-deferral-sweep-e2e",
+      "area": "patch-management",
+      "title": "Policy sweep with notices on, driven end to end through ring and restart plans",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.user-deferral (0.253): e2e-user-deferral.mjs drives UserNoticeService.gate, the function the sweep calls, but not the sweep itself with notices on. Needs a section in e2e-patch-policies.mjs (signer and simulated agent): a ring waits with awaiting_person, a deferred device is left out of the signed plan, a deferred canary holds the ring (canary_deferred), the restart window waits, and at the deadline the device is in the next plan."
+    },
+    {
+      "id": "pm.user-deferral-browser-test",
+      "area": "patch-management",
+      "title": "Browser test of the notice setting and the deferral history",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.user-deferral (0.253): the policy form's notice fields, the policy page's card (change with useConfirm) and the device page's Notices and deferrals card are type-checked and linted, but no browser suite opens them (axe included)."
     },
     {
       "id": "pm.update-rollback",
       "area": "patch-management",
       "title": "Rollback of an installed Windows update where Windows supports it",
       "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Built in 0.252 (§253): windows.update.uninstall@1 in the portal and signer catalog (actions/catalog.ts) and the agent's compiled catalog (internal/action/catalog.go, updateuninstall.go), one closed parameter, the KB (KB and six to eight digits, no leading zero). High impact anywhere, one device, two distinct approvers, not requested in direct mode (the portal says why; the agent refuses a direct plan), not offered to ClientSt0r; windows.update.install's rollback is now this action (inverse). Requested from the device's Patches tab (GET/POST /endpoints/:id/update-uninstall), offered for a KB whose latest Windows Update history entry is a successful install; a fresh confirmation when the new key update.uninstall asks (off by default). The agent lists the servicing packages with DISM (/English /Online /Get-Packages /Format:Table) and reads each candidate's manifest (%SystemRoot%\\servicing\\Packages\\<identity>.mum) for its KB, release type and permanence; it refuses not_found, not_installed (superseded, staged, install pending), ambiguous (more than one installed package), manifest_unreadable, not_an_update and permanent (servicing stack updates, including the SSU half of a combined SSU+LCU, and packages marked permanent); it removes the one package with dism.exe /Remove-Package /Quiet /NoRestart, never wusa (Microsoft: combined SSU+LCU packages cannot be removed with wusa /uninstall), never restarts, and reports succeeded only when DISM's fresh list no longer shows it installed; DISM 3010 or Uninstall Pending is restart_required ('restart pending'); an unreadable list afterwards is uncertain. Tests: updateuninstall_test.go (Go, CI; refusals, verification, hostile KBs), unit-update-uninstall.mjs (CI), e2e-update-uninstall.mjs (run-e2e.sh, scratch stack, the agent's real decision code over a simulated servicing stack). Not validated on a real device: readiness none. TestLabUpdateServicingDryRun (lab-windows.yml, not a required check, not yet run) only reads DISM and manifests; a real removal, DISM's real exit codes and states after one, and the restart that finishes it need a disposable Windows computer (lab.update-uninstall-real-device).",
+      "release": "0.252",
+      "tests": [
+        "tools/windows-installer/internal/action/updateuninstall_test.go",
+        "apps/api/scripts/unit-update-uninstall.mjs",
+        "apps/api/scripts/e2e-update-uninstall.mjs"
+      ]
+    },
+    {
+      "id": "lab.update-uninstall-real-device",
+      "area": "patch-management",
+      "title": "Windows lab: uninstalling an update on a real Windows computer (DISM's real output, exit codes and restart)",
+      "docs": "docs/lab-testing.md",
+      "implementation": "partial",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.update-rollback (0.252). Built: TestLabUpdateServicingDryRun (lab_update_uninstall_windows_test.go), run by the agent-lab-windows-go job (lab-windows.yml, not a required check): it runs System32's dism.exe through the agent's one exec site, parses the real /English package table and real manifests, and checks a KB nothing names is not_found and an installed servicing stack update is refused permanent. It removes nothing and has not run yet. Not built: removing a real update as SYSTEM from a real heartbeat, DISM's real exit codes and the Uninstall Pending state afterwards, the restart that finishes it, a combined SSU+LCU on a real build, and a device after /ResetBase. Needs a disposable Windows computer where an update may be removed (the host cannot run VMs)."
+    },
+    {
+      "id": "pm.update-uninstall-multi-package",
+      "area": "patch-management",
+      "title": "Uninstall an update whose KB names more than one installed servicing package",
+      "docs": "docs/approved-actions.md",
+      "scope": "future",
+      "scopeReason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No uninstall-update workflow exists."
+      "note": "From pm.update-rollback (0.252). When more than one installed package's manifest names the KB, the agent refuses (ambiguous) and the technician removes it at the device. Whether such KBs exist on current Windows, and whether removing them together is safe, needs real devices first (lab.update-uninstall-real-device)."
+    },
+    {
+      "id": "pm.update-uninstall-never-direct-signer",
+      "area": "patch-management",
+      "title": "Owner decision: refuse windows.update.uninstall in direct mode at the approval signer too (neverDirect)",
+      "docs": "docs/approved-actions.md",
+      "scope": "future",
+      "scopeReason": "Waiting for the owner: §251 allows neverDirect and destructive on windows.agent.remove only, and an existing check is not rewritten without the owner.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "From pm.update-rollback (0.252). Uninstalling an update is not requested in direct mode: the portal says why and refuses, and the agent refuses a plan signed in direct mode (direct_not_allowed). The approval signer itself would still sign one in direct mode if something other than the portal submitted it, because the catalog's neverDirect flag (which validatePlanAction refuses at the portal and the signer) is held by §251 to windows.agent.remove alone (its count of neverDirect and destructive entries is exactly one). Setting neverDirect and destructive on UPDATE_UNINSTALL needs §251's two count clauses changed, by the owner."
     },
     {
       "id": "sw.third-party-catalog",
@@ -7907,10 +7997,27 @@
       "area": "security",
       "title": "A browser test of the End of support view, its exports and its schedule link",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.app-lifecycle-exports (0.251): e2e-ui.mjs does not open the Vulnerabilities page's End of support view or the device card (0.242), so the export buttons, Schedule this export, the schedule form's end-of-support state and the accessibility check (axe, §98) have not run on them in a browser. The routes, the files, the link module and the schedule are tested (unit-schedule-export-link.mjs, e2e-app-lifecycle.mjs, e2e-report-exports.mjs)."
+      "note": "Found while building sec.app-lifecycle-exports (0.251); built in 0.253.1. e2e-ui.mjs gains appLifecycleUi, run in every combination (desktop and phone, light and dark) by CI's e2e job, and seedAppLifecycle (a business of its own: a Windows device past end of support with Office 2016, Python 3.9 and Chrome, one with a 72-hour-old inventory, one with none, a Linux one). It opens the Vulnerabilities page's End of support view and checks the counts, statement and product lines against the API's own answer, the vendor links, both groupings and the state filter; downloads all four exports through the buttons and reads them back (the product CSV and JSON, the device CSV with Unknown and Not assessed counts blank, never 0, and the stale device's match unconfirmed; the device JSON with the Unknown filter and null counts), each with its REPORT_EXPORTED row and meta; follows Schedule this export from both groupings (the device link carries state=unknown) into the schedule form in its end-of-support state (the five states, never supported, CSV or JSON, the lifecycle note, prefilled) with nothing saved; opens the device card for the ended, stale and uninventoried devices; and runs axe (baseline zero) on both groupings, the form and the card. UI_SECTIONS=end-of-support locally: 194 passed in the four combinations (the run counts as partial by design); making the compiled exportCounts write 0 for an Unknown device fails 2 of its checks. The full e2e-ui.mjs run locally on a scratch stack (this tree's dist, Prisma client and next build --webpack): 5858 passed, 3 failed, 462 axe page views with no violation; the new section passed in all four combinations, and the 3 failures are the older device-groups check (ops.e2e-ui-feature-upgrade-fixture-leak). No real fleet.",
+      "release": "0.253.1",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ops.e2e-ui-feature-upgrade-fixture-leak",
+      "area": "security",
+      "title": "The browser suite's feature-upgrade fixtures join business A's online rule group in later combinations",
+      "docs": "docs/TESTING.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found running the full e2e-ui.mjs for 0.253.1 (local, 2026-12-21, on stack-1226 plus 0.253.1). seedFeatureUpgrades (0.247) creates two online Windows computers in business A (W10-READY, W11-24H2) the first time featureUpgradesUi runs, in desktop/light, and never removes them. devicePageGroups then finds eight members in A's Online rule group instead of its six named ones in every later combination: 'desktop/dark: following the rule group lists its six members' failed with rows 8. Not caused or fixed by 0.253.1 (its fixtures are in a business of their own). Fix: give the feature-upgrade devices a business of their own, as seedMsa does, or offline them; never relax the device-groups check. Fixed in 0.253.2: devicePageGroups names the two feature-upgrade computers among the Online rule group's members once seedFeatureUpgrades has run (f.fu), so desktop/light still expects its six and every later combination its eight, each by name, WS-04 still refused. Chosen over a business of their own (the feature-upgrade section's owner and member are scoped to A, and its policies name A) and over seeding them before the first combination (that would change what every earlier section sees in desktop/light). The check is not relaxed: it still compares the exact count and every name.",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.app-lifecycle-exports-tenant-schedule",

@@ -517,6 +517,9 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       windowPreview: 'signed-in',
       getPolicy: 'service',
       revokePolicy: 'service',
+      // 0.253 (§254): the notice setting through PatchPolicyService (scoped(), mayManage); a device's notices through UserNoticeService (assertEndpointInScope).
+      setUserNotice: 'service',
+      endpointNotices: 'service',
       endpointPolicy: 'service',
       setEndpointPolicy: 'service',
       listSeries: 'service',
@@ -998,8 +1001,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
     routes: { providers: 'anonymous', start: 'sign-in', callback: 'sign-in', backchannel: 'signature', jwks: 'anonymous' },
   },
   TrayDeviceController: {
-    why: 'The tray: pairing needs the device secret, every other route the tray key (§55).',
-    routes: { pair: 'device', status: 'device', chatCode: 'device', supportRequest: 'device', selfHelpBegin: 'device', selfHelpResult: 'device' },
+    why: 'The tray: pairing needs the device secret, every other route the tray key (§55); 0.253 (§254) notice is the person\'s answer to a patch notice, decided by the API.',
+    routes: { pair: 'device', status: 'device', chatCode: 'device', supportRequest: 'device', selfHelpBegin: 'device', selfHelpResult: 'device', notice: 'device' },
   },
   UpdateMirrorController: {
     why: 'The signed update repository\'s metadata and targets, which the agent verifies against its pinned root (§43, §56); and (0.204, §197) the same metadata as canonical bytes and signature lines, which the Linux and macOS bootstrap verifies against the root it pinned.',
