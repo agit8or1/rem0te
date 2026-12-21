@@ -20067,6 +20067,64 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§241 Offboarding and every loss of access revoke a technician\'s waiting support invitations (0.244.1)');
 }
 
+{
+  // §242 (0.245): feature upgrades are a separate, explicit policy kind; ordinary policies never name the Upgrades class, and nothing runs under one.
+  const UPG = '3689bdc8-b205-4af4-8d4a-a63924c5e9d5';
+  const pp = read('apps/api/src/actions/patch-policy.ts');
+  const pol = read('apps/api/src/patching/policies.service.ts');
+  const fu = read('apps/api/src/patching/feature-upgrade.ts');
+  const ctl = read('apps/api/src/patching/patching.controller.ts');
+  const posture = read('apps/api/src/patching/posture.ts');
+  const cat = read('apps/api/src/actions/catalog.ts');
+  const goPatch = read('tools/windows-installer/internal/patch/patch.go');
+  check('§242: the signer refuses every plan under a feature upgrade document, before anything else it checks',
+    /export function evaluatePolicyPlan\(s: PolicyState, r: PolicyPlanRequest, opts: \{[^}]*\}\): PolicyDecision \{\n {2}\/\/[^\n]*\n {2}if \(isFeatureUpgradeDoc\(s\.doc\)\) return no\('feature_upgrade_unvalidated', FEATURE_UPGRADE_UNVALIDATED\);\n/.test(pp)
+      && /export const FEATURE_UPGRADE_UNVALIDATED = 'Installing a feature update has not yet been validated on a real computer/.test(pp)
+      && /version: z\.literal\(1\),\n {2}product: z\.literal\('windows11'\),/.test(pp), 'actions/patch-policy.ts evaluatePolicyPlan / FeatureUpgrade');
+  const vpd = pp.slice(pp.indexOf('export function validatePolicyDoc('), pp.indexOf('export function allowParams('));
+  check('§242: the Upgrades class only in a feature upgrade document, which names nothing else, has no canary, no restart window or session exception, and expires',
+    /if \(!isFeatureUpgradeDoc\(doc\) && upgrades\) return \{ ok: false, reason: 'invalid_policy'/.test(vpd)
+      && /reason: 'feature_upgrade_allow'/.test(vpd) && /reason: 'feature_upgrade_staging'/.test(vpd) && /reason: 'feature_upgrade_restart'/.test(vpd) && /reason: 'feature_upgrade_expiry'/.test(vpd)
+      && /export const FeatureUpgradeAllow = z\.object\(\{ classifications: z\.tuple\(\[z\.literal\(CLASS_UPGRADES\)\]\) \}\)\.strict\(\);/.test(pp)
+      && /allow: z\.union\(\[PolicyAllow, FeatureUpgradeAllow\]\),/.test(pp)
+      , 'validatePolicyDoc / PolicyDoc');
+  const classes = posture.slice(posture.indexOf('export const CLASSIFICATIONS'), posture.indexOf('export const CLASS_DRIVERS'));
+  const inst = cat.match(/export const INSTALLABLE_CLASSES = \[([^\]]*)\]/)?.[1] ?? UPG;
+  const goInst = goPatch.slice(goPatch.indexOf('var Installable = map[string]string{'), goPatch.indexOf('var UserInputTolerated'));
+  check('§242: everywhere else the Upgrades class stays refused: ordinary policies and series settings (PolicyAllow), plan filters (UpdateFilter) and the agent (Installable)',
+    !classes.includes(UPG) && /classifications: z\.array\(z\.string\(\)\.refine\(\(c\) => !!CLASSIFICATIONS\[c\], 'not an installable classification'\)\)/.test(pp)
+      && !inst.includes(UPG) && goInst.length > 0 && !/ClassUpgrades/.test(goInst), 'posture.ts / catalog.ts / internal/patch/patch.go');
+  const sweep = pol.slice(pol.indexOf('  async sweep('), pol.indexOf('  private async stopOrphans('));
+  const judge = pol.slice(pol.indexOf('  private async judgeFeatureUpgrade('), pol.indexOf('  async upgradeFacts('));
+  check('§242: the sweep only judges a feature upgrade policy: it branches before propose, and judging opens no deployment, plan or restart',
+    /if \(r\.kind === 'feature_upgrade'\) \{ await this\.judgeFeatureUpgrade\(r, now\); continue; \}\n\s*await this\.propose\(r, now\);/.test(sweep)
+      && judge.length > 0 && !/startDeployment|requestPolicyRing|nextRing|restartOne|proposeRestarts|patchDeployment\.create|actions\.(request|create)|signer\.(sign|submit)/.test(judge)
+      && /rec\('feature_upgrade_unvalidated', /.test(judge)
+      && /if \(r\.kind !== 'patch' \|\| isFeatureUpgradeDoc\(doc\)\) return;/.test(pol) && /if \(!doc\.restart \|\| !rule \|\| r\.kind !== 'patch'\) return;/.test(pol)
+      && /if \(r\.seriesId \|\| r\.status !== 'ACTIVE' \|\| r\.kind !== 'patch'\) return;/.test(pol), 'policies.service sweep / judgeFeatureUpgrade / propose / proposeRestarts / goLive');
+  const adm = pol.slice(pol.indexOf('  async admit('), pol.indexOf('  async heldElsewhere('));
+  check('§242: admission: the signer must know the kind, one feature upgrade policy per computer, every computer eligible (judged after the scope checks) before anything reaches the signer, and no member rows',
+    /if \(feature && caps\.body\.featureUpgrades !== 1\) throw new ConflictException\(\{ code: 'SIGNER_TOO_OLD'/.test(adm)
+      && /if \(feature\) \{\n[^\n]*\n {10}const fheld = await this\.featureHeldElsewhere\(id, dto\.businessId\);\n {10}if \(fheld\) throw new ConflictException\(\{ code: 'COMPUTER_IN_POLICY'/.test(adm)
+      && adm.indexOf("code: 'FEATURE_UPGRADE_INELIGIBLE'") > adm.indexOf('await this.acl.assertEndpointInScope(actor, id);')
+      && adm.indexOf("code: 'FEATURE_UPGRADE_INELIGIBLE'") < adm.indexOf('await this.signer.submitPolicy(doc)')
+      && /\.\.\.\(feature \? \[\] : \[this\.prisma\.patchPolicyComputer\.createMany\(\{ data: rings\.flatMap/.test(adm) && /kind: feature \? 'feature_upgrade' : 'patch',/.test(adm)
+      && /this\.assertNoUpgrades\(dto, feature\);/.test(adm), 'policies.service admit');
+  check('§242: eligible only when every check passes; unknown is never eligible',
+    /eligible: checks\.length > 0 && checks\.every\(\(c\) => c\.state === 'pass'\),/.test(fu) && !/state === 'unknown'\) *\|\|/.test(fu), 'patching/feature-upgrade.ts');
+  check('§242: creating one asks what any patch policy asks: a fresh sign-in (patching.policy) and the signer\'s approval; no "never expires"',
+    /@StepUp\('patching\.policy', 'policy\.neverexpire'\)\n {2}@SignedApproval\('policy'\)\n {2}@Post\('patching\/feature-upgrades'\)\n {2}@RateLimit\(10\)\n {2}async createFeatureUpgrade\(.*\) \{\n {4}this\.fresh\(req\);/.test(ctl)
+      && !/neverExpires/.test(pol.slice(pol.indexOf('export const CreateFeatureUpgradeDto'), pol.indexOf('export type CreateFeatureUpgrade '))), 'patching.controller.ts / CreateFeatureUpgradeDto');
+  const mig = read('apps/api/prisma/migrations/0191_feature_upgrade_policy/migration.sql');
+  check('§242: the database holds the kind to two values and a feature upgrade policy out of every series',
+    /CHECK \("kind" IN \('patch', 'feature_upgrade'\)\)/.test(mig) && /CHECK \("kind" = 'patch' OR "seriesId" IS NULL\)/.test(mig), 'migration 0191');
+  check('§242: CI runs the unit suite, run-e2e.sh the e2e suite, and the docs describe it',
+    /run: node apps\/api\/scripts\/unit-feature-upgrade\.mjs/.test(read('.github/workflows/ci.yml')) && / patch-policies /.test(read('scripts/run-e2e.sh'))
+      && /section\('0\.245 \(§242\): a feature upgrade policy/.test(read('apps/api/scripts/e2e-patch-policies.mjs'))
+      && read('docs/security-invariants.md').includes('§242 (0.245)') && /## Feature upgrade policies \(0\.245\)/.test(read('docs/staged-patching.md')), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§242 Feature upgrades: a separate, explicit policy kind, judged on reported facts, never run until validated (0.245)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

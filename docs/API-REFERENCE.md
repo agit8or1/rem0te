@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **894** of them across
+integration, under `/api/integration/v1`). There are **897** of them across
 **154** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -995,6 +995,9 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/patching/deployments/:id/pause` | signed in | — |
 | `POST` | `/api/v1/patching/deployments/:id/resume` | signed in | — |
 | `POST` | `/api/v1/patching/deployments/:id/rings/:ring/request` | signed in, throttled | — |
+| `GET` | `/api/v1/patching/feature-upgrades` | signed in | — |
+| `POST` | `/api/v1/patching/feature-upgrades` | signed in, throttled | — |
+| `GET` | `/api/v1/patching/feature-upgrades/eligibility` | signed in, throttled | — |
 | `GET` | `/api/v1/patching/policies` | signed in | — |
 | `POST` | `/api/v1/patching/policies` | signed in, throttled | — |
 | `GET` | `/api/v1/patching/policies/:id` | signed in | — |

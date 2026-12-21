@@ -8846,4 +8846,41 @@ back; a permissions change that keeps Quick Connect revokes nothing. Run
 against 0.244.0's code the suite fails 8 checks (72/8); on 0.244.1 it passes
 80/0. This script checks each rule above in the source.
 
+§242 (0.245) is feature upgrade policies (`pm.feature-upgrade-policy`). A
+feature upgrade (Windows 10 to 11, or to a later Windows 11 release) is never
+installed by an ordinary policy, and now has its own, explicit kind of the
+signed patch policy document: a signed `featureUpgrade` field (version 1,
+`windows11`, 24H2 or 25H2) and an `allow` of the Upgrades class alone.
+- **The kinds never mix.** `validatePolicyDoc`, run by the portal and by the
+  signer, refuses the Upgrades class in a document without a target, and in a
+  feature upgrade document anything else, a canary, a restart window, the
+  RustDesk-session exception and "never expires". `PolicyAllow` (ordinary
+  policies and series settings), `UpdateFilter` (plan filters) and the
+  agent's `Installable` still have no Upgrades class.
+- **Nothing runs under one.** `evaluatePolicyPlan`'s first statement refuses
+  every plan under a feature upgrade document (`feature_upgrade_unvalidated`):
+  no install of one has been validated on a real computer and the agent has
+  no path that installs one. The sweep branches to `judgeFeatureUpgrade`
+  before `propose`, and judging opens no deployment, plan or restart; it only
+  records which computers are eligible and why the others are refused.
+  `propose`, `proposeRestarts` and `goLive` refuse the kind again.
+- **Authorization is any policy's.** The route asks for a fresh sign-in
+  (`patching.policy`, and `policy.neverexpire` declared as on the ordinary
+  create route; no step-up list changed) and the signer's approval;
+  admission runs the scope and high-risk access checks on every computer,
+  refuses a signer that does not know the kind, keeps one feature upgrade
+  policy per computer, writes no member rows (it holds no computer's
+  patching), and refuses any computer that is not eligible, judged only after
+  the scope checks and before anything reaches the signer.
+- **Unknown is never eligible.** `featureUpgradeEligibility` is eligible only
+  when every check passes; a fact never collected or older than 30 days is
+  unknown. Migration 0191 holds `kind` to two values and a feature upgrade
+  policy out of every series.
+
+Proof: `unit-feature-upgrade.mjs` (CI) and `e2e-patch-policies.mjs`
+(run-e2e.sh), section *0.245 (§242)*: 63/0 and 180/0. The behaviour is new,
+so neither was run against 0.244.1 (no route, module or document field to
+load). This script checks
+each rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

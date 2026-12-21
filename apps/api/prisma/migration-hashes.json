@@ -673,6 +673,10 @@
     {
       "name": "0187_support_invitations",
       "sha256": "ec75e4a87926714078ad9a78419b49799b9b775a4b20b9a57e10f8314febd697"
+    },
+    {
+      "name": "0191_feature_upgrade_policy",
+      "sha256": "bfeccf4b60284cc8040f0aa36f0b4f353507315ea2a0fe73e24df1439a4c1b93"
     }
   ]
 }

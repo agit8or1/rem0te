@@ -731,6 +731,105 @@ async function all() {
     await req('POST', `/patching/policies/${eos.id}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'e2e: EOS check done' } });
   }
 
+  section('0.245 (§242): a feature upgrade policy — separate, explicit, approved like any policy, judged on reported facts, never run');
+  {
+    const UPGC = '3689bdc8-b205-4af4-8d4a-a63924c5e9d5';
+    const W11 = u('5a1b2c3d-0000-4000-8000-000000000031', 1, undefined, 'Feature update to Windows 11, version 24H2', UPGC, 'Upgrades', { rebootBehavior: 1, sizeBytes: 4000 << 20 });
+    delete W11.kb;
+    const ready = await mkPc('PP-W10-READY', [CU, W11]), second = await mkPc('PP-W10-SECOND', [W11]), bare = await mkPc('PP-W10-NOFACTS', [W11]);
+    for (const pc of [ready, second, bare]) { await sleep(1100); await heartbeat(pc, { patchPosture: scan(pc) }); }
+    const facts = async (pc) => {
+      const live = { osCaption: 'Microsoft Windows 10 Pro', osBuild: '19045', osArch: '64-bit', cpuCores: 4, cpuMhz: 2800, collectedAt: new Date(), memoryTotalMb: 16000, systemDiskTotalMb: 476000, systemDiskFreeMb: 120000, liveSampledAt: new Date() };
+      await prisma.endpointInventory.upsert({ where: { endpointId: pc.id }, create: { endpointId: pc.id, ...live }, update: live });
+      await prisma.diagnosticRun.create({ data: { endpointId: pc.id, tenantId: tenant.id, customerId: acme.id, key: 'secure_boot_tpm', status: 'COMPLETED', completedAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), result: { secureBoot: 'on', secureBootError: null, tpm: { read: true, present: true, ready: true, enabled: true, activated: true, manufacturer: 'IFX', specVersion: '2.0, 0, 1.59', error: null } } } });
+    };
+    await facts(ready); await facts(second);
+    // The no-facts computer has its inventory but no Secure Boot and TPM check: unknown, so not eligible.
+    await prisma.endpointInventory.upsert({ where: { endpointId: bare.id }, create: { endpointId: bare.id, osCaption: 'Microsoft Windows 10 Pro', osBuild: '19045', collectedAt: new Date() }, update: { osCaption: 'Microsoft Windows 10 Pro', osBuild: '19045', collectedAt: new Date() } });
+
+    // A second business, for tenant scoping.
+    const birch = await prisma.customer.create({ data: { tenantId: tenant.id, name: `PP Birch ${sfx}` } });
+    created.businesses.push(birch.id);
+    const bob = await mkUser('bob-birch-owner');
+    await prisma.membership.create({ data: { userId: bob.id, tenantId: tenant.id, customerId: birch.id, roleId: roleOwner.id, capabilities: [] } });
+    const bobS = await stepUp(await login(bob.email));
+
+    // Ordinary policies never pick up a feature update, even one Windows Update offers.
+    let r = await req('POST', '/patching/policies', { s: S.owenF, business: acme.id, body: { ...body, name: 'Acme with Upgrades', rings: [[ready.id]], staging: 'none', allow: { classifications: [SEC, UPGC] } } });
+    check(r.status === 400, 'an ordinary policy naming the Upgrades class beside Security Updates is refused', msg(r));
+    r = await req('POST', '/patching/policies', { s: S.owenF, business: acme.id, body: { ...body, name: 'Acme ordinary, upgrade offered', rings: [[ready.id]], staging: 'none', soakHours: 0, failureThreshold: 25, allow: { classifications: [SEC, UPD] } } });
+    const ord = r.body?.data;
+    check(r.status === 201 && ord?.kind === 'patch' && !ord.featureUpgrade, 'an ordinary policy over a computer Windows Update offers the Windows 11 upgrade to', msg(r));
+    if (!ord) throw new Error('no ordinary policy; stopping');
+    await approvePolicy(ord.id, pk.olivia); await approvePolicy(ord.id, pk.quinn);
+    const od = await until('ordinary deployment', async () => prisma.patchDeployment.findFirst({ where: { policyId: ord.id } }));
+    const ups = (od?.updates ?? []).map((x) => x.updateId);
+    check(!!od && ups.includes(CU.updateId) && !ups.includes(W11.updateId), 'its window\'s deployment carries the cumulative update and never the feature update', JSON.stringify(od?.updates ?? (await prisma.patchPolicy.findUnique({ where: { id: ord.id } }))?.lastProposal));
+    await req('POST', `/patching/policies/${ord.id}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'e2e: ordinary check done' } });
+
+    const fu = { businessId: acme.id, name: 'Acme to Windows 11', release: '24H2', computers: [ready.id, second.id], window, reboot: 'if_required_in_window', expiresInDays: 30, reason: 'Windows 10 is out of servicing' };
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owen, business: acme.id, body: fu });
+    check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED', 'creating a feature upgrade policy needs a fresh sign-in, as any policy', msg(r));
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owenF, business: acme.id, body: { ...fu, neverExpires: true } });
+    check(r.status === 400, '"never expires" is not offered for a feature upgrade policy', msg(r));
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owenF, business: acme.id, body: { ...fu, allow: { classifications: [SEC] } } });
+    check(r.status === 400, 'nor is an update filter: its document names the Upgrades class alone', msg(r));
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owenF, business: acme.id, body: { ...fu, release: '23H2' } });
+    check(r.status === 400, 'a release outside the supported targets is refused', msg(r));
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owenF, business: acme.id, body: { ...fu, computers: [ready.id, bare.id] } });
+    const inel = JSON.stringify(r.body);
+    check(r.status === 409 && code(r) === 'FEATURE_UPGRADE_INELIGIBLE' && inel.includes('PP-W10-NOFACTS: ') && !inel.includes('PP-W10-READY: ') && /TPM 2\.0: unknown/.test(inel),
+      'a computer whose TPM and Secure Boot were never read is refused, with the reason: unknown is not eligible', msg(r));
+    check(!(await prisma.patchPolicy.findFirst({ where: { customerId: acme.id, kind: 'feature_upgrade' } })), 'and nothing was proposed for the others either');
+    r = await req('POST', '/patching/feature-upgrades', { s: bobS, business: birch.id, body: { ...fu, businessId: birch.id } });
+    check(r.status === 404 || r.status === 403, 'another business\'s owner cannot name Acme\'s computers (tenant scoping)', msg(r));
+    r = await req('POST', '/patching/feature-upgrades', { s: bobS, business: acme.id, body: fu });
+    check(r.status === 404 || r.status === 403, '…nor propose one for Acme at all', msg(r));
+
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owenF, business: acme.id, body: fu });
+    const fpol = r.body?.data;
+    check(r.status === 201 && fpol?.status === 'AWAITING_APPROVAL' && fpol.kind === 'feature_upgrade' && fpol.featureUpgrade?.release === '24H2' && JSON.stringify(fpol.document.allow) === JSON.stringify({ classifications: [UPGC] }) && fpol.document.staging === 'none',
+      'two eligible computers: the feature upgrade policy is proposed and awaits two approvals on the signer', msg(r));
+    if (!fpol) throw new Error('no feature upgrade policy; stopping');
+    check((await prisma.patchPolicyComputer.count({ where: { policyId: fpol.id } })) === 0, 'it holds no computer\'s patching (no member rows): the ordinary policy that patches them is untouched');
+    const fpage = await (await fetch(fpol.approvalUrl)).text();
+    check(/Feature upgrade policy: Acme to Windows 11/.test(fpage) && fpage.includes('Windows 11, version 24H2') && fpage.includes('not yet been validated on a real computer'), 'the signer\'s approval page says feature upgrade, the target, and that nothing runs under it', fpage.slice(0, 300));
+    r = await req('POST', '/patching/feature-upgrades', { s: S.owenF, business: acme.id, body: { ...fu, name: 'Acme to Windows 11 again', computers: [ready.id] } });
+    check(r.status === 409 && code(r) === 'COMPUTER_IN_POLICY', 'one feature upgrade policy per computer', msg(r));
+    const pl = await req('GET', `/patching/policies?businessId=${acme.id}`, { s: S.owen, business: acme.id });
+    const fl = await req('GET', `/patching/feature-upgrades?businessId=${acme.id}`, { s: S.owen, business: acme.id });
+    check(!(pl.body?.data ?? []).some((x) => x.id === fpol.id) && (fl.body?.data ?? []).some((x) => x.id === fpol.id && /not yet been validated/.test(x.unvalidated)), 'it is listed with feature upgrades, not with patch policies', msg(fl));
+    const peek = await req('GET', `/patching/policies/${fpol.id}`, { s: bobS, business: birch.id });
+    check(peek.status === 404, 'another business cannot read it (tenant scoping)', msg(peek));
+    const el = await req('GET', `/patching/feature-upgrades/eligibility?businessId=${acme.id}&release=24H2`, { s: S.owen, business: acme.id });
+    const byId = Object.fromEntries((el.body?.data?.computers ?? []).map((c) => [c.endpointId, c]));
+    check(el.status === 200 && byId[ready.id]?.eligible === true && byId[ready.id].outOfServicing?.endsOn === '2025-10-14' && byId[bare.id]?.eligible === false && byId[bare.id].checks.find((c) => c.id === 'tpm')?.state === 'unknown',
+      'the eligibility read: the ready computer eligible and highlighted out of servicing, the other unknown and so not eligible', msg(el));
+    const elB = await req('GET', `/patching/feature-upgrades/eligibility?businessId=${acme.id}&release=24H2`, { s: bobS, business: birch.id });
+    check(elB.status >= 400 || (elB.body?.data?.computers ?? []).length === 0, 'another business reads nothing of Acme\'s computers (tenant scoping)', msg(elB));
+
+    // Between proposal and approval the second computer's TPM reading is gone: at the window it is refused, with the reason.
+    await prisma.diagnosticRun.deleteMany({ where: { endpointId: second.id, key: 'secure_boot_tpm' } });
+    await approvePolicy(fpol.id, pk.olivia);
+    const fa = await approvePolicy(fpol.id, pk.quinn);
+    check(fa.body?.status === 'ACTIVE', 'approved by two on the signer', JSON.stringify(fa.body).slice(0, 200));
+    const flp = await until('judged', async () => { const p = await prisma.patchPolicy.findUnique({ where: { id: fpol.id } }); return p?.lastProposal?.code === 'feature_upgrade_unvalidated' ? p.lastProposal : null; });
+    const fc = Object.fromEntries((flp?.featureUpgrade?.computers ?? []).map((c) => [c.endpointId, c]));
+    check(!!flp && flp.ok === false && fc[ready.id]?.eligible === true && fc[ready.id].outOfServicing?.endsOn === '2025-10-14' && fc[second.id]?.eligible === false && fc[second.id].reasons.some((x) => /TPM 2\.0: unknown/.test(x)),
+      'in its window: the ready computer judged eligible, the other refused with its reason, and the outcome is "not yet validated on a real computer"', JSON.stringify(flp));
+    check(!!flp && /Nothing is proposed: Installing a feature update has not yet been validated on a real computer/.test(flp.message), 'the recorded message says so in words', flp?.message ?? '');
+    await sleep(4500);
+    check(!(await prisma.patchDeployment.findFirst({ where: { policyId: fpol.id } })) && (await prisma.actionJob.count({ where: { deployment: { policyId: fpol.id } } })) === 0 && (await prisma.patchPolicyRestart.count({ where: { policyId: fpol.id } })) === 0,
+      'no deployment, no plan and no restart under it, sweep after sweep');
+    const forged = await underPolicy(fpol.id, { plan: craft(canaryJob.plan, { display: { ...canaryJob.plan.display, policy: { id: fpol.id, name: fpol.name, digest: fpol.digest } } }), policyDigest: fpol.digest, evidence: null });
+    check(forged.status === 409 && forged.body?.error === 'feature_upgrade_unvalidated', 'a plan a compromised portal posts under it is refused by the signer → feature_upgrade_unvalidated', JSON.stringify(forged.body));
+    const audits = await prisma.activityLog.findMany({ where: { resourceId: fpol.id }, select: { action: true, metadata: true } });
+    check(audits.some((a) => a.action === 'PATCH_POLICY_CREATED' && a.metadata?.kind === 'feature_upgrade' && a.metadata?.featureUpgrade?.release === '24H2')
+      && audits.some((a) => a.action === 'PATCH_POLICY_REFUSED' && a.metadata?.code === 'feature_upgrade_unvalidated'), 'audit: created as a feature upgrade, and its window refused as unvalidated', JSON.stringify(audits.map((a) => a.action)));
+    r = await req('POST', `/patching/policies/${fpol.id}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'e2e: feature upgrade check done' } });
+    check(r.status === 200 && r.body.data.status === 'REVOKED' && r.body.data.signerConfirmedRevocation === true, 'it is revoked like any policy, and the signer confirms', msg(r));
+  }
+
   section('Revoke: one-way, and it reaches the signer');
   {
     let r = await req('POST', `/patching/policies/${pol.id}/revoke`, { s: S.owen, business: acme.id, body: { reason: 'pausing for the holidays' } });

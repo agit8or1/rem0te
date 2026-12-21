@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (31)
+## Missing (30)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -27,7 +27,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Object storage | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). No object-storage client in the API. | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Failure reporting | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Privacy controls | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
-| P3 | Feature upgrades as a separate explicit policy | Feature upgrades are deliberately never installed; there is no feature-upgrade policy and no roadmap item. pm.os-servicing-visible (0.237) only reports out-of-servicing builds. | Real Win10->11 / 23H2->24H2 lab |
 | P3 | User deferral limits | The user cannot postpone a restart; no deferral counter. Not on the roadmap. |  |
 | P3 | Rollback workflows | No KB uninstall; documented as manual. Not on the roadmap. | Real Windows to prove wusa/DISM removal |
 | P3 | Publisher verification | Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap. |  |
@@ -65,7 +64,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (75)
+## Partial (76)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -84,6 +83,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P2 | File management | Send and fetch one file by path with hashes; no folder browsing, delete, rename or move. Lab only. | Windows 10/11 desktop run |
 | P2 | Startup apps | Only a starter-catalog script that prints Run/RunOnce keys and Startup folders; no structured inventory or tab. Not on the roadmap. |  |
 | P3 | Security, critical, quality, optional and driver updates | Classes selectable per policy and deployment; 'optional' (preview/non-security quality) updates are not distinguished from 'Updates'. Only one real install. | Real pilot |
+| P3 | Feature upgrades as a separate explicit policy | 0.245 (§242): a separate, explicit feature upgrade policy (Windows 11 24H2 or 25H2), approved like any policy, with eligibility from reported facts (TPM 2.0, Secure Boot, memory, storage, processor basics, Windows Update's own offer; unknown never eligible) and out-of-servicing computers highlighted. It installs nothing: the run fails closed (feature_upgrade_unvalidated) because the agent has no feature-update install path and none has run on a real computer (pm.feature-upgrade-agent-install). No console page yet (pm.feature-upgrade-console). | Agent feature-update install path, then a real Windows 10 to 11 lab run (pm.feature-upgrade-lab-run) |
 | P3 | Deferral periods | Manual KB holds until a date and soak hours between rings; no 'defer N days after release' setting. Not on the roadmap as such. |  |
 | P3 | User notifications | Only Windows' fixed 15-minute shutdown warning; no branded pre-notice or toast. Not on the roadmap. | Real desktop with a signed-in user |
 | P3 | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Any of these can be added if winget-pkgs has a machine-scope installer with a hash; none is pre-curated or tested. M365 Apps (Click-to-Run) and new Teams (MSIX/msstore) likely do not fit; unverified. | Real Windows installs of each |

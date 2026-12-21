@@ -73,9 +73,9 @@
    "note": "Approval, rings, canary, windows, blackouts, KB holds, reboot rules, policies; one real install in production, rings simulation-only."
   },
   "15": {
-   "value": "no",
-   "evidence": "missing",
-   "note": "Feature upgrades are never installed by a plan; no separate upgrade policy."
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "A separate, explicit feature upgrade policy with eligibility from reported facts (0.245); it installs nothing yet: no agent install path, never run on a real computer."
   },
   "16": {
    "value": "partial",
