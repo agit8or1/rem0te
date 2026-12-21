@@ -1948,6 +1948,11 @@ jobs:
       # unelevated token refused before anything changes, exact names only,
       # links never followed, RustDesk kept unless asked
       # (internal/agent/uninstall_test.go).
+      # And removing the agent from the console (0.250, §251): two approvers,
+      # never direct, the starting report before anything is removed, nothing
+      # removed without its acknowledgement (internal/action/agentremove_test.go);
+      # the approved entry SYSTEM-only with a job, the command still refusing
+      # SYSTEM (internal/agent/uninstall_approved_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

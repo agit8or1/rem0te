@@ -7582,7 +7582,9 @@
       "docs": "CHANGELOG.md",
       "implementation": "complete",
       "testing": "automated",
-      "tests": ["scripts/check-conflict-markers.mjs"],
+      "tests": [
+        "scripts/check-conflict-markers.mjs"
+      ],
       "readiness": "none",
       "note": "Found building pm.feature-upgrade-console (0.247): CHANGELOG.md has lines beginning \"||||||| parent of <sha> (vX ...)\" between release sections, left by conflict resolution when release branches were stacked (9 on origin/main, 20 on stack-1224). check-versions.mjs and check-markdown-links.mjs do not look for them, so they ship in the in-app changelog. Needs the lines removed in one commit and a check (no line starting with <<<<<<<, ||||||| , ======= alone or >>>>>>> in tracked Markdown) so a stack cannot leave them again. Done in 0.248.2 (§249): the twenty lines removed, and scripts/check-conflict-markers.mjs (run by ci.yml) refuses any marker line in a tracked file, with a self-test it runs first; against 0.248.1's tree it names all twenty. Readiness none: a repository check, nothing deployed."
     },
@@ -7622,24 +7624,65 @@
       "title": "Removing the Windows agent cleanly, from the console and at the device",
       "docs": "docs/clients.md",
       "release": "0.240",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
         "tools/windows-installer/internal/agent/uninstall_test.go",
         "apps/api/scripts/e2e-agent-upgrade.mjs"
       ],
-      "note": "At the device, built in 0.240 (§236): `rem0te-agent.exe uninstall [--yes] [--keep-rustdesk | --remove-rustdesk]`, an elevated administrator only, never SYSTEM (as repin, §214), so nothing the portal drives can run it. It removes by exact name the Rem0teHeartbeat and Rem0teEnrollment tasks (a running heartbeat ended first), the Rem0teTray Run value, the agent and tray processes by their installed paths, C:\\Program Files\\Rem0te, C:\\ProgramData\\Rem0te, the verified bootstrap's Rem0te-install-<32 hex> folders and HKLM\\SOFTWARE\\Rem0te in both views (InstallTrust included); links are removed, never followed; its own running file goes at the next restart (MoveFileEx). It asks before removing and asks about RustDesk (kept by default; removed only on request, with rustdesk.exe --uninstall); keeping RustDesk after Managed Secure Access changed it is refused. Last it reports POST /enrollment/agent-removed with the device secret, audited as AGENT_REMOVED_AT_DEVICE (logOrFail); the computer's record is unchanged. Tests: uninstall_test.go (CI on Linux, Windows and macOS) and e2e-agent-upgrade.mjs (the route). TestLabAgentUninstall in lab-windows.yml (agent-lab-windows-uninstall, not required) runs the real command from its installed path against a stand-in install; it had not run on GitHub when this was written, so testing stays automated and readiness none until a passing lab run is recorded. RustDesk removal is not exercised in the lab (no RustDesk installed there). The console half is not built: dm.windows-agent-removal-console, so this item is substantial, not complete."
+      "note": "At the device, built in 0.240 (§236): `rem0te-agent.exe uninstall [--yes] [--keep-rustdesk | --remove-rustdesk]`, an elevated administrator only, never SYSTEM (as repin, §214), so nothing the portal drives can run it. It removes by exact name the Rem0teHeartbeat and Rem0teEnrollment tasks (a running heartbeat ended first), the Rem0teTray Run value, the agent and tray processes by their installed paths, C:\\Program Files\\Rem0te, C:\\ProgramData\\Rem0te, the verified bootstrap's Rem0te-install-<32 hex> folders and HKLM\\SOFTWARE\\Rem0te in both views (InstallTrust included); links are removed, never followed; its own running file goes at the next restart (MoveFileEx). It asks before removing and asks about RustDesk (kept by default; removed only on request, with rustdesk.exe --uninstall); keeping RustDesk after Managed Secure Access changed it is refused. Last it reports POST /enrollment/agent-removed with the device secret, audited as AGENT_REMOVED_AT_DEVICE (logOrFail); the computer's record is unchanged. Tests: uninstall_test.go (CI on Linux, Windows and macOS) and e2e-agent-upgrade.mjs (the route). TestLabAgentUninstall in lab-windows.yml (agent-lab-windows-uninstall, not required) runs the real command from its installed path against a stand-in install; it had not run on GitHub when this was written, so testing stays automated and readiness none until a passing lab run is recorded. RustDesk removal is not exercised in the lab (no RustDesk installed there). The console half was built in 0.250 (dm.windows-agent-removal-console, §251), so both halves are built and the item is complete; testing stays automated and readiness none until a lab run is recorded."
     },
     {
       "id": "dm.windows-agent-removal-console",
       "area": "device-management",
       "title": "Removing the Windows agent from the console, as an approved action",
       "docs": "docs/clients.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found while building dm.windows-agent-removal (0.240). The device-side `uninstall` refuses SYSTEM by design (§236), and the only path the console has to a signed agent is an approved action, which the agent runs as SYSTEM from the heartbeat. A console removal therefore needs its own catalog action (portal, approval signer and the agent's compiled catalog, kept equal by §89), two approvals like other destructive actions, a fresh confirmation, and a result that survives the agent deleting its own journal and reporting channel. Not attempted in 0.240 rather than invent a second channel. Built in 0.250 (§251): windows.agent.remove@1 in the portal and signer catalog (actions/catalog.ts) and the agent's compiled catalog (internal/action/catalog.go), with one closed parameter, RustDesk keep or remove. High impact anywhere, one computer, two distinct approvers, never direct (validatePlanAction direct_not_allowed at the portal and the signer, DIRECT_MODE_NOT_ALLOWED in createPlan, and the agent's precheck), never retried, not offered to ClientSt0r. Requested from the device page's Agent card (GET/POST /endpoints/:id/agent-removal): drawn only on Windows for someone with computers:remove who may request higher-risk actions; useConfirm with the consequences; a fresh confirmation when the confirm policy asks for the new key agent.remove (off by default, owner decision open). The approval page leads with a destructive warning. The agent enters the same removal as the command (removeInstall) through RemoveForApprovedAction, which accepts only SYSTEM and a 32-hex job; the command still refuses SYSTEM (§236). The result survives the removal without a second channel: a removal_started result (what it will remove) goes through the ordinary results channel and the agent removes nothing until the portal acknowledges it (ActionTarget.removalStartedAt / removalPlan, migration 0198, with its audit row in one transaction); the outcome comes from the agent's last report (POST /enrollment/agent-removed with the job id), or after 30 minutes of silence the job is UNKNOWN, \"outcome unknown — the agent went silent after starting removal\", never SUCCEEDED. Tests: agentremove_test.go and uninstall_approved_test.go (Go, CI), unit-approval-signer.mjs (CI) and e2e-agent-removal-console.mjs (run-e2e.sh; 54 checks on a scratch stack with the agent's real decision code and removal over real directories, simulated Task Scheduler, registry and RustDesk uninstaller). Not run on real Windows: readiness none (lab.windows-agent-removal-console).",
+      "release": "0.250",
+      "tests": [
+        "tools/windows-installer/internal/action/agentremove_test.go",
+        "tools/windows-installer/internal/agent/uninstall_approved_test.go",
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-agent-removal-console.mjs"
+      ]
+    },
+    {
+      "id": "lab.windows-agent-removal-console",
+      "area": "device-management",
+      "title": "Windows lab: the console's agent removal run as SYSTEM from a real heartbeat through a real portal",
+      "docs": "docs/lab-testing.md",
+      "implementation": "partial",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building dm.windows-agent-removal-console (0.250). Built: TestLabApprovedRemovalDryRun in lab_uninstall_windows_test.go, a dry-run-only step of the agent-lab-windows-uninstall job (lab-windows.yml, not a required check). On GitHub's Windows runner it reads the real Task Scheduler for the starting report (RemovalPlan) and shows the approved entry refuses the runner's elevated administrator (not SYSTEM) with nothing changed. It has not run yet. Not built: the removal itself as SYSTEM started by a real heartbeat (whether schtasks /End of the heartbeat task can end the detached action process part-way is unproven), the starting report's round trip through a real portal, the last report, and RustDesk removal. Needs a lab computer enrolled to a lab portal."
+    },
+    {
+      "id": "dm.agent-removal-direct-mode",
+      "area": "device-management",
+      "title": "Owner decision: removing the agent from the console for a customer in direct mode",
+      "docs": "docs/approved-actions.md",
+      "scope": "future",
+      "scopeReason": "Waiting for the owner's decision; 0.250 refuses it in direct mode rather than sign it without approvers.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building dm.windows-agent-removal (0.240). The device-side `uninstall` refuses SYSTEM by design (§236), and the only path the console has to a signed agent is an approved action, which the agent runs as SYSTEM from the heartbeat. A console removal therefore needs its own catalog action (portal, approval signer and the agent's compiled catalog, kept equal by §89), two approvals like other destructive actions, a fresh confirmation, and a result that survives the agent deleting its own journal and reporting channel. Not attempted in 0.240 rather than invent a second channel."
+      "note": "From dm.windows-agent-removal-console (0.250). The action is never signed in direct mode, and the signer admits only plans in the customer's own mode, so a customer in direct mode (the single-operator default) cannot remove an agent from the console at all; the signer's operator must switch it to signed mode. The alternative, a signer that accepts a two-approver plan for a never-direct action in a direct-mode customer, is a signer rule change for the owner to decide."
+    },
+    {
+      "id": "dm.agent-removal-confirm-default",
+      "area": "device-management",
+      "title": "Owner decision: whether the agent.remove confirmation should ask by default",
+      "docs": "docs/approved-actions.md",
+      "scope": "future",
+      "scopeReason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "From dm.windows-agent-removal-console (0.250). The request asks for a fresh confirmation when Settings, Confirm it is you, sets agent.remove to Ask; it defaults to off like every key but two, so by default the request relies on the two approvers' passkeys and the Agent card's confirmation. Making it ask by default is one line in confirm-catalog.ts and the default-ask lists in unit-confirm-policy.mjs, unit-policy-expiry.mjs and the invariants."
     },
     {
       "id": "dm.agent-removed-on-device-page",
@@ -7664,7 +7707,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.244 (dm.agent-removed-on-device-page). The uninstall deletes the device secret at the computer, but the server keeps accepting it: §236 keeps the report from changing the record, so a copy of the secret taken before the removal still authenticates a heartbeat and the device routes until the computer is re-enrolled or forgotten. Retiring it on the report (as a rotation retires one, §198) is a change to §236's rule and needs the owner's decision."
+      "note": "Found in 0.244 (dm.agent-removed-on-device-page). The uninstall deletes the device secret at the computer, but the server keeps accepting it: §236 keeps the report from changing the record, so a copy of the secret taken before the removal still authenticates a heartbeat and the device routes until the computer is re-enrolled or forgotten. Retiring it on the report (as a rotation retires one, §198) is a change to §236's rule and needs the owner's decision. 0.250 (dm.windows-agent-removal-console) adds the console path, after which the same question applies: the console keeps the device secret until the device is archived, and retiring it at the outcome would also refuse the agent's own late last report. Still the owner's decision."
     },
     {
       "id": "mdm.macos-and-profiles",

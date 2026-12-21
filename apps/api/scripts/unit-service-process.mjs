@@ -36,7 +36,8 @@ const ok = (schema, v) => schema.safeParse(v).success;
 
 // ── The catalog entries ────────────────────────────────────────────────────
 const ids = cat.CATALOG.map((a) => `${a.id}@${a.version}`);
-check('the catalog is twelve actions, the two new ones last', ids.length === 12 && ids.slice(-2).join() === 'windows.service.control@1,windows.process.stop@1', ids.join());
+// 0.250 (§251): windows.agent.remove follows them.
+check('the catalog is thirteen actions, the two 0.45 ones before 0.250\'s agent removal', ids.length === 13 && ids.slice(-3).join() === 'windows.service.control@1,windows.process.stop@1,windows.agent.remove@1', ids.join());
 for (const a of [cat.SERVICE_CONTROL, cat.PROCESS_STOP]) {
   check(`${a.id}: high impact on a workstation and a server`, a.risk('workstation', 1) === 'high' && a.risk('server', 1) === 'high');
   check(`${a.id}: one computer, never from the Actions tab, never offered to ClientSt0r`, a.maxTargets === 1 && a.direct === false && a.integration === false);

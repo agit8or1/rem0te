@@ -1020,6 +1020,36 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
       const y = await post4('/internal/v1/plans', { plan: off });
       check('direct: parameters outside the catalog are still refused', y.status === 409 && y.body?.error === 'params_not_allowed', JSON.stringify(y.body));
     }
+    // 0.250 (§251): removing the agent is never signed in direct mode, and its
+    // approval page leads with the destructive warning.
+    {
+      const RM = { action: { id: 'windows.agent.remove', version: 1 }, params: { rustdesk: 'keep' }, risk: 'high', hours: 2 };
+      const d = directPlan(RM);
+      d.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' };
+      const x = await post4('/internal/v1/plans', { plan: d });
+      check('§251: a direct plan to remove the agent is refused at admission (direct_not_allowed), for a business in direct mode', x.status === 409 && x.body?.error === 'direct_not_allowed' && !(await j(`${IN4}/internal/v1/plans/${d.jobId}`)).body?.envelope, JSON.stringify(x.body));
+      const two = plan({ biz: BIZ_A, ...RM });
+      const y = await post4('/internal/v1/plans', { plan: two });
+      check('§251: nor is a two-approver plan for it signed at once in direct mode (the plan must match the business\'s mode)', y.status === 409 && y.body?.error === 'policy_mismatch', JSON.stringify(y.body));
+      const one = plan({ biz: 'biz_other_0001', ...RM, approvalsRequired: 1 });
+      const z = await post4('/internal/v1/plans', { plan: one });
+      check('§251: one approver is not enough for it in signed mode', z.status === 409 && z.body?.error === 'too_few_approvals_required', JSON.stringify(z.body));
+      const low = plan({ biz: 'biz_other_0001', ...RM, risk: 'low', approvalsRequired: 1 });
+      const w = await post4('/internal/v1/plans', { plan: low });
+      check('§251: nor is it ever low risk', w.status === 409 && w.body?.error === 'risk_mismatch', JSON.stringify(w.body));
+      for (const params of [{ rustdesk: 'ask' }, { rustdesk: 'keep', path: 'C:\\Windows' }, {}]) {
+        const q = await post4('/internal/v1/plans', { plan: plan({ biz: 'biz_other_0001', ...RM, params }) });
+        check(`§251: parameters ${JSON.stringify(params)} are refused`, q.status === 409 && q.body?.error === 'params_not_allowed', JSON.stringify(q.body));
+      }
+      const ok = plan({ biz: 'biz_other_0001', ...RM, params: { rustdesk: 'remove' } });
+      const v = await post4('/internal/v1/plans', { plan: ok });
+      check('§251: in signed mode it waits for two approvers', v.status === 201 && v.body.status === 'AWAITING_APPROVAL' && v.body.direct === false, JSON.stringify(v.body));
+      const html = await (await fetch(`${PUB4}/approve/${ok.jobId}`)).text();
+      check('§251: the approval page leads with the destructive warning, before everything else, and says RustDesk goes too',
+        html.includes('data-destructive="1"') && html.includes('Destructive: This removes the Rem0te agent from the computer.') && html.indexOf('data-destructive') < html.indexOf('Before you approve') && html.includes('Removed too') && html.includes('2 approvers (high impact)'));
+      const other = await (await fetch(`${PUB4}/approve/${(await (async () => { const p2 = plan({ biz: 'biz_other_0001' }); await post4('/internal/v1/plans', { plan: p2 }); return p2.jobId; })())}`)).text();
+      check('§251: no other action carries the destructive banner', !other.includes('data-destructive'));
+    }
     // Signed mode is untouched beside it.
     {
       const p = plan({ biz: 'biz_other_0001' });

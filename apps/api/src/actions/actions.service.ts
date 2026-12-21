@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { assertAssigned } from '../common/unassigned';
 import { Prisma, type ActionJob, type ActionJobStatus, type ActionTarget, type ActionTargetStatus } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
@@ -24,7 +24,7 @@ import { ContainmentService } from '../containment/containment.service';
 import { assertFresh } from '../security-controls/review';
 import { Schedule, scheduledStart } from '../common/schedule';
 import { compareVersions } from '../common/agent-contract';
-import { RESTART_FLAGS_MIN_AGENT, restartFlagsUsed, SERVICE_RESTART, UNLOCK_MIN_AGENT_VERSION, restartUnlocks } from './catalog';
+import { RESTART_FLAGS_MIN_AGENT, restartFlagsUsed, SERVICE_RESTART, UNLOCK_MIN_AGENT_VERSION, restartUnlocks, AGENT_REMOVE, AGENT_REMOVE_SILENCE_MINUTES } from './catalog';
 import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
@@ -128,6 +128,29 @@ export const AgentResult = z.object({
   script: ScriptAgentResult.optional(),
 }).strict();
 export type AgentResult = z.infer<typeof AgentResult>;
+
+/**
+ * 0.250 (§251), windows.agent.remove only: the computer's report that it is
+ * starting to remove itself, with what it will remove (agentremove.go). It
+ * travels as a result, but ends nothing: the outcome comes in the agent's
+ * last report (recordRemovalReport) or is recorded as unknown
+ * (sweepSilentRemovals). The agent removes nothing until this is
+ * acknowledged, and it is acknowledged only once it is recorded.
+ */
+export const AgentRemovalStart = z.object({
+  jobId: z.string().regex(/^[a-f0-9]{32}$/),
+  outcome: z.literal('removal_started'),
+  detail: z.string().max(500).optional(),
+  observed: z.record(z.string().regex(/^[A-Za-z]{1,32}$/), z.string().max(80)).refine((o) => Object.keys(o).length <= 12).optional(),
+  executedAt: z.string().max(40).optional(),
+  agentSha256: z.string().max(64).optional(),
+}).strict();
+
+/** 0.250 (§251): the agent's last report, as it names an approved removal. */
+export interface RemovalReport { jobId: string; rustdesk: 'kept' | 'removed' | 'not_removed'; leftovers: number; failed: number }
+
+/** What the console records when a started removal's last report never arrives. */
+export const REMOVAL_SILENT_REASON = 'outcome unknown — the agent went silent after starting removal';
 
 const STATUS_FOR: Record<AgentResult['outcome'], ActionTargetStatus> = RESULT_STATUS;
 
@@ -604,6 +627,9 @@ export class ActionsService {
     const direct = signerPolicy.body.approval === DIRECT;
     // 0.116: a retry was decided when its root was requested (and approved).
     if (direct && !r.underPolicy && !r.retryOf) assertDirectRequest(origin.via, r.freshMethod);
+    // 0.250 (§251): an action that always needs two approvers is not requested
+    // in direct mode (validatePlanAction refuses it again, here and at the signer).
+    if (direct && action.neverDirect) throw new ConflictException({ code: 'DIRECT_MODE_NOT_ALLOWED', message: 'This customer is in direct mode on the approval signer, and this action always needs two approvers. Ask the signer\'s operator to put the customer in signed mode first.' });
     const now = new Date();
     const notBefore = r.window?.notBefore ?? new Date(now.getTime() + r.startsInMinutes * 60_000);
     const notAfter = r.window?.notAfter ?? new Date(notBefore.getTime() + r.windowHours * 3600_000);
@@ -928,11 +954,16 @@ export class ActionsService {
         out.push({ jobId: job.id, envelope: job.envelope, ...(await this.scriptFor(job)) });
       } else {
         const deadline = (action?.resultDeadlineMinutes ?? 30) * 60_000;
-        if (t.status === 'DISPATCHED' && t.dispatchedAt && now.getTime() - t.dispatchedAt.getTime() > deadline) {
+        // 0.250: a started removal has its own deadline, from its start (sweepSilentRemovals).
+        if (t.status === 'DISPATCHED' && t.dispatchedAt && !t.removalStartedAt && now.getTime() - t.dispatchedAt.getTime() > deadline) {
           await this.prisma.actionTarget.updateMany({ where: { id: t.id, status: 'DISPATCHED' }, data: { status: 'UNKNOWN', statusReason: `no result from the computer within ${Math.round(deadline / 60_000)} minutes; reconciling from its journal` } });
           await this.rollup(job.id, now);
         }
         if (held) continue;
+        // 0.250 (§251): once a removal said it was starting, its plan is never
+        // handed over again. The removal deleted the journal that would answer
+        // a re-delivery, so a surviving agent would run it a second time.
+        if (t.removalStartedAt) continue;
         await this.prisma.actionTarget.update({ where: { id: t.id }, data: { deliveries: { increment: 1 }, lastDeliveredAt: now } });
         await this.prisma.actionJob.update({ where: { id: job.id }, data: { deliveries: { increment: 1 }, lastDeliveredAt: now } });
         out.push({ jobId: job.id, envelope: job.envelope, ...(await this.scriptFor(job)) });
@@ -1023,6 +1054,12 @@ export class ActionsService {
     if (!Array.isArray(raw)) return [];
     const acks: string[] = [];
     for (const item of raw.slice(0, 10)) {
+      // 0.250 (§251): a removal's starting report is recorded, never a result.
+      const start = AgentRemovalStart.safeParse(item);
+      if (start.success) {
+        if (await this.recordRemovalStart(endpointId, start.data)) acks.push(start.data.jobId);
+        continue;
+      }
       const p = AgentResult.safeParse(item);
       if (!p.success) continue;
       const r = p.data;
@@ -1078,6 +1115,122 @@ export class ActionsService {
       }
     }
     return acks;
+  }
+
+  /**
+   * 0.250 (§251): record that this computer is starting to remove its agent
+   * for this job, with what it said it will remove. True when it is (or
+   * already was) recorded, so the heartbeat acknowledges it and the agent
+   * goes ahead; false acknowledges nothing and the agent removes nothing.
+   * The record and its audit row land together or not at all.
+   */
+  async recordRemovalStart(endpointId: string, r: z.infer<typeof AgentRemovalStart>): Promise<boolean> {
+    const t = await this.prisma.actionTarget.findUnique({ where: { jobId_endpointId: { jobId: r.jobId, endpointId } }, include: { job: { select: { actionId: true, tenantId: true, customerId: true } } } });
+    if (!t || t.job.actionId !== AGENT_REMOVE.id) return false;
+    if (t.removalStartedAt) return true;
+    if (t.result !== null || t.status !== 'DISPATCHED') return false;
+    const now = new Date();
+    const plan = (r.observed ?? {}) as Prisma.InputJsonValue;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const u = await tx.actionTarget.updateMany({ where: { id: t.id, status: 'DISPATCHED', result: { equals: Prisma.DbNull }, removalStartedAt: null }, data: { removalStartedAt: now, removalPlan: plan, statusReason: 'removal started; waiting for the agent\'s last report' } });
+        if (!u.count) return false;
+        await tx.activityLog.create({ data: this.audit.entry({ tenantId: t.job.tenantId ?? undefined, customerId: t.job.customerId, action: 'ACTION_RESULT', resource: 'action_job', resourceId: r.jobId, meta: { endpointId, outcome: 'removal_started', plan: r.observed ?? null, final: false } }) });
+        return true;
+      });
+    } catch (e) {
+      this.log.warn(`removal start for ${r.jobId} not recorded: ${(e as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
+   * 0.250 (§251): the agent's last report named this approved removal. The
+   * outcome is what that report says (failed items make it partial), and it
+   * is recorded only for a removal this computer said it was starting.
+   * Returns whether it matched; the caller writes AGENT_REMOVED_AT_DEVICE
+   * either way, in the same transaction (tx).
+   */
+  async recordRemovalReport(tx: Prisma.TransactionClient, endpointId: string, rep: RemovalReport): Promise<{ matched: boolean; jobId: string }> {
+    const t = await tx.actionTarget.findUnique({ where: { jobId_endpointId: { jobId: rep.jobId, endpointId } }, include: { job: { select: { actionId: true } } } });
+    if (!t || t.job.actionId !== AGENT_REMOVE.id || !t.removalStartedAt || t.result !== null || t.reconciledAt) return { matched: false, jobId: rep.jobId };
+    const outcome = rep.failed > 0 ? 'partial' : 'succeeded';
+    const result = {
+      jobId: rep.jobId, outcome, ...(rep.failed > 0 ? { reason: 'removal_incomplete' } : {}),
+      detail: rep.failed > 0 ? `the agent's last report: ${rep.failed} item(s) could not be removed` : 'the agent\'s last report: it removed itself',
+      observed: { rustdesk: rep.rustdesk, leftovers: String(rep.leftovers), failed: String(rep.failed), via: 'last_report' },
+    };
+    const u = await tx.actionTarget.updateMany({
+      where: { id: t.id, status: { in: ['DISPATCHED', 'UNKNOWN'] }, result: { equals: Prisma.DbNull }, reconciledAt: null },
+      data: { status: STATUS_FOR[outcome], outcome, statusReason: result.reason ?? null, result: result as unknown as Prisma.InputJsonValue, resultAt: new Date() },
+    });
+    return { matched: u.count > 0, jobId: rep.jobId };
+  }
+
+  /**
+   * 0.250 (§251): POST /enrollment/agent-removed naming an approved removal,
+   * after the device secret was checked (EnrollmentService.agentRemoved).
+   * The AGENT_REMOVED_AT_DEVICE row the command's report writes, with the
+   * job named, and when this computer had said it was starting that job,
+   * its outcome and an ACTION_RESULT row: all in one transaction, or 503
+   * AUDIT_UNAVAILABLE and nothing recorded, so the agent is never told a
+   * record exists that does not.
+   */
+  async recordRemovalFromDevice(
+    dev: { endpointId: string; tenantId: string | null },
+    ep: { customerId: string | null; hostname: string | null } | null,
+    dto: { rustdeskId: string; operator: string | null; rustdesk: RemovalReport['rustdesk']; leftovers: number; failed: number; jobId: string },
+  ): Promise<{ recorded: true; jobMatched: boolean }> {
+    let matched: boolean;
+    try {
+      matched = await this.prisma.$transaction(async (tx) => {
+        const m = await this.recordRemovalReport(tx, dev.endpointId, { jobId: dto.jobId, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed });
+        await tx.activityLog.create({ data: this.audit.entry({
+          tenantId: dev.tenantId ?? undefined, customerId: ep?.customerId ?? undefined,
+          action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
+          meta: { rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device', operator: dto.operator, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed, jobId: dto.jobId, via: 'approved_action', jobMatched: m.matched },
+        }) });
+        if (m.matched) {
+          await tx.activityLog.create({ data: this.audit.entry({
+            tenantId: dev.tenantId ?? undefined, customerId: ep?.customerId ?? undefined, action: 'ACTION_RESULT', resource: 'action_job', resourceId: dto.jobId,
+            meta: { endpointId: dev.endpointId, outcome: dto.failed > 0 ? 'partial' : 'succeeded', via: 'last_report', rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed, final: true },
+          }) });
+        }
+        return m.matched;
+      });
+    } catch (e) {
+      this.log.error(`agent-removed for job ${dto.jobId} not recorded: ${(e as Error).message}`);
+      throw new ServiceUnavailableException({ code: 'AUDIT_UNAVAILABLE', message: 'This was not done: the audit log could not be written. Try again shortly.' });
+    }
+    if (matched) await this.rollup(dto.jobId);
+    return { recorded: true, jobMatched: matched };
+  }
+
+  /**
+   * 0.250 (§251): a removal whose computer said it was starting and then
+   * sent no last report within AGENT_REMOVE_SILENCE_MINUTES is recorded as
+   * unknown, never as removed; one that never even said it was starting is
+   * unknown after the action's own deadline (an agent that stops
+   * heartbeating gets no heartbeat-time deadline). Run every minute with the
+   * stale sweep, and before the device page reads it.
+   */
+  async sweepSilentRemovals(now = new Date(), endpointId?: string): Promise<number> {
+    const startedBefore = new Date(now.getTime() - AGENT_REMOVE_SILENCE_MINUTES * 60_000);
+    const dispatchedBefore = new Date(now.getTime() - AGENT_REMOVE.resultDeadlineMinutes * 60_000);
+    const rows = await this.prisma.actionTarget.findMany({
+      where: {
+        ...(endpointId ? { endpointId } : {}), status: 'DISPATCHED', result: { equals: Prisma.DbNull }, job: { actionId: AGENT_REMOVE.id },
+        OR: [{ removalStartedAt: { lt: startedBefore } }, { removalStartedAt: null, dispatchedAt: { lt: dispatchedBefore } }],
+      },
+      select: { id: true, jobId: true, removalStartedAt: true }, take: 100,
+    });
+    let n = 0;
+    for (const t of rows) {
+      const reason = t.removalStartedAt ? REMOVAL_SILENT_REASON : `no result from the computer within ${AGENT_REMOVE.resultDeadlineMinutes} minutes; it never said it was starting the removal`;
+      const u = await this.prisma.actionTarget.updateMany({ where: { id: t.id, status: 'DISPATCHED', result: { equals: Prisma.DbNull } }, data: { status: 'UNKNOWN', statusReason: reason } });
+      if (u.count) { n++; await this.rollup(t.jobId, now); }
+    }
+    return n;
   }
 }
 

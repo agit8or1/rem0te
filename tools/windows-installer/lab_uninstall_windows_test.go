@@ -23,6 +23,7 @@ package main
 //     has no portal to reach and says so.
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
 	"github.com/agit8or1/rem0te/windows-installer/internal/labevidence"
 )
 
@@ -244,4 +246,68 @@ func TestLabAgentUninstall(t *testing.T) {
 	if !strings.Contains(out, "Run by "+name) {
 		t.Errorf("the summary does not name %s", name)
 	}
+}
+
+// TestLabApprovedRemovalDryRun (0.250, §251, dm.windows-agent-removal-console):
+// the console's path into the same removal, as a DRY RUN only. It never
+// removes anything, so it runs after TestLabAgentUninstall in the same job.
+//
+// What it proves on real Windows, and only this:
+//   - RemovalPlan, the starting report's contents, reads the real Task
+//     Scheduler by the exact task names and the stand-in folders, and
+//     changes nothing;
+//   - the approved entry (RemoveForApprovedAction) reads the runner's real
+//     token, an elevated administrator that is not SYSTEM, and refuses it
+//     before it touches anything: an administrator at the computer cannot
+//     enter the console's path (the command is the way for them, §236).
+//
+// What it does NOT prove: a removal as SYSTEM started by a real heartbeat,
+// the starting report's round trip through a real portal, the agent's last
+// report, or anything about RustDesk (not installed here). Those need a lab
+// computer with a portal (lab.windows-agent-removal-console).
+func TestLabApprovedRemovalDryRun(t *testing.T) {
+	labevidence.Require(t)
+	n := labevidence.Track(t, "agent/remove-approved-dry-run")
+	root := t.TempDir()
+	p := agent.Paths{InstallDir: filepath.Join(root, "Program Files", "Rem0te"), StateDir: filepath.Join(root, "ProgramData", "Rem0te")}
+	for _, d := range []string{filepath.Join(p.InstallDir, "tray"), filepath.Join(p.StateDir, "actions", "journal")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(p.PinFile(), []byte(`{"host":"relay.lab.invalid","key":"k","portalHost":"portal.lab.invalid"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The real task names, created for this test and removed after it.
+	for _, task := range agent.UninstallTasks {
+		if out, code := labRun(t, "schtasks.exe", "/Create", "/F", "/TN", task, "/SC", "DAILY", "/ST", "03:00", "/RU", "SYSTEM", "/TR", `C:\Windows\System32\whoami.exe`); code != 0 {
+			t.Fatalf("schtasks /Create %s: %s", task, out)
+		}
+		task := task
+		t.Cleanup(func() { labRun(t, "schtasks.exe", "/Delete", "/TN", task, "/F") })
+	}
+	ops := winUninstall{w: &winPlatform{paths: p}}
+	o := agent.ApprovedRemoval{Paths: p, JobID: strings.Repeat("ab", 16)}
+
+	plan := agent.RemovalPlan(o, ops)
+	n.Logf("RemovalPlan on real Windows: %v", plan)
+	if plan["tasks"] != "Rem0teHeartbeat,Rem0teEnrollment" || plan["folders"] != "2" || plan["finalReport"] != "portal" || plan["rustdesk"] != "keep" {
+		t.Fatalf("plan %v", plan)
+	}
+
+	_, err := agent.RemoveForApprovedAction(o, ops)
+	if !errors.Is(err, agent.ErrRefuse) || !strings.Contains(err.Error(), "only as SYSTEM") {
+		t.Fatalf("the runner's administrator was not refused: %v", err)
+	}
+	for _, task := range agent.UninstallTasks {
+		if !taskThere(t, task) {
+			t.Errorf("task %s was removed by a refused dry run", task)
+		}
+	}
+	for _, d := range []string{p.InstallDir, p.StateDir, p.PinFile()} {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("%s was removed by a refused dry run", d)
+		}
+	}
+	n.Logf("the approved entry refused the runner's elevated administrator (not SYSTEM) and changed nothing")
 }

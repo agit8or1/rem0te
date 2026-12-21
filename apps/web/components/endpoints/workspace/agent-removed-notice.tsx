@@ -14,7 +14,7 @@ import { formatDate } from '@/lib/utils';
 import { ago } from './device-model';
 
 /** What GET /endpoints/:id says about a removal at the computer (agent-removal.ts). */
-export interface AgentRemovalView { at: string; operator: string | null; rustdesk: string | null }
+export interface AgentRemovalView { at: string; operator: string | null; rustdesk: string | null; /** 0.250: the approved action it ran for, if the console asked. */ jobId?: string | null }
 
 /**
  * 0.244 (§240, dm.agent-removed-on-device-page): the agent was removed at the
@@ -75,8 +75,14 @@ export function AgentRemovedNotice({ endpointId, ep }: { endpointId: string; ep:
         </span>
       </div>
       <p className="text-foreground" data-testid="agent-removed-detail">
-        {removal.operator ? <>An administrator at the device ({removal.operator}, as the device reported it)</> : 'An administrator at the device'} ran
-        {' '}<code className="rounded bg-background/60 px-1">rem0te-agent.exe uninstall</code> on {formatDate(removal.at)}. {rustdesk}
+        {removal.jobId ? (
+          <>The approved action <code className="rounded bg-background/60 px-1">{removal.jobId.slice(0, 12)}</code>, signed by two approvers, removed it on {formatDate(removal.at)} (the device&apos;s last report). {rustdesk}</>
+        ) : (
+          <>
+            {removal.operator ? <>An administrator at the device ({removal.operator}, as the device reported it)</> : 'An administrator at the device'} ran
+            {' '}<code className="rounded bg-background/60 px-1">rem0te-agent.exe uninstall</code> on {formatDate(removal.at)}. {rustdesk}
+          </>
+        )}
         {' '}The device no longer checks in or takes queued work. Its record and history stay here until it is archived{archived ? ', which it is' : ''}.
       </p>
       {(canArchive || canReinstall) && (

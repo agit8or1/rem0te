@@ -19,6 +19,7 @@ import {
   AgentActionDialogs, OPEN_MIGRATION_STATES, UPGRADE_LABEL, UpgradeButton, UpgradeReason, upgradeView, useAgentActions,
   type AgentCardData, type AutoUpdateState,
 } from './agent-actions';
+import { AgentRemovalControl } from './agent-removal-control';
 
 export type { AgentCardData, AutoUpdateState } from './agent-actions';
 
@@ -304,6 +305,9 @@ export function AgentCard({ endpointId, canEdit, alerts }: { endpointId: string;
                 )}
               </div>
             )}
+
+            {/* 0.250 (§251): Remove agent, an approved action; drawn only when the server offers it or has one to follow. */}
+            {a.platform && /^win/i.test(a.platform) && <AgentRemovalControl endpointId={endpointId} />}
           </>
         )}
       </CardContent>

@@ -10,6 +10,7 @@
 //	    [-wua wua.json] [-registry registry.json]
 //	    [-sessions N] [-stop-fails] [-events-dir DIR] [-rustdesk-logs DIR]
 //	    [-script FILE -pwsh PATH] [-scm scm.json] [-heartbeat-dat FILE]
+//	    [-removal removal.json [-ack-wait D] [-ack-poll D]]
 //
 //	rem0te-action-sim -scan -wua wua.json [-registry registry.json]     posture, as patch-scan writes it
 //	    [-state DIR -rustdesk-id ID -secret S]                          ...signed with DIR's device key (v0.34)
@@ -256,6 +257,9 @@ type sim struct {
 	hbDat     string
 	self      string
 	started   bool
+	// realSleep (0.250, -removal): wait for real, so a test can acknowledge
+	// the starting report from a heartbeat while the action waits.
+	realSleep bool
 }
 
 func (s *sim) ServiceState(string) (string, error) {
@@ -340,7 +344,11 @@ func (s *sim) DeviceIdentity() (string, string, error) {
 	return s.rid, action.SecretSHA256(s.sec), nil
 }
 func (s *sim) SelfSHA256() (string, error) { return s.self, nil }
-func (s *sim) Sleep(time.Duration)         {}
+func (s *sim) Sleep(d time.Duration) {
+	if s.realSleep {
+		time.Sleep(d)
+	}
+}
 
 func main() {
 	// Re-executed as the stub winget (see -winget).
@@ -378,6 +386,9 @@ func main() {
 	resultKey := flag.Bool("result-key", false, "print this computer's result-signing key (created in -state if absent) and exit")
 	revPath := flag.String("revocations", "", "a revocation statement envelope, as delivered (v0.36)")
 	portal := flag.String("portal", "", "fetch the revocation statement from this portal (host:port, http), as the Windows agent does (v0.36)")
+	removalPath := flag.String("removal", "", "simulated rest of the computer the agent removal touches (0.250, windows.agent.remove)")
+	ackWait := flag.Duration("ack-wait", 30*time.Second, "how long windows.agent.remove waits for the starting report to be acknowledged")
+	ackPoll := flag.Duration("ack-poll", 200*time.Millisecond, "how often it looks")
 	flag.Parse()
 
 	fail := func(err error) {
@@ -550,6 +561,14 @@ func main() {
 			fail(err)
 		}
 		o.Services, o.Processes = simSCM{scm}, simSCM{scm}
+	}
+	if *removalPath != "" {
+		rm, err := loadRemoval(*removalPath, *state, *rid, *secret)
+		if err != nil {
+			fail(err)
+		}
+		o.Remover, o.AckWait, o.AckPoll = rm, *ackWait, *ackPoll
+		p.realSleep = true
 	}
 	// v0.36: the revocation statement, either fetched through the agent's own
 	// code from the portal's relay or given as a file (a test's forgery).

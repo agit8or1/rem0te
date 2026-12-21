@@ -1861,7 +1861,7 @@ DACL, hashed back through its handle and renamed by handle
 Windows Server in the lab**, never on a desktop or the fleet.
 
 §89 (0.79) is rollback and repeatability per catalog action (roadmap 2.1).
-Every one of §14's twelve actions declares how it is undone and whether a
+Every one of §14's twelve actions (thirteen from 0.250, §251) declares how it is undone and whether a
 second run with the same parameters is harmless, as data in the closed
 catalog on both sides:
 
@@ -8626,9 +8626,10 @@ folder only SYSTEM reads. The agent's last report, `POST
 /enrollment/agent-removed`, needs the device secret
 (`agent_removed_unauthenticated` is audited). It is recorded with `logOrFail`
 as `AGENT_REMOVED_AT_DEVICE` and changes nothing else: the record, its secret
-and its history stay until someone archives the computer. Removing the agent
-from the console is not built (`dm.windows-agent-removal-console`): it would
-need an approved action that the agent runs as SYSTEM.
+and its history stay until someone archives the computer. From 0.250 the
+console removes the agent through the approved action `windows.agent.remove`,
+a separate entry into the same removal that accepts only SYSTEM and a verified
+plan's job; the command still refuses SYSTEM (§251).
 
 Proof: the Go tests in `internal/agent/uninstall_test.go` (CI, Linux, Windows
 and macOS) cover the refusals (SYSTEM, unelevated, an unreadable token, no
@@ -9083,5 +9084,84 @@ the API's DTO, that the dialog and provider gate on them, that the five
 actions ask through `useConfirm` (destructive for Revoke, Retire and Cancel),
 and that the drift ceiling is 0. Against 0.248.2's tree it names the three
 files.
+
+§251 (0.250) is removing the Windows agent from the console, as the approved
+action `windows.agent.remove@1` (`dm.windows-agent-removal-console`). It is the
+thirteenth catalog action, in the portal's and signer's `actions/catalog.ts`
+and the agent's compiled `internal/action/catalog.go`, so §14's list and §89's
+list each gained it in the same commit. Its one parameter is RustDesk `keep`
+or `remove`, nothing else, on both sides. It is high impact on any computer,
+one computer per plan, never offered to ClientSt0r, never requested from the
+Actions tab, never retried (`repeat.safe: false`) and has no rollback. **It is
+never signed in direct mode**: `validatePlanAction` refuses a direct plan for
+an action marked `neverDirect` (`direct_not_allowed`), which the portal and
+the signer both run, `createPlan` refuses first (`DIRECT_MODE_NOT_ALLOWED`),
+and the agent's precheck refuses a plan that carries any approval mode
+(`direct_not_allowed`). So it always carries two distinct approvers, neither of
+them the requester, checked again on the computer. Requesting it needs
+`computers:remove` for the device and, when the confirm policy asks for the new
+key `agent.remove` (off by default, like every key but `terminal.open` and
+`policy.neverexpire`), a fresh confirmation. The Agent card draws nothing for
+someone without the permission or on a device that is not Windows. The
+approval page leads with a destructive warning (the catalog's `destructive`,
+only this action has one) and says what happens to RustDesk.
+
+Why this is consistent with §236. `rem0te-agent.exe uninstall` still refuses
+SYSTEM before anything else, so the heartbeat and everything the portal starts
+still cannot run *the command*. The console path is a second entry into the
+same removal (`removeInstall`, the names, order and link rules §236 checks):
+`RemoveForApprovedAction`, which accepts **only** SYSTEM, a 32-hex job id and
+the plan's RustDesk choice, and which only the action runner calls, after the
+plan's signature, target, window and approvers are verified. Neither entry
+reaches the other: an administrator at the computer cannot name a job, and the
+action runner cannot pass the command's checks; no Go file but `cmdUninstall`
+calls `agent.Uninstall`. Keeping RustDesk after Managed Secure Access changed
+it is refused on both entries (`msaKeepRefusal`). §236's check that "it is not
+an approved action" was written about the command; from 0.250 it checks
+exactly that (the heartbeat never names `uninstall`, no catalog names an
+`agent.uninstall`, and only `cmdUninstall` calls `agent.Uninstall`) instead of
+the absence of any agent-removal action. With a job id, the last report
+(`POST /enrollment/agent-removed`) now also records that job's outcome; without
+one it changes nothing but the audit log, as before.
+
+The result survives the agent deleting its own journal and reporting channel,
+without a second channel. Before it removes anything the action writes a
+`removal_started` result with what it will remove and waits (20 minutes at
+most) for the heartbeat to deliver it and the portal to acknowledge it; the
+portal records it in `ActionTarget.removalStartedAt` / `removalPlan`
+(migration 0198) with an `ACTION_RESULT` row, in one transaction, and only then
+acknowledges, so the agent removes nothing the portal has not recorded as
+started. Unacknowledged, it removes nothing and ends `not_executed`
+(`start_not_acknowledged`). Once started, the plan is never handed over again:
+the journal that would answer a re-delivery is gone. After the removal, the agent's last report names
+the job and the portal records the outcome from it (`succeeded`, or `partial`
+when something failed), with the `AGENT_REMOVED_AT_DEVICE` row and an
+`ACTION_RESULT` row, in one transaction or 503 `AUDIT_UNAVAILABLE`, and only
+for a job this computer said it was starting. A removal with no last report
+within 30 minutes of its start is set `UNKNOWN` with "outcome unknown — the
+agent went silent after starting removal" by the every-minute stale sweep and
+before the Agent card reads it: never `SUCCEEDED`. A late report still records
+the outcome; until then the uncertain job blocks another removal.
+
+Proof: `internal/action/agentremove_test.go` (CI) covers one approver, the same
+approver twice, the requester approving, understated risk, direct mode, a third
+RustDesk choice, an extra parameter and the Managed Secure Access refusal, each
+refusing with nothing removed; the starting report written and acknowledged
+before the removal runs; nothing removed without an acknowledgement, on a
+replay too; and partial and refused outcomes. `internal/agent/uninstall_approved_test.go`
+(CI) shows the approved entry removes what the command removes and names the
+job, refuses an administrator, an unknown owner and a missing or malformed
+job, and that the command as SYSTEM is still refused. `unit-approval-signer.mjs`
+(CI) refuses a direct plan, a one-approver or low-risk plan and other
+parameters, and shows the destructive banner on this action's page only.
+`e2e-agent-removal-console.mjs` (`run-e2e.sh`) runs the whole path on a scratch
+stack with the agent's real decision code and removal over real directories:
+hidden without permission, refused in direct mode and without a fresh
+confirmation when asked, two approvals, the starting report, the removal and
+the last report recording the outcome; no acknowledgement; a silent agent
+recorded as unknown; a forged report changing no job. Against 0.249's code each
+fails, because there is no such action, route or column. This script checks
+each rule above in the source. **None of it has run on real Windows**
+(`lab.windows-agent-removal-console`).
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

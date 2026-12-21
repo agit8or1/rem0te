@@ -314,6 +314,16 @@ runner's elevated administrator. Afterwards it checks:
 RustDesk is not installed there, so `--remove-rustdesk` and the Managed Secure Access refusal are proven only by the
 Go unit tests. **No lab run of it has been recorded yet.**
 
+**The console's path, dry run only (0.250, §251).** A second step of the same job runs
+`TestLabApprovedRemovalDryRun`. It creates the two real task names and a stand-in state folder in a temporary
+folder, then asks the console's entry (`RemovalPlan` and `RemoveForApprovedAction`) through the real Windows
+operations. It proves two things on real Windows: the starting report's contents are read from the real Task
+Scheduler without changing anything, and the approved entry reads the runner's real token (an elevated
+administrator, not SYSTEM) and refuses it before it touches anything. It removes nothing, so it does **not**
+prove a removal as SYSTEM started by a real heartbeat, the starting report's round trip through a real portal,
+the agent's last report, or RustDesk removal (`lab.windows-agent-removal-console`). **No lab run of it has been
+recorded yet.**
+
 ## The macOS and Linux lab (0.155, `POSIX lab`)
 
 The `POSIX lab` workflow (`.github/workflows/lab-posix.yml`) runs `tools/lab/posix/security-lab.mjs` (§147,

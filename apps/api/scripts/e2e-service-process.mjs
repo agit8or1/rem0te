@@ -64,7 +64,7 @@ const prisma = new PrismaClient();
 await confirmEverythingAsks(prisma);
 const sfx = randomBytes(3).toString('hex');
 const PW = 'service-process-e2e-password-123';
-const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1'];
+const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1'];
 
 let pass = 0, fail = 0; const failures = [];
 const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
@@ -312,7 +312,7 @@ async function all() {
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${pc.id}`, { s: S.owen, business: acme.id })).body?.data;
     const by = Object.fromEntries((cat?.actions ?? []).map((a) => [a.id, a]));
-    check(cat?.actions?.map((a) => `${a.id}@${a.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists the twelve, the two new ones last', JSON.stringify(cat?.actions?.map((a) => a.id)));
+    check(cat?.actions?.map((a) => `${a.id}@${a.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists the thirteen, the two 0.45 ones before 0.250\'s agent removal', JSON.stringify(cat?.actions?.map((a) => a.id)));
     check(['windows.service.control', 'windows.process.stop'].every((id) => by[id]?.direct === false && by[id]?.maxTargets === 1 && by[id]?.workstationRisk === 'high' && by[id]?.warnings?.some((w) => /not yet run on a real Windows computer/.test(w))),
       'both: high impact even on a workstation, one computer, not from the Actions tab, and they say they have not run on real Windows');
     const o = await req('GET', `/endpoints/${pc.id}/device-control`, { s: S.owen, business: acme.id });

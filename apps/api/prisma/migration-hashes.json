@@ -681,6 +681,10 @@
     {
       "name": "0193_support_invitation_revoke_reason",
       "sha256": "7733c4ee526f944bd11575bdb1a15c6ae42a20fbbda063ebb83f34b7c5da56df"
+    },
+    {
+      "name": "0198_agent_removal_console",
+      "sha256": "9ac8a4a49accc3ed7191eb1002c73465cf15815b40b6e5c73593cf3ec8d1cf32"
     }
   ]
 }

@@ -423,9 +423,9 @@ check(
   // uninstall (§ 40). The list is exact and ordered: anything further is a
   // review.
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
-  // and windows.process.stop (§ 60).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop'];
-  check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control and ending a process',
+  // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
+  check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
   const tsCat = read('apps/api/src/actions/catalog.ts');
@@ -448,7 +448,9 @@ check(
     // 0.41: the key, its view and the expected DisplayName, checked in § 59.
     /ParamsOK:\s+removeParamsOK,/,
     // 0.45: a service, its display name, an operation and a start type; a process id, name and creation time (§ 60).
-    /ParamsOK:\s+serviceControlParamsOK,/, /ParamsOK:\s+processStopParamsOK,/];
+    /ParamsOK:\s+serviceControlParamsOK,/, /ParamsOK:\s+processStopParamsOK,/,
+    // 0.250: RustDesk kept or removed, nothing else (§251).
+    /ParamsOK:\s+agentRemoveParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -499,8 +501,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 10 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 11 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -4815,6 +4817,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'psa/psa.controller.ts': ['psa.connector'],
     'remote-access/remote-access-policy.service.ts': ['remote.fallback'],
     'remote-ops/terminal.service.ts': ['terminal.open'],
+    // 0.250 (§251): asking for the agent to be removed from a device.
+    'agent-removal/agent-removal.service.ts': ['agent.remove'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -8058,7 +8062,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's twelve actions says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8075,7 +8079,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -19841,9 +19845,18 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if choice == RustdeskKeep && ops\.RustdeskInstalled\(\) \{\n\s*if _, err := os\.Lstat\(o\.Paths\.MsaEnforceDir\(\)\); err == nil \|\| !errors\.Is\(err, os\.ErrNotExist\) \{/.test(un)
       && /if !o\.Interactive \{\n\s*return res, fmt\.Errorf\("%w: nobody is at a console to confirm/.test(un), 'internal/agent/uninstall.go');
   const hb = read('apps/api/src/public/windows-script.ts');
-  check('§236: nothing the portal drives can start it: the heartbeat never names it, and it is not an approved action',
-    !/['"]uninstall['"]/.test(hb) && !/agent\.uninstall|windows\.agent\.(uninstall|remove)/.test(read('apps/api/src/actions/catalog.ts') + read(`${GO}/internal/action/catalog.go`))
-      && /if args\[0\] == "uninstall" \{\n\s*return cmdUninstall\(args\[1:\]\)\n\s*\}/.test(mainGo), 'windows-script.ts / catalogs / main.go');
+  // 0.250 (§251), disclosed: "not an approved action" is about the command. The
+  // console's windows.agent.remove is a separate entry (RemoveForApprovedAction,
+  // SYSTEM only); what is checked now is that nothing but cmdUninstall calls the
+  // command's Uninstall, and that no catalog names an uninstall action.
+  const unCallers = [];
+  const goScan = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goScan(r); else if (n.endsWith('.go') && !n.endsWith('_test.go')) { for (const m of read(r).matchAll(/\bagent\.Uninstall\(|^func Uninstall\(|[^.\w]Uninstall\(o,/gm)) unCallers.push(`${r}:${m[0].trim()}`); } } };
+  goScan(GO);
+  const cmdFn = unWin.slice(unWin.indexOf('func cmdUninstall('));
+  check('§236: nothing the portal drives can start it: the heartbeat never names it, no catalog names an uninstall action, and only cmdUninstall calls Uninstall (0.250: the console\'s windows.agent.remove is a separate entry, §251)',
+    !/['"]uninstall['"]/.test(hb) && !/agent\.uninstall|windows\.agent\.uninstall/.test(read('apps/api/src/actions/catalog.ts') + read(`${GO}/internal/action/catalog.go`))
+      && JSON.stringify(unCallers.sort()) === JSON.stringify([`${GO}/internal/agent/uninstall.go:func Uninstall(`, `${GO}/uninstall_windows.go:agent.Uninstall(`]) && /agent\.Uninstall\(/.test(cmdFn)
+      && /if args\[0\] == "uninstall" \{\n\s*return cmdUninstall\(args\[1:\]\)\n\s*\}/.test(mainGo), `windows-script.ts / catalogs / main.go; Uninstall callers: ${unCallers.join(', ')}`);
   const ctl = read('apps/api/src/enrollment/enrollment.controller.ts');
   const svc = read('apps/api/src/enrollment/enrollment.service.ts');
   const ar = svc.slice(svc.indexOf('async agentRemoved('), svc.indexOf('async monitorReport('));
@@ -20373,6 +20386,96 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /node --experimental-strip-types --no-warnings apps\/web\/scripts\/unit-reason-field\.mjs/.test(read('.github/workflows/ci.yml'))
       && read('docs/security-invariants.md').includes('§250 (0.249)'), 'check-design-tokens.mjs / design-drift.json / ci.yml / security-invariants.md');
   console.log('\n§250 No window.prompt in the console: a reason is asked in the confirmation dialog, with the API\'s bounds (0.249)');
+}
+
+{
+  // §251 (0.250): removing the Windows agent from the console is the approved action windows.agent.remove@1: two approvers, never direct, the command's removal entered only as SYSTEM, and a result that survives the removal.
+  const GO = 'tools/windows-installer';
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read(`${GO}/internal/action/catalog.go`);
+  const ar = read(`${GO}/internal/action/agentremove.go`);
+  const ap = read(`${GO}/internal/agent/uninstall_approved.go`);
+  const un = read(`${GO}/internal/agent/uninstall.go`);
+  const unWin = read(`${GO}/uninstall_windows.go`);
+  const actWin = read(`${GO}/action_windows.go`);
+  const entry = (tsCat.match(/export const AGENT_REMOVE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.agent.remove"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.agent.remove"')));
+  check('§251: the portal\'s entry is one closed choice (RustDesk keep or remove), high impact anywhere, one computer, not direct, not offered to ClientSt0r, never retried, no rollback, never direct, with a destructive warning',
+    /export const AgentRemoveParams = z\.object\(\{ rustdesk: z\.enum\(\['keep', 'remove'\]\) \}\)\.strict\(\);/.test(tsCat)
+      && /\n {2}params: AgentRemoveParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}destructive: '/.test(entry)
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 1 && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
+  check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
+    /func agentRemoveParamsOK\(p map\[string\]any\) bool \{\s*if len\(p\) != 1 \{\s*return false\s*\}\s*s, ok := p\["rustdesk"\]\.\(string\)\s*return ok && \(s == "keep" \|\| s == "remove"\)\s*\}/.test(ar)
+      && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+agentRemovePrecheck,/.test(goEntry) && /Repeatable:\s+false,/.test(goEntry)
+      && /func agentRemovePrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(ar), 'internal/action catalog.go / agentremove.go');
+  const vpa = tsCat.slice(tsCat.indexOf('export function validatePlanAction('), tsCat.indexOf('export const BLOCKED_CATEGORIES'));
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  check('§251: never direct on the portal and the signer: validatePlanAction refuses it (shared by both), and createPlan refuses before the signer is asked',
+    /if \(p\.policy\.approval === DIRECT && a\.neverDirect\) return \{ ok: false, reason: 'direct_not_allowed' \};\s*if \(p\.policy\.approval === DIRECT\) \{/.test(vpa)
+      && /if \(direct && action\.neverDirect\) throw new ConflictException\(\{ code: 'DIRECT_MODE_NOT_ALLOWED'/.test(asvc)
+      && asvc.indexOf('if (direct && action.neverDirect)') < asvc.indexOf('const plan: Plan = {')
+      && /const v = validatePlanAction\(p\);\s*if \(!v\.ok\) throw new Refused\(v\.reason\);/.test(read('apps/api/src/approval-signer/core.ts')), 'catalog.ts / actions.service.ts / approval-signer core.ts');
+  check('§251: the command still refuses SYSTEM; the approved entry accepts only SYSTEM and a 32-hex job, checks before it touches anything, and shares removeInstall with the command',
+    /case system:\n\s*return "", fmt\.Errorf\("%w: uninstall is run by an administrator at the computer, never as SYSTEM/.test(un)
+      && /func approvedOperator\(lo LocalOperator\) error \{\s*_, _, system, err := lo\.Operator\(\)\s*switch \{\s*case err != nil:[\s\S]{0,200}case !system:\s*return fmt\.Errorf\("%w: the approved removal runs only as SYSTEM/.test(ap)
+      && /var ApprovedJobRE = regexp\.MustCompile\(`\^\[a-f0-9\]\{32\}\$`\)/.test(ap)
+      && /func RemoveForApprovedAction\(o ApprovedRemoval, ops UninstallOps\) \(UninstallResult, error\) \{\s*var res UninstallResult\s*if err := ApprovedRemovalRefusal\(o, ops\); err != nil \{\s*return res, err\s*\}/.test(ap)
+      && /removeInstall\(UninstallOptions\{/.test(ap) && /removeInstall\(o, ops, choice, &res\)/.test(un) && (un.match(/approvedJob/g) ?? []).length >= 2 && !/approvedJob:/.test(un.slice(un.indexOf('func Uninstall('), un.indexOf('func msaKeepRefusal('))), 'internal/agent uninstall.go / uninstall_approved.go');
+  const goFiles = [];
+  const goScan = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goScan(r); else if (n.endsWith('.go') && !n.endsWith('_test.go')) goFiles.push(r); } };
+  goScan(GO);
+  const approvedCallers = goFiles.filter((f) => /agent\.RemoveForApprovedAction\(/.test(read(f))).sort();
+  const actionImportsAgent = goFiles.filter((f) => f.startsWith(`${GO}/internal/action/`) && /"github\.com\/agit8or1\/rem0te\/windows-installer\/internal\/agent"/.test(read(f)));
+  check('§251: only the Windows action runner\'s remover (and the simulator) enter the approved removal; internal/action never imports internal/agent',
+    JSON.stringify(approvedCallers) === JSON.stringify([`${GO}/cmd/rem0te-action-sim/removal.go`, `${GO}/uninstall_windows.go`]) && actionImportsAgent.length === 0
+      && /o\.Remover = winAgentRemover\{w: wp\}/.test(actWin) && /func \(r winAgentRemover\) Remove\(job string, rm bool\) \(action\.RemovalOutcome, error\) \{\s*res, err := agent\.RemoveForApprovedAction\(/.test(unWin),
+    `callers: ${approvedCallers.join(', ')}; action imports agent: ${actionImportsAgent.join(', ')}`);
+  const rmFn = ar.slice(ar.indexOf('func removeAgent('), ar.indexOf('func agentRemoveInterrupted('));
+  check('§251: the agent writes the starting report before it removes anything, and removes only once the portal acknowledged it',
+    rmFn.indexOf('report(o, start)') > 0 && rmFn.indexOf('report(o, start)') < rmFn.indexOf('o.Remover.Remove(')
+      && /if !acked \{[\s\S]{0,400}return Result\{Outcome: "not_executed", Reason: "start_not_acknowledged"/.test(rmFn) && rmFn.indexOf('if !acked {') < rmFn.indexOf('o.Remover.Remove(')
+      && (rmFn.match(/o\.Remover\.Remove\(/g) ?? []).length === 1 && /const RemovalStarted = "removal_started"/.test(ar), 'agentremove.go removeAgent');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  const rs = asvc.slice(asvc.indexOf('async recordRemovalStart('), asvc.indexOf('async recordRemovalReport('));
+  const rp = asvc.slice(asvc.indexOf('async recordRemovalReport('), asvc.indexOf('async recordRemovalFromDevice('));
+  const rf = asvc.slice(asvc.indexOf('async recordRemovalFromDevice('), asvc.indexOf('async sweepSilentRemovals('));
+  const sw = asvc.slice(asvc.indexOf('async sweepSilentRemovals('));
+  check('§251: the portal records the start apart from the result, acknowledges it only once recorded (with its audit row, one transaction), and never treats it as an outcome',
+    /const start = AgentRemovalStart\.safeParse\(item\);\s*if \(start\.success\) \{\s*if \(await this\.recordRemovalStart\(endpointId, start\.data\)\) acks\.push\(start\.data\.jobId\);\s*continue;\s*\}/.test(rr)
+      && /outcome: z\.literal\('removal_started'\)/.test(asvc) && /t\.job\.actionId !== AGENT_REMOVE\.id/.test(rs) && /this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*?removalStartedAt: now[\s\S]*?tx\.activityLog\.create\(/.test(rs)
+      && /data: \{ removalStartedAt: now, removalPlan: plan, statusReason: '[^']*' \}/.test(rs.replace(/\\'/g, '')), 'actions.service.ts recordResults / recordRemovalStart');
+  check('§251: once a removal said it was starting, its plan is never handed over again (the journal that would answer a re-delivery is gone)',
+    /if \(held\) continue;\s*\/\/ 0\.250 \(§251\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(t\.removalStartedAt\) continue;\s*await this\.prisma\.actionTarget\.update\(\{ where: \{ id: t\.id \}, data: \{ deliveries: \{ increment: 1 \}/.test(asvc), 'actions.service.ts forHeartbeat');
+  check('§251: the outcome comes only from the last report for a removal this computer said it was starting, with its audit rows in one transaction or 503',
+    /!t\.removalStartedAt \|\| t\.result !== null/.test(rp) && /t\.job\.actionId !== AGENT_REMOVE\.id/.test(rp)
+      && /this\.prisma\.\$transaction\(async \(tx\) => \{\s*const m = await this\.recordRemovalReport\(tx,[\s\S]*?action: 'AGENT_REMOVED_AT_DEVICE'[\s\S]*?jobMatched: m\.matched[\s\S]*?\}\);\s*\} catch \(e\) \{[\s\S]{0,200}code: 'AUDIT_UNAVAILABLE'/.test(rf)
+      && /if \(dto\.jobId\) return this\.actions\.recordRemovalFromDevice\(/.test(read('apps/api/src/enrollment/enrollment.service.ts'))
+      && /@IsOptional\(\)\s*@IsString\(\)\s*@Matches\(\/\^\[a-f0-9\]\{32\}\$\/, \{ message: 'jobId must be a job id' \}\)\s*jobId\?: string;/.test(read('apps/api/src/enrollment/dto/enrollment.dto.ts')), 'recordRemovalReport / recordRemovalFromDevice / AgentRemovedDto');
+  check('§251: silence after the start is UNKNOWN with "went silent after starting removal", never SUCCEEDED; the stale sweep and the Agent card run it',
+    asvc.includes("export const REMOVAL_SILENT_REASON = 'outcome unknown — the agent went silent after starting removal';")
+      && /data: \{ status: 'UNKNOWN', statusReason: reason \}/.test(sw) && !/SUCCEEDED|succeeded/.test(sw.slice(0, sw.indexOf('\n  }\n')))
+      && /this\.enrollment\.sweepSilentRemovals\(\)/.test(read('apps/api/src/enrollment/enrollment.controller.ts'))
+      && /await this\.actions\.sweepSilentRemovals\(new Date\(\), endpointId\);/.test(read('apps/api/src/agent-removal/agent-removal.service.ts'))
+      && /export const AGENT_REMOVE_SILENCE_MINUTES = 30;/.test(tsCat), 'sweepSilentRemovals');
+  const rsvc = read('apps/api/src/agent-removal/agent-removal.service.ts');
+  const rctl = read('apps/api/src/agent-removal/agent-removal.controller.ts');
+  const req = rsvc.slice(rsvc.indexOf('async request('));
+  check('§251: the request needs computers:remove for the device, a fresh confirmation when agent.remove asks, and goes through createPlan only; nothing is drawn for someone without the permission',
+    /@StepUp\('agent\.remove', 'actions\.direct'\)\n@SignedApproval\('plan'\)/.test(rctl) && /@RequireCapability\(CAP\.COMPUTERS_VIEW\)\n {2}@RateLimit\(5\)/.test(rctl)
+      && req.indexOf('this.mayRemove(actor, endpointId)') > 0 && req.indexOf('this.mayRemove(actor, endpointId)') < req.indexOf("assertFresh(freshMethod, { action: 'agent.remove'") && req.indexOf("assertFresh(freshMethod, { action: 'agent.remove'") < req.indexOf('this.actions.createPlan(')
+      && /action: AGENT_REMOVE, endpointIds: \[endpointId\], params: \{ rustdesk: p\.data\.rustdesk \}/.test(req) && !/actionJob\.(create|update)|signer\.submit/.test(rsvc)
+      && /if \(!isWindowsPlatform\(full\?\.platform\) \|\| !this\.mayRemove\(actor, ep\.id\)\) return \{ offered: false,/.test(rsvc)
+      && /\{ key: 'agent\.remove', group: 'Agents', label: '[^']+', default: 'off',/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'agent-removal.service.ts / controller / confirm-catalog.ts');
+  const page = read('apps/api/src/approval-signer/page.ts');
+  check('§251: the approval page leads with the destructive warning when the catalog has one, and says what happens to RustDesk',
+    /\$\{v\.action\.destructive \? `<div class="warn danger" role="alert" data-destructive="1"><strong>Destructive: \$\{esc\(v\.action\.destructive\)\}<\/strong><\/div>` : ''\}/.test(page)
+      && page.indexOf('data-destructive') < page.indexOf('Before you approve') && /destructive: a\.destructive, repeat: a\.repeat \}/.test(read('apps/api/src/approval-signer/server.ts')), 'approval-signer page.ts / server.ts');
+  check('§251: migration 0198 adds the two columns and nothing else; the suites run in CI; the docs say it',
+    /ALTER TABLE "ActionTarget" ADD COLUMN "removalStartedAt" TIMESTAMP\(3\);\nALTER TABLE "ActionTarget" ADD COLUMN "removalPlan" JSONB;\n$/.test(read('apps/api/prisma/migrations/0198_agent_removal_console/migration.sql'))
+      && /\bagent-removal-console\b/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, `${GO}/internal/action/agentremove_test.go`)) && existsSync(join(ROOT, `${GO}/internal/agent/uninstall_approved_test.go`))
+      && read('docs/security-invariants.md').includes('§251 (0.250)') && /## Removing the agent from the console \(0\.250\)/.test(read('docs/approved-actions.md')), 'migration / run-e2e.sh / tests / docs');
+  console.log('\n§251 Removing the Windows agent from the console: an approved action, two approvers, never direct, the result survives the removal (0.250)');
 }
 
 if (failures.length > 0) {
