@@ -7639,10 +7639,37 @@
       "area": "monitoring",
       "title": "Disk forecast alerts for Linux and macOS mount points",
       "docs": "docs/monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building mon.disk-forecast (0.239, §235). The Performance tab forecast every volume, but the DISK_FORECAST monitor (like DRIVE_FREE) keyed one alert per drive letter (driveKeyOf takes the letter), so a Linux or macOS mount point such as / or /home was forecast and never alerted. Built in 0.246 (§243), for both DISK_FORECAST and DRIVE_FREE (they shared the gap and the letter-only filter): monitoring/volume-keys.ts reads a volume as the Linux and macOS agents report it (disks_json: the mount point cut to 16 characters, fsType from df -T or mount, no read-only flag) and keys a mount as <monitor>:<computer>:<mount> when plain and at most 48 characters, else ~ and 16 hex of its SHA-256: stable, bounded, never a ':' or a lone letter. A drive letter keeps driveKeyOf's key byte for byte (volumeKeyOf delegates), so every open Windows alert deduplicates as before. New parameters mounts and exceptMounts on both kinds (a rule naming any volume covers only the named ones, so a rule narrowed to D: stays narrowed); DRIVE_FREE leaves / out by default (DISK_FREE reads it), DISK_FORECAST covers it. Never judged: tmpfs, devtmpfs, squashfs, overlay, proc/sysfs/cgroup and the other pseudo-filesystems, fuse.*, optical media, devfs/autofs, /proc /sys /dev /run(/user,/lock) /snap /var/lib/docker, and the macOS system volumes. No migration, no agent change. Proof: unit-disk-forecast.mjs (CI; keys, letters unchanged, mount filtering, parameters, Linux/macOS/Windows evaluations) and unit-alert-conditions.mjs (CI; DRIVE_FREE mounts, Windows keys and titles unchanged), e2e-disk-forecast.mjs (run-e2e.sh; a Linux / filling raises one alert keyed by the mount, tmpfs and the macOS system volume never, a maintenance window holds a Linux alert, a clean-up resolves it, Windows keys unchanged; DRIVE_FREE on /home, recovery, / left out). The new checks fail on the code before 0.246 (0.244.x). No real Linux or macOS computer has raised one.",
+      "release": "0.246",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/unit-alert-conditions.mjs",
+        "apps/api/scripts/e2e-disk-forecast.mjs"
+      ],
+      "blockedBy": "Proved with synthetic volume lists and history on a scratch database only; no real Linux or macOS computer's mount has raised or cleared one."
+    },
+    {
+      "id": "mon.posix-volume-readonly-flag",
+      "area": "monitoring",
+      "title": "Linux and macOS agents report whether a volume is read-only",
+      "docs": "docs/monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building mon.disk-forecast (0.239, §235). The Performance tab forecasts every volume, but the DISK_FORECAST monitor (like DRIVE_FREE) keys one alert per drive letter (driveKeyOf takes the letter), so a Linux or macOS mount point such as / or /home is forecast and never alerted. Needs a stable per-mount alert key and a parameter that names mounts."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it."
+    },
+    {
+      "id": "mon.posix-mount-point-length",
+      "area": "monitoring",
+      "title": "Linux and macOS mount points reported in full, not cut to 16 characters",
+      "docs": "docs/monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount."
     },
     {
       "id": "mon.snmp-network",

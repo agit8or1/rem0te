@@ -174,7 +174,7 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   check('kind: opt-in — no RECOMMENDED monitor has it', !E.RECOMMENDED.some((r) => r.kind === 'DISK_FORECAST'));
   check('kind: its own set, exactly it; the rotation set unchanged', j([...E.FORECAST_KINDS]) === j(['DISK_FORECAST']) && j([...E.ROTATION_KINDS]) === j(['CREDENTIAL_ROTATION']));
   const def = E.parseParams('DISK_FORECAST', {});
-  check('params: defaults 14 days over a 14-day window, every drive', def.ok && j(def.params) === j({ days: 14, windowDays: 14, drives: [], exceptDrives: [] }), j(def));
+  check('params: defaults 14 days over a 14-day window, every drive and (0.246) every mount', def.ok && j(def.params) === j({ days: 14, windowDays: 14, drives: [], exceptDrives: [], mounts: [], exceptMounts: [] }), j(def));
   check('params: days 1–180, integers', E.parseParams('DISK_FORECAST', { days: 1 }).ok && E.parseParams('DISK_FORECAST', { days: 180 }).ok
     && !E.parseParams('DISK_FORECAST', { days: 0 }).ok && !E.parseParams('DISK_FORECAST', { days: 181 }).ok && !E.parseParams('DISK_FORECAST', { days: 7.5 }).ok);
   check('params: windowDays is 7, 14 or 30 only', [7, 14, 30].every((w) => E.parseParams('DISK_FORECAST', { windowDays: w }).ok) && [1, 10, 31, 90].every((w) => !E.parseParams('DISK_FORECAST', { windowDays: w }).ok));
@@ -189,9 +189,10 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
     { drive: 'E:', points: [] },
   ];
   const r = E.evaluateForecast(rule({}), ep, vols, new Date(NOW));
-  check('evaluate: one verdict per drive letter, a Linux mount left out (as DRIVE_FREE)', r.verdict === 'drives' && j(r.drives.map((d) => d.drive)) === j(['C:', 'D:', 'E:']), j(r));
+  // 0.246 (§243): the Linux mount is a volume now; the letters are unchanged.
+  check('evaluate: one verdict per drive letter and per mount point (0.246)', r.verdict === 'drives' && j(r.drives.map((d) => d.drive)) === j(['C:', 'D:', '/home', 'E:']), j(r));
   check('evaluate: one alert key per drive (driveKeyOf)', r.drives[0].dedupKey === 'disk-forecast:ep1:C' && r.drives[1].dedupKey === 'disk-forecast:ep1:D');
-  check('evaluate: C: breaches, D: is clear, E: (no history) holds', r.drives[0].v.verdict === 'breach' && r.drives[1].v.verdict === 'ok' && r.drives[2].v.verdict === 'hold', j(r.drives.map((d) => d.v.verdict)));
+  check('evaluate: C: breaches, D: is clear, E: (no history) holds', r.drives[0]?.v.verdict === 'breach' && r.drives[1]?.v.verdict === 'ok' && r.drives[3]?.v.verdict === 'hold', j(r.drives.map((d) => d.v.verdict)));
   const ex = E.evaluateForecast(rule({ exceptDrives: ['C'] }), ep, vols, new Date(NOW));
   check('evaluate: exceptDrives leaves a drive out', ex.drives.every((d) => d.drive !== 'C:'));
   const only = E.evaluateForecast(rule({ drives: ['D'], days: 60 }), ep, vols, new Date(NOW));
@@ -200,11 +201,96 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   check('evaluate: another kind skips', E.evaluateForecast({ ...rule({}), kind: 'DRIVE_FREE' }, ep, vols, new Date(NOW)).verdict === 'skip');
 }
 
+// ── 0.246 (§243): Linux and macOS mount points ──────────────────────────────
+// Each check here fails against the code before 0.246: there a mount never reached a
+// verdict and `mounts` was an unknown parameter.
+{
+  const V = dist('monitoring', 'volume-keys.js');
+  const ep = { id: 'ep1', name: 'SRV-1' };
+  const rule = (params) => ({ id: 'r', scopeKey: 'global', key: 'disk-forecast', kind: 'DISK_FORECAST', enabled: true, severity: 'WARNING', params, name: 'Disk forecast' });
+  const P = E.drivePrefixOf('disk-forecast', 'ep1');
+
+  // Windows: every letter keeps exactly the 0.239 key.
+  const letters = Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`);
+  check('keys: every drive letter\'s key is driveKeyOf\'s, unchanged (prefix + the letter)', letters.every((d) => E.volumeKeyOf('disk-forecast', 'ep1', d) === E.driveKeyOf('disk-forecast', 'ep1', d) && E.volumeKeyOf('disk-forecast', 'ep1', d) === `${P}${d[0]}`));
+  check('keys: the literal 0.239 keys', E.volumeKeyOf('disk-forecast', 'ep1', 'C:') === 'disk-forecast:ep1:C' && E.volumeKeyOf('drive-free', 'ep9', 'D:') === 'drive-free:ep9:D');
+
+  // Mounts: plain ones as they are, anything else hashed; stable, bounded, sanitised, never a letter.
+  check('keys: a plain mount is its own suffix: /, /home, /srv/data', E.volumeKeyOf('disk-forecast', 'ep1', '/') === 'disk-forecast:ep1:/' && E.volumeKeyOf('disk-forecast', 'ep1', '/home') === 'disk-forecast:ep1:/home' && E.volumeKeyOf('disk-forecast', 'ep1', '/srv/data') === 'disk-forecast:ep1:/srv/data');
+  const spaced = E.volumeKeyOf('disk-forecast', 'ep1', '/Volumes/My Disk');
+  check('keys: a mount with a space is hashed: ~ and 16 hex characters of its SHA-256', spaced === 'disk-forecast:ep1:~c999976577519423', spaced);
+  check('keys: stable (the same mount, the same key, every time)', spaced === E.volumeKeyOf('disk-forecast', 'ep1', '/Volumes/My Disk') && V.mountSuffix('/Volumes/My Disk') === V.mountSuffix('/Volumes/My Disk'));
+  const nasty = ['/a:b', '/x\u0000y', '/%2e%2e', '/ünï', '/' + 'a'.repeat(80), "/it's", '/C', '/c:'];
+  const suffixes = nasty.map((m) => V.mountSuffix(m));
+  check('keys: sanitised and bounded: only / . _ - and alphanumerics, or ~hex; never a \':\'; at most 48 characters', suffixes.every((x) => /^(\/[A-Za-z0-9._/-]{0,47}|~[0-9a-f]{16})$/.test(x) && !x.includes(':') && x.length <= 48), j(suffixes));
+  check('keys: a mount suffix is never a lone drive letter (always starts with / or ~)', suffixes.concat(['/', '/home']).every((x) => x[0] === '/' || x[0] === '~'));
+  check('keys: two mounts, two keys; a mount and a letter, two keys', new Set(['/', '/home', '/Home', '/srv', 'C:', '/C'].map((m) => E.volumeKeyOf('k', 'e', m))).size === 6);
+  check('keys: under the computer\'s prefix, so the sweep\'s "no longer covered" pass sees it', E.volumeKeyOf('disk-forecast', 'ep1', '/home').startsWith(P) && V.mountSuffix('/Volumes/My Disk').length === 17);
+
+  // What a volume is.
+  check('volumes: a letter in any case is a drive; an absolute path a mount; anything else nothing', j(V.volumeOf('c:', E.DRIVE_LETTER)) === j({ kind: 'drive', id: 'C:' }) && j(V.volumeOf('/home', E.DRIVE_LETTER)) === j({ kind: 'mount', id: '/home' })
+    && V.volumeOf('home', E.DRIVE_LETTER) === null && V.volumeOf('', E.DRIVE_LETTER) === null && V.volumeOf('G:\\evil', E.DRIVE_LETTER) === null && V.volumeOf(null, E.DRIVE_LETTER) === null && V.volumeOf('/x\u0007', E.DRIVE_LETTER) === null);
+  check('volumes: trailing slashes dropped; cut to the 16 characters the inventory keeps, then trailing slashes dropped', V.mountOf('/home/').id === '/home' && V.mountOf('/').id === '/' && V.mountOf('//').id === '/' && V.mountOf('/mnt/backup-disk-1').id === '/mnt/backup-disk' && V.mountOf('/mnt/backup-dis/x').id === '/mnt/backup-dis');
+  check('volumes: case is kept for mounts (/Data and /data are two volumes)', V.mountOf('/Data').id === '/Data');
+
+  // Pseudo and system volumes, from what the agents send (fsType from df -T or mount; the mount point).
+  const pseudo = [['/run', 'tmpfs'], ['/run', ''], ['/dev/shm', 'tmpfs'], ['/dev', 'devtmpfs'], ['/snap/core22/1380', 'squashfs'], ['/var/lib/docker/overlay2/x', 'overlay'], ['/media/cdrom', 'iso9660'],
+    ['/run/user/1000', ''], ['/proc', ''], ['/sys/fs/cgroup', 'cgroup2'], ['/home/u/.cache/doc', 'fuse.portal'], ['/dev', 'devfs'], ['/System/Volumes/', 'apfs'], ['/System/Volumes/VM', 'apfs'], ['/Library/Develop', 'apfs'], ['/net', 'autofs'], ['/private/var/vm', 'apfs']];
+  check('filter: tmpfs, devtmpfs, squashfs, overlay, optical, cgroup, fuse.*, devfs, autofs and the system trees (/proc, /sys, /dev, /run, /System/Volumes…) are never volumes', pseudo.every(([m, t]) => V.isPseudoVolume(m, t)), j(pseudo.filter(([m, t]) => !V.isPseudoVolume(m, t))));
+  const real = [['/', 'ext4'], ['/', ''], ['/home', 'xfs'], ['/boot', 'ext4'], ['/boot/efi', 'vfat'], ['/srv/data', 'zfs'], ['/run/media/u/USB', 'exfat'], ['/Volumes/Backup', 'apfs'], ['/mnt/nas', 'nfs4'], ['/runner', 'ext4'], ['/devdata', 'xfs']];
+  check('filter: /, /home, /boot, the EFI partition, data, removable and network mounts are volumes (a prefix is a path, not a string: /runner, /devdata)', real.every(([m, t]) => !V.isPseudoVolume(m, t)), j(real.filter(([m, t]) => V.isPseudoVolume(m, t))));
+
+  // Parameters.
+  const pf = E.parseParams('DISK_FORECAST', { mounts: ['/home/', '/srv/data'], exceptMounts: ['/'] });
+  check('params: mounts and exceptMounts take mount points, normalised as the inventory keeps them', pf.ok && j(pf.params.mounts) === j(['/home', '/srv/data']) && j(pf.params.exceptMounts) === j(['/']), j(pf));
+  check('params: a relative path, a quote, a backslash, a control character or over 32 are refused', ['home', '/a"b', '/a\\b', '/a\u0001'].every((m) => !E.parseParams('DISK_FORECAST', { mounts: [m] }).ok) && !E.parseParams('DISK_FORECAST', { mounts: Array.from({ length: 33 }, (_, i) => `/m${i}`) }).ok);
+  check('params: DISK_FORECAST covers every mount by default; DRIVE_FREE leaves / to the system-disk monitor', j(E.parseParams('DISK_FORECAST', {}).params.exceptMounts) === '[]' && j(E.parseParams('DRIVE_FREE', {}).params.exceptMounts) === j(['/']) && j(E.parseParams('DRIVE_FREE', {}).params.mounts) === '[]');
+  check('params: a 0.239 rule\'s stored parameters still parse, unchanged but for the two new defaults', (() => { const x = E.parseParams('DISK_FORECAST', { days: 14, windowDays: 14, drives: [], exceptDrives: [] }); return x.ok && j(Object.keys(x.params).sort()) === j(['days', 'drives', 'exceptDrives', 'exceptMounts', 'mounts', 'windowDays']); })());
+
+  // The monitor: a Linux server, a macOS laptop, a Windows PC.
+  const sizes = { fsType: 'ext4', freeMb: 1024, totalMb: 100 * 1024 };
+  const linux = [
+    { drive: '/', points: series((x) => 95 + 0.5 * x), ...sizes },
+    { drive: '/home', points: series((x) => 60 + 0.1 * x), fsType: 'xfs' },
+    { drive: '/run/user/1000', points: series((x) => 99 + x), fsType: 'tmpfs' },
+    { drive: '/snap/core22/13', points: series(() => 100), fsType: 'squashfs' },
+    { drive: '/srv/data', points: series((x) => 90 + x), fsType: 'zfs' },
+  ];
+  const lr = E.evaluateForecast(rule({}), ep, linux, new Date(NOW));
+  check('linux: / , /home and /srv/data are forecast; tmpfs and squashfs never', lr.verdict === 'drives' && j(lr.drives.map((d) => d.drive)) === j(['/', '/home', '/srv/data']), j(lr));
+  const root = lr.drives?.find((d) => d.drive === '/');
+  check('linux: / filling raises one alert keyed by the mount', root?.v.verdict === 'breach' && root.dedupKey === 'disk-forecast:ep1:/', j(root));
+  check('linux: titled and detailed as a volume, with the inventory\'s free space', root?.v.title === 'SRV-1: volume / forecast full in about 10 days' && root.v.detail.drive === '/' && root.v.detail.freeMb === 1024, root?.v.title);
+  check('linux: /srv/data breaches under its own key; /home (≈ 400 days) is clear', lr.drives?.find((d) => d.drive === '/srv/data')?.dedupKey === 'disk-forecast:ep1:/srv/data' && lr.drives.find((d) => d.drive === '/srv/data').v.verdict === 'breach' && lr.drives.find((d) => d.drive === '/home').v.verdict === 'ok');
+  check('linux: a clean-up note names the volume', A.forecastAlertVerdict({ name: 'SRV-1', drive: '/', days: 14, forecast: fc([...series((x) => 95 + 0.5 * x), { t: NOW + HOUR, used: 50 }], 14, NOW + HOUR) }).note === 'Cleared: space was freed on volume /; the forecast restarts from there.');
+  const named = E.evaluateForecast(rule({ mounts: ['/srv/data'] }), ep, linux, new Date(NOW));
+  check('linux: mounts narrows to the named mounts', j(named.drives.map((d) => d.drive)) === j(['/srv/data']));
+  const exc = E.evaluateForecast(rule({ exceptMounts: ['/'] }), ep, linux, new Date(NOW));
+  check('linux: exceptMounts leaves / out', j(exc.drives.map((d) => d.drive)) === j(['/home', '/srv/data']));
+  check('linux: a pseudo-filesystem stays out even when named', E.evaluateForecast(rule({ mounts: ['/run/user/1000'] }), ep, linux, new Date(NOW)).drives.length === 0);
+  check('linux: a rule narrowed to drive letters (before 0.246) covers no mount', E.evaluateForecast(rule({ drives: ['C'] }), ep, linux, new Date(NOW)).drives.length === 0);
+  check('linux: a mount without a reported filesystem type (df without -T) is judged by its path alone', E.evaluateForecast(rule({}), ep, [{ drive: '/', points: series((x) => 95 + 0.5 * x) }, { drive: '/run', points: series((x) => 95 + x) }], new Date(NOW)).drives.map((d) => d.drive).join() === '/');
+  const mac = [{ drive: '/', points: series((x) => 95 + 0.5 * x), fsType: 'apfs' }, { drive: '/System/Volumes/', points: series((x) => 95 + x), fsType: 'apfs' }, { drive: '/Volumes/Backup', points: series((x) => 30 + 0.1 * x), fsType: 'hfs' }];
+  const mr = E.evaluateForecast(rule({}), ep, mac, new Date(NOW));
+  check('macos: / and /Volumes/Backup; the system volumes never', j(mr.drives.map((d) => d.drive)) === j(['/', '/Volumes/Backup']) && mr.drives[0].v.verdict === 'breach', j(mr));
+  const many = Array.from({ length: 40 }, (_, i) => ({ drive: `/m${i}`, points: [] }));
+  check('bounded: at most 32 volumes per computer (the inventory keeps 32)', E.evaluateForecast(rule({}), ep, many, new Date(NOW)).drives.length === 32);
+  check('bounded: a duplicate mount is judged once', E.evaluateForecast(rule({}), ep, [linux[0], { ...linux[0], drive: '/' }, { ...linux[0], drive: '//' }], new Date(NOW)).drives.length === 1);
+
+  // Windows: the same volumes as 0.239, the same keys, the same titles and notes.
+  const win = [{ drive: 'C:', points: series((x) => 97 + 0.5 * x) }, { drive: 'd:', points: series((x) => 60 + x) }, { drive: 'E:', points: [] }];
+  const wr = E.evaluateForecast(rule({}), ep, win, new Date(NOW));
+  check('windows: unchanged — C:, D:, E: under disk-forecast:ep1:C / D / E', j(wr.drives.map((d) => [d.drive, d.dedupKey])) === j([['C:', 'disk-forecast:ep1:C'], ['D:', 'disk-forecast:ep1:D'], ['E:', 'disk-forecast:ep1:E']]));
+  check('windows: unchanged — the title still says "drive C:"', wr.drives[0].v.title === 'SRV-1: drive C: forecast full in about 6 days', wr.drives[0].v.title);
+  check('windows: unchanged — a mounts parameter does not narrow the letters away when drives also names them', j(E.evaluateForecast(rule({ drives: ['C'], mounts: ['/'] }), ep, [...win, ...linux], new Date(NOW)).drives.map((d) => d.drive)) === j(['C:', '/']));
+}
+
 // ── Where it is wired ───────────────────────────────────────────────────────
 {
   const svc = readFileSync(join(here, '..', 'src', 'monitoring', 'monitoring.service.ts'), 'utf8');
   const body = svc.slice(svc.indexOf('private async evaluateForecastRules'), svc.indexOf('0.55: drive space, uptime'));
   check('service: forecast work is gathered per computer and evaluated on its own cadence', /FORECAST_KINDS\.has\(r\.kind\)/.test(svc) && /now\.getTime\(\) - this\.forecastAt >= forecastEveryMs\(\)/.test(svc));
+  check('service: the free space and filesystem type are looked up as the engine reads the volume (volumeOf), not upper-cased', /const v = volumeOf\(x\.drive, DRIVE_LETTER\);/.test(body) && /fsType: typeof x\.fsType === 'string' \? x\.fsType : null/.test(body) && !/toUpperCase\(\)/.test(body));
   check('service: a forecast monitor\'s per-drive alerts stay valid while it applies', /FORECAST_KINDS\.has\(r\.kind\)\) validPrefixes\.add\(drivePrefixOf\(r\.key, ep\.id\)\)/.test(svc));
   check('service: it reads the volume history and writes nothing but alerts', /endpointDiskSample\.findMany/.test(body) && !/endpointDiskSample\.(create|update|upsert|delete)/.test(body) && !/endpointInventory\.(create|update|upsert|delete)/.test(body));
   check('service: a breach goes through raise (policies, maintenance, quality rules, tickets), a clear through resolveOpen', /this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(body) && /this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now\)/.test(body));

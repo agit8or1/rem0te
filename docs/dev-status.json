@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.245.0",
+  "version": "0.246.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 497,
+    "items": 499,
     "development": 87,
     "testing": 48,
-    "readiness": 11
+    "readiness": 10
   },
-  "tracked": 545,
+  "tracked": 547,
   "futureItems": 48,
-  "grades": 513,
+  "grades": 515,
   "levels": {
     "implementation": {
-      "complete": 450,
+      "complete": 451,
       "substantial": 3,
       "partial": 1,
       "early": 0,
-      "not_started": 59
+      "not_started": 60
     },
     "testing": {
       "validated": 67,
-      "automated": 369,
-      "none": 77
+      "automated": 370,
+      "none": 78
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 446
+      "none": 448
     }
   },
   "builtUntested": [
@@ -414,6 +414,7 @@
     "dm.windows-agent-removal",
     "dm.agent-removed-on-device-page",
     "mon.disk-forecast",
+    "mon.disk-forecast-posix-volumes",
     "sec.device-control",
     "sec.app-lifecycle",
     "ops.sizing-calculator",
@@ -473,7 +474,8 @@
     "dm.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "mdm.macos-and-profiles",
-    "mon.disk-forecast-posix-volumes",
+    "mon.posix-volume-readonly-flag",
+    "mon.posix-mount-point-length",
     "mon.snmp-network",
     "sec.edr-integrations",
     "sec.device-control-windows-validation",
@@ -773,10 +775,10 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 12,
-      "development": 75,
-      "testing": 47,
-      "readiness": 19
+      "items": 14,
+      "development": 71,
+      "testing": 44,
+      "readiness": 16
     },
     {
       "id": "patch-management",
@@ -4929,6 +4931,22 @@
     },
     {
       "id": "mon.disk-forecast-posix-volumes",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.posix-volume-readonly-flag",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mon.posix-mount-point-length",
       "area": "monitoring",
       "scope": "current",
       "development": 0,

@@ -3667,7 +3667,7 @@
     "apps/api/scripts/unit-monitoring.mjs, e2e-monitoring.mjs (CI)",
     "docs/readiness.md (production fleet, capability matrix)"
    ],
-   "notes": "Per-kind threshold parameters with zod bounds, scoped global/business/site/group/endpoint. mon.basic's windows grade carries no evidence note; the production claim rests on readiness.md, which lists no fired CPU/memory/disk alert.",
+   "notes": "Per-kind threshold parameters with zod bounds, scoped global/business/site/group/endpoint. mon.basic's windows grade carries no evidence note; the production claim rests on readiness.md, which lists no fired CPU/memory/disk alert. From 0.246 (mon.disk-forecast-posix-volumes) DRIVE_FREE also judges Linux and macOS mount points, one alert per mount (/ left to DISK_FREE by default); automated tests only.",
    "blocker": "Linux/macOS: a real host under systemd/launchd."
   },
   {
@@ -3753,9 +3753,11 @@
     "apps/api/src/metrics/disk-forecast.ts (Theil–Sen over EndpointDiskSample, refusals)",
     "apps/api/src/monitoring/forecast-alerts.ts (DISK_FORECAST verdicts)",
     "apps/api/scripts/unit-disk-forecast.mjs",
-    "apps/api/scripts/e2e-disk-forecast.mjs"
+    "apps/api/scripts/e2e-disk-forecast.mjs",
+    "roadmap: mon.disk-forecast-posix-volumes (complete/automated/none, 0.246)",
+    "apps/api/src/monitoring/volume-keys.ts (per-mount alert keys and the pseudo-filesystem filter, 0.246)"
    ],
-   "notes": "0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. Linux/macOS mount points are forecast but not alerted (mon.disk-forecast-posix-volumes).",
+   "notes": "0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. From 0.246 Linux and macOS mount points are alerted too, one alert per mount under a bounded, sanitised key (Windows keys unchanged), never on tmpfs, squashfs, overlay or the macOS system volumes; proved with volume lists written as the agents write them, not on a real Linux or macOS computer.",
    "blocker": "A real device's disk history forecast and compared with when it actually filled"
   },
   {

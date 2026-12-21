@@ -20125,6 +20125,47 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§242 Feature upgrades: a separate, explicit policy kind, judged on reported facts, never run until validated (0.245)');
 }
 
+{
+  // §243 (0.246): Linux and macOS mount points in DRIVE_FREE and DISK_FORECAST; a Windows drive keeps its key.
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  const vk = read('apps/api/src/monitoring/volume-keys.ts');
+  const svc = read('apps/api/src/monitoring/monitoring.service.ts');
+  const fnOf = (src, sig, end) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf(end, i + sig.length)); };
+  const drives = fnOf(eng, 'export function evaluateDrives(', '\n}\n');
+  const fcast = fnOf(eng, 'export function evaluateForecast(', '\n}\n');
+  check('§243: a drive letter keeps driveKeyOf\'s key; every other volume reaches a key only through mountSuffix',
+    /export const driveKeyOf = \(ruleKey: string, endpointId: string, drive: string\) => `\$\{drivePrefixOf\(ruleKey, endpointId\)\}\$\{drive\.slice\(0, 1\)\}`;/.test(eng)
+      && /export const volumeKeyOf = \(ruleKey: string, endpointId: string, volume: string\) =>\s*\(DRIVE_LETTER\.test\(volume\) \? driveKeyOf\(ruleKey, endpointId, volume\) : `\$\{drivePrefixOf\(ruleKey, endpointId\)\}\$\{mountSuffix\(volume\)\}`\);/.test(eng)
+      && [drives, fcast].every((f) => f.length > 0 && /dedupKey: volumeKeyOf\(rule\.key, ep\.id, drive\)/.test(f) && !/driveKeyOf\(/.test(f)), 'engine.ts driveKeyOf / volumeKeyOf / evaluateDrives / evaluateForecast');
+  check('§243: a mount key is the plain mount (≤ 48 of [A-Za-z0-9._/-]) or ~ and 16 hex of its SHA-256: stable, bounded, no \':\', never a letter',
+    /const MOUNT_PLAIN = \/\^\\\/\[A-Za-z0-9\._\/-\]\{0,47\}\$\/;/.test(vk)
+      && /return MOUNT_PLAIN\.test\(mount\) \? mount : `~\$\{createHash\('sha256'\)\.update\(mount, 'utf8'\)\.digest\('hex'\)\.slice\(0, 16\)\}`;/.test(vk)
+      && /export const MOUNT_INPUT = \/\^\\\/\[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e\]\{0,63\}\$\/;/.test(vk)
+      && (vk.match(/^import .*$/gm) ?? []).join('\n') === "import { createHash } from 'node:crypto';", 'volume-keys.ts mountSuffix / MOUNT_INPUT, pure but for the hash');
+  const cov = fnOf(vk, 'export function covers(', '\n}\n');
+  check('§243: pseudo and system volumes are never judged, even when named, and a rule naming any volume covers only those',
+    ['tmpfs', 'devtmpfs', 'squashfs', 'overlay', 'devfs', 'proc', 'sysfs', 'iso9660'].every((t) => new RegExp(`'${t}'`).test(fnOf(vk, 'export const PSEUDO_FS', ']);')))
+      && /fs\.startsWith\('fuse\.'\)/.test(vk) && /'\/System\/Volumes'/.test(vk) && /'\/proc', '\/sys', '\/dev'/.test(vk)
+      && cov.indexOf('if (isPseudoVolume(v.id, fsType)) return false;') > 0 && cov.indexOf('if (isPseudoVolume(v.id, fsType)) return false;') < cov.indexOf('if (named && !mounts.includes(v.id)) return false;')
+      && /const named = p\.drives\.length > 0 \|\| mounts\.length > 0;/.test(cov) && /if \(named && !p\.drives\.includes\(v\.id\)\) return false;/.test(cov)
+      && [drives, fcast].every((f) => /if \(!covers\(P, v, (d|vol)\.fsType\)\) continue;/.test(f)), 'volume-keys.ts covers / isPseudoVolume');
+  check('§243: DRIVE_FREE leaves / to the system-disk monitor by default; DISK_FORECAST covers it',
+    /exceptDrives: [^\n]*\n\s*mounts: mountList\(\)\.default\(\[\]\),\n\s*exceptMounts: mountList\(\)\.default\(\['\/'\]\),\n\s*\}\)\.strict\(\),/.test(fnOf(eng, '  DRIVE_FREE: z.object({', '}).strict(),') + '}).strict(),')
+      && /mounts: mountList\(\)\.default\(\[\]\),\n\s*exceptMounts: mountList\(\)\.default\(\[\]\),/.test(fnOf(eng, '  DISK_FORECAST: z.object({', '}).strict(),')), 'engine.ts PARAMS');
+  const ev = svc.slice(svc.indexOf('private async evaluateForecastRules'), svc.indexOf('0.55: drive space, uptime'));
+  check('§243: the sweep looks a volume\'s sizes up as the engine reads it, and still writes nothing but alerts',
+    /const v = volumeOf\(x\.drive, DRIVE_LETTER\);/.test(ev) && !/toUpperCase\(\)/.test(ev) && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ev.replace(/this\.raise\(|this\.resolveOpen\(/g, '')), 'monitoring.service.ts evaluateForecastRules');
+  const e2e = read('apps/api/scripts/e2e-disk-forecast.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  check('§243: the unit tests (CI) and the e2e (run-e2e.sh) prove it, and the docs describe it',
+    /section\('0\.246 \(§243\): a Linux mount point is a volume, with one alert keyed by the mount'\)/.test(e2e) && /section\('0\.246 \(§243\): Drive space/.test(e2e)
+      && /\/\/ ── 0\.246 \(§243\): Linux and macOS mount points/.test(read('apps/api/scripts/unit-disk-forecast.mjs')) && /0\.246 \(§243\): Linux and macOS mount points/.test(read('apps/api/scripts/unit-alert-conditions.mjs'))
+      && /run: node apps\/api\/scripts\/unit-disk-forecast\.mjs/.test(ci) && /run: node apps\/api\/scripts\/unit-alert-conditions\.mjs/.test(ci)
+      && / disk-forecast /.test(read('scripts/run-e2e.sh')) && read('docs/security-invariants.md').includes('§243 (0.246)')
+      && /### Linux and macOS volumes \(0\.246\)/.test(read('docs/monitoring.md')), 'e2e-disk-forecast.mjs / unit tests / ci.yml / run-e2e.sh / docs');
+  console.log('\n§243 Linux and macOS mount points in the drive monitors; Windows drive keys unchanged (0.246)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

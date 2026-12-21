@@ -5,6 +5,44 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.246.0] — 2026-12-20 · *Halyard*
+
+**Drive space and Disk forecast alert on Linux and macOS mount points: one alert per mount, under a stable, bounded, sanitised key; Windows drive keys are exactly as before (§243, `mon.disk-forecast-posix-volumes`).**
+
+**What was missing.** The Linux and macOS agents report their volumes in the inventory pass by mount point (`/`, `/home`, `/Volumes/Backup`) in the same `drive` field a Windows agent fills with `C:`. 0.239's Performance tab forecast every one of them, but both monitors that read the list, *Disk forecast to fill* (DISK_FORECAST) and *Drive space* (DRIVE_FREE), took drive letters only: `evaluateForecast` and `evaluateDrives` dropped anything that was not one letter and a colon, and `driveKeyOf` keys by the first character. The symptom: a Linux server whose `/` was forecast full in five days on its Performance tab raised nothing, and a `/home` at 3% free raised nothing either. DRIVE_FREE had the same gap through the same filter, so it is fixed too.
+
+**What changed.**
+- `apps/api/src/monitoring/volume-keys.ts` (new, pure but for a hash) reads a volume as the agents send it (`disks_json` in `linux-agent.ts` / `macos-agent.ts`: the mount point cut to 16 characters, `fsType` from `df -T` or `mount`, no read-only flag). `volumeOf` tells a drive (`C:`, any case) from a mount (absolute printable ASCII, normalised: trailing `/` dropped, cut to the 16 characters the inventory keeps); anything else is ignored, as before.
+- **The key.** `volumeKeyOf` hands a drive letter to `driveKeyOf`, which is unchanged, so `disk-forecast:<computer>:C` and `drive-free:<computer>:D` are byte for byte what they were and every open Windows alert keeps deduplicating, clearing and escalating. A mount's last part is `mountSuffix`: the mount itself when it is only `[A-Za-z0-9._/-]` and at most 48 characters (`disk-forecast:<computer>:/home`), otherwise `~` and 16 hex characters of its SHA-256 (a space, `:`, anything unusual). Stable, bounded, no `:`, and it starts with `/` or `~`, so it can never equal a drive's.
+- **Which mounts.** New parameters `mounts` and `exceptMounts` on both kinds (absolute paths, at most 32). A rule that names any volume (in `drives` or `mounts`) covers only the named ones, so a monitor narrowed to D: before 0.246 stays narrowed to D: and covers no mount. DRIVE_FREE defaults `exceptMounts` to `/`, because `/` is the system disk on Linux and macOS and DISK_FREE already reads it every heartbeat (the recommended Drive space leaves C: out for the same reason); DISK_FORECAST covers `/`. `isPseudoVolume` keeps out, even when named: `tmpfs`, `devtmpfs`, `ramfs`, `squashfs`, `overlay`, the kernel pseudo-filesystems, `fuse.*`, `devfs`, `autofs`, optical media, the `/proc` `/sys` `/dev` `/run/user` `/run/lock` `/snap` `/var/lib/docker` trees, `/run` itself (not `/run/media`), and the macOS system volumes (`/System/Volumes…`, which the agent's cut leaves as `/System/Volumes/`).
+- Titles and notes call a mount a *volume* ("SRV-1: volume / forecast full in about 5 days", "Cleared: volume /home has room again."); a drive's still say *drive*, so an open alert's title does not change under it (a changed title would be rewritten on the next pass). The alert explanation says "A volume (/home)". `MAX_DRIVES` is 32 (the inventory keeps 32; a Windows computer has at most 26 letters, so nothing changes there).
+- The forecast sweep looks up each volume's free space and filesystem type by `volumeOf`, not by upper-casing, so `/Data` and `/data` are two volumes.
+- Settings → Monitoring gains *Only these mount points* and *Except these mount points* for both kinds; the device page's monitor summary names them.
+
+**What changes for an existing monitor.** A Drive space or Disk forecast monitor that named no drives now also covers the Linux and macOS computers in its scope (Drive space without `/`). To keep one Windows-only, name its drives or scope it to a group. No migration (0192, reserved for this release, stays unused) and no agent change.
+
+**Debugging.** A mount alert's `dedupKey` is `<rule>:<computer>:<mount>` or `…:~<hex>`; `mountSuffix('/the mount')` in `dist/monitoring/volume-keys.js` gives the hex. A mount that never alerts: check its `fsType` in the inventory (`EndpointInventory.disks`), whether the rule names drives (then it covers no mount), and `exceptMounts` (Drive space leaves `/` out). The §0.55 check that pins `driveKeyOf` is untouched and passes.
+
+**Found, not fixed.**
+- Neither agent reports a read-only flag, so a read-only disk image mounted on a Mac reads full and Drive space alerts until it is ejected (workaround: `exceptMounts`). New item `mon.posix-volume-readonly-flag`.
+- The agents cut a mount point to 16 characters, so two mounts sharing their first 16 are one volume (one history, one key). New item `mon.posix-mount-point-length`.
+
+**Tests** (scratch API and database only; no real Linux or macOS computer):
+- `unit-disk-forecast.mjs` (CI) passes 102/0: a 0.246 block of 34 checks, plus one on the sweep (every letter's key equals `driveKeyOf`'s, the literal 0.239 keys, plain and hashed mount keys, stable, sanitised and bounded, the pseudo-filesystem filter on what the agents send, the parameters, Linux, macOS and Windows evaluations). Two existing checks change with the behaviour: the default parameters gain `mounts` and `exceptMounts`, and the mixed volume list now yields `/home` as a volume. Against the code before 0.246 (0.244.1's dist) it throws: `volume-keys.js` does not exist.
+- `unit-alert-conditions.mjs` (CI) passes 106/0: DRIVE_FREE's Windows letters, keys, verdicts and titles literally as 0.55 gave them; Linux and macOS mounts keyed by the mount, `/` left out by default and brought in with `exceptMounts: []`, a rule naming D: covering no mount, tmpfs/squashfs/overlay and the macOS system volumes never. One existing check is renamed: `/` is out now because of the default, not because it is a mount. Against 0.244.1's dist it throws on the unknown `exceptMounts`.
+- `e2e-disk-forecast.mjs` (run-e2e.sh) passes 47/0 on a scratch database (was 27 checks): LINUX's `/` filling raises one alert keyed `disk-forecast:<id>:/`, titled "volume /", with the inventory's free space; its tmpfs `/run` (filling as fast) and MAC's APFS system volume never; LHELD's `/` is raised and held by its maintenance window and nothing is posted; a clean-up on `/` resolves LINUX's alert with the note naming the volume, leaving LHELD's open; FILL and HELD keep the 0.239 key and wording. Drive space: WIN's D: under `drive-free:<id>:D` ("drive D: 5.0% free"), LINUX's `/home` under `drive-free:<id>:/home`, not LINUX's `/` (5% free, left to the system-disk monitor) nor its tmpfs; LHELD's `/data` held; more room on `/home` resolves it, WIN's D: untouched. **Against 0.244.1's code the same suite fails: 20 passed, 6 failed** (the monitor's parameters lack `mounts`, LINUX and LHELD raise nothing, then the suite crashes on the missing LINUX alert).
+- `e2e-alert-tickets.mjs` (DRIVE_FREE automatic tickets) passes 82/0. `unit-monitoring` 91/0, `unit-monitor-profiles` 264/0, `unit-metric-history` 42/0, `unit-alert-classification` 84/0, `unit-backups` 72/0, `unit-rotation-alerts` 88/0, `unit-security-alerts` 58/0.
+- Not run to a result: `e2e-monitoring.mjs` crashed at fixture set-up on a fresh scratch database (`technicianPreset 'l1-help-desk'` is null: the seed-precondition class of `ops.e2e-preset-seed-precondition`; run-e2e.sh runs the presets suite first). It does not use DRIVE_FREE or DISK_FORECAST. Not run: the browser suite (two new inputs on Settings → Monitoring), and no real Linux or macOS computer.
+- `check-security-invariants.mjs` gains §243 (six checks) and passes; mutating the DRIVE_FREE default or dropping `squashfs` from the filter fails it. Full `pnpm lint` in apps/api and apps/web, web `tsc --noEmit`, `check-terminology`, `check-design-tokens`, `check-markdown-links`, `check-migration-integrity`, `gen-competitive-docs --check`, `gen-r3-examples --check` and `gen-integration-contracts --check` pass. gitleaks on the diff: no leaks. Semgrep 1.56 with the repository's `semgrep-rules/nodejs-security.yml` on the changed source: 0 results; the registry packs CI uses: NOT RUN (cannot load locally).
+
+**Roadmap.** `mon.disk-forecast-posix-volumes` is complete, with automated tests, readiness none (no real device). The competitive rows for disk forecasting and thresholds gain the evidence; their status is unchanged.
+
+A minor release: new monitor parameters and new alerts for Linux and macOS computers.
+
+Roadmap: `mon.disk-forecast-posix-volumes` (complete, automated), `mon.posix-volume-readonly-flag` (new, not started), `mon.posix-mount-point-length` (new, not started)
+
+---
+
 ## [0.245.0] — 2026-12-20 · *Halyard*
 
 **Feature upgrades (Windows 10 to 11, and to a later Windows 11 release) have their own policy: separate, explicit, approved like any patch policy, with each computer judged eligible from what it reported. It installs nothing yet: installing a feature update has not been validated on a real computer, so the run fails closed and says so (§242, `pm.feature-upgrade-policy`, migration 0191).**
@@ -39,6 +77,7 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ---
 
+||||||| parent of 1afcbacb (v0.246.0 Halyard: Drive space and Disk forecast alert on Linux and macOS mount points, one alert per mount under a stable, bounded, sanitised key; Windows drive keys unchanged; pseudo filesystems never (§243, mon.disk-forecast-posix-volumes))
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**

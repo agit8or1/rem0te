@@ -8883,4 +8883,42 @@ so neither was run against 0.244.1 (no route, module or document field to
 load). This script checks
 each rule above in the source.
 
+
+§243 (0.246) is Linux and macOS volumes in the drive monitors
+(`mon.disk-forecast-posix-volumes`). Before it, DRIVE_FREE and DISK_FORECAST
+took drive letters only, so a filling `/` on a Linux server was forecast on
+the Performance tab and never alerted. Both now judge the mount points the
+Linux and macOS agents report, one alert per mount. The rules:
+- **A Windows drive keeps its key.** `driveKeyOf` is unchanged (the 0.55
+  check above still pins it), and `volumeKeyOf` hands every drive letter to
+  it, so every alert open before 0.246 deduplicates, clears and escalates as
+  before.
+- **A mount reaches a key only through `mountSuffix`**: the mount itself when
+  it is made of letters, digits, `.`, `_`, `-` and `/` and is at most 48
+  characters, otherwise `~` and 16 hex characters of its SHA-256. The key is
+  stable, bounded and carries no `:`; it starts with `/` or `~`, so it can
+  never be a drive letter. A reported mount must be absolute printable ASCII
+  (`MOUNT_INPUT`), or it is ignored.
+- **Pseudo and system volumes are never judged**, even when a monitor names
+  them: `tmpfs`, `squashfs`, `overlay`, `devfs`, the kernel pseudo-filesystems,
+  `fuse.*`, optical media, the `/proc` `/sys` `/dev` `/run` trees and the
+  macOS system volumes (`volume-keys.ts` `isPseudoVolume`).
+- **A monitor narrowed before 0.246 stays narrowed**: one that names any
+  volume covers only the named ones, so naming `D:` covers no mount.
+  DRIVE_FREE leaves `/` to the system-disk monitor by default.
+- **Nothing new is asked of an agent and nothing is written** but the alert;
+  the sweep reads what the inventory pass and the volume history already hold.
+
+Proof: `unit-disk-forecast.mjs` and `unit-alert-conditions.mjs` (CI): every
+letter's key equals `driveKeyOf`'s, the 0.239 and 0.55 keys and titles
+literally, mount keys plain, hashed, sanitised and bounded, the filter on
+what the agents send, the parameters. `e2e-disk-forecast.mjs` (run-e2e.sh),
+the *0.246 (§243)* sections: a Linux `/` filling raises one alert keyed
+`disk-forecast:<computer>:/`, its tmpfs and a Mac's system volume never, a
+maintenance window holds a Linux alert, a clean-up resolves it; DRIVE_FREE
+keys WIN's D: by the letter and LINUX's `/home` by the mount, leaves `/` out
+and resolves `/home` when it has room. Those checks fail against the code before 0.246
+(a mount was not a volume). No real Linux or macOS computer has raised one.
+This script checks each rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
