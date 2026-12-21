@@ -9412,4 +9412,55 @@ simulator's `linux-worker` mode against the real API and signer, with a
 fixture for the health it reads).
 **No real Linux server has enrolled headless or run the worker.**
 
+§259 (0.257) is the Linux package library (`pm.linux-pkg-library`), the part
+of the Linux management worker that reads and drives APT/dpkg, DNF 4, DNF 5,
+Zypper and APK: `tools/windows-installer/internal/linuxpkg`. It is a library;
+nothing in it installs on its own, and batch 11 wires it into actions. **No
+shell**: every command is a `Cmd` built by `newCmd`/`buildCmd`, an executable
+from the compiled-in absolute-path allowlist `ToolPaths` (no shell, `env`,
+`sudo`, `pct` or `nsenter` in it) that `ResolveTool` accepts only as a
+root-owned file nobody else can write, and arguments that are literals or
+validated tokens; `buildCmd` refuses an empty argument or one with a NUL or a
+newline, and `ExecRunner` re-checks the path and runs it with
+`exec.CommandContext` (argv only, the only process start in the package),
+the forced environment `CommandEnv` (`LC_ALL=C`,
+`DEBIAN_FRONTEND=noninteractive`, a fixed `PATH`, the proxy variables only;
+`NEEDRESTART_SUSPEND=1` only for an install), no stdin and a timeout.
+**Tokens** are the programme's: package names
+`^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$`, versions
+`^[A-Za-z0-9.+:~_-]{1,128}$` (and led by a letter or digit), CTIDs
+`^[1-9][0-9]{2,8}$`; a plan's value reaches an argv only through
+`NewPkgSpec`. **A simulated removal is refused**: every adapter's
+`Simulate` ends in `checkSim`, which refuses any removal
+(`simulation_removes_packages`) and any operation but an upgrade or a new
+dependency, and `NewManifest` and `Manifest.Verify` refuse removals again.
+The install argv builders name only upgrades at their simulated versions
+(`apt-get --no-remove … --only-upgrade`, with `--force-confold` there and
+nowhere else; `dnf upgrade NEVRA`; `zypper install name=edition`; `apk
+upgrade name`, apk having no version selection). **Unknown stays null**:
+security, severity, a reboot's need and the services to restart are
+pointers, nil when the package manager or the repository cannot say (APK
+always; a DNF or Zypper repository with no updateinfo; an APT candidate from
+a repository with no security pocket), `SecurityOnly` counts them as unknown
+rather than dropping them as not security, an unreadable lock is `unknown`
+and `Preflight` refuses it as it refuses unknown disk space. Locks are probed
+from `/proc/locks` and PID files without opening a lock file, deleting one or
+signalling a process. The `rem0te-linux-txn/1` manifest is canonical JSON
+(keys sorted, arrays ordered) with `manifestSha256` over it, and
+`SameTransaction` compares every operation, version, repository and its
+signing, so a dependency that changed between approval and install is
+refused (`transaction_changed`, batch 11). Versions are compared natively
+(dpkg, rpmvercmp, apk) and held to Rem0te's own vectors, constructed from
+each project's documented rules. The unit tests run in CI's `installer` job over fixtures whose
+command output is transcribed, not recorded (`testdata/README.md` says which
+files were recorded from the official images). The real package managers run
+in `.github/workflows/linux-packages.yml`: a static test binary
+(`-tags linuxpkg_real`) inside debian:12, ubuntu:24.04, ubuntu:22.04, Rocky
+9, AlmaLinux 9, Fedora 45 (DNF 5), openSUSE Leap 15.6 and Alpine 3.25, each
+pinned by digest, as root in the throwaway container, refusing to run
+anywhere else; it refreshes, scans, simulates twice, installs a downgraded
+package through the library's own argv and reads the version back from the
+package database. A container in CI is automated testing, never a lab.
+**The real-distro job has not run on GitHub yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

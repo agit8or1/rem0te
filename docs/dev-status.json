@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.256.0",
+  "version": "0.257.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 530,
+    "items": 539,
     "development": 86,
     "testing": 47,
     "readiness": 10
   },
-  "tracked": 585,
-  "futureItems": 55,
-  "grades": 546,
+  "tracked": 595,
+  "futureItems": 56,
+  "grades": 555,
   "levels": {
     "implementation": {
-      "complete": 469,
-      "substantial": 5,
+      "complete": 473,
+      "substantial": 6,
       "partial": 4,
       "early": 0,
-      "not_started": 68
+      "not_started": 72
     },
     "testing": {
       "validated": 67,
-      "automated": 391,
-      "none": 88
+      "automated": 395,
+      "none": 93
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 479
+      "none": 488
     }
   },
   "builtUntested": [
@@ -439,7 +439,12 @@
     "docs.competitive-readiness",
     "linux.headless-enrolment",
     "linux.management-worker",
-    "linux.health-check"
+    "linux.health-check",
+    "pm.linux-detection",
+    "pm.linux-pkg-library",
+    "pm.linux-version-compare",
+    "pm.linux-txn-manifest",
+    "pm.linux-pkg-real-distros"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -518,7 +523,12 @@
     "linux.headless-add-device-option",
     "linux.worker-self-update",
     "linux.worker-identity-across-rotation",
-    "linux.worker-real-server-lab"
+    "linux.worker-real-server-lab",
+    "pm.linux-pkg-library",
+    "pm.linux-pkg-recorded-fixtures",
+    "pm.linux-dnf5-lock",
+    "pm.linux-dnf-excludepkgs-holds",
+    "pm.linux-zypper-autoinstalled"
   ],
   "future": [
     {
@@ -788,6 +798,10 @@
     {
       "id": "sec.device-control-posix",
       "reason": "Windows first, as the 2026-12-20 build of sec.device-control was directed. macOS and Linux need different sources: configuration profiles and MDM for macOS, and udev, USBGuard or fapolicyd for Linux."
+    },
+    {
+      "id": "pm.linux-apk-version-select",
+      "reason": "apk selects a version only by pinning it in /etc/apk/world, which would leave a hold behind; 0.257 relies on re-simulating immediately before apk upgrade instead."
     }
   ],
   "platforms": [
@@ -844,10 +858,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 39,
-      "development": 68,
-      "testing": 38,
-      "readiness": 5
+      "items": 48,
+      "development": 65,
+      "testing": 35,
+      "readiness": 4
     },
     {
       "id": "scripting",
@@ -5421,6 +5435,83 @@
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "pm.linux-detection",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-pkg-library",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-version-compare",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-txn-manifest",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-pkg-real-distros",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-pkg-recorded-fixtures",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-dnf5-lock",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-dnf-excludepkgs-holds",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-zypper-autoinstalled",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-apk-version-select",
+      "area": "patch-management",
+      "scope": "future"
     }
   ]
 }

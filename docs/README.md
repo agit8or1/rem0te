@@ -132,6 +132,10 @@ page and search across all of it (press <kbd>/</kbd>).
   signed plan two approvers authorize; what is installed and refused, the promotion gate, what *effective* means,
   and what is and is not proven. Since 0.32 it also covers installing from one device's Patches tab and patch
   policies, which are approved once and then signed ring by ring by the signer inside a maintenance window.
+- **[linux-packages.md](linux-packages.md)** — the Linux management worker's package library (0.257): detection of
+  the distribution, virtualization, LXC and Proxmox VE; APT, DNF 4, DNF 5, Zypper and APK behind one interface;
+  security from each distribution's own metadata, unknown kept null; simulations that refuse removals, and the
+  transaction manifest an approval binds to. A library: no action uses it yet.
 - **[software-deployment.md](software-deployment.md)** — software deployment (0.34): a catalog of allowlisted winget
   packages pinned by version and installer SHA-256, installed or uninstalled on one device or by canary and rings
   as signed two-approver actions; detection rules, version compliance, who verifies what, and what is not proven.

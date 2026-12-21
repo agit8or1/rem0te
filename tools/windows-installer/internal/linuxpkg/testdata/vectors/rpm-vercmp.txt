@@ -1,0 +1,195 @@
+# rpm version ordering: Rem0te's own cases (0.257), written for
+# internal/linuxpkg/version.go's RPMVerCmp. Not taken from any project's test file.
+#
+# Rules, as rpm documents them: rpm.org "Dependencies" / version comparison
+# (rpmvercmp): versions are split into runs of digits and runs of letters;
+# every other character only separates; digit runs compare as numbers with
+# leading zeros dropped, letter runs as strings; a digit run is newer than a
+# letter run; with an equal prefix the longer version is newer; "~" sorts
+# before everything and "^" after the end of the string (rpm 4.15, described
+# in the Fedora Packaging Guidelines, "Versioning").
+#
+# Format: A OP B  # rule. OP is <, = or >; the test also checks B against A.
+
+1 < 1.0	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 1.0.0	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 1.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 1.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 1.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 1.0.0	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 1.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 1.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 1.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 1.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 1.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 1.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.0.0 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 1.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 1.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.1 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 1.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.2 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 > 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.10 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 < 2.0.1	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 > 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 < 10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 > 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+2.0.1 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 > 1.9.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 > 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 > 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+10 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.9.9 < 3.14	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.9.9 < 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.9.9 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.9.9 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.9.9 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.9.9 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.14 > 3.2	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.14 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.14 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.14 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.14 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.2 > 0.9	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.2 > 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.2 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+3.2 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+0.9 < 0.10	# numeric segments compared as numbers; an equal prefix with more segments is newer
+0.9 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+0.9 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+0.10 < 20241231	# numeric segments compared as numbers; an equal prefix with more segments is newer
+0.10 < 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+20241231 > 9999999	# numeric segments compared as numbers; an equal prefix with more segments is newer
+1.01 = 1.1	# leading zeros of a numeric segment are ignored
+1.001 = 1.1	# leading zeros of a numeric segment are ignored
+007 = 7	# leading zeros of a numeric segment are ignored
+2.010 = 2.10	# leading zeros of a numeric segment are ignored
+1.0010 = 1.10	# leading zeros of a numeric segment are ignored
+05.5 = 5.05	# leading zeros of a numeric segment are ignored
+1.0 = 1_0	# any run of separators (not ~ or ^) only splits segments
+1.0 = 1+0	# any run of separators (not ~ or ^) only splits segments
+1.0 = 1-0	# any run of separators (not ~ or ^) only splits segments
+1..0 = 1.0	# any run of separators (not ~ or ^) only splits segments
+1.0. = 1.0	# any run of separators (not ~ or ^) only splits segments
+.1.0 = 1.0	# any run of separators (not ~ or ^) only splits segments
+1:0 = 1.0	# any run of separators (not ~ or ^) only splits segments
+a+b = a_b	# any run of separators (not ~ or ^) only splits segments
+a < b	# letter segments compared as strings, byte by byte (upper case before lower case)
+abc < abd	# letter segments compared as strings, byte by byte (upper case before lower case)
+A < a	# letter segments compared as strings, byte by byte (upper case before lower case)
+Z < a	# letter segments compared as strings, byte by byte (upper case before lower case)
+ab < abc	# letter segments compared as strings, byte by byte (upper case before lower case)
+beta < gamma	# letter segments compared as strings, byte by byte (upper case before lower case)
+rc < zz	# letter segments compared as strings, byte by byte (upper case before lower case)
+B1 < b1	# letter segments compared as strings, byte by byte (upper case before lower case)
+1.0.1 > 1.0.a	# a numeric segment is newer than a letter segment in the same place
+2.1 > 2.x	# a numeric segment is newer than a letter segment in the same place
+1.5 > 1.alpha	# a numeric segment is newer than a letter segment in the same place
+3.0.0 > 3.0.beta	# a numeric segment is newer than a letter segment in the same place
+1.10 > 1.z	# a numeric segment is newer than a letter segment in the same place
+7.2 > 7.A	# a numeric segment is newer than a letter segment in the same place
+1.0a > 1.0	# letters run into their own segment; an extra segment is newer unless it is a tilde
+2.5p1 > 2.5	# letters run into their own segment; an extra segment is newer unless it is a tilde
+1.0b > 1.0a	# letters run into their own segment; an extra segment is newer unless it is a tilde
+5.5p2 > 5.5p1	# letters run into their own segment; an extra segment is newer unless it is a tilde
+5.5p10 > 5.5p9	# letters run into their own segment; an extra segment is newer unless it is a tilde
+1.2rc > 1.2	# letters run into their own segment; an extra segment is newer unless it is a tilde
+1.0~rc1 < 1.0	# a tilde sorts before everything, the end of the string included
+1.0~rc1 < 1.0~rc2	# a tilde sorts before everything, the end of the string included
+1.0~~ < 1.0~	# a tilde sorts before everything, the end of the string included
+1.0~ < 1.0	# a tilde sorts before everything, the end of the string included
+2.0~beta < 2.0~beta.1	# a tilde sorts before everything, the end of the string included
+1.0~rc1~git5 < 1.0~rc1	# a tilde sorts before everything, the end of the string included
+1.0~1 < 1.0.0	# a tilde sorts before everything, the end of the string included
+3~ < 3	# a tilde sorts before everything, the end of the string included
+1.0~z < 1.0	# a tilde sorts before everything, the end of the string included
+0.9 < 1.0~alpha	# a tilde sorts before everything, the end of the string included
+1.0^ > 1.0	# a caret sorts after the end of the string
+1.0^git1 > 1.0	# a caret sorts after the end of the string
+1.0^git2 > 1.0^git1	# a caret sorts after the end of the string
+1.0^20250101 > 1.0^20241231	# a caret sorts after the end of the string
+1.0~rc1^git1 > 1.0~rc1	# a caret sorts after the end of the string
+2^ > 2	# a caret sorts after the end of the string
+1.0^git1 > 1.0~rc9	# a caret sorts after the end of the string
+1.0^git1 < 1.0.1	# a caret sorts before any further segment
+1.0^git9 < 1.0.0	# a caret sorts before any further segment
+1.0^1^2 < 1.0^2	# a caret sorts before any further segment
+1.0^git1~pre < 1.0^git1	# a caret sorts before any further segment
+1.0 = 1.0	# a version equals itself
+1.0~rc1 = 1.0~rc1	# a version equals itself
+1.0^git1 = 1.0^git1	# a version equals itself
+2.3.4-5 = 2.3.4-5	# a version equals itself
+a = a	# a version equals itself
+~ = ~	# a version equals itself
+^ = ^	# a version equals itself

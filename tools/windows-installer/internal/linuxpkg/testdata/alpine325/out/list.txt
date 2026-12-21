@@ -1,0 +1,4 @@
+busybox-1.37.0-r20 x86_64 {busybox} (GPL-2.0-only) [upgradable from: busybox-1.37.0-r19]
+libcrypto3-3.5.4-r1 x86_64 {openssl} (Apache-2.0) [upgradable from: libcrypto3-3.5.4-r0]
+libssl3-3.5.4-r1 x86_64 {openssl} (Apache-2.0) [upgradable from: libssl3-3.5.4-r0]
+nginx-1.28.0-r4 x86_64 {nginx} (BSD-2-Clause) [upgradable from: nginx-1.28.0-r3]

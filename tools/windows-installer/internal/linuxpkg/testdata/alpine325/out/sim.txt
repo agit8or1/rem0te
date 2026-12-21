@@ -1,0 +1,4 @@
+(1/3) Upgrading busybox (1.37.0-r19 -> 1.37.0-r20)
+(2/3) Upgrading libcrypto3 (3.5.4-r0 -> 3.5.4-r1)
+(3/3) Upgrading libssl3 (3.5.4-r0 -> 3.5.4-r1)
+OK: 9 MiB in 18 packages

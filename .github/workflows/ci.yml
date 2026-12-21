@@ -2011,6 +2011,21 @@ jobs:
       # installed, ambiguous, not an update, direct) running nothing, and
       # "succeeded" only when DISM's fresh list no longer shows the package
       # (internal/action/updateuninstall_test.go).
+      # And the Linux package library (0.257, §259; batch 11 wires it into
+      # the Linux management worker's actions): dpkg, rpm and apk version
+      # comparison against Rem0te's own rule-derived vectors
+      # (internal/linuxpkg/version_test.go); detection of the distribution,
+      # virtualization, LXC privilege, Proxmox VE and package manager
+      # (detect_test.go, proxmox_test.go); the APT, DNF 4, DNF 5, Zypper and
+      # APK adapters over recorded and transcribed output: security-only
+      # filtering, holds, a failed refresh, a lock held, too little disk, a
+      # simulated removal refused, a dependency change between simulations,
+      # a minimal container without systemd and Alpine's unknown security
+      # (apt_test.go, dnf_test.go, zypper_test.go, apk_test.go,
+      # locks_test.go); the manifest's canonical form, hash and diff
+      # (txn_test.go); and no shell, the absolute-path allowlist, token
+      # validation and the forced environment (runner_test.go). The real
+      # package managers run in .github/workflows/linux-packages.yml.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

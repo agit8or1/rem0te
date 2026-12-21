@@ -2534,10 +2534,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: pm.scan (linux automated), pm.install (linux future)"
+    "roadmap: pm.scan (linux automated), pm.install (linux future)",
+    "roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest",
+    "tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run)"
    ],
-   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent).",
-   "blocker": "A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future)"
+   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent). From 0.257 the Linux management worker has a package library (APT): security from the distribution's own metadata (unknown kept null), holds, simulation that refuses removals, and the transaction manifest an approval binds to. No action uses it yet; its real-distro CI job has not run, and its fixtures are transcribed.",
+   "blocker": "A real host under systemd as root; the Linux management worker and its install action (batch 11); the real-distro CI job running"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-remote-access",
@@ -2693,10 +2695,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: pm.scan (linux automated), pm.install (linux future)"
+    "roadmap: pm.scan (linux automated), pm.install (linux future)",
+    "roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest",
+    "tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run)"
    ],
-   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent).",
-   "blocker": "A real Debian host under systemd as root; the signed POSIX agent (future)"
+   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent). From 0.257 the Linux management worker has a package library (APT): security from the distribution's own metadata (unknown kept null), holds, simulation that refuses removals, and the transaction manifest an approval binds to. No action uses it yet; its real-distro CI job has not run, and its fixtures are transcribed.",
+   "blocker": "A real host under systemd as root; the Linux management worker and its install action (batch 11); the real-distro CI job running"
   },
   {
    "id": "P4-cross-platform-debian-remote-access",
@@ -2852,10 +2856,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: pm.scan (linux automated), pm.install (linux future)"
+    "roadmap: pm.scan (linux automated), pm.install (linux future)",
+    "roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest",
+    "tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run)"
    ],
-   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent).",
-   "blocker": "A real RHEL-compatible host under systemd as root; the signed POSIX agent (future)"
+   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent). From 0.257 the Linux management worker has a package library (DNF 4/5): security from the distribution's own metadata (unknown kept null), holds, simulation that refuses removals, and the transaction manifest an approval binds to. No action uses it yet; its real-distro CI job has not run, and its fixtures are transcribed.",
+   "blocker": "A real host under systemd as root; the Linux management worker and its install action (batch 11); the real-distro CI job running"
   },
   {
    "id": "P4-cross-platform-rhel-compatible-remote-access",

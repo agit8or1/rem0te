@@ -1,0 +1,113 @@
+name: Linux package managers
+
+# 0.257 (§259, pm.linux-pkg-real-distros): the Linux management worker's
+# package library (tools/windows-installer/internal/linuxpkg) against the
+# real package manager of each distribution the programme names, in its
+# official image, pinned by digest. The library's real-distro tests
+# (real_test.go, build tag linuxpkg_real) refresh, scan, simulate twice and
+# compare the manifests, then install a deliberately downgraded small
+# package through the library's own install argv and read the version back
+# from the package database (the exit code is not evidence).
+#
+# The test binary is built here, statically (CGO_ENABLED=0), and run inside
+# each image as root with docker run: Alpine's musl cannot run the runner's
+# JavaScript actions, so a container job could not check out or set up Go
+# there, and the same binary everywhere means the same tests everywhere. It
+# refuses to run outside a container (LINUXPKG_REAL_CONTAINER=1 and
+# /.dockerenv). Every command the library ran is kept as evidence and as
+# material for recorded fixtures (testdata/README.md).
+#
+# A container in CI is automated testing, never a lab or production machine.
+# An image where no older version of any candidate package exists reports
+# WARNING with the install round-trip NOT RUN, never PASS. Not a required
+# check until it has run stably.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: linux-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linuxpkg-real:
+    name: linuxpkg-real (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian-12
+            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+          - name: ubuntu-24-04
+            image: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          - name: ubuntu-22-04
+            image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+          - name: rocky-9
+            image: rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
+          - name: almalinux-9
+            image: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+          - name: fedora-45-dnf5
+            image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+          - name: opensuse-leap-15-6
+            image: opensuse/leap:15.6@sha256:79be7751205ea84559990fb76b1bec71e38d6fad41c70a4f6c921b803b58f421
+          - name: alpine-3-25
+            image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - name: Build the real-distro test binary
+        id: build
+        working-directory: tools/windows-installer
+        env:
+          CGO_ENABLED: '0'
+        run: go test -c -tags linuxpkg_real -o "$RUNNER_TEMP/linuxpkg.test" ./internal/linuxpkg/
+      - name: Pull the image
+        id: pull
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: docker pull "$IMAGE"
+      - name: Real package manager in the image
+        id: real
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out/record"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/tools/windows-installer/internal/linuxpkg:/pkg:ro" \
+            -v "$RUNNER_TEMP/linuxpkg.test:/linuxpkg.test:ro" \
+            -v "$RUNNER_TEMP/out:/out" \
+            -w /pkg \
+            -e LINUXPKG_REAL_CONTAINER=1 \
+            -e LINUXPKG_RECORD_DIR=/out/record \
+            -e LINUXPKG_RESULT=/out/gate-result.json \
+            "$IMAGE" /linuxpkg.test -test.run '^TestReal' -test.v -test.timeout 25m
+      - name: Result
+        if: ${{ always() }}
+        env:
+          NAME: ${{ matrix.name }}
+          IMAGE: ${{ matrix.image }}
+          BUILD: ${{ steps.build.outcome }}
+          PULL: ${{ steps.pull.outcome }}
+          REAL: ${{ steps.real.outcome }}
+        run: node scripts/check-result.mjs --check "linuxpkg-real-$NAME" --tool "$IMAGE" --install "build=$BUILD" --install "pull=$PULL" --step "real=$REAL" --gate-result "$RUNNER_TEMP/out/gate-result.json" --out "$RUNNER_TEMP/out/check-result.json"
+      - name: Keep the evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linuxpkg-real-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: warn
+          retention-days: 30

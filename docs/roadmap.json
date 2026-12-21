@@ -8372,6 +8372,135 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.256: the evidence a real machine would give and nothing here gives: install.sh --headless --worker as root under systemd, the worker's unit hardening with real apt/dnf, /proc/locks during a real dpkg run, dpkg --audit and rpmdb --verifydb on real databases, systemctl answers for the updaters, the signed worker download through a real portal's TLS, arm64."
+    },
+    {
+      "id": "pm.linux-detection",
+      "area": "patch-management",
+      "title": "Linux detection: distribution, architecture, virtualization, LXC privilege, Proxmox VE node and package manager",
+      "docs": "docs/linux-packages.md",
+      "release": "0.257.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/detect_test.go",
+        "tools/windows-installer/internal/linuxpkg/proxmox_test.go"
+      ],
+      "readiness": "none",
+      "note": "Built in 0.257 (§259), internal/linuxpkg/detect.go: os-release read as data (never sourced) into id, idLike, versionId, codename and family; uname -m; systemd-detect-virt --container/--vm, else PID 1's container=, /run/systemd/container, /.dockerenv, /proc/self/cgroup and DMI; privileged or unprivileged from /proc/self/uid_map; a Proxmox VE node from pveversion and /etc/pve (cluster name from corosync.conf, read only); APT, DNF 5 (its binary or dnf --version), DNF 4, yum, Zypper, APK and their versions. Unsupported environments (an unknown distribution, yum without DNF, a package manager outside the family, Proxmox without APT) return their limitation with a reason; an empty machine is unknown everywhere, never \"none\". detect_test.go reads the os-release files recorded from the eight official images. The real-distro job (.github/workflows/linux-packages.yml) has not run on GitHub yet. Never run on a real machine; readiness none."
+    },
+    {
+      "id": "pm.linux-pkg-library",
+      "area": "patch-management",
+      "title": "Linux package library: APT, DNF 4, DNF 5, Zypper and APK adapters behind one interface",
+      "docs": "docs/linux-packages.md",
+      "release": "0.257.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/apt_test.go",
+        "tools/windows-installer/internal/linuxpkg/dnf_test.go",
+        "tools/windows-installer/internal/linuxpkg/zypper_test.go",
+        "tools/windows-installer/internal/linuxpkg/apk_test.go",
+        "tools/windows-installer/internal/linuxpkg/locks_test.go",
+        "tools/windows-installer/internal/linuxpkg/runner_test.go",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "Built in 0.257 (§259) as a library (nothing calls it from an action until batch 11): refresh kept separate from scan; upgradable lists with installed and candidate version, repository, origin and size; security from the candidate's archive and newer security-pocket versions (APT), updateinfo / advisory list with severity and CVEs (DNF 4/5, where the repository publishes updateinfo), security patches and their conflicts (Zypper), none on APK (null, and the scan says so); holds and pins; kernel, essential and protected flags (Proxmox VE infrastructure on a node); simulations that refuse removals, downgrades and reinstalls; install and download-only argv builders that run nothing; reboot (/run/reboot-required, needrestart, needs-restarting -r, zypper needs-rebooting, the kernel) and restart services (needrestart -b, needs-restarting -s, zypper ps -sss), null when unknown; lock probing from /proc/locks and PID files without taking a lock; disk, inode and database checks with a Preflight; competing auto-updaters. No shell: absolute-path allowlist, validated tokens, forced environment (§259 checks it). Unit tests run in CI's installer job over fixtures whose command output is transcribed from documented formats, not recorded: they prove the parsers against the documented formats, not against what each release prints. Substantial, not complete: DNF 5's own lock is not probed (pm.linux-dnf5-lock), excludepkgs is not reported as a hold (pm.linux-dnf-excludepkgs-holds), and nothing has been parsed from a real package manager yet. The real-distro job (.github/workflows/linux-packages.yml) has not run on GitHub yet.",
+      "blockedBy": "Real package-manager output: the real-distro CI job, then recorded fixtures (pm.linux-pkg-recorded-fixtures); a real managed Linux machine for readiness."
+    },
+    {
+      "id": "pm.linux-version-compare",
+      "area": "patch-management",
+      "title": "Native version comparison for dpkg, rpm and apk",
+      "docs": "docs/linux-packages.md",
+      "release": "0.257.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/version_test.go"
+      ],
+      "readiness": "none",
+      "note": "Built in 0.257: CompareDpkg (Debian Policy 5.6.12, deb-version(7)), RPMVerCmp/CompareRPM (rpmvercmp over epoch:version-release, ~ and ^), CompareAPK (apk-tools 3 grammar, fuzzy ~), written from each project's documentation. Held to Rem0te's own vectors in testdata/vectors (541: 131 dpkg, 201 rpm, 209 apk), constructed from the documented rules and citing them; no GPL file or test case is copied (owner's policy: deny strong copyleft). Breaking any of six rules in the comparators fails them. Kernel release strings are ordered with dpkg's algorithm."
+    },
+    {
+      "id": "pm.linux-txn-manifest",
+      "area": "patch-management",
+      "title": "Linux transaction manifest: canonical rem0te-linux-txn/1 with SHA-256 and a diff",
+      "docs": "docs/linux-packages.md",
+      "release": "0.257.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/txn_test.go",
+        "tools/windows-installer/internal/linuxpkg/apt_test.go"
+      ],
+      "readiness": "none",
+      "note": "Built in 0.257: NewManifest from a simulation that removes nothing (repositories looked up by id; an unknown one recorded unsigned), canonical JSON with keys sorted and arrays ordered, manifestSha256 over it, Verify (schema, no removals, hash), SameTransaction / DiffManifests comparing target, package manager, OS, architecture, every op and version, repositories and their signing, removals, kernel and download-only. Proven by txn_test.go (eleven mutations each detected; input order does not change the hash) and apt_test.go's dependency change between two simulations. The worker's re-simulation and transaction_changed refusal are batch 11."
+    },
+    {
+      "id": "pm.linux-pkg-real-distros",
+      "area": "patch-management",
+      "title": "Real package managers in official distribution images in CI",
+      "docs": "docs/linux-packages.md",
+      "release": "0.257.0",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Built in 0.257 (§259): .github/workflows/linux-packages.yml builds a static test binary (-tags linuxpkg_real, real_test.go) and runs it as root inside debian:12, ubuntu:24.04, ubuntu:22.04, rockylinux/rockylinux:9, almalinux:9, fedora:45 (DNF 5), opensuse/leap:15.6 and alpine:3.25, each pinned by digest: refresh, scan, simulate twice and compare, install an older version of a small package and upgrade it through the library's InstallArgv, then read the version from the package database (the exit code is not evidence). It refuses to run outside a container (LINUXPKG_REAL_CONTAINER=1 and /.dockerenv; checked here: it refused on the build host). Each leg reports through check-result.mjs; an image with no older version reports WARNING with the install NOT RUN. actionlint passed locally. Testing none until the job has run on GitHub; even then it is automated testing in a container, never a lab or production machine.",
+      "blockedBy": "Has not run on GitHub: it runs first when the integrator pushes the stack."
+    },
+    {
+      "id": "pm.linux-pkg-recorded-fixtures",
+      "area": "patch-management",
+      "title": "Replace the Linux package fixtures' transcribed output with output recorded from the real images",
+      "docs": "docs/linux-packages.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): the host that wrote the library can run no container, so every command output in internal/linuxpkg/testdata is transcribed from documented formats (testdata/README.md). The real-distro job keeps every command it runs (argv, exit, stdout, stderr) in its artifact; those recordings should replace the transcriptions, and any parser they break should be fixed."
+    },
+    {
+      "id": "pm.linux-dnf5-lock",
+      "area": "patch-management",
+      "title": "Probe DNF 5's own lock, not only the rpm database lock",
+      "docs": "docs/linux-packages.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): the lock probe covers dpkg, APT, rpm (/var/lib/rpm and /usr/lib/sysimage/rpm), DNF 4's PID files, Zypper and APK. DNF 5's own lock path was not confirmed, so it is not probed; the rpm database lock every transaction takes is."
+    },
+    {
+      "id": "pm.linux-dnf-excludepkgs-holds",
+      "area": "patch-management",
+      "title": "Report DNF excludepkgs as holds",
+      "docs": "docs/linux-packages.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held."
+    },
+    {
+      "id": "pm.linux-zypper-autoinstalled",
+      "area": "patch-management",
+      "title": "Keep Zypper's automatically-installed mark when installing a chosen edition",
+      "docs": "docs/linux-packages.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way."
+    },
+    {
+      "id": "pm.linux-apk-version-select",
+      "area": "patch-management",
+      "title": "Install a chosen version on Alpine",
+      "docs": "docs/linux-packages.md",
+      "scope": "future",
+      "scopeReason": "apk selects a version only by pinning it in /etc/apk/world, which would leave a hold behind; 0.257 relies on re-simulating immediately before apk upgrade instead.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): caps.versionSelect is false on APK and a pinned simulation is refused."
     }
   ]
 }

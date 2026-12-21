@@ -21004,6 +21004,81 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
 }
 
+{
+  // §259 (0.257): the Linux package library (pm.linux-pkg-library). No shell, an absolute-path allowlist, the programme's token
+  // rules, simulated removals refused, unknown kept null, and a real-distro job that is honest about having run.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const dir = 'tools/windows-installer/internal/linuxpkg';
+  const srcFiles = readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'));
+  const src = Object.fromEntries(srcFiles.map((f) => [f, strip(read(`${dir}/${f}`))]));
+  const all = Object.values(src).join('\n');
+  const shellHits = srcFiles.filter((f) => /"\/bin\/(ba|da|a)?sh"|"(ba|da|a)?sh"|"-c"|exec\.LookPath|exec\.Command\(|syscall\.Exec|os\.StartProcess|syscall\.ForkExec/.test(src[f]));
+  check('§259: no shell in linuxpkg: no sh/bash, no -c, no PATH lookup, and exec.CommandContext only once, in ExecRunner.Run, after the argv is re-checked',
+    srcFiles.length >= 10 && shellHits.length === 0 && (all.match(/exec\.CommandContext\(/g) ?? []).length === 1
+      && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?exec\.CommandContext\(ctx, c\.Path, c\.Args\.\.\.\)/.test(src['runner.go'] ?? '')
+      && /cmd\.Env = CommandEnv\(r\.Sys, c\.Install\)/.test(src['runner.go'] ?? ''),
+    `${dir} (${shellHits.join(', ')})`);
+  const tools = src['tools.go'] ?? '';
+  const pathMap = tools.slice(tools.indexOf('var ToolPaths = map[Tool][]string{'), tools.indexOf('\n}', tools.indexOf('var ToolPaths')));
+  const paths = [...pathMap.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const badPaths = paths.filter((p) => !p.startsWith('/') || p.includes('..') || /\/(sh|bash|dash|ash|zsh|busybox|env|sudo|su|pct|lxc-attach|nsenter|chroot|xargs|doas|pkexec)$/.test(p));
+  check('§259: every tool is an absolute path from the compiled-in allowlist, none a shell or a command runner, resolved only as a root-owned file nobody else can write',
+    paths.length >= 18 && badPaths.length === 0
+      && /if fi\.UID > 0 \|\| fi\.Mode&\(fs\.FileMode\(0o022\)\) != 0 \{\s*continue/.test(tools)
+      && /for _, a := range ToolPaths\[t\] \{\s*if a == p \{\s*allowed = true/.test(src['runner.go'] ?? '')
+      && /if a == "" \|\| len\(a\) > 512 \|\| strings\.ContainsAny\(a, "\\x00\\n\\r"\) \{/.test(src['runner.go'] ?? ''),
+    `${dir}/tools.go (${badPaths.join(', ')})`);
+  const tok = src['tokens.go'] ?? '';
+  const argvBuilders = ['apt.go', 'dnf.go', 'zypper.go', 'apk.go'].map((f) => [f, src[f] ?? '']);
+  check('§259: the programme\'s token rules, and a plan\'s value reaches an install or download argv only through NewPkgSpec',
+    tok.includes('pkgNameRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$`)')
+      && tok.includes('versionRE  = regexp.MustCompile(`^[A-Za-z0-9.+:~_-]{1,128}$`)')
+      && tok.includes('ctidRE     = regexp.MustCompile(`^[1-9][0-9]{2,8}$`)')
+      && /if !ValidPackageName\(name\) \{\s*return PkgSpec\{\}, &TokenError/.test(tok)
+      && argvBuilders.every(([, t]) => {
+        const i = t.indexOf(') InstallArgv(');
+        const body = t.slice(i, t.indexOf('\n}\n', i));
+        return i > 0 && (/NewPkgSpec\(/.test(body) || /OpSpecs\(ops\)|OpArgs\(ops\)/.test(body));
+      })
+      && (all.match(/PkgSpec\{name:/g) ?? []).length === 1,
+    `${dir}/tokens.go and the argv builders`);
+  const sims = argvBuilders.map(([f, t]) => [f, t.slice(t.indexOf(') Simulate('), t.indexOf('\n}\n', t.indexOf(') Simulate(')))]);
+  const adapter = src['adapter.go'] ?? '';
+  const txn = src['txn.go'] ?? '';
+  check('§259: a simulated removal is refused: every adapter\'s Simulate ends in checkSim, which refuses removals and any op but upgrade or install; NewManifest and Verify refuse removals again',
+    sims.every(([, b]) => /return checkSim\(sim, unexpected\)\s*$/.test(b.trim()))
+      && /if len\(s\.Removals\) > 0 \{\s*return s, &SimError\{Code: ErrSimulationRemoves/.test(adapter)
+      && /if len\(unexpected\) > 0 \{[\s\S]*?Code: ErrSimulationOp/.test(adapter)
+      && /if len\(sim\.Removals\) > 0 \{\s*return Manifest\{\}, &SimError\{Code: ErrSimulationRemoves/.test(txn)
+      && /if len\(m\.Removals\) > 0 \{\s*return &SimError\{Code: ErrSimulationRemoves/.test(txn)
+      && /case "install":\s*default:\s*return nil, fmt\.Errorf\("%s: operation %q", ErrSimulationOp/.test(adapter)
+      && (all.match(/force-confold/g) ?? []).length === 1 && /"--no-remove", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade"/.test(src['apt.go'] ?? ''),
+    `${dir} Simulate / checkSim / NewManifest`);
+  const types = src['types.go'] ?? '';
+  check('§259: unknown is null: security, severity, reboot and restart are nullable; APK never claims security; SecurityOnly counts unknown; an unreadable lock or disk is refused',
+    /Security\s+\*bool\s+`json:"security"`/.test(types) && /Severity\s+\*string\s+`json:"severity"`/.test(types)
+      && /Required\s+\*bool\s+`json:"required"`/.test(types) && /RestartServices \[\]string\s+`json:"restartServices"`/.test(types)
+      && !/Security = ptr\(/.test(src['apk.go'] ?? '') && /Security: "none"/.test(src['apk.go'] ?? '')
+      && /case u\.Security == nil:\s*unknown\+\+/.test(adapter)
+      && /unknown = "\/proc\/locks"/.test(src['locks.go'] ?? '') && !/os\.Remove|syscall\.Kill|\.Kill\(|Flock\(|FcntlFlock|O_WRONLY|O_RDWR/.test(src['locks.go'] ?? '')
+      && /default:\s*out = append\(out, ScanError\{ErrLockUnknown/.test(src['health.go'] ?? '') && /ScanError\{ErrDiskUnknown/.test(src['health.go'] ?? ''),
+    `${dir} types / apk / locks / health`);
+  const wf = read('.github/workflows/linux-packages.yml');
+  const images = [...wf.matchAll(/^\s+image: (\S+)$/gm)].map((m) => m[1]);
+  const ci = read('.github/workflows/ci.yml');
+  const real = read(`${dir}/real_test.go`);
+  const md = read('docs/security-invariants.md');
+  check('§259: CI runs the unit tests (installer job, named); linux-packages.yml runs the linuxpkg_real tests in eight official images pinned by digest, guarded to containers, through check-result; the docs say it has not run on GitHub',
+    /internal\/linuxpkg\/version_test\.go/.test(ci) && /apt_test\.go, dnf_test\.go, zypper_test\.go, apk_test\.go/.test(ci)
+      && images.length === 8 && images.every((i) => /@sha256:[0-9a-f]{64}$/.test(i))
+      && ['debian:12@', 'ubuntu:24.04@', 'ubuntu:22.04@', 'rockylinux/rockylinux:9@', 'almalinux:9@', 'fedora:45@', 'opensuse/leap:15.6@', 'alpine:3.25@'].every((p) => images.some((i) => i.startsWith(p)))
+      && /go test -c -tags linuxpkg_real/.test(wf) && /node scripts\/check-result\.mjs --check "linuxpkg-real-\$NAME"/.test(wf) && /-e LINUXPKG_REAL_CONTAINER=1/.test(wf)
+      && /^\/\/go:build linuxpkg_real && linux$/m.test(real) && /os\.Getenv\("LINUXPKG_REAL_CONTAINER"\) != "1" \|\| os\.Getuid\(\) != 0/.test(real) && /"\/\.dockerenv"/.test(real)
+      && md.includes('§259 (0.257)') && md.slice(md.indexOf('§259 (0.257)'), md.indexOf('§259 (0.257)') + 6000).includes('**The real-distro job has not run on GitHub yet.**'),
+    'ci.yml / linux-packages.yml / real_test.go / docs');
+  console.log('\n§259 Linux package library: no shell, allowlisted paths, validated tokens, removals refused, unknown kept null (0.257)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

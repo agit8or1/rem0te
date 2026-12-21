@@ -1,0 +1,7 @@
+[packman]
+name=Packman
+enabled=1
+autorefresh=1
+baseurl=https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_15.6/
+type=rpm-md
+gpgcheck=0

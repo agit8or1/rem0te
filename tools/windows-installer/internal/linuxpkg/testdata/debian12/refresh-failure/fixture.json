@@ -1,0 +1,16 @@
+{
+ "source": "Transcribed by hand (APT 2.6 output formats), NOT recorded; overlays the debian12 fixture.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-q",
+    "update"
+   ],
+   "exit": 100,
+   "out": "out/update-fail.txt",
+   "err": "out/update-fail-err.txt"
+  }
+ ]
+}

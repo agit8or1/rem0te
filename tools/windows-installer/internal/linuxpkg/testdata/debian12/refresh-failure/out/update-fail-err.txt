@@ -1,0 +1,3 @@
+W: Failed to fetch http://deb.debian.org/debian-security/dists/bookworm-security/InRelease  Could not connect to deb.debian.org:80 (151.101.2.132), connection timed out
+W: Failed to fetch https://download.docker.com/linux/debian/dists/bookworm/InRelease  Temporary failure resolving 'download.docker.com'
+W: Some index files failed to download. They have been ignored, or old ones used instead.
