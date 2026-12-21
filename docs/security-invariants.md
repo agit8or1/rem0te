@@ -8951,4 +8951,106 @@ and without `users:view` sees, a pre-0.246.1 row with no reason, the 0193
 CHECKs, and nothing of it in another business's list. This script checks each
 rule above in the source.
 
+§246 (0.247) is the Feature upgrades page (`pm.feature-upgrade-console`). It
+draws 0.245's feature upgrade routes (§242), under which nothing is installed,
+so the page must never say or suggest otherwise. The rules:
+- **The server's sentence, wherever a policy is shown.** The list, the
+  eligibility read and a feature upgrade policy's detail each carry
+  `unvalidated` (`FEATURE_UPGRADE_UNVALIDATED`). The page draws that text, as
+  sent, at the top, on every policy row, in the form, in the proposal's
+  confirmation and on the policy's own page, and only once a response carried
+  it. No web file holds a copy of the sentence.
+- **No claim that an upgrade ran.** No text in the page, its component, its
+  rules or the policy page reads as an upgrade done, under way or to come, and
+  no control is named for one; the only action is a proposal to the approval
+  signer. A feature upgrade policy's page has no class, staging, restart,
+  device-state or deployment rows, and each window's outcome is the server's
+  code and message.
+- **Unknown is never a pass**, and an approved policy is not drawn as a success.
+- **Proposing asks first** (`useConfirm`), then for the fresh sign-in the
+  route asks, and sends no `allow`, restart window or never-expires. The form
+  is drawn only to a Platform Admin, a Business Owner, a technician or someone
+  with `actions:request`; the page itself needs View devices.
+
+Proof: `unit-feature-upgrades.mjs` (CI) and `e2e-ui.mjs`'s `featureUpgradesUi`
+(CI, axe on every page it opens), at both widths and in both themes. The page
+is new, so neither was run against 0.246.1. This script checks each rule above
+in the source.
+
+§247 (0.248) is the capacity matrix (`ops.capacity-matrix`): one command,
+`apps/api/scripts/capacity-matrix.mjs`, runs the named sizes (100, 500, 1,200
+across 60 customers, 5,000, 10,000, 25,000 simulated endpoints) through the
+existing `bench-heartbeat.mjs` and `bench-console.mjs` and writes a JSON
+result and a markdown report. It is a load generator, so what it may touch,
+and what its figures may claim, are the protections:
+- **A scratch stack only** (`checkTarget`): the database name must contain
+  `scratch` (a `test` database the benchmarks accept is not enough here); the
+  benchmarks' API port may not be 3001, 3000, 443 or another production or
+  shared port; an API URL must be http on loopback, so https (a deployed
+  server) is refused. The harness checks before it opens a database
+  connection or starts anything.
+- **It never starves a shared host.** MemAvailable is read every second; below
+  1.5 GB (a floor that can be raised, never lowered, and that fails closed
+  when unreadable) the size's process group gets SIGTERM, each benchmark stops
+  its API and removes its fixtures, the size is ABORTED and the rest are NOT
+  RUN. Each size runs under `flock` on the heavy lock, `nice -n 19` and
+  `ionice -c3`. 5,000 and up need `--dedicated-host`, enough memory and no
+  production on the host (port 3001 answering, or `/opt/reboot-remote`);
+  otherwise they are NOT RUN with the reason.
+- **Every figure is labelled simulated**: the report's title, every figure
+  table's Basis column and its closing section, and the JSON's `basis` and
+  `realEndpoints: false`, on every size. A size not run is NOT RUN, never a
+  pass. `docs/capacity-results.json`, the first runs, holds to the same.
+
+Proof: `unit-capacity-matrix.mjs` (CI) refuses each bad target, holds the
+floor, plans the large sizes NOT RUN on a shared host, and checks the
+report's and the JSON's labels; the first runs (100, 500, 1,200 across 60 on
+the shared 8 GB host) are recorded in server-sizing.md. This script checks
+each rule above in the source and the recorded results.
+
+§248 (0.248.1) is the built-in technician presets present before an
+end-to-end suite reads one (`ops.e2e-preset-seed-precondition`). The API
+writes them (`l1-help-desk`, `l2-technician`, `l3-senior`, …) at start-up, in
+`ControlsStore.seed()`. Ten suites read one to build their fixtures before
+their own API had started, so on a fresh scratch database the read returned
+null and the suite crashed at set-up (`TypeError: Cannot read properties of
+null (reading 'id')`). In `run-e2e.sh` an earlier suite's API had always
+seeded them, so CI never showed it. Now:
+- **One seed, the API's own.** `apps/api/scripts/lib/presets.mjs`
+  `seedBuiltInPresets(prisma)` runs `ControlsStore.seed()` from the built
+  `dist`, so it creates exactly what the API would at start-up, never
+  overwrites a row that exists, and holds no preset list of its own to drift.
+  It refuses a database whose name does not contain `scratch` or `test`.
+- **Before the read.** `e2e-msa-sessions`, `e2e-containment`,
+  `e2e-monitoring`, `e2e-action-retry`, `e2e-approved-action`,
+  `e2e-blackouts`, `e2e-maintenance-actions`, `e2e-software-catalog`,
+  `e2e-software-deploy` and `e2e-staged-patching` call it immediately before
+  their first preset read. A suite that starts its API first (`e2e-presets`,
+  `e2e-mdm`, `e2e-r05-races`, `e2e-policy-expiry` and others) does not: its
+  check that the preset is there is what proves the API's start-up seeding,
+  and seeding first would hide a regression in it.
+
+Proof: each of the ten was run alone on a fresh scratch database before and
+after (the evidence is in the roadmap item's note). This script checks that
+the helper calls the API's own seed and lists no preset, that the seed is
+still the create-only upsert over `BUILT_IN_PRESETS`, and that every
+`e2e-*.mjs` that reads a technician preset calls the helper or starts its API
+before its first read. Against 0.246.1's suites it names the ten.
+
+
+§249 (0.248.2) is no merge-conflict marker in a tracked file
+(`docs.changelog-stray-merge-markers`). Release branches stacked for review
+were resolved with diff3 conflicts, and the resolution kept each conflict's
+`||||||| parent of <sha> (vX …)` line: twenty reached `CHANGELOG.md`, nine of
+them on main from 0.68.2 onwards, and shipped in the in-app changelog.
+`check-versions.mjs` and `check-markdown-links.mjs` passed, because such a line
+is neither a version heading nor a link. 0.248.2 removes them and adds
+`scripts/check-conflict-markers.mjs`, which CI runs over every tracked file: a
+line starting with exactly seven `<`, `|` or `>` followed by a space or the end
+of the line fails it, and so does a bare `=======` in a file that also has a
+`<<<<<<<` or `>>>>>>>` line (alone it is a Markdown heading underline). Binary
+files are skipped. It runs its own self-test first. The check confirms the
+script reads `git ls-files`, keeps those two patterns and its self-test, and
+that CI runs it. Against 0.248.1's tree it names the twenty lines.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

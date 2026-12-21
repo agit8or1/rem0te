@@ -90,6 +90,8 @@ jobs:
         run: |
           node scripts/unit-markdown-links.mjs
           node scripts/check-markdown-links.mjs
+          node scripts/check-conflict-markers.mjs --self-test
+          node scripts/check-conflict-markers.mjs
 
       # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
       # evidence, limitations and ClientSt0r documents are generated from
@@ -198,6 +200,11 @@ jobs:
       # rates unless Unrated is ticked (0.196.4); the form and page warn. Pure.
       - name: Patch severity filter (unit)
         run: node apps/web/scripts/unit-patch-severity.mjs
+      # The feature upgrades console (0.247, §246): the same releases, nine
+      # checks and limits as the API, Unknown never drawn as a pass, and a
+      # refusal in the server's words. Pure, transpiled.
+      - name: Feature upgrades console (unit)
+        run: node apps/web/scripts/unit-feature-upgrades.mjs
 
       - name: Remote support states (unit)
         run: node apps/web/scripts/unit-remote-states.mjs
@@ -207,6 +214,14 @@ jobs:
       # extrapolated past 5,000; the CLI runs the same module. Pure.
       - name: Server sizing calculator (unit)
         run: node apps/web/scripts/unit-sizing.mjs
+
+      # The capacity matrix (0.248, §247): the harness refuses a database
+      # without "scratch", port 3001 and https, aborts below 1.5 GB of
+      # MemAvailable, leaves 5,000 and up NOT RUN on a shared host, and its
+      # report and JSON label every figure simulated. Pure; the runs
+      # themselves are by hand on a scratch stack, never here.
+      - name: Capacity matrix harness (unit)
+        run: node apps/api/scripts/unit-capacity-matrix.mjs
 
       # The verified Linux and macOS command (0.212, §207): the console's and
       # the public API's text agree, hostile values give no command, and the

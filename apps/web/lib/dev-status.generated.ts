@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.246.1",
+  "version": "0.248.2",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 499,
+    "items": 505,
     "development": 87,
     "testing": 48,
     "readiness": 10
   },
   "futureItems": 48,
-  "grades": 515,
+  "grades": 521,
   "levels": {
     "implementation": {
-      "complete": 452,
-      "substantial": 3,
+      "complete": 455,
+      "substantial": 4,
       "partial": 1,
       "early": 0,
-      "not_started": 59
+      "not_started": 61
     },
     "testing": {
       "validated": 67,
-      "automated": 371,
-      "none": 77
+      "automated": 375,
+      "none": 79
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 448
+      "none": 454
     }
   },
   "platforms": [
@@ -88,8 +88,8 @@ export const DEV_STATUS = {
       "id": "patch-management",
       "title": "Patch management",
       "items": 26,
-      "development": 71,
-      "testing": 42,
+      "development": 75,
+      "testing": 44,
       "readiness": 8
     },
     {
@@ -111,7 +111,7 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 214,
+      "items": 215,
       "development": 88,
       "testing": 46,
       "readiness": 6
@@ -135,17 +135,17 @@ export const DEV_STATUS = {
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 80,
-      "development": 100,
-      "testing": 62,
-      "readiness": 30
+      "items": 81,
+      "development": 98,
+      "testing": 61,
+      "readiness": 29
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 55,
-      "development": 83,
-      "testing": 38,
+      "items": 59,
+      "development": 80,
+      "testing": 37,
       "readiness": 1
     }
   ]

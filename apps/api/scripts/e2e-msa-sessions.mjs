@@ -44,6 +44,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { seedBuiltInPresets } from './lib/presets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -186,6 +187,7 @@ async function all() {
   const owner = await mkUser('owner', bizA, roleOwner);
   const ownerB = await mkUser('ownerb', bizB, roleOwner);
   const dana = await mkUser('dana-l2', null, null);
+  await seedBuiltInPresets(prisma); // §248: the API seeds the built-in presets at start-up; run alone, none has yet
   const l2 = await prisma.technicianPreset.findUnique({ where: { key: 'l2-technician' } });
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: bizA.id, userId: dana.id, presetId: l2.id, capabilities: [] } });
   const mkEp = async (hostname, biz, { agentVersion = '0.73.0' } = {}) => {

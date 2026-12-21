@@ -47,8 +47,8 @@ node scripts/sizing.mjs --endpoints 5000 --metric-hourly-days 400 --json
 | Basis | Meaning |
 |---|---|
 | measured | a coefficient this page records from a benchmark (bench-heartbeat, bench-console, rows inserted and rolled back) at that size |
-| interpolated | between two measured or documented sizes — 1,200 devices is interpolated, because no figure at 1,200 was kept and heartbeats were not run there |
-| extrapolated | past the largest measured size. **Above 5,000 devices every heartbeat-driven figure is extrapolated** until `ops.capacity-matrix` measures 10,000 and 25,000; the page and the command say so |
+| interpolated | between two measured or documented sizes — 1,200 devices is interpolated: the calculator has not been recalibrated from the 0.248 capacity matrix's simulated run at 1,200 across 60 customers, which disagrees with it on API memory (see *The capacity matrix*) |
+| extrapolated | past the largest measured size. **Above 5,000 devices every heartbeat-driven figure is extrapolated** until the capacity matrix is run at 10,000 and 25,000 on a dedicated machine (`ops.capacity-large-runs`); the page and the command say so |
 | estimated | measured row sizes × the cadences in the code × your retention windows; never observed on a fleet |
 | documented | the recommendation in *The short answer*, or RustDesk's own documentation |
 
@@ -74,7 +74,7 @@ about 0.2 and 1.4 cores of API CPU, 510 and 575 MB, 4 / 8 / 80 and 8 / 16 / 200)
 per 1,000 devices, and the per-device growth below; `apps/web/scripts/unit-sizing.mjs` (CI) checks each. What
 it does not model: audit entries other than sessions' (count your own on System status → Data retention),
 chat, client downloads, backups of the database, and customers, which have no measured effect (the benchmarks
-used one customer per 30 devices; a 60-customer shape at 1,200 has not been run). A heartbeat interval other
+used one customer per 30 devices; the 0.248 capacity matrix ran 1,200 across 60 customers, simulated, and the calculator does not yet use it). A heartbeat interval other
 than 180 s is a what-if: the agent's is fixed.
 
 ## Heartbeats: the load that scales with devices
@@ -645,9 +645,129 @@ map included. `e2e-fleet-aggregates`, `e2e-fleet-large`, `e2e-work-queue`, `e2e-
 of every computer (about 0.5 s of SQL), the coverage cause's 16,667 rows of work and offline time's episodes (about
 0.5 s of SQL for 16,055 alerts): proportional to the fleet, and not measured on a real one.
 
+## The capacity matrix (0.248)
+
+*Run on 2026-12-21* with `apps/api/scripts/capacity-matrix.mjs` (`ops.capacity-matrix`, §247).
+Every figure in it is **simulated**: synthetic agents (`bench-heartbeat.mjs`) and synthetic fixtures (`bench-console.mjs`) on one
+host, with the API and PostgreSQL on the same machine, over loopback, with no TLS and no proxy. Not real
+endpoints, not a production result and not lab-proven. The machine-readable result is
+[capacity-results.json](capacity-results.json).
+
+**What it is.** One command runs a named matrix of sizes through the two existing benchmarks; it simulates
+nothing itself. For each size it records heartbeat throughput, p50 / p95 / p99 latency, API and PostgreSQL CPU
+and transactions per heartbeat, API memory idle, in the steady rounds and at its peak, the database's growth
+through the warm-up (one 150-application inventory and the three automatic snapshots per endpoint), and the
+console's key reads (median and p95 of ten, as a Platform Admin). It sets each figure beside what the sizing
+calculator assumes at that size and says where they are more than 25% apart. It writes a JSON result and a
+markdown report, both labelling every figure simulated, with the host, the commit and the date.
+
+| Size | Endpoints | Customers | Here |
+|---|---|---|---|
+| `100` | 100 | 4 | run |
+| `500` | 500 | 17 | run |
+| `1200x60` | 1,200 | 60 | run |
+| `5000` | 5,000 | 167 | **NOT RUN**: needs a dedicated machine |
+| `10000` | 10,000 | 333 | **NOT RUN**: needs a dedicated machine |
+| `25000` | 25,000 | 833 | **NOT RUN**: needs a dedicated machine |
+
+**What it refuses.** A database whose name lacks `scratch`, the benchmarks' API on port 3001 or another
+production or shared port, https and a non-loopback API URL. On a shared host it reads `/proc/meminfo` every
+second and stops the size (SIGTERM to its process group: each benchmark stops its API and removes its fixtures)
+when MemAvailable falls below 1.5 GB; the floor can be raised, never lowered. Each size runs under `flock` (with
+`--lock`), `nice -n 19` and `ionice -c3`. Sizes from 5,000 need `--dedicated-host`, at least 16 GB (32 GB for
+25,000) and no production service on the host (port 3001 answering, or `/opt/reboot-remote`); otherwise they are
+NOT RUN with the reason. A size not run has no figures and is never read as a pass.
+
+### The first runs (simulated)
+
+Build 0.248.0 (base commit `79ad986d` with this release's changes uncommitted), the shared host above: QEMU
+Virtual CPU 2.5+, 16 vCPUs, 8 GB, no swap, Node 22.22.1, PostgreSQL 16.16 on the same machine, production
+running alongside, every size niced and serialised behind other work on the heavy lock. Load average 1.7–2.0 at
+the start; MemAvailable never fell below 3.4 GB. Heartbeats: three rounds, 16 in flight, automatic snapshots on.
+
+| Size | Needed /s | Carried /s | p50 ms | p95 ms | p99 ms | API CPU ms/hb | PG CPU ms/hb | Tx/hb | API RSS idle / steady / peak MB |
+|---|---|---|---|---|---|---|---|---|---|
+| 100 | 0.6 | 97–100 | 155–159 | 174–191 | 187–208 | 49.0–51.2 | 7.5–7.8 | 14.9–23.3 | 345 / 469–477 / 477 |
+| 500 | 2.8 | 53–97 | 163–296 | 202–389 | 232–424 | 47.7–78.1 | 8.5–18.3 | 23.1–24.8 | 341 / 705 / 712 |
+| 1,200 / 60 | 6.7 | 105 | 148–151 | 175–185 | 196–297 | 43.7–45.3 | 7.6–7.9 | 23.1–23.6 | 343 / 700–701 / 717 |
+
+At 500 the first round ran at 53 /s and 78 ms of API CPU per heartbeat while the host was busy; the third ran at
+97 /s and 48 ms. Read the ranges, not a single figure. At 100 a round is 100 heartbeats, about a second, so its
+throughput says more about the client's 16 in flight than about the API.
+
+Database growth through the warm-up (simulated): 4.2 MB at 100 (42.6 KB per endpoint), 15.5 MB at 500 (31.8 KB),
+23.4 MB at 1,200 (20.0 KB). The smaller sizes carry a larger share of fixed overhead (new index pages, the
+scratch database's own churn), so the per-endpoint figure falls with size; the warm-up's snapshots are the bench's
+small payloads, not the ≈ 78 KB per device a real desktop's would be (*Automatic snapshots* above).
+
+The console's key reads (simulated; median / p95 ms, ten of each, Platform Admin):
+
+| Read | 100 | 500 | 1,200 / 60 |
+|---|---|---|---|
+| Signed-in user (every page) | 25 / 30 | 25 / 29 | 28 / 30 |
+| Dashboard overview | 76 / 90 | 104 / 124 | 144 / 168 |
+| Device list, first page (50) | 46 / 56 | 51 / 62 | 65 / 83 |
+| Device list, search by name | 31 / 42 | 50 / 53 | 60 / 71 |
+| Device list, offline filter | 32 / 43 | 47 / 56 | 71 / 74 |
+| Device list, 200 rows | 46 / 58 | 72 / 78 | 154 / 158 |
+| Active alerts (100) | 24 / 27 | 34 / 36 | 43 / 44 |
+| Search palette, name prefix | 29 / 32 | 52 / 58 | 59 / 65 |
+| Device health report | 46 / 56 | 86 / 100 | 122 / 175 |
+| Patch compliance report | 36 / 38 | 53 / 56 | 84 / 93 |
+| Agent coverage report | 52 / 62 | 92 / 98 | 140 / 150 |
+| Security Center summary | 33 / 36 | 38 / 42 | 54 / 57 |
+| Customers | 19 / 21 | 20 / 21 | 24 / 27 |
+
+The API's peak resident memory over the console reads was 407–408 MB at every size.
+
+### Where it disagrees with earlier figures and with the calculator
+
+- **API memory is higher than the calculator assumes.** In the steady heartbeat rounds the 0.248 API held
+  ≈ 700 MB at 500 and at 1,200 (peak 712–717 MB, reached in the warm-up), against the calculator's 405 and 513 MB,
+  which interpolate 0.34's 510 MB at 1,000. That is 37–74% more. The calculator's RAM recommendation (10 GB at
+  1,200) still covers it many times over, but its *API memory* figure is low for this build. The capacity
+  matrix did not change `sizing.ts` (`ops.sizing-recalibrate`).
+- **API CPU per heartbeat below 1,000 is higher than assumed.** The calculator holds 0.34's 35–39 ms from
+  1,000 downwards; the runs measured 49–51 ms at 100 and 48–78 ms at 500, against 44–45 ms at 1,200. At small
+  sizes there are few heartbeats to spread fixed costs over and the host's other work weighs more. At 1,200,
+  44.5 ms is 19% above the calculator's 37.5: inside the 25% the report allows, and within the 44.5–58.8 ms
+  0.195 measured at 1,000.
+- **Throughput and transactions agree at 1,200.** 105 heartbeats a second against the calculator's 106
+  (0.34's lower bound at 1,000), and 23.1–23.6 transactions per heartbeat, within 0.195's 23.5–25.3. At 500 the
+  busy first round (53 /s) is below the calculator's 109; the other rounds were 77 and 97.
+- **The console at 1,200 against 0.108.** 0.108's 1,200-device run was not kept, so there is no earlier
+  figure at 1,200 to compare. The 60-customer shape (rather than 40) made no visible difference to any read
+  here; that is a statement about these synthetic fixtures only.
+
+### Running it
+
+```bash
+cd apps/api && npx nest build
+DATABASE_URL=postgresql://…/rem0te_capacity_scratch \
+  node scripts/capacity-matrix.mjs --matrix local --lock /path/to/heavy.lock --out /tmp/capacity
+```
+
+`--matrix` takes `local` (100, 500, 1200x60), `large` (5000, 10000, 25000), `full`, `ci` (100) or a list such
+as `100,1200x60`. The database must be migrated and seeded (`npx prisma migrate deploy && npx prisma db seed`),
+and `sqlite3` installed. `--port` moves the benchmarks' API (default 3347), `--rounds` the heartbeat rounds (3),
+`--floor-mb` raises the memory floor, `--no-console` / `--no-heartbeat` run one half.
+
+**The larger sizes need a dedicated machine**: no production service on it, 16 GB for 5,000 and 10,000, 32 GB
+for 25,000, PostgreSQL tuned as *The short answer* says for that size. Then:
+
+```bash
+DATABASE_URL=postgresql://…/rem0te_capacity_scratch \
+  node scripts/capacity-matrix.mjs --matrix large --dedicated-host --out /tmp/capacity
+```
+
+Record the JSON beside [capacity-results.json](capacity-results.json) and the figures here, labelled simulated,
+with the machine's specification. None of the larger sizes has been run through the harness yet
+(`ops.capacity-large-runs`): the earlier 5,000 heartbeat and 10,000 / 25,000 console figures above came from the
+benchmarks run by hand.
+
 ## Re-measuring
 
-The numbers above come from a script you can run against your own hardware — on a **scratch** database, never
+The capacity matrix above runs both scripts below at a named set of sizes. The numbers above come from a script you can run against your own hardware — on a **scratch** database, never
 production (it refuses a database whose name lacks `scratch` or `test`, and ports 3000/3001/443/4000/4001):
 
 ```bash

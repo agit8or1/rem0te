@@ -23,7 +23,15 @@
  *      the PostgreSQL backends serving it, and this database's row activity;
  *   4. reports table sizes and average row sizes from this database.
  *
- * Bounded: one business, at most 10 000 computers, at most 20 rounds; every
+ * 0.248 (ops.capacity-matrix): BENCH_CUSTOMERS spreads the computers over that
+ * many synthetic businesses (default 1, as before), BENCH_OUT=<file> writes
+ * the results as JSON (the capacity harness, scripts/capacity-matrix.mjs,
+ * reads it), with the database's size before the fixtures, after them, after
+ * the warm-up and after the steady rounds, and the API's peak resident
+ * memory. SIGTERM (the harness's low-memory abort) stops the API and removes
+ * the fixtures before exiting.
+ *
+ * Bounded: at most 25 000 computers (0.248; 10 000 before), at most 20 rounds; every
  * fixture it made is removed at the end (except audit rows, which the
  * database refuses to update and which are expected on a scratch database).
  * Each computer has its own client address, as real ones do, so the
@@ -39,7 +47,7 @@
 import { PrismaClient } from '@prisma/client';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +60,9 @@ const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
 if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
 const PORT = Number(process.env.BENCH_API_PORT ?? 3337);
 if ([3000, 3001, 443, 4000, 4001].includes(PORT)) { console.error(`Refusing port ${PORT}: production or the shared docs stack.`); process.exit(2); }
-const N = Math.min(10_000, Number(process.env.BENCH_ENDPOINTS ?? 1000));
+const N = Math.max(1, Math.min(25_000, Number(process.env.BENCH_ENDPOINTS ?? 1000)));
+/** 0.248: synthetic businesses the computers are spread over, round robin. */
+const CUSTOMERS = Math.max(1, Math.min(N, Number(process.env.BENCH_CUSTOMERS ?? 1)));
 const ROUNDS = Math.min(20, Number(process.env.BENCH_ROUNDS ?? 3));
 const CONC = Math.min(256, Number(process.env.BENCH_CONCURRENCY ?? 16));
 const SNAPSHOTS = (process.env.BENCH_SNAPSHOTS ?? 'on') !== 'off';
@@ -80,6 +90,14 @@ function cpuMs(pid, children = false) {
     const t = Number(rest[11]) + Number(rest[12]) + (children ? Number(rest[13]) + Number(rest[14]) : 0);
     return (t * 1000) / TICK;
   } catch { return 0; }
+}
+/** Peak resident memory (VmHWM) of a running process, MB. */
+function peakRssMb(pid) {
+  try { const m = /VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, 'utf8')); return m ? Number(m[1]) / 1024 : null; } catch { return null; }
+}
+async function dbBytes() {
+  const [r] = await prisma.$queryRaw`SELECT pg_database_size(current_database())::bigint AS b`;
+  return Number(r.b);
 }
 function rssMb(pid) {
   try { const m = /VmRSS:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, 'utf8')); return m ? Number(m[1]) / 1024 : 0; } catch { return 0; }
@@ -138,27 +156,32 @@ async function pool(items, conc, fn) {
   return out;
 }
 
-let businessId = null;
+let businessIds = [];
+const dbSize = {};
 async function main() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
   const busy = await fetch(`${API}/health`).then(() => true, () => false);
   if (busy) throw new Error(`port ${PORT} is already in use; set BENCH_API_PORT`);
 
-  console.log(`fixtures: ${N} computers in one synthetic business (${TAG}); automatic snapshots ${SNAPSHOTS ? 'ON' : 'off'}`);
+  console.log(`fixtures: ${N} computers in ${CUSTOMERS} synthetic business${CUSTOMERS === 1 ? '' : 'es'} (${TAG}); automatic snapshots ${SNAPSHOTS ? 'ON' : 'off'}`);
+  dbSize.before = await dbBytes();
+  const t0Fix = performance.now();
   if (SNAPSHOTS) {
     const ps = await prisma.platformSettings.findUnique({ where: { id: 'singleton' } });
     if (ps && ps.snapshotAutoEnabled === false) throw new Error('automatic snapshots are switched off in this database’s PlatformSettings; turn them on or run with BENCH_SNAPSHOTS=off');
   }
-  const biz = await prisma.customer.create({ data: { tenantId: tenant.id, name: `${TAG} Bench` } });
-  businessId = biz.id;
+  for (let c = 0; c < CUSTOMERS; c++) {
+    const biz = await prisma.customer.create({ data: { tenantId: tenant.id, name: CUSTOMERS === 1 ? `${TAG} Bench` : `${TAG} Bench ${String(c).padStart(4, '0')}` } });
+    businessIds.push(biz.id);
+  }
   for (let i = 0; i < N; i++) devs.push({ i: i + 1, rid: String(700_000_000 + Math.floor(Math.random() * 99_999_999)), secret: randomBytes(24).toString('base64url'), host: `${TAG}-${i}` });
   const seen = new Set(); for (const d of devs) { while (seen.has(d.rid)) d.rid = String(Number(d.rid) + 1); seen.add(d.rid); }
   for (let k = 0; k < devs.length; k += 500) {
     const chunk = devs.slice(k, k + 500);
     await prisma.$transaction(async (tx) => {
       for (const d of chunk) {
-        const ep = await tx.endpoint.create({ data: { tenantId: tenant.id, customerId: biz.id, name: d.host, hostname: d.host, platform: 'windows', status: 'ACTIVE', isManaged: true, enrollment: { create: { status: 'ACTIVE' } } } });
+        const ep = await tx.endpoint.create({ data: { tenantId: tenant.id, customerId: businessIds[(d.i - 1) % CUSTOMERS], name: d.host, hostname: d.host, platform: 'windows', status: 'ACTIVE', isManaged: true, enrollment: { create: { status: 'ACTIVE' } } } });
         await tx.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: ep.id, rustdeskId: d.rid, platform: 'Windows', agentSecretHash: createHash('sha256').update(d.secret).digest('hex'), agentSecretSetAt: new Date() } });
       }
     }, { timeout: 120_000 });
@@ -166,6 +189,8 @@ async function main() {
   // On stdin: one argument holding 5,000 INSERTs is over Linux's 128 KB
   // per-argument limit (E2BIG), which capped the 0.33 runs below 3,500.
   execFileSync('sqlite3', [hbbsDb], { input: `CREATE TABLE peer(id TEXT PRIMARY KEY);\nBEGIN;\n${devs.map((d) => `INSERT INTO peer VALUES('${d.rid}');`).join('\n')}\nCOMMIT;\n` });
+  dbSize.afterFixtures = await dbBytes();
+  const fixtureSeconds = (performance.now() - t0Fix) / 1000;
 
   api = spawn(process.execPath, [path.join(dist, 'main.js')], {
     env: {
@@ -225,9 +250,11 @@ async function main() {
       if (!handed) break;
       console.log(`  warm-up pass ${pass}: ${handed} more snapshots asked for`);
     }
-    const stored = await prisma.diagnosticRun.count({ where: { customerId: biz.id, requestedById: null, status: 'COMPLETED' } });
+    const stored = await prisma.diagnosticRun.count({ where: { customerId: { in: businessIds }, requestedById: null, status: 'COMPLETED' } });
     console.log(`  ${snapCount} automatic snapshots answered (${stored} stored, ${(stored / N).toFixed(2)} per computer), result upload mean ${(snapMs / Math.max(1, snapCount)).toFixed(1)} ms`);
   }
+
+  dbSize.afterWarmup = await dbBytes();
 
   // ── steady state ──
   const results = [];
@@ -253,6 +280,9 @@ async function main() {
     await sleep(1500);
   }
 
+  dbSize.afterSteady = await dbBytes();
+  const peakRss = peakRssMb(api.pid);
+
   // ── sizes ──
   const tables = ['Endpoint', 'RustdeskNode', 'EndpointInventory', 'EndpointCommand', 'EndpointChange', 'EndpointEnrollment', 'ActivityLog', 'SupportSession', 'SupportSessionEvent', 'MonitorAlert', 'MonitorAlertEvent', 'EndpointMonitorState', 'DiagnosticRun', 'ActionJob', 'ActionTarget', 'UpdateJob', 'UpdateJobEvent', 'AuditCheckpoint', 'DeviceClaimToken'];
   const sizes = [];
@@ -260,7 +290,7 @@ async function main() {
     const [r] = await prisma.$queryRawUnsafe(`SELECT count(*)::bigint AS n, coalesce(avg(pg_column_size(x.*)),0)::float AS avg, pg_total_relation_size('"${t}"')::bigint AS total, pg_relation_size('"${t}"')::bigint AS heap, pg_indexes_size('"${t}"')::bigint AS idx FROM "${t}" x`);
     sizes.push({ table: t, rows: Number(r.n), avgRowB: Math.round(r.avg), totalPerRowB: Number(r.n) ? Math.round(Number(r.total) / Number(r.n)) : null, heapMB: (Number(r.heap) / 1048576).toFixed(2), idxMB: (Number(r.idx) / 1048576).toFixed(2) });
   }
-  const invRow = await prisma.$queryRaw`SELECT avg(pg_column_size(i.*))::float AS row, avg(pg_column_size(i.software))::float AS sw FROM "EndpointInventory" i JOIN "Endpoint" e ON e.id = i."endpointId" WHERE e."customerId" = ${biz.id}`;
+  const invRow = await prisma.$queryRaw`SELECT avg(pg_column_size(i.*))::float AS row, avg(pg_column_size(i.software))::float AS sw FROM "EndpointInventory" i JOIN "Endpoint" e ON e.id = i."endpointId" WHERE e."customerId" = ANY(${businessIds})`;
   const auditByAction = await prisma.$queryRaw`SELECT action::text AS action, count(*)::bigint AS n, avg(pg_column_size(a.*))::float AS avg FROM "ActivityLog" a GROUP BY action ORDER BY count(*) DESC LIMIT 40`;
 
   console.log('\n── steady-state heartbeats');
@@ -270,13 +300,27 @@ async function main() {
   console.log(`inventory row (150 apps): ${Math.round(invRow[0]?.row ?? 0)} B, of which software ${Math.round(invRow[0]?.sw ?? 0)} B`);
   console.log('\n── table sizes (this scratch database)'); console.table(sizes);
   console.log('\n── audit rows by action'); console.table(auditByAction.map((a) => ({ action: a.action, n: Number(a.n), avgB: Math.round(a.avg) })));
+  console.log(`database: ${(dbSize.before / 1048576).toFixed(1)} MB before, ${(dbSize.afterWarmup / 1048576).toFixed(1)} MB after the warm-up; API peak RSS ${peakRss?.toFixed(0) ?? '?'} MB`);
+  if (process.env.BENCH_OUT) {
+    const [pg] = await prisma.$queryRaw`SELECT current_setting('server_version') AS v`;
+    writeFileSync(process.env.BENCH_OUT, JSON.stringify({
+      bench: 'bench-heartbeat', date: new Date().toISOString(), endpoints: N, customers: CUSTOMERS, rounds: ROUNDS, concurrency: CONC, snapshots: SNAPSHOTS,
+      fixtureSeconds, idleRssMb: idleRss, peakRssMb: peakRss, warmupApiCpuMsPerDevice: warmCpu / N, inventoriesAnswered: invCount, snapshotsAnswered: snapCount,
+      dbBytes: dbSize, postgres: pg?.v ?? null,
+      steady: results.map((r) => ({ round: r.round, asked: r.asked, wallSeconds: r.wall, perSecond: r.rate, p50Ms: r.p50, p95Ms: r.p95, p99Ms: r.p99, apiCpuMsPerHb: r.apiCpuPerHb, pgCpuMsPerHb: r.pgCpuPerHb, txPerHb: r.perHb.c, rssMb: r.rss, reqBytes: r.reqB, resBytes: r.resB })),
+      tables: sizes,
+    }, null, 2) + '\n');
+  }
 }
 
-async function cleanup() {
+// Once only: SIGTERM and main's own failure may both ask for it.
+let cleaning = null;
+function cleanup() { cleaning ??= cleanupOnce(); return cleaning; }
+async function cleanupOnce() {
   await stopApi();
   try {
-    if (businessId) {
-      const eps = await prisma.endpoint.findMany({ where: { customerId: businessId }, select: { id: true } });
+    if (businessIds.length) {
+      const eps = await prisma.endpoint.findMany({ where: { customerId: { in: businessIds } }, select: { id: true } });
       const ids = eps.map((e) => e.id);
       for (let k = 0; k < ids.length; k += 1000) {
         const c = ids.slice(k, k + 1000);
@@ -288,12 +332,17 @@ async function cleanup() {
         await prisma.diagnosticRun.deleteMany({ where: { endpointId: { in: c } } });
         await prisma.endpoint.deleteMany({ where: { id: { in: c } } });
       }
-      await prisma.customer.delete({ where: { id: businessId } });
+      await prisma.customer.deleteMany({ where: { id: { in: businessIds } } });
     }
   } catch (e) { console.error('cleanup:', e.message); }
   rmSync(work, { recursive: true, force: true });
   await prisma.$disconnect();
 }
+
+// 0.248: the capacity harness's low-memory abort sends SIGTERM to the whole
+// process group; stop the API and remove the fixtures rather than leave them.
+let stopping = false;
+process.on('SIGTERM', () => { if (stopping) return; stopping = true; console.error('SIGTERM: stopping the API and removing the fixtures'); cleanup().finally(() => process.exit(143)); });
 
 main()
   .then(() => cleanup().then(() => process.exit(0)))

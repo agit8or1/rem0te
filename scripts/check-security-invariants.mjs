@@ -20203,6 +20203,138 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§245 Why a support invitation was revoked, on its row and in the list (0.246.1)');
 }
 
+{
+  // §246 (0.247): the Feature upgrades page shows the server's own sentence that nothing is installed, wherever a policy is shown, and no text of its own claims an upgrade ran.
+  const comp = read('apps/web/components/patching/feature-upgrades.tsx');
+  const page = read('apps/web/app/(app)/patching/feature-upgrades/page.tsx');
+  const detail = read('apps/web/app/(app)/patching/policies/[id]/page.tsx');
+  const lib = read('apps/web/lib/feature-upgrades.ts');
+  const client = read('apps/web/lib/api-client.ts');
+  const svc = read('apps/api/src/patching/policies.service.ts');
+  const pp = read('apps/api/src/actions/patch-policy.ts');
+  const sentence = /export const FEATURE_UPGRADE_UNVALIDATED = '([^']+)';/.exec(pp)?.[1] ?? '';
+  const webFiles = [comp, page, detail, lib];
+  check('§246: the API sends its sentence with every list, eligibility read and feature upgrade detail',
+    sentence.length > 40 && /lastProposal: r\.lastProposal, unvalidated: FEATURE_UPGRADE_UNVALIDATED,/.test(svc) && /release, unvalidated: FEATURE_UPGRADE_UNVALIDATED,/.test(svc)
+      && /featureUpgrade: doc\.featureUpgrade \? \{ \.\.\.doc\.featureUpgrade, unvalidated: FEATURE_UPGRADE_UNVALIDATED \} : null/.test(svc), 'policies.service.ts');
+  check('§246: the page draws the server\'s sentence, never its own copy: at the top, on every row, in the form, the confirmation and the policy page',
+    /export function UnvalidatedNotice\(\{ text, testId = 'fu-unvalidated' \}[^)]*\) \{\n  if \(!text\) return null;/.test(comp) && /<span>\{text\}<\/span>/.test(comp)
+      && /const unvalidated = elig\.data\?\.unvalidated \?\? rows\[0\]\?\.unvalidated \?\? null;/.test(comp) && /<UnvalidatedNotice text=\{unvalidated\} \/>/.test(comp)
+      && /<UnvalidatedNotice text=\{p\.unvalidated\} testId="fu-row-unvalidated" \/>/.test(comp) && /<UnvalidatedNotice text=\{eligibility\?\.unvalidated\} testId="fu-form-unvalidated" \/>/.test(comp)
+      && /description: `\$\{eligibility\?\.unvalidated \?\? ''\} /.test(comp)
+      && /if \(p\.kind === 'feature_upgrade'\) return <FeatureUpgradePolicy /.test(detail) && /<UnvalidatedNotice text=\{fu\?\.unvalidated\} \/>/.test(detail)
+      && webFiles.every((f) => !f.includes(sentence.slice(0, 40)) && !/validated on a real/i.test(f)), 'feature-upgrades.tsx / policies/[id]/page.tsx');
+  const claims = /\b(upgraded|upgrade (?:is )?(?:complete|completed|succeeded|installed|done)|now (?:runs|on) Windows 11|will (?:be )?upgrade|start(?:s|ing)? the upgrade|install(?:s|ing)? (?:the )?(?:feature update|upgrade)|Upgrade now|Install upgrade)\b/i;
+  const hit = webFiles.map((f) => claims.exec(f)?.[0]).find(Boolean);
+  check('§246: no text on the page or the policy page claims an upgrade ran or will run, and no control is named for one', !hit, hit ?? '');
+  const fuView = detail.slice(detail.indexOf('function FeatureUpgradePolicy('));
+  check('§246: a feature upgrade policy\'s page draws no class, staging, restart, device-state or deployment rows, and its windows are the server\'s code and message',
+    fuView.length > 100 && !/Classes|Staging|policy-restart|computerStates|Deployments under it|CLASS_NAMES/.test(fuView) && /<WindowOutcomeView outcome=\{p\.lastProposal as WindowOutcome \| null\} \/>/.test(fuView)
+      && /<p>Last window \(\{formatDate\(outcome\.at\)\}, <code>\{outcome\.code\}<\/code>\): \{outcome\.message\}<\/p>/.test(comp), 'policies/[id]/page.tsx / feature-upgrades.tsx');
+  check('§246: Unknown is never drawn as a pass, and an approved policy is not drawn as a success',
+    /export function checkWords\(state: string\): \{ tone: Tone; label: string \} \{\n  if \(state === 'pass'\) return \{ tone: 'success', label: 'Pass' \};\n  if \(state === 'fail'\) return \{ tone: 'critical', label: 'Fail' \};\n  return \{ tone: 'unknown', label: 'Unknown' \};/.test(lib)
+      && /case 'ACTIVE': return \{ tone: 'info', label: 'Approved' \};/.test(lib), 'lib/feature-upgrades.ts');
+  check('§246: proposing asks first (useConfirm), sends no allow, restart window or never-expires, and the form is drawn only to who may propose; the page needs View devices',
+    /const ok = await confirmAsk\(\{/.test(comp) && /if \(ok\) create\.mutate\(\);/.test(comp)
+      && /export interface FeatureUpgradeInput \{\n  businessId: string; name: string; release: string; computers: string\[\];\n  window: PolicyWindowInput; expiresInDays: number; reason: string;\n\}/.test(client)
+      && /\{creating && mayCreate && \(/.test(comp) && /\{mayCreate && !creating && <Button /.test(comp) && /mayCreate=\{mayPropose\(perms\)\}/.test(page)
+      && /if \(!can\(CAP\.COMPUTERS_VIEW\)\) return permissionGate\(/.test(page)
+      && /href: '\/patching\/feature-upgrades', label: 'Feature upgrades', icon: ArrowUpCircle, show: \(c\) => c\.can\(CAP\.COMPUTERS_VIEW\)/.test(read('apps/web/components/layout/nav-model.ts')), 'feature-upgrades.tsx / api-client.ts / page.tsx / nav-model.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§246: the unit (CI) and the browser suite (CI, axe) prove it, and the docs describe it',
+    /run: node apps\/web\/scripts\/unit-feature-upgrades\.mjs/.test(ci) && /run: node apps\/web\/scripts\/e2e-ui\.mjs/.test(ci)
+      && /\n    await featureUpgradesUi\(browser, f, vp, theme, label\);\n/.test(ui) && /const FU_UNVALIDATED = \/export const FEATURE_UPGRADE_UNVALIDATED/.test(ui)
+      && read('docs/security-invariants.md').includes('§246 (0.247)') && /### The Feature upgrades page \(0\.247\)/.test(read('docs/staged-patching.md')), 'ci.yml / e2e-ui.mjs / docs');
+  console.log('\n§246 The Feature upgrades page: the server\'s sentence wherever a policy is shown, no claim that an upgrade ran (0.247)');
+}
+
+{
+  // §247 (0.248): the capacity matrix runs only against a scratch stack, stops before it starves a shared host, and labels every figure simulated.
+  const lib = read('apps/api/scripts/lib/capacity.mjs');
+  const cli = read('apps/api/scripts/capacity-matrix.mjs');
+  const fnOf = (src, from, to) => { const i = src.indexOf(from); return i < 0 ? '' : src.slice(i, src.indexOf(to, i) + to.length); };
+  const ck = fnOf(lib, 'export function checkTarget(', '\n}\n');
+  check('§247: the target guard refuses a database without "scratch", port 3001 and the other production ports, https and a non-loopback API',
+    /if \(!\/scratch\/i\.test\(name\)\) why\.push/.test(ck) && /const name = decodeURIComponent\(u\.pathname/.test(ck)
+      && /export const REFUSED_PORTS = Object\.freeze\(\[80, 443, 3000, 3001, 3201, 3202, 4000, 4001\]\);/.test(lib)
+      && /REFUSED_PORTS\.includes\(port\)\) why\.push/.test(ck) && /if \(a\.protocol === 'https:'\) why\.push\('https refused/.test(ck)
+      && /if \(!LOOPBACK\.has\(a\.hostname\)\) why\.push/.test(ck), 'lib/capacity.mjs checkTarget');
+  check('§247: the harness checks the target before anything runs, and refuses to go on when it fails',
+    /const refused = checkTarget\(\{ databaseUrl: DB, apiPort: o\.port, apiUrl: `http:\/\/127\.0\.0\.1:\$\{o\.port\}` \}\);\n\s*if \(refused\.length\) \{ for \(const r of refused\) console\.error\(`Refusing: \$\{r\}`\); process\.exit\(2\); \}/.test(cli)
+      && cli.indexOf('const refused = checkTarget(') < cli.indexOf('new PrismaClient()') && cli.indexOf('const refused = checkTarget(') < cli.indexOf("runBench('bench-heartbeat.mjs'"), 'capacity-matrix.mjs main');
+  check('§247: the memory floor is 1.5 GB, cannot be lowered, fails closed, and is watched every second with SIGTERM to the process group',
+    /export const MIN_AVAILABLE_MB = 1536;/.test(lib)
+      && /return !\(Number\.isFinite\(availableMb\) && availableMb >= Math\.max\(MIN_AVAILABLE_MB, floorMb\)\);/.test(lib)
+      && /o\.floorMb = Math\.max\(MIN_AVAILABLE_MB, Number\(v\(\)\) \|\| MIN_AVAILABLE_MB\)/.test(cli)
+      && /if \(!aborted && belowFloor\(m\.availableMb, o\.floorMb\)\) \{[\s\S]{0,300}process\.kill\(-child\.pid, 'SIGTERM'\)/.test(cli) && /\}, 1000\);/.test(cli)
+      && /detached: true/.test(cli), 'lib/capacity.mjs / capacity-matrix.mjs runBench');
+  check('§247: each size runs under flock, nice -n 19 and ionice -c3, and the larger sizes need a dedicated host with no production on it',
+    /if \(o\.lock\) cmd\.push\('flock', o\.lock\);/.test(cli) && /cmd\.push\('nice', '-n', '19'\)/.test(cli) && /cmd\.push\('ionice', '-c3'\)/.test(cli)
+      && /const productionOnHost = \(await portAnswers\(3001\)\) \|\| existsSync\('\/opt\/reboot-remote'\);/.test(cli)
+      && /if \(!size\.local\) \{\n\s*if \(!host\.dedicated\) return \{ run: false/.test(lib) && /if \(host\.productionOnHost\) return \{ run: false/.test(lib)
+      && /\{ id: '5000', endpoints: 5000, customers: 167, local: false/.test(lib) && /\{ id: '1200x60', endpoints: 1200, customers: 60, local: true/.test(lib), 'capacity-matrix.mjs / planSize / MATRIX');
+  const md = fnOf(lib, 'export function renderMarkdown(', '\n}\n');
+  const results = JSON.parse(read('docs/capacity-results.json'));
+  check('§247: every figure the report and the JSON give is labelled simulated, and the recorded results say not real endpoints',
+    /export const BASIS = 'simulated';/.test(lib) && /\*\*Every figure on this page is simulated\.\*\*/.test(md)
+      && (md.match(/\| \$\{BASIS\} \|`\);/g) ?? []).length >= 5 && /## Heartbeats \(simulated\)/.test(md) && /## Console reads \(simulated\)/.test(md)
+      && /basis: BASIS, basisText: BASIS_TEXT, realEndpoints: false/.test(lib)
+      && results.basis === 'simulated' && results.realEndpoints === false && results.sizes.every((x) => x.basis === 'simulated')
+      && results.sizes.filter((x) => !['100', '500', '1200x60'].includes(x.id)).every((x) => x.status === 'NOT RUN' && x.summary === null), 'renderMarkdown / resultJson / docs/capacity-results.json');
+  check('§247: the unit test (CI) proves the guards and the labels, and the docs say what the figures are',
+    /run: node apps\/api\/scripts\/unit-capacity-matrix\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /section\('refusal guards'\)/.test(read('apps/api/scripts/unit-capacity-matrix.mjs'))
+      && read('docs/security-invariants.md').includes('§247 (0.248)') && /## The capacity matrix \(0\.248\)/.test(read('docs/server-sizing.md'))
+      && /Every figure in it is \*\*simulated\*\*/.test(read('docs/server-sizing.md')), 'unit / ci.yml / docs');
+  console.log('\n§247 The capacity matrix: scratch only, a memory floor on a shared host, every figure simulated (0.248)');
+}
+
+{
+  // §248 (0.248.1): a suite that reads a built-in technician preset has it before the read: it seeds the presets with the API's own seed, or starts its API first.
+  const dir = 'apps/api/scripts';
+  const helper = read(`${dir}/lib/presets.mjs`);
+  const code = helper.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  const store = read('apps/api/src/security-controls/controls.store.ts');
+  check('§248: seedBuiltInPresets runs the API\'s own ControlsStore.seed() from dist, keeps no preset list of its own, and refuses a database not named scratch or test',
+    /require\(path\.join\(base, 'security-controls', 'controls\.store\.js'\)\)\.ControlsStore/.test(code)
+      && /export async function seedBuiltInPresets\(prisma\) \{\s*refuseUnlessScratch\(\);\s*const ControlsStore = controlsStore\(\);\s*await new ControlsStore\(prisma\)\.seed\(\);/.test(code)
+      && !/'l\d-|BUILT_IN_PRESETS|technicianPreset\.(upsert|create|update)/.test(code)
+      && /if \(!\/scratch\|test\/\.test\(name\)\) throw/.test(code)
+      && /async seed\(\) \{\s*for \(const p of BUILT_IN_PRESETS\) \{\s*await this\.prisma\.technicianPreset\.upsert\(\{[\s\S]*?update: \{\},/.test(store), 'scripts/lib/presets.mjs / controls.store.ts');
+  const READ = /prisma\.technicianPreset\.(findUnique|findFirst|findMany|count)\(/;
+  const API_START = /\bstartApi\(|\bstart\('api', path\.join\(dist, 'main\.js'\)/;
+  const readers = [], bare = [];
+  for (const f of readdirSync(join(ROOT, dir)).filter((n) => /^e2e-.*\.mjs$/.test(n)).sort()) {
+    const src = read(`${dir}/${f}`);
+    const at = src.search(READ);
+    if (at < 0) continue;
+    readers.push(f);
+    const before = src.slice(0, at);
+    const seeded = /\n\s*await seedBuiltInPresets\(prisma\);/.test(before) && src.includes("import { seedBuiltInPresets } from './lib/presets.mjs';");
+    const apiFirst = before.split('\n').some((l) => API_START.test(l) && !/function\s+startApi\b|startApi\s*=/.test(l) && !/^\s*\/\//.test(l));
+    if (!seeded && !apiFirst) bare.push(f);
+  }
+  check('§248: every e2e suite that reads a technician preset seeds the presets (seedBuiltInPresets) or starts its own API before the first read, so it passes alone on a fresh database',
+    readers.length >= 18 && bare.length === 0, bare.length ? `reads a preset with neither before it: ${bare.join(', ')}` : `${readers.length} suites read a preset`);
+  check('§248: the docs say it',
+    read('docs/security-invariants.md').includes('§248 (0.248.1)') && /seedBuiltInPresets\(prisma\)/.test(read('docs/TESTING.md')), 'security-invariants.md / TESTING.md');
+  console.log('\n§248 e2e suites seed the built-in technician presets before they read one (0.248.1)');
+}
+
+{
+  // §249 (0.248.2): no tracked text file carries a merge-conflict marker line; stacking releases left twenty in CHANGELOG.md.
+  const cm = read('scripts/check-conflict-markers.mjs');
+  check('§249: check-conflict-markers.mjs reads every tracked file and refuses <<<<<<<, |||||||, >>>>>>> and (beside them) =======, with a self-test it runs first',
+    /execFileSync\('git', \['ls-files', '-z'\]/.test(cm)
+      && cm.includes("const strong = /^(<{7}|\\|{7}|>{7})(?: |$)/;") && cm.includes('const sep = /^={7}$/;')
+      && /if \(selfTest\(\)\) \{[^}]*process\.exit\(1\); \}/.test(cm) && /process\.exit\(1\);\s*\}\s*console\.log\(`✓ No merge-conflict marker/.test(cm), 'scripts/check-conflict-markers.mjs');
+  check('§249: CI runs it, and the docs say it',
+    /node scripts\/check-conflict-markers\.mjs --self-test\n\s+node scripts\/check-conflict-markers\.mjs\n/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§249 (0.248.2)'), 'ci.yml / security-invariants.md');
+  console.log('\n§249 No merge-conflict marker in a tracked file (0.248.2)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

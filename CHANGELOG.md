@@ -5,6 +5,127 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.248.2] — 2026-12-21 · *Spindle*
+
+**Twenty stray merge-conflict lines are gone from this changelog, and CI now refuses any merge-conflict marker in a tracked file (§249).**
+
+**The symptom.** `CHANGELOG.md` had lines reading `||||||| parent of <sha> (vX.Y.Z …)` between release sections: nine on main (from 0.68.2, 0.69.1, 0.119.1 and 0.225–0.233) and eleven more on the stacked releases 0.234–0.246. They shipped in the in-app changelog as stray text. The 0.247 work found them (`docs.changelog-stray-merge-markers`).
+
+**The cause.** Releases built in parallel are stacked by cherry-picking, and a cherry-pick that touches the top of `CHANGELOG.md` conflicts with the release before it. Git writes those conflicts in diff3 form (`<<<<<<<` ours, `|||||||` base, `=======`, `>>>>>>>` theirs). The script that resolved them matched only the two-way form, so its "ours" part swallowed the `|||||||` line and kept it. Nothing caught it: `check-versions.mjs` looks for the version headings and `check-markdown-links.mjs` for links, and a marker line is neither. The resolver now drops the base section, and the integration notes check for all four markers.
+
+**The fix.**
+- The twenty lines are deleted; nothing else in the file changes.
+- `scripts/check-conflict-markers.mjs` reads every tracked file (binary files skipped) and fails on a line that starts with exactly seven `<`, `|` or `>` followed by a space or the end of the line, and on a bare `=======` in a file that also has a `<<<<<<<` or `>>>>>>>` line. A bare `=======` alone is a Markdown heading underline, so it is not flagged by itself. The script runs an eight-case self-test before it checks anything.
+- `ci.yml` runs it, with its self-test, beside the markdown link check.
+- §249 checks that the script keeps those patterns and its self-test and that CI runs it. Run against 0.248.1's tree, the script names all twenty lines.
+
+Roadmap: `docs.changelog-stray-merge-markers` (complete, automated)
+
+---
+
+## [0.248.1] — 2026-12-21 · *Spindle*
+
+**Ten end-to-end suites crashed at set-up when run alone on a fresh scratch database, because they read a built-in technician preset before anything had created it. Each now seeds the presets first, with the API's own seed, and a new invariant (§248) stops a suite from doing it again (`ops.e2e-preset-seed-precondition`). Test-only: no product code changed.**
+
+**The symptom.** On a fresh scratch database, `e2e-msa-sessions`, `e2e-containment`, `e2e-monitoring`, `e2e-approved-action` and `e2e-staged-patching` stopped at fixture set-up with `TypeError: Cannot read properties of null (reading 'id')`. `e2e-action-retry`, `e2e-blackouts`, `e2e-maintenance-actions`, `e2e-software-catalog` and `e2e-software-deploy` stopped at their own `built-in presets missing: boot the API once against this database (run-e2e.sh does)`. Each reads `l1-help-desk`, `l2-technician` or `l3-senior` to build its fixtures before it starts its own API. The presets are written by the API at start-up (`ControlsStore.seed()` in `security-controls/controls.store.ts`), and a test database is migrated empty. In `run-e2e.sh` an earlier suite's API had always seeded them, so CI never showed it; it showed only when a suite was run alone, which is how a failing suite is usually debugged.
+
+**The fix.** `apps/api/scripts/lib/presets.mjs` exports `seedBuiltInPresets(prisma)`. It loads `ControlsStore` from the built `dist` and calls its `seed()`, so it creates exactly what the API would at start-up and, like the API, never overwrites a row that exists. It has no preset list of its own, so it cannot drift from the API's. It refuses a database whose name does not contain `scratch` or `test`, as the other precondition helpers do (`allowPasswordFallback`, `confirmEverythingAsks`). The ten suites call it immediately before their first preset read. No assertion changed.
+
+**Not changed, deliberately.** The suites that start their API first and then read a preset (`e2e-presets`, `e2e-mdm`, `e2e-r05-races`, `e2e-policy-expiry`, `e2e-files`, `e2e-terminal`, `e2e-security-features`, `e2e-msa-revocation`, `e2e-msa-policy-narrowing`) do not call the helper. Their check that the preset is there is what proves the API's start-up seeding, and seeding first would hide a regression in it.
+
+**The guard.** `check-security-invariants.mjs` §248 fails any `apps/api/scripts/e2e-*.mjs` that reads a technician preset with neither `await seedBuiltInPresets(prisma)` nor an API start before its first read. It also checks that the helper calls the API's own seed and lists no preset, and that `seed()` is still the create-only upsert over `BUILT_IN_PRESETS`. Against 0.246.1's suites it names exactly the ten. A CI step running a sample of suites alone was the alternative. It would catch more kinds of dependency, but costs an API boot per suite on every push. It is recorded as `ops.e2e-alone-ci-sample`.
+
+**Debugging.** If a suite says a preset is missing when run alone, check that it calls `seedBuiltInPresets(prisma)` before the read, and that `dist` is built (the helper says `run nest build first` otherwise). If a suite that starts its API first says the preset is missing after the API started, the API's start-up seeding is broken: look at `ControlsStore.onModuleInit`, which logs `seeding presets/policy failed`.
+
+**Tests** (scratch API and database only; each suite alone on a fresh `rem0te_presetseed_scratch`, dropped and recreated per suite, with `dist` built from this tree):
+- Before (0.246.1's suites): msa-sessions 0/1, containment 0/1, monitoring 0/1, action-retry 0/1, approved-action 2/1, blackouts 0/1, maintenance-actions 0/1, software-catalog 0/1, software-deploy 0/1, staged-patching 0/1.
+- After: msa-sessions 116/0, containment 71/0, monitoring 154/0, action-retry 34/0, approved-action 91/0, blackouts 31/0, maintenance-actions 73/0, software-catalog 84/0, software-deploy 157/0, staged-patching 100/0.
+- Unchanged API-first suites, run alone for the first time: mdm 67/0, policy-expiry 59/0, r05-races 15/0, files 86/0, terminal 87/0.
+- `check-security-invariants.mjs` gains §248 (three checks) and passes. With the ten suites reverted it fails and names them.
+- The full `run-e2e.sh` was not run for this release.
+
+Roadmap: `ops.e2e-preset-seed-precondition` (complete, automated), `ops.e2e-alone-ci-sample` (new, not started)
+
+---
+
+## [0.248.0] — 2026-12-21 · *Spindle*
+
+**A capacity matrix: one command runs 100, 500, 1,200 across 60 customers, 5,000, 10,000 and 25,000 simulated endpoints through the existing heartbeat and console benchmarks, against a scratch stack only, and writes a JSON result and a report that label every figure simulated. The first runs, at 100, 500 and 1,200 / 60 on the shared host, are recorded; 5,000 and up are NOT RUN, because they need a dedicated machine (§247, `ops.capacity-matrix`).**
+
+**What was missing.** `bench-heartbeat.mjs` and `bench-console.mjs` were run by hand, one size at a time, with their output read off the terminal. Heartbeats had been measured at 1,000 and 5,000 only, always in one business; the console at 1,200 with one customer per 30 devices (40, not the 60 the owner's shape asks for), and that 1,200 run was never kept. So the sizing calculator (0.239) had to call 1,200 *interpolated*, and nothing said whether its assumptions still held for the current build.
+
+**What it is.** `apps/api/scripts/capacity-matrix.mjs --matrix local|full|large|ci|<ids>` runs each named size through the two benchmarks. It simulates nothing itself: there is no second simulator. Both benchmarks gained:
+- `BENCH_CUSTOMERS`;
+- a JSON output carrying the database's size (before, after the fixtures, after the warm-up), the API's idle, steady and peak memory, and its CPU over the console reads;
+- `BENCH_EXACT` (console: each `BENCH_ONLY` entry names one read exactly);
+- a SIGTERM handler that stops the benchmark's API and removes its fixtures.
+
+`bench-heartbeat`'s ceiling rose from 10,000 to 25,000 endpoints. For each size the harness records heartbeat throughput and p50 / p95 / p99 latency, API and PostgreSQL CPU and transactions per heartbeat, API memory, database growth and the console's thirteen key reads. It sets them beside what `apps/web/lib/sizing.ts` assumes at that size and says where they are more than 25% apart. The pure parts (sizes, guards, memory floor, summary, report) are `apps/api/scripts/lib/capacity.mjs`.
+
+**What it refuses (§247).** A load generator on a host shared with production is the risk, so:
+- the database name must contain `scratch` (a `test` database, which the benchmarks accept, is not enough);
+- the benchmarks' API may not take port 3001, 3000, 443 or another production or shared port;
+- an API URL must be http on loopback (https, a deployed server, is refused).
+
+It checks all of this before opening a database connection. `/proc/meminfo` is read every second, and below 1.5 GB of MemAvailable the size's process group gets SIGTERM, the size is ABORTED and the rest are NOT RUN. The floor can be raised, never lowered, and an unreadable figure stops the run. Each size runs under `flock` on the heavy lock, `nice -n 19` and `ionice -c3`. 5,000, 10,000 and 25,000 need `--dedicated-host`, 16 GB (32 GB for 25,000) and no production service on the host; otherwise they are NOT RUN, with the reason. A size not run has no figures and is never a pass.
+
+**The first runs (simulated, 2026-12-21, shared 16 vCPU / 8 GB host with production running).**
+- **Heartbeats:** at 1,200 across 60 customers, 105 a second against the 6.7 needed, p95 175–185 ms, 43.7–45.3 ms of API CPU and 23.1–23.6 transactions per heartbeat. At 500, 53–97 a second (the first round ran while the host was busy). At 100, 97–100 a second.
+- **Database growth through the warm-up:** 20.0 KB per endpoint at 1,200.
+- **Console reads at 1,200:** 24–154 ms median (the 200-row device list is the slowest).
+
+Every figure and its table is in `docs/server-sizing.md` *The capacity matrix (0.248)* and `docs/capacity-results.json`.
+
+**Where it disagrees.**
+- **API memory.** The API held ≈ 700 MB in the steady rounds at 500 and at 1,200 (peak 712–717 MB in the warm-up), against the calculator's 405 and 513 MB. Those interpolate 0.34's 510 MB at 1,000.
+- **API CPU below 1,000.** The runs measured 48–78 ms per heartbeat at 100 and 500, where the calculator holds 35–39 ms flat below 1,000.
+- **What agrees.** Throughput and transactions agree at 1,200.
+
+The calculator is not changed here: recalibrating it is its own decision (`ops.sizing-recalibrate`). Its RAM recommendations still cover the measured memory.
+
+**Not here.** No size above 1,200 has run through the harness (`ops.capacity-large-runs`, blocked on a dedicated machine). No CI job runs a size (`ops.capacity-ci-run`): CI runs only `unit-capacity-matrix.mjs`, which checks the guards, the floor, the plan and the labels. Nothing here is a real endpoint, a real network, a lab result or production evidence.
+
+Roadmap: `ops.capacity-matrix` (substantial, automated, none), `ops.capacity-large-runs` (new, planned), `ops.capacity-ci-run` (new, planned), `ops.sizing-recalibrate` (new, planned)
+
+---
+
+## [0.247.0] — 2026-12-21 · *Spindle*
+
+**Patching → Feature upgrades: a console page for 0.245's feature upgrade policies and each device's eligibility. It lists the policies with their status and last window, proposes one for eligible devices, and shows the nine checks per device; wherever a policy appears it shows the server's own sentence that nothing is installed (§246, `pm.feature-upgrade-console`).**
+
+**Why.** 0.245 (§242) added feature upgrade policies (`GET`/`POST /patching/feature-upgrades`, `GET /patching/feature-upgrades/eligibility`, the ordinary policy detail and revoke) with no page: a technician could not see which devices could take Windows 11, propose a policy or read what its windows recorded without calling the API. The ordinary policy page opened a feature upgrade policy as if it were a patch policy, with a *Classes: Upgrades* row, staging, restart and deployment sections, and the *Fixture-tested only* note about installing updates, which read as though it installed the upgrade.
+
+**What it is** (`apps/web/app/(app)/patching/feature-upgrades/page.tsx`, `components/patching/feature-upgrades.tsx`, `lib/feature-upgrades.ts`; a tab of the Patching hub, Advanced mode, with *View devices*):
+- **The server's sentence, as sent.** The list, the eligibility read and the detail all carry `unvalidated` (`FEATURE_UPGRADE_UNVALIDATED`). The page draws it at the top, on every policy row, in the form, in the confirmation and on the policy's own page, and only once a response carried it. No web file holds a copy, so the page cannot drift from what the server does.
+- **Policies.** Status as a `StatusBadge` word: *Awaiting approval*, *Approved*, *Expired*, *Revoked*, *Rejected*. *Approved* uses the info tone, not success, because nothing runs under an approved one. Then the target, device count, window, expiry, next window and the last window's outcome, which is the server's `code` (`feature_upgrade_unvalidated`), its message, and each device *Eligible* or *Not eligible* with the server's reasons.
+- **Eligibility.** Per target release, every device the viewer can see, with an *Out of servicing* badge and its detail, and the nine checks, each *Pass*, *Fail* or *Unknown* with the server's reason. Unknown is never drawn as a pass.
+- **Proposing.** Drawn to a Platform Admin, a Business Owner, a technician or `actions:request`; the API's high-risk decision per device is unchanged. Only devices eligible now can be ticked. *Add from group* reads a device group's members once (`/endpoints/list?groupId=`) and adds only the eligible ones, saying how many were left out; the document still names exact devices. Name, release, window, expiry 1–90 days (no *never*) and reason. It asks with `useConfirm` (quoting the server's sentence), then the route's fresh sign-in. A refusal is the server's code and words, with each device's reasons for `FEATURE_UPGRADE_INELIGIBLE`.
+- **The policy page** draws a `feature_upgrade` policy as one: target, window, reason, approvers, devices, digest and its windows' outcomes, with no class, staging, restart, device-state or deployment rows. Revoke is the ordinary route (still `window.prompt`, see below).
+
+**Owner decision.** The form sends no restart rule, so the document carries `reboot: "never"`. 0.245's API also accepts `if_required_in_window`, which nothing uses while nothing installs. Offering it would put a restart control on a page where nothing can restart; say if it should be there.
+
+**No API change.** No route, DTO, migration or step-up key moved. Migration 0194, reserved for this release, is unused.
+
+**Debugging.** If the page shows no sentence at the top, neither the list nor the eligibility read answered (the error is in the card that asked). A device you expected to tick is not eligible for the chosen release: open its checks under *Eligibility*. *Offered by Windows Update: Unknown* is the usual reason (see 0.245). *Add from group* says *Added 0* when none of the group's members is eligible.
+
+**Tests** (scratch API and database only, no approval signer, no Windows device):
+- `unit-feature-upgrades.mjs` (new, CI) passes 44/0: the page's target releases, nine check ids and limits (90 days, 25 devices) read from the API's own source; every status a word, none saying an upgrade happened, *Approved* not a success; Unknown (and any unrecognised state) never drawn as a pass; who is drawn the form; a group adds only eligible members once and counts the rest; the form's bounds; a refusal is the server's code, message and per-device reasons. It loads the module from a `data:` URL, not `new Function`.
+- `e2e-ui.mjs` gains `featureUpgradesUi` (in the main flow, and `UI_SECTIONS=feature-upgrades` for debugging), run with `UI_SECTIONS=feature-upgrades` on a scratch database: **36 checks in each of desktop/light, desktop/dark, phone/light and phone/dark, all passing (144), and axe clean on every page view (the new page, the policy page and the proposal's confirmation, 0 violation nodes against the zero baseline).** It covers the server's sentence (read from `patch-policy.ts`, never typed in) at the top, on each of four seeded policies (one per status) and on the policy page; the approved policy's last window (`feature_upgrade_unvalidated`, its message, the device judged); a device that reported every fact passing all nine checks; one already on 24H2 failing *Windows release* with the server's reason and the rest *Unknown*; only the eligible device offered; *Add from group* adding nothing from a group whose only member is not eligible; the confirmation (with axe), Cancel sending nothing, then step-up and the server's `APPROVAL_SIGNER_NOT_CONFIGURED` with nothing created; no claim that an upgrade ran; no sideways scroll at 375 px; and a Business User with View devices only shown everything and offered no form. The run as a whole reports 149 passed, 3 failed, and the three are the suite's own partial-run markers (the partial-run flag, *axe scanned 12 page views* below its full-run minimum, and the MSA readiness check that needs the device pages this section does not open).
+- Not run: the full `e2e-ui.mjs` (every section) — NOT RUN here (CI runs it); the run above found its first two attempts' fixture mistakes (a posture `sizeBytes` that overflowed `<<`, a device with no inventory date) and the allow-filter's URL parsing, all in the test, none in the page.
+- `unit-nav-model.mjs` 3418/0 (the new entry is in `docs/NAVIGATION_MIGRATION.md` and L3 of the workspaces), `unit-a11y.mjs` 143/0, `check-design-tokens.mjs` 160/0, `check-terminology.mjs` clean, full `eslint .` in apps/web and apps/api with `--max-warnings 0` clean, `tsc --noEmit` (web) clean, `next build --webpack` and `nest build` succeed.
+- `check-security-invariants.mjs` gains §246 (six checks) and passes. Shown failing: with *The device upgraded.* added to the component the claims check fails; with a row's server sentence replaced by a typed copy, the sentence check fails too.
+- Not shown failing on the old code: the page is new, so neither suite can load against 0.246.1. Not run: `e2e-patch-policies.mjs` and the other API suites (no API file changed), Semgrep registry packs (NOT RUN: local Semgrep 1.56 cannot load them), gitleaks, a real approval signer, any Windows device.
+
+**Found, not fixed.** `ux.patching-reason-prompts`: Revoke on a policy, Retire on a company-wide policy and pause, resume and cancel on a deployment ask with `window.prompt`, not the console's dialog; `useConfirm` has no text field. `docs.changelog-stray-merge-markers`: this file carries `||||||| parent of …` lines from stacked conflict resolutions (9 on main, 20 on this stack) that no check catches.
+
+**Roadmap.** `pm.feature-upgrade-console` is complete, with automated tests; readiness none (no real signer or Windows device). The competitive row for feature upgrades gains the page as evidence; its status stays partial (nothing installs, `pm.feature-upgrade-agent-install`).
+
+A minor release: a new page.
+
+Roadmap: `pm.feature-upgrade-console` (complete, automated), `ux.patching-reason-prompts` (new, not started), `docs.changelog-stray-merge-markers` (new, not started)
+
+---
+
 ## [0.246.1] — 2026-12-20 · *Halyard*
 
 **The support invitations list says why an invitation was revoked, who did it and when: by hand, by offboarding, or by a loss of access and which one. A name is shown only where the viewer already sees that person (§245, `ra.support-invitations-revoke-reason-shown`).**
@@ -117,8 +238,6 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ---
 
-||||||| parent of 1afcbacb (v0.246.0 Halyard: Drive space and Disk forecast alert on Linux and macOS mount points, one alert per mount under a stable, bounded, sanitised key; Windows drive keys unchanged; pseudo filesystems never (§243, mon.disk-forecast-posix-volumes))
-||||||| parent of 539b2ab7 (v0.246.1 Halyard: the support invitations list says why an invitation was revoked, by whom and when; the reason is stored on the row in the revocation's audited transaction, a name only where the viewer may see that person (§245, ra.support-invitations-revoke-reason-shown))
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
@@ -308,8 +427,6 @@ A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
 
-||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
-||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**
@@ -491,8 +608,6 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ---
 
-||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
-||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**
@@ -785,9 +900,6 @@ No dependency changed. A minor release: scan coverage widened, and a new gate in
 
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
 
-||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
-||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
-||||||| parent of 68fb5d79 (v0.237.0 Meridian: patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as healthy (§233, pm.os-servicing-visible))
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.
@@ -959,8 +1071,6 @@ No dependency or schema changed. A minor release: two new CI checks.
 - `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
 Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
 
-||||||| parent of 5b454b6e (v0.234.1 Waymark: e2e-presets sets its own password-fallback precondition and pins both sides of the dual-user member launch; the product was right (rbac.presets-dual-user-e2e-failure))
-||||||| parent of be739ed3 (v0.235.0 Tideline: a live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, sec.live-session-policy-narrowing))
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.
@@ -1186,8 +1296,6 @@ Roadmap: `docs.security-quality-statement` (new, complete, automated), `docs.con
 
 ---
 
-||||||| parent of 184c9cd6 (v0.232.0 Tollgate: actionlint, PSScriptAnalyzer, dependency review and clippy on every pull request, each reporting one of six states (§224 (0.232), sec.scan-actionlint, sec.scan-psscriptanalyzer, sec.dependency-review, quality.clippy, sec.check-result-states))
-||||||| parent of 93c85c18 (v0.233.0 Undertow: a weekly comprehensive quality run with measured baselines and a report that never counts a check that did not run as passed (§225, quality.weekly-workflow))
 ## [0.230.0] — 2026-12-17 · *Straits*
 
 **Narrowing someone's access now counts as losing it (`sec.access-loss-event-gaps`, §201 (0.230)).** 0.207 (§201) made ten paths emit an `AccessRevokedEvent`: suspension, removal, moving someone, assignment and per-computer revocation and expiry, leaving a group, and offboarding. Two listeners act on it. Rotation stages a new password on devices whose password the person was shown. Managed Secure Access revokes the person's live session grants. 0.228 found, by reading the code, that several other paths also take access away without emitting anything. On those paths a live managed session kept running and a disclosed password was never rotated. Each path was read again here before it was wired. Twelve triggers are new:
@@ -1277,7 +1385,6 @@ Docs: `docs/clients.md` (*On a Mac (0.229)*, with the caveat), `docs/PUBLIC-API.
 
 Roadmap: `sec.posix-install-macos-verifier` (complete, automated; readiness none), `sec.posix-install-trust` (note: macOS no longer needs Homebrew OpenSSL)
 
-||||||| parent of 31bada3b (v0.230.0 Straits: narrowing access counts as losing it; twelve new AccessRevokedEvent triggers revoke live managed sessions and stage rotations (§201 (0.230), sec.access-loss-event-gaps))
 ## [0.228.0] — 2026-12-17 · *Quietus*
 
 **Losing access revokes a person's live Managed Secure Access sessions: now proven end to end, for every trigger (`sec.offboarding-msa-revocation-proof`, §201).** 0.207 (§201) made every path that takes a person's access away emit an `AccessRevokedEvent`. The MSA module listens for it: `MsaSessionService.revokeForLostAccess` revokes that person's live session grants on the computers they lost, with reason `technician`. It only runs with `MSA_GRANTS=on`. `e2e-revocation-rotation` runs with MSA off, so until now only `unit-revocation-rotation`'s shape checks covered this path.
@@ -1416,9 +1523,6 @@ Tests: e2e-patch-assignment 77 passed, 0 failed, on separate scratch databases.
 
 Roadmap: `ops.e2e-patch-assignment-window` (new, complete)
 
-||||||| parent of 9371a9ac (v0.225.0 Concordance: Semgrep, Trivy and Gitleaks exceptions carry a justification, evidence, scope, owner and review date in the one register (§220, sec.scan-exceptions-unified))
-||||||| parent of ecb87155 (v0.228.0 Quietus: losing access revokes live Managed Secure Access sessions, proven end to end for every trigger; the revocation's audit row names its cause (§201, sec.offboarding-msa-revocation-proof, sec.access-loss-event-gaps))
-||||||| parent of 5c6f73e6 (v0.229.0 Isthmus: the verified macOS install checks signatures without Homebrew, with the bootstrap's own Ed25519 verifier under osascript (§197 (0.229), sec.posix-install-macos-verifier))
 ## [0.224.0] — 2026-12-16 · *Rubric*
 
 **The owner's engineering standards, and the four scanners they require that this repository lacked (§219).** The owner issued engineering, security and code-quality standards on 2026-12-16. They are committed verbatim as `ENGINEERING_STANDARDS.md` at the repository root (not under `docs/`, so the in-app docs bundle is unchanged), with one added subsection under section 12, *In this repository*, mapping each standard to where Rem0te already enforces it and saying plainly what is not in place: no ExploitHound integration or results exist here; the daily, weekly and monthly reviews are external processes this repository cannot evidence; nothing tracks the section 9 remediation targets. `CLAUDE.md` and `AGENTS.md` now point every change at the standards and ask for the section 11 report.
@@ -14806,7 +14910,6 @@ and the macOS list from fixture bundles on Linux.
 
 Roadmap: `dm.inventory` (linux and macos complete, installed software)
 
-||||||| parent of 38b61541 (v0.119.1 Census: record pages in the keyboard walk; patch pages no longer load for ever (ux.p1-17))
 ## [0.118.0] — 2026-12-03 · *Footnote*
 
 KB and CVE references (`pm.lifecycle`, now complete). When Patch Tuesday
@@ -20727,7 +20830,6 @@ label links to its Monitoring tab and that Clear appears beside exactly the Warn
 
 ---
 
-||||||| parent of cb261e1 (v0.69.1: show a signed agent's version truthfully)
 ## [0.69.0] — 2026-11-19 · *Preflight*
 
 **Managed Secure Access, build step 2: the signed agent checks the installed RustDesk, read-only, and the console
@@ -21010,7 +21112,6 @@ Windows first.
 
 ---
 
-||||||| parent of 9b2946c (v0.68.2: test every pull request against older released signed agents)
 ## [0.68.0] — 2026-11-19 · *Nametag*
 
 **A new computer's first inventory arrives within seconds of the installer finishing, and the device page lets

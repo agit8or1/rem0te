@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { seedBuiltInPresets } from './lib/presets.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -176,6 +177,7 @@ async function all() {
   await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id, capabilities: [] } });
   await prisma.membership.create({ data: { userId: vic.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view'] } });
   await prisma.membership.create({ data: { userId: bea.id, tenantId: tenant.id, customerId: birch.id, roleId: roleOwner.id, capabilities: [] } });
+  await seedBuiltInPresets(prisma); // §248: the API seeds the built-in presets at start-up; run alone, none has yet
   const l3 = await prisma.technicianPreset.findUnique({ where: { key: 'l3-senior' } });
   if (!l3) throw new Error('built-in presets missing: boot the API once against this database (run-e2e.sh does)');
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: sam.id, presetId: l3.id, capabilities: [] } });
