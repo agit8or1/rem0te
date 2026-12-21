@@ -20322,6 +20322,19 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§248 e2e suites seed the built-in technician presets before they read one (0.248.1)');
 }
 
+{
+  // §249 (0.248.2): no tracked text file carries a merge-conflict marker line; stacking releases left twenty in CHANGELOG.md.
+  const cm = read('scripts/check-conflict-markers.mjs');
+  check('§249: check-conflict-markers.mjs reads every tracked file and refuses <<<<<<<, |||||||, >>>>>>> and (beside them) =======, with a self-test it runs first',
+    /execFileSync\('git', \['ls-files', '-z'\]/.test(cm)
+      && cm.includes("const strong = /^(<{7}|\\|{7}|>{7})(?: |$)/;") && cm.includes('const sep = /^={7}$/;')
+      && /if \(selfTest\(\)\) \{[^}]*process\.exit\(1\); \}/.test(cm) && /process\.exit\(1\);\s*\}\s*console\.log\(`✓ No merge-conflict marker/.test(cm), 'scripts/check-conflict-markers.mjs');
+  check('§249: CI runs it, and the docs say it',
+    /node scripts\/check-conflict-markers\.mjs --self-test\n\s+node scripts\/check-conflict-markers\.mjs\n/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§249 (0.248.2)'), 'ci.yml / security-invariants.md');
+  console.log('\n§249 No merge-conflict marker in a tracked file (0.248.2)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

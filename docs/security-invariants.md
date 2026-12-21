@@ -9037,4 +9037,20 @@ still the create-only upsert over `BUILT_IN_PRESETS`, and that every
 `e2e-*.mjs` that reads a technician preset calls the helper or starts its API
 before its first read. Against 0.246.1's suites it names the ten.
 
+
+§249 (0.248.2) is no merge-conflict marker in a tracked file
+(`docs.changelog-stray-merge-markers`). Release branches stacked for review
+were resolved with diff3 conflicts, and the resolution kept each conflict's
+`||||||| parent of <sha> (vX …)` line: twenty reached `CHANGELOG.md`, nine of
+them on main from 0.68.2 onwards, and shipped in the in-app changelog.
+`check-versions.mjs` and `check-markdown-links.mjs` passed, because such a line
+is neither a version heading nor a link. 0.248.2 removes them and adds
+`scripts/check-conflict-markers.mjs`, which CI runs over every tracked file: a
+line starting with exactly seven `<`, `|` or `>` followed by a space or the end
+of the line fails it, and so does a bare `=======` in a file that also has a
+`<<<<<<<` or `>>>>>>>` line (alone it is a Markdown heading underline). Binary
+files are skipped. It runs its own self-test first. The check confirms the
+script reads `git ls-files`, keeps those two patterns and its self-test, and
+that CI runs it. Against 0.248.1's tree it names the twenty lines.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

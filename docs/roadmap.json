@@ -7576,10 +7576,11 @@
       "area": "releases",
       "title": "CHANGELOG.md carries leftover diff3 merge-marker lines from stacked releases",
       "docs": "CHANGELOG.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["scripts/check-conflict-markers.mjs"],
       "readiness": "none",
-      "note": "Found building pm.feature-upgrade-console (0.247): CHANGELOG.md has lines beginning \"||||||| parent of <sha> (vX ...)\" between release sections, left by conflict resolution when release branches were stacked (9 on origin/main, 20 on stack-1224). check-versions.mjs and check-markdown-links.mjs do not look for them, so they ship in the in-app changelog. Needs the lines removed in one commit and a check (no line starting with <<<<<<<, ||||||| , ======= alone or >>>>>>> in tracked Markdown) so a stack cannot leave them again."
+      "note": "Found building pm.feature-upgrade-console (0.247): CHANGELOG.md has lines beginning \"||||||| parent of <sha> (vX ...)\" between release sections, left by conflict resolution when release branches were stacked (9 on origin/main, 20 on stack-1224). check-versions.mjs and check-markdown-links.mjs do not look for them, so they ship in the in-app changelog. Needs the lines removed in one commit and a check (no line starting with <<<<<<<, ||||||| , ======= alone or >>>>>>> in tracked Markdown) so a stack cannot leave them again. Done in 0.248.2 (§249): the twenty lines removed, and scripts/check-conflict-markers.mjs (run by ci.yml) refuses any marker line in a tracked file, with a self-test it runs first; against 0.248.1's tree it names all twenty. Readiness none: a repository check, nothing deployed."
     },
     {
       "id": "pm.user-deferral",

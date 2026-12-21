@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.248.2] — 2026-12-21 · *Spindle*
+
+**Twenty stray merge-conflict lines are gone from this changelog, and CI now refuses any merge-conflict marker in a tracked file (§249).**
+
+**The symptom.** `CHANGELOG.md` had lines reading `||||||| parent of <sha> (vX.Y.Z …)` between release sections: nine on main (from 0.68.2, 0.69.1, 0.119.1 and 0.225–0.233) and eleven more on the stacked releases 0.234–0.246. They shipped in the in-app changelog as stray text. The 0.247 work found them (`docs.changelog-stray-merge-markers`).
+
+**The cause.** Releases built in parallel are stacked by cherry-picking, and a cherry-pick that touches the top of `CHANGELOG.md` conflicts with the release before it. Git writes those conflicts in diff3 form (`<<<<<<<` ours, `|||||||` base, `=======`, `>>>>>>>` theirs). The script that resolved them matched only the two-way form, so its "ours" part swallowed the `|||||||` line and kept it. Nothing caught it: `check-versions.mjs` looks for the version headings and `check-markdown-links.mjs` for links, and a marker line is neither. The resolver now drops the base section, and the integration notes check for all four markers.
+
+**The fix.**
+- The twenty lines are deleted; nothing else in the file changes.
+- `scripts/check-conflict-markers.mjs` reads every tracked file (binary files skipped) and fails on a line that starts with exactly seven `<`, `|` or `>` followed by a space or the end of the line, and on a bare `=======` in a file that also has a `<<<<<<<` or `>>>>>>>` line. A bare `=======` alone is a Markdown heading underline, so it is not flagged by itself. The script runs an eight-case self-test before it checks anything.
+- `ci.yml` runs it, with its self-test, beside the markdown link check.
+- §249 checks that the script keeps those patterns and its self-test and that CI runs it. Run against 0.248.1's tree, the script names all twenty lines.
+
+Roadmap: `docs.changelog-stray-merge-markers` (complete, automated)
+
+---
+
 ## [0.248.1] — 2026-12-21 · *Spindle*
 
 **Ten end-to-end suites crashed at set-up when run alone on a fresh scratch database, because they read a built-in technician preset before anything had created it. Each now seeds the presets first, with the API's own seed, and a new invariant (§248) stops a suite from doing it again (`ops.e2e-preset-seed-precondition`). Test-only: no product code changed.**
@@ -220,8 +238,6 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ---
 
-||||||| parent of 1afcbacb (v0.246.0 Halyard: Drive space and Disk forecast alert on Linux and macOS mount points, one alert per mount under a stable, bounded, sanitised key; Windows drive keys unchanged; pseudo filesystems never (§243, mon.disk-forecast-posix-volumes))
-||||||| parent of 539b2ab7 (v0.246.1 Halyard: the support invitations list says why an invitation was revoked, by whom and when; the reason is stored on the row in the revocation's audited transaction, a name only where the viewer may see that person (§245, ra.support-invitations-revoke-reason-shown))
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
@@ -411,8 +427,6 @@ A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
 
-||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
-||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**
@@ -594,8 +608,6 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ---
 
-||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
-||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**
@@ -888,9 +900,6 @@ No dependency changed. A minor release: scan coverage widened, and a new gate in
 
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
 
-||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
-||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
-||||||| parent of 68fb5d79 (v0.237.0 Meridian: patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as healthy (§233, pm.os-servicing-visible))
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.
@@ -1062,8 +1071,6 @@ No dependency or schema changed. A minor release: two new CI checks.
 - `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
 Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
 
-||||||| parent of 5b454b6e (v0.234.1 Waymark: e2e-presets sets its own password-fallback precondition and pins both sides of the dual-user member launch; the product was right (rbac.presets-dual-user-e2e-failure))
-||||||| parent of be739ed3 (v0.235.0 Tideline: a live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, sec.live-session-policy-narrowing))
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.
@@ -1289,8 +1296,6 @@ Roadmap: `docs.security-quality-statement` (new, complete, automated), `docs.con
 
 ---
 
-||||||| parent of 184c9cd6 (v0.232.0 Tollgate: actionlint, PSScriptAnalyzer, dependency review and clippy on every pull request, each reporting one of six states (§224 (0.232), sec.scan-actionlint, sec.scan-psscriptanalyzer, sec.dependency-review, quality.clippy, sec.check-result-states))
-||||||| parent of 93c85c18 (v0.233.0 Undertow: a weekly comprehensive quality run with measured baselines and a report that never counts a check that did not run as passed (§225, quality.weekly-workflow))
 ## [0.230.0] — 2026-12-17 · *Straits*
 
 **Narrowing someone's access now counts as losing it (`sec.access-loss-event-gaps`, §201 (0.230)).** 0.207 (§201) made ten paths emit an `AccessRevokedEvent`: suspension, removal, moving someone, assignment and per-computer revocation and expiry, leaving a group, and offboarding. Two listeners act on it. Rotation stages a new password on devices whose password the person was shown. Managed Secure Access revokes the person's live session grants. 0.228 found, by reading the code, that several other paths also take access away without emitting anything. On those paths a live managed session kept running and a disclosed password was never rotated. Each path was read again here before it was wired. Twelve triggers are new:
@@ -1380,7 +1385,6 @@ Docs: `docs/clients.md` (*On a Mac (0.229)*, with the caveat), `docs/PUBLIC-API.
 
 Roadmap: `sec.posix-install-macos-verifier` (complete, automated; readiness none), `sec.posix-install-trust` (note: macOS no longer needs Homebrew OpenSSL)
 
-||||||| parent of 31bada3b (v0.230.0 Straits: narrowing access counts as losing it; twelve new AccessRevokedEvent triggers revoke live managed sessions and stage rotations (§201 (0.230), sec.access-loss-event-gaps))
 ## [0.228.0] — 2026-12-17 · *Quietus*
 
 **Losing access revokes a person's live Managed Secure Access sessions: now proven end to end, for every trigger (`sec.offboarding-msa-revocation-proof`, §201).** 0.207 (§201) made every path that takes a person's access away emit an `AccessRevokedEvent`. The MSA module listens for it: `MsaSessionService.revokeForLostAccess` revokes that person's live session grants on the computers they lost, with reason `technician`. It only runs with `MSA_GRANTS=on`. `e2e-revocation-rotation` runs with MSA off, so until now only `unit-revocation-rotation`'s shape checks covered this path.
@@ -1519,9 +1523,6 @@ Tests: e2e-patch-assignment 77 passed, 0 failed, on separate scratch databases.
 
 Roadmap: `ops.e2e-patch-assignment-window` (new, complete)
 
-||||||| parent of 9371a9ac (v0.225.0 Concordance: Semgrep, Trivy and Gitleaks exceptions carry a justification, evidence, scope, owner and review date in the one register (§220, sec.scan-exceptions-unified))
-||||||| parent of ecb87155 (v0.228.0 Quietus: losing access revokes live Managed Secure Access sessions, proven end to end for every trigger; the revocation's audit row names its cause (§201, sec.offboarding-msa-revocation-proof, sec.access-loss-event-gaps))
-||||||| parent of 5c6f73e6 (v0.229.0 Isthmus: the verified macOS install checks signatures without Homebrew, with the bootstrap's own Ed25519 verifier under osascript (§197 (0.229), sec.posix-install-macos-verifier))
 ## [0.224.0] — 2026-12-16 · *Rubric*
 
 **The owner's engineering standards, and the four scanners they require that this repository lacked (§219).** The owner issued engineering, security and code-quality standards on 2026-12-16. They are committed verbatim as `ENGINEERING_STANDARDS.md` at the repository root (not under `docs/`, so the in-app docs bundle is unchanged), with one added subsection under section 12, *In this repository*, mapping each standard to where Rem0te already enforces it and saying plainly what is not in place: no ExploitHound integration or results exist here; the daily, weekly and monthly reviews are external processes this repository cannot evidence; nothing tracks the section 9 remediation targets. `CLAUDE.md` and `AGENTS.md` now point every change at the standards and ask for the section 11 report.
@@ -14909,7 +14910,6 @@ and the macOS list from fixture bundles on Linux.
 
 Roadmap: `dm.inventory` (linux and macos complete, installed software)
 
-||||||| parent of 38b61541 (v0.119.1 Census: record pages in the keyboard walk; patch pages no longer load for ever (ux.p1-17))
 ## [0.118.0] — 2026-12-03 · *Footnote*
 
 KB and CVE references (`pm.lifecycle`, now complete). When Patch Tuesday
@@ -20830,7 +20830,6 @@ label links to its Monitoring tab and that Clear appears beside exactly the Warn
 
 ---
 
-||||||| parent of cb261e1 (v0.69.1: show a signed agent's version truthfully)
 ## [0.69.0] — 2026-11-19 · *Preflight*
 
 **Managed Secure Access, build step 2: the signed agent checks the installed RustDesk, read-only, and the console
@@ -21113,7 +21112,6 @@ Windows first.
 
 ---
 
-||||||| parent of 9b2946c (v0.68.2: test every pull request against older released signed agents)
 ## [0.68.0] — 2026-11-19 · *Nametag*
 
 **A new computer's first inventory arrives within seconds of the installer finishing, and the device page lets

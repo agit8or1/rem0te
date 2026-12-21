@@ -90,6 +90,8 @@ jobs:
         run: |
           node scripts/unit-markdown-links.mjs
           node scripts/check-markdown-links.mjs
+          node scripts/check-conflict-markers.mjs --self-test
+          node scripts/check-conflict-markers.mjs
 
       # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
       # evidence, limitations and ClientSt0r documents are generated from
