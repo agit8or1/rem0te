@@ -231,6 +231,11 @@ type Options struct {
 	Winget          Winget
 	Software        SoftwareProbe
 	SoftwareTimeout time.Duration
+	// Publisher verification (0.255, §257, publisher.go): checks a
+	// downloaded installer's Authenticode signature for a package the
+	// curated catalog names; nil where not available, and then such a
+	// package is refused (signature_unverifiable).
+	Signatures SignatureVerifier
 	// Removing an installed program (0.41, remove.go): reads one uninstall
 	// key and runs its removal; nil where not available. SoftwareTimeout
 	// replaces its timeout too.

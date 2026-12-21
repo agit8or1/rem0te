@@ -108,6 +108,8 @@ func cmdAction(args []string) int {
 	o.Remover = winAgentRemover{w: wp}
 	// 0.252 (§253): windows.update.uninstall, System32's dism.exe and the servicing manifests.
 	o.Servicing = winServicing{}
+	// 0.255 (§257): a curated package's installer runs only with the catalog's Authenticode signer.
+	o.Signatures = winSignatures{}
 	// Windows PowerShell 5.1 from System32, by absolute path (v0.34).
 	if d, err := windows.GetSystemDirectory(); err == nil {
 		o.Scripts = action.ExecHost{PowerShell: filepath.Join(d, "WindowsPowerShell", "v1.0", "powershell.exe")}

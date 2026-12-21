@@ -57,7 +57,11 @@
 // it receives is appended to the state's "calls". Detection reads the same
 // state. A state without "version" is a computer without winget.
 // -winget-timeout replaces every winget timeout (e.g. 300ms, to prove the
-// timeout path); 0 keeps the agent's defaults.
+// timeout path); 0 keeps the agent's defaults. A package's "signature"
+// (0.255, §257: status valid | not_signed | invalid | untrusted, signer, or
+// error) is what the Authenticode check answers for its installer; a
+// package the curated catalog names is installed only when it is valid and
+// the signer is the catalog's.
 //
 // Removing a program (0.41, windows.software.remove): the same state's
 // "programs" are the computer's HKLM uninstall keys (view, key, displayName,
@@ -122,6 +126,15 @@ func (p swProbe) UninstallEntries() ([]action.UninstallEntry, error) {
 		out = append(out, action.UninstallEntry{Key: e.Key, DisplayName: e.DisplayName, DisplayVersion: e.DisplayVersion})
 	}
 	return out, err
+}
+
+// signatures adapts the stub's Authenticode answers (0.255, §257): what the
+// agent's publisher decision is given for a curated package's installer.
+type signatures struct{ v stub.Signatures }
+
+func (s signatures) Verify(path string) (action.Signature, error) {
+	sig, err := s.v.Verify(path)
+	return action.Signature{Status: sig.Status, Signer: sig.Signer}, err
 }
 
 // programs adapts the stub's uninstall registry (0.41, windows.software.remove).
@@ -555,6 +568,7 @@ func main() {
 		o.Winget = stub.New(self, abs)
 		o.Software = swProbe{stub.Probe{State: abs}}
 		o.Programs = programs{stub.Registry{State: abs}}
+		o.Signatures = signatures{stub.Signatures{State: abs}}
 		o.SoftwareTimeout = *wingetTimeout
 	}
 	var scm *scmState

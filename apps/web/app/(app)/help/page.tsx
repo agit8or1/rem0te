@@ -2257,6 +2257,16 @@ const SECTIONS: Section[] = [
           A device&apos;s Software tab lists its customer&apos;s and the global catalog first, each with{' '}
           <em>Install</em>, and the winget search below it.
         </p>
+        <p data-help="curated-apps">
+          <strong className="text-foreground">Curated applications (0.255).</strong> The catalog page and each
+          device&apos;s Software tab list twelve well-known workplace applications (Chrome, Firefox, Adobe Acrobat Reader,
+          Zoom and others), each with the publisher whose Authenticode signature its installer must carry, how it is
+          detected, and whether it can go back to an older version. <em>Install</em> is the same one-click install,
+          approved the same way. Before running the installer the device checks its signature, after the hash: valid,
+          and signed by that publisher exactly, or it refuses and runs nothing. Every one of them is marked{' '}
+          <em>Untested</em>: none has been installed on a real device yet. The list and how to add to it are in{' '}
+          <Link href="/docs/software-catalog-format" className="underline text-foreground">Curated application catalog format</Link>.
+        </p>
         <p data-help="remove-program">
           <strong className="text-foreground">Uninstall anything installed (0.41).</strong> Each program in a
           device&apos;s <em>Installed software</em> list has <em>Uninstall</em> when it can be removed with no one at the

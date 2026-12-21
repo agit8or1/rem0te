@@ -9318,4 +9318,40 @@ agent's function under pwsh against stub cmdlets) and
 those need vendor accounts Rem0te does not have (`sec.edr-vendor-apis`).
 **Nothing here has run on a real Windows computer with a third-party antivirus.**
 (`sec.av-products-windows-validation`)
+
+
+§257 (0.255) is the curated application catalog and publisher verification
+(`sw.third-party-catalog`). `apps/api/src/software/curated-apps.json` is a
+short reviewed list of named business applications (schema:
+`docs/software-catalog-format.md`), validated when it is loaded and refused
+whole when anything in it is malformed. Installing an entry is the one-click
+path and nothing else: `curatedInstall` scopes, checks availability and
+direct mode, reads the package's winget-pkgs manifest and pins its hash
+(`resolveWinget`, with the entry's own detection rule), makes or reuses the
+business's catalog entry (`wingetEntry`, audited `via: 'curated'`) and requests
+`windows.software.install@1` for one computer through `single`; a device whose agent predates 0.255 (no
+publisher check) is refused first (`AGENT_TOO_OLD_FOR_PUBLISHER_CHECK`). The request
+names a catalog id, never a package id, URL, hash or signer
+(`CuratedInstallDto`); an older version is accepted only for an entry whose
+vendor and winget keep older ones. **The publisher is checked on the
+computer.** The agent holds the catalog's signer names compiled in
+(`internal/action/curated_publishers.go`, written by
+`scripts/gen-curated-publishers.mjs` and compared with the JSON by a Go test
+and by this section), so the expected signer arrives inside the signed agent
+release and the plan's parameters are unchanged. For a package that list
+names, `installSoftware` checks the downloaded installer after its SHA-256
+and manifest checks and before winget's settings or install are touched:
+`PublisherDecision` passes only a valid signature whose signer is one of the
+names, compared exactly; unsigned, modified, untrusted, unverifiable or
+another signer is refused and nothing runs, and an agent without a check
+refuses a curated package. A package the list does not name installs as
+before. The Windows check (`software_signature_windows.go`) is WinVerifyTrust
+with no UI and whole-chain revocation, then the primary signer's simple
+display name. Every entry is untested; the API's words and the console never
+call an untested entry supported. No catalog list, closed parameter list,
+step-up key or retry count changed; the 0.34 software checks' enumerations of
+the module moved with the two routes (its route count, 21 to 23, and the
+controller's fresh-sign-in pass count, 9 to 10).
+**No curated application has been installed on a real Windows computer, and the Authenticode check has never run on Windows.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

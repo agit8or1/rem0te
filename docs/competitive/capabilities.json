@@ -1729,10 +1729,13 @@
    "evidence": [
     "roadmap: pm.software-install (windows automated/none)",
     "apps/api/src/software/winget-index.service.ts, definition.ts",
-    "apps/api/scripts/e2e-software-deploy.mjs, e2e-software-catalog.mjs"
+    "apps/api/scripts/e2e-software-deploy.mjs, e2e-software-catalog.mjs",
+    "roadmap: sw.third-party-catalog (complete/automated/none)",
+    "apps/api/src/software/curated-apps.json, curated.ts; tools/windows-installer/internal/action/publisher.go",
+    "apps/api/scripts/unit-curated-catalog.mjs, e2e-curated-catalog.mjs"
    ],
-   "notes": "Admin catalog built from winget-pkgs manifests, hash-pinned; agent runs winget against a stub in CI. No vendor-channel (non-winget) source.",
-   "blocker": "Real Windows with winget"
+   "notes": "Admin catalog built from winget-pkgs manifests, hash-pinned; from 0.255 a curated catalog of twelve named business applications, each with the Authenticode signer the agent requires before installing (refused otherwise), a detection rule and vendor rollback where it exists. Agent runs winget and the signature check against stubs in CI; the Windows signature check has never run on Windows and every curated entry is untested. No vendor-channel (non-winget) source.",
+   "blocker": "Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation)"
   },
   {
    "id": "P3-third-party-patching-named-apps-chrome-edge-firefox-acrobat-reader-m365-apps-",
@@ -1961,9 +1964,11 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto)"
+    "apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto)",
+    "docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed)",
+    "apps/api/scripts/unit-curated-catalog.mjs"
    ],
-   "notes": "Admins add entries by hand or from winget manifests; no import/export file format and no non-winget package type.",
+   "notes": "Admins add entries by hand or from winget manifests. From 0.255 the curated catalog is a documented, versioned file format (schema 1) validated at load and refused whole when malformed; extending it is a reviewed change to the file and a signed agent release (the expected signer reaches the agent only in its signed build), not a runtime upload. No import/export of the per-business catalog and no non-winget package type.",
    "blocker": null
   },
   {

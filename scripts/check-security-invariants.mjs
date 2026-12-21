@@ -2357,7 +2357,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const routeList = [...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\('([^']*)'\)\s*(?:@HttpCode\([^)]*\)\s*)?@RequireCapability\(CAP\.([A-Z_]+)\)/g)].map((m) => [m[1], m[2], m[3]]);
   const allRoutes = [...ctl.matchAll(/@(?:Get|Post|Put|Patch|Delete)\('([^']*)'\)/g)].map((m) => m[1]);
   check('software: every route names its capability; there is no approve, sign or upload route',
-    allRoutes.length === 21 && routeList.length === allRoutes.length && !allRoutes.some((r) => /approv|sign|upload|installer|file|blob|binary/i.test(r))
+    allRoutes.length === 23 && routeList.length === allRoutes.length && !allRoutes.some((r) => /approv|sign|upload|installer|file|blob|binary/i.test(r))
       && routeList.filter(([m, r]) => m === 'Post' && /^software\/(catalog|manifest-preview|winget\/(catalog|refresh))/.test(r)).every(([, , c]) => c === 'COMPUTERS_EDIT'),
     `routes: ${allRoutes.join(', ')}`);
   check('software: nothing in the software module accepts a file',
@@ -2367,7 +2367,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const fresh = ['create', 'update', 'archive'].map((n) => { const b = method(n); const a = b.indexOf("assertFresh(freshMethod, { action: 'software.catalog' });"); const w = b.search(/this\.prisma\.softwareCatalogEntry\.(create|updateMany)\(/); const au = b.indexOf("action: 'SOFTWARE_CATALOG_"); return [n, a > 0 && w > a && au > w]; });
   check('software: adding, changing or archiving a catalog entry needs a fresh sign-in before the write, and is audited after it',
     // 0.40: the two request routes also pass this.fresh(req) on, for direct mode (§ 58).
-    fresh.every(([, ok]) => ok) && (ctl.match(/this\.fresh\(req\)/g) ?? []).length === 9 && /requestRing\(actor, id, Number\(ring\), body, this\.fresh\(req\)\)/.test(ctl) && /single\(actor, id, entryId, operation, body, this\.fresh\(req\)\)/.test(ctl) && /this\.stepUp\.read\(req, u\.sub, u\.iat\)/.test(ctl),
+    fresh.every(([, ok]) => ok) && (ctl.match(/this\.fresh\(req\)/g) ?? []).length === 10 && /requestRing\(actor, id, Number\(ring\), body, this\.fresh\(req\)\)/.test(ctl) && /single\(actor, id, entryId, operation, body, this\.fresh\(req\)\)/.test(ctl) && /this\.stepUp\.read\(req, u\.sub, u\.iat\)/.test(ctl),
     `per method: ${fresh.map(([n, ok]) => `${n}=${ok}`).join(', ')}`);
   check('software: only a business\'s own owner (not a technician) or a Platform Admin changes its entries; only an admin the global ones',
     /private canEdit\(actor: ActorContext, e: [^)]*\): boolean \{\s*if \(actor\.isPlatformAdmin\) return true;\s*if \(e\.scope === 'GLOBAL'\) return false;[\s\S]{0,120}return !actor\.technician && actor\.businessId === e\.customerId && this\.acl\.isBusinessOwner\(actor\);/.test(svc),
@@ -20830,6 +20830,72 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /## Third-party antivirus: Windows Security Center \(0\.254\)/.test(read('docs/security-findings.md')),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§256 Third-party antivirus through Windows Security Center: judged on its own word, unofficial decoding, Server not available, not an EDR (0.254)');
+}
+
+{
+  // §257 (0.255): the curated application catalog and publisher verification (sw.third-party-catalog).
+  // A curated package's installer runs only when its Authenticode signer is the catalog's, checked on the computer after the hash and
+  // before anything is installed; the expected signer comes from the signed agent build, never from a plan; the request names a catalog
+  // id, never a package id or URL; and no untested entry is ever called supported.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const goSw = strip(read('tools/windows-installer/internal/action/software.go'));
+  const goPub = strip(read('tools/windows-installer/internal/action/publisher.go'));
+  const goWin = strip(read('tools/windows-installer/software_signature_windows.go'));
+  const goAct = read('tools/windows-installer/action_windows.go');
+  const inst = goSw.slice(goSw.indexOf('func installSoftware('), goSw.indexOf('func uninstallSoftware('));
+  check('§257: install checks the publisher after the hash and the manifest, and before winget\'s settings or install are touched; uninstall never does',
+    inOrder(inst, 'got, err := fileSHA256(inst)', 'if got != s.InstallerSHA256 {', 'manifestFile(yamls, s.InstallerSHA256)', 'if !checkPublisher(o, p, s, inst, &r) {', 'return r', 'settingsExportArgs()', 'installArgs(man)')
+      && (inst.match(/checkPublisher\(/g) ?? []).length === 1 && !/checkPublisher\(/.test(goSw.slice(goSw.indexOf('func uninstallSoftware('))),
+    'internal/action/software.go installSoftware');
+  const dec = goPub.slice(goPub.indexOf('func PublisherDecision('), goPub.indexOf('func quoteList('));
+  const chk = goPub.slice(goPub.indexOf('func checkPublisher('));
+  check('§257: the decision passes only a valid signature whose signer is one expected, compared exactly; an agent with no check refuses a curated package',
+    (dec.match(/return true,/g) ?? []).length === 1 && /if e != "" && sig\.Signer == e \{\s*return true, "", ""/.test(dec) && /if err != nil \{\s*return false, "signature_unverifiable"/.test(dec)
+      && /case "valid":\s*case "not_signed":/.test(dec) && /default:\s*return false, "signature_unverifiable"/.test(dec) && !/EqualFold|Contains|HasPrefix|ToLower/.test(dec)
+      && inOrder(chk, 'expected, curated := ExpectedPublishers(s.PackageID)', 'if !curated {', 'return true', 'if o.Signatures == nil {', '"refused", "signature_unverifiable"', 'return false', 'o.Signatures.Verify(inst)', 'PublisherDecision(sig, err, expected)', 'if !ok {', 'return false')
+      && /p, ok := curatedPublishers\[strings\.ToLower\(packageID\)\]/.test(goPub) && !/"os\/exec"|exec\.Command/.test(goPub),
+    'internal/action/publisher.go');
+  let genOk = true, genOut = '';
+  try { genOut = execFileSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'gen-curated-publishers.mjs'), '--check'], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { genOk = false; genOut = String(e.stderr ?? e); }
+  check('§257: the agent\'s compiled-in publishers are what gen-curated-publishers.mjs writes from curated-apps.json (the agent learns them from its signed build)', genOk, genOut.trim());
+  check('§257: the Windows check is WinVerifyTrust (no UI, whole-chain revocation) and the primary signer\'s simple display name, starts no process, and the agent wires it',
+    /UIChoice:\s+windows\.WTD_UI_NONE/.test(goWin) && /RevocationChecks:\s+windows\.WTD_REVOKE_WHOLECHAIN/.test(goWin) && /windows\.WINTRUST_ACTION_GENERIC_VERIFY_V2/.test(goWin)
+      && /cmsgSignerInfoParam/.test(goWin) && /windows\.CERT_FIND_SUBJECT_CERT/.test(goWin) && /windows\.CERT_NAME_SIMPLE_DISPLAY_TYPE/.test(goWin)
+      && /if verr == nil \{\s*return "valid", nil/.test(goWin) && !/"os\/exec"|exec\.Command|powershell/i.test(goWin)
+      && /\n\to\.Signatures = winSignatures\{\}\n/.test(goAct),
+    'software_signature_windows.go / action_windows.go');
+  const cur = read('apps/api/src/software/curated.ts');
+  const svc = strip(read('apps/api/src/software/software.service.ts'));
+  const ctl = read('apps/api/src/software/software.controller.ts');
+  const ci = svc.slice(svc.indexOf('  async curatedInstall('), svc.indexOf('\n  }\n', svc.indexOf('  async curatedInstall(')));
+  check('§257: the install request is closed: a catalog id, an optional version, a reason and a window, nothing else',
+    /export const CuratedInstallDto = z\.object\(\{\s*curatedId: z\.string\(\)\.regex\(\/\^\[a-z0-9\]\[a-z0-9-\]\{1,47\}\$\/\),\s*(?:\/\*\*[^]*?\*\/\s*)?version: z\.string\(\)\.regex\(SOFTWARE_VERSION_RE\)\.optional\(\),\s*reason: z\.string\(\)\.trim\(\)\.min\(3\)\.max\(400\)\.optional\(\),\s*windowHours: z\.number\(\)\.int\(\)\.min\(1\)\.max\(24\)\.default\(8\),\s*\}\)\.strict\(\);/.test(cur),
+    'apps/api/src/software/curated.ts CuratedInstallDto');
+  check('§257: a curated install is the one-click path: scope, an agent that checks publishers (0.255 or later), availability, the direct-mode check, the manifest, the entry (audited via curated), then the ordinary one-computer install; no vendor rollback, no older version',
+    inOrder(ci, 'CuratedInstallDto.safeParse(raw)', 'this.curatedOrThrow()', "code: 'NO_VENDOR_ROLLBACK'", 'assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)', 'assertAssigned(ep)', 'agentVersionCompare(ep.agentVersion, PUBLISHER_CHECK_MIN_AGENT) < 0', "code: 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK'", 'this.availability(actor, ep, SOFTWARE_INSTALL)', 'this.actions.assertDirectFresh(ep.customerId, freshMethod)', 'this.resolveWinget(cur.wingetId, d.version, archOf(inv?.osArch), cur)', "this.wingetEntry(actor, ep.customerId, r, freshMethod, 'curated')", "this.single(actor, endpointId, w.entry.id, 'install',")
+      && /if \(d\.version && !cur\.vendorRollback\.supported\)/.test(ci) && !/createPlan\(/.test(ci),
+    'software.service.ts curatedInstall');
+  check('§257: the routes: reading the catalog needs View devices; installing needs a fresh sign-in (actions.direct, software.catalog), a signed approval, View devices and a rate limit',
+    /@StepUp\('actions\.direct', 'software\.catalog'\)\s*@SignedApproval\('plan'\)\s*@Post\('endpoints\/:id\/software\/curated-install'\)\s*@HttpCode\(HttpStatus\.CREATED\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)\s*@RateLimit\(10\)/.test(ctl)
+      && /@Get\('software\/curated'\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(ctl),
+    'software.controller.ts');
+  const cat = JSON.parse(read('apps/api/src/software/curated-apps.json'));
+  const badEntries = (cat.entries ?? []).filter((e) => !(e?.validation?.state === 'untested' || (e?.validation?.state === 'validated' && e.validation.detection === true && e.validation.deployment === true && e.validation.verification === true && /^20\d\d-\d\d-\d\d$/.test(e.validation.at ?? '') && e.validation.device)));
+  const words = cur.slice(cur.indexOf('export function validationWords('), cur.indexOf('export function curatedView('));
+  // The field vendorRollback.supported (a property, never shown) is not text.
+  const ui = read('apps/web/components/software/curated-apps.tsx').replace(/\.supported\b|\bsupported(?=: )/g, '');
+  check('§257: every entry is untested or carries a dated real-device record of detection, deployment and verification; nothing untested is called supported, in the API\'s words or the console',
+    Array.isArray(cat.entries) && cat.entries.length > 0 && badEntries.length === 0
+      && /: 'Untested: not yet run on a real device\. Its detection, deployment and verification have not been tested\.'/.test(words) && !/support/i.test(words.slice(words.indexOf(": 'Untested")))
+      && !/support/i.test(ui) && /label="Untested"/.test(ui),
+    `curated-apps.json / curated.ts / curated-apps.tsx${badEntries.length ? ` (${badEntries.map((e) => e.id).join(', ')})` : ''}`);
+  const md = read('docs/security-invariants.md');
+  check('§257: CI runs unit-curated-catalog and the Go tests; docs/security-invariants.md describes it and says the Windows check has not run on Windows',
+    /run: node apps\/api\/scripts\/unit-curated-catalog\.mjs/.test(read('.github/workflows/ci.yml')) && md.includes('§257 (0.255)')
+      && md.slice(md.indexOf('§257 (0.255)'), md.indexOf('§257 (0.255)') + 5000).includes('**No curated application has been installed on a real Windows computer, and the Authenticode check has never run on Windows.**'),
+    'ci.yml / docs');
+  console.log('\n§257 Curated applications: publisher verified on the device, a closed request, untested in words (0.255)');
 }
 
 if (failures.length > 0) {

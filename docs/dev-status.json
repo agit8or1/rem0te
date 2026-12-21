@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.254.0",
+  "version": "0.255.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 517,
+    "items": 521,
     "development": 87,
-    "testing": 48,
+    "testing": 47,
     "readiness": 10
   },
-  "tracked": 570,
-  "futureItems": 53,
-  "grades": 533,
+  "tracked": 576,
+  "futureItems": 55,
+  "grades": 537,
   "levels": {
     "implementation": {
-      "complete": 464,
+      "complete": 465,
       "substantial": 3,
       "partial": 4,
       "early": 0,
-      "not_started": 62
+      "not_started": 65
     },
     "testing": {
       "validated": 67,
-      "automated": 384,
-      "none": 82
+      "automated": 385,
+      "none": 85
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 466
+      "none": 470
     }
   },
   "builtUntested": [
@@ -419,6 +419,7 @@
     "docs.changelog-stray-merge-markers",
     "pm.user-deferral",
     "pm.update-rollback",
+    "sw.third-party-catalog",
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
@@ -482,7 +483,10 @@
     "pm.user-deferral-sweep-e2e",
     "pm.user-deferral-browser-test",
     "lab.update-uninstall-real-device",
-    "sw.third-party-catalog",
+    "sw.third-party-catalog-windows-validation",
+    "sw.third-party-catalog-entry-validation",
+    "sw.curated-publisher-other-paths-old-agents",
+    "sw.third-party-catalog-browser-test",
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "mdm.macos-and-profiles",
@@ -751,6 +755,14 @@
       "reason": "Waiting for the owner: §251 allows neverDirect and destructive on windows.agent.remove only, and an existing check is not rewritten without the owner."
     },
     {
+      "id": "sw.curated-catalog-runtime-extension",
+      "reason": "By design in 0.255 an entry is added by a reviewed change to curated-apps.json and a signed agent release, because the expected signer must reach the device inside its signed build, never in a plan. A runtime extension needs a signed channel for signer names first (for example in the update repository metadata), which is a design decision for the owner."
+    },
+    {
+      "id": "sw.curated-one-step-rollback",
+      "reason": "Going back in 0.255 is two ordinary approved requests (uninstall, then install the older version) where the vendor keeps older installers. A single action that downgrades would be a new catalog action with its own parameters and approvals, and many installers refuse a downgrade in place."
+    },
+    {
       "id": "dm.agent-removal-direct-mode",
       "reason": "Waiting for the owner's decision; 0.250 refuses it in direct mode rather than sign it without approvers."
     },
@@ -821,10 +833,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 30,
-      "development": 73,
-      "testing": 42,
-      "readiness": 7
+      "items": 34,
+      "development": 67,
+      "testing": 38,
+      "readiness": 6
     },
     {
       "id": "scripting",
@@ -4989,9 +5001,51 @@
       "id": "sw.third-party-catalog",
       "area": "patch-management",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sw.third-party-catalog-windows-validation",
+      "area": "patch-management",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sw.third-party-catalog-entry-validation",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sw.curated-publisher-other-paths-old-agents",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sw.third-party-catalog-browser-test",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sw.curated-catalog-runtime-extension",
+      "area": "patch-management",
+      "scope": "future"
+    },
+    {
+      "id": "sw.curated-one-step-rollback",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "dm.windows-agent-removal",

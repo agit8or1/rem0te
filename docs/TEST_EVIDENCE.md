@@ -150,7 +150,7 @@ Proven against a scratch API and database, the agent simulators or loopback stan
 | P3 | Deployment approvals | Simulated only | apps/api/src/software/software.service.ts:32-38 (two approvers, high risk) |
 | P3 | Outcome verification | Simulated only | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate |
 | P3 | Unsupported version reporting | Partial | roadmap: sec.vuln-third-party (automated), sec.vuln-third-party-lab; reports/software-compliance |
-| P3 | Extensible admin catalog format | Partial | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto) |
+| P3 | Extensible admin catalog format | Partial | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto); docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed); apps/api/scripts/unit-curated-catalog.mjs |
 | P4 | Windows 10: admin operations | Simulated only | roadmap: sc.run, ra.terminal, au.service-process (lab on Server), pm.software-remove (one fleet removal), sec.signer (production direct mode); roadmap: agent.windows-fixes-desktop (not_started) |
 | P4 | Windows 10: agent removal | Partial | tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240); tools/windows-installer/internal/agent/uninstall_test.go; tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run) |
 | P4 | Windows 11: admin operations | Simulated only | roadmap: sc.run, ra.terminal, au.service-process (lab on Server), pm.software-remove (one fleet removal), sec.signer (production direct mode); roadmap: agent.windows-fixes-desktop (not_started) |

@@ -127,7 +127,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Windows patching | Failed install reporting | Validated on real machines | yes | yes | roadmap: mon.updates (validated/production); roadmap: patch.device-states |  |
 | Windows patching | Rollback workflows | Simulated only | yes | no | apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253); tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards) | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | Windows patching | Compatibility with externally managed policies (WSUS/Intune) | Simulated only | yes | no | roadmap: patch.external-exclusion-proof (automated: 'Not run against a real WSUS, Intune or ConfigMgr device'); apps/api/src/patching/summary.ts:27-28 | A real WSUS or Intune-managed device |
-| Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget |
+| Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation) |
 | Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only); no curated named catalog (grep Google.Chrome only in demo data and tests) | Real Windows installs of each |
 | Third-party patching | Installed version detection | Simulated only | yes | no | apps/api/src/software/definition.ts:63 detectFromInventory, :74 detectFromResult; roadmap: dm.inventory | Real Windows |
 | Third-party patching | Available version identification | Partial | yes | no | apps/api/src/software/winget-index.ts:172 (latest_version) |  |
@@ -142,7 +142,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Third-party patching | Outcome verification | Simulated only | yes | no | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate | Real Windows |
 | Third-party patching | Unsupported version reporting | Partial | yes | no | roadmap: sec.vuln-third-party (automated), sec.vuln-third-party-lab; reports/software-compliance | Real NVD lookups (sec.vuln-third-party-lab) |
 | Third-party patching | Vendor rollback | Missing | no | no | apps/api/src/software/ (uninstall only) |  |
-| Third-party patching | Extensible admin catalog format | Partial | yes | no | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto) |  |
+| Third-party patching | Extensible admin catalog format | Partial | yes | no | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto); docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed) |  |
 
 ## Phase 4: cross-platform
 
