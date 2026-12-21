@@ -7683,6 +7683,148 @@
       "note": "Found by pm.user-deferral-browser-test (0.255.1): UserNoticeService.view reads maxDeferrals from the policy's setting as it is now, so after the setting moves from 2 deferrals to 3 a notice forced at the deadline after 2 reads 'Deferred 2 of 3' on the policy page and the device's Notices and deferrals. The notice row does not keep the limit (or the deadline rule) it was issued under. Needs a column on PatchUserNotice written at issue (a migration), and the views to read it for closed notices. The browser check asserts today's behaviour and says why. Open notices reading the current setting is intended (0.253: a changed setting applies to an open notice)."
     },
     {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-scan-ingest",
+      "title": "Ingest the Linux management worker's signed scan statement (rem0te-linux-scan/1)",
+      "release": "0.258.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs"
+      ],
+      "note": "Built in 0.258 (Keel, §260, migration 0203). POST /linux-updates/scan takes { endpointId, agentSecret, signed }: the device secret is checked first (refusals audited LINUX_SCAN_REFUSED, rate-limited by RejectionGate); the statement must name the device and its §210 enrolment identity; its signature is verified in actions/device-result.ts (openLinuxScan, the one file holding the device statement prefixes; new prefix rem0te-device-linux-scan-v1, envelope rem0te-device-signed/1, so a Linux scan is never a Windows scan or a result) under the key pinned for that identity. The first verified statement pins its key in the same transaction as LINUX_SCAN_KEY_PINNED (trust on first use, bound to the authenticated secret); another key is scan_key_changed until forgotten (POST /endpoints/:id/linux-updates/forget-key, computers:edit, LINUX_SCAN_KEY_FORGOTTEN). Older, future and over-seven-day scans are refused; the same statement twice is stored once. Strict zod bounds on every field (the programme's package and version charsets, 2000 updates, https advisory links). Tested: unit-linux-updates.mjs (CI; genuine, forged, another key, the Windows and result prefixes, another device or identity, bounds) and e2e-linux-updates.mjs (run-e2e.sh; statements signed with a test key as devsig.Sign does). Readiness none: no real Linux machine has sent one; the worker that signs it is a separate release (pm.linux-scan-real-machine)."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-update-inventory",
+      "title": "Per-device Linux update inventory, with the read-only agent's scan mapped in as security unknown",
+      "release": "0.258.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.258 (§260, migration 0203): LinuxUpdateInventory (one per device: source, scan and receipt time, OS, kernel running and newest, virtualisation, Proxmox, package manager and its capabilities, security coverage, refresh, holds, restart required (nullable), services to restart (nullable), automatic updaters, health, errors, scanOk) and LinuxPackageUpdate (package, arch, installed and candidate, repository and origin, size, security and severity (nullable), CVEs, advisories, kernel/essential/held/protected, firstSeenAt of the exact candidate by the server's clock). The read-only POSIX agent's UPDATE_SCAN on a Linux device is mapped in (EndpointInventoryService.recordUpdateScan -> LinuxUpdatesService.recordReadonly) with security and severity null (a CHECK), repository and architecture unknown, its rows not_managed, a failed scan recorded as failed, and never replacing a signed inventory. CVEs are possible matches, never confirmed, compared with the distribution's own fixed version (the scan's candidate), never upstream; KEV is marked only while the KEV feed is on. Console: the device's Patches tab (LinuxUpdatesCard). Tested by the unit and e2e suites and the browser suite (linuxUpdatesUi, axe in four combinations). Readiness none: never fed by a real Linux machine."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-compliance-unknown",
+      "title": "Linux compliance: a failed, stale or unknown scan, unknown security or an unknown restart is never compliant",
+      "release": "0.258.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs"
+      ],
+      "note": "Built in 0.258 (§260): linuxCompliance (linux-updates.ts, pure) is compliant only when every fact is known: no scan, a failed scan or one with errors, a scan over 24 hours old, a failed or unknown repository refresh, missing or partial security metadata (and every read-only inventory), and an unknown restart state each make the state unknown; a required restart or a pending security update is not compliant. Proven by unit-linux-updates.mjs (each reason) and e2e-linux-updates.mjs (an unknown restart and unknown security over the real route). Not yet counted into the fleet patch-compliance report (pm.linux-compliance-report)."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-approval-rules",
+      "title": "Linux approval rules as editable templates: security delays, holds, exclusions, repository and emergency rules",
+      "release": "0.258.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.258 (§260, migration 0203): LinuxApprovalRuleSet, one per customer, validated by LinuxApprovalRules on every write and read (unreadable rules approve nothing). Templates (24 h critical security, 72 h other security, ordinary held 7 days; and a person approves everything) are starting points in the editor, never defaults: a customer with no rules has every update approved by a person. Per-package exclusions indefinitely or until a date; repository rules (manual, exclude); approval validity 1-90 days; manual-only (a customer-specific requirement); Business Owners only as approvers; an emergency policy (security approved 0-24 h after first seen, at most 30 days). Kernel, protected and essential packages and unknown security are never approved by a rule, emergency included. Not a new policy engine: the rules decide only when a package version counts as approved in the portal; installing still needs a signed plan through the existing approval signer (batch 11). Approver reach to edit, revision-checked, audited LINUX_APPROVAL_RULES_CHANGED with before and after. Tested with time travel in unit-linux-updates.mjs (24 h, 72 h, 7 days, an exclusion's date, emergency start and end, kernel always manual) and over the routes in e2e-linux-updates.mjs."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-package-approvals",
+      "title": "Linux package approvals: request and approve separately, bound to the exact version, expiry, revocation, deny and defer",
+      "release": "0.258.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-updates.mjs",
+        "apps/api/scripts/e2e-linux-updates.mjs"
+      ],
+      "note": "Built in 0.258 (§260, migration 0203): LinuxPackageApproval bound to endpoint, package, arch, exact version and repository. Requesting needs actions:request on the device; approving, denying, deferring and revoking need approver reach over the whole customer (Business Owner, the MSP, or a technician with computers:edit and actions:request over the whole customer; or Business Owners only by the customer's rules), reusing the KB-hold reach rule. An approval answers a request by someone else (self_approval; a database CHECK). Kernel packages are approved only as a kernel approval on their own. Bulk up to 200 per call, each checked, a foreign device refusing the whole call. Deny and defer need reasons; deferrals end within 90 days; approvals expire (rules' validity, 14 days by default); revocation with a reason. A different candidate version is never covered and a decision naming another version is version_changed (proven in both suites). Every change audited in its transaction. An approval records the decision only; installing needs the worker's signed plan (batch 11). No step-up: none of the existing confirm rules covers it (owner decision if wanted)."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-approvals-console",
+      "title": "Console: the Linux update inventory on the device page, pending Linux approvals and the rule editor",
+      "release": "0.258.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.258 (§260): the device's Patches tab shows the Linux update inventory (installed and available version, size, repository, severity and security in words, CVEs as possible matches, advisories, kernel/held/protected/essential badges, restart and service-restart state, unknowns said in words, compliance with its reasons) with request/approve/deny/defer for selected updates and revoke, through useConfirm with a reason; Patching -> Linux patching (/patching/linux) has Pending Linux approvals with bulk decisions and the rule-template editor. No install, scan, refresh or restart control is drawn (§260 checks it): they arrive with signed plans. Browser suite section linuxUpdatesUi with axe in all four combinations. Readiness none."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-scan-real-machine",
+      "title": "A real Linux machine sends a signed scan statement and its inventory is checked",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Needs the Linux management worker (batch 10 part A) and its signed scan action (batch 11), and a real Linux machine reporting to a lab server.",
+      "note": "Found in 0.258: the ingest, inventory and approvals are tested only with synthetic statements signed by a test key. Needs the worker's linux.packages.scan@1 to sign rem0te-linux-scan/1 with devsig under rem0te-device-linux-scan-v1 and a real Debian/Ubuntu machine (then RHEL-family, SUSE, Alpine) reporting to a lab server."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-cve-osv-candidates",
+      "title": "Linux update inventory reads the distribution advisory feed, and asks it about every package it lists",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.258: the distribution feed (OSV.dev, VulnDistroQuery/VulnDistroVerdict) could say an installed build already carries a fix (a backport), but §140 and §149 allow only the feed and the third-party view to read those tables and VulnAppsService, so the update inventory does not read them and every CVE stays possible. Needs the owner's decision to add LinuxUpdatesService to those invariants' reader lists (a change of the rules, in its own commit), and VulnFeedService's candidates to include LinuxPackageUpdate rows."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-approver-capability",
+      "title": "Owner decision: a dedicated patching approver capability instead of approver reach",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.258: Linux package approvals reuse the KB-hold reach rule (Business Owner, MSP, whole-customer technician with computers:edit and actions:request) as the approver permission, separate from actions:request. A dedicated capability (e.g. patching:approve) in presets and the permission editors would let an MSP give approval without computers:edit. Needs the owner's decision; not built."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-pending-indicator",
+      "title": "Pending Linux approvals in the header's pending-approvals indicator and the work queue",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.258: requested Linux package approvals are listed on Patching -> Linux patching only; PendingApprovalsService (the header indicator) and the dashboard work queue do not count them."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-updates.md",
+      "id": "pm.linux-compliance-report",
+      "title": "Linux compliance in the fleet patch-compliance report and dashboard",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.258: linuxCompliance is per device (the device page); the patch-compliance report and the dashboard still read the Windows summary. Planned with the programme's dashboard (batch 13)."
+    },
+    {
       "id": "pm.update-rollback",
       "area": "patch-management",
       "title": "Rollback of an installed Windows update where Windows supports it",

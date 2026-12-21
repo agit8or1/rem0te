@@ -5,6 +5,113 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.258.0] — 2026-12-21 · *Keel*
+
+**The server and console half of Linux patch management, part C of batch 10 (§260). Each Linux device gets an update inventory. The management worker's signed `rem0te-linux-scan/1` statement fills it, verified under a key pinned to the device's enrolment identity. The read-only agent's scan fills it too, with security always unknown. A device whose security, restart state or scan is not known is never counted compliant. Each customer has approval rules, edited from templates and never applied by default. People request and approve package versions: approving is a separate permission from requesting, an approval is never the requester's own, and it binds the exact version, so a new version needs a new approval. Nothing installs, downloads, scans or restarts on Linux yet, and the console draws no button for it. No real Linux machine has sent a signed scan.**
+
+**Why.** The owner's Linux patch management directive (2026-12-21, sections 3, 4 and 11) asks for an available-update inventory with versions, sizes, repositories, severities, CVEs and advisories. It asks that unknown security or a failed scan never count as clean, and for approval rules as editable templates. It asks for approvals with separate technician and approver permissions, expiry, revocation, denial and deferral with reasons, customer-specific requirements, separate kernel approval and package-age delays, bound to the exact package versions.
+
+**Before this release** a Linux device's Patches tab showed only the read-only agent's list of titles ("openssl 3.0.2-0ubuntu1.18 (installed …)"), at most 100. It had no repository, no security metadata, no compliance and nothing to approve. Its apt `-security` pocket hint was shown as a severity word.
+
+**The signed scan.** The new route is `POST /linux-updates/scan`, with `{ endpointId, agentSecret, signed }`.
+
+- **Where the verification lives.** The worker signs with its own device key in the existing `rem0te-device-signed/1` envelope, under a new prefix, `rem0te-device-linux-scan-v1\n`. The prefix is in `actions/device-result.ts` only, beside §38's two (`openLinuxScan`, `LinuxScanSigned`). A Linux scan is therefore never read as a Windows scan or an action result, and neither is read as a Linux scan.
+- **Contract for parts A and B.** The worker must sign with `devsig.Sign(key, "rem0te-device-linux-scan-v1\n", statement)`. The brief named only "like scansig.go", so this prefix is the one contract this release adds.
+- **What is checked, in order.** The device secret first. Then the statement must name the endpoint and its §210 enrolment identity (`identityDigest`), never a RustDesk ID. Then the signature, under the key pinned for that identity.
+- **Pinning.** The first verified statement for an identity pins its key, in the same transaction as `LINUX_SCAN_KEY_PINNED`. This is trust on first use, bound to the authenticated secret.
+- **Another key.** A statement under any other key is `scan_key_changed` until someone with `computers:edit` forgets the pin on the device page. Forgetting empties the inventory and is audited `LINUX_SCAN_KEY_FORGOTTEN`.
+- **Replays and duplicates.** A scan older than the stored one, dated in the future or more than seven days old is refused. The same statement sent twice is acknowledged and stored once.
+- **Bounds.** Every field is held to a strict zod contract: the programme's package and version charsets, at most 2,000 updates, no package listed twice, https advisory links only. One bad field refuses the whole statement.
+- **Refusals** are audited `LINUX_SCAN_REFUSED`, rate-limited by the existing `RejectionGate`.
+
+**The inventory** (migration 0203: `LinuxUpdateInventory`, `LinuxPackageUpdate`).
+
+- **Per device:** the source; the scan and receipt times; OS; kernel (running and newest installed); virtualisation; Proxmox; package manager and its capabilities; security coverage; repository refresh; holds; restart required and its reason; services to restart; automatic updaters; health; errors; whether the scan succeeded.
+- **Per package:** installed and available version; repository and origin; size; security and severity; CVEs; advisories; kernel, essential, held and protected.
+- **Unknown is `null`, never `false`.** Restart required, services to restart, security, severity and coverage can each be not known, and the console says so in words.
+- **Package age.** `firstSeenAt` is when the server first saw this exact available version, by its own clock, never the device's. A new available version starts its own count, and an unchanged one keeps it across scans.
+- **The read-only agent's scan.** `EndpointInventoryService.recordUpdateScan`, and its failure path, map the read-only agent's UPDATE_SCAN on a Linux device into the same tables:
+  - security and severity are null, held by a CHECK;
+  - repository and architecture read `unknown`;
+  - its rows are **Not managed** and cannot be approved;
+  - a failed scan is recorded as failed;
+  - it never replaces an inventory the worker signed.
+- **CVEs** are possible matches, never confirmed. They are compared with the distribution's own fixed version (the scan's available version), never an upstream range, so a backport is accounted for. KEV is marked only while the KEV feed is on.
+
+**Compliance** (`linuxCompliance`, pure).
+
+- **Unknown, never compliant:** no scan; a failed scan or one with errors; a scan more than 24 hours old; a failed or unknown repository refresh; missing or partial security metadata, including every read-only inventory; an unknown restart state.
+- **Known, not compliant:** a required restart, or a pending security update.
+
+**Approval rules** (migration 0203: `LinuxApprovalRuleSet`).
+
+- **Templates, not defaults.** Each customer's rules are edited from a template and are never applied by themselves; with no rules, a person approves every update. One template approves critical security updates 24 hours after they are first seen, other security updates after 72 hours, and holds ordinary updates 7 days. The other has a person approve everything.
+- **What a customer can set:**
+  - per-package exclusions, indefinitely or until a date;
+  - repository rules: `manual` or `exclude`;
+  - how long an approval stands: 1 to 90 days;
+  - a person approves every update (a customer-specific requirement);
+  - only Business Owners approve;
+  - an emergency policy: security updates approved 0 to 24 hours after first seen, for at most 30 days.
+- **Never approved by a rule,** emergency policy included: kernel, protected and essential packages, and updates whose security is not known.
+- **Not a new policy engine.** The rules decide only when a package version counts as approved in the portal. Installing it still needs the worker's signed plan through the existing approval signer (batch 11).
+- **Saving.** Approver reach only, revision-checked, and audited `LINUX_APPROVAL_RULES_CHANGED` with before and after.
+
+**Approvals** (migration 0203: `LinuxPackageApproval`; `POST /linux-updates/decisions`, `POST /linux-updates/revoke`).
+
+- **Who.** Requesting needs `actions:request` on the device. Approving, denying, deferring and revoking need approver reach over the whole customer. That is the existing KB-hold and blackout reach: a Business Owner, the MSP, or a whole-customer technician with `computers:edit` and `actions:request`. A customer's rules can narrow it to its Business Owners.
+- **Never one's own.** An approval answers a request by someone else (`self_approval`), and a database CHECK refuses an approval whose decider is its requester.
+- **Bound to the exact version and repository.** When the device reports a newer version, the update shows the version the old approval named and needs a new approval. A request or decision naming any other version is `version_changed`.
+- **Kernel on its own.** A kernel package is approved only as a kernel approval, never together with anything else.
+- **Bulk.** Up to 200 per call, each checked. A device the caller cannot see refuses the whole call with 404.
+- **Deny and defer** need reasons. A deferral ends within 90 days.
+- **Expiry and revocation.** Approvals expire after the rules' validity (14 days by default). Revocation needs a reason.
+- **Audit.** Every change is audited in the transaction that makes it: `LINUX_UPDATE_APPROVAL_REQUESTED`, `…_APPROVED`, `…_DENIED`, `…_DEFERRED`, `…_APPROVAL_REVOKED`.
+- **No step-up.** No existing confirm rule covers these actions.
+
+**Console.**
+
+- **The device's Patches tab** shows the Linux update inventory (`LinuxUpdatesCard`), with compliance and its reasons and every unknown in words. You can request, approve, deny or defer selected updates, and revoke a decision, each through `useConfirm` with a reason.
+- **Patching → Linux patching** (`/patching/linux`) has the pending Linux approvals with bulk decisions, and the rule-template editor.
+- **No buttons for actions not built yet.** There is no install, download, scan, refresh or restart button for Linux; §260 checks for it.
+- **Help.** The help page has a paragraph on it, and the new docs page is `docs/linux-updates.md`.
+
+**Changes to existing checks and pinned lists** (disclosed):
+
+- `run-e2e.sh` runs `linux-updates`, inserted before `user-deferral`. §254's pin reads `user-deferral support-invitations` together, so it could not go after it.
+- `NAVIGATION_MIGRATION.md` has a row for `/patching/linux`, which `unit-nav-model.mjs` requires.
+- `workspace-modes.ts` lists `/patching/linux` with the L3 pages.
+- **No invariant check, validator or threshold was edited.** Reading the distribution advisory feed's verdicts for the installed builds was tried. §140 and §149 refuse it: they keep those tables, and `VulnAppsService`, to the feed and the third-party view. So it is not done, and it needs the owner's decision (`pm.linux-cve-osv-candidates`).
+
+**Tests.**
+
+- `unit-linux-updates.mjs` (CI): 105 passed, 0 failed. It covers:
+  - the statement: genuine, forged, another key, the Windows and result prefixes, another device or identity, bounds;
+  - the read-only mapping;
+  - each compliance reason;
+  - the rules with time travel: 24 h, 72 h, 7 days, an exclusion until a date, an emergency starting and ending, kernel always a person;
+  - an approval bound to its version, no self-approval, and kernel kept separate.
+- `e2e-linux-updates.mjs` (`run-e2e.sh`, port 5021, a scratch database). **Not run in this session:** the scratch-database helper needs sudo, which this release's work was not allowed to use, so CI's `run-e2e.sh` is the first run. Statements are signed with a test key, as `devsig.Sign` does. It covers:
+  - the ingest and its refusals;
+  - the read-only route;
+  - rules;
+  - requests and decisions;
+  - the database CHECK;
+  - version change;
+  - cross-customer refusal on every route;
+  - forgetting the key.
+- The browser suite's `linuxUpdatesUi` section, with axe in all four combinations. **Not run in this session**, for the same reason; CI's browser step is the first run.
+
+Roadmap: `pm.linux-scan-ingest` (new, complete, automated), `pm.linux-update-inventory` (new, complete, automated), `pm.linux-compliance-unknown` (new, complete, automated), `pm.linux-approval-rules` (new, complete, automated), `pm.linux-package-approvals` (new, complete, automated), `pm.linux-approvals-console` (new, complete, automated), `pm.linux-scan-real-machine` (new, planned), `pm.linux-cve-osv-candidates` (new, planned), `pm.linux-approver-capability` (new, planned), `pm.linux-pending-indicator` (new, planned), `pm.linux-compliance-report` (new, planned)
+
+
+### Fixed at integration
+
+- **The read-only agent's scan was never mapped.** `EndpointInventoryService` took the Linux inventory as `@Optional() linux: LinuxUpdatesService | null`. TypeScript emits that union as `Object`, which Nest cannot resolve, so `@Optional()` injected null, and every read-only UPDATE_SCAN skipped the mapping without a word. The token is now named (`@Inject(LinuxUpdatesService)`). The new e2e suite, which had not run before integration, caught it.
+- **One e2e check moved.** "Security unknown is never approved by a rule" was asserted while no rules were set, when "no rules" is correctly the reason given. It now runs after the balanced rules are saved, against an update first seen 30 days earlier.
+
+---
+
 ## [0.257.0] — 2026-12-21 · *Keel*
 
 **The Linux management worker's package library, part B of the Linux patch-management programme's first batch (the owner's directive of 2026-12-21). A Go library, `tools/windows-installer/internal/linuxpkg`, that detects a Linux machine and drives APT/dpkg, DNF 4, DNF 5, Zypper and APK through one interface; and a CI workflow that runs it against the real package managers in eight official images. Nothing an endpoint runs changes: no action, catalog entry, agent, worker binary, route or migration uses it yet. Batch 11 wires it into `linux.packages.scan/refresh/download/install`.**

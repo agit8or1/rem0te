@@ -9463,4 +9463,49 @@ package through the library's own argv and reads the version back from the
 package database. A container in CI is automated testing, never a lab.
 **The real-distro job has not run on GitHub yet.**
 
+
+§260 (0.258) is the Linux update inventory, approval rules and package
+approvals (`pm.linux-scan-ingest`, `pm.linux-update-inventory`,
+`pm.linux-approval-rules`, `pm.linux-package-approvals`;
+`docs/linux-updates.md`). **The scan.** The Linux management worker posts
+its `rem0te-linux-scan/1` statement to `POST /linux-updates/scan` with its
+device secret, signed with its own device key in the `rem0te-device-signed/1`
+envelope under the prefix `rem0te-device-linux-scan-v1\n` (devsig.Sign; the
+prefix is only in `actions/device-result.ts`, beside §38's two, so a Linux
+scan is never read as a Windows scan or a result). The secret is checked
+first; the statement must name the computer's endpoint id and its enrolment
+identity (§210 `identityDigest`); its signature is verified under the key
+pinned for that identity, never the key it names. The first verified
+statement for an identity pins its key (trust on first use, bound to the
+authenticated secret) in the same transaction as its `LINUX_SCAN_KEY_PINNED`
+row; another key is `scan_key_changed` until someone with `computers:edit`
+forgets the pin (`LINUX_SCAN_KEY_FORGOTTEN`, which empties the inventory). A
+scan older than the stored one, dated in the future or over seven days old
+is refused; refusals are audited `LINUX_SCAN_REFUSED`, rate-limited. **Unknown
+is never compliant.** `linuxCompliance` returns `compliant` only when every
+fact is known: no scan, a failed scan or one with errors, a scan over 24
+hours old, a failed or unknown repository refresh, security metadata that is
+missing or partial (and every read-only agent inventory), and an unknown
+restart state each make the state `unknown`. The read-only POSIX agent's
+UPDATE_SCAN on a Linux device is mapped into the same inventory with security
+and severity null (a CHECK holds it), its rows `not_managed`, and it never
+replaces a signed inventory. **Rules** are a customer's own, edited from a
+template and never a default: with none, a person approves every update.
+Kernel, protected and essential packages and updates whose security is not
+known are never approved by a rule, an emergency policy included; package
+age counts from the server's own first sight of the exact candidate.
+**Approvals** bind the exact version and repository: a different candidate is
+not covered (shown with the version the old approval named), and a request or
+decision naming any version but the current candidate is `version_changed`.
+An approval answers a request by someone else (`self_approval`, and a
+database CHECK); requesting needs `actions:request` on the device, deciding
+needs approver reach over the whole customer (or its Business Owners only,
+when its rules say so); a kernel package is approved only as a kernel
+approval, on its own. Every request, decision, revocation and rule change is
+audited in the transaction that makes it. The console draws no install,
+download, scan, refresh or restart control for Linux: those arrive with the
+worker's signed plans. Tested by `unit-linux-updates.mjs` (CI) and
+`e2e-linux-updates.mjs` (`run-e2e.sh`, statements signed with a test key).
+**No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

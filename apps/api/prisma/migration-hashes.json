@@ -697,6 +697,10 @@
     {
       "name": "0202_headless_identity_linux_worker",
       "sha256": "c655e5d14b3dee87117050af822401473accaa7203954cd3b9fc8f2020d1ff4b"
+    },
+    {
+      "name": "0203_linux_update_inventory",
+      "sha256": "c2f905e10500314c7dfd73c43ebaedc4cc62217ba0858005232badb240fe886a"
     }
   ]
 }

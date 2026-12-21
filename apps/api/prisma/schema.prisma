@@ -119,6 +119,16 @@ enum ActivityAction {
   PATCH_USER_DEFERRAL_REFUSED
   PATCH_USER_NOT_NOTIFIED
   PATCH_FORCED_AFTER_DEADLINE
+  // 0.258 (§260): Linux update inventory, approval rules and package approvals.
+  LINUX_SCAN_KEY_PINNED
+  LINUX_SCAN_REFUSED
+  LINUX_SCAN_KEY_FORGOTTEN
+  LINUX_APPROVAL_RULES_CHANGED
+  LINUX_UPDATE_APPROVAL_REQUESTED
+  LINUX_UPDATE_APPROVED
+  LINUX_UPDATE_DENIED
+  LINUX_UPDATE_DEFERRED
+  LINUX_UPDATE_APPROVAL_REVOKED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -939,6 +949,7 @@ model Customer {
   patchBlackouts        PatchBlackout[]
   // 0.169 (§159): KB holds set for this customer, its sites, groups and computers.
   patchKbHolds          PatchKbHold[]
+  linuxApprovalRules    LinuxApprovalRuleSet?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1140,6 +1151,10 @@ model Endpoint {
   patchPolicyRestarts  PatchPolicyRestart[]
   /// 0.253 (§254): notices to the person at the device, and their deferrals.
   patchUserNotices     PatchUserNotice[]
+  /// 0.258 (§260): the Linux update inventory, its packages and their approvals.
+  linuxUpdateInventory LinuxUpdateInventory?
+  linuxPackageUpdates  LinuxPackageUpdate[]
+  linuxPackageApprovals LinuxPackageApproval[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -7473,4 +7488,150 @@ model RotateAfterUseSweep {
   lastFailed  Int       @default(0)
   lastNotDue  Int       @default(0)
   updatedAt   DateTime  @default(now()) @updatedAt
+}
+
+/// 0.258 (§260, pm.linux-update-inventory; migration 0203): one Linux
+/// computer's update inventory, from the management worker's signed
+/// `rem0te-linux-scan/1` statement (source `worker_signed`) or mapped from the
+/// read-only agent's UPDATE_SCAN (source `readonly_agent`, security always
+/// unknown). Unknown is null, never false: a null rebootRequired,
+/// restartServices or securityCoverage is "not known", and
+/// linux-updates.ts linuxCompliance never counts it compliant. Written only by
+/// LinuxUpdatesService. resultKey is the worker's own Ed25519 key, pinned at
+/// its first verified statement for keyIdentity (the §210 enrolment identity
+/// digest); a statement under another key is refused until someone forgets
+/// the pin, audited.
+model LinuxUpdateInventory {
+  endpointId       String    @id
+  endpoint         Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId         String?
+  customerId       String
+  /// 'worker_signed' | 'readonly_agent' (CHECK).
+  source           String
+  scannedAt        DateTime
+  receivedAt       DateTime  @default(now())
+  statementSha256  String?
+  resultKey        String?
+  keyIdentity      String?
+  keyPinnedAt      DateTime?
+  bootId           String?
+  uptimeSec        Int?
+  os               Json?
+  arch             String?
+  kernelRunning    String?
+  kernelNewest     String?
+  virt             Json?
+  proxmox          Json?
+  pmKind           String?
+  pmVersion        String?
+  pmCaps           Json?
+  /// 'full' | 'partial' | 'none'; null is unknown (CHECK).
+  securityCoverage String?
+  refreshAt        DateTime?
+  refreshOk        Boolean?
+  refreshErrors    Json      @default("[]")
+  holds            Json      @default("[]")
+  rebootRequired   Boolean?
+  rebootReason     String?
+  rebootMechanism  String?
+  /// Null is unknown; [] is "none".
+  restartServices  Json?
+  autoUpdaters     Json      @default("[]")
+  health           Json?
+  errors           Json      @default("[]")
+  /// False when the scan failed or reported errors: never compliant.
+  scanOk           Boolean
+  updateCount      Int       @default(0)
+
+  @@index([customerId])
+}
+
+/// 0.258 (§260): one available update on one Linux computer, as its newest
+/// scan reported it. firstSeenAt is when this exact candidate version was
+/// first reported (a new candidate starts it again): the package-age delays of
+/// the approval rules count from it. security and severity are null when the
+/// package manager did not say. Replaced by each scan, by LinuxUpdatesService.
+model LinuxPackageUpdate {
+  id          String   @id @default(cuid())
+  endpointId  String
+  endpoint    Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  customerId  String
+  name        String
+  arch        String
+  installed   String?
+  candidate   String
+  repo        String
+  origin      String?
+  sizeBytes   BigInt?
+  security    Boolean?
+  /// 'critical' | 'important' | 'moderate' | 'low' | 'none'; null is unknown (CHECK).
+  severity    String?
+  cves        String[] @default([])
+  advisories  Json     @default("[]")
+  kernel      Boolean  @default(false)
+  essential   Boolean  @default(false)
+  held        Boolean  @default(false)
+  protected   Boolean  @default(false)
+  /// 'worker_signed' | 'readonly_agent' (CHECK).
+  source      String
+  firstSeenAt DateTime
+  lastSeenAt  DateTime
+
+  @@unique([endpointId, name, arch])
+  @@index([customerId])
+}
+
+/// 0.258 (§260, pm.linux-approval-rules): one customer's Linux approval
+/// rules, edited from a template (never a default: a customer with no row has
+/// every update approved by a person). `rules` is linux-updates.ts
+/// LinuxApprovalRules, validated on every write and every read. Written only
+/// by LinuxUpdatesService, audited with before and after.
+model LinuxApprovalRuleSet {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  rules       Json
+  revision    Int      @default(1)
+  updatedById String
+  updatedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+/// 0.258 (§260, pm.linux-package-approvals): a person's request, approval,
+/// denial or deferral of one package on one computer, bound to the exact
+/// candidate version and repository it names. A later candidate is never
+/// covered by it. An approval needs a request by someone else (CHECK: never
+/// the same person), expires, and may be revoked. A kernel package is approved
+/// only as kind 'kernel', on its own. Written only by LinuxUpdatesService,
+/// every change audited.
+model LinuxPackageApproval {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  customerId    String
+  endpointId    String
+  endpoint      Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  name          String
+  arch          String
+  version       String
+  repo          String
+  /// 'package' | 'kernel' (CHECK).
+  kind          String
+  /// 'requested' | 'approved' | 'denied' | 'deferred' | 'revoked' | 'lapsed' (CHECK).
+  status        String
+  requestedById String?
+  requestedAt   DateTime?
+  requestReason String?
+  decidedById   String?
+  decidedAt     DateTime?
+  reason        String?
+  deferUntil    DateTime?
+  expiresAt     DateTime?
+  endedById     String?
+  endedAt       DateTime?
+  endReason     String?
+  bulkId        String?
+  createdAt     DateTime  @default(now())
+
+  @@index([endpointId, name, arch])
+  @@index([customerId, status])
 }

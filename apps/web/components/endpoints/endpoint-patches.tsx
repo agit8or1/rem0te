@@ -15,6 +15,7 @@ import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { AlertTriangle, Download, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { RebootChoice, type RebootRule } from '@/components/patching/patch-reboot-choice';
+import { LinuxUpdatesCard } from '@/components/patching/linux-updates';
 import { osName, updateSourceLabel } from '@/lib/platform-wording';
 import { connectivityLabel, connectivityOf } from '@/lib/connectivity';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
@@ -452,6 +453,8 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
         {/* 0.253 (§254): drawn only once a policy has notified the person at this device. */}
         {os !== 'Linux' && os !== 'macOS' && <DeviceUserNoticesCard endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <ComputerRestartWindowCard endpointId={endpointId} />}
+        {/* 0.258 (§260): the Linux update inventory, its approvals and compliance. */}
+        {os === 'Linux' && <LinuxUpdatesCard endpointId={endpointId} />}
         <Card>
           <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm flex items-center gap-2"><ShieldCheck className="h-4 w-4" />{source}</CardTitle>

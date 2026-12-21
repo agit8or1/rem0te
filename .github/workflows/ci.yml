@@ -407,6 +407,13 @@ jobs:
       # API's decision on each deferral (count, length, deadline).
       - name: User deferral tests
         run: node apps/api/scripts/unit-user-deferral.mjs
+      # Linux update inventory, approval rules and approvals (0.258, §260):
+      # the signed scan (genuine, forged, another key or prefix, another
+      # device), unknown never compliant, the rules with time travel (24 h,
+      # 72 h, 7 days, an exclusion's date, kernel always a person), and an
+      # approval bound to its exact version and never the requester's own.
+      - name: Linux update tests
+        run: node apps/api/scripts/unit-linux-updates.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry

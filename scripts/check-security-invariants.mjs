@@ -21079,6 +21079,81 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§259 Linux package library: no shell, allowlisted paths, validated tokens, removals refused, unknown kept null (0.257)');
 }
 
+{
+  // §260 (0.258): the Linux update inventory, approval rules and package approvals (pm.linux-scan-ingest,
+  // pm.linux-update-inventory, pm.linux-approval-rules, pm.linux-package-approvals). The worker's scan is
+  // verified under the key pinned for the computer's enrolment identity, in the one file that holds the
+  // device statement prefixes; unknown is never compliant; an approval binds its exact version and is never
+  // the requester's own; kernel, protected and essential packages and unknown security are never approved
+  // by a rule; the read-only agent's scan never claims security and never replaces a signed inventory; and
+  // the console draws no install, scan or restart control.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const dr = read('apps/api/src/actions/device-result.ts');
+  const lu = strip(read('apps/api/src/linux-updates/linux-updates.ts'));
+  const svc = strip(read('apps/api/src/linux-updates/linux-updates.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0203_linux_update_inventory/migration.sql');
+  const ui = read('apps/web/components/patching/linux-updates.tsx');
+  const others = walk('apps/api/src').concat(walk('apps/web')).filter((f) => !f.endsWith('actions/device-result.ts') && !f.endsWith('lib/docs-content.generated.ts') && read(f).includes('rem0te-device-linux-scan-v1'));
+  const open = dr.slice(dr.indexOf('export function openLinuxScan('), dr.indexOf('export function linuxScanClaimedKey('));
+  check('§260: the Linux scan prefix is only in device-result.ts, and a scan is verified under the pinned key, never the key it names',
+    /const LINUX_SCAN_PREFIX = 'rem0te-device-linux-scan-v1\\n';/.test(dr) && others.length === 0
+      && /if \(env\.data\.key !== trustedKey\) return \{ ok: false, code: 'scan_wrong_device'/.test(open) && /const pub = publicKey\(trustedKey\);/.test(open) && !/publicKey\(env\.data\.key\)/.test(open)
+      && /Buffer\.from\(LINUX_SCAN_PREFIX, 'utf8'\)/.test(open),
+    others.length ? `the prefix appears in ${others.join(', ')}` : 'device-result.ts openLinuxScan');
+  const ing = svc.slice(svc.indexOf('  async ingest('), svc.indexOf('  private async replacePackages('));
+  check('§260: ingest authenticates the device secret first, then checks the pin, verifies, and binds the statement to the device and its enrolment identity; a new pin is audited in the same transaction',
+    inOrder(ing, 'IngestBody.safeParse(raw)', 'this.secretMatches(node.agentSecretHash, b.data.agentSecret)', 'identityDigest(node.agentSecretHash, node.enrolmentSecretSha256)', 'linuxScanClaimedKey(b.data.signed)',
+      "if (pinned && claimed !== pinned) return refuse(409, 'scan_key_changed'", 'openLinuxScan(b.data.signed, pinned ?? claimed)', 'parseLinuxScan(opened.bytes, { endpointId, identity }, now)',
+      "return refuse(409, 'scan_not_newer'", 'this.prisma.$transaction(', "action: 'LINUX_SCAN_KEY_PINNED'")
+      && /if \(s\.endpointId !== expect\.endpointId \|\| s\.identity !== expect\.identity\) return \{ ok: false, code: 'scan_wrong_device'/.test(lu),
+    'linux-updates.service.ts ingest / linux-updates.ts parseLinuxScan');
+  const comp = lu.slice(lu.indexOf('export function linuxCompliance('), lu.indexOf('// ── Approval rules'));
+  check('§260: unknown is never compliant: no scan, a failed or stale scan, a failed or unknown refresh, unknown security (and the read-only agent) and an unknown restart each make the state unknown',
+    /if \(!inv\) add\('no_scan', true\);/.test(comp) && /if \(!inv\.scanOk\) add\('scan_failed', true\);/.test(comp) && /add\('scan_stale', true\)/.test(comp)
+      && /if \(inv\.refreshOk === false\) add\('refresh_failed', true\);\s*else if \(inv\.refreshOk === null\) add\('refresh_unknown', true\);/.test(comp)
+      && /if \(inv\.source !== 'worker_signed' \|\| inv\.securityCoverage !== 'full' \|\| updates\.some\(\(u\) => u\.security === null\)\) add\('security_unknown', true\);/.test(comp)
+      && /if \(inv\.rebootRequired === null\) add\('reboot_unknown', true\);/.test(comp)
+      && /const state: LinuxCompliance\['state'\] = reasons\.length === 0 \? 'compliant' : unknown \? 'unknown' : 'not_compliant';/.test(comp) && /compliant: state === 'compliant'/.test(comp),
+    'linux-updates.ts linuxCompliance');
+  const dec = lu.slice(lu.indexOf('export function inForce('), lu.indexOf('// ── Requests and decisions by people'));
+  const ref = lu.slice(lu.indexOf('export function itemRefusal('));
+  const dcd = svc.slice(svc.indexOf('  async decide('), svc.indexOf('  async revoke('));
+  check('§260: an approval binds the exact version and repository; a request or decision naming another version is refused; every write names the current candidate',
+    /if \(a\.version !== version \|\| a\.repo !== repo\) return false;/.test(dec) && /records\.find\(\(a\) => inForce\(a, u\.candidate, u\.repo, now\)\)/.test(dec)
+      && /if \(item\.version !== cur\.candidate\) return \{ code: 'version_changed'/.test(ref)
+      && /version: w\.pkg\.candidate, repo: w\.pkg\.repo/.test(dcd) && /where: \{ id: w\.record\.id, status: 'requested', version: w\.pkg\.candidate \}/.test(dcd),
+    'linux-updates.ts inForce / itemRefusal; linux-updates.service.ts decide');
+  check('§260: no self-approval: an approval answers a request by someone else (the API and a database CHECK); approving and requesting are separate permissions',
+    /if \(!cur\.record \|\| cur\.record\.status !== 'requested'\) return \{ code: 'not_requested'/.test(ref) && /if \(cur\.record\.requestedById === who\.userId\) return \{ code: 'self_approval'/.test(ref)
+      && /CONSTRAINT "LinuxPackageApproval_no_self_approval" CHECK \("status" <> 'approved' OR \("requestedById" IS NOT NULL AND "decidedById" IS NOT NULL AND "requestedById" <> "decidedById"/.test(sql)
+      && inOrder(dcd, "if (v.action === 'request') {", 'this.requestRefusal(actor, e.id)', '} else {', 'this.approverRefusal(actor, customerId, rs.rules)')
+      && /return this\.acl\.canOnEndpoint\(a, endpointId, \[CAP\.COMPUTERS_VIEW, CAP\.ACTIONS_REQUEST\]\)/.test(svc),
+    'linux-updates.ts itemRefusal / migration 0203 / linux-updates.service.ts');
+  const man = lu.slice(lu.indexOf('export function manualBecause('), lu.indexOf('export function ruleDelayHours('));
+  check('§260: kernel, protected and essential packages and unknown security are never approved by a rule; a kernel approval is separate; no rule set means a person approves everything',
+    inOrder(man, 'if (u.kernel) return', 'if (u.protected) return', 'if (u.essential) return', 'if (!rules) return', 'if (rules.manualOnly) return', "if (u.security === null) return")
+      && /if \(d\.kernel && !who\.kernelAck\) return \{ code: 'kernel_separate'/.test(ref) && /if \(!d\.kernel && who\.kernelAck\) return \{ code: 'kernel_separate'/.test(ref)
+      && /const why = manualBecause\(u, rules\);\s*if \(why\) return/.test(dec),
+    'linux-updates.ts manualBecause / decideUpdate / itemRefusal');
+  const ro = svc.slice(svc.indexOf('  async recordReadonly('), svc.indexOf('  // ── Who'));
+  check('§260: the read-only agent never claims security (security and severity null, its rows not managed, a database CHECK) and never replaces a signed inventory',
+    /name, arch: 'unknown', installed, candidate, repo: 'unknown', origin: null, sizeBytes: null, security: null, severity: null,/.test(lu)
+      && /if \(u\.source !== 'worker_signed'\) return \{ \.\.\.base, state: 'not_managed', decidable: false/.test(lu)
+      && /if \(inv\?\.source === 'worker_signed'\) return;/.test(ro) && /securityCoverage: null/.test(ro)
+      && /CONSTRAINT "LinuxPackageUpdate_readonly_unknown" CHECK \("source" <> 'readonly_agent' OR \("security" IS NULL AND "severity" IS NULL\)\)/.test(sql),
+    'linux-updates.ts packagesFromReadonly / decideUpdate; service recordReadonly; migration 0203');
+  check('§260: the console draws no install, download, scan, refresh or restart control for Linux (they arrive with signed plans)',
+    !/>\s*(Install|Download|Scan now|Refresh|Reboot|Restart services|Restart now)\b/.test(ui) && !/linuxUpdatesApi\.(install|scan|refresh|reboot)/.test(ui),
+    'apps/web/components/patching/linux-updates.tsx');
+  const md = read('docs/security-invariants.md');
+  check('§260: CI runs unit-linux-updates; run-e2e.sh runs linux-updates; the docs say no real Linux machine has sent a signed scan',
+    /run: node apps\/api\/scripts\/unit-linux-updates\.mjs/.test(read('.github/workflows/ci.yml')) && /\slinux-updates\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§260 (0.258)') && md.slice(md.indexOf('§260 (0.258)'), md.indexOf('§260 (0.258)') + 6000).includes('**No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§260 Linux update inventory: verified under the pinned key, unknown never compliant, approvals bound to their version and never one\'s own (0.258)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

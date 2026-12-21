@@ -913,6 +913,19 @@ const SECTIONS: Section[] = [
           never creates the policy. More in{' '}
           <Link href="/docs/staged-patching" className="underline text-foreground">Staged patching</Link>.
         </p>
+        <p className="font-medium text-foreground">Linux updates and approvals (0.258)</p>
+        <p>
+          A Linux device&apos;s Patches tab lists each available update: the installed and available version, size,
+          repository, whether it is a security update and its severity, CVEs (always possible matches) and advisories,
+          and kernel, held, protected and essential packages. Anything the device did not report is said in words, and
+          a device whose security, restart state or scan is not known is never counted compliant. The read-only agent
+          never knows which updates are security updates. People request an update and someone else approves it, for
+          that exact version only; a kernel update is approved on its own. Each customer&apos;s approval rules, edited
+          from a template, are under{' '}
+          <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link>, with the
+          pending approvals. Nothing installs on Linux yet. More in{' '}
+          <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
+        </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>
           A Platform Admin finds <strong className="text-foreground">Administration → Guided setup</strong> at{' '}

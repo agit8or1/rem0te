@@ -54,6 +54,13 @@
  * before and after), and a device's Notices and deferrals with seeded
  * deferrals, each state a StatusBadge; axe on each.
  *
+ * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
+ * own: the device's Patches tab (versions, size, repository, severity, CVEs
+ * as possible matches, advisories, badges, unknowns in words, no install or
+ * scan button), a read-only device, approving through the console's dialog
+ * with a reason (cancelled, then sent once), Patching → Linux patching's
+ * pending approvals and the rule editor's template; axe on each.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -3140,6 +3147,146 @@ async function userNoticesUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.258 (§260): the Linux update inventory, pending Linux approvals and the
+ * rule editor, in a customer of its own. Seeded once; the approvals and rules
+ * are put back at the start of each combination, so every combination sees
+ * the same state.
+ */
+async function seedLinuxUpdates(f) {
+  const L = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `LX ${sfx} Linux` } });
+  created.businesses.push(L.id);
+  const mk = (tag) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: L.id, name: `LX-${sfx}-${tag}`, hostname: `lx-${tag.toLowerCase()}-${sfx}`, platform: 'Linux', osVersion: 'Ubuntu 22.04.4 LTS',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'SERVER', ipAddress: '10.30.0.8',
+  } });
+  const web = await mk('WEB'), old = await mk('OLD');
+  const now = new Date();
+  await prisma.linuxUpdateInventory.create({ data: {
+    endpointId: web.id, tenantId: f.tenant.id, customerId: L.id, source: 'worker_signed', scannedAt: now, receivedAt: now,
+    statementSha256: 'a'.repeat(64), resultKey: Buffer.alloc(32, 7).toString('base64'), keyIdentity: 'b'.repeat(64), keyPinnedAt: now,
+    os: { id: 'ubuntu', pretty: 'Ubuntu 22.04.4 LTS' }, arch: 'amd64', kernelRunning: '5.15.0-105-generic', kernelNewest: '5.15.0-105-generic',
+    pmKind: 'apt', pmVersion: '2.4.12', pmCaps: { security: 'full' }, securityCoverage: 'partial', refreshAt: now, refreshOk: true,
+    holds: [{ name: 'nginx', kind: 'apt-mark' }], rebootRequired: null, restartServices: Prisma.DbNull, autoUpdaters: [{ name: 'unattended-upgrades', enabled: true, active: null }],
+    errors: [], scanOk: true, updateCount: 5,
+  } });
+  const row = (o) => ({ endpointId: web.id, customerId: L.id, arch: 'amd64', origin: 'Ubuntu', source: 'worker_signed', firstSeenAt: now, lastSeenAt: now, advisories: [], cves: [], ...o });
+  await prisma.linuxPackageUpdate.createMany({ data: [
+    row({ name: 'openssl', installed: '3.0.2-0ubuntu1.15', candidate: '3.0.2-0ubuntu1.18', repo: 'jammy-security', sizeBytes: 1_234_567n, security: true, severity: 'important', cves: ['CVE-2024-0727'], advisories: [{ id: 'USN-6622-1', url: 'https://ubuntu.com/security/notices/USN-6622-1' }] }),
+    row({ name: 'curl', installed: '7.81.0-1ubuntu1.15', candidate: '7.81.0-1ubuntu1.16', repo: 'jammy-security', sizeBytes: 200_000n, security: true, severity: 'moderate' }),
+    row({ name: 'linux-image-generic', installed: '5.15.0.105.105', candidate: '5.15.0.107.107', repo: 'jammy-security', security: true, severity: 'critical', kernel: true }),
+    row({ name: 'nginx', installed: '1.18.0-6ubuntu14.4', candidate: '1.18.0-6ubuntu14.5', repo: 'jammy-updates', security: false, severity: 'none', held: true }),
+    row({ name: 'libfoo', installed: '1.0-1', candidate: '1.0-2', repo: 'ppa:example/foo', origin: null, security: null, severity: null }),
+  ] });
+  await prisma.linuxUpdateInventory.create({ data: {
+    endpointId: old.id, tenantId: f.tenant.id, customerId: L.id, source: 'readonly_agent', scannedAt: now, receivedAt: now, rebootRequired: true, scanOk: true, updateCount: 1,
+  } });
+  await prisma.linuxPackageUpdate.create({ data: { endpointId: old.id, customerId: L.id, name: 'zsh', arch: 'unknown', installed: '5.8-6', candidate: '5.8.1-1', repo: 'unknown', source: 'readonly_agent', firstSeenAt: now, lastSeenAt: now } });
+  return { business: L, web, old };
+}
+
+async function linuxUpdatesUi(browser, f, vp, theme, label) {
+  const x = f.lx;
+  // The same state in every combination: no rules, and curl requested by someone else.
+  await prisma.linuxPackageApproval.deleteMany({ where: { customerId: x.business.id } });
+  await prisma.linuxApprovalRuleSet.deleteMany({ where: { customerId: x.business.id } });
+  await prisma.linuxPackageApproval.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, endpointId: x.web.id, name: 'curl', arch: 'amd64', version: '7.81.0-1ubuntu1.16', repo: 'jammy-security', kind: 'package', status: 'requested', requestedById: f.owner.id, requestedAt: new Date(), requestReason: 'monthly maintenance' } });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} linux`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, Linux updates)`, theme);
+    const decisions = [];
+    page.on('request', (q) => { if (q.method() === 'POST' && /\/api\/v1\/linux-updates\/decisions$/.test(q.url())) { let b = null; try { b = q.postDataJSON(); } catch { b = '(unreadable)'; } decisions.push(b); } });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    // ── The device's Patches tab ─────────────────────────────────────────────
+    await go(page, `/endpoints/${x.web.id}?tab=patches`);
+    const card = page.getByTestId('linux-updates');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const t = await text(card);
+    check(await card.isVisible() && /Linux updates/.test(t) && /Signed by the management worker/.test(t), `${L}: the device's Patches tab shows the Linux update inventory and its source`, t.slice(0, 300));
+    check(/Unknown: not compliant/.test(t) && /Whether this device needs a restart is not known/.test(t) && /Restart required: Not known/.test(t) && /Services to restart: Not known/.test(t),
+      `${L}: an unknown restart and unknown service restarts are said in words, and the device is not compliant`, t.slice(0, 600));
+    check(/3\.0\.2-0ubuntu1\.15 → 3\.0\.2-0ubuntu1\.18/.test(t) && /1\.2 MB/.test(t) && /jammy-security/.test(t) && /Security, important/.test(t) && /CVE-2024-0727 \(possible\)/.test(t) && /USN-6622-1/.test(t),
+      `${L}: installed and available version, size, repository, severity, a CVE as a possible match and the advisory`);
+    check(/Security not known/.test(t) && /size not known/.test(t), `${L}: unknown security and size are said in words`);
+    const badges = await card.locator('[data-tone]').allInnerTexts();
+    check(['Kernel', 'Held'].every((b) => badges.includes(b)) && badges.includes('Pending approval') && badges.includes('Needs approval') && badges.includes('Held on the device'),
+      `${L}: kernel and held badges, and each decision a StatusBadge with a word`, JSON.stringify(badges));
+    const buttons = await card.getByRole('button').allInnerTexts();
+    check(!buttons.some((b) => /install|download|scan|refresh|reboot|restart/i.test(b)), `${L}: no install, download, scan, refresh or restart button is drawn`, JSON.stringify(buttons));
+    check(buttons.includes('Approve') && buttons.includes('Deny') && buttons.includes('Request approval'), `${L}: request and decision controls for the selected updates`, JSON.stringify(buttons));
+    check(!(await card.getByRole('checkbox', { name: 'Select nginx' }).isVisible().catch(() => false)), `${L}: a package held on the device cannot be selected`);
+    await axe('the Linux update inventory');
+    // Approve the requested curl, cancelled first: nothing is sent.
+    await card.getByRole('checkbox', { name: 'Select curl' }).check();
+    await card.getByRole('button', { name: 'Approve', exact: true }).click();
+    const ask = page.getByRole('dialog');
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Approve: 1 update\(s\)\?/.test(await text(ask)) && /exact version/.test(await text(ask)), `${L}: approving asks in the console's dialog, with a reason, and says it binds the version`, await text(ask));
+    await axe('the approval dialog');
+    await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    check(decisions.length === 0, `${L}: cancelled, nothing is sent`);
+    // Mixing a kernel update with another cannot be approved together.
+    await card.getByRole('checkbox', { name: 'Select linux-image-generic' }).check();
+    check(await card.getByRole('button', { name: 'Approve', exact: true }).isDisabled() && /Kernel updates are approved on their own/.test(await text(card)), `${L}: a kernel update selected with another cannot be approved together`);
+    await card.getByRole('checkbox', { name: 'Select linux-image-generic' }).uncheck();
+    if (vp === 'desktop' && theme === 'light') {
+      await card.getByRole('button', { name: 'Approve', exact: true }).click();
+      await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+      await ask.getByLabel('Reason').fill('tested in staging');
+      await ask.getByRole('button', { name: 'Approve', exact: true }).click();
+      await page.waitForFunction(() => /Approved by a person/.test(document.querySelector('[data-testid="linux-updates"]')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => {});
+      const rec = await prisma.linuxPackageApproval.findFirst({ where: { endpointId: x.web.id, name: 'curl', status: 'approved' } });
+      check(rec?.decidedById === f.admin.id && rec.version === '7.81.0-1ubuntu1.16' && decisions[0]?.items?.[0]?.version === '7.81.0-1ubuntu1.16' && decisions[0]?.reason === 'tested in staging',
+        `${L}: confirmed with a reason, the exact version is approved by someone other than the requester`, JSON.stringify(decisions));
+    }
+    if (vp === 'phone') await noSideScroll(page, `${L} device page`);
+    await shot(page, `${label}-linux-updates`);
+    await cleanCheck(page, `${L} device page`);
+
+    // ── A read-only device ───────────────────────────────────────────────────
+    await go(page, `/endpoints/${x.old.id}?tab=patches`);
+    const oc = page.getByTestId('linux-updates');
+    await oc.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ot = await text(oc);
+    check(/Read-only agent: security not known/.test(ot) && /Not managed/.test(ot) && /Security not known/.test(ot) && (await oc.getByRole('checkbox').count()) === 0,
+      `${L}: a read-only device: the source said, security not known, rows not managed and not selectable`, ot.slice(0, 400));
+    await axe('a read-only device\'s Linux updates');
+    await cleanCheck(page, `${L} read-only device`);
+
+    // ── Patching → Linux patching: pending approvals and the rules ──────────
+    await go(page, '/patching/linux');
+    await page.locator('#linux-customer').selectOption(x.business.id);
+    await settled(page);
+    const pend = page.getByTestId('linux-pending');
+    await pend.waitFor({ timeout: 20_000 }).catch(() => {});
+    const pt = await text(pend);
+    check(/linux-image-generic/.test(pt) && /libfoo/.test(pt) && !/nginx/.test(pt) && !/zsh/.test(pt), `${L}: pending approvals list what waits for a person, never held or read-only rows`, pt.slice(0, 500));
+    if (!(vp === 'desktop' && theme === 'light')) check(/Requested by .*monthly maintenance/.test(pt), `${L}: a request names who made it and why`, pt.slice(0, 500));
+    await axe('pending Linux approvals');
+    const rules = page.getByTestId('linux-rules');
+    check(/No rules are set: a person approves every Linux update/.test(await text(rules)), `${L}: no rules is said in words (templates are not defaults)`);
+    await rules.getByLabel('Start from').selectOption('balanced');
+    await rules.getByTestId('linux-rules-edit').click();
+    const form = rules.getByTestId('linux-rules-form');
+    await form.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await form.getByLabel('Critical security updates').inputValue() === '24' && await form.getByLabel('Other security updates').inputValue() === '72' && await form.getByLabel('Ordinary updates').inputValue() === '7',
+      `${L}: the template loads into labelled fields: 24 hours, 72 hours, 7 days`);
+    await axe('the rule editor');
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    check(!(await prisma.linuxApprovalRuleSet.findUnique({ where: { customerId: x.business.id } })), `${L}: cancelled, no rules are saved`);
+    if (vp === 'phone') await noSideScroll(page, `${L} Linux patching`);
+    await shot(page, `${label}-linux-patching`);
+    await cleanCheck(page, `${L} Linux patching`);
+  } finally { await ctx.close(); }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -3810,6 +3957,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'end-of-support') { await appLifecycleUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -3892,6 +4041,7 @@ async function combo(browser, f, vp, theme) {
     await reasonPromptsUi(browser, f, vp, theme, label);
     await appLifecycleUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);
+    await linuxUpdatesUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -8394,6 +8544,7 @@ async function main() {
   f.mdmSetup = await seedMdmSetup(f);
   f.eos = await seedAppLifecycle(f);
   f.un = await seedUserNotices(f);
+  f.lx = await seedLinuxUpdates(f);
   if (process.env.UI_HOLD === '1') {
     // Debugging only: leave the stack and fixtures up until interrupted.
     console.log(`  holding: ${WEB}  admin ${f.admin.email} / owner ${f.owner.email}  password in UI_HOLD_PW_FILE`);
