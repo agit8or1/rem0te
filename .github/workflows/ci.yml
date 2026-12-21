@@ -1223,6 +1223,13 @@ jobs:
       - name: Service and process control tests
         run: node apps/api/scripts/unit-service-process.mjs
 
+      # Uninstalling an installed update (0.252, §253): the KB parameter
+      # against the agent's pattern, the catalog entry and its warnings, the
+      # install's rollback, the DTO, what the Patches tab offers from the
+      # Windows Update history, and the refusal words against the agent's.
+      - name: Update uninstall tests
+        run: node apps/api/scripts/unit-update-uninstall.mjs
+
       # Settings → Confirm it is you (0.49, replaces 0.47's routine confirm):
       # the catalog, a key set 'off' skips the step-up and nothing else ever
       # does (always-ask, unknown and unread all ask), and the policy
@@ -1958,6 +1965,11 @@ jobs:
       # removed without its acknowledgement (internal/action/agentremove_test.go);
       # the approved entry SYSTEM-only with a job, the command still refusing
       # SYSTEM (internal/agent/uninstall_approved_test.go).
+      # And uninstalling an installed update (0.252, §253): the KB parameter
+      # and its hostile values, every refusal (permanent, servicing stack, not
+      # installed, ambiguous, not an update, direct) running nothing, and
+      # "succeeded" only when DISM's fresh list no longer shows the package
+      # (internal/action/updateuninstall_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

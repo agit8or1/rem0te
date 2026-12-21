@@ -7603,10 +7603,50 @@
       "area": "patch-management",
       "title": "Rollback of an installed Windows update where Windows supports it",
       "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Built in 0.252 (§253): windows.update.uninstall@1 in the portal and signer catalog (actions/catalog.ts) and the agent's compiled catalog (internal/action/catalog.go, updateuninstall.go), one closed parameter, the KB (KB and six to eight digits, no leading zero). High impact anywhere, one device, two distinct approvers, not requested in direct mode (the portal says why; the agent refuses a direct plan), not offered to ClientSt0r; windows.update.install's rollback is now this action (inverse). Requested from the device's Patches tab (GET/POST /endpoints/:id/update-uninstall), offered for a KB whose latest Windows Update history entry is a successful install; a fresh confirmation when the new key update.uninstall asks (off by default). The agent lists the servicing packages with DISM (/English /Online /Get-Packages /Format:Table) and reads each candidate's manifest (%SystemRoot%\\servicing\\Packages\\<identity>.mum) for its KB, release type and permanence; it refuses not_found, not_installed (superseded, staged, install pending), ambiguous (more than one installed package), manifest_unreadable, not_an_update and permanent (servicing stack updates, including the SSU half of a combined SSU+LCU, and packages marked permanent); it removes the one package with dism.exe /Remove-Package /Quiet /NoRestart, never wusa (Microsoft: combined SSU+LCU packages cannot be removed with wusa /uninstall), never restarts, and reports succeeded only when DISM's fresh list no longer shows it installed; DISM 3010 or Uninstall Pending is restart_required ('restart pending'); an unreadable list afterwards is uncertain. Tests: updateuninstall_test.go (Go, CI; refusals, verification, hostile KBs), unit-update-uninstall.mjs (CI), e2e-update-uninstall.mjs (run-e2e.sh, scratch stack, the agent's real decision code over a simulated servicing stack). Not validated on a real device: readiness none. TestLabUpdateServicingDryRun (lab-windows.yml, not a required check, not yet run) only reads DISM and manifests; a real removal, DISM's real exit codes and states after one, and the restart that finishes it need a disposable Windows computer (lab.update-uninstall-real-device).",
+      "release": "0.252",
+      "tests": [
+        "tools/windows-installer/internal/action/updateuninstall_test.go",
+        "apps/api/scripts/unit-update-uninstall.mjs",
+        "apps/api/scripts/e2e-update-uninstall.mjs"
+      ]
+    },
+    {
+      "id": "lab.update-uninstall-real-device",
+      "area": "patch-management",
+      "title": "Windows lab: uninstalling an update on a real Windows computer (DISM's real output, exit codes and restart)",
+      "docs": "docs/lab-testing.md",
+      "implementation": "partial",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.update-rollback (0.252). Built: TestLabUpdateServicingDryRun (lab_update_uninstall_windows_test.go), run by the agent-lab-windows-go job (lab-windows.yml, not a required check): it runs System32's dism.exe through the agent's one exec site, parses the real /English package table and real manifests, and checks a KB nothing names is not_found and an installed servicing stack update is refused permanent. It removes nothing and has not run yet. Not built: removing a real update as SYSTEM from a real heartbeat, DISM's real exit codes and the Uninstall Pending state afterwards, the restart that finishes it, a combined SSU+LCU on a real build, and a device after /ResetBase. Needs a disposable Windows computer where an update may be removed (the host cannot run VMs)."
+    },
+    {
+      "id": "pm.update-uninstall-multi-package",
+      "area": "patch-management",
+      "title": "Uninstall an update whose KB names more than one installed servicing package",
+      "docs": "docs/approved-actions.md",
+      "scope": "future",
+      "scopeReason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No uninstall-update workflow exists."
+      "note": "From pm.update-rollback (0.252). When more than one installed package's manifest names the KB, the agent refuses (ambiguous) and the technician removes it at the device. Whether such KBs exist on current Windows, and whether removing them together is safe, needs real devices first (lab.update-uninstall-real-device)."
+    },
+    {
+      "id": "pm.update-uninstall-never-direct-signer",
+      "area": "patch-management",
+      "title": "Owner decision: refuse windows.update.uninstall in direct mode at the approval signer too (neverDirect)",
+      "docs": "docs/approved-actions.md",
+      "scope": "future",
+      "scopeReason": "Waiting for the owner: §251 allows neverDirect and destructive on windows.agent.remove only, and an existing check is not rewritten without the owner.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "From pm.update-rollback (0.252). Uninstalling an update is not requested in direct mode: the portal says why and refuses, and the agent refuses a plan signed in direct mode (direct_not_allowed). The approval signer itself would still sign one in direct mode if something other than the portal submitted it, because the catalog's neverDirect flag (which validatePlanAction refuses at the portal and the signer) is held by §251 to windows.agent.remove alone (its count of neverDirect and destructive entries is exactly one). Setting neverDirect and destructive on UPDATE_UNINSTALL needs §251's two count clauses changed, by the owner."
     },
     {
       "id": "sw.third-party-catalog",

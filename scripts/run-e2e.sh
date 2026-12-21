@@ -349,6 +349,9 @@ done
 # Removing the agent from the console (0.250, §251): the simulator's removal over real directories, with its last report.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run agent-removal-console node scripts/e2e-agent-removal-console.mjs
 else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' agent-removal-console; skipped+=(agent-removal-console); fi
+# Uninstalling an installed update (0.252, §253): the agent's decision code over a simulated servicing stack.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run update-uninstall node scripts/e2e-update-uninstall.mjs
+else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' update-uninstall; skipped+=(update-uninstall); fi
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
 else printf '%-22s SKIPPED (RELEASE_BIN not set)\n' posix-verified-install; skipped+=(posix-verified-install); fi

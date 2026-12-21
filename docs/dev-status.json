@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.251.0",
+  "version": "0.252.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 508,
-    "development": 87,
+    "items": 509,
+    "development": 88,
     "testing": 48,
     "readiness": 10
   },
-  "tracked": 558,
-  "futureItems": 50,
-  "grades": 524,
+  "tracked": 561,
+  "futureItems": 52,
+  "grades": 525,
   "levels": {
     "implementation": {
-      "complete": 459,
+      "complete": 460,
       "substantial": 3,
-      "partial": 2,
+      "partial": 3,
       "early": 0,
-      "not_started": 60
+      "not_started": 59
     },
     "testing": {
       "validated": 67,
-      "automated": 378,
+      "automated": 379,
       "none": 79
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 457
+      "none": 458
     }
   },
   "builtUntested": [
@@ -416,6 +416,7 @@
     "pm.feature-upgrade-console",
     "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
+    "pm.update-rollback",
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
@@ -474,7 +475,7 @@
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
     "pm.user-deferral",
-    "pm.update-rollback",
+    "lab.update-uninstall-real-device",
     "sw.third-party-catalog",
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
@@ -734,6 +735,14 @@
       "reason": "Refactoring legacy functions is not this release's work; the weekly run only stops the counts rising (quality.complexity-baseline)."
     },
     {
+      "id": "pm.update-uninstall-multi-package",
+      "reason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices."
+    },
+    {
+      "id": "pm.update-uninstall-never-direct-signer",
+      "reason": "Waiting for the owner: §251 allows neverDirect and destructive on windows.agent.remove only, and an existing check is not rewritten without the owner."
+    },
+    {
       "id": "dm.agent-removal-direct-mode",
       "reason": "Waiting for the owner's decision; 0.250 refuses it in direct mode rather than sign it without approvers."
     },
@@ -800,9 +809,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 26,
-      "development": 75,
-      "testing": 44,
+      "items": 27,
+      "development": 77,
+      "testing": 45,
       "readiness": 8
     },
     {
@@ -4910,9 +4919,27 @@
       "id": "pm.update-rollback",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "lab.update-uninstall-real-device",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 50,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "pm.update-uninstall-multi-package",
+      "area": "patch-management",
+      "scope": "future"
+    },
+    {
+      "id": "pm.update-uninstall-never-direct-signer",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "sw.third-party-catalog",

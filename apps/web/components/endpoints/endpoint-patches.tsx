@@ -28,6 +28,7 @@ import { CancelTask, TaskItems, TaskSteps } from '@/components/tasks/task-ui';
 import { STATE_LABEL, STATE_VARIANT, type TaskView } from '@/lib/tasks';
 import { ComputerRestartWindowCard, RestartWindowSentence } from '@/components/restart-windows/restart-window-card';
 import { PatchLifecycleCard, UpdateOwnership } from '@/components/patching/patch-lifecycle-card';
+import { UpdateUninstallCard } from '@/components/endpoints/update-uninstall-card';
 
 /**
  * Windows Update posture of one computer (v0.27), as its signed agent's
@@ -572,6 +573,8 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
           ))}
         </CardContent>
       </Card>
+      {/* 0.252 (§253): uninstalling one of them, where Windows allows it, as an approved action. */}
+      <UpdateUninstallCard endpointId={endpointId} />
     </div>
   );
 }

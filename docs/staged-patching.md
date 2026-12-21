@@ -16,8 +16,9 @@ reports that the updates took effect.
 The plan is approved, delivered and executed exactly like the [approved Print Spooler action](approved-actions.md):
 the same approval signer, roster, signature and agent checks. This page covers only what is different for updates.
 
-> **Warning.** An installed update may not stay installable *out*. Some can't be uninstalled, and uninstalling is not
-> built here. By default rem0te never restarts a device, so an update that needs a restart is reported as
+> **Warning.** An installed update may not stay installable *out*. Some can't be uninstalled. From 0.252 one installed
+> update can be uninstalled from the device's Patches tab where Windows allows it, as its own approved action
+> ([Approved actions → Uninstalling an installed update](approved-actions.md#uninstalling-an-installed-update-0252)). By default rem0te never restarts a device, so an update that needs a restart is reported as
 > **restart required** until someone restarts it. With the 0.34 rule *restart if required, inside the window*, the
 > device restarts itself after a fixed warning, unless a technician is connected through RustDesk or the window
 > would close first. From 0.54 a policy can also have a [restart window](#restart-windows-054). A signed-in user does
@@ -1262,7 +1263,9 @@ There are no new server settings.
 - The in-window restart has not yet run on a real Windows computer. Its warning is Windows' own shutdown dialog; there
   is no other notice and no postponing by the user. A deferred install-window restart is retried only by a policy's
   restart window (0.54).
-- No uninstall or rollback.
+- Uninstalling (0.252) is one KB on one device, where Windows allows it, and has not run on a real Windows computer.
+  Servicing stack updates and permanent packages cannot be removed by anyone; a KB with more than one installed
+  package is refused.
 - Rings are chosen by hand for a deployment and for a hand-made policy. A company-wide or assignable policy (0.50)
   builds them in enrolment order. There is no grouping by model, site or role, and device groups are not a policy
   scope.

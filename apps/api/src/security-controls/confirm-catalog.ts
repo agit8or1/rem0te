@@ -79,6 +79,12 @@ export const CONFIRM_CATALOG = [
   { key: 'updates.schedule', group: 'Patching & updates', label: 'Automatic client updates', default: 'off',
     prompt: 'turn on automatic client updates',
     description: 'Turning on scheduled RustDesk client updates, or removing a site or group policy that could hand devices to one.' },
+  // 0.252 (§253): uninstalling an installed update through an approved action.
+  // Off by default (the owner's 0.64 "just on login"); two approvers sign it
+  // on the signer either way, and it is never requested in direct mode.
+  { key: 'update.uninstall', group: 'Patching & updates', label: 'Uninstalling an installed update', default: 'off',
+    prompt: 'ask for an installed update to be uninstalled from this device',
+    description: 'Requesting the approved action that uninstalls one installed Windows update (by KB) from a device, where Windows allows it (0.252). Two approvers still sign it.' },
 
   // ── Approved actions & scripts ──────────────────────────────────────────
   { key: 'actions.direct', group: 'Approved actions & scripts', label: 'Direct-mode requests', default: 'off',

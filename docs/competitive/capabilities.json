@@ -1683,15 +1683,18 @@
    "phase": "P3",
    "area": "Windows patching",
    "capability": "Rollback workflows",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
-   "realDeviceNote": null,
+   "realDeviceNote": "Not run on a real Windows computer. The Windows lab's TestLabUpdateServicingDryRun reads DISM and the manifests and removes nothing; it has not run yet.",
    "evidence": [
-    "apps/api/src/actions/catalog.ts:224 ('No catalog action uninstalls an update')"
+    "apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253)",
+    "tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards)",
+    "apps/api/scripts/e2e-update-uninstall.mjs (run-e2e.sh, simulated servicing stack)",
+    "roadmap: pm.update-rollback (complete, automated)"
    ],
-   "notes": "No KB uninstall; documented as manual. Not on the roadmap.",
-   "blocker": "Real Windows to prove wusa/DISM removal"
+   "notes": "0.252: one installed Windows update, by KB, uninstalled from the device's Patches tab as an approved action (two approvers, never direct). The agent finds the KB's one installed servicing package with DISM and its manifest, refuses what Windows cannot remove (servicing stack and permanent packages, superseded, not an update, more than one package), removes it with DISM /Remove-Package (never wusa, never a restart), and says succeeded only when DISM's list afterwards no longer shows it; restart pending and unknown otherwise.",
+   "blocker": "A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device)"
   },
   {
    "id": "P3-windows-patching-compatibility-with-externally-managed-policies-wsus-intune",

@@ -344,6 +344,16 @@
     {
       "tool": "semgrep",
       "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/update_uninstall_windows.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: System32 dism.exe (windows.GetSystemDirectory) for windows.update.uninstall@1 (0.252, §253), given only internal/action's two closed argument lists, DismListArgs and DismRemoveArgs, whose one variable is a package identity checked against PackageIdentityRE (letters, digits, _ . ~ -) on both sides.",
+      "evidence": "Reviewed 2026-12-21 when 0.252 added it: the same pattern as the other System32 sites (shutdown.exe, wevtutil.exe, schtasks.exe), triaged as false positives in code-scanning alerts #46, #47 and #61 (2026-12-11). §253 holds the site to one exec, the dism.exe path and the two argument lists. Inline: System32 dism.exe with internal/action's closed argument lists (DismListArgs, DismRemoveArgs), no shell; held by §253 (0.252)",
+      "owner": "agit8or1",
+      "review": "2027-06-21"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
       "path": "tools/windows-installer/cmd/rem0te-tray/main_windows.go",
       "count": 1,
       "reason": "Absolute or fixed program, argument array, no shell: the tray starts its own executable for the chat window with --chat-window and the pinned portal (§45, §55).",

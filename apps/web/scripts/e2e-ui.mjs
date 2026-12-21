@@ -4227,7 +4227,7 @@ async function seedTools(f) {
   created.businesses.push(D.id);
   const ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1',
     'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1',
-    'windows.service.control@1', 'windows.process.stop@1'];
+    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1'];
   const mk = async (suffix, extra) => {
     const e = await prisma.endpoint.create({ data: {
       tenantId: f.tenant.id, customerId: D.id, name: `TLS-${sfx}-${suffix}`, hostname: `tls-${sfx}-${suffix.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
@@ -4561,7 +4561,7 @@ async function openTools(page, id) {
 }
 const closeTools = async (page) => { await page.keyboard.press('Escape'); await page.getByTestId('tools-panel').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {}); };
 
-const ACTION_TOOLS = ['unlock-remote-desktop', 'run-script', 'service-control', 'service-restart', 'spooler-start', 'process-stop', 'software-install', 'software-remove', 'install-updates', 'restart-schedule', 'restart-cancel', 'logs-collect'];
+const ACTION_TOOLS = ['unlock-remote-desktop', 'run-script', 'service-control', 'service-restart', 'spooler-start', 'process-stop', 'software-install', 'software-remove', 'install-updates', 'uninstall-update', 'restart-schedule', 'restart-cancel', 'logs-collect'];
 const DIAG_TOOLS = ['refresh-inventory', 'disk-space', 'service-health', 'top-processes', 'recent-errors', 'reboot-status', 'network-connectivity', 'dns-resolution'];
 const VIEW_TOOLS = ['services', 'processes', 'software-list', 'network', 'security-log'];
 const SERVER_TOOLS = ['test-connection', 'diagnostics-report', 'os-support'];

@@ -9198,4 +9198,38 @@ schedulable reports: §144 now compares 0140's CHECK with the list less the two
 new exports, and the `security:view` file list names the new controller.
 **No end-of-support export, schedule or PDF section has run on a real fleet.**
 
+§253 (0.252) is uninstalling an installed Windows update, as the approved
+action `windows.update.uninstall@1` (`pm.update-rollback`). The plan's one
+parameter is a KB number, `^KB[1-9][0-9]{5,7}$`, the same pattern on the
+portal, the signer and the agent; never a package, path or command. It is
+high impact anywhere, one device, not from the Actions tab, not offered to
+ClientSt0r, safe to repeat and has no rollback (an update install's rollback
+is now this action). It is not requested in direct mode: the Patches tab's
+service says why and refuses, and the agent's precheck refuses any plan
+carrying an approval mode before it reads anything. It does not carry the
+catalog's `neverDirect` or `destructive`, which §251 keeps to
+`windows.agent.remove`, so the signer would still sign a direct plan that
+something other than the portal submitted; changing that is the owner's
+(`pm.update-uninstall-never-direct-signer`). The agent decides from Windows
+itself: DISM's package table and each candidate's servicing manifest
+(`internal/action/updateuninstall.go`), refusing not found, not installed,
+ambiguous, an unreadable manifest, not an update and permanent (servicing
+stack updates and packages marked permanent) with nothing run. It never uses
+wusa. It removes one package through `DismRemoveArgs` (`/English /Online
+/Remove-Package /PackageName:<package> /Quiet /NoRestart`) from the one exec
+site in `update_uninstall_windows.go`, System32's `dism.exe` with an argument
+array and a package identity checked against `PackageIdentityRE` again there,
+and never restarts. It says "succeeded" only after a fresh package list no
+longer shows the package installed and DISM asked for no restart; a restart
+asked for, or Uninstall Pending, is `restart_required`; a list it cannot read
+afterwards is `uncertain`. The request needs a fresh confirmation when the new
+key `update.uninstall` asks (off by default) and goes through `createPlan`
+only. The check reads both catalog entries, the agent's precheck, decision and
+verification order, the Windows exec site, the service and controller, the
+confirm key, and that CI and run-e2e.sh run the tests. Three existing checks
+changed only where they enumerate the catalog or the step-up files: §14's
+catalog list, closed-parameter list and the count of actions not offered to
+ClientSt0r (eleven to twelve), §89's catalog list, and §62's step-up file
+list. **No update has been uninstalled by it on a real Windows computer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

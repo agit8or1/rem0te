@@ -337,6 +337,9 @@ export const endpointsApi = {
   /** 0.250 (§251): removing the agent from the console, an approved action. The request may answer STEP_UP_REQUIRED (agent.remove). */
   agentRemoval: (id: string) => api.get(`/endpoints/${id}/agent-removal`),
   requestAgentRemoval: (id: string, body: { rustdesk: 'keep' | 'remove'; reason: string }) => api.post(`/endpoints/${id}/agent-removal`, body),
+  /** 0.252 (§253): uninstalling an installed Windows update, an approved action. The request may answer STEP_UP_REQUIRED (update.uninstall). */
+  updateUninstall: (id: string) => api.get(`/endpoints/${id}/update-uninstall`),
+  requestUpdateUninstall: (id: string, body: { kb: string; reason: string }) => api.post(`/endpoints/${id}/update-uninstall`, body),
   agentMigrations: (params?: { state?: string; businessId?: string }) => api.get('/agent-migrations', { params }),
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).

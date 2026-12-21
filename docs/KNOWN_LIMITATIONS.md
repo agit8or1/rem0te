@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (30)
+## Missing (29)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -28,7 +28,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Failure reporting | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Privacy controls | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P3 | User deferral limits | The user cannot postpone a restart; no deferral counter. Not on the roadmap. |  |
-| P3 | Rollback workflows | No KB uninstall; documented as manual. Not on the roadmap. | Real Windows to prove wusa/DISM removal |
 | P3 | Publisher verification | Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap. |  |
 | P3 | Vendor rollback | Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap. |  |
 | P5 | macOS enrollment and administration | Apple MDM covers iOS/iPadOS only; Macs get only the read-only shell agent. No roadmap item for macOS MDM. | Apple MDM prerequisites plus a test Mac |
@@ -158,7 +157,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (137)
+## Simulated only (138)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -189,6 +188,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Reboot scheduling | Restart windows and rules signed with the policy; never restarted a real device. | Real pilot restart |
 | P3 | Post-install verification | Verified only when a later scan stops offering the update and shows no restart pending. | Real pilot |
 | P3 | Compliance reports | Same definition as the dashboard, from stored real scans; report path tested on scratch data only. |  |
+| P3 | Rollback workflows | 0.252: one installed Windows update, by KB, uninstalled from the device's Patches tab as an approved action (two approvers, never direct). The agent finds the KB's one installed servicing package with DISM and its manifest, refuses what Windows cannot remove (servicing stack and permanent packages, superseded, not an update, more than one package), removes it with DISM /Remove-Package (never wusa, never a restart), and says succeeded only when DISM's list afterwards no longer shows it; restart pending and unknown otherwise. | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | P3 | Compatibility with externally managed policies (WSUS/Intune) | Detected from the scan and excluded from every plan (MANAGED_ELSEWHERE); detection runs in production scans, exclusion never met a real WSUS/Intune device. | A real WSUS or Intune-managed device |
 | P3 | A catalog, via supported vendor channels or winget | Admin catalog built from winget-pkgs manifests, hash-pinned; agent runs winget against a stub in CI. No vendor-channel (non-winget) source. | Real Windows with winget |
 | P3 | Installed version detection | Display-name rule over inventory, or registry/file-version on the device; agent decision code runs against a simulator. | Real Windows |

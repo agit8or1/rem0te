@@ -423,8 +423,9 @@ check(
   // uninstall (§ 40). The list is exact and ordered: anything further is a
   // review.
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
-  // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
+  // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
+  // 0.252 windows.update.uninstall (§253).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -450,7 +451,9 @@ check(
     // 0.45: a service, its display name, an operation and a start type; a process id, name and creation time (§ 60).
     /ParamsOK:\s+serviceControlParamsOK,/, /ParamsOK:\s+processStopParamsOK,/,
     // 0.250: RustDesk kept or removed, nothing else (§251).
-    /ParamsOK:\s+agentRemoveParamsOK,/];
+    /ParamsOK:\s+agentRemoveParamsOK,/,
+    // 0.252: one KB number, nothing else (§253).
+    /ParamsOK:\s+updateUninstallParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -501,8 +504,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 11 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 12 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -4819,6 +4822,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'remote-ops/terminal.service.ts': ['terminal.open'],
     // 0.250 (§251): asking for the agent to be removed from a device.
     'agent-removal/agent-removal.service.ts': ['agent.remove'],
+    // 0.252 (§253): asking for an installed update to be uninstalled from a device.
+    'update-uninstall/update-uninstall.service.ts': ['update.uninstall'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -8062,7 +8067,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250) says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8079,7 +8084,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20570,6 +20575,68 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /### Exporting and scheduling it \(0\.251\)/.test(read('docs/vulnerabilities.md')) && /### The end-of-support exports \(0\.251\)/.test(read('docs/security-reports.md')),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§252 Application end of support exported, scheduled and printed: the view\'s scope, Unknown kept Unknown (0.251)');
+}
+
+{
+  // §253 (0.252): uninstalling an installed Windows update as the approved action windows.update.uninstall@1 (pm.update-rollback).
+  // One KB, two approvers, never direct on the agent, decided from DISM and the manifests, one dism.exe exec site, never wusa, "succeeded" only after a fresh list.
+  const GO = 'tools/windows-installer';
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read(`${GO}/internal/action/catalog.go`);
+  const uu = read(`${GO}/internal/action/updateuninstall.go`);
+  const uuWin = read(`${GO}/update_uninstall_windows.go`);
+  const stripGo = (x) => x.replace(/\/\/.*$/gm, '');
+  const entry = (tsCat.match(/export const UPDATE_UNINSTALL: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.update.uninstall"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.update.uninstall"')));
+  const tsKB = (tsCat.match(/export const UNINSTALL_KB_RE = \/(.+)\/;/) ?? [])[1];
+  const goKB = (uu.match(/UninstallKBRE = regexp\.MustCompile\(`([^`]+)`\)/) ?? [])[1];
+  check('§253: the portal\'s entry is one KB, high impact anywhere, one device, not direct, not offered to ClientSt0r, safe to repeat, no rollback, and carries neither neverDirect nor destructive (§251\'s)',
+    /export const UpdateUninstallParams = z\.object\(\{ kb: z\.string\(\)\.regex\(UNINSTALL_KB_RE\) \}\)\.strict\(\);/.test(tsCat)
+      && /\n {2}params: UpdateUninstallParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: true, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && !/neverDirect|destructive/.test(entry)
+      && /rollback: \{ kind: 'inverse', via: 'windows\.update\.uninstall', /.test(tsCat), 'actions/catalog.ts UPDATE_UNINSTALL');
+  check('§253: the KB pattern is the same on both sides, and the agent\'s entry takes exactly it, high impact anywhere, one device, its precheck refusing a direct plan before anything else',
+    tsKB === '^KB[1-9][0-9]{5,7}$' && goKB === tsKB
+      && /func UpdateUninstallParams\(p map\[string\]any\) \(string, error\) \{\s*if !exactKeys\(p, "kb"\) \{[\s\S]{0,200}kb, ok := strField\(p, "kb"\)\s*if !ok \|\| !UninstallKBRE\.MatchString\(kb\) \{/.test(uu)
+      && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+updateUninstallPrecheck,/.test(goEntry) && /Repeatable:\s+true,/.test(goEntry)
+      && /func updateUninstallPrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(uu), `portal ${tsKB}, agent ${goKB}`);
+  const dec = uu.slice(uu.indexOf('func decideUninstall('), uu.indexOf('func updateUninstallPrecheck('));
+  const exe = uu.slice(uu.indexOf('func uninstallUpdate('), uu.indexOf('func updateUninstallInterrupted('));
+  check('§253: the agent refuses what Windows cannot remove (permanent and servicing stack, not installed, ambiguous, unreadable manifest, not an update) before anything runs, and never uses wusa',
+    ['"not_found"', '"not_installed"', '"ambiguous"', '"manifest_unreadable"', '"not_an_update"', '"permanent"', '"uninstall_pending"', '"servicing_unreadable"'].every((r) => dec.includes(`Reason: ${r}`))
+      && /p\.Manifest\.Permanent \|\| strings\.Contains\(strings\.ToLower\(p\.Identity\), "servicingstack"\)/.test(dec) && !/RemovePackage/.test(dec)
+      && !/wusa/i.test(stripGo(uu) + stripGo(uuWin)) && !/"os\/exec"|exec\.Command/.test(uu), 'updateuninstall.go decideUninstall');
+  check('§253: "succeeded" only after a fresh list no longer shows the package; an unreadable list is uncertain; a restart asked for is restart_required; it never restarts',
+    exe.indexOf('decideUninstall(o, kb, r.Observed)') > 0 && exe.indexOf('decideUninstall(o, kb, r.Observed)') < exe.indexOf('o.Servicing.RemovePackage(')
+      && (exe.match(/o\.Servicing\.RemovePackage\(/g) ?? []).length === 1 && exe.indexOf('after := packageStateNow(o, pkg.Identity)') > exe.indexOf('o.Servicing.RemovePackage(')
+      && /case after == "unknown":\s*r\.Outcome, r\.Reason, r\.Detail = "uncertain", "unverified"/.test(exe)
+      && exe.indexOf('case after == "unknown":') < exe.indexOf('r.Outcome, r.Detail = "succeeded"') && exe.indexOf('case restart:') < exe.indexOf('r.Outcome, r.Detail = "succeeded"')
+      && /return \[\]string\{"\/English", "\/Online", "\/Remove-Package", "\/PackageName:" \+ identity, "\/Quiet", "\/NoRestart"\}/.test(uu)
+      && /return \[\]string\{"\/English", "\/Online", "\/Get-Packages", "\/Format:Table"\}/.test(uu), 'updateuninstall.go uninstallUpdate / DismRemoveArgs');
+  check('§253: one exec site on Windows: System32\'s dism.exe with the closed argument lists, a package identity checked again before removal and before a manifest path is built',
+    (uuWin.match(/exec\.Command(?:Context)?\(/g) ?? []).length === 1 && /cmd := exec\.CommandContext\(ctx, path, args\.\.\.\)/.test(uuWin) && /path := filepath\.Join\(d, "dism\.exe"\)/.test(uuWin)
+      && /d, err := windows\.GetSystemDirectory\(\)/.test(uuWin) && (uuWin.match(/runDism\(/g) ?? []).length === 3
+      && /runDism\(action\.DismListArgs\(\), dismListTimeout\)/.test(uuWin) && /runDism\(action\.DismRemoveArgs\(identity\), timeout\)/.test(uuWin)
+      && (uuWin.match(/if !action\.PackageIdentityRE\.MatchString\(identity\) \{/g) ?? []).length === 2
+      && /o\.Servicing = winServicing\{\}/.test(read(`${GO}/action_windows.go`)), 'update_uninstall_windows.go / action_windows.go');
+  const svc = read('apps/api/src/update-uninstall/update-uninstall.service.ts');
+  const ctl = read('apps/api/src/update-uninstall/update-uninstall.controller.ts');
+  const reqFn = svc.slice(svc.indexOf('async request('));
+  check('§253: the request is refused in direct mode, needs a fresh confirmation when update.uninstall asks (off by default), names only a KB the device lists installed, and goes through createPlan only',
+    /@StepUp\('update\.uninstall', 'actions\.direct'\)\n@SignedApproval\('plan'\)/.test(ctl) && /@RequireCapability\(CAP\.COMPUTERS_VIEW\)\n {2}@RateLimit\(5\)/.test(ctl)
+      && /if \(approval === 'direct'\) return no\(/.test(svc)
+      && reqFn.indexOf("assertFresh(freshMethod, { action: 'update.uninstall'") > 0 && reqFn.indexOf("assertFresh(freshMethod, { action: 'update.uninstall'") < reqFn.indexOf('this.actions.createPlan(')
+      && reqFn.indexOf("code: 'UPDATE_NOT_INSTALLED'") < reqFn.indexOf('this.actions.createPlan(')
+      && /action: UPDATE_UNINSTALL, endpointIds: \[endpointId\], params: \{ kb: p\.data\.kb \}/.test(reqFn) && !/actionJob\.(create|update)|signer\.submit/.test(svc)
+      && /\{ key: 'update\.uninstall', group: 'Patching & updates', label: '[^']+', default: 'off',/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'update-uninstall.service.ts / controller / confirm-catalog.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), md = read('docs/security-invariants.md');
+  check('§253: CI runs the Go and unit tests, run-e2e.sh the suite, the scan register holds the exec site, and the docs say it has not run on a real Windows computer',
+    existsSync(join(ROOT, `${GO}/internal/action/updateuninstall_test.go`)) && /internal\/action\/updateuninstall_test\.go/.test(ci) && /node apps\/api\/scripts\/unit-update-uninstall\.mjs/.test(ci)
+      && /run update-uninstall node scripts\/e2e-update-uninstall\.mjs/.test(run)
+      && /"path": "tools\/windows-installer\/update_uninstall_windows\.go", "count": 1/.test(read('.scan-exceptions.json').replace(/\s+/g, ' ').replace(/" ,/g, '",'))
+      && md.includes('§253 (0.252)') && md.slice(md.indexOf('§253 (0.252)'), md.indexOf('§253 (0.252)') + 4000).includes('**No update has been uninstalled by it on a real Windows computer.**')
+      && /## Uninstalling an installed update \(0\.252\)/.test(read('docs/approved-actions.md')), 'tests / scan register / docs');
+  console.log('\n§253 Uninstalling an installed Windows update: one KB, two approvers, decided from DISM on the device, verified afterwards (0.252)');
 }
 
 if (failures.length > 0) {
