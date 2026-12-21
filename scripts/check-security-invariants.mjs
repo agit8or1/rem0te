@@ -20290,6 +20290,38 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§247 The capacity matrix: scratch only, a memory floor on a shared host, every figure simulated (0.248)');
 }
 
+{
+  // §248 (0.248.1): a suite that reads a built-in technician preset has it before the read: it seeds the presets with the API's own seed, or starts its API first.
+  const dir = 'apps/api/scripts';
+  const helper = read(`${dir}/lib/presets.mjs`);
+  const code = helper.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  const store = read('apps/api/src/security-controls/controls.store.ts');
+  check('§248: seedBuiltInPresets runs the API\'s own ControlsStore.seed() from dist, keeps no preset list of its own, and refuses a database not named scratch or test',
+    /require\(path\.join\(base, 'security-controls', 'controls\.store\.js'\)\)\.ControlsStore/.test(code)
+      && /export async function seedBuiltInPresets\(prisma\) \{\s*refuseUnlessScratch\(\);\s*const ControlsStore = controlsStore\(\);\s*await new ControlsStore\(prisma\)\.seed\(\);/.test(code)
+      && !/'l\d-|BUILT_IN_PRESETS|technicianPreset\.(upsert|create|update)/.test(code)
+      && /if \(!\/scratch\|test\/\.test\(name\)\) throw/.test(code)
+      && /async seed\(\) \{\s*for \(const p of BUILT_IN_PRESETS\) \{\s*await this\.prisma\.technicianPreset\.upsert\(\{[\s\S]*?update: \{\},/.test(store), 'scripts/lib/presets.mjs / controls.store.ts');
+  const READ = /prisma\.technicianPreset\.(findUnique|findFirst|findMany|count)\(/;
+  const API_START = /\bstartApi\(|\bstart\('api', path\.join\(dist, 'main\.js'\)/;
+  const readers = [], bare = [];
+  for (const f of readdirSync(join(ROOT, dir)).filter((n) => /^e2e-.*\.mjs$/.test(n)).sort()) {
+    const src = read(`${dir}/${f}`);
+    const at = src.search(READ);
+    if (at < 0) continue;
+    readers.push(f);
+    const before = src.slice(0, at);
+    const seeded = /\n\s*await seedBuiltInPresets\(prisma\);/.test(before) && src.includes("import { seedBuiltInPresets } from './lib/presets.mjs';");
+    const apiFirst = before.split('\n').some((l) => API_START.test(l) && !/function\s+startApi\b|startApi\s*=/.test(l) && !/^\s*\/\//.test(l));
+    if (!seeded && !apiFirst) bare.push(f);
+  }
+  check('§248: every e2e suite that reads a technician preset seeds the presets (seedBuiltInPresets) or starts its own API before the first read, so it passes alone on a fresh database',
+    readers.length >= 18 && bare.length === 0, bare.length ? `reads a preset with neither before it: ${bare.join(', ')}` : `${readers.length} suites read a preset`);
+  check('§248: the docs say it',
+    read('docs/security-invariants.md').includes('§248 (0.248.1)') && /seedBuiltInPresets\(prisma\)/.test(read('docs/TESTING.md')), 'security-invariants.md / TESTING.md');
+  console.log('\n§248 e2e suites seed the built-in technician presets before they read one (0.248.1)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

@@ -9008,4 +9008,33 @@ report's and the JSON's labels; the first runs (100, 500, 1,200 across 60 on
 the shared 8 GB host) are recorded in server-sizing.md. This script checks
 each rule above in the source and the recorded results.
 
+§248 (0.248.1) is the built-in technician presets present before an
+end-to-end suite reads one (`ops.e2e-preset-seed-precondition`). The API
+writes them (`l1-help-desk`, `l2-technician`, `l3-senior`, …) at start-up, in
+`ControlsStore.seed()`. Ten suites read one to build their fixtures before
+their own API had started, so on a fresh scratch database the read returned
+null and the suite crashed at set-up (`TypeError: Cannot read properties of
+null (reading 'id')`). In `run-e2e.sh` an earlier suite's API had always
+seeded them, so CI never showed it. Now:
+- **One seed, the API's own.** `apps/api/scripts/lib/presets.mjs`
+  `seedBuiltInPresets(prisma)` runs `ControlsStore.seed()` from the built
+  `dist`, so it creates exactly what the API would at start-up, never
+  overwrites a row that exists, and holds no preset list of its own to drift.
+  It refuses a database whose name does not contain `scratch` or `test`.
+- **Before the read.** `e2e-msa-sessions`, `e2e-containment`,
+  `e2e-monitoring`, `e2e-action-retry`, `e2e-approved-action`,
+  `e2e-blackouts`, `e2e-maintenance-actions`, `e2e-software-catalog`,
+  `e2e-software-deploy` and `e2e-staged-patching` call it immediately before
+  their first preset read. A suite that starts its API first (`e2e-presets`,
+  `e2e-mdm`, `e2e-r05-races`, `e2e-policy-expiry` and others) does not: its
+  check that the preset is there is what proves the API's start-up seeding,
+  and seeding first would hide a regression in it.
+
+Proof: each of the ten was run alone on a fresh scratch database before and
+after (the evidence is in the roadmap item's note). This script checks that
+the helper calls the API's own seed and lists no preset, that the seed is
+still the create-only upsert over `BUILT_IN_PRESETS`, and that every
+`e2e-*.mjs` that reads a technician preset calls the helper or starts its API
+before its first read. Against 0.246.1's suites it names the ten.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -5,6 +5,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.248.1] — 2026-12-21 · *Spindle*
+
+**Ten end-to-end suites crashed at set-up when run alone on a fresh scratch database, because they read a built-in technician preset before anything had created it. Each now seeds the presets first, with the API's own seed, and a new invariant (§248) stops a suite from doing it again (`ops.e2e-preset-seed-precondition`). Test-only: no product code changed.**
+
+**The symptom.** On a fresh scratch database, `e2e-msa-sessions`, `e2e-containment`, `e2e-monitoring`, `e2e-approved-action` and `e2e-staged-patching` stopped at fixture set-up with `TypeError: Cannot read properties of null (reading 'id')`. `e2e-action-retry`, `e2e-blackouts`, `e2e-maintenance-actions`, `e2e-software-catalog` and `e2e-software-deploy` stopped at their own `built-in presets missing: boot the API once against this database (run-e2e.sh does)`. Each reads `l1-help-desk`, `l2-technician` or `l3-senior` to build its fixtures before it starts its own API. The presets are written by the API at start-up (`ControlsStore.seed()` in `security-controls/controls.store.ts`), and a test database is migrated empty. In `run-e2e.sh` an earlier suite's API had always seeded them, so CI never showed it; it showed only when a suite was run alone, which is how a failing suite is usually debugged.
+
+**The fix.** `apps/api/scripts/lib/presets.mjs` exports `seedBuiltInPresets(prisma)`. It loads `ControlsStore` from the built `dist` and calls its `seed()`, so it creates exactly what the API would at start-up and, like the API, never overwrites a row that exists. It has no preset list of its own, so it cannot drift from the API's. It refuses a database whose name does not contain `scratch` or `test`, as the other precondition helpers do (`allowPasswordFallback`, `confirmEverythingAsks`). The ten suites call it immediately before their first preset read. No assertion changed.
+
+**Not changed, deliberately.** The suites that start their API first and then read a preset (`e2e-presets`, `e2e-mdm`, `e2e-r05-races`, `e2e-policy-expiry`, `e2e-files`, `e2e-terminal`, `e2e-security-features`, `e2e-msa-revocation`, `e2e-msa-policy-narrowing`) do not call the helper. Their check that the preset is there is what proves the API's start-up seeding, and seeding first would hide a regression in it.
+
+**The guard.** `check-security-invariants.mjs` §248 fails any `apps/api/scripts/e2e-*.mjs` that reads a technician preset with neither `await seedBuiltInPresets(prisma)` nor an API start before its first read. It also checks that the helper calls the API's own seed and lists no preset, and that `seed()` is still the create-only upsert over `BUILT_IN_PRESETS`. Against 0.246.1's suites it names exactly the ten. A CI step running a sample of suites alone was the alternative. It would catch more kinds of dependency, but costs an API boot per suite on every push. It is recorded as `ops.e2e-alone-ci-sample`.
+
+**Debugging.** If a suite says a preset is missing when run alone, check that it calls `seedBuiltInPresets(prisma)` before the read, and that `dist` is built (the helper says `run nest build first` otherwise). If a suite that starts its API first says the preset is missing after the API started, the API's start-up seeding is broken: look at `ControlsStore.onModuleInit`, which logs `seeding presets/policy failed`.
+
+**Tests** (scratch API and database only; each suite alone on a fresh `rem0te_presetseed_scratch`, dropped and recreated per suite, with `dist` built from this tree):
+- Before (0.246.1's suites): msa-sessions 0/1, containment 0/1, monitoring 0/1, action-retry 0/1, approved-action 2/1, blackouts 0/1, maintenance-actions 0/1, software-catalog 0/1, software-deploy 0/1, staged-patching 0/1.
+- After: msa-sessions 116/0, containment 71/0, monitoring 154/0, action-retry 34/0, approved-action 91/0, blackouts 31/0, maintenance-actions 73/0, software-catalog 84/0, software-deploy 157/0, staged-patching 100/0.
+- Unchanged API-first suites, run alone for the first time: mdm 67/0, policy-expiry 59/0, r05-races 15/0, files 86/0, terminal 87/0.
+- `check-security-invariants.mjs` gains §248 (three checks) and passes. With the ten suites reverted it fails and names them.
+- The full `run-e2e.sh` was not run for this release.
+
+Roadmap: `ops.e2e-preset-seed-precondition` (complete, automated), `ops.e2e-alone-ci-sample` (new, not started)
+
+---
+
 ## [0.248.0] — 2026-12-21 · *Spindle*
 
 **A capacity matrix: one command runs 100, 500, 1,200 across 60 customers, 5,000, 10,000 and 25,000 simulated endpoints through the existing heartbeat and console benchmarks, against a scratch stack only, and writes a JSON result and a report that label every figure simulated. The first runs, at 100, 500 and 1,200 / 60 on the shared host, are recorded; 5,000 and up are NOT RUN, because they need a dedicated machine (§247, `ops.capacity-matrix`).**

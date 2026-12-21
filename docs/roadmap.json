@@ -4638,12 +4638,35 @@
     {
       "id": "ops.e2e-preset-seed-precondition",
       "area": "security",
-      "title": "e2e-msa-sessions and e2e-containment crash run alone: they read the l2-technician preset before any API has seeded it",
+      "title": "End-to-end suites that read a built-in technician preset seed the presets first, so they pass alone on a fresh database",
       "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found sweeping for ops.e2e-standalone-fallback-precondition (0.236.2); resolved in 0.248.1. Test only; the product is right (the API seeds the built-in presets at start-up, ControlsStore.seed()). Ten suites read a preset to build fixtures before their own API had started; in run-e2e.sh an earlier suite's API had seeded them, so CI never showed it. Before, each run alone on a fresh scratch database (rem0te_presetseed_scratch, dropped and recreated per suite, 0.246.1's suites, dist built from the same tree): msa-sessions 0/1, containment 0/1, monitoring 0/1, approved-action 2/1, staged-patching 0/1 (TypeError: Cannot read properties of null (reading 'id')); action-retry 0/1, blackouts 0/1, maintenance-actions 0/1, software-catalog 0/1, software-deploy 0/1 (their own 'built-in presets missing: boot the API once' throw). Fix: apps/api/scripts/lib/presets.mjs seedBuiltInPresets(prisma) runs the API's own ControlsStore.seed() from dist (create only, never overwrites; no preset list of its own; refuses a database not named scratch or test), called immediately before each of the ten suites' first preset read. No assertion changed. After, each alone on a fresh database: msa-sessions 116/0, containment 71/0, monitoring 154/0, action-retry 34/0, approved-action 91/0, blackouts 31/0, maintenance-actions 73/0, software-catalog 84/0, software-deploy 157/0, staged-patching 100/0. The suites that start their API before reading a preset were left alone, because their own check that the preset exists proves the API's start-up seeding and seeding first would hide a regression there; run alone on a fresh database, unchanged: mdm 67/0, policy-expiry 59/0, r05-races 15/0, files 86/0, terminal 87/0 (security-features, msa-revocation and msa-policy-narrowing were run alone in 0.236.2). Guard: check-security-invariants.mjs §248 fails any e2e-*.mjs that reads a technician preset with neither seedBuiltInPresets nor an API start before the first read; against 0.246.1's suites it names exactly the ten. The API-start test is textual (a startApi( call or start('api', ...main.js) earlier in the file), not a proof of execution order: ops.e2e-alone-ci-sample.",
+      "release": "0.248.1",
+      "tests": [
+        "apps/api/scripts/e2e-msa-sessions.mjs",
+        "apps/api/scripts/e2e-containment.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-action-retry.mjs",
+        "apps/api/scripts/e2e-approved-action.mjs",
+        "apps/api/scripts/e2e-blackouts.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs",
+        "apps/api/scripts/e2e-software-catalog.mjs",
+        "apps/api/scripts/e2e-software-deploy.mjs",
+        "apps/api/scripts/e2e-staged-patching.mjs"
+      ]
+    },
+    {
+      "id": "ops.e2e-alone-ci-sample",
+      "area": "security",
+      "title": "No CI step runs an end-to-end suite alone on a fresh database, so reliance on an earlier suite's leftovers stays hidden",
+      "docs": "docs/TESTING.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found sweeping for ops.e2e-standalone-fallback-precondition (0.236.2). On a fresh scratch database e2e-msa-sessions (line 190) and e2e-containment (line 237) crash at fixture set-up with TypeError: Cannot read properties of null (reading 'id'): they read technicianPreset 'l2-technician' before starting their API, and the presets are written by the API at start-up (security-controls/controls.store.ts). In run-e2e.sh an earlier suite's API has seeded them, so CI is unaffected. Run after another suite on the same database they pass 116/0 and 71/0. e2e-msa-revocation and e2e-msa-policy-narrowing read it too and passed alone. Ten more read it and were not run alone, so whether they share the dependency is not known: action-retry, approved-action, blackouts, maintenance-actions, mdm, policy-expiry, r05-races, software-catalog, software-deploy, staged-patching. The fix is to seed the presets before the fixtures (start the API first, or a shared helper). Not done here: outside this release's scope."
+      "note": "Found resolving ops.e2e-preset-seed-precondition (0.248.1). run-e2e.sh runs every suite on one database after a preamble, so state written by an earlier suite (the presets in 0.248.1, the password fallback and the update-trust mode in 0.236.2) hides a suite that relies on it; each was found by hand. §248 checks the preset case statically and textually only. A CI job, or a weekly-run step, that runs a rotating sample of suites each alone on a fresh scratch database would find the next one; it costs an API boot per suite. Not done here: the static guard is the cheaper one for this case."
     },
     {
       "id": "ra.launcher-token-same-second",
