@@ -1823,6 +1823,18 @@ const SECTIONS: Section[] = [
           <Link href="/docs/staged-patching" className="underline text-foreground">Staged patching</Link>.
         </p>
         <p>
+          From 0.247,{' '}
+          <Link href="/patching/feature-upgrades" className="underline text-foreground">Patching → Feature upgrades</Link>{' '}
+          (with View devices) shows which devices meet the requirements for a Windows 11 feature update: nine checks per
+          device, each <em>Pass</em>, <em>Fail</em> or <em>Unknown</em> with its reason, from what the device reported
+          (Unknown is never eligible), and the devices whose Windows is out of servicing. It lists feature upgrade
+          policies with their status and their last window&apos;s outcome, and proposes one for eligible devices,
+          approved on the approval signer like any patch policy. In this release a feature upgrade policy installs
+          nothing: every window records eligibility and is refused, and the page shows the server&apos;s own words
+          for that wherever a policy appears. More in{' '}
+          <Link href="/docs/staged-patching#feature-upgrade-policies-0245" className="underline text-foreground">Feature upgrade policies</Link>.
+        </p>
+        <p>
           From 0.30, the <em>Patches</em> tab starts with <strong className="text-foreground">Patch status</strong>:
           where the evidence came from (signed agent, standard agent read-only, or nothing yet), how old it is and
           whether it is <em>stale</em> (over 36 hours), the last successful scan and last boot, who manages patching

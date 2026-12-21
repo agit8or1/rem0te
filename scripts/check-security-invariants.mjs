@@ -20203,6 +20203,52 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§245 Why a support invitation was revoked, on its row and in the list (0.246.1)');
 }
 
+{
+  // §246 (0.247): the Feature upgrades page shows the server's own sentence that nothing is installed, wherever a policy is shown, and no text of its own claims an upgrade ran.
+  const comp = read('apps/web/components/patching/feature-upgrades.tsx');
+  const page = read('apps/web/app/(app)/patching/feature-upgrades/page.tsx');
+  const detail = read('apps/web/app/(app)/patching/policies/[id]/page.tsx');
+  const lib = read('apps/web/lib/feature-upgrades.ts');
+  const client = read('apps/web/lib/api-client.ts');
+  const svc = read('apps/api/src/patching/policies.service.ts');
+  const pp = read('apps/api/src/actions/patch-policy.ts');
+  const sentence = /export const FEATURE_UPGRADE_UNVALIDATED = '([^']+)';/.exec(pp)?.[1] ?? '';
+  const webFiles = [comp, page, detail, lib];
+  check('§246: the API sends its sentence with every list, eligibility read and feature upgrade detail',
+    sentence.length > 40 && /lastProposal: r\.lastProposal, unvalidated: FEATURE_UPGRADE_UNVALIDATED,/.test(svc) && /release, unvalidated: FEATURE_UPGRADE_UNVALIDATED,/.test(svc)
+      && /featureUpgrade: doc\.featureUpgrade \? \{ \.\.\.doc\.featureUpgrade, unvalidated: FEATURE_UPGRADE_UNVALIDATED \} : null/.test(svc), 'policies.service.ts');
+  check('§246: the page draws the server\'s sentence, never its own copy: at the top, on every row, in the form, the confirmation and the policy page',
+    /export function UnvalidatedNotice\(\{ text, testId = 'fu-unvalidated' \}[^)]*\) \{\n  if \(!text\) return null;/.test(comp) && /<span>\{text\}<\/span>/.test(comp)
+      && /const unvalidated = elig\.data\?\.unvalidated \?\? rows\[0\]\?\.unvalidated \?\? null;/.test(comp) && /<UnvalidatedNotice text=\{unvalidated\} \/>/.test(comp)
+      && /<UnvalidatedNotice text=\{p\.unvalidated\} testId="fu-row-unvalidated" \/>/.test(comp) && /<UnvalidatedNotice text=\{eligibility\?\.unvalidated\} testId="fu-form-unvalidated" \/>/.test(comp)
+      && /description: `\$\{eligibility\?\.unvalidated \?\? ''\} /.test(comp)
+      && /if \(p\.kind === 'feature_upgrade'\) return <FeatureUpgradePolicy /.test(detail) && /<UnvalidatedNotice text=\{fu\?\.unvalidated\} \/>/.test(detail)
+      && webFiles.every((f) => !f.includes(sentence.slice(0, 40)) && !/validated on a real/i.test(f)), 'feature-upgrades.tsx / policies/[id]/page.tsx');
+  const claims = /\b(upgraded|upgrade (?:is )?(?:complete|completed|succeeded|installed|done)|now (?:runs|on) Windows 11|will (?:be )?upgrade|start(?:s|ing)? the upgrade|install(?:s|ing)? (?:the )?(?:feature update|upgrade)|Upgrade now|Install upgrade)\b/i;
+  const hit = webFiles.map((f) => claims.exec(f)?.[0]).find(Boolean);
+  check('§246: no text on the page or the policy page claims an upgrade ran or will run, and no control is named for one', !hit, hit ?? '');
+  const fuView = detail.slice(detail.indexOf('function FeatureUpgradePolicy('));
+  check('§246: a feature upgrade policy\'s page draws no class, staging, restart, device-state or deployment rows, and its windows are the server\'s code and message',
+    fuView.length > 100 && !/Classes|Staging|policy-restart|computerStates|Deployments under it|CLASS_NAMES/.test(fuView) && /<WindowOutcomeView outcome=\{p\.lastProposal as WindowOutcome \| null\} \/>/.test(fuView)
+      && /<p>Last window \(\{formatDate\(outcome\.at\)\}, <code>\{outcome\.code\}<\/code>\): \{outcome\.message\}<\/p>/.test(comp), 'policies/[id]/page.tsx / feature-upgrades.tsx');
+  check('§246: Unknown is never drawn as a pass, and an approved policy is not drawn as a success',
+    /export function checkWords\(state: string\): \{ tone: Tone; label: string \} \{\n  if \(state === 'pass'\) return \{ tone: 'success', label: 'Pass' \};\n  if \(state === 'fail'\) return \{ tone: 'critical', label: 'Fail' \};\n  return \{ tone: 'unknown', label: 'Unknown' \};/.test(lib)
+      && /case 'ACTIVE': return \{ tone: 'info', label: 'Approved' \};/.test(lib), 'lib/feature-upgrades.ts');
+  check('§246: proposing asks first (useConfirm), sends no allow, restart window or never-expires, and the form is drawn only to who may propose; the page needs View devices',
+    /const ok = await confirmAsk\(\{/.test(comp) && /if \(ok\) create\.mutate\(\);/.test(comp)
+      && /export interface FeatureUpgradeInput \{\n  businessId: string; name: string; release: string; computers: string\[\];\n  window: PolicyWindowInput; expiresInDays: number; reason: string;\n\}/.test(client)
+      && /\{creating && mayCreate && \(/.test(comp) && /\{mayCreate && !creating && <Button /.test(comp) && /mayCreate=\{mayPropose\(perms\)\}/.test(page)
+      && /if \(!can\(CAP\.COMPUTERS_VIEW\)\) return permissionGate\(/.test(page)
+      && /href: '\/patching\/feature-upgrades', label: 'Feature upgrades', icon: ArrowUpCircle, show: \(c\) => c\.can\(CAP\.COMPUTERS_VIEW\)/.test(read('apps/web/components/layout/nav-model.ts')), 'feature-upgrades.tsx / api-client.ts / page.tsx / nav-model.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§246: the unit (CI) and the browser suite (CI, axe) prove it, and the docs describe it',
+    /run: node apps\/web\/scripts\/unit-feature-upgrades\.mjs/.test(ci) && /run: node apps\/web\/scripts\/e2e-ui\.mjs/.test(ci)
+      && /\n    await featureUpgradesUi\(browser, f, vp, theme, label\);\n/.test(ui) && /const FU_UNVALIDATED = \/export const FEATURE_UPGRADE_UNVALIDATED/.test(ui)
+      && read('docs/security-invariants.md').includes('§246 (0.247)') && /### The Feature upgrades page \(0\.247\)/.test(read('docs/staged-patching.md')), 'ci.yml / e2e-ui.mjs / docs');
+  console.log('\n§246 The Feature upgrades page: the server\'s sentence wherever a policy is shown, no claim that an upgrade ran (0.247)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

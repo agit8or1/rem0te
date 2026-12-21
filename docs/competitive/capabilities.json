@@ -1401,9 +1401,12 @@
     "apps/api/src/patching/feature-upgrade.ts (eligibility from reported facts; unknown never eligible)",
     "apps/api/src/patching/policies.service.ts (createFeatureUpgrade, judgeFeatureUpgrade)",
     "apps/api/scripts/unit-feature-upgrade.mjs (CI), apps/api/scripts/e2e-patch-policies.mjs 0.245 section (run-e2e.sh)",
-    "roadmap: pm.feature-upgrade-policy (partial, automated, readiness none)"
+    "roadmap: pm.feature-upgrade-policy (partial, automated, readiness none)",
+    "apps/web/app/(app)/patching/feature-upgrades/page.tsx, apps/web/components/patching/feature-upgrades.tsx (0.247, §246: the console page)",
+    "apps/web/scripts/unit-feature-upgrades.mjs (CI), apps/web/scripts/e2e-ui.mjs featureUpgradesUi (CI, axe)",
+    "roadmap: pm.feature-upgrade-console (complete, automated, readiness none)"
    ],
-   "notes": "0.245 (§242): a separate, explicit feature upgrade policy (Windows 11 24H2 or 25H2), approved like any policy, with eligibility from reported facts (TPM 2.0, Secure Boot, memory, storage, processor basics, Windows Update's own offer; unknown never eligible) and out-of-servicing computers highlighted. It installs nothing: the run fails closed (feature_upgrade_unvalidated) because the agent has no feature-update install path and none has run on a real computer (pm.feature-upgrade-agent-install). No console page yet (pm.feature-upgrade-console).",
+   "notes": "0.245 (§242): a separate, explicit feature upgrade policy (Windows 11 24H2 or 25H2), approved like any policy, with eligibility from reported facts (TPM 2.0, Secure Boot, memory, storage, processor basics, Windows Update's own offer; unknown never eligible) and out-of-servicing computers highlighted. It installs nothing: the run fails closed (feature_upgrade_unvalidated) because the agent has no feature-update install path and none has run on a real computer (pm.feature-upgrade-agent-install). From 0.247 (§246) Patching → Feature upgrades lists the policies with their status and last window, proposes one for eligible devices, and shows each device's nine checks; it shows the server's own sentence that nothing is installed wherever a policy appears.",
    "blocker": "Agent feature-update install path, then a real Windows 10 to 11 lab run (pm.feature-upgrade-lab-run)"
   },
   {

@@ -8951,4 +8951,30 @@ and without `users:view` sees, a pre-0.246.1 row with no reason, the 0193
 CHECKs, and nothing of it in another business's list. This script checks each
 rule above in the source.
 
+§246 (0.247) is the Feature upgrades page (`pm.feature-upgrade-console`). It
+draws 0.245's feature upgrade routes (§242), under which nothing is installed,
+so the page must never say or suggest otherwise. The rules:
+- **The server's sentence, wherever a policy is shown.** The list, the
+  eligibility read and a feature upgrade policy's detail each carry
+  `unvalidated` (`FEATURE_UPGRADE_UNVALIDATED`). The page draws that text, as
+  sent, at the top, on every policy row, in the form, in the proposal's
+  confirmation and on the policy's own page, and only once a response carried
+  it. No web file holds a copy of the sentence.
+- **No claim that an upgrade ran.** No text in the page, its component, its
+  rules or the policy page reads as an upgrade done, under way or to come, and
+  no control is named for one; the only action is a proposal to the approval
+  signer. A feature upgrade policy's page has no class, staging, restart,
+  device-state or deployment rows, and each window's outcome is the server's
+  code and message.
+- **Unknown is never a pass**, and an approved policy is not drawn as a success.
+- **Proposing asks first** (`useConfirm`), then for the fresh sign-in the
+  route asks, and sends no `allow`, restart window or never-expires. The form
+  is drawn only to a Platform Admin, a Business Owner, a technician or someone
+  with `actions:request`; the page itself needs View devices.
+
+Proof: `unit-feature-upgrades.mjs` (CI) and `e2e-ui.mjs`'s `featureUpgradesUi`
+(CI, axe on every page it opens), at both widths and in both themes. The page
+is new, so neither was run against 0.246.1. This script checks each rule above
+in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

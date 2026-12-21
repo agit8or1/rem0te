@@ -28,6 +28,11 @@
  * marker, the device page's notice, Archive device… through the console's
  * confirmation, and a view-only user offered nothing.
  *
+ * 0.247: feature upgrades (featureUpgradesUi): the server's sentence that
+ * nothing is installed on every policy shown, each status a word, the nine
+ * checks per device, proposing through the console's confirmation and
+ * step-up to the server's refusal, and a view-only user offered no form.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -2398,6 +2403,166 @@ async function agentRemovedUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.247 (§246, pm.feature-upgrade-console): the Feature upgrades page, over
+ * the 0.245 routes. The server's own sentence that nothing is installed
+ * (FEATURE_UPGRADE_UNVALIDATED, read here from the API source, never typed
+ * in) is on the page, on every policy row, in the form, in the confirmation
+ * and on a policy's own page; each status is a word; a window's outcome is
+ * the server's code and message; the nine checks are Pass, Fail or Unknown
+ * per device; only an eligible device can be ticked and a group adds only
+ * eligible members; proposing asks first (useConfirm), then step-up, and this
+ * stack's refusal (no approval signer) is shown in the server's words with
+ * nothing created; no text claims an upgrade ran; a Business User with View
+ * devices only sees it all and is offered no form.
+ */
+const FU_UNVALIDATED = /export const FEATURE_UPGRADE_UNVALIDATED = '([^']+)';/.exec(readFileSync(path.join(ROOT, 'apps/api/src/actions/patch-policy.ts'), 'utf8'))?.[1] ?? '(FEATURE_UPGRADE_UNVALIDATED not found)';
+const FU_CLAIMS = /\b(upgraded|upgrade (?:is )?(?:complete|completed|succeeded|installed|done)|now (?:runs|on) Windows 11|will (?:be )?upgrade|start(?:s|ing)? the upgrade|install(?:s|ing)? (?:the )?(?:feature update|upgrade))\b/i;
+async function seedFeatureUpgrades(f) {
+  if (f.fu) return f.fu;
+  const now = Date.now();
+  const ready = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-W10-READY`, hostname: `${TAG.toLowerCase()}-w10-ready.corp.example.com`, platform: 'Windows', osVersion: 'Windows 10 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(now - 60_000), deviceClass: 'WORKSTATION', agentVersion: '0.33.0', ipAddress: '10.20.0.9',
+  } });
+  const posture = { schema: 'rem0te-patch-posture/1', scannedAt: new Date(now - 3600_000).toISOString(), history: [], reboot: { pending: false, sources: [] }, managers: [], autoUpdate: 'enabled',
+    updates: [{ updateId: '5a1b2c3d-0000-4000-8000-000000000247', revision: 1, title: 'Feature update to Windows 11, version 24H2', classification: '3689bdc8-b205-4af4-8d4a-a63924c5e9d5', className: 'Upgrades',
+      downloaded: false, rebootBehavior: 1, userInput: false, eulaAccepted: true, browseOnly: false, sizeBytes: 4000 * 1048576 }] };
+  await prisma.endpointInventory.create({ data: { endpointId: ready.id, osCaption: 'Microsoft Windows 10 Pro', osBuild: '19045', osArch: '64-bit', cpuCores: 4, cpuMhz: 2800, collectedAt: new Date(now - 3600_000),
+    memoryTotalMb: 16000, systemDiskTotalMb: 476000, systemDiskFreeMb: 120000, liveSampledAt: new Date(now - 600_000), patchPosture: posture } });
+  await prisma.diagnosticRun.create({ data: { endpointId: ready.id, tenantId: f.tenant.id, customerId: f.A.id, key: 'secure_boot_tpm', status: 'COMPLETED', requestedById: f.admin.id,
+    requestedAt: new Date(now - 3700_000), completedAt: new Date(now - 3600_000), expiresAt: new Date(now + 3600_000),
+    result: { secureBoot: 'on', secureBootError: null, tpm: { read: true, present: true, ready: true, enabled: true, activated: true, manufacturer: 'IFX', specVersion: '2.0, 0, 1.59' } } } });
+  // A device already on the target (fresh inventory, Windows 11 24H2): its Windows release check fails, the facts it never reported are unknown.
+  const onTarget = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-W11-24H2`, hostname: `${TAG.toLowerCase()}-w11-24h2.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(now - 60_000), deviceClass: 'WORKSTATION', agentVersion: '0.33.0', ipAddress: '10.20.0.10',
+  } });
+  await prisma.endpointInventory.create({ data: { endpointId: onTarget.id, osCaption: 'Microsoft Windows 11 Pro', osBuild: '26100', osArch: '64-bit', collectedAt: new Date(now - 3600_000) } });
+  // Four policies, one per status the page names, as the 0.245 service stores them. PATCH_POLICY_SWEEP is off here, so none is judged again.
+  const window = { days: ['sat'], start: '22:00', end: '23:59', timezone: 'UTC' };
+  const mk = async (name, status, extra = {}) => {
+    const id = randomBytes(16).toString('hex');
+    const doc = { schema: 'rem0te-patch-policy/1', policyId: id, name, businessId: f.A.id, businessName: f.A.name,
+      rings: [[{ endpointId: ready.id, hostname: ready.hostname, rustdeskId: '123456789', deviceSecretSha256: 'a'.repeat(64) }]], staging: 'none',
+      allow: { classifications: ['3689bdc8-b205-4af4-8d4a-a63924c5e9d5'] }, soakHours: 0, failureThreshold: 0, window, reboot: 'never',
+      featureUpgrade: { version: 1, product: 'windows11', release: '24H2' }, createdAt: new Date(now - 86400_000).toISOString(), expiresAt: new Date(now + 29 * 86400_000).toISOString(),
+      createdBy: { userId: f.owner.id, name: 'UI owner' }, reason: 'Windows 10 is out of servicing' };
+    await prisma.patchPolicy.create({ data: { id, tenantId: f.tenant.id, customerId: f.A.id, name, document: doc, digest: 'b'.repeat(64), status, approvalUrl: 'http://127.0.0.1:9/approve',
+      expiresAt: status === 'EXPIRED' ? new Date(now - 3600_000) : new Date(now + 29 * 86400_000), createdById: f.owner.id, kind: 'feature_upgrade', ...extra } });
+    return id;
+  };
+  const lastProposal = { at: new Date(now - 7200_000).toISOString(), windowKey: new Date(now - 7200_000).toISOString(), ok: false, code: 'feature_upgrade_unvalidated',
+    message: `1 of 1 computer(s) eligible for Windows 11, version 24H2. Nothing is proposed: ${FU_UNVALIDATED}`,
+    featureUpgrade: { release: '24H2', computers: [{ endpointId: ready.id, hostname: ready.hostname, eligible: true, reasons: [], outOfServicing: null }] } };
+  const active = await mk(`${TAG} FU approved`, 'ACTIVE', { lastProposal, approvals: [{ name: 'Olivia', role: 'approver', at: new Date(now - 80_000_000).toISOString() }] });
+  await mk(`${TAG} FU awaiting`, 'AWAITING_APPROVAL');
+  await mk(`${TAG} FU expired`, 'EXPIRED');
+  await mk(`${TAG} FU revoked`, 'REVOKED', { revokedAt: new Date(now - 3600_000), revokedById: f.owner.id, revokeReason: 'e2e: no longer needed' });
+  f.fu = { ready, onTarget, active };
+  return f.fu;
+}
+
+async function featureUpgradesUi(browser, f, vp, theme, label) {
+  const { ready, onTarget, active } = await seedFeatureUpgrades(f);
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, feature upgrades)`, theme);
+    await go(page, '/patching/feature-upgrades');
+    const top = page.getByTestId('fu-unvalidated').first();
+    await top.waitFor({ timeout: 20_000 }).catch(() => {});
+    check((await top.innerText().catch(() => '')).trim() === FU_UNVALIDATED, `${label}: the page says, in the server's own words, that nothing is installed`, await top.innerText().catch(() => '(missing)'));
+    const rows = page.getByTestId('fu-row');
+    await rows.first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const seen = await rows.evaluateAll((els) => els.map((el) => ({ status: el.dataset.status, word: el.querySelector('[data-testid="fu-status"]')?.textContent?.trim(), tone: el.querySelector('[data-testid="fu-status"]')?.dataset.tone, note: el.querySelector('[data-testid="fu-row-unvalidated"]')?.textContent?.trim() })));
+    const want = { AWAITING_APPROVAL: 'Awaiting approval', ACTIVE: 'Approved', EXPIRED: 'Expired', REVOKED: 'Revoked' };
+    check(seen.length === 4 && Object.entries(want).every(([s, w]) => seen.some((r) => r.status === s && r.word === w && !!r.tone)),
+      `${label}: each of the four statuses is a StatusBadge with its word (awaiting approval, approved, expired, revoked)`, JSON.stringify(seen));
+    check(seen.length === 4 && seen.every((r) => r.note === FU_UNVALIDATED), `${label}: every policy shown carries the server's sentence`, JSON.stringify(seen.map((r) => r.note?.slice(0, 40))));
+    const last = page.locator(`[data-testid="fu-row"][data-status="ACTIVE"] [data-testid="fu-last-window"]`);
+    const lastText = (await last.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(await last.getAttribute('data-code').catch(() => null) === 'feature_upgrade_unvalidated' && lastText.includes('feature_upgrade_unvalidated') && lastText.includes(FU_UNVALIDATED) && lastText.includes(ready.hostname) && /Eligible/.test(lastText),
+      `${label}: the approved policy's last window is the server's code and message, with each device judged`, lastText.slice(0, 400));
+
+    // Eligibility: the ready device passes all nine; one already on Windows 11 24H2 fails one and the rest are unknown.
+    const el = page.locator(`[data-testid="fu-elig-device"][data-endpoint="${ready.id}"]`);
+    await el.locator('summary').click().catch(() => {});
+    const rc = await el.locator('[data-testid="fu-check"]').evaluateAll((els) => els.map((x) => [x.dataset.check, x.dataset.state, x.textContent]));
+    check(await el.getAttribute('data-eligible').catch(() => null) === 'yes' && rc.length === 9 && rc.every((x) => x[1] === 'pass' && /Pass/.test(x[2])),
+      `${label}: a device that reported every fact is Eligible, its nine checks each "Pass" with the reason`, JSON.stringify(rc.map((x) => x.slice(0, 2))));
+    const em = page.locator(`[data-testid="fu-elig-device"][data-endpoint="${onTarget.id}"]`);
+    await em.locator('summary').click().catch(() => {});
+    const mc = await em.locator('[data-testid="fu-check"]').evaluateAll((els) => els.map((x) => [x.dataset.check, x.dataset.state, x.textContent]));
+    const win = mc.find((x) => x[0] === 'windows');
+    check(await em.getAttribute('data-eligible').catch(() => null) === 'no' && mc.length === 9 && win?.[1] === 'fail' && /Fail/.test(win[2]) && /already runs build 26100/.test(win[2])
+      && mc.some((x) => x[1] === 'unknown' && /Unknown/.test(x[2])) && !mc.some((x) => x[1] === 'unknown' && /Pass/.test(x[2])),
+      `${label}: a device already on the target is Not eligible: Windows release "Fail" with the server's reason, unreported facts "Unknown", never "Pass"`, JSON.stringify(mc.map((x) => [x[0], x[1]])));
+    check(!FU_CLAIMS.test(await page.locator('main').innerText()), `${label}: no text on the page claims an upgrade ran or will run`, (FU_CLAIMS.exec(await page.locator('main').innerText()) ?? [''])[0]);
+    await noSideScroll(page, `${label} feature upgrades`);
+    await shot(page, `${label}-feature-upgrades`);
+
+    // The form: only eligible devices can be ticked; a group adds only eligible members.
+    await page.getByTestId('fu-new').click();
+    const form = page.getByTestId('fu-form');
+    await form.waitFor({ timeout: 10_000 }).catch(() => {});
+    check((await form.getByTestId('fu-form-unvalidated').innerText().catch(() => '')).trim() === FU_UNVALIDATED, `${label}: the form carries the server's sentence too`);
+    check(await form.getByTestId(`fu-pick-${ready.id}`).count() === 1 && await form.getByTestId(`fu-pick-${onTarget.id}`).count() === 0 && await form.getByTestId(`fu-pick-${f.main.id}`).count() === 0,
+      `${label}: the eligible device can be ticked, the ineligible one is not offered`);
+    await form.locator('#fu-group').selectOption(f.front.id).catch(() => {});
+    await form.getByRole('button', { name: 'Add from group' }).click().catch(() => {});
+    const note = form.getByTestId('fu-group-note');
+    await note.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Added 0 eligible devices from the group; 1 not eligible for this release, left out\./.test(await note.innerText().catch(() => '')),
+      `${label}: a group whose only member is not eligible adds nothing and says so`, await note.innerText().catch(() => '(missing)'));
+    await form.getByTestId('fu-name').fill(`${TAG} FU via the console ${vp[0]}${theme[0]}`);
+    await form.getByTestId('fu-reason').fill('e2e: proposed from the console');
+    await form.getByTestId(`fu-pick-${ready.id}`).check();
+    const before = await prisma.patchPolicy.count({ where: { customerId: f.A.id, kind: 'feature_upgrade' } });
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await form.getByTestId('fu-submit').click();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const q = (await ask.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Propose this feature upgrade policy\?/.test(q) && q.includes(FU_UNVALIDATED) && /Two approvers then approve it/.test(q), `${label}: proposing asks first, quoting the server's sentence`, q.slice(0, 400));
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the proposal confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    check(await prisma.patchPolicy.count({ where: { customerId: f.A.id, kind: 'feature_upgrade' } }) === before && await form.getByTestId('fu-refusal').count() === 0, `${label}: cancelled, nothing is sent`);
+    await form.getByTestId('fu-submit').click();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    await ask.getByRole('button', { name: 'Propose for approval' }).click().catch(() => {});
+    if (await stepUpDialog(page).waitFor({ timeout: 8_000 }).then(() => true).catch(() => false)) await confirmStepUp(page, label, 'proposing a feature upgrade policy');
+    const refusal = form.getByTestId('fu-refusal');
+    await refusal.waitFor({ timeout: 15_000 }).catch(() => {});
+    const rt = (await refusal.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/APPROVAL_SIGNER_NOT_CONFIGURED/.test(rt) && /Patch policies need the approval signer/.test(rt), `${label}: with no approval signer the server's code and words are shown`, rt.slice(0, 300));
+    check(await prisma.patchPolicy.count({ where: { customerId: f.A.id, kind: 'feature_upgrade' } }) === before, `${label}: and nothing was created`);
+    await cleanCheck(page, `${label} feature upgrades`, (p) => stepUp403(p) || (p.kind === 'http' && p.status === 503 && /\/patching\/feature-upgrades(\?|$)/.test(String(p.url))) || (p.kind === 'console' && /503/.test(p.text)));
+
+    // A policy's own page: its target, the sentence, the window's outcome; nothing that reads as installing.
+    await go(page, `/patching/policies/${active}`);
+    const pol = page.getByTestId('fu-policy');
+    await pol.waitFor({ timeout: 15_000 }).catch(() => {});
+    const pt = (await pol.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(await pol.getByTestId('fu-unvalidated').innerText().catch(() => '') === FU_UNVALIDATED && (await pol.getByTestId('fu-target').innerText().catch(() => '')) === 'Windows 11, version 24H2'
+      && (await pol.getByTestId('fu-status').innerText().catch(() => '')) === 'Approved' && pt.includes('feature_upgrade_unvalidated') && !/Deployments under it|Classes|Staging/.test(pt) && !FU_CLAIMS.test(pt),
+      `${label}: a feature upgrade policy's page says its target, the server's sentence and its last window, with no class, staging or deployment rows`, pt.slice(0, 500));
+    await noSideScroll(page, `${label} feature upgrade policy`);
+    await cleanCheck(page, `${label} feature upgrade policy page`);
+
+    // View devices only: everything is shown, no form is drawn.
+    const mp = await signIn(mctx, f.member.email, `${label} (member, feature upgrades)`, theme);
+    await go(mp, '/patching/feature-upgrades');
+    await mp.getByTestId('fu-row').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await mp.getByTestId('fu-row').count() === 4 && (await mp.getByTestId('fu-unvalidated').first().innerText().catch(() => '')).trim() === FU_UNVALIDATED && await mp.getByTestId('fu-new').count() === 0 && await mp.getByTestId('fu-form').count() === 0,
+      `${label}: a Business User with View devices only sees the policies and the sentence, and is offered no form`);
+    await cleanCheck(mp, `${label} member feature upgrades`);
+  } finally {
+    await ctx.close(); await mctx.close();
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -3060,6 +3225,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'invitations') { await supportInvitationsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=agent-removed (debugging, 0.244): only the agent-removed notice and marker; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -3138,6 +3305,7 @@ async function combo(browser, f, vp, theme) {
     await acceptInviteUi(browser, f, vp, theme, label);
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
+    await featureUpgradesUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

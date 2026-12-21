@@ -7528,10 +7528,35 @@
       "area": "patch-management",
       "title": "Console page for feature upgrade policies and their eligibility",
       "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/unit-feature-upgrades.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.247.0",
+      "note": "Found building pm.feature-upgrade-policy (0.245): the policy, its eligibility read and its last window's outcome were API routes only. Built in 0.247 (§246): Patching → Feature upgrades (/patching/feature-upgrades, a tab of Patch management, View devices) lists a customer's feature upgrade policies with their status as a StatusBadge word (awaiting approval, approved, expired, revoked, rejected) and the last window's outcome (the server's code, message and each device judged); proposes one (release, eligible devices only, a device group's eligible members read once, window, expiry 1-90 days, reason) through useConfirm and the route's step-up, showing any refusal as the server's code and words with FEATURE_UPGRADE_INELIGIBLE's per-device reasons; and shows each visible device's nine checks as Pass, Fail or Unknown with the server's reason and the out-of-servicing flag. The ordinary policy page draws a feature upgrade policy as one (target, window, devices, windows' outcomes; no class, staging, restart, device-state or deployment rows). The server's FEATURE_UPGRADE_UNVALIDATED sentence is drawn as sent wherever a policy is shown; no web file holds its own copy, and §246 checks that no text claims an upgrade ran. The form is drawn to Platform Admins, Business Owners, technicians and actions:request; the API's high-risk decision per device is unchanged. No API change. Tested by unit-feature-upgrades.mjs (CI) and e2e-ui.mjs featureUpgradesUi (CI, axe), run on a scratch API and database with no approval signer, so the proposal ends in APPROVAL_SIGNER_NOT_CONFIGURED; no real signer or Windows device, so readiness none. The form sends no restart rule (reboot never); whether to offer one is an owner decision."
+    },
+    {
+      "id": "ux.patching-reason-prompts",
+      "area": "console",
+      "title": "Patching asks for revoke, retire, pause, resume and cancel reasons with the browser's prompt, not the console's dialog",
+      "docs": "docs/staged-patching.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.feature-upgrade-policy (0.245): the policy, its eligibility read and its last window's outcome are API routes only (GET/POST /patching/feature-upgrades, GET /patching/feature-upgrades/eligibility, the ordinary policy detail and revoke). No console page shows them yet."
+      "note": "Found building pm.feature-upgrade-console (0.247): the policy page's Revoke (patching/policies/[id]), a deployment's pause, resume and cancel (patching/[id]) and a company-wide policy's Retire (components/patching/company-policies.tsx) ask with window.prompt. It cannot be themed, is not checked by axe, says nothing about which action is destructive, and check-design-tokens counts window.confirm only. useConfirm has no text field, so the fix is a reason field in the console's dialog (or an inline reason form) used by all five. The feature upgrade policy page reuses the ordinary Revoke, so it has the same prompt."
+    },
+    {
+      "id": "docs.changelog-stray-merge-markers",
+      "area": "releases",
+      "title": "CHANGELOG.md carries leftover diff3 merge-marker lines from stacked releases",
+      "docs": "CHANGELOG.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.feature-upgrade-console (0.247): CHANGELOG.md has lines beginning \"||||||| parent of <sha> (vX ...)\" between release sections, left by conflict resolution when release branches were stacked (9 on origin/main, 20 on stack-1224). check-versions.mjs and check-markdown-links.mjs do not look for them, so they ship in the in-app changelog. Needs the lines removed in one commit and a check (no line starting with <<<<<<<, ||||||| , ======= alone or >>>>>>> in tracked Markdown) so a stack cannot leave them again."
     },
     {
       "id": "pm.user-deferral",

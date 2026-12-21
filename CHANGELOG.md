@@ -5,6 +5,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.247.0] — 2026-12-21 · *Spindle*
+
+**Patching → Feature upgrades: a console page for 0.245's feature upgrade policies and each device's eligibility. It lists the policies with their status and last window, proposes one for eligible devices, and shows the nine checks per device; wherever a policy appears it shows the server's own sentence that nothing is installed (§246, `pm.feature-upgrade-console`).**
+
+**Why.** 0.245 (§242) added feature upgrade policies (`GET`/`POST /patching/feature-upgrades`, `GET /patching/feature-upgrades/eligibility`, the ordinary policy detail and revoke) with no page: a technician could not see which devices could take Windows 11, propose a policy or read what its windows recorded without calling the API. The ordinary policy page opened a feature upgrade policy as if it were a patch policy, with a *Classes: Upgrades* row, staging, restart and deployment sections, and the *Fixture-tested only* note about installing updates, which read as though it installed the upgrade.
+
+**What it is** (`apps/web/app/(app)/patching/feature-upgrades/page.tsx`, `components/patching/feature-upgrades.tsx`, `lib/feature-upgrades.ts`; a tab of the Patching hub, Advanced mode, with *View devices*):
+- **The server's sentence, as sent.** The list, the eligibility read and the detail all carry `unvalidated` (`FEATURE_UPGRADE_UNVALIDATED`). The page draws it at the top, on every policy row, in the form, in the confirmation and on the policy's own page, and only once a response carried it. No web file holds a copy, so the page cannot drift from what the server does.
+- **Policies.** Status as a `StatusBadge` word: *Awaiting approval*, *Approved*, *Expired*, *Revoked*, *Rejected*. *Approved* uses the info tone, not success, because nothing runs under an approved one. Then the target, device count, window, expiry, next window and the last window's outcome, which is the server's `code` (`feature_upgrade_unvalidated`), its message, and each device *Eligible* or *Not eligible* with the server's reasons.
+- **Eligibility.** Per target release, every device the viewer can see, with an *Out of servicing* badge and its detail, and the nine checks, each *Pass*, *Fail* or *Unknown* with the server's reason. Unknown is never drawn as a pass.
+- **Proposing.** Drawn to a Platform Admin, a Business Owner, a technician or `actions:request`; the API's high-risk decision per device is unchanged. Only devices eligible now can be ticked. *Add from group* reads a device group's members once (`/endpoints/list?groupId=`) and adds only the eligible ones, saying how many were left out; the document still names exact devices. Name, release, window, expiry 1–90 days (no *never*) and reason. It asks with `useConfirm` (quoting the server's sentence), then the route's fresh sign-in. A refusal is the server's code and words, with each device's reasons for `FEATURE_UPGRADE_INELIGIBLE`.
+- **The policy page** draws a `feature_upgrade` policy as one: target, window, reason, approvers, devices, digest and its windows' outcomes, with no class, staging, restart, device-state or deployment rows. Revoke is the ordinary route (still `window.prompt`, see below).
+
+**Owner decision.** The form sends no restart rule, so the document carries `reboot: "never"`. 0.245's API also accepts `if_required_in_window`, which nothing uses while nothing installs. Offering it would put a restart control on a page where nothing can restart; say if it should be there.
+
+**No API change.** No route, DTO, migration or step-up key moved. Migration 0194, reserved for this release, is unused.
+
+**Debugging.** If the page shows no sentence at the top, neither the list nor the eligibility read answered (the error is in the card that asked). A device you expected to tick is not eligible for the chosen release: open its checks under *Eligibility*. *Offered by Windows Update: Unknown* is the usual reason (see 0.245). *Add from group* says *Added 0* when none of the group's members is eligible.
+
+**Tests** (scratch API and database only, no approval signer, no Windows device):
+- `unit-feature-upgrades.mjs` (new, CI) passes 44/0: the page's target releases, nine check ids and limits (90 days, 25 devices) read from the API's own source; every status a word, none saying an upgrade happened, *Approved* not a success; Unknown (and any unrecognised state) never drawn as a pass; who is drawn the form; a group adds only eligible members once and counts the rest; the form's bounds; a refusal is the server's code, message and per-device reasons. It loads the module from a `data:` URL, not `new Function`.
+- `e2e-ui.mjs` gains `featureUpgradesUi` (in the main flow, and `UI_SECTIONS=feature-upgrades` for debugging), run with `UI_SECTIONS=feature-upgrades` on a scratch database: **36 checks in each of desktop/light, desktop/dark, phone/light and phone/dark, all passing (144), and axe clean on every page view (the new page, the policy page and the proposal's confirmation, 0 violation nodes against the zero baseline).** It covers the server's sentence (read from `patch-policy.ts`, never typed in) at the top, on each of four seeded policies (one per status) and on the policy page; the approved policy's last window (`feature_upgrade_unvalidated`, its message, the device judged); a device that reported every fact passing all nine checks; one already on 24H2 failing *Windows release* with the server's reason and the rest *Unknown*; only the eligible device offered; *Add from group* adding nothing from a group whose only member is not eligible; the confirmation (with axe), Cancel sending nothing, then step-up and the server's `APPROVAL_SIGNER_NOT_CONFIGURED` with nothing created; no claim that an upgrade ran; no sideways scroll at 375 px; and a Business User with View devices only shown everything and offered no form. The run as a whole reports 149 passed, 3 failed, and the three are the suite's own partial-run markers (the partial-run flag, *axe scanned 12 page views* below its full-run minimum, and the MSA readiness check that needs the device pages this section does not open).
+- Not run: the full `e2e-ui.mjs` (every section) — NOT RUN here (CI runs it); the run above found its first two attempts' fixture mistakes (a posture `sizeBytes` that overflowed `<<`, a device with no inventory date) and the allow-filter's URL parsing, all in the test, none in the page.
+- `unit-nav-model.mjs` 3418/0 (the new entry is in `docs/NAVIGATION_MIGRATION.md` and L3 of the workspaces), `unit-a11y.mjs` 143/0, `check-design-tokens.mjs` 160/0, `check-terminology.mjs` clean, full `eslint .` in apps/web and apps/api with `--max-warnings 0` clean, `tsc --noEmit` (web) clean, `next build --webpack` and `nest build` succeed.
+- `check-security-invariants.mjs` gains §246 (six checks) and passes. Shown failing: with *The device upgraded.* added to the component the claims check fails; with a row's server sentence replaced by a typed copy, the sentence check fails too.
+- Not shown failing on the old code: the page is new, so neither suite can load against 0.246.1. Not run: `e2e-patch-policies.mjs` and the other API suites (no API file changed), Semgrep registry packs (NOT RUN: local Semgrep 1.56 cannot load them), gitleaks, a real approval signer, any Windows device.
+
+**Found, not fixed.** `ux.patching-reason-prompts`: Revoke on a policy, Retire on a company-wide policy and pause, resume and cancel on a deployment ask with `window.prompt`, not the console's dialog; `useConfirm` has no text field. `docs.changelog-stray-merge-markers`: this file carries `||||||| parent of …` lines from stacked conflict resolutions (9 on main, 20 on this stack) that no check catches.
+
+**Roadmap.** `pm.feature-upgrade-console` is complete, with automated tests; readiness none (no real signer or Windows device). The competitive row for feature upgrades gains the page as evidence; its status stays partial (nothing installs, `pm.feature-upgrade-agent-install`).
+
+A minor release: a new page.
+
+Roadmap: `pm.feature-upgrade-console` (complete, automated), `ux.patching-reason-prompts` (new, not started), `docs.changelog-stray-merge-markers` (new, not started)
+
+---
+
 ## [0.246.1] — 2026-12-20 · *Halyard*
 
 **The support invitations list says why an invitation was revoked, who did it and when: by hand, by offboarding, or by a loss of access and which one. A name is shown only where the viewer already sees that person (§245, `ra.support-invitations-revoke-reason-shown`).**
