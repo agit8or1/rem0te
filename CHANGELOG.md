@@ -5,6 +5,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.248.0] — 2026-12-21 · *Spindle*
+
+**A capacity matrix: one command runs 100, 500, 1,200 across 60 customers, 5,000, 10,000 and 25,000 simulated endpoints through the existing heartbeat and console benchmarks, against a scratch stack only, and writes a JSON result and a report that label every figure simulated. The first runs, at 100, 500 and 1,200 / 60 on the shared host, are recorded; 5,000 and up are NOT RUN, because they need a dedicated machine (§247, `ops.capacity-matrix`).**
+
+**What was missing.** `bench-heartbeat.mjs` and `bench-console.mjs` were run by hand, one size at a time, with their output read off the terminal. Heartbeats had been measured at 1,000 and 5,000 only, always in one business; the console at 1,200 with one customer per 30 devices (40, not the 60 the owner's shape asks for), and that 1,200 run was never kept. So the sizing calculator (0.239) had to call 1,200 *interpolated*, and nothing said whether its assumptions still held for the current build.
+
+**What it is.** `apps/api/scripts/capacity-matrix.mjs --matrix local|full|large|ci|<ids>` runs each named size through the two benchmarks. It simulates nothing itself: there is no second simulator. Both benchmarks gained:
+- `BENCH_CUSTOMERS`;
+- a JSON output carrying the database's size (before, after the fixtures, after the warm-up), the API's idle, steady and peak memory, and its CPU over the console reads;
+- `BENCH_EXACT` (console: each `BENCH_ONLY` entry names one read exactly);
+- a SIGTERM handler that stops the benchmark's API and removes its fixtures.
+
+`bench-heartbeat`'s ceiling rose from 10,000 to 25,000 endpoints. For each size the harness records heartbeat throughput and p50 / p95 / p99 latency, API and PostgreSQL CPU and transactions per heartbeat, API memory, database growth and the console's thirteen key reads. It sets them beside what `apps/web/lib/sizing.ts` assumes at that size and says where they are more than 25% apart. The pure parts (sizes, guards, memory floor, summary, report) are `apps/api/scripts/lib/capacity.mjs`.
+
+**What it refuses (§247).** A load generator on a host shared with production is the risk, so:
+- the database name must contain `scratch` (a `test` database, which the benchmarks accept, is not enough);
+- the benchmarks' API may not take port 3001, 3000, 443 or another production or shared port;
+- an API URL must be http on loopback (https, a deployed server, is refused).
+
+It checks all of this before opening a database connection. `/proc/meminfo` is read every second, and below 1.5 GB of MemAvailable the size's process group gets SIGTERM, the size is ABORTED and the rest are NOT RUN. The floor can be raised, never lowered, and an unreadable figure stops the run. Each size runs under `flock` on the heavy lock, `nice -n 19` and `ionice -c3`. 5,000, 10,000 and 25,000 need `--dedicated-host`, 16 GB (32 GB for 25,000) and no production service on the host; otherwise they are NOT RUN, with the reason. A size not run has no figures and is never a pass.
+
+**The first runs (simulated, 2026-12-21, shared 16 vCPU / 8 GB host with production running).**
+- **Heartbeats:** at 1,200 across 60 customers, 105 a second against the 6.7 needed, p95 175–185 ms, 43.7–45.3 ms of API CPU and 23.1–23.6 transactions per heartbeat. At 500, 53–97 a second (the first round ran while the host was busy). At 100, 97–100 a second.
+- **Database growth through the warm-up:** 20.0 KB per endpoint at 1,200.
+- **Console reads at 1,200:** 24–154 ms median (the 200-row device list is the slowest).
+
+Every figure and its table is in `docs/server-sizing.md` *The capacity matrix (0.248)* and `docs/capacity-results.json`.
+
+**Where it disagrees.**
+- **API memory.** The API held ≈ 700 MB in the steady rounds at 500 and at 1,200 (peak 712–717 MB in the warm-up), against the calculator's 405 and 513 MB. Those interpolate 0.34's 510 MB at 1,000.
+- **API CPU below 1,000.** The runs measured 48–78 ms per heartbeat at 100 and 500, where the calculator holds 35–39 ms flat below 1,000.
+- **What agrees.** Throughput and transactions agree at 1,200.
+
+The calculator is not changed here: recalibrating it is its own decision (`ops.sizing-recalibrate`). Its RAM recommendations still cover the measured memory.
+
+**Not here.** No size above 1,200 has run through the harness (`ops.capacity-large-runs`, blocked on a dedicated machine). No CI job runs a size (`ops.capacity-ci-run`): CI runs only `unit-capacity-matrix.mjs`, which checks the guards, the floor, the plan and the labels. Nothing here is a real endpoint, a real network, a lab result or production evidence.
+
+Roadmap: `ops.capacity-matrix` (substantial, automated, none), `ops.capacity-large-runs` (new, planned), `ops.capacity-ci-run` (new, planned), `ops.sizing-recalibrate` (new, planned)
+
+---
+
 ## [0.247.0] — 2026-12-21 · *Spindle*
 
 **Patching → Feature upgrades: a console page for 0.245's feature upgrade policies and each device's eligibility. It lists the policies with their status and last window, proposes one for eligible devices, and shows the nine checks per device; wherever a policy appears it shows the server's own sentence that nothing is installed (§246, `pm.feature-upgrade-console`).**

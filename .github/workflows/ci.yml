@@ -213,6 +213,14 @@ jobs:
       - name: Server sizing calculator (unit)
         run: node apps/web/scripts/unit-sizing.mjs
 
+      # The capacity matrix (0.248, §247): the harness refuses a database
+      # without "scratch", port 3001 and https, aborts below 1.5 GB of
+      # MemAvailable, leaves 5,000 and up NOT RUN on a shared host, and its
+      # report and JSON label every figure simulated. Pure; the runs
+      # themselves are by hand on a scratch stack, never here.
+      - name: Capacity matrix harness (unit)
+        run: node apps/api/scripts/unit-capacity-matrix.mjs
+
       # The verified Linux and macOS command (0.212, §207): the console's and
       # the public API's text agree, hostile values give no command, and the
       # public /download page offers it. Pure, transpiled; no build needed.

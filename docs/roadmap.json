@@ -7853,10 +7853,45 @@
       "area": "releases",
       "title": "Repeatable capacity runs from 100 to 25,000 simulated endpoints, including 1,200 across 60 customers",
       "docs": "docs/server-sizing.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Benchmarks exist at 1,200 and 5,000 and are run by hand; the other sizes and the 60-customer shape are not. Built in 0.248 (§247): apps/api/scripts/capacity-matrix.mjs runs a named matrix (100, 500, 1,200 across 60 customers, 5,000, 10,000, 25,000) through the existing bench-heartbeat.mjs and bench-console.mjs (no second simulator; both gained BENCH_CUSTOMERS, JSON output with database size and API memory and CPU, and a SIGTERM clean-up; bench-heartbeat's ceiling rose from 10,000 to 25,000), and writes a JSON result and a markdown report that label every figure simulated, with host, commit and date, and compare each with the sizing calculator. It refuses a database without \"scratch\", port 3001 and the other production ports, https and a non-loopback API; aborts below 1.5 GB MemAvailable; runs each size under flock, nice -n 19 and ionice -c3; and leaves 5,000 and up NOT RUN without --dedicated-host, enough memory and no production on the host. Run on 2026-12-21 on the shared 8 GB host at 100, 500 and 1,200 / 60 (docs/server-sizing.md \"The capacity matrix\", docs/capacity-results.json; simulated): 105 heartbeats/s at 1,200 against 6.7 needed, p95 175–185 ms, 43.7–45.3 ms API CPU and 23.1–23.6 transactions per heartbeat, API ≈ 700 MB steady (the calculator assumes 513: ops.sizing-recalibrate). Graded substantial, not complete: 5,000, 10,000 and 25,000 are defined but have never run through it (ops.capacity-large-runs). Testing automated covers the harness's guards and report only (unit-capacity-matrix.mjs, CI); no CI job runs a size (ops.capacity-ci-run). Readiness none: simulated runs are neither lab nor production evidence.",
+      "release": "0.248",
+      "tests": [
+        "apps/api/scripts/unit-capacity-matrix.mjs"
+      ]
+    },
+    {
+      "id": "ops.capacity-large-runs",
+      "area": "releases",
+      "title": "Capacity matrix runs at 5,000, 10,000 and 25,000 simulated endpoints on a dedicated machine",
+      "docs": "docs/server-sizing.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Benchmarks exist at 1,200 and 5,000 and are run by hand; the other sizes and the 60-customer shape are not."
+      "note": "Found in 0.248 (ops.capacity-matrix): the harness defines and can run 5,000, 10,000 and 25,000 (`--matrix large --dedicated-host`), but refuses them on the shared 8 GB host that runs production, so none has been run through it. Heartbeat load above 5,000 is still unmeasured, and the sizing calculator still extrapolates past 5,000.",
+      "blockedBy": "A dedicated machine with no production service: 16 GB for 5,000 and 10,000, 32 GB for 25,000 (docs/server-sizing.md \"The capacity matrix\")."
+    },
+    {
+      "id": "ops.capacity-ci-run",
+      "area": "releases",
+      "title": "A scheduled CI run of the capacity matrix's 100 size",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.248 (ops.capacity-matrix): CI runs only the harness's unit test (guards and report); no workflow runs even the 100 size against a scratch stack. If added: workflow_dispatch or weekly only, never per push, figures labelled simulated and as a shared GitHub runner's."
+    },
+    {
+      "id": "ops.sizing-recalibrate",
+      "area": "releases",
+      "title": "Recalibrate the sizing calculator from the capacity matrix's measured figures",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.248 (ops.capacity-matrix): the first simulated runs disagree with apps/web/lib/sizing.ts by more than 25% on API memory (≈ 700 MB steady at 500 and 1,200 against 405 and 513 MB assumed, from 0.34's 510 MB at 1,000) and on API CPU per heartbeat below 1,000 (48–78 ms measured at 100 and 500 against 35–39 ms held flat). The calculator and unit-sizing.mjs still reproduce the older figures; changing the coefficients, and what the RAM tiers recommend, is a decision of its own (docs/server-sizing.md \"Where it disagrees\")."
     },
     {
       "id": "ux.groups-search-views",

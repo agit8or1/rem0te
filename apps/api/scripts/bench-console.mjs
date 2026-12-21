@@ -29,13 +29,20 @@
  *
  * Run (port 4141 by default):
  *   DATABASE_URL=…/rem0te_<x>_test BENCH_DEVICES=5000 node scripts/bench-console.mjs
- * BENCH_OUT=<file> also writes the results as JSON. BENCH_KEEP=1 leaves the
+ * BENCH_OUT=<file> also writes the results as JSON.
+ *
+ * 0.248 (ops.capacity-matrix, scripts/capacity-matrix.mjs): BENCH_CUSTOMERS
+ * sets the number of customers (default one per 30 devices), BENCH_EXACT=1
+ * makes each BENCH_ONLY entry name one read exactly ("page: label") instead
+ * of a fragment, and the JSON carries the database's size before and after
+ * the fixtures and the API's CPU time over the timed reads. SIGTERM (the
+ * harness's low-memory abort) stops the API and removes the fixtures. BENCH_KEEP=1 leaves the
  * fixtures for profiling and prints their tag; BENCH_CLEANUP=<tag> removes
  * them and does nothing else.
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -114,7 +121,8 @@ const UPDATES = [{ title: '2026-11 Cumulative Update for Windows 11', kb: 'KB509
 async function fixtures() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
-  const C = Math.max(2, Math.round(N / 30));
+  // 0.248: BENCH_CUSTOMERS (the capacity matrix's 1,200 across 60), else one per 30 devices.
+  const C = process.env.BENCH_CUSTOMERS ? Math.max(1, Math.min(N, Number(process.env.BENCH_CUSTOMERS) || 1)) : Math.max(2, Math.round(N / 30));
   const customers = [];
   for (let c = 0; c < C; c++) customers.push(await prisma.customer.create({ data: { tenantId: tenant.id, name: `${TAG} Customer ${String(c).padStart(3, '0')}` } }));
   created.customers.push(...customers.map((c) => c.id));
@@ -270,6 +278,7 @@ let snapshotName = 'read';
 // 0.195: a `|`-separated list of label fragments, matched case-insensitively as
 // plain text: not a regular expression built from the environment (Semgrep regex-dos).
 const ONLY = process.env.BENCH_ONLY ? process.env.BENCH_ONLY.toLowerCase().split('|').map((s) => s.trim()).filter(Boolean) : null;
+const EXACT = process.env.BENCH_EXACT === '1';
 async function measure(cookie, p, { rounds = ROUNDS, expect = 200 } = {}) {
   const ok = (st) => (Array.isArray(expect) ? expect.includes(st) : st === expect);
   const one = async () => {
@@ -290,7 +299,10 @@ async function measure(cookie, p, { rounds = ROUNDS, expect = 200 } = {}) {
   return { ...stats(xs), bytes: warm.bytes, status: warm.status };
 }
 
-async function cleanup() {
+// Once only: SIGTERM and the normal end may both ask for it.
+let cleaning = null;
+function cleanup() { cleaning ??= cleanupOnce(); return cleaning; }
+async function cleanupOnce() {
   if (REUSE) return;
   if (process.env.BENCH_KEEP === '1' && !process.env.BENCH_CLEANUP) { console.log(`\nfixtures kept: BENCH_CLEANUP=${TAG} removes them`); return; }
   if (process.env.BENCH_CLEANUP) {
@@ -319,9 +331,25 @@ async function cleanup() {
   }
 }
 
+async function dbBytes() {
+  const [r] = await prisma.$queryRaw`SELECT pg_database_size(current_database())::bigint AS b`;
+  return Number(r.b);
+}
+/** utime+stime of a process, ms (0.248: the API's CPU over the timed reads). */
+function cpuMs(pid) {
+  try {
+    const f = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const rest = f.slice(f.lastIndexOf(')') + 2).split(' ');
+    return ((Number(rest[11]) + Number(rest[12])) * 1000) / CLK_TCK;
+  } catch { return null; }
+}
+const CLK_TCK = Number(execFileSync('getconf', ['CLK_TCK']).toString().trim()) || 100;
+
 async function main() {
   const t0 = performance.now();
+  const dbBefore = await dbBytes();
   const f = REUSE ? await reused() : await fixtures();
+  const dbAfterFixtures = await dbBytes();
   if (SNAPSHOT) mkdirSync(SNAPSHOT, { recursive: true });
   f.seconds = Math.round((performance.now() - t0) / 1000);
   console.log(`fixtures: ${N} devices, ${f.customers.length} customers, ${f.sites.length} sites, ${f.open} open and ${f.resolved} resolved alerts (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
@@ -380,11 +408,13 @@ async function main() {
     ['Elsewhere', [['Customers', '/businesses'], ['Onboarding', '/onboarding'], ['Report schedules', '/reports/schedules']]],
   ];
   const results = [];
+  const cpu0 = cpuMs(api.pid);
+  const tReads = performance.now();
   for (const [page, reads] of PAGES) {
     console.log(`\n${page}`);
     for (const [label, p, opts] of reads) {
       // 0.179: BENCH_ONLY times only the reads whose label matches (0.195: plain fragments, `A|B`).
-      if (ONLY && !ONLY.some((f) => `${page}: ${label}`.toLowerCase().includes(f))) continue;
+      if (ONLY && !ONLY.some((f) => (EXACT ? `${page}: ${label}`.toLowerCase() === f : `${page}: ${label}`.toLowerCase().includes(f)))) continue;
       snapshotName = `${page} ${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       // An unexpected answer is recorded and the run goes on, so one refusal never loses every later figure.
       let m;
@@ -397,11 +427,22 @@ async function main() {
       console.log(`  ${label.padEnd(38)} p50 ${m.median.toFixed(0).padStart(5)} ms  p95 ${m.p95.toFixed(0).padStart(5)} ms  n=${m.samples}  ${m.status}  ${(m.bytes / 1024).toFixed(1).padStart(8)} KB`);
     }
   }
+  const cpu1 = cpuMs(api.pid);
+  const readsSeconds = (performance.now() - tReads) / 1000;
+  const apiCpuMs = cpu0 != null && cpu1 != null ? cpu1 - cpu0 : null;
   const peakRssMb = apiPeakRssMb();
   console.log(`\nAPI peak resident memory: ${peakRssMb ?? '?'} MB`);
   const host = { cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model ?? null, memGb: Math.round(os.totalmem() / 2 ** 30), load: os.loadavg().map((x) => Number(x.toFixed(2))), node: process.version };
-  if (process.env.BENCH_OUT) writeFileSync(process.env.BENCH_OUT, JSON.stringify({ date: new Date().toISOString(), devices: N, customers: f.customers.length, rounds: ROUNDS, exportRounds: EXPORT_ROUNDS, openAlerts: f.open, resolvedAlerts: f.resolved, fixtureSeconds: f.seconds, peakRssMb, host, results }, null, 2) + '\n');
+  if (process.env.BENCH_OUT) writeFileSync(process.env.BENCH_OUT, JSON.stringify({ date: new Date().toISOString(), devices: N, customers: f.customers.length, rounds: ROUNDS, exportRounds: EXPORT_ROUNDS, openAlerts: f.open, resolvedAlerts: f.resolved, fixtureSeconds: f.seconds, peakRssMb, apiCpuMs, readsSeconds, dbBytes: { before: dbBefore, afterFixtures: dbAfterFixtures }, host, results }, null, 2) + '\n');
 }
+
+// 0.248: the capacity harness's low-memory abort sends SIGTERM to the whole process group.
+let stopping = false;
+process.on('SIGTERM', () => {
+  if (stopping) return; stopping = true;
+  console.error('SIGTERM: stopping the API and removing the fixtures');
+  stopApi().then(() => cleanup()).catch(() => {}).finally(() => prisma.$disconnect().finally(() => process.exit(143)));
+});
 
 let code = 0;
 try { if (!process.env.BENCH_CLEANUP) await main(); } catch (e) { console.error(e); code = 1; } finally {

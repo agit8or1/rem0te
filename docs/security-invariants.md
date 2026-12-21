@@ -8977,4 +8977,35 @@ Proof: `unit-feature-upgrades.mjs` (CI) and `e2e-ui.mjs`'s `featureUpgradesUi`
 is new, so neither was run against 0.246.1. This script checks each rule above
 in the source.
 
+§247 (0.248) is the capacity matrix (`ops.capacity-matrix`): one command,
+`apps/api/scripts/capacity-matrix.mjs`, runs the named sizes (100, 500, 1,200
+across 60 customers, 5,000, 10,000, 25,000 simulated endpoints) through the
+existing `bench-heartbeat.mjs` and `bench-console.mjs` and writes a JSON
+result and a markdown report. It is a load generator, so what it may touch,
+and what its figures may claim, are the protections:
+- **A scratch stack only** (`checkTarget`): the database name must contain
+  `scratch` (a `test` database the benchmarks accept is not enough here); the
+  benchmarks' API port may not be 3001, 3000, 443 or another production or
+  shared port; an API URL must be http on loopback, so https (a deployed
+  server) is refused. The harness checks before it opens a database
+  connection or starts anything.
+- **It never starves a shared host.** MemAvailable is read every second; below
+  1.5 GB (a floor that can be raised, never lowered, and that fails closed
+  when unreadable) the size's process group gets SIGTERM, each benchmark stops
+  its API and removes its fixtures, the size is ABORTED and the rest are NOT
+  RUN. Each size runs under `flock` on the heavy lock, `nice -n 19` and
+  `ionice -c3`. 5,000 and up need `--dedicated-host`, enough memory and no
+  production on the host (port 3001 answering, or `/opt/reboot-remote`);
+  otherwise they are NOT RUN with the reason.
+- **Every figure is labelled simulated**: the report's title, every figure
+  table's Basis column and its closing section, and the JSON's `basis` and
+  `realEndpoints: false`, on every size. A size not run is NOT RUN, never a
+  pass. `docs/capacity-results.json`, the first runs, holds to the same.
+
+Proof: `unit-capacity-matrix.mjs` (CI) refuses each bad target, holds the
+floor, plans the large sizes NOT RUN on a shared host, and checks the
+report's and the JSON's labels; the first runs (100, 500, 1,200 across 60 on
+the shared 8 GB host) are recorded in server-sizing.md. This script checks
+each rule above in the source and the recorded results.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

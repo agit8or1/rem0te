@@ -4708,15 +4708,16 @@
    "phase": "P9",
    "area": "Scale",
    "capability": "capacity test: 100 simulated endpoints",
-   "status": "partial",
+   "status": "simulated",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/server-sizing.md \"The short answer\" (50 and 250 rows estimated)",
-    "apps/api/scripts/bench-console.mjs (BENCH_DEVICES min 100)"
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247)",
+    "docs/capacity-results.json; docs/server-sizing.md \"The capacity matrix (0.248)\"",
+    "apps/api/scripts/unit-capacity-matrix.mjs (CI: guards and report only)"
    ],
-   "notes": "Tooling can run at 100, but no run at 100 is recorded; the 50/250-device sizing rows are estimates.",
+   "notes": "Run through the capacity matrix on 2026-12-21 on the shared 8 GB host (simulated): 97–100 heartbeats/s, p95 174–191 ms, 49–51 ms API CPU per heartbeat, API ≈ 470 MB; console key reads 19–76 ms median. Run by hand; no CI job runs it (roadmap ops.capacity-ci-run).",
    "blocker": null
   },
   {
@@ -4724,15 +4725,16 @@
    "phase": "P9",
    "area": "Scale",
    "capability": "capacity test: 500 simulated endpoints",
-   "status": "partial",
+   "status": "simulated",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/server-sizing.md",
-    "apps/api/scripts/bench-heartbeat.mjs (BENCH_ENDPOINTS up to 10,000)"
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247)",
+    "docs/capacity-results.json; docs/server-sizing.md \"The capacity matrix (0.248)\"",
+    "apps/api/scripts/unit-capacity-matrix.mjs (CI: guards and report only)"
    ],
-   "notes": "No measurement at 500 is recorded; the 250-device row is an estimate.",
+   "notes": "Run through the capacity matrix on 2026-12-21 (simulated, shared host under other load): 53–97 heartbeats/s against 2.8 needed, p95 202–389 ms, 48–78 ms API CPU per heartbeat, API ≈ 705 MB steady; console key reads 20–104 ms median.",
    "blocker": null
   },
   {
@@ -4761,11 +4763,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/server-sizing.md \"The console at 1,200 and 5,000 devices (0.108)\"",
-    "roadmap: ux.p1-16",
-    "apps/api/scripts/bench-console.mjs"
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247)",
+    "docs/capacity-results.json; docs/server-sizing.md \"The capacity matrix (0.248)\"",
+    "apps/api/scripts/unit-capacity-matrix.mjs (CI: guards and report only)",
+    "apps/api/scripts/bench-heartbeat.mjs, bench-console.mjs (BENCH_CUSTOMERS=60)"
    ],
-   "notes": "Console reads measured at 1,200 synthetic devices, but with one customer per 30 devices (40 customers), not 60. Heartbeat load was not run at this size.",
+   "notes": "0.248: heartbeats and console reads run at 1,200 across 60 customers through the capacity matrix (simulated, shared host): 105 heartbeats/s against 6.7 needed, p95 175–185 ms, 43.7–45.3 ms API CPU and 23.1–23.6 transactions per heartbeat, API ≈ 700 MB steady (the sizing calculator assumes 513: roadmap ops.sizing-recalibrate); console key reads 24–154 ms median. Not a real fleet.",
    "blocker": null
   },
   {
@@ -4779,10 +4782,11 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/server-sizing.md \"5,000 devices on one API process\", console at 5,000 (0.108)",
-    "roadmap: ux.p1-16"
+    "roadmap: ux.p1-16",
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247): defined, NOT RUN (needs a dedicated machine)"
    ],
-   "notes": "Heartbeats (49-72/s against 27.8 needed) and console reads measured. The roadmap grades ux.p1-16 validated/production on the basis of synthetic runs; production has 4 devices.",
-   "blocker": null
+   "notes": "Heartbeats (49-72/s against 27.8 needed) and console reads measured. The roadmap grades ux.p1-16 validated/production on the basis of synthetic runs; production has 4 devices. 0.248: the capacity matrix defines this size but refuses it on the shared host; it has not been run through the harness (roadmap ops.capacity-large-runs).",
+   "blocker": "A dedicated machine with no production service (16 GB; 32 GB for 25,000)."
   },
   {
    "id": "P9-scale-capacity-test-10-000-simulated-endpoints",
@@ -4795,10 +4799,11 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/server-sizing.md \"The console at 10,000 and 25,000 devices (0.174)\"",
-    "roadmap: perf.scale-10k (complete/none/none)"
+    "roadmap: perf.scale-10k (complete/none/none)",
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247): defined, NOT RUN (needs a dedicated machine)"
    ],
-   "notes": "Console reads only (333 customers). Heartbeat throughput above 5,000 is not measured (\"More than 5,000 has not been measured\").",
-   "blocker": null
+   "notes": "Console reads only (333 customers). Heartbeat throughput above 5,000 is not measured (\"More than 5,000 has not been measured\"). 0.248: the capacity matrix defines this size but refuses it on the shared host; it has not been run through the harness (roadmap ops.capacity-large-runs).",
+   "blocker": "A dedicated machine with no production service (16 GB; 32 GB for 25,000)."
   },
   {
    "id": "P9-scale-capacity-test-25-000-simulated-endpoints",
@@ -4811,10 +4816,11 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/server-sizing.md 0.174, 0.179, 0.197.4, 0.199 sections",
-    "roadmap: perf.scale-25k, perf.fleet-list-large, perf.dashboard-large, perf.reports-large"
+    "roadmap: perf.scale-25k, perf.fleet-list-large, perf.dashboard-large, perf.reports-large",
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247): defined, NOT RUN (needs a dedicated machine)"
    ],
-   "notes": "Console and report reads at 25,000 with a 2 GB heap, and refusal limits above 10k/20k/50k rows. No heartbeat/agent load at 25k; one API process cannot be scaled out.",
-   "blocker": null
+   "notes": "Console and report reads at 25,000 with a 2 GB heap, and refusal limits above 10k/20k/50k rows. No heartbeat/agent load at 25k; one API process cannot be scaled out. 0.248: the capacity matrix defines this size but refuses it on the shared host; it has not been run through the harness (roadmap ops.capacity-large-runs).",
+   "blocker": "A dedicated machine with no production service (16 GB; 32 GB for 25,000)."
   },
   {
    "id": "P9-scale-metrics-captured",
@@ -4827,9 +4833,11 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/server-sizing.md",
-    "apps/api/scripts/bench-console.mjs, bench-heartbeat.mjs, bench-group-policy.mjs"
+    "apps/api/scripts/bench-console.mjs, bench-heartbeat.mjs, bench-group-policy.mjs",
+    "apps/api/scripts/capacity-matrix.mjs (0.248, §247)",
+    "docs/capacity-results.json; docs/server-sizing.md \"The capacity matrix (0.248)\""
    ],
-   "notes": "p50/p95 per console read, heartbeats/s, API CPU ms, transactions per heartbeat, DB growth estimates. No production telemetry/metrics export (no Prometheus endpoint).",
+   "notes": "0.248: the capacity matrix captures, per size, heartbeats/s, p50/p95/p99, API and PostgreSQL CPU and transactions per heartbeat, API memory (idle, steady, peak), database growth and the console's key reads, as JSON and a report labelled simulated. p50/p95 per console read, heartbeats/s, API CPU ms, transactions per heartbeat, DB growth estimates. No production telemetry/metrics export (no Prometheus endpoint).",
    "blocker": null
   },
   {
@@ -5094,7 +5102,7 @@
     "apps/web/scripts/unit-sizing.mjs"
    ],
    "notes": "0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it.",
-   "blocker": "Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate"
+   "blocker": "Heartbeat load measured above 5,000 (ops.capacity-large-runs); the calculator recalibrated from the 0.248 capacity matrix, which disagrees on API memory (ops.sizing-recalibrate); a real fleet compared with its estimate"
   },
   {
    "id": "P10-ux-unified-endpoint-dashboard",

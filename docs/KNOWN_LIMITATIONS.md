@@ -64,7 +64,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (76)
+## Partial (74)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -135,10 +135,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | OS lifecycle reporting | A static Windows end-of-servicing table drives a Diagnostics verdict and a patch-policy explanation. No fleet-wide OS lifecycle report and no macOS/Linux lifecycle. |  |
 | P7 | integrations with security products via documented APIs | Outbound only: a documented read API (security:read) and signed security webhooks for PSA tools. No inbound integration with Defender for Endpoint, SentinelOne, CrowdStrike, Huntress or similar APIs. | Security-vendor API accounts. |
 | P7 | not misrepresented as EDR | No document or UI claims EDR, and the Center states it is read-only, but there is no explicit "this is not an EDR/AV" statement in the README, About page or Center. |  |
-| P9 | capacity test: 100 simulated endpoints | Tooling can run at 100, but no run at 100 is recorded; the 50/250-device sizing rows are estimates. |  |
-| P9 | capacity test: 500 simulated endpoints | No measurement at 500 is recorded; the 250-device row is an estimate. |  |
-| P9 | capacity test: 10,000 simulated endpoints | Console reads only (333 customers). Heartbeat throughput above 5,000 is not measured ("More than 5,000 has not been measured"). |  |
-| P9 | capacity test: 25,000 simulated endpoints | Console and report reads at 25,000 with a 2 GB heap, and refusal limits above 10k/20k/50k rows. No heartbeat/agent load at 25k; one API process cannot be scaled out. |  |
+| P9 | capacity test: 10,000 simulated endpoints | Console reads only (333 customers). Heartbeat throughput above 5,000 is not measured ("More than 5,000 has not been measured"). 0.248: the capacity matrix defines this size but refuses it on the shared host; it has not been run through the harness (roadmap ops.capacity-large-runs). | A dedicated machine with no production service (16 GB; 32 GB for 25,000). |
+| P9 | capacity test: 25,000 simulated endpoints | Console and report reads at 25,000 with a 2 GB heap, and refusal limits above 10k/20k/50k rows. No heartbeat/agent load at 25k; one API process cannot be scaled out. 0.248: the capacity matrix defines this size but refuses it on the shared host; it has not been run through the harness (roadmap ops.capacity-large-runs). | A dedicated machine with no production service (16 GB; 32 GB for 25,000). |
 | P9 | quotas | Per-key rate limits and per-customer caps on some objects. No per-tenant resource quotas (devices, storage, runs). |  |
 | P9 | worker health | The token-gated health endpoint reports DB, signer, audit sealer and the script proposal queue, but not each in-process sweep's last run or lag. |  |
 | P10 | customer health dashboard | No single customer health page: the customer page shows onboarding and settings; health comes from the dashboard's customer scope, the endpoint health report and the Security Center roll-ups. |  |
@@ -160,7 +158,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (135)
+## Simulated only (137)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -275,10 +273,12 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | posture dashboards | Center pages, scores and roll-ups per site/customer/tenant. Disagreement: ux.p1-13 claims validated/production with no evidence note, while sec.assessment-windows readiness is none and the Center's own doc says no real-fleet roll-up exists. | Collectors running on the production fleet. |
 | P7 | vendor advisory matching | MSRC build matching, NVD CVSS, CISA KEV, EPSS, NVD CPE for third-party apps and OSV for Debian/Ubuntu packages. Third-party matches are labelled "possible". | Real NVD/OSV/MSRC calls against a real fleet (network access from a lab). |
 | P7 | remediation tracking | Remediation requests per finding with states, acting from the card, closing events and retention. Fixes themselves are separate signed actions; there is no automated remediation (sec.enforcement future). |  |
+| P9 | capacity test: 100 simulated endpoints | Run through the capacity matrix on 2026-12-21 on the shared 8 GB host (simulated): 97–100 heartbeats/s, p95 174–191 ms, 49–51 ms API CPU per heartbeat, API ≈ 470 MB; console key reads 19–76 ms median. Run by hand; no CI job runs it (roadmap ops.capacity-ci-run). |  |
+| P9 | capacity test: 500 simulated endpoints | Run through the capacity matrix on 2026-12-21 (simulated, shared host under other load): 53–97 heartbeats/s against 2.8 needed, p95 202–389 ms, 48–78 ms API CPU per heartbeat, API ≈ 705 MB steady; console key reads 20–104 ms median. |  |
 | P9 | capacity test: 1,000 simulated endpoints | Heartbeat load measured at 1,000 synthetic endpoints (0.34-0.36, 0.195: 23.5-25.3 transactions per heartbeat). Benches are manual, not in CI, on a shared 8 GB host. |  |
-| P9 | capacity test: 1,200 endpoints / 60 customers | Console reads measured at 1,200 synthetic devices, but with one customer per 30 devices (40 customers), not 60. Heartbeat load was not run at this size. |  |
-| P9 | capacity test: 5,000 simulated endpoints | Heartbeats (49-72/s against 27.8 needed) and console reads measured. The roadmap grades ux.p1-16 validated/production on the basis of synthetic runs; production has 4 devices. |  |
-| P9 | metrics captured | p50/p95 per console read, heartbeats/s, API CPU ms, transactions per heartbeat, DB growth estimates. No production telemetry/metrics export (no Prometheus endpoint). |  |
+| P9 | capacity test: 1,200 endpoints / 60 customers | 0.248: heartbeats and console reads run at 1,200 across 60 customers through the capacity matrix (simulated, shared host): 105 heartbeats/s against 6.7 needed, p95 175–185 ms, 43.7–45.3 ms API CPU and 23.1–23.6 transactions per heartbeat, API ≈ 700 MB steady (the sizing calculator assumes 513: roadmap ops.sizing-recalibrate); console key reads 24–154 ms median. Not a real fleet. |  |
+| P9 | capacity test: 5,000 simulated endpoints | Heartbeats (49-72/s against 27.8 needed) and console reads measured. The roadmap grades ux.p1-16 validated/production on the basis of synthetic runs; production has 4 devices. 0.248: the capacity matrix defines this size but refuses it on the shared host; it has not been run through the harness (roadmap ops.capacity-large-runs). | A dedicated machine with no production service (16 GB; 32 GB for 25,000). |
+| P9 | metrics captured | 0.248: the capacity matrix captures, per size, heartbeats/s, p50/p95/p99, API and PostgreSQL CPU and transactions per heartbeat, API memory (idle, steady, peak), database growth and the console's key reads, as JSON and a report labelled simulated. p50/p95 per console read, heartbeats/s, API CPU ms, transactions per heartbeat, DB growth estimates. No production telemetry/metrics export (no Prometheus endpoint). |  |
 | P9 | indexing | Indexes added where benchmarks found scans; no systematic index review of all 220 models. |  |
 | P9 | pagination | Page-first device list, cursor pagination with capped limits on the public API. |  |
 | P9 | batching | Sweeps work in bounded passes and batched writes; snapshot uploads spread by SNAPSHOT_MAX_PER_MINUTE. |  |
@@ -288,7 +288,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | retry limits | Bounded retries (max two, only actions safe to repeat), bounded webhook/integration retries. |  |
 | P9 | idempotency | Idempotent outbound event ids and conditional-write claims make sweeps safe to repeat. |  |
 | P9 | backup/recovery | Manual backup/restore commands (pg_dump, config, keys) tested on disposable databases. No scheduled backup timer is installed and no off-host copy is automated. | A disposable VM for a full install, upgrade and recovery. |
-| P9 | a sizing calculator | 0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it. | Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate |
+| P9 | a sizing calculator | 0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it. | Heartbeat load measured above 5,000 (ops.capacity-large-runs); the calculator recalibrated from the 0.248 capacity matrix, which disagrees on API memory (ops.sizing-recalibrate); a real fleet compared with its estimate |
 | P10 | global search | Command palette searching devices, customers and pages within the reader's scope. No roadmap item grades it. |  |
 | P10 | saved filters | Saved device-list views and saved report filters, personal or shared with the customer. Device views have no roadmap item. |  |
 | P10 | device groups | Static device groups with priority used by monitors, patch and security policies and automation. No roadmap item grades device groups. |  |

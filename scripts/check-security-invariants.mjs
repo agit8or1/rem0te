@@ -20249,6 +20249,47 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§246 The Feature upgrades page: the server\'s sentence wherever a policy is shown, no claim that an upgrade ran (0.247)');
 }
 
+{
+  // §247 (0.248): the capacity matrix runs only against a scratch stack, stops before it starves a shared host, and labels every figure simulated.
+  const lib = read('apps/api/scripts/lib/capacity.mjs');
+  const cli = read('apps/api/scripts/capacity-matrix.mjs');
+  const fnOf = (src, from, to) => { const i = src.indexOf(from); return i < 0 ? '' : src.slice(i, src.indexOf(to, i) + to.length); };
+  const ck = fnOf(lib, 'export function checkTarget(', '\n}\n');
+  check('§247: the target guard refuses a database without "scratch", port 3001 and the other production ports, https and a non-loopback API',
+    /if \(!\/scratch\/i\.test\(name\)\) why\.push/.test(ck) && /const name = decodeURIComponent\(u\.pathname/.test(ck)
+      && /export const REFUSED_PORTS = Object\.freeze\(\[80, 443, 3000, 3001, 3201, 3202, 4000, 4001\]\);/.test(lib)
+      && /REFUSED_PORTS\.includes\(port\)\) why\.push/.test(ck) && /if \(a\.protocol === 'https:'\) why\.push\('https refused/.test(ck)
+      && /if \(!LOOPBACK\.has\(a\.hostname\)\) why\.push/.test(ck), 'lib/capacity.mjs checkTarget');
+  check('§247: the harness checks the target before anything runs, and refuses to go on when it fails',
+    /const refused = checkTarget\(\{ databaseUrl: DB, apiPort: o\.port, apiUrl: `http:\/\/127\.0\.0\.1:\$\{o\.port\}` \}\);\n\s*if \(refused\.length\) \{ for \(const r of refused\) console\.error\(`Refusing: \$\{r\}`\); process\.exit\(2\); \}/.test(cli)
+      && cli.indexOf('const refused = checkTarget(') < cli.indexOf('new PrismaClient()') && cli.indexOf('const refused = checkTarget(') < cli.indexOf("runBench('bench-heartbeat.mjs'"), 'capacity-matrix.mjs main');
+  check('§247: the memory floor is 1.5 GB, cannot be lowered, fails closed, and is watched every second with SIGTERM to the process group',
+    /export const MIN_AVAILABLE_MB = 1536;/.test(lib)
+      && /return !\(Number\.isFinite\(availableMb\) && availableMb >= Math\.max\(MIN_AVAILABLE_MB, floorMb\)\);/.test(lib)
+      && /o\.floorMb = Math\.max\(MIN_AVAILABLE_MB, Number\(v\(\)\) \|\| MIN_AVAILABLE_MB\)/.test(cli)
+      && /if \(!aborted && belowFloor\(m\.availableMb, o\.floorMb\)\) \{[\s\S]{0,300}process\.kill\(-child\.pid, 'SIGTERM'\)/.test(cli) && /\}, 1000\);/.test(cli)
+      && /detached: true/.test(cli), 'lib/capacity.mjs / capacity-matrix.mjs runBench');
+  check('§247: each size runs under flock, nice -n 19 and ionice -c3, and the larger sizes need a dedicated host with no production on it',
+    /if \(o\.lock\) cmd\.push\('flock', o\.lock\);/.test(cli) && /cmd\.push\('nice', '-n', '19'\)/.test(cli) && /cmd\.push\('ionice', '-c3'\)/.test(cli)
+      && /const productionOnHost = \(await portAnswers\(3001\)\) \|\| existsSync\('\/opt\/reboot-remote'\);/.test(cli)
+      && /if \(!size\.local\) \{\n\s*if \(!host\.dedicated\) return \{ run: false/.test(lib) && /if \(host\.productionOnHost\) return \{ run: false/.test(lib)
+      && /\{ id: '5000', endpoints: 5000, customers: 167, local: false/.test(lib) && /\{ id: '1200x60', endpoints: 1200, customers: 60, local: true/.test(lib), 'capacity-matrix.mjs / planSize / MATRIX');
+  const md = fnOf(lib, 'export function renderMarkdown(', '\n}\n');
+  const results = JSON.parse(read('docs/capacity-results.json'));
+  check('§247: every figure the report and the JSON give is labelled simulated, and the recorded results say not real endpoints',
+    /export const BASIS = 'simulated';/.test(lib) && /\*\*Every figure on this page is simulated\.\*\*/.test(md)
+      && (md.match(/\| \$\{BASIS\} \|`\);/g) ?? []).length >= 5 && /## Heartbeats \(simulated\)/.test(md) && /## Console reads \(simulated\)/.test(md)
+      && /basis: BASIS, basisText: BASIS_TEXT, realEndpoints: false/.test(lib)
+      && results.basis === 'simulated' && results.realEndpoints === false && results.sizes.every((x) => x.basis === 'simulated')
+      && results.sizes.filter((x) => !['100', '500', '1200x60'].includes(x.id)).every((x) => x.status === 'NOT RUN' && x.summary === null), 'renderMarkdown / resultJson / docs/capacity-results.json');
+  check('§247: the unit test (CI) proves the guards and the labels, and the docs say what the figures are',
+    /run: node apps\/api\/scripts\/unit-capacity-matrix\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /section\('refusal guards'\)/.test(read('apps/api/scripts/unit-capacity-matrix.mjs'))
+      && read('docs/security-invariants.md').includes('§247 (0.248)') && /## The capacity matrix \(0\.248\)/.test(read('docs/server-sizing.md'))
+      && /Every figure in it is \*\*simulated\*\*/.test(read('docs/server-sizing.md')), 'unit / ci.yml / docs');
+  console.log('\n§247 The capacity matrix: scratch only, a memory floor on a shared host, every figure simulated (0.248)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
