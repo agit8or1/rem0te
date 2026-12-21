@@ -18,7 +18,8 @@ import { publicBranding } from '../tenants/logo-url';
 import {
   CONNECT_WINDOW_MS, LIVE_STATUSES, ROW_RETENTION_MS, cleanText, connectRefusal, digestsEqual, displayName, effectiveStatus,
   expiryMinutes, hashInvitationToken, newInvitationToken, normaliseRustdeskId, publicRefusal, tokenShapeOk,
-  EXPIRY_MAX_MINUTES, EXPIRY_MIN_MINUTES, type InvitationStatus,
+  EXPIRY_MAX_MINUTES, EXPIRY_MIN_MINUTES, REVOKE_REASONS, revokeReasonText, revokerFor, storedRevokeTrigger,
+  type InvitationStatus, type RevokeReason,
 } from './invitation-policy';
 
 /** Most invitations one technician may have live (not used, expired or revoked) at once. */
@@ -89,11 +90,15 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
    * A conditional update and its audit row in one transaction: the step is
    * never taken without its record, and a refused record undoes the step
    * (AUDIT_UNAVAILABLE). Returns false when the condition no longer held.
+   * `revocation` (0.246.1, §245) is a revocation's reason and trigger,
+   * written in the same update as the status.
    */
   private async step(
     where: Prisma.SupportInvitationWhereInput, data: Prisma.SupportInvitationUpdateManyMutationInput,
     entry: Parameters<AuditService['entry']>[0],
+    revocation?: { revokeReason: RevokeReason; revokeTrigger: string | null },
   ): Promise<boolean> {
+    if (revocation) data = { ...data, ...revocation };
     return this.prisma.$transaction(async (tx) => {
       const r = await tx.supportInvitation.updateMany({ where, data });
       if (r.count !== 1) return false;
@@ -166,6 +171,9 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
       select: { id: true, tenantId: true, customerId: true, createdById: true, status: true },
     });
     let revoked = 0;
+    // 0.246.1 (§245): the reason and its trigger go on the row with the status,
+    // in the step's transaction, so the list says why without the audit log.
+    const revokeTrigger = storedRevokeTrigger(o.trigger);
     for (const row of rows) {
       if (o.onlyIfLost && await this.makerMayStillInvite(row)) continue;
       const ok = await this.step(
@@ -175,6 +183,7 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
           actorId: o.actorId ?? undefined, ip: o.actorIp,
           meta: { from: row.status, reason: o.reason, technicianId: userId, ...(o.trigger ? { trigger: o.trigger } : {}) },
         }),
+        { revokeReason: o.reason, revokeTrigger },
       );
       if (ok) revoked++;
     }
@@ -249,22 +258,66 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
       take: 50,
       select: {
         ...ROW_SELECT,
+        revokedById: true, revokeReason: true, revokeTrigger: true,
         createdBy: { select: { firstName: true, lastName: true, email: true } },
         customer: { select: { name: true } },
       },
     });
+    const names = await this.revokerNames(actor, rows);
     return rows.map((r) => {
       const status = effectiveStatus(r, now);
+      // 0.246.1 (§245): why, by whom and when, from the row itself. A row
+      // revoked before 0.246.1 has no reason and reads Revoked, nothing more.
+      const reason = (REVOKE_REASONS as readonly string[]).includes(r.revokeReason ?? '') ? r.revokeReason : null;
+      const makerName = displayName(r.createdBy);
+      const by = r.status === 'REVOKED'
+        ? revokerFor({ revokedById: r.revokedById, reason, viewerId: actor.userId, makerId: r.createdById, makerName, visibleName: r.revokedById ? names.get(`${r.revokedById}:${r.customerId}`) ?? null : null })
+        : null;
+      const revocation = r.status === 'REVOKED'
+        ? { reason, trigger: reason ? r.revokeTrigger : null, reasonText: revokeReasonText(reason, r.revokeTrigger), by, at: r.revokedAt }
+        : null;
       return {
         id: r.id, status, customerId: r.customerId, customerName: r.customer.name,
-        createdBy: { id: r.createdById, name: displayName(r.createdBy), email: r.createdBy.email },
+        createdBy: { id: r.createdById, name: makerName, email: r.createdBy.email },
         contactName: r.contactName, note: r.note, createdAt: r.createdAt, expiresAt: r.expiresAt,
         openedAt: r.openedAt, usedAt: r.usedAt, revokedAt: r.revokedAt, expiredAt: r.expiredAt, rustdeskId: r.rustdeskId,
-        sessionId: r.sessionId,
+        sessionId: r.sessionId, revocation,
         canConnect: connectRefusal(r, actor.userId, now) === null,
         canRevoke: (LIVE_STATUSES.includes(status) || status === 'USED') && (r.createdById === actor.userId || this.acl.isBusinessOwner(actor)),
       };
     });
+  }
+
+  /**
+   * The names of the people who revoked listed invitations that this viewer
+   * may see, keyed `userId:customerId` (0.246.1, §245). One query, bounded by
+   * the list's 50 rows. A Platform Admin sees everyone; otherwise only with
+   * users:view and only someone who is a member of that invitation's business,
+   * the people GET /users lists for it. The viewer and the maker are named
+   * without asking (revokerFor). Everyone else stays "an administrator".
+   */
+  private async revokerNames(
+    actor: ActorContext, rows: { status: string; revokedById: string | null; createdById: string; customerId: string }[],
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!actor.isPlatformAdmin && !this.acl.can(actor, CAP.USERS_VIEW)) return out;
+    const wanted = rows.filter((r) => r.status === 'REVOKED' && r.revokedById && r.revokedById !== actor.userId && r.revokedById !== r.createdById);
+    if (!wanted.length) return out;
+    const ids = [...new Set(wanted.map((r) => r.revokedById!))];
+    const customerIds = [...new Set(wanted.map((r) => r.customerId))];
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, firstName: true, lastName: true, email: true, memberships: { where: { customerId: { in: customerIds } }, select: { customerId: true } } },
+    });
+    const byId = new Map(users.map((u) => [u.id, u]));
+    for (const r of wanted) {
+      const u = byId.get(r.revokedById!);
+      if (!u) continue;
+      if (!actor.isPlatformAdmin && !u.memberships.some((m) => m.customerId === r.customerId)) continue;
+      const name = [u.firstName, u.lastName].map((x) => (x ?? '').trim()).filter(Boolean).join(' ') || u.email;
+      out.set(`${r.revokedById}:${r.customerId}`, name);
+    }
+    return out;
   }
 
   private async inScope(actor: ActorContext, id: string): Promise<Row> {
@@ -284,8 +337,10 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
     const ok = await this.step(
       // A link still live must still be in date; a used one stays revocable, which ends its connect window.
       { id: row.id, OR: [{ status: { in: [...LIVE_STATUSES] }, expiresAt: { gt: now } }, { status: 'USED' }] },
+      // 0.246.1 (§245): the reason on the row, with the status, in the audit row's transaction.
       { status: 'REVOKED', revokedAt: now, revokedById: actor.userId },
-      this.entry(row, 'SUPPORT_INVITATION_REVOKED', { actorId: actor.userId, ip: actor.ip, meta: { from: s } }),
+      this.entry(row, 'SUPPORT_INVITATION_REVOKED', { actorId: actor.userId, ip: actor.ip, meta: { from: s, reason: 'manual' } }),
+      { revokeReason: 'manual', revokeTrigger: null },
     );
     if (!ok) throw new ConflictException({ code: 'INVITATION_CLOSED', message: 'This invitation changed meanwhile. Refresh and try again.' });
     return { id: row.id, status: 'REVOKED' as InvitationStatus };

@@ -51,11 +51,11 @@ critical) and parameters.
 | Event log match | at least *threshold* events since the last report match *ids*, *levels* or *provider* in one of System, Application, Security, Setup | no match for *clearAfterMinutes* |
 | Restart pending | Windows has wanted a restart for *hours* | the restart happens |
 | Agent silent (0.36; recommended from 0.36.1) | RustDesk still reaches the device but its agent has not checked in for *minutes* (default 60, 30 – 10,080) | the agent checks in again |
-| Drive space, every fixed drive (0.55; recommended) | any fixed drive (C:, D:, …) the inventory reports is below *minFreePercent* (default 10) or *minFreeMb* — **one alert per drive** | that drive is 2 points above the line, or is no longer reported |
+| Drive space, every fixed drive (0.55; recommended) | any fixed drive (C:, D:, …) or, from 0.246, Linux or macOS mount point (except `/` by default) the inventory reports is below *minFreePercent* (default 10) or *minFreeMb* — **one alert per drive or mount** | that drive is 2 points above the line, or is no longer reported |
 | Not restarted (0.55) | the device has been up for *days* (default 30, 1 – 365) | it restarts |
 | Security updates outstanding (0.55; recommended) | a security or critical update has been offered for *days* (default 30, 1 – 180) | it is installed, or no longer offered |
 | Update install failed (0.55; recommended) | an update failed to install in the last *days* (default 7, 1 – 90) | it installs, or the failure is older than the window |
-| Disk forecast to fill (0.239; opt-in) | a fixed drive's stored history says it will be full within *days* (default 14, 1 – 180), drawn from the last *windowDays* (7, 14 or 30; default 14) — **one alert per drive** | space was freed, the drive stopped filling, or the forecast is a quarter beyond the line (at least two days) |
+| Disk forecast to fill (0.239; opt-in) | a fixed drive's or (0.246) a mount point's stored history says it will be full within *days* (default 14, 1 – 180), drawn from the last *windowDays* (7, 14 or 30; default 14) — **one alert per drive or mount** | space was freed, the drive stopped filling, or the forecast is a quarter beyond the line (at least two days) |
 
 An event-log monitor must name at least one of IDs, levels or provider — a
 monitor on every event in a log is a flood, not a monitor. The agent asks
@@ -168,10 +168,13 @@ update. The sweep looks at them at most every five minutes
   fixed drive), and the pass runs about every six hours. A pass older than 48
   hours is not used. **Each drive gets its own alert**, keyed
   `<monitor>:<computer>:<letter>`, so D: and E: filling up are two problems.
-  Only a single letter and a colon counts as a drive. A Linux or macOS mount
-  point is ignored, and so is a malformed entry.
+  Only a single letter and a colon counts as a drive; a malformed entry is
+  ignored. From 0.246 a Linux or macOS mount point is a volume too, with its
+  own alert — see [Linux and macOS volumes](#linux-and-macos-volumes-0246).
   - *Only these drives* narrows the monitor to the drives you name.
   - *Except these drives* leaves drives out.
+  - *Only these mount points* and *Except these mount points* do the same for
+    mounts. *Except these mount points* defaults to `/`.
   - **How it relates to Disk space.** The older *Disk space* monitor reads the
     system disk from every heartbeat, so it is quicker. The recommended
     drive-space monitor therefore leaves C: out, so a full C: is not alerted
@@ -337,8 +340,9 @@ than 120 readings are first reduced to time-bucket medians, so a pass costs at m
 
 A forecast further out than ten years says "not full within ten years" and has no date.
 
-**The alert.** One per drive letter (like Drive space; a Linux mount point is not a drive here, so Linux
-volumes get a forecast on the Performance tab but no alert). It is **raised** when the point forecast is
+**The alert.** One per drive letter, and from 0.246 one per Linux or macOS mount point (like Drive space; see
+[Linux and macOS volumes](#linux-and-macos-volumes-0246) — until 0.246 a mount point had a forecast on the
+Performance tab but no alert). It is **raised** when the point forecast is
 within *days* and its confidence is not low; its title says how many days ("PC-7: drive D: forecast full in
 about 9 days"), and its detail carries the range, the rate, the window, the readings used, the method, the
 sentence the Performance tab shows, and the drive's free and total space from the latest inventory. It
@@ -360,6 +364,74 @@ It is a trend, not a measurement: one large copy can bring the date forward, and
 readings, too short a span, a silent device, a large disk, a nearly full disk) and `e2e-disk-forecast.mjs` (a
 scratch API, synthetic volume history, a loopback webhook: raised, held in a maintenance window, recovered
 after a clean-up, closed when the monitor goes).
+
+### Linux and macOS volumes (0.246)
+
+Until 0.246, *Drive space* and *Disk forecast to fill* took drive letters only. The Linux and macOS agents
+report their volumes by mount point (`/`, `/home`, `/Volumes/Backup`), so a filling `/` on a Linux server was
+forecast on the Performance tab and never alerted. From 0.246 both monitors judge mount points too, with
+**one alert per mount**.
+
+**What the agents send, and so what is read.** Nothing new is asked of an agent. The inventory pass reports
+each volume's mount point (cut to 16 characters), its device, its filesystem type, and its total and free
+bytes. On Linux the type comes from `df -T` (none if `df` has no `-T`); on macOS from `mount`. The Linux
+agent already leaves out memory-backed and pseudo filesystems, and the macOS agent leaves out the APFS system
+volumes. Neither agent reports whether a volume is read-only.
+
+**Never a volume.** Whatever the agent sent and whatever the monitor names, these are not judged:
+
+- filesystem types `tmpfs`, `devtmpfs`, `ramfs`, `squashfs` (snaps), `overlay`, `aufs`, `proc`, `sysfs`,
+  `cgroup`/`cgroup2`, `devfs`, `autofs`, the other kernel pseudo-filesystems, `fuse.*`, and optical media
+  (`iso9660`, `cd9660`, `udf`);
+- mount points under `/proc`, `/sys`, `/dev`, `/run/user`, `/run/lock`, `/snap`, `/var/lib/docker`,
+  `/var/lib/containers`, `/private/var/vm`, and `/run` itself (not `/run/media`, where some distributions
+  mount USB drives);
+- the macOS system volumes (`/System/Volumes/…`, `/Library/Developer/…`), which share the startup disk's
+  container.
+
+**Which mounts a monitor covers.** Two parameters, beside *drives* and *exceptDrives*:
+
+| Parameter | Meaning | Drive space default | Disk forecast default |
+|---|---|---|---|
+| *mounts* (Only these mount points) | if set, only these mounts | none (every mount) | none (every mount) |
+| *exceptMounts* (Except these mount points) | leave these out | `/` | none |
+
+A monitor that names any volume, in *drives* or *mounts*, covers only the volumes it names. So a monitor
+narrowed to `D:` before 0.246 stays narrowed to D: and covers no mount, and a monitor that names `/srv/data`
+covers that mount alone. A monitor that names none covers every drive and every mount except the ones it
+leaves out.
+
+*Drive space* leaves `/` out by default for the same reason the recommended monitor leaves C: out: `/` is the
+system disk on Linux and macOS, which the *Disk space* monitor already reads on every heartbeat. Set *Except
+these mount points* to nothing to include it. *Disk forecast* covers `/` by default, because no other monitor
+forecasts it.
+
+Mount points are case-sensitive (`/Data` and `/data` are two volumes). A trailing `/` is ignored, and a mount
+point is compared on its first 16 characters, which is all the inventory keeps.
+
+**What changes for existing monitors.** A *Drive space* or *Disk forecast* monitor that named no drives now
+also covers its Linux and macOS computers' mounts (except `/` for Drive space). To keep one on Windows only,
+name its drives, or scope it to a group.
+
+**The alert key.** A Windows drive keeps exactly the key it had: `<monitor>:<computer>:<letter>`. Every
+alert open before 0.246 goes on deduplicating, clearing and escalating as before. A mount's key is
+`<monitor>:<computer>:<mount>` when the mount is made only of letters, digits, `.`, `_`, `-` and `/` and is
+at most 48 characters (`disk-forecast:<computer>:/home`). Anything else, such as a space, is
+`<monitor>:<computer>:~` followed by 16 hex characters of the mount's SHA-256. The key is stable, at most 48
+characters past the computer, and never a single letter, so a mount cannot collide with a drive.
+
+Titles say *volume*: "SRV-1: volume /home 4.0% free", "SRV-1: volume / forecast full in about 10 days". A
+drive's title still says *drive*, so an open alert's title does not change under it.
+
+**Limits.**
+
+- **Not proven on a real Linux or macOS computer.** The proof is unit tests (`unit-disk-forecast.mjs`,
+  `unit-alert-conditions.mjs`) and `e2e-disk-forecast.mjs` on a scratch database, with the volume lists
+  written as the agents write them.
+- Two mount points with the same first 16 characters (`/mnt/backup-disk1`, `/mnt/backup-disk2`) are one
+  volume: one key, one history. The agents cut the mount point before it reaches the server.
+- Neither agent reports a read-only flag. A mounted read-only disk image on a Mac (under `/Volumes`) reads as
+  full, so *Drive space* alerts on it until it is ejected; name it in *Except these mount points*.
 
 ### Automatic tickets (0.55)
 

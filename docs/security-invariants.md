@@ -8846,4 +8846,109 @@ back; a permissions change that keeps Quick Connect revokes nothing. Run
 against 0.244.0's code the suite fails 8 checks (72/8); on 0.244.1 it passes
 80/0. This script checks each rule above in the source.
 
+§242 (0.245) is feature upgrade policies (`pm.feature-upgrade-policy`). A
+feature upgrade (Windows 10 to 11, or to a later Windows 11 release) is never
+installed by an ordinary policy, and now has its own, explicit kind of the
+signed patch policy document: a signed `featureUpgrade` field (version 1,
+`windows11`, 24H2 or 25H2) and an `allow` of the Upgrades class alone.
+- **The kinds never mix.** `validatePolicyDoc`, run by the portal and by the
+  signer, refuses the Upgrades class in a document without a target, and in a
+  feature upgrade document anything else, a canary, a restart window, the
+  RustDesk-session exception and "never expires". `PolicyAllow` (ordinary
+  policies and series settings), `UpdateFilter` (plan filters) and the
+  agent's `Installable` still have no Upgrades class.
+- **Nothing runs under one.** `evaluatePolicyPlan`'s first statement refuses
+  every plan under a feature upgrade document (`feature_upgrade_unvalidated`):
+  no install of one has been validated on a real computer and the agent has
+  no path that installs one. The sweep branches to `judgeFeatureUpgrade`
+  before `propose`, and judging opens no deployment, plan or restart; it only
+  records which computers are eligible and why the others are refused.
+  `propose`, `proposeRestarts` and `goLive` refuse the kind again.
+- **Authorization is any policy's.** The route asks for a fresh sign-in
+  (`patching.policy`, and `policy.neverexpire` declared as on the ordinary
+  create route; no step-up list changed) and the signer's approval;
+  admission runs the scope and high-risk access checks on every computer,
+  refuses a signer that does not know the kind, keeps one feature upgrade
+  policy per computer, writes no member rows (it holds no computer's
+  patching), and refuses any computer that is not eligible, judged only after
+  the scope checks and before anything reaches the signer.
+- **Unknown is never eligible.** `featureUpgradeEligibility` is eligible only
+  when every check passes; a fact never collected or older than 30 days is
+  unknown. Migration 0191 holds `kind` to two values and a feature upgrade
+  policy out of every series.
+
+Proof: `unit-feature-upgrade.mjs` (CI) and `e2e-patch-policies.mjs`
+(run-e2e.sh), section *0.245 (§242)*: 63/0 and 180/0. The behaviour is new,
+so neither was run against 0.244.1 (no route, module or document field to
+load). This script checks
+each rule above in the source.
+
+
+§243 (0.246) is Linux and macOS volumes in the drive monitors
+(`mon.disk-forecast-posix-volumes`). Before it, DRIVE_FREE and DISK_FORECAST
+took drive letters only, so a filling `/` on a Linux server was forecast on
+the Performance tab and never alerted. Both now judge the mount points the
+Linux and macOS agents report, one alert per mount. The rules:
+- **A Windows drive keeps its key.** `driveKeyOf` is unchanged (the 0.55
+  check above still pins it), and `volumeKeyOf` hands every drive letter to
+  it, so every alert open before 0.246 deduplicates, clears and escalates as
+  before.
+- **A mount reaches a key only through `mountSuffix`**: the mount itself when
+  it is made of letters, digits, `.`, `_`, `-` and `/` and is at most 48
+  characters, otherwise `~` and 16 hex characters of its SHA-256. The key is
+  stable, bounded and carries no `:`; it starts with `/` or `~`, so it can
+  never be a drive letter. A reported mount must be absolute printable ASCII
+  (`MOUNT_INPUT`), or it is ignored.
+- **Pseudo and system volumes are never judged**, even when a monitor names
+  them: `tmpfs`, `squashfs`, `overlay`, `devfs`, the kernel pseudo-filesystems,
+  `fuse.*`, optical media, the `/proc` `/sys` `/dev` `/run` trees and the
+  macOS system volumes (`volume-keys.ts` `isPseudoVolume`).
+- **A monitor narrowed before 0.246 stays narrowed**: one that names any
+  volume covers only the named ones, so naming `D:` covers no mount.
+  DRIVE_FREE leaves `/` to the system-disk monitor by default.
+- **Nothing new is asked of an agent and nothing is written** but the alert;
+  the sweep reads what the inventory pass and the volume history already hold.
+
+Proof: `unit-disk-forecast.mjs` and `unit-alert-conditions.mjs` (CI): every
+letter's key equals `driveKeyOf`'s, the 0.239 and 0.55 keys and titles
+literally, mount keys plain, hashed, sanitised and bounded, the filter on
+what the agents send, the parameters. `e2e-disk-forecast.mjs` (run-e2e.sh),
+the *0.246 (§243)* sections: a Linux `/` filling raises one alert keyed
+`disk-forecast:<computer>:/`, its tmpfs and a Mac's system volume never, a
+maintenance window holds a Linux alert, a clean-up resolves it; DRIVE_FREE
+keys WIN's D: by the letter and LINUX's `/home` by the mount, leaves `/` out
+and resolves `/home` when it has room. Those checks fail against the code before 0.246
+(a mount was not a volume). No real Linux or macOS computer has raised one.
+This script checks each rule above in the source.
+
+
+§245 (0.246.1) is the reason a support invitation was revoked, shown in the
+list (`ra.support-invitations-revoke-reason-shown`). Before it, an invitation
+revoked by offboarding or a loss of access (§241) read only *Revoked*; why,
+and who did it, were in the audit log alone. Now:
+- **On the row, in the same step.** `revokeReason` (`manual`,
+  `offboarding`, `access_lost`) and `revokeTrigger` (the access-loss path) go
+  in the same conditional update as `status: REVOKED` inside `step()`, the
+  transaction that writes the `SUPPORT_INVITATION_REVOKED` row (§237). A
+  refused audit row undoes both. Migration 0193 adds the columns with no
+  backfill, and CHECKs the vocabulary: a reason only on a revoked row, one of
+  the three, and a trigger only with offboarding or a loss of access.
+- **No reason invented.** A row revoked before 0.246.1 has none and the list
+  says *Revoked* with no reason; with nobody recorded either, nobody is named.
+- **A name only where the viewer already sees that person**
+  (`revokerFor`): the viewer (*you*), the maker (named on the same row), or,
+  with `users:view`, a member of that invitation's business (a Platform
+  Admin sees everyone), looked up in one query bounded by the list's 50 rows
+  (`revokerNames`). Anyone else is *an administrator*; nobody, with a reason,
+  is *the system*.
+
+Proof: `unit-support-invitations.mjs` (CI) checks each write, the rollback,
+every trigger's words and each viewer; `e2e-support-invitations.mjs`
+(run-e2e.sh), section *0.246.1 (§245)*, shows each path's reason on a scratch
+API and database: by hand (maker and owner), offboarding, `user_moved`, and an
+expired assignment noticed by the sweep (*the system*), what a technician with
+and without `users:view` sees, a pre-0.246.1 row with no reason, the 0193
+CHECKs, and nothing of it in another business's list. This script checks each
+rule above in the source.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

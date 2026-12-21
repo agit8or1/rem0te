@@ -87,7 +87,8 @@ const J = (x) => JSON.stringify(x);
   const v = m.evaluateDrives(r, ep, { disks, collectedAt: at(-60) }, T0);
   const by = Object.fromEntries((v.drives ?? []).map((d) => [d.drive, d]));
   check('drives: every fixed drive with a letter is judged', v.verdict === 'drives' && J(Object.keys(by).sort()) === J(['C:', 'D:', 'E:', 'F:']), J(v));
-  check('drives: a Linux mount, a non-letter, an empty and an impossible drive are left out', !by['/'] && !Object.keys(by).some((k) => k.startsWith('G')) && !by['H:'] && !by['I:']);
+  // 0.246 (§243): `/` is out here because DRIVE_FREE leaves it to the system-disk monitor by default (exceptMounts), not because it is a mount.
+  check('drives: the root mount (left to the system-disk monitor by default), a non-letter, an empty and an impossible drive are left out', !by['/'] && !Object.keys(by).some((k) => k.startsWith('G')) && !by['H:'] && !by['I:']);
   check('drives: the first report of a letter wins (no duplicate)', by['D:']?.verdict === 'breach');
   check('drives: D: at 5% breaches, with the drive in the title and detail', by['D:']?.verdict === 'breach' && /drive D: 5\.0% free/.test(by['D:'].title) && by['D:'].detail.drive === 'D:' && by['D:'].detail.freeMb === 5 * 1024);
   check('drives: E: at 11% holds (between the line and the line plus 2)', by['E:']?.verdict === 'hold');
@@ -103,6 +104,39 @@ const J = (x) => JSON.stringify(x);
   check('drives: no inventory, or no drive list, is skip', m.evaluateDrives(r, ep, null, T0).verdict === 'skip' && m.evaluateDrives(r, ep, { disks: null, collectedAt: at(-1) }, T0).verdict === 'skip');
   const many = Array.from({ length: 40 }, (_, i) => ({ drive: `${String.fromCharCode(65 + (i % 26))}:`, totalBytes: GB, freeBytes: 1 }));
   check('drives: at most 26 drives per computer', m.evaluateDrives(r, ep, { disks: many, collectedAt: at(-1) }, T0).drives.length === 26);
+
+  // 0.246 (§243): Linux and macOS mount points. Each check fails against
+  // the code before 0.246, where a mount never reached a verdict.
+  const winKeys = J(v.drives.map((d) => [d.drive, d.dedupKey, d.verdict, d.title]));
+  check('drives: Windows unchanged — the letters, keys, verdicts and titles 0.55 gave', winKeys === J([
+    ['C:', 'drives:ep1234567890:C', 'ok', 'PC-1: drive C: 50.0% free'], ['D:', 'drives:ep1234567890:D', 'breach', 'PC-1: drive D: 5.0% free'],
+    ['E:', 'drives:ep1234567890:E', 'hold', 'PC-1: drive E: 11.0% free'], ['F:', 'drives:ep1234567890:F', 'ok', 'PC-1: drive F: 20.0% free'],
+  ]), winKeys);
+  const lx = [
+    { drive: '/', label: '/dev/sda2', fsType: 'ext4', totalBytes: 100 * GB, freeBytes: 2 * GB },
+    { drive: '/home', label: '/dev/sdb1', fsType: 'xfs', totalBytes: 100 * GB, freeBytes: 4 * GB },
+    { drive: '/boot/efi', label: '/dev/sda1', fsType: 'vfat', totalBytes: GB, freeBytes: GB / 2 },
+    { drive: '/run', label: 'tmpfs', fsType: 'tmpfs', totalBytes: GB, freeBytes: 1 },
+    { drive: '/snap/core22/138', label: '/dev/loop0', fsType: 'squashfs', totalBytes: GB, freeBytes: 0 },
+    { drive: '/var/lib/docker/', label: 'overlay', fsType: 'overlay', totalBytes: GB, freeBytes: 1 },
+    { drive: '/srv/x', label: 'x', fsType: 'ext4', totalBytes: 0, freeBytes: 0 },
+  ];
+  const lv = m.evaluateDrives(r, { id: 'ep1234567890', name: 'SRV-1' }, { disks: lx, collectedAt: at(-60) }, T0);
+  const lb = Object.fromEntries((lv.drives ?? []).map((d) => [d.drive, d]));
+  check('mounts: every real mount but / is judged; tmpfs, squashfs, overlay and an empty volume never', J(Object.keys(lb).sort()) === J(['/boot/efi', '/home']), J(lv));
+  check('mounts: /home at 4% breaches, keyed by the mount, titled as a volume', lb['/home']?.verdict === 'breach' && lb['/home'].dedupKey === 'drives:ep1234567890:/home' && lb['/home'].title === 'SRV-1: volume /home 4.0% free' && lb['/home'].detail.drive === '/home');
+  const withRoot = m.evaluateDrives(rule('drives', 'DRIVE_FREE', { minFreePercent: 10, exceptMounts: [] }), { id: 'ep1234567890', name: 'SRV-1' }, { disks: lx, collectedAt: at(-60) }, T0);
+  check('mounts: exceptMounts [] brings / in, under its own key', withRoot.drives.find((d) => d.drive === '/')?.dedupKey === 'drives:ep1234567890:/' && withRoot.drives.find((d) => d.drive === '/').verdict === 'breach');
+  check('mounts: a rule naming only drive letters covers no mount (a 0.55 rule narrowed to D: stays narrowed)', m.evaluateDrives(rule('d', 'DRIVE_FREE', { drives: ['D'] }), ep, { disks: lx, collectedAt: at(-60) }, T0).drives.length === 0);
+  check('mounts: a rule naming mounts covers only those', J(m.evaluateDrives(rule('d', 'DRIVE_FREE', { mounts: ['/boot/efi'] }), ep, { disks: lx, collectedAt: at(-60) }, T0).drives.map((d) => d.drive)) === J(['/boot/efi']));
+  check('mounts: the recommended DRIVE_FREE monitor (except C:) also leaves / out', !m.evaluateDrives(rule('drive-free', 'DRIVE_FREE', m.RECOMMENDED.find((x) => x.kind === 'DRIVE_FREE').params), ep, { disks: lx, collectedAt: at(-60) }, T0).drives.some((d) => d.drive === '/'));
+  const mac = [
+    { drive: '/', label: '/dev/disk3s1s1', fsType: 'apfs', totalBytes: 500 * GB, freeBytes: 10 * GB },
+    { drive: '/Volumes/Backup', label: '/dev/disk4s2', fsType: 'hfs', totalBytes: 1000 * GB, freeBytes: 30 * GB },
+    { drive: '/System/Volumes/', label: '/dev/disk3s6', fsType: 'apfs', totalBytes: 500 * GB, freeBytes: 1 },
+  ];
+  const mv = m.evaluateDrives(r, { id: 'ep1234567890', name: 'MAC-1' }, { disks: mac, collectedAt: at(-60) }, T0);
+  check('mounts: macOS — /Volumes/Backup at 3% breaches; the system volumes never', J(mv.drives.map((d) => [d.drive, d.verdict])) === J([['/Volumes/Backup', 'breach']]), J(mv));
 }
 
 // ── UPTIME_LONG ─────────────────────────────────────────────────────────────

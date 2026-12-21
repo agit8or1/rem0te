@@ -26,7 +26,12 @@
  *     invitations (account left active), audited with the reason; moving a
  *     technician to another customer revokes theirs through the access-loss
  *     listener; a maker who lost Quick Connect by a path that emitted nothing
- *     leaves a link that is refused when used; nothing else is touched.
+ *     leaves a link that is refused when used; nothing else is touched;
+ *   - 0.246.1 (§245): the list says why each one was revoked (by hand,
+ *     offboarding, a loss of access and its path, an expiry the system
+ *     noticed), who did it (a name only where the viewer already sees that
+ *     person, else "an administrator" or "the system") and when; a row from
+ *     before has no reason; the database refuses a reason on a live row.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name with scratch or test> node scripts/e2e-support-invitations.mjs
@@ -365,6 +370,96 @@ async function all() {
     const tk = tokenOf(await make(sNarrow));
     const cap = await call('PATCH', `/businesses/${A.id}/users/${tNarrow.id}/capabilities`, { cookie: sOwner.fresh, body: { capabilities: ['support:quick_connect'] } });
     check(cap.status === 200 && (await row(tk)).status === 'CREATED', 'a permissions change that keeps Quick Connect revokes nothing', msg(cap));
+  }
+
+  section('0.246.1 (§245): the list says why, who and when');
+  {
+    const listOf = async (s, q = '') => { const r = await call('GET', `/support-invitations${q}`, { cookie: s.cookie }); return r.status === 200 ? r.data : []; };
+    const entry = (list, id) => list.find((x) => x.id === id);
+    const rowById = (id) => prisma.supportInvitation.findUnique({ where: { id } });
+    const idOf = async (t) => (await prisma.supportInvitation.findFirst({ where: { tokenHash: sha(t) } })).id;
+
+    // By hand: the maker, then the owner.
+    const m1 = await idOf(tokenOf(await make(sA)));
+    const m2 = await idOf(tokenOf(await make(sA)));
+    check((await call('POST', `/support-invitations/${m1}/revoke`, { cookie: sA.cookie })).status === 200 && (await call('POST', `/support-invitations/${m2}/revoke`, { cookie: sOwner.cookie })).status === 200, 'the maker revokes one, the Business Owner another');
+    const r1 = await rowById(m1);
+    const a1 = (await audits(m1, 'SUPPORT_INVITATION_REVOKED'))[0];
+    check(r1.revokeReason === 'manual' && r1.revokeTrigger === null && r1.revokedById === tA.id && a1?.metadata?.reason === 'manual', 'the row says manual, as its audit row does', J([r1.revokeReason, a1?.metadata]));
+    const la = await listOf(sA);
+    const e1 = entry(la, m1); const e2 = entry(la, m2);
+    check(e1?.status === 'REVOKED' && e1.revocation?.reason === 'manual' && e1.revocation.reasonText === 'Revoked from the invitations list.' && e1.revocation.by?.kind === 'you' && !!e1.revocation.at,
+      'the maker\'s own list: revoked from the list, by you, with when', J(e1?.revocation));
+    check(e2?.revocation?.reason === 'manual' && e2.revocation.by?.kind === 'administrator' && e2.revocation.by.text === 'an administrator' && e2.revocation.by.name === null && !J(e2).includes('ownera'),
+      'a technician without users:view sees the owner who revoked theirs as "an administrator", never a name', J(e2?.revocation));
+    const lo = await listOf(sOwner);
+    check(entry(lo, m2)?.revocation?.by?.kind === 'you' && entry(lo, m1)?.revocation?.by?.kind === 'maker' && entry(lo, m1).revocation.by.text === 'Tess techa',
+      'the owner\'s list: theirs by you, the technician\'s by the technician, named as on the row', J([entry(lo, m2)?.revocation?.by, entry(lo, m1)?.revocation?.by]));
+
+    // Offboarding (§241's rows): the owner who ran it, and a Platform Admin.
+    const offIds = (await prisma.supportInvitation.findMany({ where: { createdById: tLeave.id, status: 'REVOKED' }, select: { id: true } })).map((x) => x.id);
+    const offRows = await Promise.all(offIds.map(rowById));
+    check(offIds.length === 3 && offRows.every((r) => r.revokeReason === 'offboarding' && r.revokeTrigger === 'offboarding'), 'offboarding wrote its reason on each of the three rows', J(offRows.map((r) => [r.revokeReason, r.revokeTrigger])));
+    const oe = offIds.map((id) => entry(lo, id));
+    check(oe.every((e) => e?.revocation?.reason === 'offboarding' && e.revocation.reasonText === 'Revoked when the technician who made it was offboarded.' && e.revocation.by?.kind === 'you'),
+      'the owner who offboarded sees each: offboarded, by you', J(oe.map((e) => e?.revocation)));
+    const ladm = await listOf(sAdmin, `?businessId=${A.id}`);
+    const ae = offIds.map((id) => entry(ladm, id));
+    check(ae.every((e) => e?.revocation?.by?.kind === 'person' && e.revocation.by.name === 'Tess ownera'), 'a Platform Admin sees the owner\'s name', J(ae.map((e) => e?.revocation?.by)));
+
+    // A loss of access (user_moved, §241's row), by a Platform Admin who is no member of A.
+    const mvId = (await prisma.supportInvitation.findFirst({ where: { createdById: tMove.id, status: 'REVOKED' } }))?.id;
+    const mvRow = await rowById(mvId);
+    check(mvRow?.revokeReason === 'access_lost' && mvRow.revokeTrigger === 'user_moved', 'the access-loss listener wrote access_lost and user_moved on the row', J([mvRow?.revokeReason, mvRow?.revokeTrigger]));
+    const mve = entry(lo, mvId);
+    check(mve?.revocation?.reason === 'access_lost' && mve.revocation.trigger === 'user_moved' && mve.revocation.reasonText === 'Revoked when the technician who made it lost access: they were moved to another business.',
+      'the list says access lost, and how, in words', J(mve?.revocation));
+    check(mve?.revocation?.by?.kind === 'administrator' && !J(mve).includes('Tess admin'), 'the owner, who cannot list the Platform Admin, sees "an administrator"', J(mve?.revocation?.by));
+    check(entry(ladm, mvId)?.revocation?.by?.kind === 'you', 'and the Platform Admin who moved them sees "you"');
+
+    // users:view: a technician who may list A's people sees the owner's name, and still not the Platform Admin's.
+    const tView = await mk('techview', A, roleUser, ['support:quick_connect', 'users:view']);
+    const sView = await signIn(tView.email);
+    const v1 = await idOf(tokenOf(await make(sView)));
+    const v2 = await idOf(tokenOf(await make(sView)));
+    check((await call('POST', `/support-invitations/${v1}/revoke`, { cookie: sOwner.cookie })).status === 200 && (await call('POST', `/support-invitations/${v2}/revoke`, { cookie: sAdmin.cookie, body: {} })).status === 200, 'the owner revokes one of theirs, the Platform Admin the other');
+    const lv = await listOf(sView);
+    check(entry(lv, v1)?.revocation?.by?.kind === 'person' && entry(lv, v1).revocation.by.name === 'Tess ownera', 'with users:view, the owner (a member of A) is named', J(entry(lv, v1)?.revocation?.by));
+    check(entry(lv, v2)?.revocation?.by?.kind === 'administrator' && !J(entry(lv, v2)).includes('Tess admin'), '…and the Platform Admin, who is no member of A, is "an administrator"', J(entry(lv, v2)?.revocation?.by));
+
+    // Rows from before 0.246.1: revoked, no reason recorded. Nothing is invented.
+    const base = { tenantId: tenant.id, customerId: A.id, createdById: tA.id, status: 'REVOKED', createdAt: new Date(), expiresAt: new Date(Date.now() + 30 * 60_000), revokedAt: new Date() };
+    const old1 = await prisma.supportInvitation.create({ data: { ...base, tokenHash: sha(`old1-${sfx}`), revokedById: ownerA.id } });
+    const old2 = await prisma.supportInvitation.create({ data: { ...base, tokenHash: sha(`old2-${sfx}`), revokedById: null } });
+    const lo2 = await listOf(sOwner);
+    const o1 = entry(lo2, old1.id); const o2 = entry(lo2, old2.id);
+    check(o1?.status === 'REVOKED' && o1.revocation?.reason === null && o1.revocation.reasonText === null && o1.revocation.trigger === null && o1.revocation.by?.kind === 'you',
+      'a row revoked before 0.246.1 reads Revoked with no reason (who is on the row, so it is said)', J(o1?.revocation));
+    check(o2?.revocation?.reason === null && o2.revocation.reasonText === null && o2.revocation.by === null, '…and with nobody recorded either, it names no one, not even "the system"', J(o2?.revocation));
+    const live = await idOf(tokenOf(await make(sA)));
+    check(entry(await listOf(sOwner), live)?.revocation === null, 'an invitation that is not revoked carries no revocation');
+
+    // The database holds the vocabulary.
+    const refused = async (fn) => { try { await fn(); return false; } catch { return true; } };
+    check(await refused(() => prisma.supportInvitation.update({ where: { id: live }, data: { revokeReason: 'manual' } })), 'the database refuses a reason on a row that is not revoked (0193 CHECK)');
+    check(await refused(() => prisma.supportInvitation.update({ where: { id: old1.id }, data: { revokeReason: 'bogus' } })), '…a reason outside the three');
+    check(await refused(() => prisma.supportInvitation.update({ where: { id: m1 }, data: { revokeTrigger: 'user_moved' } })), '…and a trigger on a revocation by hand');
+
+    // Tenant scoping: B sees none of it.
+    const lb = await listOf(sB);
+    check(![m1, m2, mvId, v1, v2, old1.id, ...offIds].some((id) => J(lb).includes(id)) && !J(lb).includes('ownera'), 'B\'s technician sees none of A\'s revocations, nor who made them');
+
+    // The system: an assignment that expires, noticed by the sweep, with nobody acting.
+    const tSys = await mk('techsys', null, null);
+    await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: tSys.id, capabilities: ['support:quick_connect'], expiresAt: new Date(Date.now() + 2_000) } });
+    const sysInv = await prisma.supportInvitation.create({ data: { tenantId: tenant.id, customerId: A.id, createdById: tSys.id, tokenHash: sha(`sys-${sfx}`), createdAt: new Date(), expiresAt: new Date(Date.now() + 100 * 60_000) } });
+    let sysRow = null;
+    for (let i = 0; i < 90; i++) { sysRow = await rowById(sysInv.id); if (sysRow.status === 'REVOKED') break; await sleep(1_000); }
+    check(sysRow?.status === 'REVOKED' && sysRow.revokeReason === 'access_lost' && sysRow.revokeTrigger === 'assignment_expired' && sysRow.revokedById === null,
+      'an expired assignment, noticed by the sweep: revoked as access lost (assignment_expired), by no one', J([sysRow?.status, sysRow?.revokeReason, sysRow?.revokeTrigger]));
+    const se = entry(await listOf(sOwner), sysInv.id);
+    check(se?.revocation?.by?.kind === 'system' && se.revocation.by.text === 'the system' && se.revocation.reasonText === 'Revoked when the technician who made it lost access: their technician assignment expired.',
+      'the list says the system revoked it, and why', J(se?.revocation));
   }
 
   section('Rate limit');

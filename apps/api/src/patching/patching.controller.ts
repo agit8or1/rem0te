@@ -77,6 +77,36 @@ export class PatchingController {
     return { success: true, data: await this.policies.create(actor, body, this.freshMethod(req)) };
   }
 
+  // ── 0.245 (§242): feature upgrade policies — a separate, explicit kind ──
+  // Proposed like any policy (a fresh sign-in, the author's reach and the
+  // high-risk access decision on every computer, two approvers on the
+  // signer), plus each computer's eligibility. Never run in this version: the
+  // sweep only judges, and the signer refuses every plan under one. Detail
+  // and revoke are the ordinary policy routes.
+
+  @ObjectScope('endpoint', 'owner')
+  @Get('patching/feature-upgrades')
+  async listFeatureUpgrades(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
+    return { success: true, data: await this.policies.listFeatureUpgrades(actor, businessId) };
+  }
+
+  @ObjectScope('filtered')
+  @Get('patching/feature-upgrades/eligibility')
+  @RateLimit(30)
+  async featureEligibility(@Actor() actor: ActorContext, @Query('businessId') businessId: string, @Query('release') release: string) {
+    return { success: true, data: await this.policies.featureEligibility(actor, { businessId, release }) };
+  }
+
+  // policy.neverexpire is declared because admit() can reach the never-expires grant; this route's DTO refuses neverExpires, so it is never asked here.
+  @StepUp('patching.policy', 'policy.neverexpire')
+  @SignedApproval('policy')
+  @Post('patching/feature-upgrades')
+  @RateLimit(10)
+  async createFeatureUpgrade(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
+    this.fresh(req);
+    return { success: true, data: await this.policies.createFeatureUpgrade(actor, body, this.freshMethod(req)) };
+  }
+
   /** 0.53: a window's description and next openings, by the signer's own functions. Pure: reads and writes nothing. */
   @ObjectScope('none')
   @AuthorizedInHandler('signed-in')

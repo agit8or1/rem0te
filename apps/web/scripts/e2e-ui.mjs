@@ -2293,6 +2293,32 @@ async function supportInvitationsUi(browser, f, vp, theme, label) {
     await used.waitFor({ timeout: 20_000 }).catch(() => {});
     check(await used.isVisible() && /Used/.test(await used.innerText()) && /123456789/.test(await used.innerText()), `${label}: the technician's list says Used, with the ID`, await used.innerText().catch(() => ''));
     await cleanCheck(page, `${label} support invitations list`);
+
+    // 0.246.1 (§245): revoked from the list (asked with useConfirm), the
+    // reason, who and when under the badge; one revoked by the system (an
+    // expired assignment, written as the listener writes it) says so.
+    const now = new Date();
+    await prisma.supportInvitation.create({ data: {
+      tenantId: f.tenant.id, customerId: f.A.id, createdById: f.owner.id, tokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+      createdAt: now, expiresAt: new Date(now.getTime() + 30 * 60_000), status: 'REVOKED', revokedAt: now, revokedById: null,
+      revokeReason: 'access_lost', revokeTrigger: 'assignment_expired',
+    } });
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await used.getByRole('button', { name: 'Revoke' }).click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Revoke this invitation\?/.test(await ask.innerText().catch(() => '')), `${label}: Revoke asks first, in a dialog`);
+    await ask.getByRole('button', { name: 'Revoke' }).click().catch(() => {});
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    const manual = page.locator('[data-revoke-reason="manual"]').first();
+    await manual.waitFor({ timeout: 20_000 }).catch(() => {});
+    const mw = (await manual.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Revoked from the invitations list\./.test(mw) && /By you, /.test(mw), `${label}: the revoked row says why and that you did it, with when`, mw);
+    const sys = page.locator('[data-revoke-reason="access_lost"]').first();
+    const sw = (await sys.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/lost access: their technician assignment expired\./.test(sw) && /By the system, /.test(sw), `${label}: one revoked by the system says so, and why`, sw);
+    await noSideScroll(page, `${label} support invitations, revoked`);
+    await shot(page, `${label}-support-invitations-revoked`);
+    await cleanCheck(page, `${label} revoked support invitations`);
   } finally {
     await ctx.close(); await pctx.close();
     await prisma.supportInvitation.deleteMany({ where: { customerId: f.A.id } }).catch(() => {});

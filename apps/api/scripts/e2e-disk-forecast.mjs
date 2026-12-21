@@ -12,9 +12,18 @@
  *   - raise: FILL (C: at 90%, a point a day: about 10 days) raises one alert
  *     keyed by monitor, computer and drive, titled with the days, its detail
  *     carrying the method, the basis, the range and the free space from the
- *     inventory; SLOW (D: at 50%, a fifth of a point a day), NEW (four
- *     readings) and LINUX ("/" filling fast: letters only) raise nothing,
- *     nor does BRAVO in a business with no monitor;
+ *     inventory; SLOW (D: at 50%, a fifth of a point a day) and NEW (four
+ *     readings) raise nothing, nor does BRAVO in a business with no monitor;
+ *   - 0.246 (§243), Linux and macOS volumes: LINUX ("/" filling fast) raises
+ *     one alert keyed by the mount (`disk-forecast:<id>:/`), titled "volume
+ *     /"; its tmpfs `/run`, filling as fast, raises nothing, nor does MAC's
+ *     APFS system volume; LHELD ("/" filling, in a maintenance window) is
+ *     raised but held; a clean-up on "/" resolves LINUX's alert; FILL's
+ *     Windows key and title are exactly 0.239's. Then Drive space
+ *     (DRIVE_FREE): WIN's D: at 5% under `drive-free:<id>:D` as before,
+ *     LINUX's /home at 3% under `drive-free:<id>:/home`, never LINUX's "/"
+ *     (left to the system-disk monitor by default) or its tmpfs; LHELD's
+ *     /data held by the window; more room on /home resolves it;
  *   - notification: the global policy's loopback webhook receives FILL's
  *     alert; HELD, filling as fast inside a maintenance window, is raised
  *     but held (suppressed) and nothing is posted about it;
@@ -24,6 +33,9 @@
  *     alert on the next forecast pass with the clean-up note, and the webhook
  *     is told it resolved; the tab then says space was freed;
  *   - removing the monitor closes HELD's alert as no longer applying.
+ *
+ * The 0.246 checks fail against the code before 0.246: there LINUX raised nothing (a
+ * mount was not a drive) and `mounts` was an unknown parameter.
  *
  * Rows are synthetic: the volume readings are written to EndpointDiskSample
  * the way MetricsService.recordDisks writes them (used percent, rounded to
@@ -172,11 +184,29 @@ async function all() {
   await history(fresh, 'C:', (x) => 90 + 3 * x, 0.8); // four readings
   const held = await mkPc('HELD', A);
   await history(held, 'C:', (x) => 92 + x); // ≈ 8 days, in a maintenance window
-  const linux = await mkPc('LINUX', A, { platform: 'Linux (Ubuntu 24.04)' });
-  await history(linux, '/', (x) => 95 + x); // a mount point, not a drive letter
+  // 0.246 (§243): volume lists as the Linux and macOS agents write them (disks_json): mount point, device, fsType, bytes.
+  const linux = await mkPc('LINUX', A, { platform: 'Linux (Ubuntu 24.04)', disks: [
+    { drive: '/', label: '/dev/sda2', fsType: 'ext4', totalBytes: 200 * GB, freeBytes: 10 * GB },
+    { drive: '/run', label: 'tmpfs', fsType: 'tmpfs', totalBytes: GB, freeBytes: 10 * 1024 * 1024 },
+    { drive: '/home', label: '/dev/sdb1', fsType: 'xfs', totalBytes: 100 * GB, freeBytes: 3 * GB },
+  ] });
+  await history(linux, '/', (x) => 95 + x); // ≈ 5 days
+  await history(linux, '/run', (x) => 95 + x); // tmpfs: never a volume
+  await history(linux, '/home', (x) => 50 + 0.1 * x); // ≈ 500 days
+  const lheld = await mkPc('LHELD', A, { platform: 'Linux (Debian 12)', disks: [
+    { drive: '/', label: '/dev/vda1', fsType: 'ext4', totalBytes: 50 * GB, freeBytes: 20 * GB },
+    { drive: '/data', label: '/dev/vdb1', fsType: 'ext4', totalBytes: 100 * GB, freeBytes: 2 * GB },
+  ] });
+  await history(lheld, '/', (x) => 92 + x); // ≈ 8 days, in a maintenance window
+  const mac = await mkPc('MAC', A, { platform: 'macOS 15.2', disks: [
+    { drive: '/', label: '/dev/disk3s1s1', fsType: 'apfs', totalBytes: 500 * GB, freeBytes: 300 * GB },
+    { drive: '/System/Volumes/', label: '/dev/disk3s6', fsType: 'apfs', totalBytes: 500 * GB, freeBytes: 10 * 1024 * 1024 },
+  ] });
+  await history(mac, '/System/Volumes/', (x) => 95 + x); // an APFS system volume: never a volume
+  const win = await mkPc('WIN', A, { disks: [{ drive: 'C:', totalBytes: 100 * GB, freeBytes: 50 * GB }, { drive: 'D:', totalBytes: 100 * GB, freeBytes: 5 * GB }] });
   const bravo = await mkPc('BRAVO', B);
   await history(bravo, 'C:', (x) => 95 + x); // no monitor in B
-  check(true, 'A: FILL (C: 90% +1/day), SLOW (D: 50% +0.2/day), NEW (4 readings), HELD (C: 92% +1/day, maintenance), LINUX ("/" filling); B: BRAVO (filling, no monitor)');
+  check(true, 'A: FILL (C: 90% +1/day), SLOW (D: 50% +0.2/day), NEW (4 readings), HELD (C: 92% +1/day, maintenance), LINUX ("/" filling, tmpfs /run filling, /home 3% free), LHELD ("/" filling, /data 2% free, maintenance), MAC (system volume filling), WIN (D: 5% free); B: BRAVO (filling, no monitor)');
 
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
@@ -208,6 +238,8 @@ async function all() {
   check(r.status === 200, 'the global policy posts to a loopback webhook (A has no policy of its own)', msg(r));
   r = await req('POST', '/monitoring/suppressions', { s: s.ownerA, body: { scope: 'endpoint', endpointId: held.id, reason: `Disk swap ${sfx}`, endsAt: new Date(Date.now() + 2 * HOUR).toISOString() } });
   check(r.status === 201 || r.status === 200, 'a maintenance window on HELD', msg(r));
+  r = await req('POST', '/monitoring/suppressions', { s: s.ownerA, body: { scope: 'endpoint', endpointId: lheld.id, reason: `Volume resize ${sfx}`, endsAt: new Date(Date.now() + 2 * HOUR).toISOString() } });
+  check(r.status === 201 || r.status === 200, 'a maintenance window on LHELD (Linux)', msg(r));
 
   section('Configuring the monitor: monitoring:configure, its bounds, audited');
   const body = (b, params = {}) => ({ scope: 'business', businessId: b.id, key: 'disk-forecast', kind: 'DISK_FORECAST', name: 'Disk forecast to fill', severity: 'WARNING', params });
@@ -218,27 +250,43 @@ async function all() {
   r = await req('POST', '/monitoring/rules', { s: s.ownerA, body: body(A, { days: 0 }) });
   check(r.status === 400, 'a zero-day line is refused (400)', msg(r));
   const t0 = new Date(Date.now() - 1000);
+  r = await req('POST', '/monitoring/rules', { s: s.ownerA, body: body(A, { mounts: ['home'] }) });
+  check(r.status === 400, '0.246: a mount point that is not absolute is refused (400)', msg(r));
   r = await req('POST', '/monitoring/rules', { s: s.ownerA, body: body(A) });
-  check(r.status === 201 && r.data?.params?.days === 14 && r.data.params.windowDays === 14 && J(r.data.params.drives) === '[]' && J(r.data.params.exceptDrives) === '[]', 'owner A adds the monitor (14 days over 14 days of history, every drive)', msg(r));
+  check(r.status === 201 && r.data?.params?.days === 14 && r.data.params.windowDays === 14 && J(r.data.params.drives) === '[]' && J(r.data.params.exceptDrives) === '[]'
+    && J(r.data.params.mounts) === '[]' && J(r.data.params.exceptMounts) === '[]', 'owner A adds the monitor (14 days over 14 days of history, every drive and every mount)', msg(r));
   const ruleA = r.data;
   const audit = await prisma.activityLog.findMany({ where: { action: 'MONITOR_RULE_CHANGED', createdAt: { gte: t0 }, customerId: A.id } });
   check(audit.length === 1 && audit[0].metadata?.kind === 'DISK_FORECAST', 'it is audited (MONITOR_RULE_CHANGED)', J(audit.map((x) => x.metadata)));
 
   section('Raise: one alert per drive forecast to fill within the line');
-  await waitFor(async () => ((await fcAlerts()).length >= 2 ? true : null));
+  await waitFor(async () => ((await fcAlerts()).length >= 4 ? true : null));
   await sleep(4000);
   const alerts = await fcAlerts();
   const by = (pc) => alerts.find((a) => a.endpointId === pc.id);
-  const aFill = by(fill), aHeld = by(held);
-  check(alerts.length === 2 && aFill && aHeld, 'two alerts: FILL and HELD; none for SLOW (≈ 250 days), NEW (4 readings), LINUX (a mount, not a letter) or BRAVO (no monitor)', J(alerts.map((a) => [a.endpointId, a.title])));
+  const aFill = by(fill), aHeld = by(held), aLinux = by(linux), aLheld = by(lheld);
+  check(alerts.length === 4 && aFill && aHeld && aLinux && aLheld, 'four alerts: FILL, HELD, LINUX and LHELD; none for SLOW (≈ 250 days), NEW (4 readings), MAC (its system volume) or BRAVO (no monitor)', J(alerts.map((a) => [a.endpointId, a.dedupKey, a.title])));
   check(aFill?.dedupKey === `disk-forecast:${fill.id}:C` && aFill.state === 'OPEN' && aFill.title === `${fill.name}: drive C: forecast full in about 10 days`, 'FILL: keyed by monitor, computer and drive; titled with the days', J(aFill && { dk: aFill.dedupKey, title: aFill.title }));
   const d = aFill?.detail ?? {};
   check(d.method === 'theil-sen' && d.windowDays === 14 && d.thresholdDays === 14 && d.daysSoonest <= d.daysToFull && d.daysToFull <= d.daysLatest && /At the last 14 days' rate/.test(d.basis) && d.freeMb === 50 * 1024 && d.totalMb === 500 * 1024, 'its detail: method, window, line, range, basis, and the free space from the inventory', J(d));
   check(aHeld?.suppressed === true, 'HELD\'s alert is raised but held by its maintenance window', J(aHeld && { suppressed: aHeld.suppressed }));
+
+  section('0.246 (§243): a Linux mount point is a volume, with one alert keyed by the mount');
+  check(alerts.filter((a) => a.endpointId === linux.id).length === 1 && aLinux?.dedupKey === `disk-forecast:${linux.id}:/` && aLinux.state === 'OPEN' && aLinux.suppressed === false,
+    'LINUX: one alert, keyed by monitor, computer and mount ("/"); its tmpfs /run (filling as fast) and its slow /home raise nothing', J(alerts.filter((a) => a.endpointId === linux.id).map((a) => a.dedupKey)));
+  check(aLinux?.title === `${linux.name}: volume / forecast full in about 5 days` && aLinux.detail?.drive === '/' && aLinux.detail?.freeMb === 10 * 1024 && aLinux.detail?.totalMb === 200 * 1024,
+    'LINUX: titled "volume /", with the free space from the inventory', J(aLinux && { title: aLinux.title, d: aLinux.detail?.drive, f: aLinux.detail?.freeMb }));
+  check(aLheld?.dedupKey === `disk-forecast:${lheld.id}:/` && aLheld.suppressed === true, 'LHELD: raised under its mount key and held by its maintenance window', J(aLheld && { dk: aLheld.dedupKey, suppressed: aLheld.suppressed }));
+  check(!alerts.some((a) => a.endpointId === mac.id), 'MAC: the APFS system volume is never a volume');
+  check(aFill?.dedupKey === `disk-forecast:${fill.id}:C` && aHeld?.dedupKey === `disk-forecast:${held.id}:C` && /: drive C: forecast full in about/.test(aHeld?.title ?? ''), 'Windows unchanged: FILL and HELD keep the 0.239 key (letter) and wording ("drive C:")');
+  r = await req('GET', `/monitoring/alerts/${aLinux.id}`, { s: s.ownerA });
+  check(r.status === 200 && /A volume \(\/\) is forecast/.test(J(r.data)), 'LINUX\'s alert opens through the API and its explanation names the volume', msg(r));
   const hook = await waitFor(async () => hooks.find((h) => h.body.includes(fill.id)) ?? null, 20_000);
   check(!!hook && JSON.parse(hook.body).alert?.kind === 'DISK_FORECAST', 'FILL\'s alert reaches the webhook', hook?.body?.slice(0, 300));
   await sleep(4000);
   check(!hooks.some((h) => h.body.includes(held.id)), 'nothing about HELD: the maintenance window held it');
+  const lhook = await waitFor(async () => hooks.find((h) => h.body.includes(linux.id)) ?? null, 20_000);
+  check(!!lhook && !hooks.some((h) => h.body.includes(lheld.id)), 'LINUX\'s alert reaches the webhook; nothing about LHELD (held)');
   r = await req('GET', `/monitoring/alerts/${aFill.id}`, { s: s.ownerA });
   check(r.status === 200 && /forecast/i.test(J(r.data)), 'the alert opens through the API, with its explanation', msg(r));
 
@@ -254,6 +302,39 @@ async function all() {
   r = await req('GET', `/endpoints/${fill.id}/metrics?range=24h`, { s: s.ownerA });
   const after = r.data?.diskForecast?.volumes?.find((v) => v.drive === 'C:');
   check(after?.status === 'insufficient' && after.reason === 'cleanup' && /space was freed recently/.test(after.text), 'the tab says space was freed and the forecast restarts', J(after));
+
+  section('0.246 (§243): recovery on a Linux mount resolves its alert, and only it');
+  await prisma.endpointDiskSample.create({ data: { endpointId: linux.id, at: new Date(), drive: '/', used: 60 } });
+  const lres = await waitFor(async () => { const a = await prisma.monitorAlert.findUnique({ where: { id: aLinux.id } }); return a?.state === 'RESOLVED' ? a : null; }, 20_000);
+  check(!!lres && lres.resolveNote === 'Cleared: space was freed on volume /; the forecast restarts from there.' && lres.resolvedById === null, 'LINUX\'s alert is resolved by the monitor, with the clean-up note naming the volume', J(lres && { note: lres.resolveNote }));
+  await sleep(4000);
+  check((await prisma.monitorAlert.count({ where: { endpointId: linux.id, kind: 'DISK_FORECAST', state: { not: 'RESOLVED' } } })) === 0, 'and no new alert is raised for LINUX after the clean-up');
+  check((await prisma.monitorAlert.findUnique({ where: { id: aLheld.id } }))?.state === 'OPEN', 'LHELD\'s alert is untouched (still open, still held)');
+
+  section('0.246 (§243): Drive space — Windows letters as before, Linux mounts by mount, / left to the system-disk monitor');
+  const dfAlerts = () => prisma.monitorAlert.findMany({ where: { kind: 'DRIVE_FREE', customerId: { in: created.businesses } }, orderBy: { firstSeenAt: 'asc' } });
+  r = await req('POST', '/monitoring/rules', { s: s.ownerA, body: { scope: 'business', businessId: A.id, key: 'drive-free', kind: 'DRIVE_FREE', name: 'Drive space', severity: 'WARNING', params: { minFreePercent: 10 } } });
+  check(r.status === 201 && J(r.data?.params?.exceptMounts) === J(['/']) && J(r.data.params.mounts) === '[]', 'owner A adds Drive space at 10%: every drive and mount, except / by default', msg(r));
+  const ruleDf = r.data;
+  await waitFor(async () => ((await dfAlerts()).length >= 3 ? true : null));
+  await sleep(4000);
+  const dfs = await dfAlerts();
+  const dk = (pc, v) => dfs.find((a) => a.dedupKey === `drive-free:${pc.id}:${v}`);
+  check(dfs.length === 3 && dk(win, 'D') && dk(linux, '/home') && dk(lheld, '/data'), 'three alerts: WIN D:, LINUX /home, LHELD /data; none for LINUX / (5% free, left to the system-disk monitor), its tmpfs /run, MAC\'s system volume or WIN C:', J(dfs.map((a) => a.dedupKey)));
+  check(dk(win, 'D')?.title === `${win.name}: drive D: 5.0% free` && dk(win, 'D').suppressed === false, 'Windows unchanged: WIN D: keyed by the letter, titled "drive D:"', J(dk(win, 'D') && { title: dk(win, 'D').title }));
+  check(dk(linux, '/home')?.title === `${linux.name}: volume /home 3.0% free` && dk(linux, '/home').suppressed === false, 'LINUX /home: keyed by the mount, titled "volume /home"', J(dk(linux, '/home') && { title: dk(linux, '/home').title }));
+  check(dk(lheld, '/data')?.suppressed === true, 'LHELD /data: raised but held by the maintenance window', J(dk(lheld, '/data') && { suppressed: dk(lheld, '/data').suppressed }));
+  const homeId = dk(linux, '/home')?.id;
+  await prisma.endpointInventory.update({ where: { endpointId: linux.id }, data: { disks: [
+    { drive: '/', label: '/dev/sda2', fsType: 'ext4', totalBytes: 200 * GB, freeBytes: 10 * GB },
+    { drive: '/run', label: 'tmpfs', fsType: 'tmpfs', totalBytes: GB, freeBytes: 10 * 1024 * 1024 },
+    { drive: '/home', label: '/dev/sdb1', fsType: 'xfs', totalBytes: 100 * GB, freeBytes: 50 * GB },
+  ], collectedAt: new Date() } });
+  const hres = homeId ? await waitFor(async () => { const a = await prisma.monitorAlert.findUnique({ where: { id: homeId } }); return a?.state === 'RESOLVED' ? a : null; }, 20_000) : null;
+  check(!!hres && hres.resolveNote === 'Cleared: volume /home has room again.', 'more room on /home resolves its alert, with a note naming the volume', J(hres && { note: hres.resolveNote }));
+  check((await prisma.monitorAlert.findFirst({ where: { dedupKey: `drive-free:${win.id}:D` } }))?.state === 'OPEN', 'WIN D: is untouched');
+  r = await req('DELETE', `/monitoring/rules/${ruleDf.id}`, { s: s.ownerA });
+  check(r.status === 200 || r.status === 204, 'owner A removes Drive space', msg(r));
 
   section('Removing the monitor closes what it raised');
   r = await req('DELETE', `/monitoring/rules/${ruleA.id}`, { s: s.ownerA });

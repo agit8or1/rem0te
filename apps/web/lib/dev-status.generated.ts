@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.244.1",
+  "version": "0.246.1",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 494,
-    "development": 88,
+    "items": 499,
+    "development": 87,
     "testing": 48,
-    "readiness": 11
+    "readiness": 10
   },
   "futureItems": 48,
-  "grades": 510,
+  "grades": 515,
   "levels": {
     "implementation": {
-      "complete": 450,
+      "complete": 452,
       "substantial": 3,
-      "partial": 0,
+      "partial": 1,
       "early": 0,
-      "not_started": 57
+      "not_started": 59
     },
     "testing": {
       "validated": 67,
-      "automated": 368,
-      "none": 75
+      "automated": 371,
+      "none": 77
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 443
+      "none": 448
     }
   },
   "platforms": [
@@ -72,25 +72,25 @@ export const DEV_STATUS = {
       "id": "remote-access",
       "title": "Remote access",
       "items": 40,
-      "development": 77,
-      "testing": 45,
+      "development": 80,
+      "testing": 46,
       "readiness": 10
     },
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 12,
-      "development": 75,
-      "testing": 47,
-      "readiness": 19
+      "items": 14,
+      "development": 71,
+      "testing": 44,
+      "readiness": 16
     },
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 23,
-      "development": 78,
-      "testing": 46,
-      "readiness": 10
+      "items": 26,
+      "development": 71,
+      "testing": 42,
+      "readiness": 8
     },
     {
       "id": "scripting",

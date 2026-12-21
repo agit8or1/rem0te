@@ -8,8 +8,11 @@
  *
  * The monitor kind is DISK_FORECAST. It is opt-in: no code or migration
  * creates one and it is never in RECOMMENDED. One alert per drive letter
- * (driveKeyOf), as DRIVE_FREE, so notification policies, maintenance
- * windows, alert quality rules and PSA tickets apply unchanged.
+ * (driveKeyOf), as DRIVE_FREE, and from 0.246 (§243) one per Linux or macOS
+ * mount point (volumeKeyOf), so notification policies, maintenance windows,
+ * alert quality rules and PSA tickets apply unchanged. A mount is called a
+ * volume in the text ("volume /home"); a drive keeps its 0.239 wording, so an
+ * open alert's title does not change under it.
  *
  *   breach  the volume is forecast to be full within `days`, and the
  *           forecast's confidence is not low.
@@ -36,11 +39,15 @@ export type ForecastAlertVerdict =
   | { verdict: 'ok'; note: string }
   | { verdict: 'hold'; reason: string };
 
+/** "drive C:" for a letter, "volume /home" for a mount point (0.246). */
+export const volumeWord = (drive: string) => `${drive.startsWith('/') ? 'volume' : 'drive'} ${drive}`;
+
 export function forecastAlertVerdict(i: { name: string; drive: string; days: number; forecast: DiskForecast; freeMb?: number | null; totalMb?: number | null }): ForecastAlertVerdict {
   const f = i.forecast;
+  const vol = volumeWord(i.drive);
   if (f.status === 'insufficient') {
-    if (f.reason === 'cleanup') return { verdict: 'ok', note: `Cleared: space was freed on drive ${i.drive}; the forecast restarts from there.` };
-    if (f.reason === 'flat' || f.reason === 'decreasing') return { verdict: 'ok', note: `Cleared: drive ${i.drive} is no longer filling (${f.reason === 'flat' ? 'level' : 'shrinking'} over the last ${f.windowDays} days).` };
+    if (f.reason === 'cleanup') return { verdict: 'ok', note: `Cleared: space was freed on ${vol}; the forecast restarts from there.` };
+    if (f.reason === 'flat' || f.reason === 'decreasing') return { verdict: 'ok', note: `Cleared: ${vol} is no longer filling (${f.reason === 'flat' ? 'level' : 'shrinking'} over the last ${f.windowDays} days).` };
     return { verdict: 'hold', reason: f.reason };
   }
   if (f.daysToFull <= i.days) {
@@ -48,7 +55,7 @@ export function forecastAlertVerdict(i: { name: string; drive: string; days: num
     const d = Math.round(f.daysToFull);
     return {
       verdict: 'breach',
-      title: `${i.name}: drive ${i.drive} forecast full in ${d < 1 ? 'under a day' : `about ${d} day${d === 1 ? '' : 's'}`}`,
+      title: `${i.name}: ${vol} forecast full in ${d < 1 ? 'under a day' : `about ${d} day${d === 1 ? '' : 's'}`}`,
       detail: {
         drive: i.drive, thresholdDays: i.days, daysToFull: f.daysToFull, daysSoonest: f.daysSoonest, daysLatest: f.daysLatest,
         fullAt: f.fullAt === null ? null : new Date(f.fullAt).toISOString(), ratePerDay: f.ratePerDay, rateLow: f.rateLow, rateHigh: f.rateHigh,
@@ -59,6 +66,6 @@ export function forecastAlertVerdict(i: { name: string; drive: string; days: num
       },
     };
   }
-  if (f.daysToFull > forecastClearAfter(i.days)) return { verdict: 'ok', note: `Cleared: drive ${i.drive} is now forecast to fill in more than ${i.days} days.` };
+  if (f.daysToFull > forecastClearAfter(i.days)) return { verdict: 'ok', note: `Cleared: ${vol} is now forecast to fill in more than ${i.days} days.` };
   return { verdict: 'hold', reason: 'margin' };
 }

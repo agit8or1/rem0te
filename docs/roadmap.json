@@ -7411,10 +7411,15 @@
       "area": "remote-access",
       "title": "The invitations list says why an invitation was revoked",
       "docs": "docs/support-requests.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.246",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.244.1 (ra.support-invitations-offboarding). An invitation revoked by offboarding or by a loss of access shows only Revoked on the Quick Connect page; the reason (offboarding, access_lost and its trigger) and who revoked it are only in the audit log. The list should say it, as the case page says each offboarding step."
+      "tests": [
+        "apps/api/scripts/e2e-support-invitations.mjs",
+        "apps/api/scripts/unit-support-invitations.mjs"
+      ],
+      "note": "Found in 0.244.1 (ra.support-invitations-offboarding): a revoked invitation read only Revoked; why and who were in the audit log alone. Built in 0.246.1 (§245): migration 0193 stores revokeReason (manual, offboarding, access_lost) and revokeTrigger on the row, in the same conditional update as status REVOKED inside the audit row's transaction, with CHECKs and no backfill. GET /support-invitations returns revocation {reason, trigger, reasonText, by, at}; the Quick Connect card shows the reason and 'By …, <when>' under the badge. A name only where the viewer already sees that person (you, the maker, users:view and a member of that business, or Platform Admin), one bounded lookup; else 'an administrator', or 'the system' with no actor. Rows revoked before 0.246.1 show no reason. Evidence: unit-support-invitations.mjs (CI) 149/0 (35 new checks); e2e-support-invitations.mjs (run-e2e.sh) 104/0 on a scratch API and database, its 0.246.1 section (24 checks: each revoke path by hand, offboarding, user_moved, and an assignment expiry noticed by the sweep as the system; viewers with and without users:view; pre-0.246.1 rows; the 0193 CHECKs; another business's list) failing 19 against 0.244.1's code (85/19), where the unit suite crashes on the missing helpers. Not validated on a real machine, so readiness is none."
     },
     {
       "id": "ra.session-transfer-collaboration",
@@ -7488,10 +7493,45 @@
       "area": "patch-management",
       "title": "Feature upgrades (Windows 10 to 11, release upgrades) as a separate, explicit policy",
       "docs": "docs/staged-patching.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No plan installs a feature update by design; computers out of servicing (pm.os-servicing-visible, 0.237) need one, so it needs its own opt-in policy. Built in 0.245 (§242, migration 0191) as a separate, explicit kind of the signed patch policy document: a signed featureUpgrade field (version 1, windows11, 24H2 or 25H2) and an allow of the Upgrades class alone; ordinary policies, series settings, plan filters and the agent still refuse that class, and the portal and signer refuse a document that mixes them (invalid_policy as before for Upgrades without a target; feature_upgrade_allow/_staging/_restart/_expiry). POST /patching/feature-upgrades asks what any policy asks (fresh sign-in patching.policy, the high-risk access decision on every computer, two approvers on the signer) and refuses never-expires; every computer must be eligible from reported facts (patching/feature-upgrade.ts: Windows release, x64, TPM 2.0, Secure Boot capable, memory, storage, processor basics, Windows Update's own offer of the release, no other update manager; unknown or older than 30 days is never eligible) or it is refused with its reasons (FEATURE_UPGRADE_INELIGIBLE). Out-of-servicing computers are highlighted. The sweep judges each window and records feature_upgrade_unvalidated; it opens no deployment, plan or restart, and the signer refuses every plan under a feature upgrade document first. Partial, not complete: nothing installs a feature update (pm.feature-upgrade-agent-install), no console page (pm.feature-upgrade-console). Tested by unit-feature-upgrade.mjs (CI, 63/0) and e2e-patch-policies.mjs's 0.245 section (run-e2e.sh, 180/0 on a scratch database, simulated agent). No real-device evidence (pm.feature-upgrade-lab-run), so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-feature-upgrade.mjs",
+        "apps/api/scripts/e2e-patch-policies.mjs"
+      ],
+      "release": "0.245.0"
+    },
+    {
+      "id": "pm.feature-upgrade-agent-install",
+      "area": "patch-management",
+      "title": "The agent installs a feature update named by a signed feature upgrade plan",
+      "docs": "docs/staged-patching.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No plan installs a feature update by design; computers out of servicing (pm.os-servicing-visible, 0.237) need one, so it needs its own opt-in policy."
+      "note": "Found building pm.feature-upgrade-policy (0.245): the agent has no path that installs a feature update (internal/patch.Eligible refuses the Upgrades class, and the WUA install path accepts no licence on anyone's behalf), so a feature upgrade policy judges eligibility and installs nothing (feature_upgrade_unvalidated, the signer refuses every plan). Needs a new signed document version, an agent path for the Upgrades class only under such a plan, the restarts a feature update needs through the existing restart rule, and a result that reports the new build; not to be trusted before pm.feature-upgrade-lab-run."
+    },
+    {
+      "id": "pm.feature-upgrade-lab-run",
+      "area": "patch-management",
+      "title": "A real Windows 10 to 11 feature upgrade run in the lab under a feature upgrade policy",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.feature-upgrade-policy (0.245): no feature upgrade has been run on a real computer, and the eligibility checks (TPM, Secure Boot, Windows Update's offer of the release in the Upgrades class, the title it uses) are as Microsoft documents them, not as observed. Needs a real Windows 10 22H2 computer that meets the requirements, offered Windows 11 by Windows Update, upgraded end to end with its restarts, and one that fails a requirement refused."
+    },
+    {
+      "id": "pm.feature-upgrade-console",
+      "area": "patch-management",
+      "title": "Console page for feature upgrade policies and their eligibility",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.feature-upgrade-policy (0.245): the policy, its eligibility read and its last window's outcome are API routes only (GET/POST /patching/feature-upgrades, GET /patching/feature-upgrades/eligibility, the ordinary policy detail and revoke). No console page shows them yet."
     },
     {
       "id": "pm.user-deferral",
@@ -7604,10 +7644,37 @@
       "area": "monitoring",
       "title": "Disk forecast alerts for Linux and macOS mount points",
       "docs": "docs/monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building mon.disk-forecast (0.239, §235). The Performance tab forecast every volume, but the DISK_FORECAST monitor (like DRIVE_FREE) keyed one alert per drive letter (driveKeyOf takes the letter), so a Linux or macOS mount point such as / or /home was forecast and never alerted. Built in 0.246 (§243), for both DISK_FORECAST and DRIVE_FREE (they shared the gap and the letter-only filter): monitoring/volume-keys.ts reads a volume as the Linux and macOS agents report it (disks_json: the mount point cut to 16 characters, fsType from df -T or mount, no read-only flag) and keys a mount as <monitor>:<computer>:<mount> when plain and at most 48 characters, else ~ and 16 hex of its SHA-256: stable, bounded, never a ':' or a lone letter. A drive letter keeps driveKeyOf's key byte for byte (volumeKeyOf delegates), so every open Windows alert deduplicates as before. New parameters mounts and exceptMounts on both kinds (a rule naming any volume covers only the named ones, so a rule narrowed to D: stays narrowed); DRIVE_FREE leaves / out by default (DISK_FREE reads it), DISK_FORECAST covers it. Never judged: tmpfs, devtmpfs, squashfs, overlay, proc/sysfs/cgroup and the other pseudo-filesystems, fuse.*, optical media, devfs/autofs, /proc /sys /dev /run(/user,/lock) /snap /var/lib/docker, and the macOS system volumes. No migration, no agent change. Proof: unit-disk-forecast.mjs (CI; keys, letters unchanged, mount filtering, parameters, Linux/macOS/Windows evaluations) and unit-alert-conditions.mjs (CI; DRIVE_FREE mounts, Windows keys and titles unchanged), e2e-disk-forecast.mjs (run-e2e.sh; a Linux / filling raises one alert keyed by the mount, tmpfs and the macOS system volume never, a maintenance window holds a Linux alert, a clean-up resolves it, Windows keys unchanged; DRIVE_FREE on /home, recovery, / left out). The new checks fail on the code before 0.246 (0.244.x). No real Linux or macOS computer has raised one.",
+      "release": "0.246",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/unit-alert-conditions.mjs",
+        "apps/api/scripts/e2e-disk-forecast.mjs"
+      ],
+      "blockedBy": "Proved with synthetic volume lists and history on a scratch database only; no real Linux or macOS computer's mount has raised or cleared one."
+    },
+    {
+      "id": "mon.posix-volume-readonly-flag",
+      "area": "monitoring",
+      "title": "Linux and macOS agents report whether a volume is read-only",
+      "docs": "docs/monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building mon.disk-forecast (0.239, §235). The Performance tab forecasts every volume, but the DISK_FORECAST monitor (like DRIVE_FREE) keys one alert per drive letter (driveKeyOf takes the letter), so a Linux or macOS mount point such as / or /home is forecast and never alerted. Needs a stable per-mount alert key and a parameter that names mounts."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it."
+    },
+    {
+      "id": "mon.posix-mount-point-length",
+      "area": "monitoring",
+      "title": "Linux and macOS mount points reported in full, not cut to 16 characters",
+      "docs": "docs/monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount."
     },
     {
       "id": "mon.snmp-network",

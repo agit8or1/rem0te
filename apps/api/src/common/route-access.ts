@@ -510,6 +510,10 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       preflight: 'service',
       listPolicies: 'service',
       createPolicy: 'service',
+      // 0.245 (§242): feature upgrade policies, through PatchPolicyService (admit's scope and access checks; the eligibility read through endpointVisibilityWhere).
+      listFeatureUpgrades: 'service',
+      featureEligibility: 'service',
+      createFeatureUpgrade: 'service',
       windowPreview: 'signed-in',
       getPolicy: 'service',
       revokePolicy: 'service',

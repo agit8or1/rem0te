@@ -23,7 +23,7 @@ Researched 2026-12-20. Rem0te at 0.238.0. Legend: ✓ yes · ◐ partial · ＋ 
 | 12. Background terminal / remote shell | ✓ yes<br>*validated* | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ | ◐ |
 | 13. Background tools: processes, services, event viewer, registry, file browser | ✓ yes<br>*validated* | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ | ＋ | ◐ |
 | 14. Windows OS patching, with approval, rings/staging, deferrals and reboot policies | ✓ yes<br>*simulated* | ✓ | ✓ | ✓ | ✗ | ◐ | ◐ | ◐ | ◐ | ◐ | ＋ | ＋ | ✓ |
-| 15. Feature-upgrade management (Windows 10 -> 11, release upgrades) | ✗ no<br>*missing* | ✓ | ◐ | ◐ | ✗ | ◐ | ✓ | ? | ✓ | ◐ | ◐ | ? | ✓ |
+| 15. Feature-upgrade management (Windows 10 -> 11, release upgrades) | ◐ partial<br>*simulated* | ✓ | ◐ | ◐ | ✗ | ◐ | ✓ | ? | ✓ | ◐ | ◐ | ? | ✓ |
 | 16. Third-party application patching catalog | ◐ partial<br>*simulated* | ✓ | ✓ | ✓ | ✗ | ◐ | ✓ | ✓ | ✓ | ✓ | ＋ | ＋ | ✓ |
 | 17. macOS management (agent, patching, remote) | ◐ partial<br>*simulated* | ✓ | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ |
 | 18. Linux management (agent, patching, remote) | ◐ partial<br>*simulated* | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ✓ | ✓ | ◐ | ◐ | ◐ | ◐ |
@@ -48,7 +48,7 @@ An area is table stakes when 9 or more of the 12 offer it (yes, partial or add-o
 - **Session recording, with retention and playback** (10 of 12): Rem0te no, missing. No session recording of any kind, and none was on the roadmap before 2026-12-20.
 - **Clipboard sync controls** (9 of 12): Rem0te partial, partial. Clipboard controlled only through Managed Secure Access grants, which are off in production (MSA_GRANTS).
 - **End-user consent prompts / consent policies** (11 of 12): Rem0te partial, partial. Consent policies exist; enforced by the endpoint only under Managed Secure Access; never on a real session.
-- **Feature-upgrade management (Windows 10 -> 11, release upgrades)** (9 of 12): Rem0te no, missing. Feature upgrades are never installed by a plan; no separate upgrade policy.
+- **Feature-upgrade management (Windows 10 -> 11, release upgrades)** (9 of 12): Rem0te partial, simulated. A separate, explicit feature upgrade policy with eligibility from reported facts (0.245); it installs nothing yet: no agent install path, never run on a real computer.
 - **Third-party application patching catalog** (11 of 12): Rem0te partial, simulated. winget deployment, hash-pinned, with approvals; no curated app catalog, publisher check or rollback.
 - **macOS management (agent, patching, remote)** (12 of 12): Rem0te partial, simulated. Read-only macOS agent (inventory, monitoring basics, RustDesk); never installed on a real Mac; no patching or admin actions.
 - **Linux management (agent, patching, remote)** (12 of 12): Rem0te partial, simulated. Read-only Linux agent (inventory, RustDesk); never installed on a real host; no patching or admin actions.
@@ -81,7 +81,7 @@ Where few competitors offer it and Rem0te does:
 | 12. Background terminal / remote shell | ✓ yes | validated | Background terminal through the signed agent; lab-run on Windows. |
 | 13. Background tools: processes, services, event viewer, registry, file browser | ✓ yes | validated | Processes, services, event logs, scheduled tasks, software, network, file transfer; no registry editor. |
 | 14. Windows OS patching, with approval, rings/staging, deferrals and reboot policies | ✓ yes | simulated | Approval, rings, canary, windows, blackouts, KB holds, reboot rules, policies; one real install in production, rings simulation-only. |
-| 15. Feature-upgrade management (Windows 10 -> 11, release upgrades) | ✗ no | missing | Feature upgrades are never installed by a plan; no separate upgrade policy. |
+| 15. Feature-upgrade management (Windows 10 -> 11, release upgrades) | ◐ partial | simulated | A separate, explicit feature upgrade policy with eligibility from reported facts (0.245); it installs nothing yet: no agent install path, never run on a real computer. |
 | 16. Third-party application patching catalog | ◐ partial | simulated | winget deployment, hash-pinned, with approvals; no curated app catalog, publisher check or rollback. |
 | 17. macOS management (agent, patching, remote) | ◐ partial | simulated | Read-only macOS agent (inventory, monitoring basics, RustDesk); never installed on a real Mac; no patching or admin actions. |
 | 18. Linux management (agent, patching, remote) | ◐ partial | simulated | Read-only Linux agent (inventory, RustDesk); never installed on a real host; no patching or admin actions. |

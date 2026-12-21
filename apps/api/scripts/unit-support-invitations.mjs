@@ -121,7 +121,7 @@ function world(opts = {}) {
       return r ? { ...r, createdBy: { firstName: 'Tess', lastName: 'Tech', status: 'ACTIVE' }, customer: { name: 'Acme', isActive: true, quickConnectEnabled: true }, tenant: { name: 'MSP', branding: null } } : null;
     },
     async findFirst({ where }) { return rows.find((r) => matches(r, where)) ?? null; },
-    async findMany({ where }) { return rows.filter((r) => matches(r, where)); },
+    async findMany({ where }) { return rows.filter((r) => matches(r, where)).map((r) => ({ ...r, createdBy: { firstName: 'Tess', lastName: 'Tech', email: 'tess@test.invalid' }, customer: { name: 'Acme' } })); },
     async updateMany({ where, data }) {
       // One await before the write, so racing callers interleave like real ones.
       await null;
@@ -132,8 +132,20 @@ function world(opts = {}) {
     async update({ where, data }) { const r = rows.find((x) => x.id === where.id); Object.assign(r, data); return r; },
     async deleteMany() { return { count: 0 }; },
   };
+  // 0.246.1 (§245): the people a revoker's name is looked up among, with their memberships.
+  const people = opts.people ?? [];
+  let userQueries = 0;
   const prisma = {
     supportInvitation: inv,
+    user: {
+      async findMany({ where, select }) {
+        userQueries++;
+        return people.filter((u) => where.id.in.includes(u.id)).map((u) => ({
+          id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email,
+          memberships: u.memberships.filter((c) => select.memberships.where.customerId.in.includes(c)).map((customerId) => ({ customerId })),
+        }));
+      },
+    },
     customer: { async findUnique({ where }) { return { id: where.id, tenantId: 't1' }; } },
     activityLog: { async create({ data }) { if (auditFails) throw new Error('refused'); audit.push(data); } },
     async $transaction(fn) {
@@ -159,7 +171,7 @@ function world(opts = {}) {
   const containment = { async assertOpen() {} };
   const qc = { async refusalIn() { return null; }, async connectInvitation(_a, i) { return { sessionId: 's1', rustdeskId: i.rustdeskId, password: null, launchUri: `rustdesk://connection/new/${i.rustdeskId}` }; } };
   const svc = new SupportInvitationsService(prisma, auditSvc, acl, platform, rustdesk, containment, qc, actors, revocations);
-  return { svc, rows, audit, lost, emit: (e) => listener?.(e), setAuditFails: (v) => { auditFails = v; } };
+  return { svc, rows, audit, lost, emit: (e) => listener?.(e), setAuditFails: (v) => { auditFails = v; }, userQueries: () => userQueries };
 }
 const tech = { userId: 'u1', businessId: 'c1', tenantId: 't1', isPlatformAdmin: false, capabilities: ['support:quick_connect'], ip: '203.0.113.9' };
 const actions = (w) => w.audit.map((a) => a.action);
@@ -286,10 +298,81 @@ review.setConfirmPolicy?.([]);
   check(n === 1 && w.rows.find((r) => r.id === other.id).status === 'REVOKED' && w.audit.at(-1).metadata?.reason === 'offboarding', 'offboarding revokes outright, with the reason offboarding');
 }
 
+// ── 0.246.1 (§245): why it was revoked, by whom, said in the list ───────────
+{
+  const { REVOCATION_TRIGGERS } = require(join(dist, 'offboarding/access-revocation-events.js'));
+  check(J([...P.REVOKE_REASONS]) === J(['manual', 'offboarding', 'access_lost']), 'three reasons: manual, offboarding, access_lost');
+  const missing = REVOCATION_TRIGGERS.filter((t) => typeof P.REVOKE_TRIGGER_WORDS?.[t] !== 'string' || !P.REVOKE_TRIGGER_WORDS[t]);
+  check(missing.length === 0, 'every access-loss trigger has its words', J(missing));
+  check(!Object.values(P.REVOKE_TRIGGER_WORDS ?? {}).some((w) => /\bcustomer|\bdevice/i.test(w)), 'the words say business and computer, never customer or device');
+  check(P.revokeReasonText?.('manual', null) === 'Revoked from the invitations list.', 'manual: revoked from the list');
+  check(P.revokeReasonText?.('offboarding', 'offboarding') === 'Revoked when the technician who made it was offboarded.', 'offboarding: the technician was offboarded');
+  check(P.revokeReasonText?.('access_lost', 'user_moved') === 'Revoked when the technician who made it lost access: they were moved to another business.', 'access_lost with its trigger, in words');
+  check(P.revokeReasonText?.('access_lost', 'something_new') === 'Revoked when the technician who made it lost access.' && P.revokeReasonText?.('access_lost', null) === 'Revoked when the technician who made it lost access.', 'access_lost with an unknown or no trigger: no words invented for it');
+  for (const r of [null, undefined, '', 'bogus', 'MANUAL']) check(P.revokeReasonText?.(r, 'user_moved') === null, `no reason recorded (${J(r)}): no sentence`);
+  check(P.storedRevokeTrigger?.('user_moved') === 'user_moved' && P.storedRevokeTrigger?.('User-Moved') === null && P.storedRevokeTrigger?.('a'.repeat(65)) === null && P.storedRevokeTrigger?.(undefined) === null, 'a trigger is stored only in the shape the database allows');
+  const by = (o) => P.revokerFor?.({ revokedById: 'x', reason: 'manual', viewerId: 'v', makerId: 'm', makerName: 'Tess Tech', visibleName: null, ...o });
+  check(by({ revokedById: 'v' })?.kind === 'you' && by({ revokedById: 'v' }).text === 'you', 'revoked by the viewer: "you"');
+  check(by({ revokedById: 'm' })?.kind === 'maker' && by({ revokedById: 'm' }).name === 'Tess Tech', 'by the maker: their name, already on the row');
+  check(by({ visibleName: 'Olive Owner' })?.kind === 'person' && by({ visibleName: 'Olive Owner' }).name === 'Olive Owner', 'by someone the viewer may see: their name');
+  check(by({})?.kind === 'administrator' && by({}).text === 'an administrator' && by({}).name === null, 'by anyone else: "an administrator", no name');
+  check(by({ revokedById: null, reason: 'access_lost' })?.kind === 'system' && by({ revokedById: null, reason: 'access_lost' }).text === 'the system', 'by no one, with a reason: "the system"');
+  check(by({ revokedById: null, reason: null }) === null, 'by no one and no reason (before 0.246.1): not known, nobody named');
+
+  // The writes: the reason with the status, in the audit row's transaction.
+  const w = world({ people: [
+    { id: 'owner1', firstName: 'Olive', lastName: 'Owner', email: 'o@test.invalid', memberships: ['c1'] },
+    { id: 'admin1', firstName: 'Ada', lastName: 'Admin', email: 'a@test.invalid', memberships: [] },
+  ] });
+  w.svc.onModuleInit(); w.svc.onModuleDestroy();
+  const m = await w.svc.create(tech, {}, null);
+  const byOwner = await w.svc.create(tech, {}, null);
+  const byAdmin = await w.svc.create(tech, {}, null);
+  const old = await w.svc.create(tech, {}, null);
+  const row = (id) => w.rows.find((r) => r.id === id);
+  await w.svc.revoke(tech, m.id);
+  check(row(m.id).revokeReason === 'manual' && row(m.id).revokeTrigger === null && w.audit.at(-1).metadata?.reason === 'manual', 'a revocation by hand stores manual, and its audit row says so');
+  await w.svc.revoke({ ...tech, userId: 'owner1', owner: true }, byOwner.id);
+  await w.emit({ userId: 'u1', customerId: 'c1', trigger: 'user_moved', actorId: 'admin1' });
+  w.lost.add('u1');
+  await w.emit({ userId: 'u1', customerId: 'c1', trigger: 'user_moved', actorId: 'admin1' });
+  check(row(byAdmin.id).revokeReason === 'access_lost' && row(byAdmin.id).revokeTrigger === 'user_moved', 'an access-loss revocation stores access_lost and its trigger');
+  // A row revoked before 0.246.1: no reason on it.
+  Object.assign(row(old.id), { status: 'REVOKED', revokedAt: new Date(), revokedById: 'owner1', revokeReason: undefined, revokeTrigger: undefined });
+  const w2 = world();
+  const f = await w2.svc.create(tech, {}, null);
+  w2.setAuditFails(true);
+  const e = await w2.svc.revoke(tech, f.id).catch((x) => x);
+  check(e?.response?.code === 'AUDIT_UNAVAILABLE' && w2.rows[0].status === 'CREATED' && w2.rows[0].revokeReason === undefined, 'a refused audit row undoes the revocation and its reason together');
+  w2.setAuditFails(false);
+  const n = await w2.svc.withdrawForPerson('u1', { customerId: 'c1', reason: 'offboarding', trigger: 'offboarding', actorId: 'owner1', onlyIfLost: false });
+  check(n === 1 && w2.rows[0].revokeReason === 'offboarding' && w2.rows[0].revokeTrigger === 'offboarding', 'offboarding stores offboarding');
+
+  // The list, as each viewer may be told.
+  const tl = await w.svc.list(tech);
+  const e1 = (id) => tl.find((x) => x.id === id)?.revocation;
+  check(e1(m.id)?.by?.kind === 'you' && e1(m.id).reasonText === 'Revoked from the invitations list.' && e1(m.id).at instanceof Date, 'the maker: by you, from the list, with when');
+  check(e1(byOwner.id)?.by?.kind === 'administrator' && !J(e1(byOwner.id)).includes('Olive'), 'a technician without users:view: the owner is "an administrator"');
+  check(e1(byAdmin.id)?.reason === 'access_lost' && e1(byAdmin.id).trigger === 'user_moved' && e1(byAdmin.id).by?.kind === 'administrator', 'access lost, the path, and "an administrator"');
+  check(e1(old.id)?.reason === null && e1(old.id).reasonText === null && e1(old.id).trigger === null, 'a row from before reads Revoked, with no reason');
+  check(w.userQueries() === 0, 'without users:view no person is looked up at all');
+  const ol = await w.svc.list({ ...tech, userId: 'owner2', owner: true, capabilities: ['support:quick_connect', 'users:view'] });
+  const oe = (id) => ol.find((x) => x.id === id)?.revocation;
+  check(oe(byOwner.id)?.by?.kind === 'person' && oe(byOwner.id).by.name === 'Olive Owner', 'with users:view, a member of the business is named');
+  check(oe(byAdmin.id)?.by?.kind === 'administrator' && !J(oe(byAdmin.id)).includes('Ada'), '…someone who is no member of it is not');
+  check(oe(m.id)?.by?.kind === 'maker' && oe(m.id).by.name === 'Tess Tech', '…and the maker is named as on the row');
+  check(w.userQueries() === 1, 'one lookup for the whole list, bounded by its rows', String(w.userQueries()));
+  const al = await w.svc.list({ ...tech, userId: 'pa', isPlatformAdmin: true, owner: true });
+  check(al.find((x) => x.id === byAdmin.id)?.revocation?.by?.name === 'Ada Admin', 'a Platform Admin sees every name');
+  check(tl.filter((x) => x.status !== 'REVOKED').every((x) => x.revocation === null), 'an invitation that is not revoked carries no revocation');
+}
+
 // ── Sources ─────────────────────────────────────────────────────────────────
 const svcSrc = readFileSync(join(here, '..', 'src/support-invitations/support-invitations.service.ts'), 'utf8');
 const ctl = readFileSync(join(here, '..', 'src/support-invitations/support-invitations.controller.ts'), 'utf8');
 const mig = readFileSync(join(here, '..', 'prisma/migrations/0187_support_invitations/migration.sql'), 'utf8');
+const mig193 = readFileSync(join(here, '..', 'prisma/migrations/0193_support_invitation_revoke_reason/migration.sql'), 'utf8');
+check(/ADD COLUMN "revokeReason" TEXT;/.test(mig193) && /ADD COLUMN "revokeTrigger" TEXT;/.test(mig193) && /"revokeReason" IN \('manual', 'offboarding', 'access_lost'\) AND "status" = 'REVOKED'/.test(mig193) && !/UPDATE "SupportInvitation"/.test(mig193), '0193: the reason and trigger columns, the vocabulary held by the database, and no backfill');
 check(/CHECK \("tokenHash" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(mig) && /"expiresAt" <= "createdAt" \+ INTERVAL '120 minutes'/.test(mig) && /CREATE UNIQUE INDEX "SupportInvitation_tokenHash_key"/.test(mig), '0184: a digest only, unique, and an expiry no later than 120 minutes after creation');
 check(/@Post\('open'\)\s*\n\s*@Public\(\)\s*\n\s*@RateLimit\(20\)/.test(ctl) && /@Post\('accept'\)\s*\n\s*@Public\(\)\s*\n\s*@RateLimit\(5\)/.test(ctl), 'the two public routes are rate-limited (20 and 5 a minute)');
 check(/assertFresh\(freshMethod, \{ action: 'support\.invitation'/.test(svcSrc) && /@StepUp\('support\.invitation'\)/.test(ctl), 'making one asks for a fresh confirmation under support.invitation');

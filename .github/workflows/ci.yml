@@ -369,6 +369,12 @@ jobs:
       # the signer's policy records (quorum, tamper, revocation).
       - name: Patch policy tests
         run: node apps/api/scripts/unit-patch-policy.mjs
+      # Feature upgrade policies (0.245, §242): eligibility from reported facts
+      # (unknown is never eligible), the two document kinds kept apart, the
+      # signer refusing every plan under a feature upgrade document, and its
+      # approval page saying so.
+      - name: Feature upgrade policy tests
+        run: node apps/api/scripts/unit-feature-upgrade.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
