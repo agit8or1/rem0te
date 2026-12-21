@@ -1597,7 +1597,8 @@
     "apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe)",
     "apps/api/src/patching/user-deferral.ts, user-notice.service.ts (0.253, §254: a notice before installs and restart-window restarts, issued by the policy sweep)",
     "tools/windows-installer/cmd/rem0te-tray/main_windows.go showNotice, internal/tray/notice.go (the tray shows it in each signed-in session)",
-    "apps/api/scripts/e2e-user-deferral.mjs, unit-user-deferral.mjs; internal/tray/notice_test.go"
+    "apps/api/scripts/e2e-user-deferral.mjs, unit-user-deferral.mjs; internal/tray/notice_test.go",
+    "apps/api/scripts/e2e-patch-policies.mjs 0.255.1 section (run-e2e.sh): the policy sweep with notices on, through the signer and the simulated agent; apps/web/scripts/e2e-ui.mjs userNoticesUi (CI e2e job): the notice fields, the policy page's card and the device's Notices and deferrals, with axe"
    ],
    "notes": "0.253 (pm.user-deferral): a patch policy can notify the person at the device before an install or a restart-window restart, in the tray of each signed-in session (a Windows message box), on top of Windows' own 15-minute restart warning. Off by default. A notice no tray showed is recorded as not notified, never as notified. Tested against the API on a scratch database with the tray simulated over its real routes and by Go tests; never shown in a real Windows session.",
    "blocker": "Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation)"
@@ -1614,7 +1615,8 @@
    "evidence": [
     "apps/api/src/patching/user-deferral.ts decideDeferral (count, length, deadline; the API decides)",
     "migration 0201 (PatchUserNotice, PatchUserDeferral; a deferral never past the deadline)",
-    "apps/api/scripts/unit-user-deferral.mjs (CI), e2e-user-deferral.mjs (run-e2e.sh)"
+    "apps/api/scripts/unit-user-deferral.mjs (CI), e2e-user-deferral.mjs (run-e2e.sh)",
+    "apps/api/scripts/e2e-patch-policies.mjs 0.255.1 section (run-e2e.sh): a deferred canary holds its ring, a deferred device is left out of the signed plan, a held device and a deferred one are both in the next plan at the deadline (PATCH_FORCED_AFTER_DEADLINE), not notified follows the policy's choice both ways"
    ],
    "notes": "0.253 (pm.user-deferral): per policy, how many times the person may defer, for how long, a hard deadline after the first notice, and what happens when no one could be notified (go ahead, or wait for the deadline). The API enforces the count and the deadline; every deferral and every forced go-ahead at the deadline is audited; the device and policy pages show who deferred, when and how many remain. A deferred device is left out of that plan and installs with the next deployment. Never run on a real Windows device.",
    "blocker": "Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation)"

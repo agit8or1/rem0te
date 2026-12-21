@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.255.0",
+  "version": "0.255.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 521,
+    "items": 523,
     "development": 87,
     "testing": 47,
     "readiness": 10
   },
-  "tracked": 576,
+  "tracked": 578,
   "futureItems": 55,
-  "grades": 537,
+  "grades": 539,
   "levels": {
     "implementation": {
-      "complete": 465,
+      "complete": 468,
       "substantial": 3,
       "partial": 4,
       "early": 0,
-      "not_started": 65
+      "not_started": 64
     },
     "testing": {
       "validated": 67,
-      "automated": 385,
-      "none": 85
+      "automated": 388,
+      "none": 84
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 470
+      "none": 472
     }
   },
   "builtUntested": [
@@ -418,6 +418,9 @@
     "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
     "pm.user-deferral",
+    "pm.user-deferral-sweep-e2e",
+    "pm.user-deferral-browser-test",
+    "ux.policy-form-target-size",
     "pm.update-rollback",
     "sw.third-party-catalog",
     "dm.windows-agent-removal",
@@ -480,8 +483,7 @@
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
     "pm.user-deferral-windows-validation",
-    "pm.user-deferral-sweep-e2e",
-    "pm.user-deferral-browser-test",
+    "pm.user-deferral-closed-notice-limit",
     "lab.update-uninstall-real-device",
     "sw.third-party-catalog-windows-validation",
     "sw.third-party-catalog-entry-validation",
@@ -833,9 +835,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 34,
-      "development": 67,
-      "testing": 38,
+      "items": 35,
+      "development": 71,
+      "testing": 40,
       "readiness": 6
     },
     {
@@ -881,7 +883,7 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 81,
+      "items": 82,
       "development": 100,
       "testing": 62,
       "readiness": 29
@@ -4959,12 +4961,28 @@
       "id": "pm.user-deferral-sweep-e2e",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "pm.user-deferral-browser-test",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.policy-form-target-size",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.user-deferral-closed-notice-limit",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

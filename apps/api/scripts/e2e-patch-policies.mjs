@@ -24,6 +24,15 @@
  *     another computer's genuine result, or no signature at all) is refused,
  *     and the genuine one opens ring 1. A computer whose results would open
  *     a ring but cannot sign them is refused at policy creation.
+ *   - 0.255.1 (pm.user-deferral-sweep-e2e): the sweep with notices to the
+ *     person at the device on (0.253, §254), through the signer and the
+ *     simulated agent: a ring waits (awaiting_person); a deferred canary
+ *     holds it (canary_deferred); a deferred device is left out of the signed
+ *     plan; a device no tray showed the notice to is held under "hold until
+ *     the deadline" and goes ahead under "go ahead"; at the deadline both
+ *     held devices are in the next plan, audited PATCH_FORCED_AFTER_DEADLINE;
+ *     the restart window waits for the person, and a deferred restart is not
+ *     proposed. Time moves by shifting a notice's own timestamps back.
  *
  * Self-contained, like e2e-staged-patching.mjs: its own signed repository,
  * signer (ports 3262/3263) and API from dist (port 3261, sweep every 2 s),
@@ -828,6 +837,211 @@ async function all() {
       && audits.some((a) => a.action === 'PATCH_POLICY_REFUSED' && a.metadata?.code === 'feature_upgrade_unvalidated'), 'audit: created as a feature upgrade, and its window refused as unvalidated', JSON.stringify(audits.map((a) => a.action)));
     r = await req('POST', `/patching/policies/${fpol.id}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'e2e: feature upgrade check done' } });
     check(r.status === 200 && r.body.data.status === 'REVOKED' && r.body.data.signerConfirmedRevocation === true, 'it is revoked like any policy, and the signer confirms', msg(r));
+  }
+
+  section('0.255.1 (pm.user-deferral-sweep-e2e): the sweep with notices on — waits for the person, leaves a deferred device out, holds the ring on a deferred canary, waits in the restart window, forces at the deadline');
+  {
+    // Seven synthetic computers of their own, in two new policies approved like
+    // any other: N notifies before installs (two deferrals of 4 hours, a 48-hour
+    // deadline, hold until the deadline when no one could be notified); R
+    // notifies before restarts in a restart window open now (go ahead when no
+    // one could be notified) and has nothing to install. The tray is the signed
+    // tray host's side of POST /tray/status and /tray/notice, with the device
+    // secret and the session's account. Time moves by shifting a notice's own
+    // timestamps back (as e2e-user-deferral.mjs does), never the clock.
+    const USER = 'ACME\\alice';
+    const NOTICE_ACTIONS = ['windows.update.install@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1'];
+    const hbN = (pc, extra = {}) => heartbeat(pc, { agentActions: NOTICE_ACTIONS, agentVersion: '0.253.0', ...extra });
+    const cycleN = async (pc) => {
+      const hb = await hbN(pc, { patchPosture: scan(pc) });
+      const got = hb.body?.data?.actions ?? [];
+      const outs = got.map((d) => runAgent(pc, d.jobId, d.envelope));
+      const hb2 = await hbN(pc, { actionResults: resultsOf(pc), patchPosture: scan(pc) });
+      clearAcked(pc, hb2.body?.data?.actionAcks);
+      return { delivered: got, outs };
+    };
+    const rescanN = async (pc) => { await sleep(1100); return hbN(pc, { patchPosture: scan(pc) }); };
+    const tray = {
+      status: (pc, user = USER) => req('POST', '/tray/status', { body: { rustdeskId: pc.rid, agentSecret: pc.secret, ...(user ? { localUser: user } : {}) } }),
+      answer: (pc, noticeId, round, answer) => req('POST', '/tray/notice', { body: { rustdeskId: pc.rid, agentSecret: pc.secret, localUser: USER, noticeId, round, answer } }),
+    };
+    /** The open notice of one computer and kind. */
+    const openNotice = (pc, kind = 'install') => prisma.patchUserNotice.findFirst({ where: { endpointId: pc.id, kind, resolvedAt: null } });
+    /** The person, through the tray: shown, then their answer. */
+    const person = async (pc, answer, kind = 'install') => {
+      const st = await tray.status(pc);
+      const n = st.body?.data?.notice;
+      if (!n || n.kind !== kind) return { offered: n ?? null, status: st.status };
+      const shown = await tray.answer(pc, n.id, n.round, 'shown');
+      const a = await tray.answer(pc, n.id, n.round, answer);
+      return { offered: n, shown: shown.body?.data, answer: a.body?.data, status: a.status, code: code(a) };
+    };
+    /** Move a notice (and its deferrals) back in time by `min` minutes: one update, so a sweep never sees half of it. */
+    const ageNotice = async (id, min) => {
+      const ms = min * 60_000;
+      const n = await prisma.patchUserNotice.findUnique({ where: { id } });
+      const back = (d) => (d ? new Date(d.getTime() - ms) : d);
+      await prisma.patchUserNotice.update({ where: { id }, data: {
+        issuedAt: back(n.issuedAt), roundStartedAt: back(n.roundStartedAt), deadlineAt: back(n.deadlineAt), deferredUntil: back(n.deferredUntil),
+        shownAt: back(n.shownAt), continuedAt: back(n.continuedAt), notNotifiedAt: back(n.notNotifiedAt),
+      } });
+      for (const d of await prisma.patchUserDeferral.findMany({ where: { noticeId: id } })) await prisma.patchUserDeferral.update({ where: { id: d.id }, data: { at: back(d.at), until: back(d.until) } });
+    };
+    // Postgres keeps a jsonb object's keys in its own order.
+    const canon = (o) => JSON.stringify(o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).sort(([x], [y]) => x.localeCompare(y))) : o);
+    const last = async (pid) => (await prisma.patchPolicy.findUnique({ where: { id: pid } }))?.lastProposal ?? null;
+    const lastIs = (pid, codeWanted, ring) => until(`lastProposal ${codeWanted}`, async () => { const l = await last(pid); return l?.code === codeWanted && (ring === undefined || l.ring === ring) ? l : null; });
+    const audits = (action, endpointId) => prisma.activityLog.findMany({ where: { action, resourceId: endpointId }, orderBy: { createdAt: 'asc' } });
+    const jobOf = (depId, ring) => prisma.actionJob.findFirst({ where: { deploymentId: depId, ring, status: { notIn: SIGNED_NOT } }, include: { targets: true } });
+
+    const nc = await mkPc('UN-CANARY', [CU], {}, 'signed', { updateChannel: 'signed' });
+    const na = await mkPc('UN-R1-A', [CU], {}, 'signed', { updateChannel: 'signed' });
+    const nb = await mkPc('UN-R1-B', [CU], {}, 'signed', { updateChannel: 'signed' });
+    const nd = await mkPc('UN-R2-D', [CU], {}, 'signed', { updateChannel: 'signed' });
+    const ne = await mkPc('UN-R2-E', [CU], {}, 'signed', { updateChannel: 'signed' });
+    const nr1 = await mkPc('UN-RESTART-1', [NET], {}, 'signed', { updateChannel: 'signed' });
+    const nr2 = await mkPc('UN-RESTART-2', [NET], {}, 'signed', { updateChannel: 'signed' });
+    const mine = [nc, na, nb, nd, ne, nr1, nr2];
+    for (const pc of mine) await hbN(pc, { patchPosture: scan(pc) });
+    const fresh = async () => { for (const pc of mine) await hbN(pc); };
+
+    const t = new Date();
+    const open = { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hhmm(new Date(t.getTime() - 3600_000)), end: hhmm(new Date(t.getTime() + 3 * 3600_000)), timezone: 'UTC' };
+    const NOTICE_N = { install: true, restart: false, maxDeferrals: 2, deferralMinutes: 240, deadlineHours: 48, whenNotNotified: 'hold_until_deadline' };
+    const NOTICE_R = { install: false, restart: true, maxDeferrals: 2, deferralMinutes: 240, deadlineHours: 48, whenNotNotified: 'proceed' };
+    // A sign-in of its own (its own address): the sections before have used up S.owen's per-minute budget on POST /patching/policies.
+    S.owenN = await stepUp(await login(owen.email));
+    let r = await req('POST', '/patching/policies', { s: S.owenN, business: acme.id, body: {
+      businessId: acme.id, name: 'Acme, the person is asked first', rings: [[nc.id], [na.id, nb.id], [nd.id, ne.id]], allow: { classifications: [SEC] },
+      soakHours: 0, failureThreshold: 0, window: open, reason: 'Notices before installs, with deferral', neverExpires: true, userNotice: NOTICE_N,
+    } });
+    const polN = r.body?.data;
+    check(r.status === 201 && polN?.status === 'AWAITING_APPROVAL', 'policy N (notices before installs, hold until the deadline when no one could be notified) is proposed', msg(r));
+    const rowN = await prisma.patchPolicy.findUnique({ where: { id: polN?.id ?? '' } });
+    check(canon(rowN?.userNotice) === canon(NOTICE_N) && !('userNotice' in (polN?.document ?? {})), 'its setting is kept on the policy row, not in the document the signer signs', JSON.stringify({ row: rowN?.userNotice, doc: Object.keys(polN?.document ?? {}) }));
+    r = await req('POST', '/patching/policies', { s: S.owenN, business: acme.id, body: {
+      businessId: acme.id, name: 'Acme restarts, the person is asked first', rings: [[nr1.id], [nr2.id]], allow: { classifications: [SEC] },
+      soakHours: 0, failureThreshold: 0, window: open, restart: { rule: 'always', window: open }, reason: 'Notices before restarts', neverExpires: true, userNotice: NOTICE_R,
+    } });
+    const polR = r.body?.data;
+    check(r.status === 201 && polR?.document?.restart?.rule === 'always', 'policy R (a maintenance restart in a window open now, notices before restarts, go ahead when no one could be notified) is proposed', msg(r));
+    if (!polN?.id || !polR?.id) throw new Error('the notice policies were not proposed; stopping');
+    for (const p of [polN, polR]) { await approvePolicy(p.id, pk.olivia); const a = await approvePolicy(p.id, pk.quinn); check(a.body?.status === 'ACTIVE', `"${p.name}" is approved by two and ACTIVE`, JSON.stringify(a.body).slice(0, 200)); }
+
+    // ── A ring waits for the person; a deferred canary holds it ──────────────
+    let l = await lastIs(polN.id, 'awaiting_person', 0);
+    const depN = l ? await prisma.patchDeployment.findUnique({ where: { id: l.deploymentId } }) : null;
+    check(!!l && /Ring 0 waits for the person at 1 device\(s\)/.test(l.message) && /UN-CANARY/.test(l.message), 'the sweep starts the deployment and ring 0 waits: awaiting_person, naming the canary', JSON.stringify(l ?? await last(polN.id)));
+    if (!depN) throw new Error('no deployment under policy N; stopping');
+    let nN = await openNotice(nc);
+    check(!!nN && nN.policyId === polN.id && nN.deferrals === 0 && !nN.shownAt && Math.abs(nN.deadlineAt - nN.issuedAt - 48 * 3600_000) < 1000, 'one notice is open for the canary, under policy N, deadline 48 hours after it was issued', JSON.stringify(nN));
+    await sleep(4500);
+    check(!(await prisma.actionJob.findFirst({ where: { deploymentId: depN.id } })) && (await prisma.patchUserNotice.count({ where: { endpointId: nc.id } })) === 1, 'while it waits, several sweeps sign nothing and issue no second notice');
+    const anon = await tray.status(nc, null);
+    check(anon.status === 200 && anon.body?.data?.notice === null, 'a tray that names no Windows account is offered no notice');
+    let p = await person(nc, 'defer');
+    check(p.offered?.id === nN?.id && p.offered.kind === 'install' && p.offered.round === 0 && p.offered.deferralsLeft === 2 && p.answer?.recorded === 'defer', 'the person at the canary is shown the notice (2 deferrals left) and puts it off', JSON.stringify(p));
+    l = await lastIs(polN.id, 'canary_deferred', 0);
+    check(!!l && l.ok === false && /The canary, UN-CANARY: Deferred by the person at the device until/.test(l.message) && /\(1 of 2\)/.test(l.message), 'a deferred canary holds the ring: canary_deferred, with the deferral and its count', JSON.stringify(l ?? await last(polN.id)));
+    check(!(await prisma.actionJob.findFirst({ where: { deploymentId: depN.id } })), '…and nothing is signed: the canary is never left out');
+    check((await audits('PATCH_USER_DEFERRED', nc.id)).length === 1 && (await audits('PATCH_POLICY_REFUSED', polN.id)).some((a) => a.metadata?.code === 'canary_deferred'), 'the deferral is audited, and so is the held ring (PATCH_POLICY_REFUSED canary_deferred)');
+
+    // The four hours pass: a new round starts, and the person goes ahead.
+    await ageNotice(nN.id, 241);
+    await fresh();
+    l = await lastIs(polN.id, 'awaiting_person', 0);
+    check(!!l, 'when the deferral ends a new round starts: the ring waits for the person again', JSON.stringify(await last(polN.id)));
+    p = await person(nc, 'continue');
+    check(p.offered?.round === 1 && p.offered.deferralsLeft === 1 && p.answer?.recorded === 'continue', 'round 1 is offered (1 deferral left) and the person chooses to go ahead', JSON.stringify(p));
+    const j0 = await until('ring 0', () => jobOf(depN.id, 0));
+    check(!!j0 && j0.targets.length === 1 && j0.targets[0].endpointId === nc.id, 'the canary\'s plan is signed under the policy at once', JSON.stringify(await last(polN.id)));
+    nN = await prisma.patchUserNotice.findUnique({ where: { id: nN.id } });
+    check(nN?.resolution === 'continued' && !!nN.resolvedAt, 'its notice is closed: the person chose to go ahead', JSON.stringify(nN));
+    if (!j0) throw new Error('no canary plan under policy N; stopping');
+    const c0 = await cycleN(nc);
+    check(c0.outs[0]?.updates?.find((x) => x.kb === 'KB5046001')?.state === 'installed', 'the canary installs the CU', JSON.stringify(c0.outs[0]));
+    await rescanN(nc);
+
+    // ── A deferred device is left out of the signed plan ────────────────────
+    await fresh();
+    l = await lastIs(polN.id, 'awaiting_person', 1);
+    check(!!l && /Ring 1 waits for the person at 2 device\(s\)/.test(l.message), 'the canary effective, ring 1 waits for the person at both its devices', JSON.stringify(await last(polN.id)));
+    const pa = await person(na, 'defer');
+    const pb = await person(nb, 'continue');
+    check(pa.answer?.recorded === 'defer' && pb.answer?.recorded === 'continue', 'UN-R1-A\'s person defers; UN-R1-B\'s goes ahead', JSON.stringify({ pa, pb }));
+    const j1 = await until('ring 1', () => jobOf(depN.id, 1));
+    check(!!j1 && j1.targets.length === 1 && j1.targets[0].endpointId === nb.id && !j1.plan.targets.some((x) => x.endpointId === na.id), 'ring 1\'s signed plan names UN-R1-B alone: the deferred device is not in it', JSON.stringify({ targets: j1?.plan?.targets?.map((x) => x.hostname), last: await last(polN.id) }));
+    l = await last(polN.id);
+    check(l?.code === 'signed' && /leaving out 1 computer\(s\) not ready/.test(l.message), 'the policy page says ring 1 was signed, leaving one device out', JSON.stringify(l));
+    const req1 = (await prisma.activityLog.findMany({ where: { action: 'PATCH_RING_REQUESTED', resourceId: depN.id } })).find((a) => a.metadata?.ring === 1);
+    check(/^Deferred by the person at the device until /.test(req1?.metadata?.excluded?.[na.id] ?? ''), 'the ring request\'s audit row records UN-R1-A left out, and why', JSON.stringify(req1?.metadata));
+    check(!!(await openNotice(na)) && (await openNotice(na)).deferrals === 1, 'UN-R1-A\'s notice stays open, deferred once: it is offered the next deployment');
+    if (j1) { const c1 = await cycleN(nb); check(c1.outs[0]?.updates?.find((x) => x.kb === 'KB5046001')?.state === 'installed', 'UN-R1-B installs the CU', JSON.stringify(c1.outs[0])); await rescanN(nb); }
+
+    // ── Not notified, under "hold until the deadline"; then the deadline ─────
+    await fresh();
+    l = await lastIs(polN.id, 'awaiting_person', 2);
+    check(!!l && /Ring 2 waits for the person at 2 device\(s\)/.test(l.message), 'ring 2 waits for the person at both its devices', JSON.stringify(await last(polN.id)));
+    const pd = await person(nd, 'defer');
+    check(pd.answer?.recorded === 'defer', 'UN-R2-D\'s person defers', JSON.stringify(pd));
+    const nE = await openNotice(ne);
+    check(!!nE && !nE.shownAt, 'no one is signed in at UN-R2-E: its notice is never shown', JSON.stringify(nE));
+    await ageNotice(nE.id, 16); // its 15-minute round ends with no tray having shown it
+    await fresh();
+    l = await lastIs(polN.id, 'ring_deferred', 2);
+    check(!!l && /No device in ring 2 can be planned now/.test(l.message), 'both left out (one deferred, one held as not notified): ring_deferred, and nothing signed', JSON.stringify(await last(polN.id)));
+    check(!(await jobOf(depN.id, 2)), '…no ring 2 plan exists');
+    let rowE = await prisma.patchUserNotice.findUnique({ where: { id: nE.id } });
+    check(!!rowE?.notNotifiedAt && !rowE.resolvedAt && /no tray in a signed-in session showed the notice within 15 minutes/.test(rowE.notNotifiedReason ?? ''), 'UN-R2-E is recorded "not notified", with the reason, and held (the notice stays open), never "notified"', JSON.stringify(rowE));
+    await sleep(4500);
+    const nn = await audits('PATCH_USER_NOT_NOTIFIED', ne.id);
+    check(nn.length === 1 && nn[0].metadata?.then === 'hold_until_deadline', 'audited once, however many sweeps see it, with the policy\'s choice: hold until the deadline', JSON.stringify(nn.map((a) => a.metadata)));
+    // Forty-eight hours pass.
+    const nD = await openNotice(nd);
+    await ageNotice(nD.id, 49 * 60); await ageNotice(nE.id, 49 * 60);
+    await fresh();
+    const j2 = await until('ring 2', () => jobOf(depN.id, 2));
+    check(!!j2 && j2.targets.length === 2 && [nd.id, ne.id].every((x) => j2.targets.some((tt) => tt.endpointId === x)), 'at the deadline both are in the next plan: ring 2 is signed with UN-R2-D and UN-R2-E', JSON.stringify({ targets: j2?.targets?.map((x) => x.endpointId), last: await last(polN.id) }));
+    const fd = await audits('PATCH_FORCED_AFTER_DEADLINE', nd.id), fe = await audits('PATCH_FORCED_AFTER_DEADLINE', ne.id);
+    check(fd.length === 1 && fd[0].metadata?.deferrals === 1 && fd[0].metadata?.everNotified === true && fd[0].metadata?.policyId === polN.id, 'UN-R2-D is audited as forced after the deadline: deferred once, notified', JSON.stringify(fd.map((a) => a.metadata)));
+    check(fe.length === 1 && fe[0].metadata?.everNotified === false && fe[0].metadata?.notifiedThisRound === false, 'UN-R2-E is audited as forced after the deadline, never notified', JSON.stringify(fe.map((a) => a.metadata)));
+    rowE = await prisma.patchUserNotice.findUnique({ where: { id: nE.id } });
+    check(rowE?.resolution === 'deadline' && (await prisma.patchUserNotice.findUnique({ where: { id: nD.id } }))?.resolution === 'deadline', 'both notices are closed "deadline"');
+    const late = await tray.answer(nd, nD.id, 1, 'defer');
+    check(late.status === 409 && code(late) === 'NOTICE_CLOSED', 'a deferral asked for after the deadline is refused (NOTICE_CLOSED)', msg(late));
+    const pr = (await audits('PATCH_USER_DEFERRED', na.id)).concat(await audits('PATCH_USER_DEFERRED', nd.id), await audits('PATCH_USER_DEFERRED', nc.id));
+    check(pr.length === 3 && !JSON.stringify(pr.map((a) => a.metadata)).includes('alice'), 'three deferrals audited, none naming the Windows account', JSON.stringify(pr.map((a) => a.metadata)).slice(0, 300));
+
+    // ── The restart window waits; not notified under "go ahead" ─────────────
+    const restartRows = (pc) => prisma.patchPolicyRestart.findMany({ where: { policyId: polR.id, endpointId: pc.id } });
+    const r1 = await until('restart notice', () => openNotice(nr1, 'restart'));
+    const r2 = await until('restart notice', () => openNotice(nr2, 'restart'));
+    check(!!r1 && !!r2 && r1.policyId === polR.id, 'inside the restart window the sweep issues a restart notice to each device of policy R', JSON.stringify({ r1, r2 }));
+    check(!(await openNotice(nr1, 'install')) && (await last(polR.id))?.code === 'nothing_to_install', 'and no install notice (R notifies before restarts only; it has nothing to install)', JSON.stringify(await last(polR.id)));
+    await sleep(4500);
+    check((await restartRows(nr1)).length === 0 && (await restartRows(nr2)).length === 0, 'the restart window waits: no restart plan is proposed while the notices are open');
+    const p2 = await person(nr2, 'defer', 'restart');
+    check(p2.offered?.kind === 'restart' && p2.answer?.recorded === 'defer', 'UN-RESTART-2\'s person puts the restart off', JSON.stringify(p2));
+    await ageNotice(r1.id, 16); // no one signed in at UN-RESTART-1: its round ends
+    await fresh();
+    const rs1 = await until('restart 1 signed', async () => (await restartRows(nr1)).find((x) => x.code === 'signed'));
+    check(!!rs1, 'UN-RESTART-1, not notified under "go ahead": its restart plan is signed under the policy', JSON.stringify(await restartRows(nr1)));
+    const rowR1 = await prisma.patchUserNotice.findUnique({ where: { id: r1.id } });
+    check(rowR1?.resolution === 'not_notified' && !!rowR1.notNotifiedAt && !rowR1.shownAt, 'its notice is closed "not notified", never "shown"', JSON.stringify(rowR1));
+    const nnR = await audits('PATCH_USER_NOT_NOTIFIED', nr1.id);
+    check(nnR.length === 1 && nnR[0].metadata?.then === 'proceed' && nnR[0].metadata?.kind === 'restart', 'audited once, with the policy\'s choice: go ahead', JSON.stringify(nnR.map((a) => a.metadata)));
+    if (rs1) {
+      const job = await prisma.actionJob.findUnique({ where: { id: rs1.jobId } });
+      check(job?.plan?.action?.id === 'windows.reboot.schedule' && job.plan.targets.length === 1 && job.plan.targets[0].endpointId === nr1.id, 'the plan is windows.reboot.schedule for UN-RESTART-1 alone', JSON.stringify(job?.plan?.targets));
+    }
+    await sleep(4500);
+    check((await restartRows(nr2)).length === 0 && (await openNotice(nr2, 'restart'))?.deferrals === 1, 'UN-RESTART-2, deferred, is still not restarted', JSON.stringify(await restartRows(nr2)));
+
+    // Revoked, so the sweep leaves these two policies alone from here on.
+    for (const pl of [polN, polR]) {
+      const rv = await req('POST', `/patching/policies/${pl.id}/revoke`, { s: S.owenN, business: acme.id, body: { reason: 'e2e: notices section done' } });
+      check(rv.status === 201 || rv.status === 200, `"${pl.name}" is revoked`, msg(rv));
+    }
   }
 
   section('Revoke: one-way, and it reaches the signer');
