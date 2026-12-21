@@ -4661,12 +4661,27 @@
     {
       "id": "ops.e2e-alone-ci-sample",
       "area": "security",
-      "title": "No CI step runs an end-to-end suite alone on a fresh database, so reliance on an earlier suite's leftovers stays hidden",
-      "docs": "docs/TESTING.md",
+      "title": "A weekly rotating sample of end-to-end suites, each run alone on a fresh database",
+      "docs": "docs/quality-metrics.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found resolving ops.e2e-preset-seed-precondition (0.248.1); built in 0.253.1 (§255). weekly-quality.yml gains an alone-sample job (contents: read, its own digest-pinned postgres:16.16 service, the three Go tools CI's e2e job builds, msitools, the PostgreSQL 16 client wrapper and the v0.103.0 tag) running scripts/e2e-alone-sample.mjs: six suites a week, each on a database of its own (<name>_alone<i>, made and dropped by the script; scratch or test in every name), migrated, seeded, given run-e2e.sh's preamble and then that suite alone (run-e2e.sh with the new E2E_ONLY filter). The sample is decided by the ISO week only: the pool is read from run-e2e.sh (171 suites in 0.253.1, less mdm-apple and assist-caddy, which need tools only CI's e2e job fetches), sorted, cut into groups of six; week N (from Monday 1970-01-05) takes group N mod 29, so every pooled suite is run alone once per 29 weeks, and --week reproduces a week. A suite is PASS only when run-e2e.sh ran it and it exited 0; skipped or with no database it is NOT RUN; the check is never PASS unless every sampled suite passed; quality-report.mjs binds it to the alone-sample job, so a cancelled, skipped or missing job is NOT RUN. unit-e2e-alone-sample.mjs (CI, 14 tests: ISO weeks across 53-week years, the rotation covering the pool, the pool read from run-e2e.sh, the states, run-e2e.sh's E2E_ONLY refusal, the report). Run locally on 2026-12-21 for week 2026-W52 (ALONE_RECREATE_DB, the host's role cannot create databases): presence-cache, presets, public-address, public-api, public-api-limits, queue-ring-gate each PASS alone, 6 of 6, about 4.5 minutes. The job has not run on GitHub, so readiness none.",
+      "release": "0.253.1",
+      "tests": [
+        "scripts/unit-e2e-alone-sample.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "ops.e2e-alone-sample-tool-suites",
+      "area": "security",
+      "title": "The two end-to-end suites that need tools only CI's e2e job fetches are never run alone",
+      "docs": "docs/quality-metrics.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found resolving ops.e2e-preset-seed-precondition (0.248.1). run-e2e.sh runs every suite on one database after a preamble, so state written by an earlier suite (the presets in 0.248.1, the password fallback and the update-trust mode in 0.236.2) hides a suite that relies on it; each was found by hand. §248 checks the preset case statically and textually only. A CI job, or a weekly-run step, that runs a rotating sample of suites each alone on a fresh scratch database would find the next one; it costs an API boot per suite. Not done here: the static guard is the cheaper one for this case."
+      "note": "Found building ops.e2e-alone-ci-sample (0.253.1). The weekly alone-sample job builds the Go tools CI's e2e job builds, but not mdmb and step-ca (mdm-apple) or Caddy (assist-caddy), which CI's e2e job fetches pinned by hash; copying those pins into weekly-quality.yml would let the two drift. scripts/e2e-alone-sample.mjs keeps both out of the pool by name with the reason (NOT_IN_POOL), so neither is ever checked alone. Fix: one shared, pinned fetch step (a composite action or script) both jobs use, then drop them from NOT_IN_POOL."
     },
     {
       "id": "ra.launcher-token-same-second",
@@ -7982,10 +7997,24 @@
       "area": "security",
       "title": "A browser test of the End of support view, its exports and its schedule link",
       "docs": "docs/vulnerabilities.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found while building sec.app-lifecycle-exports (0.251); built in 0.253.1. e2e-ui.mjs gains appLifecycleUi, run in every combination (desktop and phone, light and dark) by CI's e2e job, and seedAppLifecycle (a business of its own: a Windows device past end of support with Office 2016, Python 3.9 and Chrome, one with a 72-hour-old inventory, one with none, a Linux one). It opens the Vulnerabilities page's End of support view and checks the counts, statement and product lines against the API's own answer, the vendor links, both groupings and the state filter; downloads all four exports through the buttons and reads them back (the product CSV and JSON, the device CSV with Unknown and Not assessed counts blank, never 0, and the stale device's match unconfirmed; the device JSON with the Unknown filter and null counts), each with its REPORT_EXPORTED row and meta; follows Schedule this export from both groupings (the device link carries state=unknown) into the schedule form in its end-of-support state (the five states, never supported, CSV or JSON, the lifecycle note, prefilled) with nothing saved; opens the device card for the ended, stale and uninventoried devices; and runs axe (baseline zero) on both groupings, the form and the card. UI_SECTIONS=end-of-support locally: 194 passed in the four combinations (the run counts as partial by design); making the compiled exportCounts write 0 for an Unknown device fails 2 of its checks. The full e2e-ui.mjs run locally on a scratch stack (this tree's dist, Prisma client and next build --webpack): 5858 passed, 3 failed, 462 axe page views with no violation; the new section passed in all four combinations, and the 3 failures are the older device-groups check (ops.e2e-ui-feature-upgrade-fixture-leak). No real fleet.",
+      "release": "0.253.1",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ops.e2e-ui-feature-upgrade-fixture-leak",
+      "area": "security",
+      "title": "The browser suite's feature-upgrade fixtures join business A's online rule group in later combinations",
+      "docs": "docs/TESTING.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.app-lifecycle-exports (0.251): e2e-ui.mjs does not open the Vulnerabilities page's End of support view or the device card (0.242), so the export buttons, Schedule this export, the schedule form's end-of-support state and the accessibility check (axe, §98) have not run on them in a browser. The routes, the files, the link module and the schedule are tested (unit-schedule-export-link.mjs, e2e-app-lifecycle.mjs, e2e-report-exports.mjs)."
+      "note": "Found running the full e2e-ui.mjs for 0.253.1 (local, 2026-12-21, on stack-1226 plus 0.253.1). seedFeatureUpgrades (0.247) creates two online Windows computers in business A (W10-READY, W11-24H2) the first time featureUpgradesUi runs, in desktop/light, and never removes them. devicePageGroups then finds eight members in A's Online rule group instead of its six named ones in every later combination: 'desktop/dark: following the rule group lists its six members' failed with rows 8. Not caused or fixed by 0.253.1 (its fixtures are in a business of their own). Fix: give the feature-upgrade devices a business of their own, as seedMsa does, or offline them; never relax the device-groups check."
     },
     {
       "id": "sec.app-lifecycle-exports-tenant-schedule",

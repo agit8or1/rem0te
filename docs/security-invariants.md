@@ -9271,4 +9271,27 @@ from dist and the tray simulated over its real routes) and Go tests in
 end to end with notices on (`pm.user-deferral-sweep-e2e`).
 **No notice has been shown in a real Windows session.**
 (`pm.user-deferral-windows-validation`)
+§255 (0.253.1) is end-to-end suites alone, a weekly rotating sample
+(`ops.e2e-alone-ci-sample`). `run-e2e.sh` runs every suite on one database,
+so a suite relying on an earlier suite's leftovers passed there (0.236.2,
+0.248.1, each found by hand). The weekly quality run's `alone-sample` job
+runs `scripts/e2e-alone-sample.mjs`: six suites a week, each on a database of
+its own (`<name>_alone<i>`, made and dropped by the script on the job's own
+digest-pinned PostgreSQL service), migrated, seeded, given `run-e2e.sh`'s
+preamble and then that suite alone (`E2E_ONLY`). The sample is decided by the
+ISO week alone: the pool is read from `run-e2e.sh` (less two suites that need
+tools only CI's `e2e` job fetches, named with the reason), sorted, cut into
+groups of six, and week *N* takes group *N* mod the groups, so a failure is
+reproduced with `--week`. A suite is PASS only when `run-e2e.sh` ran it and
+it exited 0; skipped for a missing tool, or with no database, it is NOT RUN;
+the check is never PASS unless every sampled suite passed, and the report
+keeps §225's rule (a job that did not succeed is never PASS). Every database
+name must contain `scratch` or `test`. `run-e2e.sh` refuses an `E2E_ONLY`
+that names no suite before it migrates, and never reports a suite it was not
+asked to run as skipped. The check reads the job, loads both scripts and
+proves those states on fixtures, and reads `run-e2e.sh`'s filter. §225's two
+job lists (the report's `needs` and the jobs that read the repository only)
+gained `alone-sample` in the same commit; nothing else in §225 changed.
+**The alone-sample job has not run on GitHub yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

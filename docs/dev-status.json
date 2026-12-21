@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.253.0",
+  "version": "0.253.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 512,
+    "items": 514,
     "development": 87,
     "testing": 48,
     "readiness": 10
   },
-  "tracked": 564,
+  "tracked": 566,
   "futureItems": 52,
-  "grades": 528,
+  "grades": 530,
   "levels": {
     "implementation": {
-      "complete": 461,
+      "complete": 463,
       "substantial": 3,
       "partial": 3,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 380,
+      "automated": 382,
       "none": 81
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 461
+      "none": 463
     }
   },
   "builtUntested": [
@@ -254,6 +254,7 @@
     "ops.e2e-standalone-fallback-precondition",
     "ops.e2e-security-features-unsigned-label",
     "ops.e2e-preset-seed-precondition",
+    "ops.e2e-alone-ci-sample",
     "ra.launcher-token-same-second",
     "sec.audit-release-apikey",
     "sec.permissions-guard-deny-default",
@@ -426,6 +427,7 @@
     "sec.device-control",
     "sec.app-lifecycle",
     "sec.app-lifecycle-exports",
+    "sec.app-lifecycle-browser-test",
     "ops.sizing-calculator",
     "ops.capacity-matrix",
     "ux.groups-search-views",
@@ -444,7 +446,7 @@
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
-    "ops.e2e-alone-ci-sample",
+    "ops.e2e-alone-sample-tool-suites",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -492,7 +494,7 @@
     "sec.app-lifecycle-coverage",
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
-    "sec.app-lifecycle-browser-test",
+    "ops.e2e-ui-feature-upgrade-fixture-leak",
     "sec.app-lifecycle-exports-tenant-schedule",
     "ops.high-availability",
     "ops.capacity-matrix",
@@ -836,7 +838,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 217,
+      "items": 219,
       "development": 88,
       "testing": 46,
       "readiness": 6
@@ -3256,6 +3258,14 @@
       "id": "ops.e2e-alone-ci-sample",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-alone-sample-tool-suites",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -5153,6 +5163,14 @@
     },
     {
       "id": "sec.app-lifecycle-browser-test",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-ui-feature-upgrade-fixture-leak",
       "area": "security",
       "scope": "current",
       "development": 0,

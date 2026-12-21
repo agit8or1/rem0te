@@ -19,6 +19,12 @@
 # needs a web build and Playwright's browser, and CI runs it as its own step
 # after this one, against the same database.
 #
+# E2E_ONLY="a b" (0.253.1, ops.e2e-alone-ci-sample) runs only the named
+# suites, after the same migration, seed and preamble. It is how
+# scripts/e2e-alone-sample.mjs runs one suite alone on a fresh database; a
+# name that is not a suite here is refused before anything runs, and a run
+# that matched nothing fails. Unset, every suite runs.
+#
 # The suites write fixtures. Never point this at a database you care about.
 set -uo pipefail
 
@@ -29,6 +35,15 @@ name="${DB##*/}"; name="${name%%\?*}"
 if [[ -z "$DB" || ! "$name" =~ (scratch|test) ]]; then
   echo "Refusing: DATABASE_URL must name a database containing 'scratch' or 'test' (got '${name:-unset}')." >&2
   exit 2
+fi
+want() { [[ -z "${E2E_ONLY:-}" || " ${E2E_ONLY} " == *" $1 "* ]]; }
+if [[ -n "${E2E_ONLY:-}" ]]; then
+  for s in $E2E_ONLY; do
+    if [[ ! "$s" =~ ^[a-z0-9-]+$ ]] || { [[ "$s" != secreg ]] && [[ ! -f "$API_DIR/scripts/e2e-$s.mjs" ]]; }; then
+      echo "Refusing: E2E_ONLY names '$s', which is not a suite this script runs." >&2
+      exit 2
+    fi
+  done
 fi
 OUT="${E2E_OUT:-$ROOT/.e2e-logs}"
 mkdir -p "$OUT"
@@ -328,10 +343,14 @@ node scripts/lib/password-fallback.mjs > "$OUT/password-fallback.log" 2>&1 || { 
 # as every database read before. e2e-signed-updates proves the default.
 node scripts/lib/update-trust-legacy.mjs > "$OUT/update-trust-legacy.log" 2>&1 || { cat "$OUT/update-trust-legacy.log"; exit 1; }
 
-failed=(); skipped=()
+failed=(); skipped=(); ran=0
+# A suite E2E_ONLY does not name is neither run nor reported as skipped.
+skip() { want "$1" || return 0; printf '%-22s SKIPPED (%s)\n' "$1" "$2"; skipped+=("$1"); }
 summary() { grep -aE '[0-9]+ passed|ALL PASSED|PROOF PASSED|All security regression checks passed|[0-9]+ FAILED' "$1" | tail -1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-120; }
 run() { # name, command...
   local t="$1"; shift
+  want "$t" || return 0
+  ran=$((ran + 1))
   timeout 900 "$@" > "$OUT/$t.log" 2>&1; local rc=$?
   printf '%-22s exit %-3s %s\n' "$t" "$rc" "$(summary "$OUT/$t.log")"
   # The failed checks first: a long suite's tail alone can miss them.
@@ -344,66 +363,67 @@ for t in credentials vuln-apps vuln-distro app-lifecycle security-features prese
 for t in standard-agent-read-only; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
-  else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi
+  else skip "$t" 'RELEASE_BIN / ACTION_SIM not set'; fi
 done
 # Removing the agent from the console (0.250, §251): the simulator's removal over real directories, with its last report.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run agent-removal-console node scripts/e2e-agent-removal-console.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' agent-removal-console; skipped+=(agent-removal-console); fi
+else skip agent-removal-console 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Uninstalling an installed update (0.252, §253): the agent's decision code over a simulated servicing stack.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run update-uninstall node scripts/e2e-update-uninstall.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' update-uninstall; skipped+=(update-uninstall); fi
+else skip update-uninstall 'RELEASE_BIN / ACTION_SIM not set'; fi
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN not set)\n' posix-verified-install; skipped+=(posix-verified-install); fi
+else skip posix-verified-install 'RELEASE_BIN not set'; fi
 # The verified Windows first install (0.209, §204): a repository signed by the release tool, its own API (port 4902), the bootstrap under pwsh.
 if [[ -n "${RELEASE_BIN:-}" ]] && { [[ -n "${PWSH:-}" ]] || command -v pwsh >/dev/null; }; then run windows-verified-install node scripts/e2e-windows-verified-install.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / pwsh not available)\n' windows-verified-install; skipped+=(windows-verified-install); fi
+else skip windows-verified-install 'RELEASE_BIN / pwsh not available'; fi
 # Signed policy expiry (0.188, §178): the 90-day default, the never-expires exception, reviews, reminders, R05 races.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run policy-expiry node scripts/e2e-policy-expiry.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' policy-expiry; skipped+=(policy-expiry); fi
+else skip policy-expiry 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Script runs (0.34) also need real PowerShell: PowerShell 7 (pwsh) runs the
 # script under the agent's decision code. PWSH, or pwsh on PATH (the CI image has it).
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]] && { [[ -n "${PWSH:-}" ]] || command -v pwsh >/dev/null; }; then run script-run node scripts/e2e-script-run.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM / pwsh not available)\n' script-run; skipped+=(script-run); fi
+else skip script-run 'RELEASE_BIN / ACTION_SIM / pwsh not available'; fi
 # Signed revocation (0.36) runs scripts under the agent too, so it needs the same three.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]] && { [[ -n "${PWSH:-}" ]] || command -v pwsh >/dev/null; }; then run revocation node scripts/e2e-revocation.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM / pwsh not available)\n' revocation; skipped+=(revocation); fi
+else skip revocation 'RELEASE_BIN / ACTION_SIM / pwsh not available'; fi
 # Automation schedules (0.58) run a library script and a catalog package on a schedule, under the agent: the same three.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]] && { [[ -n "${PWSH:-}" ]] || command -v pwsh >/dev/null; }; then run automation-schedule node scripts/e2e-automation-schedule.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM / pwsh not available)\n' automation-schedule; skipped+=(automation-schedule); fi
+else skip automation-schedule 'RELEASE_BIN / ACTION_SIM / pwsh not available'; fi
 # Restart windows (0.60): business, group and computer windows, each restart a signed plan the sim decides. No pwsh.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run restart-window-settings node scripts/e2e-restart-window-settings.mjs
-else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not available)\n' restart-window-settings; skipped+=(restart-window-settings); fi
+else skip restart-window-settings 'RELEASE_BIN / ACTION_SIM not available'; fi
 
 # The background terminal (0.77) drives the agent's real remote worker (REMOTE_SIM, built from tools/windows-installer/cmd/rem0te-remote-sim).
 if [[ -n "${REMOTE_SIM:-}" ]]; then run terminal node scripts/e2e-terminal.mjs
-else printf '%-22s SKIPPED (REMOTE_SIM not set)\n' terminal; skipped+=(terminal); fi
+else skip terminal 'REMOTE_SIM not set'; fi
 # File transfer (0.78) drives the same worker, with -files-root a temporary directory.
 if [[ -n "${REMOTE_SIM:-}" ]]; then run files node scripts/e2e-files.mjs
-else printf '%-22s SKIPPED (REMOTE_SIM not set)\n' files; skipped+=(files); fi
+else skip files 'REMOTE_SIM not set'; fi
 # The own Apple MDM (0.84) enrolls mdmb (github.com/jessepeterson/mdmb, a
 # simulated iPhone) through a scratch step-ca, and pushes to a loopback HTTP/2
 # APNs stub. CI builds mdmb at a pinned commit and downloads step-ca at a
 # pinned SHA-256. Not a real device, not real APNs.
 if [[ -n "${MDMB_BIN:-}" && -n "${STEP_CA_BIN:-}" ]] && command -v openssl >/dev/null; then run mdm-apple node scripts/e2e-mdm-apple.mjs
-else printf '%-22s SKIPPED (MDMB_BIN / STEP_CA_BIN / openssl not available)\n' mdm-apple; skipped+=(mdm-apple); fi
+else skip mdm-apple 'MDMB_BIN / STEP_CA_BIN / openssl not available'; fi
 
 # The tray's chat page through Caddy (0.190): a real Caddy on loopback with the
 # shipped and installer Caddyfiles sends /assist/* straight to the API. CI
 # downloads Caddy 2.11.9 at a pinned SHA-512.
 if [[ -n "${CADDY_BIN:-}" && -x "${CADDY_BIN:-}" ]]; then run assist-caddy node scripts/e2e-assist-caddy.mjs
-else printf '%-22s SKIPPED (CADDY_BIN not set)\n' assist-caddy; skipped+=(assist-caddy); fi
+else skip assist-caddy 'CADDY_BIN not set'; fi
 
 # Signed releases on one host (0.37) run deploy/release/ in a temporary prefix
 # and build the agent with Go themselves: they need Go (GO, go on PATH, or
 # /usr/local/go/bin/go), not RELEASE_BIN.
 if [[ -n "${GO:-}" && -x "${GO:-}" ]] || command -v go >/dev/null || [[ -x /usr/local/go/bin/go ]]; then run signed-release node scripts/e2e-signed-release.mjs
-else printf '%-22s SKIPPED (Go not available)\n' signed-release; skipped+=(signed-release); fi
+else skip signed-release 'Go not available'; fi
 
 echo "── suites against a scratch API (one API per suite: the login throttle is per process)"
 PORT="${E2E_API_PORT:-3101}"
 export API_BASE="http://127.0.0.1:$PORT/api/v1" FRONTEND_URL="http://scratch.example.com:3100"
 for t in smoke full business-access offboarding public-api public-address rollouts security-audit session-mutations support-requests sso-passkeys candidate-password secreg; do
+  want "$t" || continue
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then echo "port $PORT is busy" >&2; exit 1; fi
   # Empty the log before the API starts. The `>` below runs in the background
   # job, so the readiness grep can read the file before it is truncated; with
@@ -421,6 +441,7 @@ for t in smoke full business-access offboarding public-api public-address rollou
 done
 
 echo
+if [[ -n "${E2E_ONLY:-}" && $ran -eq 0 && ${#skipped[@]} -eq 0 ]]; then echo "E2E_ONLY=$E2E_ONLY matched no suite this script runs" >&2; exit 1; fi
 if [[ ${#failed[@]} -gt 0 ]]; then echo "FAILED: ${failed[*]}"; exit 1; fi
 if [[ ${#skipped[@]} -gt 0 && "${E2E_ALLOW_SKIP:-}" != 1 ]]; then echo "SKIPPED (not allowed): ${skipped[*]}"; exit 1; fi
 echo "All e2e suites passed${skipped:+ (skipped: ${skipped[*]})}"

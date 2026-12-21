@@ -146,6 +146,13 @@ jobs:
       - name: Quality report tests
         run: node apps/api/scripts/unit-quality-report.mjs
 
+      # End-to-end suites alone (0.253.1, §255): the weekly sample's ISO week
+      # and rotation, the pool read from run-e2e.sh, its states (a suite that
+      # did not run is never PASS) and run-e2e.sh's E2E_ONLY refusal. The
+      # running itself is weekly-quality.yml's alone-sample job.
+      - name: End-to-end alone sample tests
+        run: node scripts/unit-e2e-alone-sample.mjs
+
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
       # component inventory tracks (hex literals, amber/yellow/orange/emerald

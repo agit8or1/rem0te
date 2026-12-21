@@ -41,6 +41,12 @@
  * Cancel, Revoke and Retire are marked destructive, and a refusal (the record
  * changed behind the page) is shown in the server's words.
  *
+ * 0.253.1: end of support (appLifecycleUi): the Vulnerabilities page's End
+ * of support view by product and by device, its four exports downloaded and
+ * read back (Unknown blank in CSV and null in JSON, each audited), Schedule
+ * this export into the schedule form's end-of-support state with nothing
+ * saved, the device card, and axe on each.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -2725,6 +2731,232 @@ async function reasonPromptsUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.253.1 (sec.app-lifecycle-browser-test): the Vulnerabilities page's End
+ * of support view (0.242, §238) and the device card, with the exports and
+ * "Schedule this export" 0.251 (§252) added, in a real browser. Their own
+ * business (EOS, no TAG, so no other screen's counts or searches meet it):
+ * a Windows device past end of support (Office 2016 and Python 3.9, Chrome
+ * not in the table), one whose inventory is 72 hours old (Unknown, its match
+ * unconfirmed), one with no inventory (Unknown) and a Linux one (Not
+ * assessed). The page must say what the API says; each export is a real
+ * download whose file keeps Unknown Unknown (blank in CSV, null in JSON) and
+ * writes its audit row; the schedule link carries the view's state and the
+ * form opens in its end-of-support state with nothing saved; axe finds
+ * nothing on either grouping, the form or the card. Seeded once in main(),
+ * before any combination, so no count moves mid-run.
+ */
+async function seedAppLifecycle(f) {
+  const E = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `EOS ${sfx} Lifecycle` } });
+  created.businesses.push(E.id);
+  const P = (name, version, publisher = '') => ({ name, version, publisher, installedOn: '2024-01-01' });
+  const mk = (tag, { platform = 'Windows', osVersion = 'Windows 11 Pro', software, at = new Date() } = {}) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: E.id, name: `EOS-${sfx}-${tag}`, hostname: `eos-${tag.toLowerCase()}-${sfx}`, platform, osVersion,
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: '0.33.0', ipAddress: '10.20.0.7',
+    ...(software ? { inventory: { create: { software, softwareCount: software.length, collectedAt: at } } } : {}),
+  } });
+  const OFFICE16 = P('Microsoft Office Professional Plus 2016', '16.0.4266.1001', 'Microsoft Corporation');
+  const PY39 = P('Python 3.9.13 (64-bit)', '3.9.13150.0', 'Python Software Foundation');
+  const CHROME = P('Google Chrome', '131.0.6778.140', 'Google LLC');
+  const old = await mk('OLD', { software: [OFFICE16, PY39, CHROME] });
+  const stale = await mk('STALE', { software: [OFFICE16], at: new Date(Date.now() - 72 * 3600_000) });
+  const noinv = await mk('NOINV');
+  const linux = await mk('LNX', { platform: 'Linux', osVersion: 'Ubuntu 24.04', software: [P('python3', '3.10.12-1~22.04')] });
+  return { business: E, old, stale, noinv, linux };
+}
+
+async function appLifecycleUi(browser, f, vp, theme, label) {
+  const e = f.eos;
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} end of support`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, end of support)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    const apiGet = async (p) => { const r = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return r.ok() ? (await r.json())?.data : null; };
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const exported = () => prisma.activityLog.count({ where: { action: 'REPORT_EXPORTED', actorId: f.admin.id, resourceId: { in: ['security-app-lifecycle', 'security-app-lifecycle-devices'] } } });
+    /** Click an export button, wait for the browser's download, return its name and text. */
+    const download = async (scope, name) => {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20_000 }), scope.getByRole('button', { name, exact: true }).click()]);
+      const file = await dl.path().catch(() => null);
+      return { name: dl.suggestedFilename(), text: file ? readFileSync(file, 'utf8').replace(/^﻿/, '') : '' };
+    };
+    const csvRows = (text) => {
+      const rows = []; let row = [], cell = '', q = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; continue; }
+        if (ch === '"') q = true; else if (ch === ',') { row.push(cell); cell = ''; } else if (ch === '\r') { /* CRLF */ } else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += ch;
+      }
+      if (cell || row.length) { row.push(cell); rows.push(row); }
+      return rows;
+    };
+    const toastSays = async (re) => {
+      await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[role="region"][aria-label^="Notifications"]')?.textContent ?? ''), re.source, { timeout: 15_000 }).catch(() => {});
+      return (await page.locator('[role="region"][aria-label^="Notifications"]').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+    };
+    const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b))));
+    const hrefQuery = async (loc) => Object.fromEntries(new URLSearchParams(((await loc.getAttribute('href').catch(() => '')) ?? '').split('?')[1] ?? ''));
+
+    // ── By product ──
+    await go(page, `/security/compliance/vulnerabilities?customerId=${e.business.id}`);
+    const tab = page.getByRole('button', { name: 'End of support', exact: true });
+    await tab.waitFor({ timeout: 20_000 }).catch(() => {});
+    await tab.click().catch(() => {});
+    const view = page.getByTestId('app-lifecycle');
+    await view.getByTestId('app-lifecycle-summary').waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    const want = await apiGet(`/security/compliance/application-lifecycle?customerId=${e.business.id}&view=products&page=1&pageSize=50`);
+    const s = want?.summary;
+    check(await tab.getAttribute('aria-pressed').catch(() => null) === 'true' && !!s && s.devices === 4 && s.ended === 1 && s.ending === 0 && s.noneFound === 0 && s.unknown === 2 && s.notAssessed === 1,
+      `${L}: the view opens; the API counts the four fixtures as one past end of support, two Unknown, one Not assessed`, JSON.stringify(s));
+    const badges = (await view.getByTestId('app-lifecycle-summary').locator('li').allInnerTexts().catch(() => [])).map((t) => t.replace(/\s+/g, ' ').trim());
+    const wantBadges = s ? [`Past end of support: ${s.ended}`, `Ending within ${want.soonDays} days: ${s.ending}`, `None found: ${s.noneFound}`, `Unknown: ${s.unknown}`, `Not assessed: ${s.notAssessed}`] : [];
+    check(JSON.stringify(badges) === JSON.stringify(wantBadges), `${L}: the page's counts are the API's, each a word and a number`, JSON.stringify(badges));
+    check((await view.getByTestId('app-lifecycle-statement').innerText().catch(() => '')).trim() === want?.statement, `${L}: the page shows the API's statement of what this is not`);
+    const prods = await view.getByTestId('app-lifecycle-product').evaluateAll((els) => els.map((el) => el.textContent.trim())).catch(() => []);
+    const apiProds = (want?.products ?? []).map((p) => p.label);
+    check(JSON.stringify([...prods].sort()) === JSON.stringify(['Office 2016', 'Python 3.9']) && JSON.stringify(prods) === JSON.stringify(apiProds),
+      `${L}: by product it lists Office 2016 and Python 3.9 in the API's order (the stale device's Office not counted, Chrome never listed)`, JSON.stringify({ prods, apiProds }));
+    const links = await view.locator('table a', { hasText: 'Vendor page' }).evaluateAll((els) => els.map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') }))).catch(() => []);
+    check(links.length === 2 && links.every((x) => /^https:\/\//.test(x.href ?? '') && x.target === '_blank' && /noopener/.test(x.rel ?? '')), `${L}: each product line links its vendor's https page in a new tab, noopener`, JSON.stringify(links));
+    const pBtns = view.getByTestId('app-lifecycle-export');
+    check(await pBtns.getByRole('button', { name: 'Export CSV', exact: true }).isEnabled().catch(() => false) && await pBtns.getByRole('button', { name: 'Export JSON', exact: true }).isEnabled().catch(() => false),
+      `${L}: Export CSV and Export JSON are offered for the product lines`);
+    const pLink = view.getByTestId('app-lifecycle-schedule');
+    await pLink.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(sorted(await hrefQuery(pLink)) === sorted({ report: 'security-app-lifecycle', businessId: e.business.id, format: 'csv', from: 'export' }),
+      `${L}: Schedule this export carries the product report, the customer and a format, and nothing else`, JSON.stringify(await hrefQuery(pLink)));
+    await axe('the End of support view by product');
+    if (vp === 'phone') await noSideScroll(page, `${L} by product`);
+    await shot(page, `${label}-end-of-support`);
+
+    let before = await exported();
+    const pc = await download(pBtns, 'Export CSV');
+    const pRows = csvRows(pc.text);
+    const pHead = pRows[0] ?? [];
+    const pCol = (r, h) => r[pHead.indexOf(h)];
+    check(/^security-app-lifecycle-[\d-]+\.csv$/.test(pc.name) && pHead.includes('Product line') && pHead.includes('Vendor source')
+      && JSON.stringify(pRows.slice(1).map((r) => pCol(r, 'Product line')).sort()) === JSON.stringify(['Office 2016', 'Python 3.9'])
+      && pRows.slice(1).every((r) => /^https:\/\//.test(pCol(r, 'Vendor source')) && pCol(r, 'Devices') === '1'),
+      `${L}: Export CSV downloads the product lines the page shows, each with one device and its https vendor page`, `${pc.name} ${pc.text.slice(0, 400)}`);
+    const t1 = await toastSays(/Exported 2 rows/);
+    check(/Exported 2 rows/.test(t1) && /recorded in the audit log/.test(t1), `${L}: the page says how many rows left and that it is audited`, t1.slice(0, 200));
+    check(await exported() === before + 1, `${L}: the CSV export wrote its REPORT_EXPORTED row`);
+    before = await exported();
+    const pj = await download(pBtns, 'Export JSON');
+    let pJson = null; try { pJson = JSON.parse(pj.text); } catch { /* checked below */ }
+    check(/\.json$/.test(pj.name) && pJson?.report === 'security-app-lifecycle' && pJson.summary?.unknown === 2 && pJson.rows?.length === 2 && /not vulnerability management/.test(pJson.reporting ?? ''),
+      `${L}: Export JSON downloads the same view, with its summary and the lifecycle-reporting sentence`, pj.text.slice(0, 300));
+    check(await exported() === before + 1, `${L}: the JSON export wrote its REPORT_EXPORTED row`);
+
+    // ── By device, then Unknown only ──
+    await view.getByRole('button', { name: 'By device', exact: true }).click().catch(() => {});
+    await view.getByTestId('app-lifecycle-device-state').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    await settled(page);
+    const states = await view.getByTestId('app-lifecycle-device-state').evaluateAll((els) => els.map((el) => el.getAttribute('data-state'))).catch(() => []);
+    check(JSON.stringify([...states].sort()) === JSON.stringify(['ended', 'not_assessed', 'unknown', 'unknown']), `${L}: by device it lists the four devices with their states`, JSON.stringify(states));
+    const dBtns = view.getByTestId('app-lifecycle-devices-export');
+    check(await dBtns.getByRole('button', { name: 'Export CSV', exact: true }).isEnabled().catch(() => false), `${L}: the device grouping has its own export buttons`);
+    await axe('the End of support view by device');
+    if (vp === 'phone') await noSideScroll(page, `${L} by device`);
+    before = await exported();
+    const dc = await download(dBtns, 'Export CSV');
+    const dRows = csvRows(dc.text);
+    const dHead = dRows[0] ?? [];
+    const dRow = (host) => dRows.find((r) => r[dHead.indexOf('Device')] === host) ?? [];
+    const dCol = (host, h) => dRow(host)[dHead.indexOf(h)];
+    check(/^security-app-lifecycle-devices-[\d-]+\.csv$/.test(dc.name) && dRows.length === 5
+      && dCol(e.old.hostname, 'Past end of support') === '2' && dCol(e.old.hostname, 'State') === 'Has applications past end of support'
+      && dCol(e.stale.hostname, 'State') === 'Unknown' && dCol(e.stale.hostname, 'Past end of support') === '' && dCol(e.stale.hostname, 'Ending soon') === '' && /\(unconfirmed\)/.test(dCol(e.stale.hostname, 'Applications (state, end of support, vendor source)') ?? '')
+      && dCol(e.noinv.hostname, 'State') === 'Unknown' && dCol(e.noinv.hostname, 'Past end of support') === '' && dCol(e.noinv.hostname, 'Programs') === ''
+      && dCol(e.linux.hostname, 'State') === 'Not assessed' && dCol(e.linux.hostname, 'Past end of support') === '',
+      `${L}: the device CSV keeps Unknown Unknown: no count, never 0, for the stale, the uninventoried and the Linux device; the stale one's match unconfirmed`,
+      JSON.stringify({ name: dc.name, rows: dRows.length, old: dRow(e.old.hostname).slice(4, 12), stale: dRow(e.stale.hostname).slice(4, 13), noinv: dRow(e.noinv.hostname).slice(4, 12), linux: dRow(e.linux.hostname).slice(4, 12) }));
+    check(await exported() === before + 1, `${L}: the device CSV export wrote its REPORT_EXPORTED row`);
+
+    await view.getByTestId('app-lifecycle-state').selectOption('unknown').catch(() => {});
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="app-lifecycle-device-state"]').length === 2, null, { timeout: 15_000 }).catch(() => {});
+    await settled(page);
+    const uStates = await view.getByTestId('app-lifecycle-device-state').evaluateAll((els) => els.map((el) => el.getAttribute('data-state'))).catch(() => []);
+    check(JSON.stringify(uStates) === JSON.stringify(['unknown', 'unknown']), `${L}: the state filter shows the two Unknown devices only`, JSON.stringify(uStates));
+    before = await exported();
+    const dj = await download(dBtns, 'Export JSON');
+    let dJson = null; try { dJson = JSON.parse(dj.text); } catch { /* checked below */ }
+    check(dJson?.report === 'security-app-lifecycle-devices' && dJson.filters?.state === 'unknown' && dJson.rows?.length === 2
+      && dJson.rows.every((r) => r.state === 'unknown' && r.ended === null && r.ending === null),
+      `${L}: Export JSON takes the view's state; each Unknown row's counts are null, never 0`, dj.text.slice(0, 500));
+    const aud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', actorId: f.admin.id, resourceId: 'security-app-lifecycle-devices' }, orderBy: { createdAt: 'desc' } });
+    check(await exported() === before + 1 && aud?.metadata?.format === 'json' && aud.metadata.rows === 2 && aud.metadata.filters?.state === 'unknown' && aud.metadata.filters?.customerId === e.business.id,
+      `${L}: its audit row names the format, the row count and the filters`, JSON.stringify(aud?.metadata));
+    const dLink = view.getByTestId('app-lifecycle-devices-schedule');
+    await dLink.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(sorted(await hrefQuery(dLink)) === sorted({ report: 'security-app-lifecycle-devices', businessId: e.business.id, state: 'unknown', format: 'csv', from: 'export' }),
+      `${L}: Schedule this export carries the device report, the customer and the Unknown state`, JSON.stringify(await hrefQuery(dLink)));
+    await cleanCheck(page, `${L} view and exports`);
+
+    // ── The schedule form, opened from the view, in its end-of-support state ──
+    await dLink.click().catch(() => {});
+    await page.waitForURL((u) => u.pathname === '/reports/schedules', { timeout: 15_000 }).catch(() => {});
+    await hydrated(page); await settled(page);
+    const form = page.locator('[data-testid="report-schedule-form"]');
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    const val = async (sel) => form.locator(sel).inputValue().catch(() => null);
+    // The customer list is read after the form is drawn: the picker holds the prefilled customer once its option exists.
+    await page.waitForFunction((id) => [...document.querySelectorAll('#sched-business option')].some((o) => o.value === id), e.business.id, { timeout: 15_000 }).catch(() => {});
+    const got = { business: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), state: await val('[data-testid="schedule-lifecycle-state"]') };
+    check(sorted(got) === sorted({ business: e.business.id, report: 'security-app-lifecycle-devices', format: 'csv', state: 'unknown' }),
+      `${L}: the schedule form opens with the device report, CSV and the Unknown state`, JSON.stringify(got));
+    const opts = await form.locator('[data-testid="schedule-lifecycle-state"] option').evaluateAll((els) => els.map((x) => x.value)).catch(() => []);
+    const fmts = await form.locator('[data-testid="schedule-format"] option').evaluateAll((els) => els.map((x) => x.value)).catch(() => []);
+    check(JSON.stringify(opts) === JSON.stringify(['', 'ended', 'ending', 'none_found', 'unknown', 'not_assessed']) && JSON.stringify([...fmts].sort()) === JSON.stringify(['csv', 'json']),
+      `${L}: the form offers every device and the five states (never "supported"), CSV or JSON`, JSON.stringify({ opts, fmts }));
+    check(/lifecycle reporting, not vulnerability management/.test(await form.getByTestId('schedule-lifecycle-note').innerText().catch(() => '')) && await page.locator('[data-testid="schedule-prefill"]').isVisible().catch(() => false),
+      `${L}: the form says it is lifecycle reporting and that it was prefilled`);
+    await form.locator('#sf-report').selectOption('security-app-lifecycle').catch(() => {});
+    check(await form.getByTestId('schedule-lifecycle-state').count() === 0 && await form.getByTestId('schedule-lifecycle-note').isVisible().catch(() => false),
+      `${L}: the product report has no state filter and keeps the note`);
+    await axe('the schedule form in its end-of-support state');
+    if (vp === 'phone') await noSideScroll(page, `${L} schedule form`);
+    check(writes.length === 0 && await prisma.reportSchedule.count({ where: { customerId: e.business.id } }) === 0, `${L}: exporting and opening the schedule form saved nothing`, writes.join(', '));
+    await cleanCheck(page, `${L} schedule form`);
+
+    // ── The device card ──
+    const card = async (ep, what) => {
+      await go(page, `/endpoints/${ep.id}?tab=security`);
+      const c = page.getByTestId('device-app-lifecycle');
+      await c.getByTestId('device-app-lifecycle-line').waitFor({ timeout: 20_000 }).catch(() => {});
+      const badge = c.getByTestId('device-app-lifecycle-state');
+      const api = await apiGet(`/endpoints/${ep.id}/application-lifecycle`);
+      const matches = await c.getByTestId('device-app-lifecycle-match').evaluateAll((els) => els.map((el) => ({ product: el.getAttribute('data-product'), state: el.getAttribute('data-state'), text: el.textContent }))).catch(() => []);
+      return { c, api, state: await badge.getAttribute('data-state').catch(() => null), reason: await badge.getAttribute('data-reason').catch(() => null), line: (await c.getByTestId('device-app-lifecycle-line').innerText().catch(() => '')).trim(), matches, what };
+    };
+    let d = await card(e.old, 'past end of support');
+    const srcs = await d.c.locator('a', { hasText: 'Source' }).evaluateAll((els) => els.map((a) => a.getAttribute('href'))).catch(() => []);
+    check(d.state === 'ended' && d.api?.state === 'ended' && JSON.stringify(d.matches.map((m) => `${m.product}:${m.state}`).sort()) === JSON.stringify(['microsoft-office:ended', 'python:ended'])
+      && !d.matches.some((m) => /Chrome/.test(m.text)) && srcs.length === 2 && srcs.every((h) => /^https:\/\//.test(h ?? '')),
+      `${L}: the device card says Past end of support, lists Office 2016 and Python 3.9 with their https sources, and never Chrome`, JSON.stringify({ state: d.state, matches: d.matches.map((m) => m.product), srcs }));
+    await axe('the device card');
+    if (vp === 'phone') await noSideScroll(page, `${L} device card`);
+    await shot(page, `${label}-device-end-of-support`);
+    await cleanCheck(page, `${L} device card`);
+    d = await card(e.stale, 'stale');
+    check(d.state === 'unknown' && d.reason === 'stale_inventory' && d.matches.length === 1 && /\(unconfirmed\)/.test(d.matches[0].text),
+      `${L}: a stale inventory is Unknown, its match shown as unconfirmed`, JSON.stringify({ state: d.state, reason: d.reason, m: d.matches.map((m) => m.text.slice(0, 80)) }));
+    await cleanCheck(page, `${L} stale device card`);
+    d = await card(e.noinv, 'no inventory');
+    check(d.state === 'unknown' && d.reason === 'no_inventory' && d.api?.state === 'unknown' && d.matches.length === 0 && d.line.length > 0,
+      `${L}: no inventory is Unknown with nothing listed`, JSON.stringify({ state: d.state, reason: d.reason, line: d.line }));
+    await cleanCheck(page, `${L} uninventoried device card`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -3391,6 +3623,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=reason-prompts (debugging, 0.249): only the patching reason dialogs; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'reason-prompts') { await reasonPromptsUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=end-of-support (debugging, 0.253.1): only the End of support view, its exports, the schedule form and the device card; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'end-of-support') { await appLifecycleUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -3471,6 +3705,7 @@ async function combo(browser, f, vp, theme) {
     await agentRemovedUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
+    await appLifecycleUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -7971,6 +8206,7 @@ async function main() {
   f.mobile = await seedMobile(f);
   f.backups = await seedBackups(f);
   f.mdmSetup = await seedMdmSetup(f);
+  f.eos = await seedAppLifecycle(f);
   if (process.env.UI_HOLD === '1') {
     // Debugging only: leave the stack and fixtures up until interrupted.
     console.log(`  holding: ${WEB}  admin ${f.admin.email} / owner ${f.owner.email}  password in UI_HOLD_PW_FILE`);

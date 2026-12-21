@@ -19386,11 +19386,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§225: it reads the repository only, calls security-scans.yml rather than copying it, and that workflow accepts the call',
     /^permissions:\n {2}contents: read\n\n/m.test(wq) && /uses: \.\/\.github\/workflows\/security-scans\.yml/.test(wqJob('scans'))
       && /^ {2}workflow_call:\s*$/m.test(/^on:\n([\s\S]*?)\n(?=\S)/m.exec(read('.github/workflows/security-scans.yml'))?.[1] ?? '')
-      && ['dependencies', 'maintainability', 'regression', 'report'].every((j) => /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(wqJob(j))),
+      && ['dependencies', 'maintainability', 'regression', 'alone-sample', 'report'].every((j) => /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(wqJob(j))),
     'weekly-quality.yml jobs');
   const rep = wqJob('report');
   check('§225: the report job runs whatever happened before it, is given every job\'s result, and keeps quality-report.json for 30 days',
-    /needs: \[scans, dependencies, maintainability, regression\]/.test(rep) && /if: \$\{\{ always\(\) \}\}/.test(rep)
+    /needs: \[scans, dependencies, maintainability, regression, alone-sample\]/.test(rep) && /if: \$\{\{ always\(\) \}\}/.test(rep)
       && /NEEDS_JSON: \$\{\{ toJSON\(needs\) \}\}/.test(rep) && /node scripts\/quality-report\.mjs --results/.test(rep)
       && /name: quality-report\n[\s\S]*?retention-days: 30/.test(rep) && !/continue-on-error/.test(/- name: Report\n[\s\S]*?(?=\n {6}- |$)/.exec(rep)?.[0] ?? 'continue-on-error'),
     'weekly-quality.yml report');
@@ -20707,6 +20707,63 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /## Notices to the person at the device, and deferral \(0\.253\)/.test(read('docs/staged-patching.md')),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§254 Notices to the person at the device and deferral limits: the API decides, not notified is never notified (0.253)');
+}
+
+{
+  // §255 (0.253.1): end-to-end suites alone, a weekly rotating sample. The weekly run gives a few suites each a fresh
+  // scratch database of their own, chosen by the ISO week; a suite that did not run is never PASS, and nothing here can
+  // name a database without "scratch" or "test" in it.
+  const J = JSON.stringify;
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const wq = read('.github/workflows/weekly-quality.yml');
+  const job = /\n {2}alone-sample:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(wq)?.[1] ?? '';
+  const step = /- name: Suites alone on fresh databases\n([\s\S]*?)(?=\n {6}- |$)/.exec(job)?.[1] ?? '';
+  check('§255: the weekly alone-sample job reads the repository only, has a digest-pinned scratch PostgreSQL of its own, and the report waits for it',
+    /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(job) && /\n {4}services:\n {6}postgres:\n {8}image: postgres:[\w.]+@sha256:[0-9a-f]{64}\n/.test(job)
+      && /POSTGRES_DB: rem0te_alone_scratch\n/.test(job) && /\n {10}DATABASE_URL: postgresql:\/\/[^\s/]+\/rem0te_alone_scratch\n/.test(step)
+      && /continue-on-error: true\n/.test(step) && /run: node scripts\/e2e-alone-sample\.mjs --out "\$RUNNER_TEMP\/quality\/e2e-alone-sample\.json"/.test(step)
+      && /name: quality-alone-sample\n/.test(job) && !/secrets\./.test(job)
+      && /needs: \[scans, dependencies, maintainability, regression, alone-sample\]/.test(wq),
+    'weekly-quality.yml alone-sample');
+  let al = null, qr = null;
+  try { al = await import(new URL('./e2e-alone-sample.mjs', import.meta.url).href); qr = await import(new URL('./quality-report.mjs', import.meta.url).href); } catch (e) { al = { error: e.message }; }
+  const bad = [];
+  if (al?.sampleFor && al?.judgeSample && al?.suiteState && qr?.buildReport) {
+    const runE2e = read('scripts/run-e2e.sh');
+    const all = al.runE2eSuites(runE2e), pool = al.suitePool(runE2e);
+    if (pool.length !== all.length - Object.keys(al.NOT_IN_POOL).length || Object.keys(al.NOT_IN_POOL).some((k) => !all.includes(k))) bad.push('the pool is not run-e2e.sh\'s suites less NOT_IN_POOL');
+    if (J(al.sampleFor(pool, '2026-W52').suites) !== J(al.sampleFor([...pool].reverse(), '2026-W52').suites)) bad.push('the sample depends on more than the week');
+    if (J(al.sampleFor(pool, '2026-W52').suites) === J(al.sampleFor(pool, '2026-W53').suites)) bad.push('consecutive weeks give the same sample');
+    const P = { suite: 'a', state: 'PASS' }, N = { suite: 'b', state: 'NOT RUN', reason: 'x' }, F = { suite: 'c', state: 'FAIL', reason: 'x' };
+    for (const rs of [[], [N], [P, N], [P, F], [F]]) if (al.judgeSample(rs).state === 'PASS') bad.push(`judgeSample PASS for ${J(rs)}`);
+    for (const [code, out] of [[0, 'All e2e suites passed'], [1, 'x                      SKIPPED (REMOTE_SIM not set)'], [1, 'x                      exit 1   1 FAILED'], [2, 'Refusing']]) {
+      if (al.suiteState('x', code, out).state === 'PASS') bad.push(`suiteState PASS for exit ${code}`);
+    }
+    for (const n of ['reboot_remote', 'rem0te', '']) if (al.isScratchName(n)) bad.push(`isScratchName accepts "${n}"`);
+    let threw = false; try { al.aloneUrl('postgresql://u@h/reboot_remote', 1); } catch { threw = true; }
+    if (!threw) bad.push('aloneUrl builds a database from a non-scratch base');
+    const c = qr.CHECKS.find((x) => x.check === 'e2e-alone-sample');
+    if (c?.job !== 'alone-sample') bad.push('the report does not bind e2e-alone-sample to the alone-sample job');
+    const pass = { check: 'e2e-alone-sample', state: 'PASS', metrics: { suites: [] } };
+    for (const job of [undefined, 'cancelled', 'skipped', 'failure']) {
+      const st = qr.buildReport({ needs: job ? { 'alone-sample': { result: job } } : {}, results: { 'e2e-alone-sample': pass } }).checks.find((x) => x.check === 'e2e-alone-sample')?.state;
+      if (st === 'PASS') bad.push(`the report keeps PASS for a ${job ?? 'missing'} job`);
+    }
+  } else bad.push(`scripts/e2e-alone-sample.mjs or quality-report.mjs did not load: ${al?.error ?? 'missing exports'}`);
+  check('§255: the sample is the week\'s alone, read from run-e2e.sh; a suite that did not run, failed or was not sampled is never PASS; only scratch databases', bad.length === 0, bad.join('\n      '));
+  const run = read('scripts/run-e2e.sh');
+  check('§255: run-e2e.sh runs only E2E_ONLY\'s suites when it is set, refuses a name that is not a suite before it migrates, and never reports an unsampled suite as skipped',
+    inOrder(run, 'Refusing: DATABASE_URL must name', 'want() {', 'Refusing: E2E_ONLY names', 'npx prisma migrate deploy')
+      && /\n {2}want "\$t" \|\| return 0\n/.test(run) && /\nskip\(\) \{ want "\$1" \|\| return 0;/.test(run) && !/printf '%-22s SKIPPED \([^%]/.test(run)
+      && /matched no suite this script runs/.test(run),
+    'scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  check('§255: CI runs unit-e2e-alone-sample; docs/security-invariants.md and docs/quality-metrics.md describe it, and say it has not run on GitHub',
+    /run: node scripts\/unit-e2e-alone-sample\.mjs/.test(read('.github/workflows/ci.yml')) && md.includes('§255 (0.253.1)')
+      && md.slice(md.indexOf('§255 (0.253.1)'), md.indexOf('§255 (0.253.1)') + 4000).includes('**The alone-sample job has not run on GitHub yet.**')
+      && /## End-to-end suites alone\n\nFrom 0\.253\.1 \(§255\)/.test(read('docs/quality-metrics.md')),
+    'ci.yml / docs');
+  console.log('\n§255 End-to-end suites alone on fresh databases, a weekly rotating sample (0.253.1)');
 }
 
 if (failures.length > 0) {
