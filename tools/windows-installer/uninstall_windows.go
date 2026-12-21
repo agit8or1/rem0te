@@ -9,14 +9,10 @@ package main
 // path with an argument array and no shell.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +24,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/agit8or1/rem0te/windows-installer/internal/action"
 	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
 )
 
@@ -272,28 +269,7 @@ func (u winUninstall) Report(portal, rid, secret string, r agent.RemovalReport) 
 	if !agent.ValidPortal(portal) {
 		return fmt.Errorf("portal %q is not a host name", portal)
 	}
-	return postRemoval("https://"+portal+"/api/v1", rid, secret, r)
-}
-
-func postRemoval(base, rid, secret string, r agent.RemovalReport) error {
-	body, _ := json.Marshal(map[string]any{"rustdeskId": rid, "agentSecret": secret, "operator": r.Operator, "rustdesk": r.Rustdesk, "leftovers": r.Leftovers, "failed": r.Failed})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/enrollment/agent-removed", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the portal answered HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return agent.PostRemoval("https://"+portal+"/api/v1", rid, secret, r)
 }
 
 // consoleInteractive: a person can answer at this console.
@@ -346,4 +322,42 @@ func cmdUninstall(args []string) int {
 		pause()
 	}
 	return res.ExitCode()
+}
+
+// winAgentRemover is windows.agent.remove's AgentRemover (0.250, §251): the
+// same winUninstall, entered through agent.RemoveForApprovedAction, which
+// accepts only SYSTEM (the action runner) and a job id. The job's lock and
+// the agent log this process holds open are left for the restart.
+type winAgentRemover struct {
+	w *winPlatform
+}
+
+func (r winAgentRemover) approved(job string, rm bool) agent.ApprovedRemoval {
+	self, _ := r.w.SelfPath()
+	return agent.ApprovedRemoval{
+		Paths: r.w.paths, JobID: job, RemoveRustdesk: rm, Self: self,
+		Held: []string{
+			filepath.Join(r.w.paths.StateDir, "actions", "locks", job+".lock"),
+			filepath.Join(r.w.paths.StateDir, "Logs", "agent.log"),
+		},
+	}
+}
+
+func (r winAgentRemover) Refusal(job string, rm bool) string {
+	if err := agent.ApprovedRemovalRefusal(r.approved(job, rm), winUninstall{w: r.w}); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func (r winAgentRemover) Plan(job string, rm bool) map[string]string {
+	return agent.RemovalPlan(r.approved(job, rm), winUninstall{w: r.w})
+}
+
+func (r winAgentRemover) Remove(job string, rm bool) (action.RemovalOutcome, error) {
+	res, err := agent.RemoveForApprovedAction(r.approved(job, rm), winUninstall{w: r.w})
+	if err != nil {
+		return action.RemovalOutcome{}, err
+	}
+	return action.RemovalOutcome{Removed: len(res.Removed), AtRestart: len(res.AtRestart), Failed: len(res.Errors), Rustdesk: res.Rustdesk, Reported: res.Reported}, nil
 }

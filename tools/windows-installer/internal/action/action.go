@@ -240,6 +240,13 @@ type Options struct {
 	// available. StopTimeout bounds each start and stop wait.
 	Services  ServiceControl
 	Processes ProcessTable
+	// Removing this agent (0.250, agentremove.go): the agent's own
+	// removal; nil where not available. AckWait and AckPoll bound the wait
+	// for the portal to acknowledge the starting report (AckWait and 10
+	// seconds by default; the tests shorten them).
+	Remover AgentRemover
+	AckWait time.Duration
+	AckPoll time.Duration
 	// Revocations (v0.36): the approval signer's signed revocation
 	// statement as delivered for this run, unverified (nil when none was).
 	// revocation.go verifies it, keeps the newest, and refuses a plan
@@ -362,6 +369,15 @@ func Run(jobID string, envelope []byte, o Options) (Result, error) {
 	}
 	r := Lookup(plan.Action.ID, plan.Action.Version).Execute(plan, o)
 	r.JobID = jobID
+	// 0.250 (§251): an agent that removed itself has no state left. Nothing
+	// is journaled, signed or written: signing would create a new result key
+	// in the folder just removed. Its outcome went in its last report
+	// (agentremove.go).
+	if plan.Action.ID == AgentRemoveAction {
+		if _, err := os.Stat(o.dir("journal")); errors.Is(err, os.ErrNotExist) {
+			return r, nil
+		}
+	}
 	return final(o, jobID, planSHA, r)
 }
 

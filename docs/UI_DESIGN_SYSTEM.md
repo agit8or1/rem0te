@@ -140,7 +140,8 @@ deviations above. The counts the component inventory tracks may not rise:
 - hex literals;
 - `amber`, `yellow`, `orange` and `emerald` classes;
 - text under 12 px;
-- `window.confirm`.
+- `window.confirm`;
+- `window.prompt` (0.249, added with its ceiling at 0).
 
 The ceilings are in `scripts/design-drift.json`. After a sweep, `--lower`
 holds the gain; nothing raises one.
@@ -281,6 +282,13 @@ showcase at `/admin/ux` draws each one.
   `app/layout.tsx`). Escape, Cancel and clicking outside all answer no. It
   opens on the next tick, so asking from a menu item is safe. There is no
   `window.confirm` anywhere, and the drift check keeps it that way.
+- **Asking for a reason (0.249):** the same dialog, with a `reason` field:
+  `const why = await confirmAsk({ title, description, confirmLabel, destructive, reason: { label, hint, required, minLength, maxLength } })`.
+  The answer is the reason, trimmed, or `null` if the person did not confirm.
+  The field is labelled and says its limits and count. The confirm button stays
+  disabled until the reason fits (`lib/reason-field.ts`). Take the limits from
+  the route's DTO (`PATCHING_REASON_BOUNDS` for patching), never looser. There
+  is no `window.prompt` anywhere, and the drift check and §250 keep it that way.
 - **`EmptyState`:** what is empty, why that may be, and one next step. It
   has no status colour: empty is not an error.
 - **`ErrorState`:** what failed, whether trying again is safe, and what to do

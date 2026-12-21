@@ -423,9 +423,9 @@ check(
   // uninstall (§ 40). The list is exact and ordered: anything further is a
   // review.
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
-  // and windows.process.stop (§ 60).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop'];
-  check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control and ending a process',
+  // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
+  check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
   const tsCat = read('apps/api/src/actions/catalog.ts');
@@ -448,7 +448,9 @@ check(
     // 0.41: the key, its view and the expected DisplayName, checked in § 59.
     /ParamsOK:\s+removeParamsOK,/,
     // 0.45: a service, its display name, an operation and a start type; a process id, name and creation time (§ 60).
-    /ParamsOK:\s+serviceControlParamsOK,/, /ParamsOK:\s+processStopParamsOK,/];
+    /ParamsOK:\s+serviceControlParamsOK,/, /ParamsOK:\s+processStopParamsOK,/,
+    // 0.250: RustDesk kept or removed, nothing else (§251).
+    /ParamsOK:\s+agentRemoveParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -499,8 +501,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 10 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 11 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -4815,6 +4817,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'psa/psa.controller.ts': ['psa.connector'],
     'remote-access/remote-access-policy.service.ts': ['remote.fallback'],
     'remote-ops/terminal.service.ts': ['terminal.open'],
+    // 0.250 (§251): asking for the agent to be removed from a device.
+    'agent-removal/agent-removal.service.ts': ['agent.remove'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -8058,7 +8062,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's twelve actions says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8075,7 +8079,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -10164,7 +10168,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
       // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -13956,7 +13961,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const list = ((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   const chk = ((c140.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   check('§144: schedulable as the last two reports under security:view, CSV or JSON, one closed state for the devices; 0140 re-makes the CHECKs as the same lists',
-    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list)
+    // 0.251 (§252): 0199 re-makes the CHECK with the two end-of-support exports (§252 checks it); 0140's is the list less those two.
+    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list.filter((r) => r !== 'security-app-lifecycle' && r !== 'security-app-lifecycle-devices'))
       && /'security-third-party': \['csv', 'json'\],\s*'security-third-party-devices': \['csv', 'json'\],/.test(fmt)
       && /export const APP_FILTER_KEYS = \{ 'security-third-party': \[\], 'security-third-party-devices': \['state'\] \} as const;/.test(fmt)
       && /'security-third-party': CAP\.SECURITY_VIEW, 'security-third-party-devices': CAP\.SECURITY_VIEW,/.test(rss)
@@ -19841,9 +19847,18 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if choice == RustdeskKeep && ops\.RustdeskInstalled\(\) \{\n\s*if _, err := os\.Lstat\(o\.Paths\.MsaEnforceDir\(\)\); err == nil \|\| !errors\.Is\(err, os\.ErrNotExist\) \{/.test(un)
       && /if !o\.Interactive \{\n\s*return res, fmt\.Errorf\("%w: nobody is at a console to confirm/.test(un), 'internal/agent/uninstall.go');
   const hb = read('apps/api/src/public/windows-script.ts');
-  check('§236: nothing the portal drives can start it: the heartbeat never names it, and it is not an approved action',
-    !/['"]uninstall['"]/.test(hb) && !/agent\.uninstall|windows\.agent\.(uninstall|remove)/.test(read('apps/api/src/actions/catalog.ts') + read(`${GO}/internal/action/catalog.go`))
-      && /if args\[0\] == "uninstall" \{\n\s*return cmdUninstall\(args\[1:\]\)\n\s*\}/.test(mainGo), 'windows-script.ts / catalogs / main.go');
+  // 0.250 (§251), disclosed: "not an approved action" is about the command. The
+  // console's windows.agent.remove is a separate entry (RemoveForApprovedAction,
+  // SYSTEM only); what is checked now is that nothing but cmdUninstall calls the
+  // command's Uninstall, and that no catalog names an uninstall action.
+  const unCallers = [];
+  const goScan = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goScan(r); else if (n.endsWith('.go') && !n.endsWith('_test.go')) { for (const m of read(r).matchAll(/\bagent\.Uninstall\(|^func Uninstall\(|[^.\w]Uninstall\(o,/gm)) unCallers.push(`${r}:${m[0].trim()}`); } } };
+  goScan(GO);
+  const cmdFn = unWin.slice(unWin.indexOf('func cmdUninstall('));
+  check('§236: nothing the portal drives can start it: the heartbeat never names it, no catalog names an uninstall action, and only cmdUninstall calls Uninstall (0.250: the console\'s windows.agent.remove is a separate entry, §251)',
+    !/['"]uninstall['"]/.test(hb) && !/agent\.uninstall|windows\.agent\.uninstall/.test(read('apps/api/src/actions/catalog.ts') + read(`${GO}/internal/action/catalog.go`))
+      && JSON.stringify(unCallers.sort()) === JSON.stringify([`${GO}/internal/agent/uninstall.go:func Uninstall(`, `${GO}/uninstall_windows.go:agent.Uninstall(`]) && /agent\.Uninstall\(/.test(cmdFn)
+      && /if args\[0\] == "uninstall" \{\n\s*return cmdUninstall\(args\[1:\]\)\n\s*\}/.test(mainGo), `windows-script.ts / catalogs / main.go; Uninstall callers: ${unCallers.join(', ')}`);
   const ctl = read('apps/api/src/enrollment/enrollment.controller.ts');
   const svc = read('apps/api/src/enrollment/enrollment.service.ts');
   const ar = svc.slice(svc.indexOf('async agentRemoved('), svc.indexOf('async monitorReport('));
@@ -20333,6 +20348,228 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /node scripts\/check-conflict-markers\.mjs --self-test\n\s+node scripts\/check-conflict-markers\.mjs\n/.test(read('.github/workflows/ci.yml'))
       && read('docs/security-invariants.md').includes('§249 (0.248.2)'), 'ci.yml / security-invariants.md');
   console.log('\n§249 No merge-conflict marker in a tracked file (0.248.2)');
+}
+
+{
+  // §250 (0.249): no window.prompt in the console; a reason is asked through the one confirmation dialog, with the API's own bounds.
+  const PROMPT = /(?<![\w.$])(?:window\.|globalThis\.|self\.)?prompt\(|\b(?:window|globalThis|self)\[\s*['"`]prompt['"`]\s*\]/;
+  const uncommented = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|[^:'"`\\])\/\/.*$/, '$1')).join('\n');
+  const callers = [];
+  for (const sub of ['app', 'components', 'lib', 'hooks']) {
+    for (const f of walk(`apps/web/${sub}`)) {
+      if (f === 'apps/web/lib/docs-content.generated.ts') continue;
+      if (PROMPT.test(uncommented(read(f)))) callers.push(f);
+    }
+  }
+  check('§250: no window.prompt (or a bare global prompt) anywhere in apps/web app/, components/, lib/ or hooks/',
+    callers.length === 0, `asks with the browser's prompt: ${callers.join(', ')}`);
+  const lib = read('apps/web/lib/reason-field.ts');
+  const dto = 'const ReasonDto = z.object({ reason: z.string().trim().min(3).max(300) }).strict();';
+  check('§250: the console\'s patching reason bounds are the API\'s ReasonDto (trimmed, 3 to 300) in all three services, counted in code points as zod does',
+    lib.includes('export const PATCHING_REASON_BOUNDS = { required: true, minLength: 3, maxLength: 300 } as const;')
+      && /const value = \(raw \?\? ''\)\.trim\(\);[\s\S]*?const used = Array\.from\(value\)\.length;/.test(lib)
+      && ['policies.service.ts', 'patching.service.ts', 'series.service.ts'].every((f) => read(`apps/api/src/patching/${f}`).includes(dto)), 'lib/reason-field.ts / patching services');
+  const provider = read('apps/web/components/providers/confirm-provider.tsx');
+  const dialog = read('apps/web/components/common/confirm-dialog.tsx');
+  check('§250: the dialog disables confirm until the reason fits, and the provider checks it again before answering (null otherwise)',
+    /const blocked = loading \|\| \(state !== null && !state\.ok\);/.test(dialog) && /disabled=\{blocked\}/.test(dialog)
+      && /r\.resolve\(ok && s\?\.ok \? s\.value : null\);/.test(provider), 'confirm-dialog.tsx / confirm-provider.tsx');
+  const rev = read('apps/web/app/(app)/patching/policies/[id]/page.tsx');
+  const dep = read('apps/web/app/(app)/patching/[id]/page.tsx');
+  const ret = read('apps/web/components/patching/company-policies.tsx');
+  check('§250: Revoke, Retire, and a deployment\'s pause, resume and cancel ask through useConfirm with those bounds; Revoke, Retire and cancel are destructive',
+    /confirmLabel: 'Revoke policy', destructive: true,\s*reason: \{[^}]*\.\.\.PATCHING_REASON_BOUNDS \}/.test(rev)
+      && /confirmLabel: 'Retire policy', destructive: true,\s*reason: \{[^}]*\.\.\.PATCHING_REASON_BOUNDS \}/.test(ret)
+      && /reason: \{ \.\.\.STATUS_ASK\[to\]\.reason, \.\.\.PATCHING_REASON_BOUNDS \}/.test(dep)
+      && /cancel: \{ title: '[^']+', description: '[^']+', confirmLabel: 'Cancel deployment', destructive: true,/.test(dep), 'patching pages');
+  check('§250: the design-drift check counts window.prompt with a ceiling of 0, CI runs the unit test, and the docs say it',
+    /windowPrompt: \/\(\?<!\[\\w\.\$\]\)\(\?:window\\\.\|globalThis\\\.\|self\\\.\)\?prompt\\\(\/g,/.test(read('scripts/check-design-tokens.mjs'))
+      && JSON.parse(read('scripts/design-drift.json')).ceilings.windowPrompt === 0
+      && /node --experimental-strip-types --no-warnings apps\/web\/scripts\/unit-reason-field\.mjs/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§250 (0.249)'), 'check-design-tokens.mjs / design-drift.json / ci.yml / security-invariants.md');
+  console.log('\n§250 No window.prompt in the console: a reason is asked in the confirmation dialog, with the API\'s bounds (0.249)');
+}
+
+{
+  // §251 (0.250): removing the Windows agent from the console is the approved action windows.agent.remove@1: two approvers, never direct, the command's removal entered only as SYSTEM, and a result that survives the removal.
+  const GO = 'tools/windows-installer';
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read(`${GO}/internal/action/catalog.go`);
+  const ar = read(`${GO}/internal/action/agentremove.go`);
+  const ap = read(`${GO}/internal/agent/uninstall_approved.go`);
+  const un = read(`${GO}/internal/agent/uninstall.go`);
+  const unWin = read(`${GO}/uninstall_windows.go`);
+  const actWin = read(`${GO}/action_windows.go`);
+  const entry = (tsCat.match(/export const AGENT_REMOVE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.agent.remove"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.agent.remove"')));
+  check('§251: the portal\'s entry is one closed choice (RustDesk keep or remove), high impact anywhere, one computer, not direct, not offered to ClientSt0r, never retried, no rollback, never direct, with a destructive warning',
+    /export const AgentRemoveParams = z\.object\(\{ rustdesk: z\.enum\(\['keep', 'remove'\]\) \}\)\.strict\(\);/.test(tsCat)
+      && /\n {2}params: AgentRemoveParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}destructive: '/.test(entry)
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 1 && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
+  check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
+    /func agentRemoveParamsOK\(p map\[string\]any\) bool \{\s*if len\(p\) != 1 \{\s*return false\s*\}\s*s, ok := p\["rustdesk"\]\.\(string\)\s*return ok && \(s == "keep" \|\| s == "remove"\)\s*\}/.test(ar)
+      && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+agentRemovePrecheck,/.test(goEntry) && /Repeatable:\s+false,/.test(goEntry)
+      && /func agentRemovePrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(ar), 'internal/action catalog.go / agentremove.go');
+  const vpa = tsCat.slice(tsCat.indexOf('export function validatePlanAction('), tsCat.indexOf('export const BLOCKED_CATEGORIES'));
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  check('§251: never direct on the portal and the signer: validatePlanAction refuses it (shared by both), and createPlan refuses before the signer is asked',
+    /if \(p\.policy\.approval === DIRECT && a\.neverDirect\) return \{ ok: false, reason: 'direct_not_allowed' \};\s*if \(p\.policy\.approval === DIRECT\) \{/.test(vpa)
+      && /if \(direct && action\.neverDirect\) throw new ConflictException\(\{ code: 'DIRECT_MODE_NOT_ALLOWED'/.test(asvc)
+      && asvc.indexOf('if (direct && action.neverDirect)') < asvc.indexOf('const plan: Plan = {')
+      && /const v = validatePlanAction\(p\);\s*if \(!v\.ok\) throw new Refused\(v\.reason\);/.test(read('apps/api/src/approval-signer/core.ts')), 'catalog.ts / actions.service.ts / approval-signer core.ts');
+  check('§251: the command still refuses SYSTEM; the approved entry accepts only SYSTEM and a 32-hex job, checks before it touches anything, and shares removeInstall with the command',
+    /case system:\n\s*return "", fmt\.Errorf\("%w: uninstall is run by an administrator at the computer, never as SYSTEM/.test(un)
+      && /func approvedOperator\(lo LocalOperator\) error \{\s*_, _, system, err := lo\.Operator\(\)\s*switch \{\s*case err != nil:[\s\S]{0,200}case !system:\s*return fmt\.Errorf\("%w: the approved removal runs only as SYSTEM/.test(ap)
+      && /var ApprovedJobRE = regexp\.MustCompile\(`\^\[a-f0-9\]\{32\}\$`\)/.test(ap)
+      && /func RemoveForApprovedAction\(o ApprovedRemoval, ops UninstallOps\) \(UninstallResult, error\) \{\s*var res UninstallResult\s*if err := ApprovedRemovalRefusal\(o, ops\); err != nil \{\s*return res, err\s*\}/.test(ap)
+      && /removeInstall\(UninstallOptions\{/.test(ap) && /removeInstall\(o, ops, choice, &res\)/.test(un) && (un.match(/approvedJob/g) ?? []).length >= 2 && !/approvedJob:/.test(un.slice(un.indexOf('func Uninstall('), un.indexOf('func msaKeepRefusal('))), 'internal/agent uninstall.go / uninstall_approved.go');
+  const goFiles = [];
+  const goScan = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goScan(r); else if (n.endsWith('.go') && !n.endsWith('_test.go')) goFiles.push(r); } };
+  goScan(GO);
+  const approvedCallers = goFiles.filter((f) => /agent\.RemoveForApprovedAction\(/.test(read(f))).sort();
+  const actionImportsAgent = goFiles.filter((f) => f.startsWith(`${GO}/internal/action/`) && /"github\.com\/agit8or1\/rem0te\/windows-installer\/internal\/agent"/.test(read(f)));
+  check('§251: only the Windows action runner\'s remover (and the simulator) enter the approved removal; internal/action never imports internal/agent',
+    JSON.stringify(approvedCallers) === JSON.stringify([`${GO}/cmd/rem0te-action-sim/removal.go`, `${GO}/uninstall_windows.go`]) && actionImportsAgent.length === 0
+      && /o\.Remover = winAgentRemover\{w: wp\}/.test(actWin) && /func \(r winAgentRemover\) Remove\(job string, rm bool\) \(action\.RemovalOutcome, error\) \{\s*res, err := agent\.RemoveForApprovedAction\(/.test(unWin),
+    `callers: ${approvedCallers.join(', ')}; action imports agent: ${actionImportsAgent.join(', ')}`);
+  const rmFn = ar.slice(ar.indexOf('func removeAgent('), ar.indexOf('func agentRemoveInterrupted('));
+  check('§251: the agent writes the starting report before it removes anything, and removes only once the portal acknowledged it',
+    rmFn.indexOf('report(o, start)') > 0 && rmFn.indexOf('report(o, start)') < rmFn.indexOf('o.Remover.Remove(')
+      && /if !acked \{[\s\S]{0,400}return Result\{Outcome: "not_executed", Reason: "start_not_acknowledged"/.test(rmFn) && rmFn.indexOf('if !acked {') < rmFn.indexOf('o.Remover.Remove(')
+      && (rmFn.match(/o\.Remover\.Remove\(/g) ?? []).length === 1 && /const RemovalStarted = "removal_started"/.test(ar), 'agentremove.go removeAgent');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  const rs = asvc.slice(asvc.indexOf('async recordRemovalStart('), asvc.indexOf('async recordRemovalReport('));
+  const rp = asvc.slice(asvc.indexOf('async recordRemovalReport('), asvc.indexOf('async recordRemovalFromDevice('));
+  const rf = asvc.slice(asvc.indexOf('async recordRemovalFromDevice('), asvc.indexOf('async sweepSilentRemovals('));
+  const sw = asvc.slice(asvc.indexOf('async sweepSilentRemovals('));
+  check('§251: the portal records the start apart from the result, acknowledges it only once recorded (with its audit row, one transaction), and never treats it as an outcome',
+    /const start = AgentRemovalStart\.safeParse\(item\);\s*if \(start\.success\) \{\s*if \(await this\.recordRemovalStart\(endpointId, start\.data\)\) acks\.push\(start\.data\.jobId\);\s*continue;\s*\}/.test(rr)
+      && /outcome: z\.literal\('removal_started'\)/.test(asvc) && /t\.job\.actionId !== AGENT_REMOVE\.id/.test(rs) && /this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*?removalStartedAt: now[\s\S]*?tx\.activityLog\.create\(/.test(rs)
+      && /data: \{ removalStartedAt: now, removalPlan: plan, statusReason: '[^']*' \}/.test(rs.replace(/\\'/g, '')), 'actions.service.ts recordResults / recordRemovalStart');
+  check('§251: once a removal said it was starting, its plan is never handed over again (the journal that would answer a re-delivery is gone)',
+    /if \(held\) continue;\s*\/\/ 0\.250 \(§251\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(t\.removalStartedAt\) continue;\s*await this\.prisma\.actionTarget\.update\(\{ where: \{ id: t\.id \}, data: \{ deliveries: \{ increment: 1 \}/.test(asvc), 'actions.service.ts forHeartbeat');
+  check('§251: the outcome comes only from the last report for a removal this computer said it was starting, with its audit rows in one transaction or 503',
+    /!t\.removalStartedAt \|\| t\.result !== null/.test(rp) && /t\.job\.actionId !== AGENT_REMOVE\.id/.test(rp)
+      && /this\.prisma\.\$transaction\(async \(tx\) => \{\s*const m = await this\.recordRemovalReport\(tx,[\s\S]*?action: 'AGENT_REMOVED_AT_DEVICE'[\s\S]*?jobMatched: m\.matched[\s\S]*?\}\);\s*\} catch \(e\) \{[\s\S]{0,200}code: 'AUDIT_UNAVAILABLE'/.test(rf)
+      && /if \(dto\.jobId\) return this\.actions\.recordRemovalFromDevice\(/.test(read('apps/api/src/enrollment/enrollment.service.ts'))
+      && /@IsOptional\(\)\s*@IsString\(\)\s*@Matches\(\/\^\[a-f0-9\]\{32\}\$\/, \{ message: 'jobId must be a job id' \}\)\s*jobId\?: string;/.test(read('apps/api/src/enrollment/dto/enrollment.dto.ts')), 'recordRemovalReport / recordRemovalFromDevice / AgentRemovedDto');
+  check('§251: silence after the start is UNKNOWN with "went silent after starting removal", never SUCCEEDED; the stale sweep and the Agent card run it',
+    asvc.includes("export const REMOVAL_SILENT_REASON = 'outcome unknown — the agent went silent after starting removal';")
+      && /data: \{ status: 'UNKNOWN', statusReason: reason \}/.test(sw) && !/SUCCEEDED|succeeded/.test(sw.slice(0, sw.indexOf('\n  }\n')))
+      && /this\.enrollment\.sweepSilentRemovals\(\)/.test(read('apps/api/src/enrollment/enrollment.controller.ts'))
+      && /await this\.actions\.sweepSilentRemovals\(new Date\(\), endpointId\);/.test(read('apps/api/src/agent-removal/agent-removal.service.ts'))
+      && /export const AGENT_REMOVE_SILENCE_MINUTES = 30;/.test(tsCat), 'sweepSilentRemovals');
+  const rsvc = read('apps/api/src/agent-removal/agent-removal.service.ts');
+  const rctl = read('apps/api/src/agent-removal/agent-removal.controller.ts');
+  const req = rsvc.slice(rsvc.indexOf('async request('));
+  check('§251: the request needs computers:remove for the device, a fresh confirmation when agent.remove asks, and goes through createPlan only; nothing is drawn for someone without the permission',
+    /@StepUp\('agent\.remove', 'actions\.direct'\)\n@SignedApproval\('plan'\)/.test(rctl) && /@RequireCapability\(CAP\.COMPUTERS_VIEW\)\n {2}@RateLimit\(5\)/.test(rctl)
+      && req.indexOf('this.mayRemove(actor, endpointId)') > 0 && req.indexOf('this.mayRemove(actor, endpointId)') < req.indexOf("assertFresh(freshMethod, { action: 'agent.remove'") && req.indexOf("assertFresh(freshMethod, { action: 'agent.remove'") < req.indexOf('this.actions.createPlan(')
+      && /action: AGENT_REMOVE, endpointIds: \[endpointId\], params: \{ rustdesk: p\.data\.rustdesk \}/.test(req) && !/actionJob\.(create|update)|signer\.submit/.test(rsvc)
+      && /if \(!isWindowsPlatform\(full\?\.platform\) \|\| !this\.mayRemove\(actor, ep\.id\)\) return \{ offered: false,/.test(rsvc)
+      && /\{ key: 'agent\.remove', group: 'Agents', label: '[^']+', default: 'off',/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'agent-removal.service.ts / controller / confirm-catalog.ts');
+  const page = read('apps/api/src/approval-signer/page.ts');
+  check('§251: the approval page leads with the destructive warning when the catalog has one, and says what happens to RustDesk',
+    /\$\{v\.action\.destructive \? `<div class="warn danger" role="alert" data-destructive="1"><strong>Destructive: \$\{esc\(v\.action\.destructive\)\}<\/strong><\/div>` : ''\}/.test(page)
+      && page.indexOf('data-destructive') < page.indexOf('Before you approve') && /destructive: a\.destructive, repeat: a\.repeat \}/.test(read('apps/api/src/approval-signer/server.ts')), 'approval-signer page.ts / server.ts');
+  check('§251: migration 0198 adds the two columns and nothing else; the suites run in CI; the docs say it',
+    /ALTER TABLE "ActionTarget" ADD COLUMN "removalStartedAt" TIMESTAMP\(3\);\nALTER TABLE "ActionTarget" ADD COLUMN "removalPlan" JSONB;\n$/.test(read('apps/api/prisma/migrations/0198_agent_removal_console/migration.sql'))
+      && /\bagent-removal-console\b/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, `${GO}/internal/action/agentremove_test.go`)) && existsSync(join(ROOT, `${GO}/internal/agent/uninstall_approved_test.go`))
+      && read('docs/security-invariants.md').includes('§251 (0.250)') && /## Removing the agent from the console \(0\.250\)/.test(read('docs/approved-actions.md')), 'migration / run-e2e.sh / tests / docs');
+  console.log('\n§251 Removing the Windows agent from the console: an approved action, two approvers, never direct, the result survives the removal (0.250)');
+}
+
+{
+  // §252 (0.251): the End of support view's CSV/JSON exports, their schedules and the PDF section (sec.app-lifecycle-exports).
+  // Lifecycle reporting, not vulnerability management: the view's own scope, the row cap, csvCell, Unknown kept Unknown, audited before it leaves.
+  const J = JSON.stringify;
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((v) => v.slice(1, -1)) ?? [];
+  const D = 'apps/api/src/security-center';
+  const lib = read(`${D}/app-lifecycle.ts`);
+  const svc = strip(read(`${D}/app-lifecycle.service.ts`));
+  const ctl = strip(read(`${D}/app-lifecycle-export.controller.ts`));
+  const ex = (svc.match(/\n {2}async export\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const counts = (svc.match(/\n {2}private exportCounts\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const rs = (svc.match(/\n {2}async reportSection\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§252: two GET exports under security:view, rate-limited, through the view\'s own parser (parseLifecycleQuery) and parseFormat, sent no-store and nosniff; no write route',
+    J([...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)) === J(["Get('export')", "Get('devices/export')"])
+      && (ctl.match(/@RequireCapability\(CAP\.SECURITY_VIEW\)\s*@RateLimit\(10\)/g) ?? []).length === 2
+      && /@ObjectScope\('filtered'\)\n@Controller\('security\/compliance\/application-lifecycle'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && ctl.includes('const out = await this.svc.export(actor, report, parseLifecycleQuery(q), parseFormat(q.format));')
+      && ctl.includes("res.setHeader('Cache-Control', 'no-store');") && ctl.includes("res.setHeader('X-Content-Type-Options', 'nosniff');"),
+    'app-lifecycle-export.controller.ts');
+  check('§252: an export starts in the Center\'s scope(), refuses above EXPORT_MAX_ROWS (never cut, never the page), neutralises every CSV cell, and is REPORT_EXPORTED with logOrFail before the body',
+    inOrder(ex, 'const s = await this.center.scope(actor, q);', 'take: ROLLUP_MAX_DEVICES + 1', 'if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();', 'if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();', 'await this.audit.logOrFail({', "action: 'REPORT_EXPORTED'", 'JSON.stringify(', 'cells.map(csvCell)')
+      && (ex.match(/throw this\.tooLarge\(\)/g) ?? []).length === 2 && !/\.slice\(\(?q\.page|q\.pageSize/.test(ex) && (svc.match(/this\.audit\./g) ?? []).length === 1,
+    'app-lifecycle.service.ts export');
+  const meta = (ex.match(/meta: \{[\s\S]*?\n {6}\},/) ?? ['x'])[0];
+  check('§252: the audit meta is the report, format, row count, ids, the closed state and the schedule: never a name, program, date or URL',
+    /report, format, rows: lines\.length,/.test(meta) && /filters: \{ tenantId: q\.tenantId \?\? null, customerId: q\.customerId, siteId: q\.siteId, state: devicesReport \? q\.state : null \}/.test(meta)
+      && !/name|program|label|endsOn|source|hostname|https?:/i.test(meta.replace('viaTechnicianAssignment', '')),
+    meta.slice(0, 300));
+  check('§252: every row carries its state, dates and the vendor page; JSON carries the reporting sentence, statement and checked date',
+    /'State', 'Product line',[^\]]*'End of support \(date\)'[^\]]*'Vendor source', 'Checked'\]/.test(ex) && /'Applications \(state, end of support, vendor source\)'\]/.test(ex)
+      && /reporting: LIFECYCLE_REPORTING_NOTE, statement: LIFECYCLE_STATEMENT,/.test(ex) && /tableReviewed: LIFECYCLE_TABLE_REVIEWED/.test(ex)
+      && /export const LIFECYCLE_REPORTING_NOTE =\s*'This is lifecycle reporting, not vulnerability management: [^']*Unknown is never read as supported\.';/.test(lib),
+    'app-lifecycle.service.ts / app-lifecycle.ts');
+  check('§252: Unknown stays Unknown: an undecided device has no ended or ending count (null in JSON, blank in CSV), a count not read is null, and a stale inventory\'s applications are unconfirmed',
+    /const decided = x\.state !== 'unknown' && x\.state !== 'not_assessed';/.test(counts) && /ended: decided \? x\.ended : null, ending: decided \? x\.ending : null,/.test(counts)
+      && /const read = x\.reason !== 'no_inventory' && x\.reason !== 'not_windows';/.test(counts) && /programs: read \? x\.programs : null/.test(counts)
+      && /const blank = \(n: number \| null\) => \(n === null \? '' : n\);/.test(ex) && /\(unconfirmed\)/.test(ex) && !/\?\? 0|\|\| 0/.test(ex + counts)
+      && !/'supported'/.test(ex + counts),
+    'exportCounts / export');
+  check('§252: the PDF section reads through the Center\'s scope(), refuses above PDF_MAX_DEVICES (never cut), writes and audits nothing',
+    inOrder(rs, 'const s = await this.center.scope(actor, q);', 'take: PDF_MAX_DEVICES + 1', "if (devices.length > PDF_MAX_DEVICES) throw new BadRequestException({ code: 'EXPORT_TOO_LARGE'", 'tallyLifecycle(xs)')
+      && /reporting: LIFECYCLE_REPORTING_NOTE, statement: LIFECYCLE_STATEMENT,/.test(rs) && !/this\.audit|\.(create|update|upsert|delete)\w*\(/.test(rs) && !/\.slice\(/.test(rs),
+    'app-lifecycle.service.ts reportSection');
+  const rep = read(`${D}/security-report.ts`);
+  const sec = (rep.match(/\nfunction appLifecycleSection\([\s\S]*?\n\}\n/) ?? [''])[0];
+  const rsv = strip(read(`${D}/security-reports.service.ts`));
+  check('§252: the layout draws "Application end of support" only when handed it: the reporting sentence, the checked date, each Unknown reason in full, each vendor page in full; the report asks for it after the third-party section and before the render and its one audit',
+    /if \(r\.appLifecycle\) appLifecycleSection\(L, r\.appLifecycle\);/.test(rep) && (rep.match(/appLifecycleSection\(/g) ?? []).length === 2
+      && inOrder(sec, "L.heading('Application end of support');", 'L.para(a.reporting,', '`Lifecycle table checked ${a.tableReviewed}.', 'Unknown is never read as supported.', 'for (const u of a.unknown) L.para(`Unknown, ${plural(u.devices, \'device\')}: ${u.reason}`', ': vendor page ${x.source}`')
+      && inOrder(rsv, 'this.center.reportData(actor, q)', 'this.apps.reportSection(actor, q, d.generatedAt)', 'this.lifecycle.reportSection(actor, q, d.generatedAt)', 'renderSecurityReport(', 'appLifecycle,', 'this.audit.logOrFail('),
+    'security-report.ts / security-reports.service.ts');
+  const fmt = read('apps/api/src/reports/schedule-formats.ts');
+  const rss = strip(read('apps/api/src/reports/report-schedules.service.ts'));
+  const del = (rss.match(/\n {2}private async deliver\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const list = quoted((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]);
+  const m199 = read('apps/api/prisma/migrations/0199_app_lifecycle_exports/migration.sql');
+  const states = quoted((lib.match(/export const DEVICE_LIFECYCLE_STATES = \[([^\]]*)\]/) ?? [])[1]);
+  check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; never a tenant\'s level; 0199 re-makes the CHECKs as the same lists',
+    J(list.slice(-4)) === J(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'])
+      && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list)
+      && /OR \("report" IN \('security-app-lifecycle', 'security-app-lifecycle-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(m199)
+      && /"report" <> 'security-app-lifecycle' OR "params" = '\{\}'::jsonb/.test(m199) && J(quoted((m199.match(/"params"->>'state' IN \(([^)]*)\)/) ?? [])[1])) === J(states) && states.length === 5 && !states.includes('supported')
+      && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m199)
+      && /'security-app-lifecycle': \['csv', 'json'\],\s*'security-app-lifecycle-devices': \['csv', 'json'\],/.test(fmt)
+      && /export const LIFECYCLE_FILTER_KEYS = \{ 'security-app-lifecycle': \[\], 'security-app-lifecycle-devices': \['state'\] \} as const;/.test(fmt)
+      && !/security-app-lifecycle/.test((fmt.match(/export const TENANT_LEVEL_REPORTS = \[[^\]]*\]/) ?? [''])[0])
+      && /'security-app-lifecycle': CAP\.SECURITY_VIEW, 'security-app-lifecycle-devices': CAP\.SECURITY_VIEW,/.test(rss)
+      && (rss.match(/parseLifecycleQuery\(/g) ?? []).length === 2,
+    J(list));
+  check('§252: a scheduled end-of-support export is the view\'s own export, as the owner, after the pause, ownerRefusal and the confirmed recipients, naming the schedule',
+    inOrder(del, "activePause(this.prisma, 'notifications', s.customerId)", 'this.ownerRefusal(actor, s)', 'emailRecipient.count(', 'if (s.attachCsv)',
+      "this.lifecycle.export(actor!, report, this.lifecycleQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })")
+      && (rss.match(/this\.lifecycle\.export\(/g) ?? []).length === 1,
+    'report-schedules.service.ts deliver');
+  const lv = read('apps/web/components/security/app-lifecycle-view.tsx');
+  const sel = read('apps/web/lib/schedule-export-link.ts');
+  check('§252: the End of support view exports and links only through ExportButtons and ScheduleExportLink; the link module\'s states are the API\'s',
+    /<ScheduleExportLink report=\{report\} view=\{exportParams\} viewLoaded=\{q\.isSuccess\}/.test(lv) && /<ExportButtons path=\{by === 'products'/.test(lv) && !/api\.(post|put|patch|delete)\(/.test(lv)
+      && J(quoted((sel.match(/export const LIFECYCLE_DEVICE_STATES = \[([^\]]*)\]/) ?? [])[1])) === J(states),
+    'app-lifecycle-view.tsx / schedule-export-link.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  check('§252: CI runs unit-app-lifecycle-exports; run-e2e.sh runs e2e-app-lifecycle and e2e-report-exports; the docs say it, and that none of it has run on a real fleet',
+    /node apps\/api\/scripts\/unit-app-lifecycle-exports\.mjs/.test(ci) && /\sapp-lifecycle\s/.test(run) && /\sreport-exports\s/.test(run)
+      && md.includes('§252 (0.251)') && md.slice(md.indexOf('§252 (0.251)'), md.indexOf('§252 (0.251)') + 5000).includes('**No end-of-support export, schedule or PDF section has run on a real fleet.**')
+      && /### Exporting and scheduling it \(0\.251\)/.test(read('docs/vulnerabilities.md')) && /### The end-of-support exports \(0\.251\)/.test(read('docs/security-reports.md')),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§252 Application end of support exported, scheduled and printed: the view\'s scope, Unknown kept Unknown (0.251)');
 }
 
 if (failures.length > 0) {

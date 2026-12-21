@@ -48,6 +48,11 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
       this.enrollment.markStaleEndpointsOffline().catch((e) =>
         this.logger.error('Stale endpoint cleanup failed', e),
       );
+      // 0.250 (§251): a console removal whose agent went silent after
+      // starting it is recorded as unknown, never as removed.
+      this.enrollment.sweepSilentRemovals().catch((e) =>
+        this.logger.error('Silent agent-removal sweep failed', e),
+      );
     }, 60 * 1000);
   }
 

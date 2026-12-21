@@ -163,7 +163,7 @@ function view(j: JobRecord) {
   const a = catalogEntry(j.plan.action.id, j.plan.action.version)!;
   return {
     jobId: j.jobId, status: j.status, digest: j.digest, plan: j.plan,
-    action: { title: a.title, description: a.description, warnings: a.warnings, verification: a.verification, doesNotProve: a.doesNotProve, repeat: a.repeat },
+    action: { title: a.title, description: a.description, warnings: a.warnings, verification: a.verification, doesNotProve: a.doesNotProve, destructive: a.destructive, repeat: a.repeat },
     // 0.116: what the approvers allow by approving, and what was signed under it.
     retry: j.retry ?? null, retryOf: j.retryOf ?? null, retries: (j.retries ?? []).map((r) => ({ jobId: r.jobId, computers: r.endpointIds.length, signedAt: r.signedAt })),
     decisions: j.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),

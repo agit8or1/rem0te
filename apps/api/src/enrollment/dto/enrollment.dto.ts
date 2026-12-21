@@ -315,6 +315,17 @@ export class AgentRemovedDto {
 
   @IsInt() @Min(0) @Max(10_000)
   failed!: number;
+
+  /**
+   * 0.250 (§251): the approved action the removal ran for, when the console
+   * asked for it (windows.agent.remove). Absent for the command run at the
+   * computer. The outcome is recorded on that job only if this computer said
+   * it was starting it (ActionsService.recordRemovalReport).
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{32}$/, { message: 'jobId must be a job id' })
+  jobId?: string;
 }
 
 // ── Device-secret rotation (0.201, §198; enrollment/secret-rotation.ts) ─────

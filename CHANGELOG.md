@@ -5,6 +5,105 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.251.0] — 2026-12-21 · *Trellis*
+
+**Application end of support can now leave the screen: the End of support view exports as CSV or JSON, can be emailed on a schedule, and has its own section in the Security & Compliance PDF. Unknown stays Unknown in every format (§252).**
+
+**What was missing.** 0.242 (§238) added the Vulnerabilities page's *End of support* view, but it was on screen only. An MSP that wanted to hand a customer the list of Office 2016 or Python 3.9 installs past their vendor's end of support had to copy it from the browser, could not have it mailed monthly, and the PDF report that customers actually read did not mention it. The third-party view next to it has had all three since 0.152 and 0.156.
+
+**What it does now.**
+- **Two exports**, `GET /security/compliance/application-lifecycle/export` (product lines past or near end of support) and `…/devices/export` (every device with its state), CSV or JSON, under `security:view`, rate-limited, sent `no-store`. They take exactly the view's filters through the view's own parser (`parseLifecycleQuery`): customer, site, a Platform Admin's tenant, and the device state; never the page. They live in a controller of their own (`AppLifecycleExportController`) so §238's two read routes are unchanged.
+- **Every row carries its state, its dates and the vendor's page**: the product-line file has the end date in words and as a date, whether the vendor gives a day or only a month, the device count, the names as installed, the https source and the day it was checked; the device file lists each recognised application as `label: state date <source>`. The JSON file carries the statement, the sentence *"This is lifecycle reporting, not vulnerability management"* (`LIFECYCLE_REPORTING_NOTE`), the table's checked date and the counts by state.
+- **Unknown stays Unknown.** An Unknown or Not assessed device has its state and reason in words and *no* "past end of support" or "ending soon" count: blank in CSV, `null` in JSON. It is never written as 0, because a 0 next to a device whose inventory is three days old reads as "nothing past end of support", which is exactly the claim the view refuses to make. A count that was not read (no inventory, not Windows) is blank too, and a stale inventory's applications are marked *(unconfirmed)*.
+- **The same machinery as the other Center exports**, no new framework: the Center's `scope()`, `EXPORT_MAX_ROWS` (refused with `EXPORT_TOO_LARGE`, never cut), `csvCell` on every cell (a device called `=HYPERLINK(…)` is written `'=HYPERLINK(…)`), and `REPORT_EXPORTED` with `logOrFail` before the file leaves, its meta the report, format, row count, ids and the closed state, never a name, program, date or URL.
+- **Scheduled.** Reports → Scheduled reports offers *Application end of support by product line* (`security-app-lifecycle`) and *by device* (`security-app-lifecycle-devices`), CSV or JSON, the device report with one state. The view has *Schedule this export* beside its buttons. A scheduled file is the same export, made as the owner after the pause, `ownerRefusal` and the confirmed recipients. A customer or every customer, not a tenant (`TENANT_LEVEL_REPORTS` is unchanged; `sec.app-lifecycle-exports-tenant-schedule`). Migration **0199** re-makes the `ReportSchedule_report` and `_format` CHECKs with the two reports and adds `ReportSchedule_app_lifecycle_params` (no filter on the product report; one of the five device states on the device report; "supported" is not one). No existing schedule is touched.
+- **The PDF.** Every Security & Compliance report now ends with an *Application end of support* section, read through the same scope: the reporting sentence, *Lifecycle table checked 2026-12-20*, the devices by state with each Unknown reason printed in full, the product lines past or near their end, and each vendor page in full (a table cell is cut to its column; a URL must not be). The table is bundled, so there is no switch and the section is always there; with it absent the layout's bytes are 0.250's. The PDF's audit meta is unchanged (§123).
+
+**Placement.** The two new schedulable reports sit *before* the third-party pair in `SCHEDULABLE_REPORTS` (and 0199's CHECK), so the 0.152 checks that name the third-party pair last still hold. Two existing invariant checks enumerated the schedulable reports and changed only there: §144 compares 0140's CHECK with the list less the two new reports (§252 checks 0199's), and the `security:view` file list names the new controller. Two unit tests that pinned the list's positions moved with it.
+
+**Tests.** `unit-app-lifecycle-exports.mjs` (new, in CI, 67 checks: both files in both formats, formula cells, Unknown blank or null, the row cap before the audit, a failed audit meaning no file, the PDF section read back, the schedule lists against 0199; mutating the compiled service to write 0 for an Unknown device fails 5 of them, removing `csvCell` fails 3). `e2e-app-lifecycle.mjs` gains the exports (scope by business and tenant, 403 without `security:view`, 404 for another business or a tenant from a non-admin, the formula-named device, Unknown blank, five audit rows with no name) and the PDF section; `e2e-report-exports.mjs` gains both schedules (refusals at the API and in the database, the delivered CSV and JSON, the audit row). Run on a scratch database: `e2e-app-lifecycle` 58 passed, `e2e-report-exports` 171 passed, 0 failed.. No browser test covers the buttons or the link yet (`sec.app-lifecycle-browser-test`). Nothing here has run on a real fleet.
+
+Roadmap: `sec.app-lifecycle-exports` (complete, automated), `sec.app-lifecycle-browser-test` (new, planned), `sec.app-lifecycle-exports-tenant-schedule` (new, planned)
+
+---
+
+## [0.250.0] — 2026-12-21 · *Trellis*
+
+**The Windows agent can now be removed from the console, as an approved action: `windows.agent.remove@1`, from the device page's Agent card, signed by two approvers and never in direct mode. It runs the same removal as `rem0te-agent.exe uninstall`, entered as SYSTEM through a separate, SYSTEM-only path, and its result survives the agent deleting its own journal and reporting channel (§251, `dm.windows-agent-removal-console`). Not yet run on a real Windows computer.**
+
+**What was missing.** Since 0.240 an administrator at the computer could remove the signed agent with `rem0te-agent.exe uninstall`, and that command refuses SYSTEM by design (§236), so nothing the portal starts can run it. The only way the console reaches a signed agent is an approved action, which the agent runs as SYSTEM from the heartbeat. Removing an agent from the console therefore needed its own catalog action, and a way to report a result after the removal deletes the journal, the results folder and the heartbeat task that would carry one.
+
+**What it does.**
+- **The action.** `windows.agent.remove@1` is the thirteenth catalog action, in the portal's and signer's `actions/catalog.ts` and the agent's compiled `internal/action/catalog.go`. Its one parameter is RustDesk `keep` or `remove` (the command's `--keep-rustdesk` and `--remove-rustdesk`); anything else is refused on all three. High impact on any device, one device per plan, never retried (`repeat.safe: false`), no rollback, not offered to ClientSt0r, never from the Actions tab.
+- **Two approvers, always.** It is never signed in direct mode: `validatePlanAction` refuses a direct plan for an action marked `neverDirect` (`direct_not_allowed`, at the portal and the signer), `createPlan` refuses first (`DIRECT_MODE_NOT_ALLOWED`), and the agent's precheck refuses any plan carrying an approval mode. A customer in direct mode is told so on the Agent card and nothing is requested. The approval page leads with a destructive warning and says what happens to RustDesk.
+- **Who can ask.** `GET/POST /endpoints/:id/agent-removal`. The Agent card shows **Remove agent** only on a Windows device and only to someone with `computers:remove` (archive devices) for it who may request higher-risk actions there; nobody else sees anything. It asks for a reason, asks to confirm with the action's consequences (`useConfirm`), and asks for a fresh sign-in when *Settings → Confirm it is you* sets the new key `agent.remove` to *Ask*. That key is **off by default**, like every key but `terminal.open` and `policy.neverexpire` (the owner's 0.64 rule); whether it should ask by default is left to the owner (`dm.agent-removal-confirm-default`).
+- **The removal.** The agent runs `removeInstall`, the code the command runs (tasks, Run value, processes by exact path, both folders, the bootstrap's folders, `HKLM\SOFTWARE\Rem0te`, links never followed), through `RemoveForApprovedAction`, which accepts only SYSTEM and a 32-hex job id. The command still refuses SYSTEM before anything else. Keeping RustDesk after Managed Secure Access changed it is refused on both entries. The job's lock and the agent log it holds open go on the delete-at-restart list. After removing itself the agent writes nothing back (signing a result would have created a new key in the folder it just removed; a Go test caught that).
+- **The result.** Before it removes anything the agent writes a `removal_started` result, with what it will remove, and waits up to 20 minutes for the heartbeat to deliver it and the portal to acknowledge it. The portal records it apart from the result (`ActionTarget.removalStartedAt` and `removalPlan`, migration 0198) with an `ACTION_RESULT` row in one transaction, and acknowledges only once that is written. No acknowledgement: nothing is removed and the job ends `not_executed` (`start_not_acknowledged`). Afterwards the agent's last report (`POST /enrollment/agent-removed`, the command's) carries the job id, and the portal records the outcome from it (`succeeded`, or `partial` when something failed) with `AGENT_REMOVED_AT_DEVICE` and `ACTION_RESULT` rows in one transaction, or answers 503. Only a job this computer said it was starting is updated by such a report. With no last report 30 minutes after the start, the every-minute stale sweep (and the Agent card, before it reads) sets the job `UNKNOWN` with "outcome unknown — the agent went silent after starting removal". It never records a success it did not see; a late report still records the outcome. Once a removal has said it is starting, its plan is never handed over again: the journal that would answer a re-delivery is gone, so a surviving agent would otherwise run it twice. No second channel was added.
+- **The device page.** The 0.244 *Agent removed* notice names the approved action when the removal came from the console.
+
+**Checks changed in this commit, disclosed.** §14's and §89's catalog lists gained `windows.agent.remove` (and §14's closed-parameter forms `agentRemoveParamsOK` and its count of actions not offered to ClientSt0r, 10 to 11). §62's per-file step-up list gained `agent-removal/agent-removal.service.ts: agent.remove`. One §236 check read "nothing the portal drives can start it … and it is not an approved action" and refused any `windows.agent.remove` in the catalogs. It was written about the command, and now checks exactly that: the heartbeat never names `uninstall`, no catalog names an `agent.uninstall`, and nothing but `cmdUninstall` calls `agent.Uninstall`. §236's text says so and points to §251. The unit and e2e suites that assert the exact catalog (`unit-action-rollback`, `unit-script-run`, `unit-software`, `unit-service-process`, `e2e-maintenance-actions`, `e2e-script-run`, `e2e-service-process`, `e2e-software-catalog`, `e2e-software-deploy`) list thirteen actions, and the three actions not safe to repeat.
+
+**Tests.** `internal/action/agentremove_test.go` and `internal/agent/uninstall_approved_test.go` (Go, CI), `unit-approval-signer.mjs` (CI), and `e2e-agent-removal-console.mjs` (`run-e2e.sh`, 54 checks on a scratch stack: the agent's real decision code and removal over real directories, with a simulated Task Scheduler, registry and RustDesk uninstaller; the action simulator gained `-removal`). The Windows lab's removal job gains a dry-run-only step, `TestLabApprovedRemovalDryRun`: on GitHub's Windows runner it reads the real Task Scheduler for the starting report and shows the approved entry refuses the runner's administrator (not SYSTEM), changing nothing. It has not run yet, and it does not prove a removal as SYSTEM from a real heartbeat (`lab.windows-agent-removal-console`).
+
+**Open for the owner.** Whether a console removal should also retire the device secret (`dm.agent-removed-secret-retire`, unchanged rule: the record, history and secret stay until the device is archived); whether a customer in direct mode may remove an agent from the console at all (`dm.agent-removal-direct-mode`); whether `agent.remove` should ask by default (`dm.agent-removal-confirm-default`).
+
+Roadmap: `dm.windows-agent-removal-console` (complete, automated), `dm.windows-agent-removal` (complete), `lab.windows-agent-removal-console` (new, partial), `dm.agent-removal-direct-mode` (new, future), `dm.agent-removal-confirm-default` (new, future), `dm.agent-removed-secret-retire` (note)
+
+---
+
+## [0.249.0] — 2026-12-21 · *Trellis*
+
+**Five patching actions used the browser's `window.prompt` to ask for a reason. They now ask in the console's own confirmation dialog, with a labelled field and the API's own limits. Revoke, Retire and Cancel are marked destructive, and the design-drift check and a new invariant (§250) keep `window.prompt` out of the console (`ux.patching-reason-prompts`).**
+
+**The symptom.** These actions asked for their audit reason with `window.prompt`:
+- **Revoke** on a patch policy's page (and on a feature upgrade policy's page, which reuses it);
+- **Pause**, **Resume** and **Cancel** on a deployment's page;
+- **Retire** on a company-wide or assignable policy.
+
+The browser's box ignored the theme and was never checked by axe. It could not show that Revoke, Retire and Cancel can't be undone. A reason under three characters was dropped without a word: the page simply did nothing. The client counted UTF-16 units while the API (zod 4) counts code points, so a short reason containing an emoji passed the client and came back as `INVALID_REQUEST`. `check-design-tokens.mjs` counted `window.confirm` but not `window.prompt`, so nothing flagged any of this.
+
+**The fix.**
+- `useConfirm()` (`components/providers/confirm-provider.tsx`) takes an optional `reason` field. This extends the one confirmation dialog; it is not a second dialog system. With a reason, the answer is the reason (trimmed), or `null` on Cancel, Escape or a click outside. Without one, it still answers `true` or `false`, so the existing callers are unchanged.
+- `ConfirmDialog` draws the field: a `<Label>` tied to a `<textarea>`, a line giving the limits and a count, and a problem line (`At least 3 characters.`) once something has been typed. The confirm button stays disabled until the reason fits. The provider checks it again before answering, so a reason that does not fit is never returned.
+- `apps/web/lib/reason-field.ts` is pure. `PATCHING_REASON_BOUNDS` (required, 3 to 300) is what all three services parse: `PatchPolicyService.revoke`, `PatchingService.setStatus` and `PatchSeriesService.retire` each use `z.string().trim().min(3).max(300)`. The length is counted in code points, as zod counts. The textarea's `maxLength` (UTF-16 units) only ever stops typing sooner than the server would refuse.
+- All five actions ask through it. Revoke, Retire and Cancel are `destructive`. Pause and Resume are not, because each undoes the other. The dialogs' text is what the services do; nothing is claimed beyond that.
+- **Server validation is unchanged.** The API still refuses a reason outside the bounds; the console now refuses it first and says why.
+- No other `window.prompt` existed in `apps/web`. The other reason forms (software deployments, automation schedules) were already inline forms.
+
+**The guards.**
+- `scripts/check-design-tokens.mjs` gains a `windowPrompt` measure: `window.`, `globalThis.` or `self.` `prompt(`, or a bare `prompt(`. Its ceiling in `design-drift.json` is 0. **This adds a rule.** It went in once the count was already 0, so it tightens and loosens nothing; no existing ceiling moved. Against 0.248.2's tree it fails with 3 calls in 3 files.
+- §250 (`check-security-invariants.mjs`) fails on any such call outside a comment in `apps/web` `app/`, `components/`, `lib/` or `hooks/`, including `window['prompt']`. It also checks:
+  - the bounds against the three services' DTO;
+  - the dialog's disabled button and the provider's re-check;
+  - the five call sites and their destructive flags;
+  - the drift ceiling, the CI step and the docs paragraph.
+
+  Against 0.248.2's tree it names the three files.
+
+**Debugging.** If a reason dialog's confirm button stays disabled, the hint under the field gives the limits and the count. The count is in code points and trimmed, so leading and trailing spaces don't count. If the API refuses a reason the console accepted, the bounds have drifted: `unit-reason-field.mjs` and §250 read them from the services and fail first. Use `useConfirm({ …, reason: { label, required, minLength, maxLength } })` for any new reason, and take its limits from the route's DTO.
+
+**Tests** (scratch API and database only, `rem0te_reasons_scratch`, `dist` and the web build from this tree):
+- `apps/web/scripts/unit-reason-field.mjs` (new, CI): 62 passed, 0 failed. It compares the console's rule with zod's, built from the bounds read out of the three services, over 28 inputs (whitespace, emoji, combining marks, 300 and 301 characters). It also checks the field's label, `maxLength`, `aria-required` and description, the disabled button, the provider's re-check, and the five call sites with their destructive flags. Against 0.248.2's call sites, 14 of its checks fail.
+- `e2e-ui.mjs` gains `reasonPromptsUi` (`UI_SECTIONS=reason-prompts`), which runs in every combination of the full suite. In all four combinations (desktop and phone, light and dark), as a Business Owner, it checks:
+  - each dialog's title and labelled field, and the destructive marking;
+  - `maxlength="300"` and `aria-required`;
+  - the confirm button disabled when empty and at two characters, with the reason given;
+  - axe finding nothing on the open dialog;
+  - Pause cancelled sending nothing;
+  - the reason sent being the one typed, trimmed;
+  - Pause and Resume going through with their audit rows and the page's "Paused: …";
+  - Cancel, Revoke (through step-up) and Retire (through step-up) refused because the record changed behind the page, with the server's words in the toast (`The deployment is canceled.`, `The policy is already revoked.`, `The policy is already retired.`);
+  - no browser dialog opened.
+
+  The section run: 265 passed, 3 failed. All three failures are whole-run checks that a sections-only run cannot meet: the "partial run" marker, `axe scanned 16 page views` against a floor of 40, and the MSA readiness check, which needs the device pages. The full `e2e-ui.mjs` was not run here; CI runs it.
+- `check-design-tokens.mjs`, `check-security-invariants.mjs`, `check-terminology.mjs`, `check-markdown-links.mjs`, `check-conflict-markers.mjs`, `check-versions.mjs`, `dev-status.mjs --check`, `roadmap-reconcile.mjs`, web `tsc --noEmit` and the full web and API `eslint` pass (see the report for each run).
+
+**Docs.** `staged-patching.md` (Pause, Resume and Cancel; Revoke; Retire), `patching-setup.md` (Revoke), `UI_DESIGN_SYSTEM.md` (the drift list, and asking for a reason), `docs/ux/SHARED_DESIGN_SYSTEM.md` and `COMPONENT_INVENTORY.md`, and §250 in `security-invariants.md`.
+
+Roadmap: `ux.patching-reason-prompts` (complete, automated)
+
+---
+
 ## [0.248.2] — 2026-12-21 · *Spindle*
 
 **Twenty stray merge-conflict lines are gone from this changelog, and CI now refuses any merge-conflict marker in a tracked file (§249).**

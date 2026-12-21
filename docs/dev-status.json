@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.248.2",
+  "version": "0.251.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 505,
+    "items": 508,
     "development": 87,
     "testing": 48,
     "readiness": 10
   },
-  "tracked": 553,
-  "futureItems": 48,
-  "grades": 521,
+  "tracked": 558,
+  "futureItems": 50,
+  "grades": 524,
   "levels": {
     "implementation": {
-      "complete": 455,
-      "substantial": 4,
-      "partial": 1,
+      "complete": 459,
+      "substantial": 3,
+      "partial": 2,
       "early": 0,
-      "not_started": 61
+      "not_started": 60
     },
     "testing": {
       "validated": 67,
-      "automated": 375,
+      "automated": 378,
       "none": 79
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 454
+      "none": 457
     }
   },
   "builtUntested": [
@@ -414,13 +414,16 @@
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
     "pm.feature-upgrade-console",
+    "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
     "dm.windows-agent-removal",
+    "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
     "mon.disk-forecast",
     "mon.disk-forecast-posix-volumes",
     "sec.device-control",
     "sec.app-lifecycle",
+    "sec.app-lifecycle-exports",
     "ops.sizing-calculator",
     "ops.capacity-matrix",
     "ux.groups-search-views",
@@ -470,12 +473,10 @@
     "pm.feature-upgrade-policy",
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
-    "ux.patching-reason-prompts",
     "pm.user-deferral",
     "pm.update-rollback",
     "sw.third-party-catalog",
-    "dm.windows-agent-removal",
-    "dm.windows-agent-removal-console",
+    "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "mdm.macos-and-profiles",
     "mon.posix-volume-readonly-flag",
@@ -484,10 +485,11 @@
     "sec.edr-integrations",
     "sec.device-control-windows-validation",
     "sec.device-control-sources",
-    "sec.app-lifecycle-exports",
     "sec.app-lifecycle-coverage",
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
+    "sec.app-lifecycle-browser-test",
+    "sec.app-lifecycle-exports-tenant-schedule",
     "ops.high-availability",
     "ops.capacity-matrix",
     "ops.capacity-large-runs",
@@ -732,6 +734,14 @@
       "reason": "Refactoring legacy functions is not this release's work; the weekly run only stops the counts rising (quality.complexity-baseline)."
     },
     {
+      "id": "dm.agent-removal-direct-mode",
+      "reason": "Waiting for the owner's decision; 0.250 refuses it in direct mode rather than sign it without approvers."
+    },
+    {
+      "id": "dm.agent-removal-confirm-default",
+      "reason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire)."
+    },
+    {
       "id": "sec.device-control-posix",
       "reason": "Windows first, as the 2026-12-20 build of sec.device-control was directed. macOS and Linux need different sources: configuration profiles and MDM for macOS, and udev, USBGuard or fapolicyd for Linux."
     }
@@ -766,10 +776,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 24,
-      "development": 77,
+      "items": 25,
+      "development": 81,
       "testing": 52,
-      "readiness": 22
+      "readiness": 21
     },
     {
       "id": "remote-access",
@@ -814,7 +824,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 215,
+      "items": 217,
       "development": 88,
       "testing": 46,
       "readiness": 6
@@ -839,8 +849,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 81,
-      "development": 98,
-      "testing": 61,
+      "development": 100,
+      "testing": 62,
       "readiness": 29
     },
     {
@@ -4876,8 +4886,8 @@
       "id": "ux.patching-reason-prompts",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -4916,7 +4926,7 @@
       "id": "dm.windows-agent-removal",
       "area": "device-management",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -4924,9 +4934,27 @@
       "id": "dm.windows-agent-removal-console",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "lab.windows-agent-removal-console",
+      "area": "device-management",
+      "scope": "current",
+      "development": 50,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "dm.agent-removal-direct-mode",
+      "area": "device-management",
+      "scope": "future"
+    },
+    {
+      "id": "dm.agent-removal-confirm-default",
+      "area": "device-management",
+      "scope": "future"
     },
     {
       "id": "dm.agent-removed-on-device-page",
@@ -5041,8 +5069,8 @@
       "id": "sec.app-lifecycle-exports",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5063,6 +5091,22 @@
     },
     {
       "id": "sec.app-lifecycle-posix",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.app-lifecycle-browser-test",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.app-lifecycle-exports-tenant-schedule",
       "area": "security",
       "scope": "current",
       "development": 0,

@@ -205,6 +205,10 @@ jobs:
       # refusal in the server's words. Pure, transpiled.
       - name: Feature upgrades console (unit)
         run: node apps/web/scripts/unit-feature-upgrades.mjs
+      # The confirmation dialog's reason field (0.249, §250): the API's own
+      # bounds (3 to 300, trimmed), checked against zod; no window.prompt.
+      - name: Confirmation reason field (unit)
+        run: node --experimental-strip-types --no-warnings apps/web/scripts/unit-reason-field.mjs
 
       - name: Remote support states (unit)
         run: node apps/web/scripts/unit-remote-states.mjs
@@ -1116,6 +1120,11 @@ jobs:
       - name: Application end-of-support tests
         run: node apps/api/scripts/unit-app-lifecycle.mjs
 
+      # 0.251 (§252): its CSV/JSON exports (formula cells neutralised, Unknown
+      # kept Unknown, the row cap, the audit), its schedule and the PDF section.
+      - name: Application end-of-support export tests
+        run: node apps/api/scripts/unit-app-lifecycle-exports.mjs
+
       # Task progress (0.52): the lifecycle every task view is built from —
       # queued, scheduled, held, handed out, overdue, done with each update's
       # result — replayed against DEWEY-WKS2022's real timeline, and the
@@ -1944,6 +1953,11 @@ jobs:
       # unelevated token refused before anything changes, exact names only,
       # links never followed, RustDesk kept unless asked
       # (internal/agent/uninstall_test.go).
+      # And removing the agent from the console (0.250, §251): two approvers,
+      # never direct, the starting report before anything is removed, nothing
+      # removed without its acknowledgement (internal/action/agentremove_test.go);
+      # the approved entry SYSTEM-only with a job, the command still refusing
+      # SYSTEM (internal/agent/uninstall_approved_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

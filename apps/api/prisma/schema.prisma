@@ -3431,6 +3431,11 @@ model ActionTarget {
   retryJobId      String?
   retryNote       String?
   retryAt         DateTime?
+  /// 0.250 (§251), windows.agent.remove only: when the computer said it was
+  /// starting the removal, and what it said it would remove. The outcome
+  /// comes later (its last report) or is recorded as unknown.
+  removalStartedAt DateTime?
+  removalPlan      Json?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 

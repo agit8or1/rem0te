@@ -2114,10 +2114,13 @@
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
     "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
     "apps/api/src/endpoints/agent-removal.ts and the device page notice (0.244, §240)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)",
+    "tools/windows-installer/internal/agent/uninstall_approved.go and internal/action/agentremove.go (windows.agent.remove@1, 0.250, §251)",
+    "tools/windows-installer/internal/action/agentremove_test.go; tools/windows-installer/internal/agent/uninstall_approved_test.go",
+    "apps/api/scripts/e2e-agent-removal-console.mjs (run-e2e.sh: two approvers, start report, last report, silence as unknown)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
-   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. From 0.250 (dm.windows-agent-removal-console, §251) also from the console: the approved action windows.agent.remove@1, two approvers, never direct, run as SYSTEM through a separate entry into the same removal; it reports that it is starting before it removes anything and the outcome in its last report, or is recorded as outcome unknown. From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer, for the command and for the console path (lab.windows-agent-removal-console)"
   },
   {
    "id": "P4-cross-platform-windows-11-install",
@@ -2275,10 +2278,13 @@
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
     "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
     "apps/api/src/endpoints/agent-removal.ts and the device page notice (0.244, §240)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (0.244 section: page, list, archive, cleared by a re-enrolment)",
+    "tools/windows-installer/internal/agent/uninstall_approved.go and internal/action/agentremove.go (windows.agent.remove@1, 0.250, §251)",
+    "tools/windows-installer/internal/action/agentremove_test.go; tools/windows-installer/internal/agent/uninstall_approved_test.go",
+    "apps/api/scripts/e2e-agent-removal-console.mjs (run-e2e.sh: two approvers, start report, last report, silence as unknown)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
-   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. From 0.250 (dm.windows-agent-removal-console, §251) also from the console: the approved action windows.agent.remove@1, two approvers, never direct, run as SYSTEM through a separate entry into the same removal; it reports that it is starting before it removes anything and the outcome in its last report, or is recorded as outcome unknown. From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it.",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer, for the command and for the console path (lab.windows-agent-removal-console)"
   },
   {
    "id": "P4-cross-platform-windows-server-install",
@@ -2430,10 +2436,13 @@
     "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
     "tools/windows-installer/internal/agent/uninstall_test.go",
     "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
-    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)",
+    "tools/windows-installer/internal/agent/uninstall_approved.go and internal/action/agentremove.go (windows.agent.remove@1, 0.250, §251)",
+    "tools/windows-installer/internal/action/agentremove_test.go; tools/windows-installer/internal/agent/uninstall_approved_test.go",
+    "apps/api/scripts/e2e-agent-removal-console.mjs (run-e2e.sh: two approvers, start report, last report, silence as unknown)"
    ],
-   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
-   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. From 0.250 (dm.windows-agent-removal-console, §251) also from the console: the approved action windows.agent.remove@1, two approvers, never direct, run as SYSTEM through a separate entry into the same removal; it reports that it is starting before it removes anything and the outcome in its last report, or is recorded as outcome unknown.",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer, for the command and for the console path (lab.windows-agent-removal-console)"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-install",
@@ -4530,9 +4539,12 @@
     "roadmap: sec.app-lifecycle (complete/automated/none, 0.242)",
     "apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238)",
     "apps/api/scripts/unit-app-lifecycle.mjs",
-    "apps/api/scripts/e2e-app-lifecycle.mjs"
+    "apps/api/scripts/e2e-app-lifecycle.mjs",
+    "roadmap: sec.app-lifecycle-exports (complete/automated/none, 0.251)",
+    "apps/api/scripts/unit-app-lifecycle-exports.mjs",
+    "apps/api/scripts/e2e-report-exports.mjs"
    ],
-   "notes": "0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage), no export (sec.app-lifecycle-exports). Lifecycle reporting, not vulnerability management or EDR.",
+   "notes": "0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage). 0.251 (sec.app-lifecycle-exports): CSV and JSON exports of the fleet view with its filters and scope, schedulable by email, and an Application end of support section in the Security & Compliance PDF; Unknown stays Unknown in every format. Exercised on a scratch database with synthetic inventories only. Lifecycle reporting, not vulnerability management or EDR.",
    "blocker": "A real Windows fleet's software inventory, to confirm the display names match and nothing is missed"
   },
   {

@@ -239,11 +239,36 @@ key, or accepting the new device secret the reinstalled agent offers), and a
 removal reported before the current secret was bound is not shown. Archiving
 or restoring the computer is not a re-enrolment and leaves it in place; the
 audit row itself always stays.
-**Removing it from the console** is not built yet (`dm.windows-agent-removal-console`):
-it would need a new approved action that the signed agent runs as SYSTEM,
-which this command refuses by design. The command has run in GitHub's Windows
-lab job against a stand-in install, and **has not yet run on a real Windows
-computer**.
+The command has run in GitHub's Windows lab job against a stand-in install,
+and **has not yet run on a real Windows computer**.
+
+**Removing it from the console (0.250): Remove agent.** On a Windows device's
+page, the **Agent** card offers **Remove agent** to someone with
+`computers:remove` (archive devices) for it who may request higher-risk
+actions there; nobody else sees it. It is the approved action
+`windows.agent.remove@1`: you choose whether RustDesk is kept or removed and
+give a reason, confirm the consequences, confirm it is you when *Settings →
+Confirm it is you* asks for `agent.remove` (off by default), and **two
+approvers** sign it on the approval signer, whose page leads with a destructive
+warning. It is never signed in direct mode: a customer in direct mode is told
+so and nothing is requested. At its next check-in the signed agent removes
+exactly what the command removes, with the same RustDesk rule, **as SYSTEM from
+the action runner**. That is a separate entry from the command, which still
+refuses SYSTEM: the console path accepts only SYSTEM carrying a verified plan's
+job, and the command accepts only an administrator at the computer (§251).
+
+The removal deletes the journal and the heartbeat that would carry a result,
+so the agent first reports that it is **starting**, with what it will remove,
+and waits for the portal to acknowledge it (no acknowledgement in 20 minutes:
+nothing is removed). Then its last report (`POST /enrollment/agent-removed`)
+names the job, and the card shows **Agent removed** (or *Removed in part*)
+with what happened to RustDesk. If that report doesn't arrive within 30 minutes
+of the start, the card and the job say **outcome unknown — the agent went
+silent after starting removal**, never removed: check the device and reconcile
+it. The device's record, history and device secret stay until it is archived.
+The console path has run only against a simulated Windows
+([Approved actions](approved-actions.md#removing-the-agent-from-the-console-0250));
+it **has not run on a real Windows computer**.
 
 **Rotating a device secret (0.201).** On the device page, *Rotate device
 secret* asks the agent (Windows standard or signed, Linux, macOS) to replace

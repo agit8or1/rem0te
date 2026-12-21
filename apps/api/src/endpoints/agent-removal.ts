@@ -27,20 +27,22 @@ export interface AgentRemoval {
   operator: string | null;
   /** 'kept' or 'removed': what the administrator chose for RustDesk. */
   rustdesk: string | null;
+  /** 0.250 (§251): the approved action the removal ran for, when the console asked for it; null for the command at the computer. */
+  jobId: string | null;
 }
 
 export async function agentRemovalsOf(prisma: PrismaService, endpointIds: string[]): Promise<Map<string, AgentRemoval>> {
   const out = new Map<string, AgentRemoval>();
   if (!endpointIds.length) return out;
-  const rows = await prisma.$queryRaw<{ id: string; at: Date; operator: string | null; rustdesk: string | null }[]>`
+  const rows = await prisma.$queryRaw<{ id: string; at: Date; operator: string | null; rustdesk: string | null; jobId: string | null }[]>`
     SELECT DISTINCT ON (a."resourceId") a."resourceId" AS id, a."createdAt" AS at,
-           a.metadata->>'operator' AS operator, a.metadata->>'rustdesk' AS rustdesk
+           a.metadata->>'operator' AS operator, a.metadata->>'rustdesk' AS rustdesk, a.metadata->>'jobId' AS "jobId"
       FROM "ActivityLog" a
       LEFT JOIN "RustdeskNode" rn ON rn."endpointId" = a."resourceId"
      WHERE a.action = 'AGENT_REMOVED_AT_DEVICE' AND a.resource = 'endpoint'
        AND a."resourceId" = ANY(${endpointIds}::text[])
        AND (rn."agentSecretSetAt" IS NULL OR a."createdAt" > rn."agentSecretSetAt")
      ORDER BY a."resourceId", a."createdAt" DESC`;
-  for (const r of rows) out.set(r.id, { at: r.at, operator: r.operator, rustdesk: r.rustdesk });
+  for (const r of rows) out.set(r.id, { at: r.at, operator: r.operator, rustdesk: r.rustdesk, jobId: r.jobId && /^[a-f0-9]{32}$/.test(r.jobId) ? r.jobId : null });
   return out;
 }
