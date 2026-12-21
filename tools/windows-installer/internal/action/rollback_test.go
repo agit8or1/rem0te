@@ -94,7 +94,8 @@ func TestCatalogMatchesTheSharedFixture(t *testing.T) {
 // effect the catalog cannot know, and (0.250) removing the agent, which a
 // retry must never touch again without someone looking. 0.259: a Linux
 // install, whose second run is a new preview and a new approval (Retry
-// safely), never the old plan again.
+// safely), never the old plan again; and (0.261) a Linux reboot, for the
+// same reason as a Windows restart.
 func TestOnlyRestartScriptAndAgentRemovalAreNotRepeatable(t *testing.T) {
 	var not []string
 	for _, a := range catalog {
@@ -102,7 +103,7 @@ func TestOnlyRestartScriptAndAgentRemovalAreNotRepeatable(t *testing.T) {
 			not = append(not, a.ID)
 		}
 	}
-	if len(not) != 4 || not[0] != "windows.reboot.schedule" || not[1] != "windows.script.run" || not[2] != "windows.agent.remove" || not[3] != "linux.packages.install" {
+	if len(not) != 5 || not[0] != "windows.reboot.schedule" || not[1] != "windows.script.run" || not[2] != "windows.agent.remove" || not[3] != "linux.packages.install" || not[4] != "linux.reboot" {
 		t.Fatalf("not repeatable: %v", not)
 	}
 }

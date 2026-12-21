@@ -183,3 +183,22 @@ export function linuxScanClaimedKey(blob: unknown): string | null {
   const env = LinuxScanSigned.safeParse(blob);
   return env.success ? env.data.key : null;
 }
+
+/**
+ * 0.261 (§263): the Linux worker's signed check after a reboot it scheduled
+ * (`rem0te-linux-reboot-check/1`, linux-updates/linux-reboot.ts), in the same
+ * envelope, under its own prefix. Verified under `trustedKey` (the key
+ * pinned for the computer by its first signed scan), never the key it names.
+ */
+const LINUX_REBOOT_CHECK_PREFIX = 'rem0te-device-linux-reboot-check-v1\n';
+export type OpenedCheck = { ok: true; bytes: Buffer } | { ok: false; code: 'check_signature_invalid' | 'check_key_changed'; message: string };
+export function openLinuxRebootCheck(blob: unknown, trustedKey: string): OpenedCheck {
+  const env = DeviceSigned.safeParse(blob);
+  if (!env.success) return { ok: false, code: 'check_signature_invalid', message: 'The check is not a device signature.' };
+  if (env.data.key !== trustedKey) return { ok: false, code: 'check_key_changed', message: 'The check is signed by a key other than the one pinned for this device.' };
+  const pub = publicKey(trustedKey);
+  const bytes = Buffer.from(env.data.statement, 'base64');
+  const ok = !!pub && edVerify(null, Buffer.concat([Buffer.from(LINUX_REBOOT_CHECK_PREFIX, 'utf8'), bytes]), pub, Buffer.from(env.data.sig, 'base64'));
+  if (!ok) return { ok: false, code: 'check_signature_invalid', message: 'The check\'s signature does not verify under this device\'s key.' };
+  return { ok: true, bytes };
+}

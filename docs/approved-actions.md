@@ -252,6 +252,8 @@ action, and on every job in the history.
 | `linux.packages.refresh` | none | Nothing to undo: only the repository metadata changed; no package was installed or removed (0.259) | Yes | Refreshing twice only fetches the same metadata again |
 | `linux.packages.download` | none | Nothing is installed. The downloaded files stay in the package manager's cache until it cleans it (0.259) | Yes | The worker simulates again before every run and downloads only the same transaction |
 | `linux.packages.install` | none | Package managers have no safe automatic downgrade: a technician follows the recovery procedure ([linux-updates.md](linux-updates.md#recovery)) (0.259) | **No** | A second install is previewed and approved again (*Retry safely*), never re-run from the old plan: the transaction may have changed |
+| `linux.services.restart` | none | Nothing to undo: a restarted service runs the libraries now installed (0.261) | Yes | try-restart restarts only what is running and still listed as needing it |
+| `linux.reboot` | none | A reboot cannot be undone; one still in its warning can be cancelled on the computer with `shutdown -c` (0.261) | **No** | A second run reboots the computer again |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.
@@ -688,6 +690,11 @@ device's Patches tab, not the Actions tab, and an install names exactly one
 previewed and approved transaction manifest. See
 [linux-updates.md](linux-updates.md#signed-package-actions-0259). None has run on a
 real Linux server.
+
+**From 0.261** the worker also restarts services (`linux.services.restart@1`)
+and reboots (`linux.reboot@1`), both high risk (two approvers) and requested
+only from the device's *Reboot and services* card, never from the Actions tab.
+The rules are in [Linux updates](linux-updates.md#reboots-and-service-restarts-0261).
 
 ## Script runs (0.34)
 

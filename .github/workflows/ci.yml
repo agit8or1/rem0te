@@ -424,6 +424,15 @@ jobs:
       # inheritance and the owner's template from a fixed now.
       - name: Linux maintenance schedule tests
         run: node apps/api/scripts/unit-linux-maintenance.mjs
+      # Linux reboots, service restarts and rings (0.261, §263): unknown never
+      # reboots (person or schedule, every mode), never a Proxmox node or a
+      # container, one in flight, cooldown and the daily limit, deferral and
+      # escalation, the portal's own verdict on the signed reboot check (boot
+      # id, kernel, package database, services), only listed units restarted,
+      # the Linux ring gate (unknown verification blocks, failures suspend),
+      # site concurrency, redundancy groups and per-distribution manifests.
+      - name: Linux reboot tests
+        run: node apps/api/scripts/unit-linux-reboot.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -2054,6 +2063,13 @@ jobs:
       # (internal/action/linuxpkgs_test.go); and the worker's bridge posting
       # the signed scan and installing a previewed manifest
       # (internal/linuxworker/packages_test.go).
+      # And (0.261, §263) linux.services.restart@1 and linux.reboot@1: unknown
+      # never reboots, a session defers, a node or a container is refused,
+      # one reboot in flight, try-restart only on listed running units, and
+      # the check after (boot id unchanged and a wrong kernel fail)
+      # (internal/action/linuxreboot_test.go); the fixed argv for shutdown,
+      # systemctl, loginctl and who over transcribed fixtures
+      # (internal/linuxpkg/sysops_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

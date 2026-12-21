@@ -952,9 +952,24 @@ const SECTIONS: Section[] = [
           restarted late; only its scan runs when it is back. Assign a policy to the customer, a site, a tag, a device
           group or one device: the most specific wins, and an exclusion counts like any other. The device&apos;s Patches tab
           shows which assignment won, why, and the next runs in its own time zone; the calendar lists the coming windows
-          and reboots. The weekend-nights template is offered, never applied. This release has no scan, install or
-          reboot action yet, so an open window records that nothing was sent. More in{' '}
+          and reboots. The weekend-nights template is offered, never applied. When a window opens, the scan, download,
+          install or reboot is asked for as the person who last saved the policy, and people approve it as any other
+          plan: an install only of a previewed transaction whose updates are approved (otherwise a preview is asked for
+          first), a reboot only when the device says one is required. More in{' '}
           <Link href="/docs/linux-maintenance" className="underline text-foreground">Linux maintenance schedules</Link>.
+        </p>
+        <p className="font-medium text-foreground">Linux reboots, service restarts and rings (0.261)</p>
+        <p>
+          A Linux device&apos;s Patches tab has a Reboot and services card. Restart services restarts only the services
+          its latest scan listed, and only if they are running. Reboot asks for a warned reboot when the device says one
+          is required, or when people authorize one; an unknown requirement never reboots it, and a Proxmox VE node or a
+          container is never rebooted this way. Logged-in users and open technician sessions defer it, and every reboot
+          is checked afterwards: a new boot id, the expected kernel, a consistent package database and the required
+          services. A failed reboot is left for a person to recover. Under{' '}
+          <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link> are the
+          reboot policy, upcoming reboots and Linux deployment rings, which open a ring only when the one before it
+          verified its installs. Each is a plan people approve; none has run on a real Linux server yet. More in{' '}
+          <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
         </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>

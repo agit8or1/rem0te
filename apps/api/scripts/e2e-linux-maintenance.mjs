@@ -17,8 +17,9 @@
  *     plainly when no zone is set;
  *   - the calendar, with a blackout cutting a window;
  *   - the sweep (PATCH_POLICY_SWEEP_SECONDS=2): a window open now plans a run
- *     with its random start inside the window and, with no package-action
- *     dispatcher in this release, records that nothing was sent; an offline
+ *     with its random start inside the window and, with no approved,
+ *     previewed update (the dispatchers are registered at batch 11's
+ *     integration), records that nothing was sent; an offline
  *     device waits; a run left waiting from a closed window is recorded
  *     missed and never dispatched; the database refuses a caught-up install;
  *   - cross-customer refusal on every route.
@@ -165,7 +166,7 @@ async function all() {
   r = await req('GET', `/linux-maintenance/policies?businessId=${acme.id}`, { s: S.owen });
   check(r.status === 200 && r.data.policies.length === 0 && r.data.assignments.length === 0 && r.data.timezone === null && r.data.mayEdit === true, 'no policy and no assignment until someone makes one', msg(r));
   check(r.data.targets.devices.length === 3 && r.data.targets.devices.every((d) => d.id !== w1.id) && r.data.targets.tags.join() === 'db', 'assignable devices are the Linux ones; tags come from them', JSON.stringify(r.data.targets.devices.map((d) => d.name)));
-  check(Object.values(r.data.dispatchable).every((v) => v === false), 'this release dispatches no phase: no package action is registered (said, not hidden)');
+  check(Object.values(r.data.dispatchable).every((v) => v === true), 'every phase is dispatched (batch 11 integration): scan, download and install by 0.259\'s actions, the reboot by 0.261\'s');
   r = await req('GET', `/endpoints/${l1.id}/linux-maintenance`, { s: S.owen });
   check(r.status === 200 && r.data.linux === true && r.data.policy === null && r.data.phases.every((p) => p.next === null) && /nothing is scheduled/.test(r.data.why), 'a device with no policy: nothing scheduled, said plainly', msg(r));
 
@@ -303,7 +304,10 @@ async function all() {
   }
   const l2i = runs.find((x) => x.endpointId === l2.id && x.phase === 'install');
   check(!!l2i && l2i.plannedAt >= l2i.windowStart && l2i.plannedAt < l2i.windowEnd, 'the sweep planned the install with its random start inside the window', JSON.stringify(l2i && { p: l2i.plannedAt, s: l2i.windowStart, e: l2i.windowEnd }));
-  check(l2i?.status === 'unavailable' && l2i.code === 'no_action' || l2i?.status === 'waiting', 'with no linux.packages.install@1 in this release, nothing is sent and it says so (or it waits for its random start)', JSON.stringify(l2i && { st: l2i.status, c: l2i.code }));
+  // Integration (batch 11): the install phase's dispatcher runs as the policy's last editor; a device with no
+  // signed scan has nothing approved and previewed, so nothing is sent and the run says so (never a guess).
+  check(l2i?.status === 'succeeded' && l2i.code === 'nothing_eligible' && /^Nothing was sent: /.test(l2i.message ?? '') && l2i.jobId === null && l2i.attempt === 1 || l2i?.status === 'waiting',
+    'the install dispatcher ran: with no approved, previewed update nothing is sent and the run says why (or it waits for its random start)', JSON.stringify(l2i && { st: l2i.status, c: l2i.code, m: l2i.message, a: l2i.attempt }));
   const l2s = runs.find((x) => x.endpointId === l2.id && x.phase === 'scan');
   check(!!l2s, 'the scan is planned in its own window');
   check(!runs.some((x) => x.endpointId === l2.id && x.phase === 'reboot'), 'no reboot is planned for a device whose restart state is not known');
@@ -320,8 +324,8 @@ async function all() {
   try { await prisma.linuxMaintenanceRun.create({ data: { tenantId: tenant.id, customerId: acme.id, endpointId: l3.id, policyId: p2, phase: 'install', windowKey: 'y', windowStart: pastStart, windowEnd: pastEnd, plannedAt: new Date(), status: 'waiting' } }); } catch { refused = true; }
   check(refused, 'the database refuses a planned start outside its window');
   r = await req('GET', `/endpoints/${l2.id}/linux-maintenance`, { s: S.owen });
-  check(r.data.recent.some((x) => x.phase === 'install') && r.data.phases.find((p) => p.phase === 'install').next?.openNow === true && r.data.phases.find((p) => p.phase === 'install').dispatchable === false,
-    'the device page shows the open window, its run and that this release does not run it', msg(r));
+  check(r.data.recent.some((x) => x.phase === 'install') && r.data.phases.find((p) => p.phase === 'install').next?.openNow === true && r.data.phases.find((p) => p.phase === 'install').dispatchable === true,
+    'the device page shows the open window, its run and that the install phase is dispatched (integration)', msg(r));
 
   section('Removing: assignments and policies');
   r = await req('DELETE', `/linux-maintenance/assignments/${aCust}`, { s: S.bea });

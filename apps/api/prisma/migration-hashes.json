@@ -709,6 +709,10 @@
     {
       "name": "0205_linux_maintenance_schedule",
       "sha256": "03fb4bd0195a9000e3d97e50642b865f3f24fe263a40439b4948ada42e370489"
+    },
+    {
+      "name": "0206_linux_rings_reboots",
+      "sha256": "e781b3f1e584a4ce7bd0bc50cddcf1733b0000228ca85bb0de068c88947d59a0"
     }
   ]
 }

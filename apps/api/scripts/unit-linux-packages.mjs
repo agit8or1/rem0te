@@ -34,7 +34,7 @@ const rehash = (m) => ({ ...m, manifestSha256: C.linuxManifestHash(m) });
 // ── The catalog entries ────────────────────────────────────────────────────
 const ids = ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'];
 const [scan, refresh, download, install] = ids.map((id) => C.catalogEntry(id, 1));
-check('the four package actions follow the Linux health check, last in the catalog', C.CATALOG.slice(-5).map((a) => a.id).join() === ['linux.health.check', ...ids].join());
+check('the four package actions follow the Linux health check (integration: then 0.261\'s service restart and reboot, last in the catalog)', C.CATALOG.slice(-7).map((a) => a.id).join() === ['linux.health.check', ...ids, 'linux.services.restart', 'linux.reboot'].join());
 check('every one is a Linux worker action, one device, never offered to ClientSt0r, not requested from the Actions tab',
   [scan, refresh, download, install].every((a) => a.platform === 'linux' && a.maxTargets === 1 && a.integration === false && a.direct === false && !!a.indirectVia));
 check('scan and refresh are low risk', scan.risk([{ deviceClass: 'SERVER' }]) === 'low' && refresh.risk([{ deviceClass: 'WORKSTATION' }]) === 'low');

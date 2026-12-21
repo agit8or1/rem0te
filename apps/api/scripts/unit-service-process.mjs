@@ -37,7 +37,7 @@ const ok = (schema, v) => schema.safeParse(v).success;
 // ── The catalog entries ────────────────────────────────────────────────────
 const ids = cat.CATALOG.map((a) => `${a.id}@${a.version}`);
 // 0.250 (§251): windows.agent.remove follows them; 0.252 (§253) windows.update.uninstall after that.
-check('the catalog is nineteen actions, the two 0.45 ones before 0.250\'s agent removal, 0.252\'s update uninstall, 0.256\'s Linux health check and 0.259\'s four Linux package actions', ids.length === 19 && ids.slice(-9).join() === 'windows.service.control@1,windows.process.stop@1,windows.agent.remove@1,windows.update.uninstall@1,linux.health.check@1,linux.packages.scan@1,linux.packages.refresh@1,linux.packages.download@1,linux.packages.install@1', ids.join());
+check('the catalog is twenty-one actions, the two 0.45 ones before 0.250\'s agent removal, 0.252\'s update uninstall, 0.256\'s Linux health check 0.259\'s four Linux package actions and 0.261\'s Linux service restart and reboot', ids.length === 21 && ids.slice(-11).join() === 'windows.service.control@1,windows.process.stop@1,windows.agent.remove@1,windows.update.uninstall@1,linux.health.check@1,linux.packages.scan@1,linux.packages.refresh@1,linux.packages.download@1,linux.packages.install@1,linux.services.restart@1,linux.reboot@1', ids.join());
 for (const a of [cat.SERVICE_CONTROL, cat.PROCESS_STOP]) {
   check(`${a.id}: high impact on a workstation and a server`, a.risk('workstation', 1) === 'high' && a.risk('server', 1) === 'high');
   check(`${a.id}: one computer, never from the Actions tab, never offered to ClientSt0r`, a.maxTargets === 1 && a.direct === false && a.integration === false);

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.260.0",
+  "version": "0.261.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 574,
+    "items": 584,
     "development": 84,
     "testing": 46,
     "readiness": 9
   },
-  "tracked": 630,
-  "futureItems": 56,
-  "grades": 590,
+  "tracked": 641,
+  "futureItems": 57,
+  "grades": 600,
   "levels": {
     "implementation": {
-      "complete": 495,
-      "substantial": 7,
+      "complete": 502,
+      "substantial": 9,
       "partial": 5,
       "early": 0,
-      "not_started": 83
+      "not_started": 84
     },
     "testing": {
       "validated": 67,
-      "automated": 417,
-      "none": 106
+      "automated": 425,
+      "none": 108
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 523
+      "none": 533
     }
   },
   "builtUntested": [
@@ -467,7 +467,16 @@
     "pm.linux-schedule-effective",
     "pm.linux-schedule-sweep",
     "pm.linux-schedule-console",
-    "pm.linux-schedule-template"
+    "pm.linux-schedule-template",
+    "pm.linux-schedule-dispatch",
+    "pm.linux-services-restart",
+    "pm.linux-reboot",
+    "pm.linux-reboot-verify",
+    "pm.linux-reboot-policy",
+    "pm.linux-rings",
+    "pm.linux-maintenance-console",
+    "pm.linux-reboot-automation",
+    "pm.linux-install-ring-wiring"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -560,11 +569,14 @@
     "pm.linux-txn-result-signature",
     "pm.linux-download-cache-verify",
     "pm.linux-schedule-sweep",
-    "pm.linux-schedule-dispatch",
     "pm.linux-schedule-proxmox-targets",
     "pm.linux-schedule-signer-window",
     "pm.linux-schedule-real-machine",
-    "pm.linux-schedule-site-concurrency"
+    "pm.linux-schedule-site-concurrency",
+    "pm.linux-reboot-policy",
+    "pm.linux-rings",
+    "pm.linux-reboot-real-machine",
+    "pm.linux-risk-medium"
   ],
   "future": [
     {
@@ -609,7 +621,7 @@
     },
     {
       "id": "pm.install (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "This row is the Windows deployment and policy workflow; Linux installs are their own items from 0.259 (pm.linux-packages-install-action, signed plans through the Linux management worker) and Linux rings from 0.261 (pm.linux-rings)."
     },
     {
       "id": "pm.install (macos)",
@@ -838,6 +850,10 @@
     {
       "id": "pm.linux-apk-version-select",
       "reason": "apk selects a version only by pinning it in /etc/apk/world, which would leave a hold behind; 0.257 relies on re-simulating immediately before apk upgrade instead."
+    },
+    {
+      "id": "pm.linux-openrc-restart",
+      "reason": "The owner's directive prioritises Debian, Ubuntu, Proxmox and LXC; OpenRC has no pending-shutdown state Rem0te can read, so both actions refuse it with the limitation instead of guessing."
     }
   ],
   "platforms": [
@@ -894,9 +910,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 83,
-      "development": 65,
-      "testing": 33,
+      "items": 93,
+      "development": 68,
+      "testing": 34,
       "readiness": 2
     },
     {
@@ -5793,8 +5809,8 @@
       "id": "pm.linux-schedule-dispatch",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5823,6 +5839,91 @@
     },
     {
       "id": "pm.linux-schedule-site-concurrency",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-services-restart",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-verify",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-rings",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-maintenance-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-automation",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-install-ring-wiring",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-real-machine",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-openrc-restart",
+      "area": "patch-management",
+      "scope": "future"
+    },
+    {
+      "id": "pm.linux-risk-medium",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { LinuxPendingApprovals, LinuxRulesEditor } from '@/components/patching/linux-updates';
 import { LinuxPackageCustomerPanel } from '@/components/patching/linux-package-actions';
 import { LinuxMaintenanceCalendar, LinuxMaintenancePolicies } from '@/components/patching/linux-maintenance';
+import { LinuxRebootPolicyEditor, LinuxRebootsPanel, LinuxRingsPanel } from '@/components/patching/linux-reboots';
 
 /**
  * Linux patching (0.258, §260, roadmap `pm.linux-approvals-console`): one
@@ -21,6 +22,9 @@ import { LinuxMaintenanceCalendar, LinuxMaintenancePolicies } from '@/components
  *
  * 0.260 (§262, pm.linux-schedule-console): the customer's maintenance
  * schedules, their assignments and the maintenance calendar.
+ *
+ * 0.261 (§263, `pm.linux-maintenance-console`): its Linux deployment rings,
+ * upcoming and past reboots, and its reboot policy (linux-reboots.tsx).
  */
 
 const selectClass = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -53,9 +57,12 @@ export default function LinuxPatchingPage() {
         <div key={businessId} className="space-y-4">
           <LinuxPendingApprovals businessId={businessId} />
           <LinuxPackageCustomerPanel businessId={businessId} />
+          <LinuxRingsPanel businessId={businessId} />
+          <LinuxRebootsPanel businessId={businessId} />
           <LinuxRulesEditor businessId={businessId} />
           <LinuxMaintenancePolicies businessId={businessId} />
           <LinuxMaintenanceCalendar businessId={businessId} />
+          <LinuxRebootPolicyEditor businessId={businessId} />
         </div>
       ) : <p className="text-sm text-muted-foreground">Choose a customer.</p>}
     </div>

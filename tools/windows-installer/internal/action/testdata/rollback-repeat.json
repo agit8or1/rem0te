@@ -20,6 +20,8 @@
     { "id": "linux.packages.scan", "version": 1, "rollback": "read_only", "via": "", "repeatable": true },
     { "id": "linux.packages.refresh", "version": 1, "rollback": "none", "via": "", "repeatable": true },
     { "id": "linux.packages.download", "version": 1, "rollback": "none", "via": "", "repeatable": true },
-    { "id": "linux.packages.install", "version": 1, "rollback": "none", "via": "", "repeatable": false }
+    { "id": "linux.packages.install", "version": 1, "rollback": "none", "via": "", "repeatable": false },
+    { "id": "linux.services.restart", "version": 1, "rollback": "none", "via": "", "repeatable": true },
+    { "id": "linux.reboot", "version": 1, "rollback": "none", "via": "", "repeatable": false }
   ]
 }

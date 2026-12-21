@@ -86,6 +86,10 @@ type Options struct {
 	// Revocations returns the signed revocation statement the portal relays (nil: none had).
 	Revocations func(apiBase string) []byte
 	Probe       action.LinuxProbe
+	// Ops (0.261, §263): linux.services.restart and linux.reboot on this
+	// computer, and the check after a reboot (rebootcheck.go); nil where
+	// not available.
+	Ops action.LinuxOps
 	// PkgSys and PkgRun (0.259, §261, packages.go): the machine the package
 	// library reads and runs its allowlisted commands on; nil means this
 	// computer (linuxpkg.Host and linuxpkg.ExecRunner). The simulator
@@ -257,6 +261,8 @@ type Summary struct {
 	Reported   int
 	Acked      int
 	Ran        []action.Result
+	// RebootCheck: what the check after a reboot did this poll ("" for nothing).
+	RebootCheck string
 }
 
 // pendingResults reads the results internal/action wrote and has not had acknowledged.
@@ -377,6 +383,11 @@ func PollOnce(o Options) (Summary, error) {
 			return sum, fmt.Errorf("the portal now names this computer %s, but this worker was pinned to %s; nothing runs until the installer is re-run", ep, pinned)
 		}
 		sum.EndpointID = pinned
+		if round == 0 {
+			// 0.261 (§263): a reboot this worker scheduled is checked and
+			// reported before anything else runs (rebootcheck.go).
+			sum.RebootCheck = o.rebootCheck(id, pinned)
+		}
 		if round == 1 || len(pr.Data.Actions) == 0 {
 			break
 		}
@@ -410,7 +421,7 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 		r, err := action.Run(a.JobID, a.Envelope, action.Options{
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
 			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
-			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID},
+			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID}, LinuxOps: o.Ops,
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)

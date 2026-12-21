@@ -59,6 +59,8 @@
  * schedule card, the policy editor with the owner's template, and the
  * maintenance calendar, with axe in every combination.
  *
+ * 0.261: Linux reboots, restarts, rings and the reboot policy (linuxRebootsUi;
+ * renamed at integration from linuxMaintenanceUi, which 0.260 also named).
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -3469,7 +3471,7 @@ async function linuxMaintenanceUi(browser, f, vp, theme, label) {
     check(/Install/.test(t) && /Saturdays, 22:00–02:00 \(ends the next day\)/.test(t) && /Next: Sat \d{4}-\d\d-\d\d 22:00 America\/New_York to Sun \d{4}-\d\d-\d\d 0[23]:00 America\/New_York/.test(t),
       `${L}: the next install window in the device's own zone, across midnight`, t.slice(0, 900));
     check(/only if the device reports a restart is required \(never on unknown\)/.test(t) && /Download.*None scheduled/.test(t), `${L}: reboot only when required; an unscheduled phase says so`);
-    check(/Not run by this release/.test(t) && /256 KB\/s \(APT Acquire::http::Dl-Limit\)/.test(t) && /No install or reboot on Monday/.test(t), `${L}: what this release does not run, the bandwidth limit and the excluded day, in words`);
+    check(!/Not run by this release/.test(t) && /256 KB\/s \(APT Acquire::http::Dl-Limit\)/.test(t) && /No install or reboot on Monday/.test(t), `${L}: every phase is run (batch 11 integration, so no "Not run by this release"), the bandwidth limit and the excluded day, in words`);
     const btns = await card.getByRole('button').allInnerTexts();
     check(!btns.some((b) => /install|download|scan|reboot|restart|run now/i.test(b)), `${L}: the schedule card draws no install, scan or reboot control`, JSON.stringify(btns));
     await axe('the device\'s maintenance schedule');
@@ -3484,7 +3486,7 @@ async function linuxMaintenanceUi(browser, f, vp, theme, label) {
     const bt = await text(box);
     check(/Weekend nights/.test(bt) && /Install: Saturdays, 22:00–02:00 \(ends the next day\)/.test(bt) && /No install or reboot on Monday/.test(bt) && /Customer: /.test(bt),
       `${L}: the policy list says each phase's window in words, and its assignment`, bt.slice(0, 600));
-    check(/Not yet run by this release: Scan, Download, Install, Reboot when required/.test(bt), `${L}: the page says no phase is run by this release`);
+    check(!/Not yet run by this release/.test(bt), `${L}: every phase is run (batch 11 integration): the page no longer says a phase is not run by this release`, bt.slice(0, 600));
     await axe('the maintenance policies');
     await box.getByTestId('linux-maint-new').click();
     const form = box.getByTestId('linux-maint-form');
@@ -3525,6 +3527,84 @@ async function linuxMaintenanceUi(browser, f, vp, theme, label) {
     await cal.getByLabel('Show the next').selectOption('7');
     await settled(page);
     await axe('the maintenance calendar');
+    if (vp === 'phone') await noSideScroll(page, `${L} Linux patching`);
+    await shot(page, `${label}-linux-maintenance`);
+    await cleanCheck(page, `${L} Linux patching`);
+  } finally { await ctx.close(); }
+}
+
+/**
+ * 0.261 (§263): Linux reboots, service restarts, the reboot policy and Linux
+ * deployment rings, in the Linux customer above. The device's Reboot and
+ * Restart services controls are drawn with the server's reason when they
+ * cannot work (this device's worker has never checked in); the history says
+ * each reboot's verification in words; the Linux patching page shows a ring
+ * with its gate and soak, upcoming reboots and the policy editor. axe on each.
+ */
+async function linuxRebootsUi(browser, f, vp, theme, label) {
+  const x = f.lx;
+  await prisma.linuxReboot.deleteMany({ where: { customerId: x.business.id } });
+  await prisma.linuxRebootPolicy.deleteMany({ where: { customerId: x.business.id } });
+  await prisma.patchDeployment.deleteMany({ where: { customerId: x.business.id } });
+  const now = Date.now();
+  await prisma.linuxReboot.createMany({ data: [
+    { tenantId: f.tenant.id, customerId: x.business.id, endpointId: x.web.id, basis: 'required', trigger: 'person', state: 'verified', reason: 'kernel update', requestedById: f.owner.id, graceMinutes: 10, rebootRequired: true, kernelRunning: '5.15.0-105-generic', expectedKernel: '5.15.0-107-generic', bootIdBefore: '0d6d3f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6', scheduledFor: new Date(now - 86_400_000), checkedAt: new Date(now - 86_000_000), check: { kernelRunning: '5.15.0-107-generic' }, createdAt: new Date(now - 90_000_000) },
+    { tenantId: f.tenant.id, customerId: x.business.id, endpointId: x.web.id, basis: 'authorized', trigger: 'person', state: 'failed', reason: 'maintenance', requestedById: f.owner.id, graceMinutes: 10, rebootRequired: null, kernelRunning: '5.15.0-107-generic', bootIdBefore: '7c1e2d3f-4a5b-4c6d-9e8f-0a1b2c3d4e5f', scheduledFor: new Date(now - 7_200_000), failures: ['boot_id_unchanged'], createdAt: new Date(now - 7_300_000) },
+  ] });
+  await prisma.patchDeployment.create({ data: {
+    tenantId: f.tenant.id, customerId: x.business.id, name: `LX ${sfx} web tier`, updates: [], rings: [{ endpointIds: [x.web.id] }, { endpointIds: [x.old.id] }], staging: 'canary', soakHours: 24, failureThreshold: 0, windowHours: 8, reboot: 'never',
+    createdById: f.admin.id, platform: 'linux',
+    linux: { schema: 'rem0te-linux-rings/1', kinds: [{ kind: 'canary', name: null }, { kind: 'production', name: null }], siteConcurrency: 1, redundancyGroups: [], requireHealthCheck: true, ringsOpenedAt: [new Date(now).toISOString(), null] },
+    // Integration: opened now, not an hour ago, so 0.259's fixture installs on this device (made at setup, some
+    // failed on purpose) are before the ring and not its evidence.
+  } });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} linux maintenance`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, Linux maintenance)`, theme);
+    const posts = [];
+    page.on('request', (q) => { if (q.method() === 'POST' && /\/api\/v1\/endpoints\/[^/]+\/(linux-reboot|linux-services\/restart)$/.test(q.url())) posts.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    await go(page, `/endpoints/${x.web.id}?tab=patches`);
+    const card = page.getByTestId('linux-reboot');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const t = await text(card);
+    check(await card.isVisible() && /Reboot and services/.test(t) && /Reboot requirement not known/.test(t), `${L}: the device's Patches tab shows the reboot card, an unknown requirement in words`, t.slice(0, 300));
+    const req = card.getByTestId('linux-reboot-required');
+    check(await req.isVisible() && await req.isDisabled() && /management worker has not checked in|approval signer is not set up/.test(await text(card.getByTestId('linux-reboot-required-why'))), `${L}: Reboot is drawn but cannot be pressed here, and says why in the server's words`, await text(card.getByTestId('linux-reboot-required-why')));
+    check(/latest scan could not tell which services need a restart|management worker has not checked in|approval signer is not set up/.test(await text(card.getByTestId('linux-restart-why'))), `${L}: Restart services says why it cannot be asked for`, await text(card.getByTestId('linux-restart-why')));
+    check(/Verified after reboot/.test(t) && /running 5\.15\.0-107-generic/.test(t) && /Failed reboot/.test(t) && /did not reboot/.test(t), `${L}: the history says each reboot's verification in words`, t.slice(0, 800));
+    check((await card.getByRole('button', { name: 'Record recovery' }).count()) === 1, `${L}: a failed reboot offers Record recovery, and nothing that runs anything`);
+    await axe('the reboot card');
+    check(posts.length === 0, `${L}: nothing was asked for`);
+    await cleanCheck(page, `${L} device page`);
+
+    await go(page, '/patching/linux');
+    await page.locator('#linux-customer').selectOption(x.business.id);
+    await settled(page);
+    const rings = page.getByTestId('linux-rings');
+    await rings.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/web tier/.test(await text(rings)) && /1 of 2 ring\(s\) open/.test(await text(rings)), `${L}: the Linux deployment is listed with its rings open`, (await text(rings)).slice(0, 300));
+    await rings.getByRole('button', { name: new RegExp(`LX ${sfx} web tier`) }).click();
+    const dep = page.getByTestId('linux-deployment');
+    await dep.waitFor({ timeout: 15_000 }).catch(() => {});
+    const dt = await text(dep);
+    check(/Canary/.test(dt) && /In progress/.test(dt) && /0 of 1 verified/.test(dt) && /Ring 1 cannot open yet/.test(dt), `${L}: a ring with its gate and progress, and why the next cannot open`, dt.slice(0, 500));
+    await axe('a Linux deployment');
+    const rb = page.getByTestId('linux-reboots');
+    check(/Needs a person/.test(await text(rb)) && /Failed reboot/.test(await text(rb)), `${L}: reboots that need a person are listed`, (await text(rb)).slice(0, 300));
+    const pol = page.getByTestId('linux-reboot-policy');
+    check(/No policy is set: nothing reboots on its own/.test(await text(pol)), `${L}: no reboot policy is said in words (templates are not defaults)`);
+    await pol.getByLabel('Start from a template').selectOption('owner-sunday');
+    check(await pol.getByLabel('Time zone').inputValue() === 'America/New_York' && await pol.getByLabel('Starts').inputValue() === '02:00', `${L}: the owner's template loads into labelled fields`);
+    await axe('the reboot policy editor');
+    await pol.getByRole('button', { name: 'Discard' }).click();
+    check(!(await prisma.linuxRebootPolicy.findUnique({ where: { customerId: x.business.id } })), `${L}: discarded, no policy is saved`);
     if (vp === 'phone') await noSideScroll(page, `${L} Linux patching`);
     await shot(page, `${label}-linux-maintenance`);
     await cleanCheck(page, `${L} Linux patching`);
@@ -4203,7 +4283,7 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux-maintenance (debugging, 0.260): only the Linux schedule card, the policy editor and the calendar; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'linux-maintenance') { await linuxMaintenanceUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
@@ -4291,6 +4371,7 @@ async function combo(browser, f, vp, theme) {
     await linuxUpdatesUi(browser, f, vp, theme, label);
     await linuxPackagesUi(browser, f, vp, theme, label);
     await linuxMaintenanceUi(browser, f, vp, theme, label);
+    await linuxRebootsUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

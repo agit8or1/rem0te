@@ -379,6 +379,42 @@ var catalog = []Action{
 		Rollback:          Rollback{Kind: RollbackNone},
 		Repeatable:        false,
 	},
+	{
+		// Restart named systemd services (0.261, §263,
+		// pm.linux-services-restart): `systemctl try-restart <unit>` for each
+		// unit the plan names that this computer's own detection still lists
+		// as needing a restart, and only if it is running; never a stopped
+		// unit started, never a unit outside linuxpkg.RestartableUnit, never
+		// without systemd. Each is checked active afterwards. The contract
+		// calls it medium risk; the catalog has two levels, so it is high
+		// (two approvers), the stricter of the two. linuxreboot.go.
+		ID: "linux.services.restart", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:    servicesRestartParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    servicesRestartPrecheck,
+		Execute:     servicesRestart,
+		Interrupted: servicesRestartInterrupted,
+		Rollback:    Rollback{Kind: RollbackNone},
+		Repeatable:  true,
+	},
+	{
+		// Reboot after a warning (0.261, §263, pm.linux-reboot): `shutdown
+		// -r +N <fixed message>`. Only when this computer says a reboot is
+		// required now (basis "required"; unknown is never required) or
+		// when people authorized it (basis "authorized", signed). Refused on
+		// a container and on a Proxmox VE node, without systemd, while a
+		// shutdown is pending or an earlier reboot is unchecked; deferred
+		// while anyone is logged in unless the plan says otherwise. High
+		// risk: two approvers. linuxreboot.go.
+		ID: "linux.reboot", Version: 1, MaxTargets: 1, Linux: true, MaxWindow: 4 * time.Hour,
+		ParamsOK:    linuxRebootParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    rebootPrecheckLinux,
+		Execute:     rebootLinux,
+		Interrupted: rebootLinuxInterrupted,
+		Rollback:    Rollback{Kind: RollbackNone},
+		Repeatable:  false,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

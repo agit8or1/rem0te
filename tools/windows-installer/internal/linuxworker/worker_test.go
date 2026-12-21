@@ -155,7 +155,7 @@ func TestHeadlessRoundTripReportsTheResultOnTheSamePoll(t *testing.T) {
 		t.Fatalf("first poll %v", first)
 	}
 	acts := first["actions"].([]any)
-	if len(acts) != 5 || acts[0] != "linux.health.check@1" || acts[4] != "linux.packages.install@1" {
+	if len(acts) != 7 || acts[0] != "linux.health.check@1" || acts[4] != "linux.packages.install@1" || acts[5] != "linux.services.restart@1" || acts[6] != "linux.reboot@1" {
 		t.Fatalf("reported actions %v", acts)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(o.StateDir, "actions", "results")); len(ents) != 0 {

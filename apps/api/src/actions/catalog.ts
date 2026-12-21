@@ -9,7 +9,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Fourteen actions. Starting the Print Spooler on one computer (0.26); installing
+ * Seventeen actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -22,7 +22,9 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * startup type and nothing else) and ending one process named by its id,
  * name and creation time; and (0.250) removing the agent itself, with one
  * closed choice, RustDesk kept or removed; and (0.252) uninstalling one
- * installed Windows update named by its KB number. Nothing here can carry a
+ * installed Windows update named by its KB number; and (0.256) the Linux
+ * worker's read-only health check, and (0.261) restarting Linux services that
+ * need it and rebooting a Linux computer. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -1089,7 +1091,79 @@ export const LINUX_PACKAGES_INSTALL: CatalogAction = {
 /** The four package actions, by id. */
 export const LINUX_PACKAGE_ACTIONS = [LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL] as const;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL];
+
+// ── Linux service restarts and reboots (0.261, §263) ────────────────────────
+// Keep in step with tools/windows-installer/internal/action/linuxreboot.go
+// and catalog.go. Both are requested only through their own workflow
+// (linux-updates/linux-reboot.service.ts), which names units from the
+// computer's latest signed scan and decides a reboot's basis, window and
+// expected kernel from it and the customer's reboot policy.
+
+/** Said wherever either action is offered or described. */
+export const LINUX_REBOOT_UNPROVEN = 'Linux service restarts and reboots have been tested against a simulated Linux computer and recorded fixtures only; neither has run on a real Linux server.';
+/** A systemd service unit (internal/linuxpkg ServiceUnitRE). */
+const LinuxUnit = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.@-]{0,190}\.service$/);
+
+export const LINUX_SERVICES_RESTART: CatalogAction = {
+  id: 'linux.services.restart',
+  version: 1,
+  title: 'Restart Linux services that need it',
+  description: 'Restarts named systemd services with `systemctl try-restart <unit>`, which restarts a running service and never starts a stopped one. Only services the computer\'s latest signed scan listed as needing a restart (after an update replaced libraries they use) can be named, and the computer restarts only those its own detection still lists. Each is checked active afterwards. On a computer without systemd it is refused: Rem0te does not guess another init system.',
+  params: z.object({ units: z.array(LinuxUnit).min(1).max(16) }).strict().refine((p) => new Set(p.units).size === p.units.length, { message: 'each unit once' }),
+  warnings: [
+    'A service restart interrupts whoever is using that service for a moment: open connections to it may drop.',
+    'Rem0te never restarts its own worker, the message bus, the journal, logind or a unit whose restart ends people\'s sessions; a reboot restarts those.',
+    LINUX_REBOOT_UNPROVEN,
+  ],
+  verification: 'The worker reads each unit\'s state with systemctl is-active before the restart and twice after it; "succeeded" only when every restarted unit was active at every check.',
+  doesNotProve: ['that the service works for its users', 'that no other service still uses the old libraries', 'anything a later scan does not show'],
+  // The contract (2026-12-21) calls this medium risk. The catalog has two
+  // levels, and a Linux computer counts as a server, so it is high: two approvers.
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Restart services is offered on the device\'s Linux updates panel, for the services its latest scan listed.',
+  integration: false,
+  acknowledge: 'I understand that these services restart, and that connections to them may drop for a moment.',
+  rollback: { kind: 'none', how: 'Nothing to undo: a restarted service runs the libraries now installed. A service that did not come back is started or repaired on the computer.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'try-restart restarts only what is running, and only what the computer still lists: a second run restarts nothing the first did not leave needing it.' },
+};
+
+export const LINUX_REBOOT: CatalogAction = {
+  id: 'linux.reboot',
+  version: 1,
+  title: 'Reboot a Linux computer',
+  description: 'Schedules a reboot after a warning: `shutdown -r +N` with a fixed message. Its basis is either "required" (the computer must itself say a reboot is required at that moment; unknown is never required) or "authorized" (people approved a reboot whatever the detection says). It is refused on a container (restart it from its host) and on a Proxmox VE node (the rolling-maintenance flow), and deferred while anyone is logged in unless the plan says otherwise. After it comes back, the worker checks the boot id changed, the expected kernel is running, the package database is consistent and the required services are active.',
+  params: z.object({
+    basis: z.enum(['required', 'authorized']),
+    graceMinutes: z.number().int().min(1).max(240),
+    ignoreSessions: z.boolean(),
+    expectedKernel: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+~-]{0,63}$/).nullable(),
+    requiredUnits: z.array(LinuxUnit).max(16),
+  }).strict().refine((p) => new Set(p.requiredUnits).size === p.requiredUnits.length, { message: 'each unit once' }),
+  warnings: [
+    'The computer restarts: everything running on it stops, and anyone logged in loses unsaved work. They see a fixed warning first.',
+    'If it does not come back, or comes back with the wrong kernel, a broken package database or a required service down, the reboot is recorded as failed and nothing else happens automatically: follow the recovery procedure (Linux updates, Failed reboot recovery).',
+    LINUX_REBOOT_UNPROVEN,
+  ],
+  verification: 'The worker records the boot id and kernel before, and after the reboot signs a check: a new boot id, the expected kernel, the package database\'s own check from a fresh read-only scan, and each required service active. The portal decides again from those facts.',
+  doesNotProve: ['that applications on the computer work', 'that a kernel module or driver loaded correctly', 'anything about the computer after the check'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Reboot is offered on the device\'s Linux updates panel, under the customer\'s Linux reboot policy.',
+  integration: false,
+  maxWindowHours: 4,
+  acknowledge: 'I understand that this computer restarts, that anyone logged in loses unsaved work, and that a failed reboot is left for a person to recover.',
+  rollback: { kind: 'none', how: 'A reboot cannot be undone. One that is still in its warning can be cancelled on the computer with `shutdown -c`.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A second run reboots the computer again.' },
+};
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

@@ -138,6 +138,17 @@ enum ActivityAction {
   LINUX_MAINTENANCE_ASSIGNED
   LINUX_MAINTENANCE_UNASSIGNED
   LINUX_MAINTENANCE_TIMEZONE_CHANGED
+  // 0.261 (§263): Linux reboot policy, reboots, service restarts and Linux rings.
+  LINUX_REBOOT_POLICY_CHANGED
+  LINUX_REBOOT_REQUESTED
+  LINUX_REBOOT_DEFERRED
+  LINUX_REBOOT_ESCALATED
+  LINUX_REBOOT_SCHEDULED
+  LINUX_REBOOT_VERIFIED
+  LINUX_REBOOT_FAILED
+  LINUX_REBOOT_RECOVERED
+  LINUX_REBOOT_CHECK_REFUSED
+  LINUX_SERVICES_RESTART_REQUESTED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -966,6 +977,8 @@ model Customer {
   /// Linux maintenance schedules after a policy's override and the site's.
   /// Null: none set. Validated against the runtime's zone data on write.
   timezone              String?
+  /// 0.261 (§263): the customer's Linux reboot policy (none: every reboot is asked for by a person).
+  linuxRebootPolicy     LinuxRebootPolicy?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1174,6 +1187,8 @@ model Endpoint {
   linuxPackageTxns     LinuxPackageTxn[]
   /// 0.260 (§262): the Linux maintenance sweep's runs for this computer.
   linuxMaintenanceRuns  LinuxMaintenanceRun[]
+  /// 0.261 (§263): reboots of this Linux computer through linux.reboot@1.
+  linuxReboots          LinuxReboot[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -3556,6 +3571,14 @@ model PatchDeployment {
   /// The maintenance-window occurrence (its UTC start) a policy proposed it
   /// for. Unique per policy: once per window, whatever restarts in between.
   windowKey        String?
+
+  /// 0.261 (§263, pm.linux-rings): 'windows' (every deployment before
+  /// 0.261) or 'linux'. A Linux deployment's rings name Linux computers and
+  /// its ring settings are in `linux` (linux-rings.ts LinuxRingSettings);
+  /// CHECKed in 0206: linux is set exactly when platform is 'linux'. The
+  /// Windows deployment routes never read a Linux one.
+  platform         String                @default("windows")
+  linux            Json?
 
   @@unique([policyId, windowKey])
   @@index([customerId, createdAt])
@@ -7803,4 +7826,69 @@ model LinuxMaintenanceRun {
   @@unique([endpointId, phase, windowKey])
   @@index([policyId, phase, status])
   @@index([customerId, windowStart])
+}
+
+/// 0.261 (§263, pm.linux-reboot-policy; migration 0206): one customer's
+/// Linux reboot policy (linux-reboot.ts LinuxRebootPolicy), validated on every
+/// write and read. No row: no automatic reboot at all, and every reboot is
+/// asked for by a person and approved. Written only by LinuxRebootService,
+/// audited with before and after.
+model LinuxRebootPolicy {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  policy      Json
+  revision    Int      @default(1)
+  updatedById String
+  updatedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+/// 0.261 (§263, pm.linux-reboot, pm.linux-reboot-verify): one reboot of one
+/// Linux computer through linux.reboot@1, from the request to the check
+/// after it. At most one is in flight per computer (a partial unique index in
+/// 0206 over the in-flight states). `state`: requested (its plan awaits
+/// approval or delivery), scheduled (the worker scheduled it), verified,
+/// failed (a failed reboot: left for a person, never acted on), recovered (a
+/// person recorded the recovery of a failed one), deferred (users or
+/// technicians were connected), escalated (deferred past the policy's
+/// maximum: notified, never forced), refused, canceled. Written only by
+/// LinuxRebootService.
+model LinuxReboot {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  customerId     String
+  endpointId     String
+  endpoint       Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  jobId          String?   @unique
+  /// 'required' | 'authorized' (CHECK).
+  basis          String
+  /// 'person' | 'schedule' (CHECK): who asked.
+  trigger        String
+  state          String
+  reason         String?
+  requestedById  String?
+  graceMinutes   Int
+  ignoreSessions Boolean   @default(false)
+  expectedKernel String?
+  requiredUnits  Json      @default("[]")
+  /// From the scan the request was decided on.
+  rebootRequired Boolean?
+  kernelRunning  String?
+  /// From the worker's result: the boot id before and when it reboots.
+  bootIdBefore   String?
+  scheduledFor   DateTime?
+  returnDeadline DateTime?
+  /// The worker's signed check after the reboot, as verified.
+  check          Json?
+  checkedAt      DateTime?
+  failures       Json      @default("[]")
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolveNote    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([endpointId, createdAt])
+  @@index([customerId, state])
 }

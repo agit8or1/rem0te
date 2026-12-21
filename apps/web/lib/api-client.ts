@@ -1691,6 +1691,25 @@ export const linuxMaintenanceApi = {
   device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-maintenance`),
 };
 
+/** 0.261 (§263): Linux reboots, service restarts, the reboot policy and Linux deployment rings.
+ * (0.261 named it linuxMaintenanceApi too; renamed linuxRebootsApi at batch 11's integration.) */
+export const linuxRebootsApi = {
+  device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-reboot`),
+  reboot: (endpointId: string, body: { basis: 'required' | 'authorized'; reason: string; overrideLimits?: boolean; ignoreSessions?: boolean }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-reboot`, body),
+  restart: (endpointId: string, body: { units: string[]; reason: string }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-services/restart`, body),
+  policy: (businessId: string) => api.get('/linux-updates/reboot-policy', { params: { businessId } }),
+  setPolicy: (body: { businessId: string; policy: unknown; revision: number | null }) => api.put('/linux-updates/reboot-policy', body),
+  reboots: (businessId: string) => api.get('/linux-updates/reboots', { params: { businessId } }),
+  resolve: (id: string, note: string) => api.post(`/linux-updates/reboots/${encodeURIComponent(id)}/resolve`, { note }),
+  deployments: (businessId: string) => api.get('/linux-updates/deployments', { params: { businessId } }),
+  createDeployment: (body: unknown) => api.post('/linux-updates/deployments', body),
+  deployment: (id: string) => api.get(`/linux-updates/deployments/${encodeURIComponent(id)}`),
+  advance: (id: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/advance`),
+  pause: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/pause`, { reason }),
+  resume: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/resume`, { reason }),
+  cancel: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/cancel`, { reason }),
+};
+
 export const linuxUpdatesApi = {
   endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates`),
   forgetKey: (endpointId: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates/forget-key`),

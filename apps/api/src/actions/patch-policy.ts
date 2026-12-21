@@ -726,6 +726,70 @@ export function evaluateRingGate(g: GateInput, now: Date): Gate {
   return { ok: true, reason: 'passed', detail: `Ring ${ring} passed.` };
 }
 
+// ── Linux rings (0.261, §263, pm.linux-rings) ───────────────────────────────
+// The same gate for a Linux deployment's rings, over what the Linux worker
+// proves instead of Windows Update states: the install result's own
+// verification from the package database (the batch 11 result contract,
+// `verified: true`), a signed scan taken after it, and (when the deployment
+// asks for one) a passing linux.health.check@1 after it. The reasons are the
+// Windows gate's where they mean the same, and three more. Unknown never
+// passes: a device whose install verification is missing or null blocks the
+// ring and counts against the threshold, like a Windows "unknown".
+
+export interface LinuxGateDevice {
+  endpointId: string;
+  /** The newest install result for this ring; null when none has run. */
+  install: { at: Date; outcome: string | null; verified: boolean | null } | null;
+  /** The latest signed scan. */
+  scan: { at: Date; ok: boolean } | null;
+  /** The newest linux.health.check@1 result: ok is null when it could not tell. */
+  health: { at: Date; ok: boolean | null } | null;
+}
+export interface LinuxGateInput {
+  ring: number;
+  opened: boolean;
+  devices: LinuxGateDevice[];
+  failureThreshold: number;
+  soakHours: number;
+  requireHealthCheck: boolean;
+}
+export interface LinuxGate extends Gate { failed: string[]; unknown: string[]; waiting: string[] }
+
+/** May the ring after `ring` be opened? */
+export function evaluateLinuxRingGate(g: LinuxGateInput, now: Date): LinuxGate {
+  const ring = g.ring;
+  const out = (ok: boolean, reason: string, detail: string, x: Partial<LinuxGate> = {}): LinuxGate => ({ ok, reason, detail, failed: [], unknown: [], waiting: [], ...x });
+  if (!g.opened) return out(false, 'not_requested', `Ring ${ring} has not been opened.`);
+  if (g.devices.length === 0) return out(false, 'ring_not_run', `Ring ${ring} names no device.`);
+  const failed: string[] = [], unknown: string[] = [], waiting: string[] = [];
+  let last = 0;
+  for (const d of g.devices) {
+    const i = d.install;
+    if (!i) { waiting.push(d.endpointId); continue; }
+    last = Math.max(last, i.at.getTime());
+    if (i.outcome !== 'succeeded' || i.verified === false) { failed.push(d.endpointId); continue; }
+    // Exit 0 is never enough: the package database has to show every version.
+    if (i.verified !== true) { unknown.push(d.endpointId); continue; }
+    if (!d.scan || d.scan.at.getTime() <= i.at.getTime() || !d.scan.ok) { waiting.push(d.endpointId); continue; }
+    last = Math.max(last, d.scan.at.getTime());
+    if (g.requireHealthCheck) {
+      if (!d.health || d.health.at.getTime() <= i.at.getTime()) { waiting.push(d.endpointId); continue; }
+      if (d.health.ok === false) { failed.push(d.endpointId); continue; }
+      if (d.health.ok !== true) { unknown.push(d.endpointId); continue; }
+      last = Math.max(last, d.health.at.getTime());
+    }
+  }
+  const x = { failed, unknown, waiting };
+  if (failed.length + unknown.length > g.failureThreshold) {
+    return out(false, 'too_many_failures', `${failed.length} device(s) in ring ${ring} failed and ${unknown.length} could not be verified; the threshold is ${g.failureThreshold}.`, x);
+  }
+  if (unknown.length) return out(false, 'verification_unknown', `${unknown.length} device(s) in ring ${ring} have no installation verification (or their health check could not tell). Unknown never passes: install again or reconcile on the device.`, x);
+  if (waiting.length) return out(false, 'in_progress', `${waiting.length} device(s) in ring ${ring} have not installed, been scanned again since${g.requireHealthCheck ? ' or passed a health check since' : ''}.`, x);
+  const until = last + g.soakHours * 3_600_000;
+  if (now.getTime() < until) return out(false, 'soaking', `Soaking until ${new Date(until).toISOString()}.`, { ...x, until: new Date(until).toISOString() });
+  return out(true, 'passed', `Ring ${ring} passed.`, x);
+}
+
 // ── Evidence: what the portal relays about the previous ring ────────────────
 
 const UpdKey = z.string().regex(/^[0-9a-f-]{36}@[0-9]{1,7}$/);

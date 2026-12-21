@@ -15,10 +15,28 @@ by its approvals ([linux-updates.md](linux-updates.md)). The plan that does it
 is still signed by the approval signer, and still held by blackouts and
 containment like any other plan.
 
-**This release registers no package action.** The scan, download, install and
-reboot actions arrive in their own releases (`linux.packages.*@1`,
-`linux.reboot@1`). Until one does, a window that opens records "Nothing sent:
-not in this release" on the device, and the console says so beside each phase.
+**What a window asks for** (batch 11 integration, `pm.linux-schedule-dispatch`,
+`pm.linux-reboot-automation`). When a phase's window opens, the sweep asks for
+its action as the person who last saved the policy, through the same request
+path a person's request uses, so people approve the plan and the signer,
+blackouts, containment and the ring gate all apply. The plan's window ends with
+the maintenance window.
+
+- **Scan:** a `linux.packages.scan@1` plan.
+- **Download / install:** the newest completed preview of that kind that is
+  still installable (fresh, every operation approved at exactly its version) and
+  not already used, as `linux.packages.download@1` or `install@1` of exactly
+  that manifest. With none, a preview of every eligible approved update is
+  asked for and the run is retried inside the window, once the preview has run.
+  With nothing eligible, nothing is sent and the run says so. An install meets
+  its Linux deployment ring (`RING_HOLDS_INSTALL`).
+- **Reboot:** only when the device's signed scan says a reboot is required,
+  through the reboot policy's automation rules (trigger `schedule`: never on
+  unknown, never over logged-in users, never past the limits), in the
+  intersection of the reboot policy's window and this one.
+
+If the policy's last editor can no longer act for the customer, nothing is sent
+and the run says so; someone with access saves the policy again.
 
 ## Where it runs: no second scheduler
 
@@ -191,8 +209,8 @@ linuxMaintenance.registerDispatcher('install', async (req) => {
 
 ## Known limits
 
-- **No real Linux machine has run a scheduled window.** No package action is
-  registered in this release, so a due window records that nothing was sent.
+- **No real Linux machine has run a scheduled window.** The dispatchers are
+  registered (batch 11 integration) and tested against a simulated worker only.
   Testing is automated: a unit suite with time travel, and an end-to-end suite
   on a scratch database. Readiness is none.
 - **The approval signer does not see a Linux schedule.** Like a blackout, it

@@ -108,7 +108,7 @@ func linuxWorkerMain(args []string) int {
 	}
 	o := linuxworker.Options{
 		Conf: *conf, SecretFile: *secretFile, RotDir: *rotDir, StateDir: *state, RustdeskConfigs: rds,
-		Arch: *arch, Version: "sim", Probe: probe, Now: time.Now,
+		Arch: *arch, Version: "sim", Probe: probe, Now: simNow, Ops: simLinuxOps(),
 		SelfSHA256: func() (string, error) { return *self, nil },
 		Logf:       func(f string, a ...any) { fmt.Fprintf(os.Stderr, "linux-worker: "+f+"\n", a...) },
 		Trust:      func(string) ([]action.Key, *action.Pause, error) { return keys, pause, nil },
@@ -139,7 +139,7 @@ func linuxWorkerMain(args []string) int {
 	}
 	o.LockWait, o.LockPoll, o.Sleep = 3*time.Second, time.Second, time.Sleep
 	s, err := linuxworker.PollOnce(o)
-	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran}
+	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran, "rebootCheck": s.RebootCheck}
 	if fxRun != nil {
 		cmds := []map[string]any{}
 		for _, c := range fxRun.Ran {

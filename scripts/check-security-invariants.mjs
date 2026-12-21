@@ -426,8 +426,8 @@ check(
   // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
   // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
   // worker's linux.health.check (§258), the one Linux action; 0.259 the
-  // worker's four package actions (§261).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'];
+  // worker's four package actions (§261); 0.261 its service restart and reboot (§263).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -457,7 +457,9 @@ check(
     // 0.252: one KB number, nothing else (§253).
     /ParamsOK:\s+updateUninstallParamsOK,/,
     // 0.259: the Linux package scan's three closed modes, and an approved manifest with its bandwidth (§261).
-    /ParamsOK:\s+linuxScanParamsOK,/, /ParamsOK:\s+linuxTxnParamsOK\((?:true|false)\),/];
+    /ParamsOK:\s+linuxScanParamsOK,/, /ParamsOK:\s+linuxTxnParamsOK\((?:true|false)\),/,
+    // 0.261: restartable service units from the scan; the reboot's basis, warning, session rule, kernel and units (§263).
+    /ParamsOK:\s+servicesRestartParamsOK,/, /ParamsOK:\s+linuxRebootParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -508,8 +510,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 17 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 19 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -8088,7 +8090,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20938,9 +20940,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const goAct = read(`${W}/internal/action/action.go`);
   const lwk = strip(read(`${W}/internal/linuxworker/worker.go`));
   const linuxEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).filter((e) => /\bLinux: true\b/.test(e));
-  check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only) and, from 0.259, the four package actions §261 checks; the Windows agent and the worker refuse each other\'s actions',
-    // 0.259 (§261) lists the four package actions after it; §261 checks them.
-    linuxEntries.length === 5 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+  // 0.259 (§261) and 0.261 (§263) change the list, as CLAUDE.md asks: the worker's catalog is linux.health.check@1
+  // (unchanged, still closed, low risk, read only), then 0.259's four package actions (§261 checks them), then
+  // linux.services.restart@1 and linux.reboot@1, each high risk (§263 checks them). Merged at integration.
+  check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
+    linuxEntries.length === 7 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+      && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
+      && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
       && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
       && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
@@ -21205,8 +21211,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'txnrun.go / runner.go / packages.go / linuxpkgs.go');
   const lEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).filter((e) => /\bLinux: true\b/.test(e));
   const ent = (id) => lEntries.find((e) => e.includes(`ID: "${id}", Version: 1, MaxTargets: 1, Linux: true,`)) ?? '';
+  // Integration (0.261 on 0.259): the worker's Linux entries are seven, the health check, these four and 0.261's
+  // service restart and reboot (§258 and §263 check those); the count moves, the checks on the four do not.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 5 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 7 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -21317,9 +21325,83 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const md = read('docs/security-invariants.md');
   check('§262: CI runs unit-linux-maintenance; run-e2e.sh runs linux-maintenance; the docs say no real Linux machine has run a scheduled window',
     /run: node apps\/api\/scripts\/unit-linux-maintenance\.mjs/.test(read('.github/workflows/ci.yml')) && /\slinux-maintenance\s/.test(read('scripts/run-e2e.sh'))
-      && md.includes('§262 (0.260)') && md.slice(md.indexOf('§262 (0.260)'), md.indexOf('§262 (0.260)') + 6000).includes('**No real Linux machine has run a scheduled maintenance window; this release registers no package action, so a due window records that nothing was sent.**'),
+      && md.includes('§262 (0.260)') && md.slice(md.indexOf('§262 (0.260)'), md.indexOf('§262 (0.260)') + 6000)// Integration (batch 11): the pinned sentence said no package action was registered; the dispatchers now are,
+      // so the sentence the check reads says only what is still true (disclosed in 0.261's changelog).
+      .includes('**No real Linux machine has run a scheduled maintenance window.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§262 Linux maintenance schedules: no second scheduler, no missed-window catch-up, jitter from crypto, zones through Intl (0.260)');
+}
+
+{
+  // §263 (0.261): Linux reboots and service restarts, and Linux deployment rings (pm.linux-reboot, pm.linux-reboot-policy,
+  // pm.linux-reboot-verify, pm.linux-services-restart, pm.linux-rings). Unknown never reboots; a Proxmox VE node or a
+  // container is never rebooted through linux.reboot@1; every command is a fixed argv with a fixed message; one reboot
+  // in flight per computer; only units the scan listed are restarted, with try-restart; unknown verification never
+  // opens a ring.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const go = strip(read(`${W}/action/linuxreboot.go`));
+  const ops = strip(read(`${W}/linuxpkg/sysops.go`));
+  const tools = strip(read(`${W}/linuxpkg/tools.go`));
+  const lr = strip(read('apps/api/src/linux-updates/linux-reboot.ts'));
+  const svc = strip(read('apps/api/src/linux-updates/linux-reboot.service.ts'));
+  const rings = strip(read('apps/api/src/linux-updates/linux-rings.ts'));
+  const pp = strip(read('apps/api/src/actions/patch-policy.ts'));
+  const sql = read('apps/api/prisma/migrations/0206_linux_rings_reboots/migration.sql');
+  const pre = go.slice(go.indexOf('func rebootPrecheckLinux('), go.indexOf('func rebootLinux('));
+  const exe = go.slice(go.indexOf('func rebootLinux('), go.indexOf('func rebootLinuxInterrupted('));
+  const dec = lr.slice(lr.indexOf('export function rebootDecision('), lr.indexOf('export function rebootWindow('));
+  check('§263: unknown never reboots: the worker refuses required:null before anything (not_executed), automation asks only on the required basis, the portal refuses null, and the database holds both',
+    inOrder(pre, 'if rp.Basis == RebootBasisRequired {', 'case f.Required == nil:', '"reboot_state_unknown"', 'case !*f.Required:', '"no_reboot_required"')
+      && pre.indexOf('"reboot_state_unknown"') < pre.indexOf('o.LinuxOps.Sessions()') && !/ScheduleReboot/.test(pre)
+      && /if \(c\.basis !== 'required'\) return no\('AUTOMATION_NEEDS_REQUIRED'/.test(dec)
+      && inOrder(dec, "if (c.basis === 'required') {", "if (inv.rebootRequired === null) return no('REBOOT_STATE_UNKNOWN'", "if (inv.rebootRequired === false) return no('NO_REBOOT_REQUIRED'")
+      && /CONSTRAINT "LinuxReboot_required_basis_check" CHECK \("basis" <> 'required' OR "rebootRequired" IS TRUE\)/.test(sql)
+      && /CONSTRAINT "LinuxReboot_schedule_basis_check" CHECK \("trigger" <> 'schedule' OR "basis" = 'required'\)/.test(sql)
+      && /func TestUnknownRebootRequirementNeverReboots\(/.test(read(`${W}/action/linuxreboot_test.go`)) && /required:null never leads to a reboot/.test(read('apps/api/scripts/unit-linux-reboot.mjs')),
+    'linuxreboot.go rebootPrecheckLinux / linux-reboot.ts rebootDecision / migration 0206');
+  check('§263: a Proxmox VE node or a container is never rebooted through linux.reboot@1, even authorized: the worker refuses first, the portal refuses before the policy, and both say where it belongs',
+    inOrder(pre, 'if f.VirtKind == "lxc" || (f.Container != nil && *f.Container) {', '"lxc_container"', 'restart the container from its host', 'if f.Container == nil {', '"container_unknown"', 'if f.ProxmoxNode {', '"proxmox_node"', 'batch 12', 'if rp.Basis == RebootBasisRequired {')
+      && inOrder(dec, "if (!inv || inv.source !== 'worker_signed') return no('NO_SIGNED_SCAN'", "if (k.proxmoxNode) return no('PROXMOX_NODE'", 'batch 12', "if (k.container === true) return no('LXC_CONTAINER'", 'Restart the container from its host', "if (k.container === null) return no('CONTAINER_UNKNOWN'", "if (p.mode === 'never')")
+      && /proxmoxNode: inv\.proxmox !== null && inv\.proxmox !== undefined && typeof inv\.proxmox === 'object'/.test(lr),
+    'linuxreboot.go rebootPrecheckLinux / linux-reboot.ts rebootDecision, hostKind');
+  check('§263: fixed argv only: shutdown -r +N with the compiled-in message, systemctl try-restart (never restart) of a validated unit, loginctl list-sessions --output=json, who only without loginctl; three allowlisted paths each',
+    /c, err := newCmd\(s, ToolShutdown, "-r", "\+"\+strconv\.Itoa\(minutes\), RebootMessage\(minutes\)\)/.test(ops)
+      && /if minutes < MinRebootMinutes \|\| minutes > MaxRebootMinutes \{/.test(ops) && /MinRebootMinutes = 1\s+MaxRebootMinutes = 240/.test(ops)
+      && /func RebootMessage\(minutes int\) string \{\s*return fmt\.Sprintf\("Rem0te: this computer restarts in %d minute\(s\) for approved maintenance\. Save your work and log out\.", minutes\)/.test(ops)
+      && inOrder(ops, 'func TryRestart(', 'if !RestartableUnit(unit) {', 'newCmd(s, ToolSystemctl, "try-restart", unit)')
+      && !/ToolSystemctl, "(restart|start|stop|reboot|kill)"/.test(ops) && /newCmd\(s, ToolLoginctl, "list-sessions", "--output=json"\)/.test(ops)
+      && inOrder(ops, 'if HasTool(s, ToolLoginctl) {', 'return out, "loginctl", nil', 'if !HasTool(s, ToolWho) {', 'newCmd(s, ToolWho)')
+      && /ToolShutdown:\s+\{"\/usr\/sbin\/shutdown", "\/sbin\/shutdown"\},/.test(tools) && /ToolLoginctl:\s+\{"\/usr\/bin\/loginctl", "\/bin\/loginctl"\},/.test(tools) && /ToolWho:\s+\{"\/usr\/bin\/who", "\/bin\/who"\},/.test(tools)
+      && /ScheduleReboot\(minutes int\) error/.test(go) && /if err := o\.LinuxOps\.ScheduleReboot\(rp\.GraceMinutes\); err != nil \{/.test(exe)
+      && /export const LINUX_REBOOT: CatalogAction = \{[\s\S]*?params: z\.object\(\{\s*basis: z\.enum\(\['required', 'authorized'\]\),\s*graceMinutes: z\.number\(\)\.int\(\)\.min\(1\)\.max\(240\),\s*ignoreSessions: z\.boolean\(\),\s*expectedKernel: [^\n]*\n\s*requiredUnits: [^\n]*\n\s*\}\)\.strict\(\)/.test(read('apps/api/src/actions/catalog.ts')),
+    'linuxpkg/sysops.go, tools.go / linuxreboot.go / catalog.ts LINUX_REBOOT');
+  check('§263: one reboot in flight per computer: a partial unique index, the portal\'s decision, the worker\'s own record (written before shutdown runs) and a pending shutdown refused',
+    /CREATE UNIQUE INDEX "LinuxReboot_one_in_flight" ON "LinuxReboot"\("endpointId"\) WHERE "state" IN \('requested', 'scheduled'\);/.test(sql)
+      && /if \(c\.inFlight\) return no\('REBOOT_IN_FLIGHT'/.test(dec)
+      && inOrder(pre, 'if *f.Scheduled {', '"reboot_already_scheduled"', 'ReadRebootRecord(o.StateDir); ok && rec.JobID != p.JobID {', '"reboot_in_flight"')
+      && inOrder(exe, 'if err := WriteRebootRecord(o.StateDir, rec); err != nil {', 'o.LinuxOps.ScheduleReboot(rp.GraceMinutes)')
+      && /await this\.actions\.cancel\(actor, job\.id\)\.catch\(\(\) => undefined\);/.test(svc),
+    'migration 0206 / linux-reboot.ts / linuxreboot.go / linux-reboot.service.ts');
+  const sr = go.slice(go.indexOf('func servicesRestart('), go.indexOf('func servicesRestartInterrupted('));
+  check('§263: only units the latest signed scan listed are named, and the worker restarts only those its own detection still lists, running, never without systemd, each checked active after',
+    /if \(!Array\.isArray\(listed\)\) return \{ ok: false, code: 'RESTART_STATE_UNKNOWN'/.test(lr) && /if \(not\.length\) return \{ ok: false, code: 'UNIT_NOT_LISTED'/.test(lr)
+      && inOrder(sr, 'if cands == nil {', '"restart_state_unknown"', 'if !listed[u] {', 'if before != "active" {', 'o.LinuxOps.TryRestart(u)', 'o.LinuxOps.UnitState(u)')
+      && /if f\.Init != "systemd" \{\s*return &Result\{Outcome: "refused", Reason: "not_supported"/.test(go),
+    'linux-reboot.ts restartRefusal / linuxreboot.go servicesRestart');
+  check('§263: the portal decides the reboot check itself, under the pinned key, and unknown fails; the ring gate never passes an unknown verification',
+    /const opened = openLinuxRebootCheck\(b\.data\.signed, pinned\);/.test(svc) && /const failures = rebootFailures\(/.test(svc)
+      && /if \(s\.pmDbOk === null\) f\.push\('pm_db_unknown'\);/.test(lr) && /else if \(s\.bootIdNow === s\.bootIdBefore \|\| !s\.rebooted\) f\.push\('boot_id_unchanged'\);/.test(lr)
+      && /if \(i\.verified !== true\) \{ unknown\.push\(d\.endpointId\); continue; \}/.test(pp) && /if \(unknown\.length\) return out\(false, 'verification_unknown'/.test(pp)
+      && /if \(v\.verified === true && v\.verifiedBy === 'package-db'\) return true;/.test(rings),
+    'linux-reboot.service.ts ingestCheck / linux-reboot.ts rebootFailures / patch-policy.ts evaluateLinuxRingGate / linux-rings.ts');
+  const md = read('docs/security-invariants.md');
+  check('§263: CI runs unit-linux-reboot; run-e2e.sh runs linux-reboot; the paragraph says no real Linux computer has rebooted through it',
+    /run: node apps\/api\/scripts\/unit-linux-reboot\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-reboot node scripts\/e2e-linux-reboot\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§263 (0.261)') && md.slice(md.indexOf('§263 (0.261)'), md.indexOf('§263 (0.261)') + 7000).includes('**No real Linux computer has rebooted, restarted a service or run a ring through this; every test is simulated or recorded.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§263 Linux reboots and restarts: unknown never reboots, never a node or a container, fixed argv, one in flight (0.261)');
 }
 
 if (failures.length > 0) {

@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **940** of them across
-**161** controllers.
+integration, under `/api/integration/v1`). There are **955** of them across
+**164** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -798,6 +798,42 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/linux-packages/transactions/:id/install` | signed in, throttled | — |
 | `POST` | `/api/v1/linux-packages/transactions/:id/retry` | signed in, throttled | — |
 | `POST` | `/api/v1/linux-packages/transactions/:id/verify` | signed in, throttled | — |
+
+## Linux reboot 0
+
+`apps/api/src/linux-updates/linux-reboot.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/linux-reboot` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/linux-reboot` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/linux-services/restart` | signed in, throttled | `COMPUTERS_VIEW` |
+
+## Linux reboot linuxupdates linuxrebootdevice
+
+`apps/api/src/linux-updates/linux-reboot.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/linux-updates/reboot-check` | public, throttled | — |
+
+## Linux reboot linuxupdates linuxrollout
+
+`apps/api/src/linux-updates/linux-reboot.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/linux-updates/deployments` | signed in | — |
+| `POST` | `/api/v1/linux-updates/deployments` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-updates/deployments/:id` | signed in | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/advance` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/cancel` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/pause` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/resume` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-updates/reboot-policy` | signed in | — |
+| `PUT` | `/api/v1/linux-updates/reboot-policy` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-updates/reboots` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/reboots/:id/resolve` | signed in, throttled | — |
 
 ## Linux updates 0
 

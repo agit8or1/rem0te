@@ -290,6 +290,9 @@ type Options struct {
 	// LinuxPkgs (0.259, linuxpkgs.go): the worker's package library, for
 	// linux.packages.*; nil where not available.
 	LinuxPkgs LinuxPackages
+	// LinuxOps (0.261, §263, linuxreboot.go): what linux.services.restart
+	// and linux.reboot do on the worker's machine; nil where not available.
+	LinuxOps LinuxOps
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)

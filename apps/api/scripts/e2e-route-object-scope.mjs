@@ -134,7 +134,27 @@ const FILTERED_LIST = {
 
 /** A valid (or at least validation-passing) body per mutating route, so the request reaches the scope lookup. */
 const REASON = 'route object scope e2e';
+/** A valid rem0te-linux-maintenance/1 schedule with nothing scheduled (0.260). */
+const LINUX_SCHEDULE = {
+  schema: 'rem0te-linux-maintenance/1', timezone: null, scan: null, download: null, install: null, reboot: null,
+  excludedWeekdays: [], deadlineDays: null, retry: { maxAttempts: 2, backoffMinutes: 15 }, jitterMinutes: 0,
+  maxConcurrent: null, maxConcurrentPerSite: null, bandwidthKBps: null,
+};
 const BODY = {
+  // 0.259–0.261 (Linux package actions, maintenance schedules, reboots and rings).
+  'POST /api/v1/endpoints/:id/linux-packages/scan': { reason: REASON },
+  'POST /api/v1/endpoints/:id/linux-packages/refresh': { reason: REASON },
+  'POST /api/v1/endpoints/:id/linux-packages/preview': { reason: REASON, downloadOnly: false, select: 'all_eligible' },
+  'POST /api/v1/linux-packages/transactions/:id/install': { reason: REASON },
+  'POST /api/v1/linux-packages/transactions/:id/download': { reason: REASON },
+  'POST /api/v1/linux-packages/transactions/:id/verify': { reason: REASON },
+  'POST /api/v1/linux-packages/transactions/:id/retry': { reason: REASON },
+  'PUT /api/v1/linux-maintenance/policies/:id': { name: 'Route scope policy', schedule: LINUX_SCHEDULE, revision: 1 },
+  'POST /api/v1/linux-maintenance/policies/:id/delete': { revision: 1 },
+  'POST /api/v1/linux-updates/deployments/:id/pause': { reason: REASON },
+  'POST /api/v1/linux-updates/deployments/:id/resume': { reason: REASON },
+  'POST /api/v1/linux-updates/deployments/:id/cancel': { reason: REASON },
+  'POST /api/v1/linux-updates/reboots/:id/resolve': { note: REASON },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },
@@ -182,6 +202,9 @@ const BODY = {
   'POST /api/v1/security-controls/temporary-access/:id/decision': { decision: 'DENY' },
   'POST /api/v1/security-controls/trust-changes/:id/decision': { decision: 'DENY' },
   'POST /api/v1/sessions/:id/events': { event: 'note' },
+  // 0.253 and 0.255 routes that had no body here, so they answered 400 before the scope lookup.
+  'POST /api/v1/endpoints/:id/software/curated-install': { curatedId: 'rs-intruder', reason: REASON },
+  'PUT /api/v1/patching/policies/:id/user-notice': { userNotice: null },
   'POST /api/v1/software/deployments/:id/cancel': { reason: REASON },
   'POST /api/v1/software/deployments/:id/pause': { reason: REASON },
   'POST /api/v1/software/deployments/:id/resume': { reason: REASON },
@@ -356,6 +379,13 @@ async function all() {
   // 0.214 (§209): the same three record types naming no computer; their scope loop used to pass vacuously.
   await fx('softwareDeploymentBare', 'softwareDeployment', () => prisma.softwareDeployment.create({ data: { customerId: B.id, tenantId: T, entryId: F.catalog ?? undefined, entryRevision: 1, operation: 'install', params: {}, display: {}, name: `${MARK} bare deployment`, rings: [], createdById: ownerB.id } }));
   await fx('patchDeploymentBare', 'patchDeployment', () => prisma.patchDeployment.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} bare patches`, updates: [], rings: [], createdById: ownerB.id } }));
+  // 0.259–0.261: B's Linux maintenance policy and assignment, package transaction, Linux ring deployment and reboot record.
+  await fx('linuxPolicy', 'linuxMaintenancePolicy', () => prisma.linuxMaintenancePolicy.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} linux policy`, schedule: LINUX_SCHEDULE, createdById: ownerB.id, updatedById: ownerB.id } }));
+  await fx('linuxAssignment', 'linuxMaintenanceAssignment', () => prisma.linuxMaintenanceAssignment.create({ data: { tenantId: T, customerId: B.id, policyId: F.linuxPolicy, targetKind: 'endpoint', targetId: Z.id, mode: 'assign', createdById: ownerB.id } }));
+  await fx('linuxTxn', 'linuxPackageTxn', () => prisma.linuxPackageTxn.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, jobId: `rsb-linux-txn-${sfx}`, kind: 'preview', status: 'succeeded', requestedById: ownerB.id, requestReason: REASON, packages: [] } }));
+  await fx('linuxDeployment', 'patchDeployment', () => prisma.patchDeployment.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} linux ring`, updates: [], rings: [{ endpointIds: [Z.id] }], staging: 'none', windowHours: 8, reboot: 'never', createdById: ownerB.id, platform: 'linux',
+    linux: { schema: 'rem0te-linux-rings/1', kinds: [{ kind: 'production', name: null }], siteConcurrency: 1, redundancyGroups: [], requireHealthCheck: false, ringsOpenedAt: [new Date().toISOString()] } } }));
+  await fx('linuxReboot', 'linuxReboot', () => prisma.linuxReboot.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, basis: 'authorized', trigger: 'person', state: 'failed', requestedById: ownerB.id, graceMinutes: 5 } }));
   await fx('patchPolicyBare', 'patchPolicy', () => prisma.patchPolicy.create({ data: { id: hex(16), customerId: B.id, tenantId: T, name: `${MARK} bare policy`, document: { businessId: B.id, businessName: B.name, rings: [], expiry: 'never' }, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', createdById: ownerB.id } }));
   await fx('patchPolicy', 'patchPolicy', () => prisma.patchPolicy.create({ data: { id: hex(16), customerId: B.id, tenantId: T, name: `${MARK} policy`, document: { businessId: B.id, businessName: B.name, rings: [[{ endpointId: Z.id, hostname: Z.name }]], expiry: 'never', window: { days: ['sun'], start: '02:00', end: '04:00', timezone: 'UTC' } }, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', createdById: ownerB.id } }));
   await fx('series', 'patchPolicySeries', () => prisma.patchPolicySeries.create({ data: { customerId: B.id, tenantId: T, scope: 'assigned', name: `${MARK} series`, settings: {}, createdById: ownerB.id } }));
@@ -418,6 +448,8 @@ async function all() {
     'sessions': 'supportSession', 'sites': 'site', 'software/catalog': 'catalog', 'software/deployments': 'softwareDeployment',
     'support-requests': 'supportRequest', 'support-invitations': 'supportInvitation', 'technicians/approvals': 'assignmentB', 'technicians/assignments': 'assignmentB',
     'technicians/groups': 'techGroup',
+    'linux-maintenance/policies': 'linuxPolicy', 'linux-maintenance/assignments': 'linuxAssignment',
+    'linux-packages/transactions': 'linuxTxn', 'linux-updates/deployments': 'linuxDeployment', 'linux-updates/reboots': 'linuxReboot',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',

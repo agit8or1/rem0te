@@ -947,11 +947,11 @@
         },
         "linux": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "scopeReason": "This row is the Windows deployment and policy workflow; Linux installs are their own items from 0.259 (pm.linux-packages-install-action, signed plans through the Linux management worker) and Linux rings from 0.261 (pm.linux-rings).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "Waits for the Go agent on Linux."
+          "note": "Linux installs: pm.linux-packages-install-action; rings: pm.linux-rings."
         },
         "macos": {
           "scope": "future",
@@ -8808,7 +8808,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.259: the contract calls download and install medium (high with kernel, protected packages or Proxmox), but a signed plan has two tiers (low 1, high 2). 0.259 folds medium up to high. A medium tier is a plan-schema change in the portal, signer and both Go verifiers.",
+      "note": "Found in 0.259: the contract calls download and install medium (high with kernel, protected packages or Proxmox), but a signed plan has two tiers (low 1, high 2). 0.259 folds medium up to high. A medium tier is a plan-schema change in the portal, signer and both Go verifiers. Same question as pm.linux-risk-medium (0.261's service restart); one owner decision answers both.",
       "area": "patch-management"
     },
     {
@@ -8890,7 +8890,7 @@
         "apps/api/scripts/unit-linux-maintenance.mjs",
         "apps/api/scripts/e2e-linux-maintenance.mjs"
       ],
-      "note": "Built in 0.260 (§262): no second scheduler; PatchPolicyService.sweep calls LinuxMaintenanceService.tick. Per device, phase and occurrence one LinuxMaintenanceRun (unique), a jittered planned start inside the window (database CHECK), offline devices wait inside the window, a run still waiting when the window closes is recorded missed and never dispatched (only a scan runs on return; database CHECK), reboot only when the scan says required (never on unknown), retries bounded and inside the same occurrence, per-policy and per-site concurrency. Substantial, not complete: what each phase runs is a dispatcher the package-action releases register (pm.linux-schedule-dispatch); this release registers none, so a due run records 'unavailable' and nothing is sent. e2e-linux-maintenance.mjs drives the real sweep at 2 s on a scratch database."
+      "note": "Built in 0.260 (§262): no second scheduler; PatchPolicyService.sweep calls LinuxMaintenanceService.tick. Per device, phase and occurrence one LinuxMaintenanceRun (unique), a jittered planned start inside the window (database CHECK), offline devices wait inside the window, a run still waiting when the window closes is recorded missed and never dispatched (only a scan runs on return; database CHECK), reboot only when the scan says required (never on unknown), retries bounded and inside the same occurrence, per-policy and per-site concurrency. Substantial, not complete: what each phase runs is a dispatcher the package-action releases register (pm.linux-schedule-dispatch); at batch 11's integration the four are registered (pm.linux-schedule-dispatch). e2e-linux-maintenance.mjs drives the real sweep at 2 s on a scratch database."
     },
     {
       "area": "patch-management",
@@ -8929,10 +8929,13 @@
       "id": "pm.linux-schedule-dispatch",
       "title": "Register the scan, download, install and reboot dispatchers so a due Linux maintenance window requests its signed plan",
       "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.260: the sweep decides when; LinuxMaintenanceService.registerDispatcher(phase, fn) is the interface (docs/linux-maintenance.md, 'For the package-action releases'). linux.packages.scan/download/install@1 (part D, 0.259) and linux.reboot@1 (part F, 0.261) register theirs when they are integrated; until then every due run records that nothing was sent."
+      "note": "Found building 0.260: the sweep decides when; LinuxMaintenanceService.registerDispatcher(phase, fn) is the interface (docs/linux-maintenance.md, 'For the package-action releases'). linux.packages.scan/download/install@1 (part D, 0.259) and linux.reboot@1 (part F, 0.261) register theirs when they are integrated; until then every due run records that nothing was sent. Wired at batch 11's integration (linux-maintenance/linux-dispatchers.ts): scan, download and install through LinuxPackagesService.scheduled, the reboot through LinuxRebootService.requestReboot with trigger 'schedule', each as the policy's last editor through createPlan (people approve every plan; the signer sees no Linux schedule), the plan's window ending with the maintenance window. Download and install use only the newest still-installable, unused completed preview; without one a preview of the eligible approved updates is asked for and the run retried inside the window. e2e-linux-maintenance drives the sweep with every phase dispatchable. Simulated only.",
+      "tests": [
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -8977,6 +8980,164 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found building 0.260: maxConcurrentPerSite counts installs in flight under one policy at a site. Two policies at one site are not limited together."
+    },
+    {
+      "id": "pm.linux-services-restart",
+      "area": "patch-management",
+      "title": "linux.services.restart@1: try-restart only the services the latest signed scan listed, checked active",
+      "docs": "docs/linux-updates.md",
+      "release": "0.261.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/linuxreboot_test.go",
+        "tools/windows-installer/internal/linuxpkg/sysops_test.go",
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-reboot.mjs"
+      ],
+      "blockedBy": "A real Linux machine (pm.linux-reboot-real-machine).",
+      "note": "Built in 0.261 (Plumb, §263). Portal, signer and Go catalogs; closed params {units: 1-16 .service units}; the portal names only units the computer's latest signed scan listed in restartServices (restartRefusal: UNIT_NOT_LISTED, RESTART_STATE_UNKNOWN when the scan could not tell) and never the worker, the bus, the journal, logind or session units (RestartableUnit). The worker refuses without systemd (not_supported, never guessing OpenRC), asks its own detection again and restarts only units still listed and running, with the fixed argv `systemctl try-restart <unit>` (never restart, which would start a stopped unit), then checks systemctl is-active twice. Risk: the contract says medium; the catalog has two levels, so it is high (two approvers) until the owner decides (pm.linux-risk-medium). Tested: Go unit tests (fake ops and transcribed systemctl fixtures), unit-linux-reboot.mjs, e2e-linux-reboot.mjs. Simulated only: the worker's own code ran as rem0te-action-sim linux-worker against a scratch API and database with a simulated computer (REM0TE_SIM_LINUX_OPS), and the argv against transcribed fixtures; no real Linux computer has rebooted or restarted a service through it."
+    },
+    {
+      "id": "pm.linux-reboot",
+      "area": "patch-management",
+      "title": "linux.reboot@1: a warned reboot when required or authorized, never on unknown, never a node or container",
+      "docs": "docs/linux-updates.md",
+      "release": "0.261.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/linuxreboot_test.go",
+        "tools/windows-installer/internal/linuxpkg/sysops_test.go",
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-reboot.mjs"
+      ],
+      "blockedBy": "A real Linux machine (pm.linux-reboot-real-machine).",
+      "note": "Built in 0.261 (§263, migration 0206). Closed params {basis required|authorized, graceMinutes 1-240, ignoreSessions, expectedKernel, requiredUnits}; fixed argv `shutdown -r +N <RebootMessage(N)>`. required:null never reboots (worker not_executed reboot_state_unknown; portal REBOOT_STATE_UNKNOWN; automation only on the required basis; two CHECKs). Proxmox VE nodes refused (batch 12's rolling flow) and LXC containers refused ('restart the container from its host'), authorized or not, on both sides. One in flight (partial unique index; the worker's own record; a pending /run/systemd/shutdown/scheduled refused), cooldown and a daily counter that halts automation (a person overrides explicitly, audited). Logged-in sessions (loginctl list-sessions --output=json, who only without loginctl) and the platform's own open support and terminal sessions defer; past the policy's maximum it escalates (email to confirmed recipients), never forced unless the policy lets a person. Risk high, two approvers. Simulated only: the worker's own code ran as rem0te-action-sim linux-worker against a scratch API and database with a simulated computer (REM0TE_SIM_LINUX_OPS), and the argv against transcribed fixtures; no real Linux computer has rebooted or restarted a service through it."
+    },
+    {
+      "id": "pm.linux-reboot-verify",
+      "area": "patch-management",
+      "title": "Linux reboot verification: new boot id, expected kernel, consistent packages, required services active",
+      "docs": "docs/linux-updates.md",
+      "release": "0.261.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/linuxreboot_test.go",
+        "tools/windows-installer/internal/linuxpkg/sysops_test.go",
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-reboot.mjs"
+      ],
+      "blockedBy": "A real Linux machine (pm.linux-reboot-real-machine).",
+      "note": "Built in 0.261 (§263). The worker records the boot id and kernel before; after the reboot it runs a fresh read-only scan (linuxpkg.FreshPostBoot: no refresh), reads each required unit, signs rem0te-linux-reboot-check/1 with its device key under rem0te-device-linux-reboot-check-v1 and posts POST /linux-updates/reboot-check; the portal verifies it under the key the scan pinned and decides itself (rebootFailures: boot_id_unchanged, kernel_mismatch, pm_db_unknown, pm_db_unhealthy, unit_not_active, unit_not_reported). No check by the policy's return timeout is did_not_return. A failure is a failed reboot left for a person (Record recovery; docs/linux-updates.md#failed-reboot-recovery); nothing automatic. The scan's package-database check is dpkg --audit (half-configured packages) or rpmdb --verifydb. Simulated only: the worker's own code ran as rem0te-action-sim linux-worker against a scratch API and database with a simulated computer (REM0TE_SIM_LINUX_OPS), and the argv against transcribed fixtures; no real Linux computer has rebooted or restarted a service through it."
+    },
+    {
+      "id": "pm.linux-reboot-policy",
+      "area": "patch-management",
+      "title": "Linux reboot policy per customer: never, when authorized, when required, install window, reboot window, approval",
+      "docs": "docs/linux-updates.md",
+      "release": "0.261.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-reboot.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.261 (§263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation)."
+    },
+    {
+      "id": "pm.linux-rings",
+      "area": "patch-management",
+      "title": "Linux deployment rings: kinds, soak, failure suspension, site concurrency, redundancy groups, manifests",
+      "docs": "docs/staged-patching.md",
+      "release": "0.261.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-reboot.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.261 (§263, migration 0206) on the existing PatchDeployment (platform 'linux', its ring settings in `linux`; the Windows routes never read one): ring kinds, soak, failure threshold with automatic suspension, pause, resume, cancel, per-site concurrency and redundancy groups (maintenanceSlots), per-ring manifests grouped by (package manager, OS id, version id, architecture). evaluateLinuxRingGate (patch-policy.ts, beside the Windows gate) opens a ring only when every device's install was verified by its package database (the batch 11 result contract's verified:true, verifiedBy package-db), a signed scan arrived since and, when asked, a linux.health.check@1 passed; unknown blocks and counts against the threshold. Substantial: the install request (part D) does not yet consult LinuxRingsService.mayStart, and the install result field name is assumed (linuxInstall) until D's lands (pm.linux-install-ring-wiring); slots are enforced today on reboot requests only."
+    },
+    {
+      "id": "pm.linux-maintenance-console",
+      "area": "patch-management",
+      "title": "Console: Linux rings and soak timers, upcoming reboots and history, Restart services and Reboot",
+      "docs": "docs/linux-updates.md",
+      "release": "0.261.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.261 (§263): the device's Patches tab has a Reboot and services card (Reboot (required), Authorize a reboot and Restart services, each drawn only on a Linux device this person may ask on, and disabled with the server's own reason when it cannot work; the reboot history with each verification in words; Record recovery). Patching -> Linux patching adds Linux deployment rings (progress, gate, soak time left, suspension reason, open next ring, pause, resume, cancel, per-distribution manifests), Linux reboots (upcoming, needs a person, history) and the reboot policy editor. StatusBadge words, design tokens, useConfirm with reasons. Browser suite linuxMaintenanceUi with axe in four combinations."
+    },
+    {
+      "id": "pm.linux-reboot-automation",
+      "area": "patch-management",
+      "title": "Automatic reboot requests from part E's reboot schedule, through rebootDecision's schedule trigger",
+      "docs": "docs/linux-updates.md",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(…, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window)."
+    },
+    {
+      "id": "pm.linux-install-ring-wiring",
+      "area": "patch-management",
+      "title": "The Linux install request honours its ring and redundancy group, and reports the gate's field",
+      "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.261: LinuxRingsService.mayStart(endpointId) says whether a computer may start maintenance under any active Linux deployment, and the reboot request honours it; part D's linux.packages.install request must call it too. The gate reads the install result's verification from result.linuxInstall ({verified, verifiedBy:'package-db'}, LINUX_INSTALL_RESULT_FIELD); if D names the field otherwise the integrator changes that one constant (until then every install reads as unknown, which blocks: fail closed). Wired at batch 11's integration: LinuxPackagesService calls LinuxRingsService.mayStart before an install plan (RING_HOLDS_INSTALL, the same hold a reboot meets) and the device's Install control says the hold in words; the gate reads the install's verification from the field 0.259's worker actually signs and the portal stores, `linuxPackages` (LINUX_INSTALL_RESULT_FIELD changed from `linuxInstall`), only when its kind is 'install'. e2e-linux-packages drives a paused deployment holding the install (request and control) and its cancellation; unit-linux-reboot and e2e-linux-reboot read the renamed field. Not on a real machine.",
+      "tests": [
+        "apps/api/scripts/e2e-linux-packages.mjs",
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-reboot.mjs"
+      ]
+    },
+    {
+      "id": "pm.linux-reboot-real-machine",
+      "area": "patch-management",
+      "title": "A real Linux computer reboots, restarts services and passes a ring through the worker",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "A real Debian/Ubuntu VM managed by a lab server with the signed worker installed.",
+      "note": "Found in 0.261: loginctl JSON, who, systemctl and shutdown outputs are transcribed fixtures; the reboot check has run only against the simulator. Needs a lab VM: a required reboot after a kernel update, a deferral with someone logged in, a failed service after reboot, and a two-ring deployment."
+    },
+    {
+      "id": "pm.linux-openrc-restart",
+      "area": "patch-management",
+      "title": "Service restarts and reboots on Alpine (OpenRC): rc-service restart and a pending-shutdown check",
+      "docs": "docs/linux-updates.md",
+      "scope": "future",
+      "scopeReason": "The owner's directive prioritises Debian, Ubuntu, Proxmox and LXC; OpenRC has no pending-shutdown state Rem0te can read, so both actions refuse it with the limitation instead of guessing.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.261: both actions refuse a computer without systemd (not_supported). rc-service <svc> restart would need its own state check (rc-service <svc> status), a test against a recorded Alpine image and a way to see a pending shutdown."
+    },
+    {
+      "id": "pm.linux-risk-medium",
+      "area": "patch-management",
+      "title": "Owner decision: a 'medium' risk level for linux.services.restart@1 (and the package actions)",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.261: the batch 11 contract calls linux.services.restart@1 medium risk; the catalogs (portal, signer, Go: MinApprovals) have low and high only. It is high (two approvers), the stricter. A medium level is a cross-cutting change to the plan schema, the signer and the agent, shared with part D's download and install actions: the owner decides what medium means (one approver? two?). Same question as pm.linux-medium-approval-tier (0.259's download and install); one owner decision answers both."
     }
   ]
 }

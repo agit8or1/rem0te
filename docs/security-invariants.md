@@ -9587,6 +9587,57 @@ with time travel over New York's and London's 2027 DST changes) and
 `e2e-linux-maintenance.mjs` (`run-e2e.sh`, the real sweep at a 2-second
 interval on a scratch database). The approval signer does not see a Linux
 schedule; like a blackout it is the portal's own hold.
-**No real Linux machine has run a scheduled maintenance window; this release registers no package action, so a due window records that nothing was sent.**
+**No real Linux machine has run a scheduled maintenance window.** At batch 11's integration the sweep's dispatchers are registered (`linux-maintenance/linux-dispatchers.ts`): scan, download and install through 0.259's request path, the reboot through 0.261's with the 'schedule' trigger, each as the policy's last editor and approved by people; tested against a simulated worker only.
+
+
+§263 (0.261) is Linux reboots, service restarts and Linux deployment
+rings (`pm.linux-reboot`, `pm.linux-reboot-policy`, `pm.linux-reboot-verify`,
+`pm.linux-services-restart`, `pm.linux-rings`; `docs/linux-updates.md`,
+`docs/staged-patching.md`). **Unknown never reboots.** `linux.reboot@1` has
+two bases: `required` (the computer must say a reboot is required at that
+moment) and `authorized` (people approved a reboot whatever the detection
+says). The worker refuses `required` with `reboot.required` unknown as
+`not_executed`/`reboot_state_unknown` before it reads sessions or schedules
+anything; the portal refuses to ask (`REBOOT_STATE_UNKNOWN`); automation asks
+only on the `required` basis (`AUTOMATION_NEEDS_REQUIRED`), and two CHECKs in
+0206 hold both. **Never a node or a container.** A Proxmox VE node (the scan's
+`proxmox`) is refused, authorized or not, naming batch 12's rolling-maintenance
+flow; an LXC container is refused with "restart the container from its host";
+a computer that cannot tell whether it is a container is refused too. The
+worker checks all of it again from its own detection. **Fixed argv.** The
+only commands are `shutdown -r +N <message>`, N 1 to 240 and the message
+`linuxpkg.RebootMessage` (a compiled-in sentence and the minutes),
+`systemctl try-restart <unit>` (never `restart`, which would start a stopped
+unit) for a unit that passes `RestartableUnit` (a `.service`; never the
+worker, the bus, the journal, logind or a session unit), `systemctl
+is-active`, and `loginctl list-sessions --output=json`, or `who` only where
+loginctl is absent; each from linuxpkg's absolute-path allowlist and its one
+exec site. Without systemd both actions are refused, not guessed. **One in
+flight.** A partial unique index allows one requested or scheduled reboot per
+computer; the worker refuses while a shutdown is pending or an earlier reboot
+of its own is unchecked, and writes its record before `shutdown` runs. The
+cooldown and the daily limit stop automation; a person overrides them only
+explicitly, audited. Logged-in users or open technician sessions defer it;
+past the policy's maximum it escalates (email to the customer's confirmed
+recipients) and is never forced unless the policy lets a person. **The check
+after.** The worker signs, with its device key and the prefix
+`rem0te-device-linux-reboot-check-v1\n` (in `actions/device-result.ts`), what
+a fresh read-only scan shows after the reboot; the portal verifies it under
+the key the scan pinned and decides itself: a new boot id, the expected
+kernel, the package database's own check (unknown fails) and each required
+service active. A failure is recorded and left for a person. **Rings.** A
+Linux deployment is a `PatchDeployment` with `platform` `linux` (0206); the
+Windows routes never read one. A ring opens only when the one before passed
+`evaluateLinuxRingGate`: every install verified by the package database
+(`verified: true, verifiedBy: "package-db"`; anything else is unknown, which
+blocks and counts against the threshold), a signed scan since and, when
+asked, a passing health check. Too many failures suspend it; a redundancy
+group never has two members in maintenance and a site never more than its
+limit (enforced on reboot requests; `LinuxRingsService.mayStart` for the
+install request). Tested by Go unit tests (`internal/action/linuxreboot_test.go`,
+`internal/linuxpkg/sysops_test.go`, transcribed fixtures), `unit-linux-reboot.mjs`
+(CI) and `e2e-linux-reboot.mjs` (`run-e2e.sh`, the worker's own code with a
+simulated computer).
+**No real Linux computer has rebooted, restarted a service or run a ring through this; every test is simulated or recorded.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

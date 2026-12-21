@@ -11,6 +11,7 @@ import {
   LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_SCAN, MAX_LINUX_TXN_OPS, type CatalogAction, type LinuxTxn,
 } from '../actions/catalog';
 import { decideUpdate, readRules, type ApprovalRecord, type ApprovalStatus, type LinuxSeverity } from './linux-updates';
+import { LinuxRingsService } from './linux-rings.service';
 import {
   PREVIEW_MAX_AGE_HOURS, PreviewInput, PreviewManyInput, ReasonInput, TxnRequestInput, eligibilityRefusal, manifestProblem, previewPackages, previewSummary,
   progressOf, statusOfOutcome, terminalWithoutResult, unapprovedOps, type LinuxPackagesResult, type RowForEligibility, type TxnKind, type TxnStatus,
@@ -50,6 +51,9 @@ export class LinuxPackagesService implements OnModuleInit {
     private readonly acl: AccessControlService,
     private readonly actions: ActionsService,
     private readonly signer: SignerClient,
+    // Integration (0.261 on 0.259, pm.linux-install-ring-wiring): an install
+    // waits for its Linux deployment ring, site limit and redundancy group.
+    private readonly rings: LinuxRingsService,
   ) {}
 
   onModuleInit() {
@@ -114,7 +118,8 @@ export class LinuxPackagesService implements OnModuleInit {
     const needScan = 'The management worker has not sent a signed scan of this device yet: Scan now first.';
     const preview: Control = !scan.available ? scan : !signed ? { available: false, why: needScan } : caps?.simulate === false ? { available: false, why: 'This package manager cannot simulate a transaction.' } : scan;
     const dl: Control = !download.available ? download : !signed ? { available: false, why: needScan } : caps?.downloadOnly !== true ? { available: false, why: 'This package manager cannot download without installing (APK); install directly.' } : download;
-    const inst: Control = !install.available ? install : !signed ? { available: false, why: needScan } : install;
+    const ringHold = install.available && signed ? await this.rings.mayStart(endpointId) : null;
+    const inst: Control = !install.available ? install : !signed ? { available: false, why: needScan } : ringHold ? { available: false, why: ringHold } : install;
     return { scan, refresh, preview, download: dl, install: inst, verify: scan };
   }
 
@@ -139,14 +144,21 @@ export class LinuxPackagesService implements OnModuleInit {
 
   /** One signed plan through createPlan, then its transaction row and audit row together. */
   private async request(actor: ActorContext, ep: { id: string; customerId: string; tenantId: string | null }, action: CatalogAction, params: Record<string, unknown>,
-    t: { kind: TxnKind; reason: string; packages: PkgRef[]; previewOfId?: string; downloadOnly?: boolean; manifest?: LinuxTxn; windowHours?: number }, freshMethod: string | null) {
+    t: { kind: TxnKind; reason: string; packages: PkgRef[]; previewOfId?: string; downloadOnly?: boolean; manifest?: LinuxTxn; windowHours?: number; window?: { notBefore: Date; notAfter: Date } }, freshMethod: string | null) {
     if (actor.machine) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'An API key does not request Linux package actions.' });
+    // A Linux deployment that names this computer holds its install to its ring, its site's limit and its
+    // redundancy group (LinuxRingsService.mayStart, the same hold a reboot request meets). Integration.
+    if (action.id === LINUX_PACKAGES_INSTALL.id) {
+      const held = await this.rings.mayStart(ep.id);
+      if (held) throw new ConflictException({ code: 'RING_HOLDS_INSTALL', message: held });
+    }
     if (t.manifest) {
       const dup = await this.prisma.linuxPackageTxn.findFirst({ where: { endpointId: ep.id, kind: t.kind, manifestSha256: t.manifest.manifestSha256, status: 'requested' }, select: { id: true } });
       if (dup) throw new ConflictException({ code: 'DUPLICATE_TRANSACTION', message: `This exact transaction already has a ${t.kind} waiting or running on this device. Wait for its result.`, txnId: dup.id });
     }
     const job = await this.actions.createPlan(actor, {
       action, endpointIds: [ep.id], params, reason: t.reason, startsInMinutes: 0, windowHours: Math.min(t.windowHours ?? 4, action.maxWindowHours ?? 24),
+      ...(t.window ? { window: t.window } : {}),
       origin: { kind: 'technician', ticketRef: null, via: 'portal' }, freshMethod,
     });
     try {
@@ -256,6 +268,59 @@ export class LinuxPackagesService implements OnModuleInit {
       kind, reason: b.reason, packages: manifest.ops.map((o) => ({ name: o.name, arch: o.arch, version: o.to })), previewOfId: p.id,
       downloadOnly: kind === 'download', manifest, windowHours: b.windowHours,
     }, freshMethod);
+  }
+
+  /**
+   * Integration (0.260's maintenance sweep onto 0.259's actions, pm.linux-schedule-dispatch): what an open scan,
+   * download or install window asks for on one computer, as the policy's last editor (`actor`), through the same
+   * request path a person's request uses: createPlan, so people approve it, and the signer, blackouts and
+   * containment all apply. The plan's window ends with the maintenance window (`notAfter`).
+   *
+   *  - scan: a scan plan.
+   *  - download / install: the newest completed preview of the right kind that is still installable now
+   *    (installRefusal: fresh, its manifest valid, every operation approved at exactly its version) and not
+   *    already used, as an install or download of exactly that manifest; the ring gate applies (request).
+   *    Without one, a preview of every eligible approved update is requested and the run is retried inside the
+   *    window (not ok, retryable): nothing is installed that a person has not approved and the worker has not
+   *    previewed. With nothing eligible, nothing is sent (ok, no plan).
+   *
+   * Never a person's step-up: freshMethod is null, so a customer in direct mode refuses it (assertDirectRequest).
+   */
+  async scheduled(actor: ActorContext, phase: 'scan' | 'download' | 'install', endpointId: string, notAfter: Date, bandwidthKBps: number | null, reason: string, now = new Date()):
+    Promise<{ ok: boolean; code: string; message: string; jobId?: string | null; retryable?: boolean }> {
+    const ep = await this.linuxDevice(actor, endpointId);
+    if (notAfter.getTime() - now.getTime() < 15 * 60_000) return { ok: false, code: 'window_too_short', message: 'Less than fifteen minutes of the window are left: nothing was asked for.', retryable: false };
+    const action = phase === 'scan' ? LINUX_PACKAGES_SCAN : phase === 'download' ? LINUX_PACKAGES_DOWNLOAD : LINUX_PACKAGES_INSTALL;
+    const end = new Date(Math.min(notAfter.getTime(), now.getTime() + (action.maxWindowHours ?? 24) * 3_600_000));
+    const window = { notBefore: now, notAfter: end };
+    const windowHours = Math.max(1, Math.ceil((end.getTime() - now.getTime()) / 3_600_000));
+    const planned = (v: { job: { id: string } | null }, code: string, message: string) => ({ ok: true, code, message, jobId: v.job?.id ?? null });
+    if (phase === 'scan') {
+      const v = await this.request(actor, ep, LINUX_PACKAGES_SCAN, { mode: 'scan' }, { kind: 'scan', reason, packages: [], window, windowHours }, null);
+      return planned(v, 'scan_requested', 'A scan was requested for approval.');
+    }
+    const downloadOnly = phase === 'download';
+    const rows = await this.rows(ep.id, ep.customerId, now);
+    const previews = await this.prisma.linuxPackageTxn.findMany({
+      where: { endpointId: ep.id, kind: 'preview', downloadOnly, status: 'succeeded', completedAt: { gt: new Date(now.getTime() - PREVIEW_MAX_AGE_HOURS * 3_600_000) } },
+      orderBy: { completedAt: 'desc' }, take: 5,
+    });
+    for (const p of previews) {
+      if (this.installRefusal(p, downloadOnly, ep, rows, now)) continue;
+      const used = await this.prisma.linuxPackageTxn.findFirst({ where: { previewOfId: p.id, kind: phase, status: { notIn: ['refused', 'failed', 'canceled'] } }, select: { id: true } });
+      if (used) continue;
+      const manifest = p.manifest as unknown as LinuxTxn;
+      const v = await this.request(actor, ep, action, { manifest, bandwidthKBps }, {
+        kind: phase, reason, packages: manifest.ops.map((o) => ({ name: o.name, arch: o.arch, version: o.to })), previewOfId: p.id, downloadOnly, manifest, window, windowHours,
+      }, null);
+      return planned(v, `${phase}_requested`, `The ${phase} of preview ${p.id} (${manifest.ops.length} package(s)) was requested for approval.`);
+    }
+    const pending = await this.prisma.linuxPackageTxn.findFirst({ where: { endpointId: ep.id, kind: 'preview', downloadOnly, status: 'requested' }, select: { id: true } });
+    if (pending) return { ok: false, code: 'preview_pending', message: `Preview ${pending.id} has not run yet: the ${phase} is asked for once it has, inside this window.`, retryable: true };
+    const pk = previewPackages(rows, 'all_eligible');
+    if (!pk.ok) return { ok: true, code: 'nothing_eligible', message: `Nothing was sent: ${pk.message}`, jobId: null };
+    const v = await this.request(actor, ep, LINUX_PACKAGES_SCAN, { mode: 'preview', downloadOnly, packages: pk.packages }, { kind: 'preview', reason, packages: pk.packages, downloadOnly, window, windowHours: Math.min(windowHours, LINUX_PACKAGES_SCAN.maxWindowHours ?? 24) }, null);
+    return { ok: false, code: 'preview_requested', message: `No approved, previewed transaction yet: preview ${v.id} of ${pk.packages.length} approved update(s) was requested; the ${phase} is asked for inside this window once it has run.`, retryable: true };
   }
 
   /** Verify an install: scan@1 mode verify with its operations' versions, read from the package database. */

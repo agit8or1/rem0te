@@ -332,6 +332,24 @@ async function all() {
   {
     const g = await req('POST', `/linux-packages/transactions/${P}/install`, { s: S.bobF, business: globex.id, body: { reason: 'cross-customer', bandwidthKBps: null } });
     check(g.status === 404 || g.status === 403, 'another customer\'s owner cannot install this device\'s preview', msg(g));
+    // Integration (0.261 on 0.259, pm.linux-install-ring-wiring): a paused Linux deployment naming this
+    // computer holds its install, in the request and in the control; cancelled, it holds nothing.
+    {
+      const d = await req('POST', '/linux-updates/deployments', { s: S.owen, business: acme.id, body: {
+        businessId: acme.id, name: 'Ring hold check', soakHours: 0, failureThreshold: 0, siteConcurrency: 1, requireHealthCheck: false,
+        rings: [{ kind: 'canary', name: null, endpointIds: [A.id] }], redundancyGroups: [],
+      } });
+      check(d.status === 201 && !!d.body?.data?.id, 'a Linux deployment naming this computer is created', msg(d));
+      const dep = d.body?.data?.id;
+      const pz = await req('POST', `/linux-updates/deployments/${dep}/pause`, { s: S.owen, business: acme.id, body: { reason: 'ring hold check' } });
+      check(pz.status === 200, 'and paused', msg(pz));
+      const held = await req('POST', `/linux-packages/transactions/${P}/install`, { s: S.owenF, business: acme.id, body: { reason: 'install while paused', bandwidthKBps: null } });
+      check(held.status === 409 && code(held) === 'RING_HOLDS_INSTALL' && /paused/.test(JSON.stringify(held.body)), 'the install is refused while its deployment is paused (RING_HOLDS_INSTALL), and no plan is made', msg(held));
+      const v = await view();
+      check(v.body?.data?.controls?.install?.available === false && /paused/.test(v.body.data.controls.install.why ?? ''), 'the Install control says why in words: the deployment is paused', JSON.stringify(v.body?.data?.controls?.install));
+      const cx = await req('POST', `/linux-updates/deployments/${dep}/cancel`, { s: S.owen, business: acme.id, body: { reason: 'ring hold check done' } });
+      check(cx.status === 200 && cx.body?.data?.status === 'CANCELED', 'cancelled, the deployment holds nothing', msg(cx));
+    }
     const r = await req('POST', `/linux-packages/transactions/${P}/install`, { s: S.owenF, business: acme.id, body: { reason: 'install the security updates', bandwidthKBps: 500 } });
     I = asked(r);
     check(!!I, 'requested', msg(r));
