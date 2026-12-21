@@ -4539,9 +4539,12 @@
     "roadmap: sec.app-lifecycle (complete/automated/none, 0.242)",
     "apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238)",
     "apps/api/scripts/unit-app-lifecycle.mjs",
-    "apps/api/scripts/e2e-app-lifecycle.mjs"
+    "apps/api/scripts/e2e-app-lifecycle.mjs",
+    "roadmap: sec.app-lifecycle-exports (complete/automated/none, 0.251)",
+    "apps/api/scripts/unit-app-lifecycle-exports.mjs",
+    "apps/api/scripts/e2e-report-exports.mjs"
    ],
-   "notes": "0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage), no export (sec.app-lifecycle-exports). Lifecycle reporting, not vulnerability management or EDR.",
+   "notes": "0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage). 0.251 (sec.app-lifecycle-exports): CSV and JSON exports of the fleet view with its filters and scope, schedulable by email, and an Application end of support section in the Security & Compliance PDF; Unknown stays Unknown in every format. Exercised on a scratch database with synthetic inventories only. Lifecycle reporting, not vulnerability management or EDR.",
    "blocker": "A real Windows fleet's software inventory, to confirm the display names match and nothing is missed"
   },
   {

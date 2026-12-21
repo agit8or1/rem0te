@@ -685,6 +685,10 @@
     {
       "name": "0198_agent_removal_console",
       "sha256": "9ac8a4a49accc3ed7191eb1002c73465cf15815b40b6e5c73593cf3ec8d1cf32"
+    },
+    {
+      "name": "0199_app_lifecycle_exports",
+      "sha256": "dab515efead4e64c8cc8a1adea2b8ed39ec5e21cbeca26e662fd234777bd5f3d"
     }
   ]
 }

@@ -9164,4 +9164,38 @@ fails, because there is no such action, route or column. This script checks
 each rule above in the source. **None of it has run on real Windows**
 (`lab.windows-agent-removal-console`).
 
+§252 (0.251) is application end of support exported, scheduled and printed
+(`sec.app-lifecycle-exports`). The End of support view (0.242, §238) had no
+file, no schedule and no PDF section. 0.251 adds two GETs in a controller of
+their own, `security/compliance/application-lifecycle/export` (product lines)
+and `…/devices/export` (devices), CSV or JSON, under `security:view`,
+rate-limited and sent no-store and nosniff, through the view's own parser
+(`parseLifecycleQuery`: the business, site, a Platform Admin's tenant and the
+device state, never the page). `AppLifecycleService.export` starts in the
+Center's `scope()`, refuses above `EXPORT_MAX_ROWS` (`EXPORT_TOO_LARGE`), never
+cuts, puts every CSV cell through `csvCell`, and writes `REPORT_EXPORTED` with
+`logOrFail` before the body, its meta ids, the closed state and counts only.
+Every row carries its state, dates and the vendor's https page; the JSON file
+carries the statement, "This is lifecycle reporting, not vulnerability
+management" and the table's checked date. **Unknown stays Unknown**: an
+Unknown or Not assessed device has no ended or ending count (`null` in JSON,
+blank in CSV, never 0), a count that was not read is `null`, and a stale
+inventory's applications are marked unconfirmed. Both are schedulable
+(`security-app-lifecycle`, `security-app-lifecycle-devices`, placed before the
+third-party pair, never at a tenant's level), the devices export keeping one
+state through `parseLifecycleQuery`; migration 0199 re-makes the report and
+format CHECKs and adds `ReportSchedule_app_lifecycle_params`. A scheduled one
+is the view's own export, made as the owner after the pause, `ownerRefusal`
+and the confirmed recipients. The Security & Compliance PDF has an
+"Application end of support" section (`AppLifecycleService.reportSection`,
+the same `scope()`, refused above `PDF_MAX_DEVICES`, writing and auditing
+nothing): the reporting sentence, the checked date, the devices by state with
+each Unknown reason in full, the product lines and each vendor page in full.
+Its audit meta is unchanged (§123). The check reads the controller, the
+export, the counts, the section, the schedule lists against 0199 and the web
+link lists. Two older checks changed only where they enumerated the
+schedulable reports: §144 now compares 0140's CHECK with the list less the two
+new exports, and the `security:view` file list names the new controller.
+**No end-of-support export, schedule or PDF section has run on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

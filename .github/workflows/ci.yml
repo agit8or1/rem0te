@@ -1120,6 +1120,11 @@ jobs:
       - name: Application end-of-support tests
         run: node apps/api/scripts/unit-app-lifecycle.mjs
 
+      # 0.251 (§252): its CSV/JSON exports (formula cells neutralised, Unknown
+      # kept Unknown, the row cap, the audit), its schedule and the PDF section.
+      - name: Application end-of-support export tests
+        run: node apps/api/scripts/unit-app-lifecycle-exports.mjs
+
       # Task progress (0.52): the lifecycle every task view is built from —
       # queued, scheduled, held, handed out, overdue, done with each update's
       # result — replayed against DEWEY-WKS2022's real timeline, and the

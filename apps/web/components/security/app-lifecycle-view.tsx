@@ -13,6 +13,12 @@
  * Unknown and Not assessed are counted with their reasons, so an empty list
  * never reads as "everything is supported". The whole table is listed under
  * "What the table covers" so a reader can see what is and is not assessed.
+ *
+ * 0.251 (sec.app-lifecycle-exports, §252): each grouping exports as CSV or
+ * JSON (the same filters and scope as the view, never the page; audited,
+ * refused above the row cap, never cut; Unknown kept Unknown), and
+ * "Schedule this export" fills Reports → Scheduled reports with it, drawn
+ * only on the server's word.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -20,7 +26,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Empty, Refused, Table } from '@/components/reports/report-kit';
-import { Pager } from '@/components/security/compliance-kit';
+import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import { DEVICE_LIFECYCLE_ORDER, DEVICE_LIFECYCLE_TONE, DEVICE_LIFECYCLE_WORD, LIFECYCLE_TONE, type DeviceLifecycleState, type LifecycleList } from '@/lib/app-lifecycle';
 
@@ -32,6 +38,9 @@ export function AppLifecycleView({ base }: { base: Record<string, string> }) {
   const [state, setState] = React.useState<DeviceLifecycleState | ''>('');
   const [page, setPage] = React.useState(1);
   const params: Record<string, string | number> = { ...base, view: by, page, pageSize: 50, ...(by === 'devices' && state ? { state } : {}) };
+  // The export reads the same view, every row: the business, site, tenant and (devices) state, never the page.
+  const exportParams: Record<string, string> = { ...base, ...(by === 'devices' && state ? { state } : {}) };
+  const report = by === 'products' ? 'security-app-lifecycle' : 'security-app-lifecycle-devices';
   const q = useQuery({
     queryKey: ['vulnerabilities', 'app-lifecycle', params],
     queryFn: () => api.get('/security/compliance/application-lifecycle', { params }).then((r) => r.data?.data as LifecycleList),
@@ -57,6 +66,11 @@ export function AppLifecycleView({ base }: { base: Record<string, string> }) {
             </select>
           </label>
         )}
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <ExportButtons path={by === 'products' ? '/security/compliance/application-lifecycle/export' : '/security/compliance/application-lifecycle/devices/export'}
+            params={exportParams} disabled={!q.data?.summary?.devices} testId={by === 'products' ? 'app-lifecycle-export' : 'app-lifecycle-devices-export'} />
+          <ScheduleExportLink report={report} view={exportParams} viewLoaded={q.isSuccess} testId={by === 'products' ? 'app-lifecycle-schedule' : 'app-lifecycle-devices-schedule'} />
+        </div>
       </div>
       {q.error ? <Refused error={q.error} /> : null}
       {!d && !q.error && <p className="text-sm text-muted-foreground">Loading…</p>}

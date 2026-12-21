@@ -190,6 +190,10 @@ the current and next periods are already claimed. It only reads. A Platform Admi
 schedule up sees which (masked) addresses each outcome was for and the recipient list; anyone else in the
 customer who can read the report sees the outcomes and counts, with no address.
 
+The Security & Compliance Center's exports can be scheduled the same way, as CSV or JSON: findings, device scores,
+the vulnerability lists, the third-party possible matches and (0.251) application end of support. See
+[Security reports](security-reports.md#scheduling-one-reports--scheduled-reports).
+
 From 0.35 each schedulable report (patch compliance, agent coverage, alert frequency, offline time) has
 **Schedule this report** beside *Export CSV*. It opens *Reports → Scheduled reports* with the form prefilled:
 the report, its customer (a site implies its customer), its site, and *silent days* for agent coverage. A

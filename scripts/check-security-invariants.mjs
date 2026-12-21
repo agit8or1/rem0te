@@ -10168,7 +10168,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
       // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -13960,7 +13961,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const list = ((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   const chk = ((c140.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   check('§144: schedulable as the last two reports under security:view, CSV or JSON, one closed state for the devices; 0140 re-makes the CHECKs as the same lists',
-    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list)
+    // 0.251 (§252): 0199 re-makes the CHECK with the two end-of-support exports (§252 checks it); 0140's is the list less those two.
+    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list.filter((r) => r !== 'security-app-lifecycle' && r !== 'security-app-lifecycle-devices'))
       && /'security-third-party': \['csv', 'json'\],\s*'security-third-party-devices': \['csv', 'json'\],/.test(fmt)
       && /export const APP_FILTER_KEYS = \{ 'security-third-party': \[\], 'security-third-party-devices': \['state'\] \} as const;/.test(fmt)
       && /'security-third-party': CAP\.SECURITY_VIEW, 'security-third-party-devices': CAP\.SECURITY_VIEW,/.test(rss)
@@ -20476,6 +20478,98 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /\bagent-removal-console\b/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, `${GO}/internal/action/agentremove_test.go`)) && existsSync(join(ROOT, `${GO}/internal/agent/uninstall_approved_test.go`))
       && read('docs/security-invariants.md').includes('§251 (0.250)') && /## Removing the agent from the console \(0\.250\)/.test(read('docs/approved-actions.md')), 'migration / run-e2e.sh / tests / docs');
   console.log('\n§251 Removing the Windows agent from the console: an approved action, two approvers, never direct, the result survives the removal (0.250)');
+}
+
+{
+  // §252 (0.251): the End of support view's CSV/JSON exports, their schedules and the PDF section (sec.app-lifecycle-exports).
+  // Lifecycle reporting, not vulnerability management: the view's own scope, the row cap, csvCell, Unknown kept Unknown, audited before it leaves.
+  const J = JSON.stringify;
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((v) => v.slice(1, -1)) ?? [];
+  const D = 'apps/api/src/security-center';
+  const lib = read(`${D}/app-lifecycle.ts`);
+  const svc = strip(read(`${D}/app-lifecycle.service.ts`));
+  const ctl = strip(read(`${D}/app-lifecycle-export.controller.ts`));
+  const ex = (svc.match(/\n {2}async export\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const counts = (svc.match(/\n {2}private exportCounts\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const rs = (svc.match(/\n {2}async reportSection\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§252: two GET exports under security:view, rate-limited, through the view\'s own parser (parseLifecycleQuery) and parseFormat, sent no-store and nosniff; no write route',
+    J([...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)) === J(["Get('export')", "Get('devices/export')"])
+      && (ctl.match(/@RequireCapability\(CAP\.SECURITY_VIEW\)\s*@RateLimit\(10\)/g) ?? []).length === 2
+      && /@ObjectScope\('filtered'\)\n@Controller\('security\/compliance\/application-lifecycle'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && ctl.includes('const out = await this.svc.export(actor, report, parseLifecycleQuery(q), parseFormat(q.format));')
+      && ctl.includes("res.setHeader('Cache-Control', 'no-store');") && ctl.includes("res.setHeader('X-Content-Type-Options', 'nosniff');"),
+    'app-lifecycle-export.controller.ts');
+  check('§252: an export starts in the Center\'s scope(), refuses above EXPORT_MAX_ROWS (never cut, never the page), neutralises every CSV cell, and is REPORT_EXPORTED with logOrFail before the body',
+    inOrder(ex, 'const s = await this.center.scope(actor, q);', 'take: ROLLUP_MAX_DEVICES + 1', 'if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();', 'if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();', 'await this.audit.logOrFail({', "action: 'REPORT_EXPORTED'", 'JSON.stringify(', 'cells.map(csvCell)')
+      && (ex.match(/throw this\.tooLarge\(\)/g) ?? []).length === 2 && !/\.slice\(\(?q\.page|q\.pageSize/.test(ex) && (svc.match(/this\.audit\./g) ?? []).length === 1,
+    'app-lifecycle.service.ts export');
+  const meta = (ex.match(/meta: \{[\s\S]*?\n {6}\},/) ?? ['x'])[0];
+  check('§252: the audit meta is the report, format, row count, ids, the closed state and the schedule: never a name, program, date or URL',
+    /report, format, rows: lines\.length,/.test(meta) && /filters: \{ tenantId: q\.tenantId \?\? null, customerId: q\.customerId, siteId: q\.siteId, state: devicesReport \? q\.state : null \}/.test(meta)
+      && !/name|program|label|endsOn|source|hostname|https?:/i.test(meta.replace('viaTechnicianAssignment', '')),
+    meta.slice(0, 300));
+  check('§252: every row carries its state, dates and the vendor page; JSON carries the reporting sentence, statement and checked date',
+    /'State', 'Product line',[^\]]*'End of support \(date\)'[^\]]*'Vendor source', 'Checked'\]/.test(ex) && /'Applications \(state, end of support, vendor source\)'\]/.test(ex)
+      && /reporting: LIFECYCLE_REPORTING_NOTE, statement: LIFECYCLE_STATEMENT,/.test(ex) && /tableReviewed: LIFECYCLE_TABLE_REVIEWED/.test(ex)
+      && /export const LIFECYCLE_REPORTING_NOTE =\s*'This is lifecycle reporting, not vulnerability management: [^']*Unknown is never read as supported\.';/.test(lib),
+    'app-lifecycle.service.ts / app-lifecycle.ts');
+  check('§252: Unknown stays Unknown: an undecided device has no ended or ending count (null in JSON, blank in CSV), a count not read is null, and a stale inventory\'s applications are unconfirmed',
+    /const decided = x\.state !== 'unknown' && x\.state !== 'not_assessed';/.test(counts) && /ended: decided \? x\.ended : null, ending: decided \? x\.ending : null,/.test(counts)
+      && /const read = x\.reason !== 'no_inventory' && x\.reason !== 'not_windows';/.test(counts) && /programs: read \? x\.programs : null/.test(counts)
+      && /const blank = \(n: number \| null\) => \(n === null \? '' : n\);/.test(ex) && /\(unconfirmed\)/.test(ex) && !/\?\? 0|\|\| 0/.test(ex + counts)
+      && !/'supported'/.test(ex + counts),
+    'exportCounts / export');
+  check('§252: the PDF section reads through the Center\'s scope(), refuses above PDF_MAX_DEVICES (never cut), writes and audits nothing',
+    inOrder(rs, 'const s = await this.center.scope(actor, q);', 'take: PDF_MAX_DEVICES + 1', "if (devices.length > PDF_MAX_DEVICES) throw new BadRequestException({ code: 'EXPORT_TOO_LARGE'", 'tallyLifecycle(xs)')
+      && /reporting: LIFECYCLE_REPORTING_NOTE, statement: LIFECYCLE_STATEMENT,/.test(rs) && !/this\.audit|\.(create|update|upsert|delete)\w*\(/.test(rs) && !/\.slice\(/.test(rs),
+    'app-lifecycle.service.ts reportSection');
+  const rep = read(`${D}/security-report.ts`);
+  const sec = (rep.match(/\nfunction appLifecycleSection\([\s\S]*?\n\}\n/) ?? [''])[0];
+  const rsv = strip(read(`${D}/security-reports.service.ts`));
+  check('§252: the layout draws "Application end of support" only when handed it: the reporting sentence, the checked date, each Unknown reason in full, each vendor page in full; the report asks for it after the third-party section and before the render and its one audit',
+    /if \(r\.appLifecycle\) appLifecycleSection\(L, r\.appLifecycle\);/.test(rep) && (rep.match(/appLifecycleSection\(/g) ?? []).length === 2
+      && inOrder(sec, "L.heading('Application end of support');", 'L.para(a.reporting,', '`Lifecycle table checked ${a.tableReviewed}.', 'Unknown is never read as supported.', 'for (const u of a.unknown) L.para(`Unknown, ${plural(u.devices, \'device\')}: ${u.reason}`', ': vendor page ${x.source}`')
+      && inOrder(rsv, 'this.center.reportData(actor, q)', 'this.apps.reportSection(actor, q, d.generatedAt)', 'this.lifecycle.reportSection(actor, q, d.generatedAt)', 'renderSecurityReport(', 'appLifecycle,', 'this.audit.logOrFail('),
+    'security-report.ts / security-reports.service.ts');
+  const fmt = read('apps/api/src/reports/schedule-formats.ts');
+  const rss = strip(read('apps/api/src/reports/report-schedules.service.ts'));
+  const del = (rss.match(/\n {2}private async deliver\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const list = quoted((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]);
+  const m199 = read('apps/api/prisma/migrations/0199_app_lifecycle_exports/migration.sql');
+  const states = quoted((lib.match(/export const DEVICE_LIFECYCLE_STATES = \[([^\]]*)\]/) ?? [])[1]);
+  check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; never a tenant\'s level; 0199 re-makes the CHECKs as the same lists',
+    J(list.slice(-4)) === J(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'])
+      && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list)
+      && /OR \("report" IN \('security-app-lifecycle', 'security-app-lifecycle-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(m199)
+      && /"report" <> 'security-app-lifecycle' OR "params" = '\{\}'::jsonb/.test(m199) && J(quoted((m199.match(/"params"->>'state' IN \(([^)]*)\)/) ?? [])[1])) === J(states) && states.length === 5 && !states.includes('supported')
+      && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m199)
+      && /'security-app-lifecycle': \['csv', 'json'\],\s*'security-app-lifecycle-devices': \['csv', 'json'\],/.test(fmt)
+      && /export const LIFECYCLE_FILTER_KEYS = \{ 'security-app-lifecycle': \[\], 'security-app-lifecycle-devices': \['state'\] \} as const;/.test(fmt)
+      && !/security-app-lifecycle/.test((fmt.match(/export const TENANT_LEVEL_REPORTS = \[[^\]]*\]/) ?? [''])[0])
+      && /'security-app-lifecycle': CAP\.SECURITY_VIEW, 'security-app-lifecycle-devices': CAP\.SECURITY_VIEW,/.test(rss)
+      && (rss.match(/parseLifecycleQuery\(/g) ?? []).length === 2,
+    J(list));
+  check('§252: a scheduled end-of-support export is the view\'s own export, as the owner, after the pause, ownerRefusal and the confirmed recipients, naming the schedule',
+    inOrder(del, "activePause(this.prisma, 'notifications', s.customerId)", 'this.ownerRefusal(actor, s)', 'emailRecipient.count(', 'if (s.attachCsv)',
+      "this.lifecycle.export(actor!, report, this.lifecycleQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })")
+      && (rss.match(/this\.lifecycle\.export\(/g) ?? []).length === 1,
+    'report-schedules.service.ts deliver');
+  const lv = read('apps/web/components/security/app-lifecycle-view.tsx');
+  const sel = read('apps/web/lib/schedule-export-link.ts');
+  check('§252: the End of support view exports and links only through ExportButtons and ScheduleExportLink; the link module\'s states are the API\'s',
+    /<ScheduleExportLink report=\{report\} view=\{exportParams\} viewLoaded=\{q\.isSuccess\}/.test(lv) && /<ExportButtons path=\{by === 'products'/.test(lv) && !/api\.(post|put|patch|delete)\(/.test(lv)
+      && J(quoted((sel.match(/export const LIFECYCLE_DEVICE_STATES = \[([^\]]*)\]/) ?? [])[1])) === J(states),
+    'app-lifecycle-view.tsx / schedule-export-link.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  check('§252: CI runs unit-app-lifecycle-exports; run-e2e.sh runs e2e-app-lifecycle and e2e-report-exports; the docs say it, and that none of it has run on a real fleet',
+    /node apps\/api\/scripts\/unit-app-lifecycle-exports\.mjs/.test(ci) && /\sapp-lifecycle\s/.test(run) && /\sreport-exports\s/.test(run)
+      && md.includes('§252 (0.251)') && md.slice(md.indexOf('§252 (0.251)'), md.indexOf('§252 (0.251)') + 5000).includes('**No end-of-support export, schedule or PDF section has run on a real fleet.**')
+      && /### Exporting and scheduling it \(0\.251\)/.test(read('docs/vulnerabilities.md')) && /### The end-of-support exports \(0\.251\)/.test(read('docs/security-reports.md')),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§252 Application end of support exported, scheduled and printed: the view\'s scope, Unknown kept Unknown (0.251)');
 }
 
 if (failures.length > 0) {
