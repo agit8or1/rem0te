@@ -42,7 +42,7 @@ check('ROLLBACK_KINDS is exactly none, inverse, read_only', j(cat.ROLLBACK_KINDS
 check('ROLLBACK_KINDS is the fixture\'s (and so the agent\'s) list, in order', j(cat.ROLLBACK_KINDS) === j(fixture.rollbackKinds));
 
 // ── Every action declares both ─────────────────────────────────────────────
-check('the catalog is the fifteen actions (0.252 adds windows.update.uninstall, 0.256 linux.health.check)', cat.CATALOG.length === 15, `${cat.CATALOG.length}`);
+check('the catalog is the nineteen actions (0.252 adds windows.update.uninstall, 0.256 linux.health.check, 0.259 the four linux.packages.* actions)', cat.CATALOG.length === 19, `${cat.CATALOG.length}`);
 for (const a of cat.CATALOG) {
   const r = a.rollback, p = a.repeat;
   check(`${a.id}: declares a rollback of a known kind`, !!r && cat.ROLLBACK_KINDS.includes(r.kind), j(r));
@@ -54,8 +54,8 @@ for (const a of cat.CATALOG) {
   check(`${a.id}: read-only is always safe to repeat`, r?.kind !== 'read_only' || p?.safe === true);
   check(`${a.id}: carries no other key`, j(Object.keys(r ?? {}).sort()) === j(r?.kind === 'inverse' ? ['how', 'kind', 'via'] : ['how', 'kind']) && j(Object.keys(p ?? {}).sort()) === j(['safe', 'why']));
 }
-check('exactly three actions are not safe to repeat: the restart, the script run and (0.250) removing the agent',
-  j(cat.CATALOG.filter((a) => !a.repeat.safe).map((a) => a.id)) === j(['windows.reboot.schedule', 'windows.script.run', 'windows.agent.remove']));
+check('exactly four actions are not safe to repeat: the restart, the script run, (0.250) removing the agent and (0.259) a Linux install, which is previewed and approved again',
+  j(cat.CATALOG.filter((a) => !a.repeat.safe).map((a) => a.id)) === j(['windows.reboot.schedule', 'windows.script.run', 'windows.agent.remove', 'linux.packages.install']));
 
 // ── The agent's copy, through the shared fixture ───────────────────────────
 check('the fixture lists the catalog, in order', j(fixture.actions.map((x) => `${x.id}@${x.version}`)) === j(cat.CATALOG.map((a) => `${a.id}@${a.version}`)));
@@ -73,7 +73,7 @@ for (const want of fixture.actions) {
   svc.signer = { configured: () => true };
   const served = svc.catalog().actions;
   check('GET /actions/catalog serves every action\'s rollback and repeat, as the catalog has them',
-    served.length === 15 && served.every((s) => j(s.rollback) === j(cat.catalogEntry(s.id, s.version).rollback) && j(s.repeat) === j(cat.catalogEntry(s.id, s.version).repeat)));
+    served.length === 19 && served.every((s) => j(s.rollback) === j(cat.catalogEntry(s.id, s.version).rollback) && j(s.repeat) === j(cat.catalogEntry(s.id, s.version).repeat)));
   const src = readFileSync(path.join(API, 'src/actions/actions.service.ts'), 'utf8');
   check('the job view carries the action\'s rollback and repeat', /action: \{ id: j\.actionId, [^\n]*rollback: a\?\.rollback \?\? null, repeat: a\?\.repeat \?\? null \}/.test(src));
   check('a plan seen from one computer carries the tally of all its computers', /ringSize: v\.targets\.length, ringTally: targetTally\(v\.targets\)/.test(src));

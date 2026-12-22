@@ -191,6 +191,10 @@ type Result struct {
 	// LinuxHealth: linux.health.check only (0.256, linuxhealth.go). What was
 	// read; null fields are unknown, never "fine".
 	LinuxHealth *LinuxHealth `json:"linuxHealth,omitempty"`
+	// LinuxPackages: linux.packages.* only (0.259, linuxpkgs.go): the scan,
+	// preview, verification, refresh, download or install, package by
+	// package, as the package database shows it.
+	LinuxPackages *LinuxPkgResult `json:"linuxPackages,omitempty"`
 }
 
 type journal struct {
@@ -283,6 +287,9 @@ type Options struct {
 	// Linux (0.256, linuxhealth.go): what linux.health.check reads on the
 	// worker's machine; nil where not available.
 	Linux LinuxProbe
+	// LinuxPkgs (0.259, linuxpkgs.go): the worker's package library, for
+	// linux.packages.*; nil where not available.
+	LinuxPkgs LinuxPackages
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -342,6 +349,13 @@ func Run(jobID string, envelope []byte, o Options) (Result, error) {
 			r.Observed = a.Interrupted(j.Params, o)
 		} else if st, err := o.Platform.ServiceState(ServiceName); err == nil && j.ActionID == "" {
 			r.Observed = map[string]string{"now": st} // journals written by 0.26
+		}
+		// 0.259 (§261): an action that reports more than observations about
+		// an interruption (a Linux transaction's recovery procedure). It
+		// only reads; the outcome stays uncertain.
+		if a := Lookup(j.ActionID, j.ActionVersion); a != nil && a.InterruptedResult != nil {
+			a.InterruptedResult(j.Params, o, &r)
+			r.Outcome, r.Reason = "uncertain", "interrupted"
 		}
 		return final(o, jobID, j.PlanSHA256, r)
 	}

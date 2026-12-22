@@ -35,6 +35,7 @@ import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
 import { LINUX_HEALTH_CHECK, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
+import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -120,6 +121,10 @@ export const AgentResult = z.object({
   // linux.health.check (0.256, §258): what the Linux worker read; kept only
   // for that action's jobs (recordResults). Bounded in linux-worker.ts.
   linuxHealth: LinuxHealthResult.optional(),
+  // linux.packages.* (0.259, §261): what the worker did (scan, preview,
+  // verification, refresh, download or install); kept only for those jobs.
+  // Bounded in linux-updates/linux-packages.ts.
+  linuxPackages: LinuxPackagesResult.optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -249,6 +254,14 @@ export class ActionsService {
     private readonly blackouts: BlackoutService,
     private readonly kbHolds: KbHoldService,
   ) {}
+
+  /**
+   * 0.259 (§261): called after a linux.packages.* result is recorded, by
+   * LinuxPackagesService (which registers itself; the two modules do not
+   * import each other). Never throws into the heartbeat.
+   */
+  private linuxPackagesHook: ((jobId: string, endpointId: string, r: AgentResult) => Promise<void>) | null = null;
+  onLinuxPackagesResult(fn: (jobId: string, endpointId: string, r: AgentResult) => Promise<void>) { this.linuxPackagesHook = fn; }
 
   /** 0.116: the signer supports retries (capabilities.retries), read at most once a minute; unknown is no. */
   private retryCaps: { at: number; ok: boolean } | null = null;
@@ -1119,6 +1132,8 @@ export class ActionsService {
       if (r.logs) r.logs = t.job.actionId === 'windows.logs.collect' ? sanitizeLogs(r.logs) : undefined;
       // 0.256: health facts only from the Linux health check.
       if (r.linuxHealth && t.job.actionId !== LINUX_HEALTH_CHECK.id) r.linuxHealth = undefined;
+      // 0.259: package facts only from the Linux package actions.
+      if (r.linuxPackages && !isLinuxPackageAction(t.job.actionId)) r.linuxPackages = undefined;
       // A restart report only from an update plan whose signed rule allowed one.
       const planReboot = (t.job.plan as unknown as Plan | null)?.params?.reboot;
       if (r.restart && !(t.job.actionId === UPDATE_INSTALL.id && planReboot === 'if_required_in_window')) r.restart = undefined;
@@ -1156,6 +1171,9 @@ export class ActionsService {
           exitCode: o.exitCode, timedOut: o.timedOut, durationMs: o.durationMs, stdout: o.stdout.text, stderr: o.stderr.text,
           stdoutBytes: o.stdoutBytes, stderrBytes: o.stderrBytes, stdoutTruncated: o.stdout.truncated, stderrTruncated: o.stderr.truncated,
         } }).catch((e) => this.log.warn(`script output for ${r.jobId}/${endpointId} not stored: ${(e as Error).message}`));
+      }
+      if (u.count && isLinuxPackageAction(t.job.actionId) && this.linuxPackagesHook) {
+        await this.linuxPackagesHook(r.jobId, endpointId, r).catch((e) => this.log.warn(`linux package result for ${r.jobId}/${endpointId} not recorded: ${(e as Error).message}`));
       }
       if (u.count) {
         const j = await this.rollup(r.jobId);

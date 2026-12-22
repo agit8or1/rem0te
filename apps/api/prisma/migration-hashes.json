@@ -701,6 +701,10 @@
     {
       "name": "0203_linux_update_inventory",
       "sha256": "c2f905e10500314c7dfd73c43ebaedc4cc62217ba0858005232badb240fe886a"
+    },
+    {
+      "name": "0204_linux_package_transactions",
+      "sha256": "cc5fb5b82dbc6b6d7d5c760eb9bdd63acc53cf758e2bf24f4c937563c8fca06d"
     }
   ]
 }

@@ -129,6 +129,9 @@ enum ActivityAction {
   LINUX_UPDATE_DENIED
   LINUX_UPDATE_DEFERRED
   LINUX_UPDATE_APPROVAL_REVOKED
+  // 0.259 (§261): the Linux package actions (migration 0204).
+  LINUX_PACKAGES_REQUESTED
+  LINUX_PACKAGES_RESULT
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1155,6 +1158,7 @@ model Endpoint {
   linuxUpdateInventory LinuxUpdateInventory?
   linuxPackageUpdates  LinuxPackageUpdate[]
   linuxPackageApprovals LinuxPackageApproval[]
+  linuxPackageTxns     LinuxPackageTxn[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -7634,4 +7638,66 @@ model LinuxPackageApproval {
 
   @@index([endpointId, name, arch])
   @@index([customerId, status])
+}
+
+/// 0.259 (§261, migration 0204): one signed Linux package action (scan,
+/// refresh, preview, verify, download, install) as a transaction: what was
+/// asked, the exact manifest a download or install carries, and the device's
+/// result. Written only by LinuxPackagesService.
+model LinuxPackageTxn {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  customerId     String
+  endpointId     String
+  endpoint       Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  /// The ActionJob this transaction is.
+  jobId          String    @unique
+  /// 'scan' | 'refresh' | 'preview' | 'verify' | 'download' | 'install' (CHECK).
+  kind           String
+  /// 'requested' | 'succeeded' | 'failed' | 'refused' | 'uncertain' | 'not_executed' | 'unknown' | 'canceled' (CHECK).
+  status         String
+  reason         String?
+  detail         String?
+  requestedById  String?
+  requestReason  String
+  /// download/install: the preview it installs; verify: the install; a retry's preview: the transaction retried.
+  previewOfId    String?
+  downloadOnly   Boolean   @default(false)
+  manifestSha256 String?
+  manifest       Json?
+  /// What was asked: [{name, arch, version}].
+  packages       Json
+  downloadBytes  BigInt?
+  kernel         Boolean   @default(false)
+  result         Json?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+  items          LinuxPackageTxnItem[]
+
+  @@index([endpointId, createdAt])
+  @@index([customerId, createdAt])
+  @@index([endpointId, kind, manifestSha256])
+}
+
+/// 0.259 (§261, migration 0204): one package of one transaction, for the
+/// installation history per device and per package.
+model LinuxPackageTxnItem {
+  id             String          @id @default(cuid())
+  txnId          String
+  txn            LinuxPackageTxn @relation(fields: [txnId], references: [id], onDelete: Cascade)
+  endpointId     String
+  customerId     String
+  name           String
+  arch           String
+  /// 'upgrade' | 'install' | 'verify' (CHECK).
+  op             String
+  fromVersion    String?
+  toVersion      String
+  /// 'planned' | 'installed' | 'not_installed' | 'unverified' | 'downloaded' | 'verified' | 'not_verified' (CHECK).
+  outcome        String
+  installedAfter String?
+  createdAt      DateTime        @default(now())
+
+  @@index([endpointId, name, createdAt])
+  @@index([txnId])
 }

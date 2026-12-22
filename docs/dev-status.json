@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.258.1",
+  "version": "0.259.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 550,
+    "items": 563,
     "development": 85,
     "testing": 46,
     "readiness": 9
   },
-  "tracked": 606,
+  "tracked": 619,
   "futureItems": 56,
-  "grades": 566,
+  "grades": 579,
   "levels": {
     "implementation": {
-      "complete": 480,
+      "complete": 490,
       "substantial": 6,
       "partial": 5,
       "early": 0,
-      "not_started": 75
+      "not_started": 78
     },
     "testing": {
       "validated": 67,
-      "automated": 403,
-      "none": 96
+      "automated": 411,
+      "none": 101
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 499
+      "none": 512
     }
   },
   "builtUntested": [
@@ -451,7 +451,17 @@
     "pm.linux-pkg-library",
     "pm.linux-version-compare",
     "pm.linux-txn-manifest",
-    "pm.linux-pkg-real-distros"
+    "pm.linux-pkg-real-distros",
+    "pm.linux-packages-scan-action",
+    "pm.linux-packages-preview",
+    "pm.linux-packages-install-action",
+    "pm.linux-packages-download-action",
+    "pm.linux-packages-refresh-action",
+    "pm.linux-packages-history",
+    "pm.linux-packages-console",
+    "pm.linux-worker-real-distros",
+    "pm.linux-recovery-procedures",
+    "pm.linux-fixture-caches-committed"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -539,7 +549,10 @@
     "pm.linux-pkg-recorded-fixtures",
     "pm.linux-dnf5-lock",
     "pm.linux-dnf-excludepkgs-holds",
-    "pm.linux-zypper-autoinstalled"
+    "pm.linux-zypper-autoinstalled",
+    "pm.linux-medium-approval-tier",
+    "pm.linux-txn-result-signature",
+    "pm.linux-download-cache-verify"
   ],
   "future": [
     {
@@ -869,9 +882,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 59,
-      "development": 66,
-      "testing": 35,
+      "items": 72,
+      "development": 68,
+      "testing": 34,
       "readiness": 3
     },
     {
@@ -5611,6 +5624,110 @@
       "id": "pm.linux-apk-version-select",
       "area": "patch-management",
       "scope": "future"
+    },
+    {
+      "id": "pm.linux-packages-scan-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-preview",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-install-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-download-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-refresh-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-history",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-worker-real-distros",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-recovery-procedures",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-fixture-caches-committed",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-medium-approval-tier",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-txn-result-signature",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-download-cache-verify",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

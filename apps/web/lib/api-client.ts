@@ -1688,6 +1688,69 @@ export const linuxUpdatesApi = {
   revoke: (body: { ids: string[]; reason: string }) => api.post('/linux-updates/revoke', body),
 };
 
+// 0.259 (§261, pm.linux-package-actions): the Linux management worker's
+// package actions. Every request becomes a signed plan through the approval
+// signer (scan and refresh need one approver, download and install two);
+// nothing here runs anything by itself.
+export interface LinuxPkgRef { name: string; arch: string; version: string }
+export interface LinuxControl { available: boolean; why: string | null }
+export interface LinuxTxnOp { op: 'upgrade' | 'install'; name: string; arch: string; from: string | null; to: string; approved?: boolean }
+export interface LinuxTxnRepo { id: string; origin: string; signed: boolean }
+export interface LinuxPkgResult {
+  kind: 'scan' | 'preview' | 'verify' | 'refresh' | 'download' | 'install';
+  reason?: string | null; detail?: string | null;
+  scan: { scannedAt: string; posted: boolean; postError: string | null; updates: number; errors: string[] } | null;
+  refresh: { ok: boolean | null; at: string | null; repos: { repo: string; ok: boolean | null; error: string | null }[]; errors: string[] } | null;
+  manifest: unknown | null;
+  manifestSha256: string | null;
+  downloadBytes: number | null;
+  changes: string[];
+  preflight: { code: string; message: string }[];
+  before: { name: string; arch: string; version: string | null }[];
+  after: { name: string; arch: string; version: string | null }[];
+  packages: { name: string; arch: string; want: string; installed: string | null; ok: boolean | null }[];
+  verified: boolean | null; verifiedBy: 'package-db' | null;
+  rebootRequired: boolean | null; restartServices: string[] | null;
+  recovery: { state: 'interrupted' | 'failed'; procedure: string } | null;
+  bandwidth: { requestedKBps: number | null; applied: boolean; note: string | null } | null;
+  lockWaitedSec: number | null;
+}
+export interface LinuxOffer { ok: boolean; why: string | null }
+export interface LinuxTxnView {
+  id: string; endpointId: string; device: string;
+  kind: 'scan' | 'refresh' | 'preview' | 'verify' | 'download' | 'install';
+  status: string;
+  job: { id: string; status: string; approvalUrl: string | null; targetStatus: string | null; notBefore: string; notAfter: string };
+  createdAt: string; completedAt: string | null; requestedBy: string | null; requestReason: string;
+  downloadOnly: boolean; manifestSha256: string | null; kernel: boolean; previewOfId: string | null;
+  preview: { ops: LinuxTxnOp[]; dependencies: number; repos: LinuxTxnRepo[]; downloadBytes: number | null; kernel: boolean; pm: string; os: { id: string; versionId: string }; unapproved: string[] } | null;
+  result: (Partial<LinuxPkgResult> & { reason?: string | null; detail?: string | null }) | null;
+  offers: { install: LinuxOffer; download: LinuxOffer; retry: LinuxOffer; verify: LinuxOffer };
+}
+export type LinuxControlName = 'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify';
+export interface LinuxPackagesView {
+  linux: boolean;
+  controls: Record<LinuxControlName, LinuxControl>;
+  eligible: { count: number; packages: (LinuxPkgRef & { kernel: boolean; security: boolean | null })[] };
+  transactions: LinuxTxnView[];
+  maxPackages: number;
+}
+export const linuxPackagesApi = {
+  endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages`),
+  scan: (endpointId: string, body: { reason: string }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/scan`, body),
+  refresh: (endpointId: string, body: { reason: string }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/refresh`, body),
+  preview: (endpointId: string, body: { reason: string; downloadOnly: boolean; select: 'all_eligible' | { packages: LinuxPkgRef[] } }) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/preview`, body),
+  install: (txnId: string, body: { reason: string; bandwidthKBps: number | null; windowHours?: number }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/install`, body),
+  download: (txnId: string, body: { reason: string; bandwidthKBps: number | null }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/download`, body),
+  verify: (txnId: string, body: { reason: string }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/verify`, body),
+  retry: (txnId: string, body: { reason: string }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/retry`, body),
+  transaction: (txnId: string) => api.get(`/linux-packages/transactions/${encodeURIComponent(txnId)}`),
+  history: (endpointId: string, params: { name?: string; arch?: string } = {}) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/history`, { params }),
+  forCustomer: (businessId: string) => api.get('/linux-packages/transactions', { params: { businessId } }),
+  previewMany: (body: { businessId: string; endpointIds: string[]; reason: string; downloadOnly: boolean }) => api.post('/linux-packages/preview-many', body),
+};
+
 // 0.124 (§117): security finding exceptions. Listing needs security:view;
 // granting and ending need security:configure. Granting may ask to confirm it
 // is you (security.exception); ending never does.

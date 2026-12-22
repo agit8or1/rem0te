@@ -1,0 +1,439 @@
+#!/usr/bin/env node
+/**
+ * End-to-end proof of 0.259 (§261): the Linux management worker's package
+ * actions, over the real API, the real approval signer and the real
+ * database, with the worker's own code as `rem0te-action-sim linux-worker
+ * -pkg-fixture`: its poll loop, its verifier (internal/action), its package
+ * bridge (internal/linuxworker) and the package library's transaction steps
+ * (internal/linuxpkg), run against transcribed fixtures
+ * (internal/linuxpkg/testdata/debian12/worker*) through
+ * internal/linuxfixture, which runs no program.
+ *
+ *   cd apps/api && npx nest build
+ *   (cd ../../tools/windows-installer && go build -o /tmp/b/rem0te-release ./cmd/rem0te-release \
+ *      && go build -o /tmp/b/rem0te-action-sim ./cmd/rem0te-action-sim)
+ *   RELEASE_BIN=/tmp/b/rem0te-release ACTION_SIM=/tmp/b/rem0te-action-sim \
+ *   DATABASE_URL=postgresql://…/reboot_remote_lp_scratch node scripts/e2e-linux-packages.mjs
+ *
+ * It proves:
+ *   - controls: nothing is offered before the worker reports, and a preview
+ *     not before a signed inventory exists, each with its reason in words;
+ *   - Scan now: a signed plan, approved once, run by the worker, which signs
+ *     and posts the rem0te-linux-scan/1 statement the inventory then shows;
+ *   - Preview: all eligible means approved versions only (a held package is
+ *     left out); the worker simulates and returns the exact manifest; the
+ *     server checks its hash, device and identity and stores it, with its
+ *     operations, repositories, size and kernel flag;
+ *   - Install: from the preview, high risk (two approvers, never the
+ *     requester), the plan carrying the manifest and its hash; a duplicate
+ *     request refused; the worker installs through the library's argv with
+ *     the bandwidth limit and the package database verifies it; the history
+ *     per package;
+ *   - Verify installation: a scan that reads the package database;
+ *   - transaction_changed: the same kind of install on a computer whose
+ *     transaction moved runs nothing, is refused, and offers Retry safely,
+ *     which is a new preview;
+ *   - an install from a preview whose package is no longer approved is
+ *     refused (NOT_APPROVED);
+ *   - cross-customer: another customer's owner cannot read, request or
+ *     install on this device.
+ *
+ * What it proves is SIMULATED behaviour: the worker is the simulator, as
+ * this user, over transcribed package-manager output; no Linux machine and
+ * no package manager ran here.
+ */
+import { PrismaClient } from '@prisma/client';
+import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import argon2 from 'argon2';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(here, '..', 'dist');
+const FIXTURES = path.resolve(here, '..', '..', '..', 'tools', 'windows-installer', 'internal', 'linuxpkg', 'testdata');
+const FX = (s) => path.join(FIXTURES, s);
+
+const DB = process.env.DATABASE_URL ?? '';
+const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
+if (!/scratch|test/.test(dbName)) {
+  console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`);
+  process.exit(2);
+}
+const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
+if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
+const PORT = Number(process.env.LP_API_PORT ?? 5081);
+const SIGNER_PUBLIC = Number(process.env.LP_SIGNER_PUBLIC_PORT ?? 5082);
+const SIGNER_INTERNAL = Number(process.env.LP_SIGNER_INTERNAL_PORT ?? 5083);
+if ([PORT, SIGNER_PUBLIC, SIGNER_INTERNAL].some((p) => [3000, 3001, 443, 3201, 3202, 4000, 4001].includes(p))) { console.error('refusing a production port'); process.exit(2); }
+const API = `http://127.0.0.1:${PORT}/api/v1`;
+const ORIGIN = `http://127.0.0.1:${SIGNER_PUBLIC}`;
+const prisma = new PrismaClient();
+await confirmEverythingAsks(prisma);
+const sfx = randomBytes(3).toString('hex');
+const PW = 'linux-packages-e2e-password-123';
+
+let pass = 0, fail = 0; const failures = [];
+const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
+const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const mgmtId = () => `rm-${randomBytes(16).toString('hex')}`;
+const work = mkdtempSync(path.join(tmpdir(), 'rem0te-lp-'));
+const V = '3.0.15-1~deb12u1';
+
+// ── The release machine ─────────────────────────────────────────────────────
+const keys = path.join(work, 'keys'); mkdirSync(keys);
+const repo = path.join(work, 'repo');
+const files = path.join(work, 'files'); mkdirSync(files);
+const signerDir = path.join(work, 'signer'); mkdirSync(signerDir, { mode: 0o700 });
+const rel = (...a) => execFileSync(BIN, a, { encoding: 'utf8' });
+const signerCli = (args) => spawnSync(process.execPath, [path.join(dist, 'approval-signer', 'main.js'), ...args], { encoding: 'utf8', env: { ...process.env, APPROVAL_SIGNER_DIR: signerDir } });
+for (const k of ['r1', 'r2', 'r3', 'targets', 'snapshot', 'timestamp']) rel('keygen', '-out', path.join(keys, `${k}.pem`));
+rel('init', '-repo', repo, '-root-key', path.join(keys, 'r1.pem'), '-root-key', path.join(keys, 'r2.pem'), '-root-key', path.join(keys, 'r3.pem'),
+  '-root-threshold', '2', '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'));
+const slot = Buffer.concat([Buffer.from('REM0TE_INST_URL:'), Buffer.alloc(240)]);
+writeFileSync(path.join(files, 'agent.exe'), Buffer.concat([Buffer.from('MZ stand-in signed agent 0.259 '), randomBytes(64), slot]));
+const workerBin = Buffer.concat([Buffer.from('\x7fELF stand-in rem0te-linux-worker 0.259 '), randomBytes(64)]);
+writeFileSync(path.join(files, 'worker-amd64'), workerBin);
+const WORKER_SHA = sha(workerBin);
+const kg = signerCli(['keygen']);
+if (kg.status !== 0) throw new Error(`signer keygen: ${kg.stderr}`);
+writeFileSync(path.join(files, 'approval-keys.json'), kg.stdout);
+rel('release', '-repo', repo, '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'),
+  '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${path.join(files, 'approval-keys.json')}`,
+  '-add', `linux/amd64/rem0te-linux-worker=${path.join(files, 'worker-amd64')}`);
+
+// ── Processes ───────────────────────────────────────────────────────────────
+const kids = {};
+function start(name, script, env) {
+  const p = spawn(process.execPath, [script, ...(name === 'signer' ? ['serve'] : [])], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  p.log = ''; p.stdout.on('data', (d) => { p.log += d; }); p.stderr.on('data', (d) => { p.log += d; });
+  kids[name] = p; return p;
+}
+async function stop(name) { const p = kids[name]; if (!p || p.exitCode !== null) return; await new Promise((r) => { p.once('exit', r); p.kill('SIGTERM'); }); }
+const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORIGIN: ORIGIN, APPROVAL_RP_ID: '127.0.0.1', APPROVAL_PUBLIC_PORT: String(SIGNER_PUBLIC), APPROVAL_INTERNAL_PORT: String(SIGNER_INTERNAL) };
+delete signerEnv.DATABASE_URL;
+const apiEnv = {
+  ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
+  MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
+  JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
+  ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
+  VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
+};
+async function waitUp(url, name) {
+  for (let i = 0; i < 120; i++) { try { const r = await fetch(url); if (r.status < 500) return; } catch { /* not yet */ } await sleep(300); }
+  throw new Error(`${name} did not come up:\n${kids[name]?.log.slice(-3000)}`);
+}
+
+// ── HTTP helpers ────────────────────────────────────────────────────────────
+async function req(method, p, { s, body, business } = {}) {
+  await sleep(40);
+  const h = { 'content-type': 'application/json', 'x-forwarded-for': ip() };
+  if (s) h.cookie = s.cookie + (s.stepUp ? `; step_up=${s.stepUp}` : '');
+  if (business) h['x-rem0te-business'] = business;
+  const r = await fetch(`${API}${p}`, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text(); let j; try { j = JSON.parse(text); } catch { j = text; }
+  return { status: r.status, body: j, setCookie: r.headers.get('set-cookie') ?? '' };
+}
+async function login(email) {
+  const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip() }, body: JSON.stringify({ email, password: PW }) });
+  const m = (r.headers.get('set-cookie') ?? '').match(/access_token=([^;]+)/);
+  if (r.status !== 200 || !m) throw new Error(`login ${email}: ${r.status} ${await r.text()}`);
+  return { cookie: `access_token=${m[1]}` };
+}
+async function stepUp(s) {
+  const r = await req('POST', '/auth/step-up', { s, body: { password: PW } });
+  const m = r.setCookie.match(/step_up=([^;]+)/);
+  if (r.status !== 200 || !m) throw new Error(`step-up: ${r.status} ${JSON.stringify(r.body)}`);
+  return { ...s, stepUp: m[1] };
+}
+const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code;
+// Never log a device secret: the bodies below carry one, the answers never do.
+const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 500).replace(/[A-Za-z0-9_-]{40,}/g, '…')}`;
+const sj = async (url, init = {}) => { const r = await fetch(url, init); let b = null; try { b = await r.json(); } catch { /* html */ } return { status: r.status, body: b }; };
+const signerPost = (id, p, body) => sj(`${ORIGIN}/approve/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+async function approve(jobId, who) {
+  const c = await signerPost(jobId, '/challenge', { decision: 'approve', role: 'approver' });
+  if (c.status !== 200) return c;
+  return signerPost(jobId, '/decide', { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) });
+}
+
+// ── A simulated headless Linux computer ─────────────────────────────────────
+let keysFile;
+function computer(name, { managementId = mgmtId(), secret = randomBytes(32).toString('base64url') } = {}) {
+  const dir = path.join(work, `pc-${name}`);
+  mkdirSync(path.join(dir, 'state'), { recursive: true });
+  const conf = path.join(dir, 'rem0te-agent.conf');
+  writeFileSync(conf, `API_BASE=${API}\nMANAGEMENT_ID=${managementId}\n`);
+  const secretFile = path.join(dir, 'rem0te-agent.secret');
+  writeFileSync(secretFile, secret); chmodSync(secretFile, 0o600);
+  return { name, dir, conf, secretFile, state: path.join(dir, 'state'), managementId, secret };
+}
+/** One poll of the worker's own code, its packages on a fixture machine. Polls are a second apart: a scan is dated to the second. */
+async function workerPoll(pc, scenario) {
+  await sleep(1100);
+  const p = spawnSync(SIM, ['linux-worker', '-conf', pc.conf, '-secret-file', pc.secretFile, '-rot-dir', path.join(pc.dir, 'rot'), '-state', pc.state,
+    '-keys', keysFile, '-self-sha', WORKER_SHA, '-arch', 'amd64', '-pkg-fixture', FX(scenario)], { encoding: 'utf8' });
+  try { return JSON.parse(p.stdout.trim()); } catch { return { crashed: p.status, err: (p.stderr ?? '').slice(-800), ran: [] }; }
+}
+const claim = (body) => req('POST', '/enrollment/claim', { body });
+const ACTIONS = ['linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1'];
+const poll = (pc) => req('POST', '/enrollment/worker/poll', { body: { managementId: pc.managementId, agentSecret: pc.secret, workerVersion: '0.259.0', workerSha256: WORKER_SHA, arch: 'amd64', actions: ACTIONS, actionResults: [] } });
+const changedPackages = (out) => (out.pkgCommands ?? []).filter((c) => c.changesPackages).map((c) => c.argv.join(' '));
+
+const created = { businesses: [], users: [] };
+
+async function all() {
+  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
+  if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
+  const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
+
+  section('Fixtures (synthetic): Acme and Globex, one owner each, two approvers on the signer');
+  const acme = await prisma.customer.create({ data: { tenantId: tenant.id, name: `LP Acme ${sfx}` } });
+  const globex = await prisma.customer.create({ data: { tenantId: tenant.id, name: `LP Globex ${sfx}` } });
+  created.businesses.push(acme.id, globex.id);
+  const hash = await argon2.hash(PW, { type: argon2.argon2id });
+  const mkUser = async (tag, extra = {}) => { const u = await prisma.user.create({ data: { email: `lp-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'LP', lastName: tag, status: 'ACTIVE', ...extra } }); created.users.push(u.id); return u; };
+  const owen = await mkUser('owen-acme-owner'), ola = await mkUser('ola-acme-owner'), bob = await mkUser('bob-globex-owner');
+  const olivia = await mkUser('olivia-approver', { platformPermissions: ['technicians:manage'] });
+  const percy = await mkUser('percy-approver', { platformPermissions: ['technicians:manage'] });
+  await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id, capabilities: [] } });
+  await prisma.membership.create({ data: { userId: bob.id, tenantId: tenant.id, customerId: globex.id, roleId: roleOwner.id, capabilities: [] } });
+  // A second Acme owner decides the package approvals (0.258: never the requester's own).
+  await prisma.membership.create({ data: { userId: ola.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id, capabilities: [] } });
+  const pk = { olivia: syntheticPasskey({ userId: olivia.id, name: 'LP olivia' }), percy: syntheticPasskey({ userId: percy.id, name: 'LP percy' }) };
+  for (const [u, k] of [[olivia, pk.olivia], [percy, pk.percy]]) {
+    await prisma.userMfaMethod.create({ data: { userId: u.id, type: 'WEBAUTHN', isActive: true, credentialId: k.credentialId, publicKey: Buffer.from(k.publicKey, 'base64url'), signCount: 0, name: 'Test key' } });
+  }
+  check(true, `two customers, four people; temp ${work}`);
+
+  start('signer', path.join(dist, 'approval-signer', 'main.js'), signerEnv);
+  start('api', path.join(dist, 'main.js'), apiEnv);
+  await waitUp(`http://127.0.0.1:${SIGNER_INTERNAL}/internal/v1/keys`, 'signer');
+  await waitUp(`${API}/health`, 'api');
+  const S = { owen: await login(owen.email), bob: await login(bob.email), ola: await login(ola.email), olivia: await login(olivia.email), percy: await login(percy.email) };
+  for (const who of ['olivia', 'percy']) {
+    const list = await req('GET', '/auth/passkeys', { s: S[who] });
+    const mine = (list.body?.data ?? list.body ?? [])[0];
+    const add = signerCli(['roster', 'add', '--export', mine.approvalExport, '--approve', '*', '--confirm-fingerprint', mine.approvalFingerprint]);
+    if (add.status !== 0) throw new Error(`roster add: ${add.stderr}`);
+  }
+  {
+    const metas = readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
+    const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
+    const t = targets.signed.targets['approval/keys.json'];
+    keysFile = path.join(work, 'keys.json');
+    writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+  }
+  S.owenF = await stepUp(S.owen); S.bobF = await stepUp(S.bob);
+  const mint = async (s, businessId) => {
+    const r = await req('POST', '/enrollment/tokens', { s, body: { businessId } });
+    if (r.status !== 201 && r.status !== 200) throw new Error(`token: ${msg(r)}`);
+    return r.body.data.token;
+  };
+  const A = computer('lp-acme-db01');
+  {
+    const r = await claim({ token: await mint(S.owenF, acme.id), managementId: A.managementId, hostname: A.name, platform: 'linux', agentSecret: A.secret });
+    A.id = r.body?.data?.endpoint?.id;
+    check(r.status === 200 && !!A.id, 'Acme\'s headless Linux computer enrolled', msg(r));
+  }
+  const view = (s = S.owen, business = acme.id) => req('GET', `/endpoints/${A.id}/linux-packages`, { s, business });
+  const txn = async (id) => (await req('GET', `/linux-packages/transactions/${id}`, { s: S.owen, business: acme.id })).body?.data;
+  const asked = (r) => r.body?.data?.id ?? r.body?.data?.txn?.id;
+  const jobRow = async (id) => (id ? prisma.actionJob.findUnique({ where: { id } }) : null);
+  const jobOf = async (txnId) => (txnId ? (await prisma.linuxPackageTxn.findUnique({ where: { id: txnId } }))?.jobId : undefined);
+
+  section('Controls: drawn only when they work, with the reason in words otherwise');
+  {
+    const v = await view();
+    const c = v.body?.data?.controls;
+    check(v.status === 200 && c?.scan?.available === false && /worker/i.test(c.scan.why ?? '') && c.install?.available === false,
+      'before the worker reports: Scan now is not available, and says the worker has not checked in', msg(v));
+    await poll(A);
+    const v2 = await view();
+    const c2 = v2.body?.data?.controls;
+    check(c2?.scan?.available === true && c2.refresh?.available === true && c2.preview?.available === false && !!c2.preview.why,
+      'after the worker reports: Scan now and Refresh are available; Preview is not until a signed inventory exists, and says why', JSON.stringify(c2));
+    const g = await req('GET', `/endpoints/${A.id}/linux-packages`, { s: S.bob, business: globex.id });
+    check(g.status === 404 || g.status === 403, 'another customer\'s owner cannot read it', msg(g));
+  }
+
+  section('Scan now: a signed plan; the worker signs and posts its scan; the inventory shows it');
+  {
+    const r = await req('POST', `/endpoints/${A.id}/linux-packages/scan`, { s: S.owenF, business: acme.id, body: { reason: 'weekly scan' } });
+    const id = asked(r);
+    check((r.status === 201 || r.status === 200) && !!id, 'requested', msg(r));
+    const job = await jobRow(await jobOf(id));
+    check(job?.actionId === 'linux.packages.scan' && job.risk === 'low' && job.approvalsRequired === 1 && JSON.stringify(job.params) === '{"mode":"scan"}' && job.status === 'AWAITING_APPROVAL',
+      'a low-risk linux.packages.scan@1 plan, mode scan, awaiting one approval', JSON.stringify({ a: job?.actionId, r: job?.risk, p: job?.params, s: job?.status }));
+    const t0 = await txn(id);
+    check(/awaiting|approval/i.test(t0?.status ?? ''), 'its progress is the server\'s word for it: awaiting approval', JSON.stringify(t0?.status));
+    const g = await req('POST', `/endpoints/${A.id}/linux-packages/scan`, { s: S.bobF, business: globex.id, body: { reason: 'cross-customer' } });
+    check(g.status === 404 || g.status === 403, 'another customer\'s owner cannot request it', msg(g));
+    const a = await approve(job.id, pk.olivia);
+    check(a.status === 200, 'approved once on the signer', JSON.stringify(a.body).slice(0, 200));
+    const out = await workerPoll(A, 'debian12/worker');
+    const ran = out.ran?.[0];
+    check(ran?.outcome === 'succeeded' && ran.linuxPackages?.kind === 'scan' && ran.linuxPackages.scan?.posted === true && changedPackages(out).length === 0,
+      'the worker verified and ran it, posted the signed statement, and changed no package', JSON.stringify(out).slice(0, 600));
+    const inv = await prisma.linuxUpdateInventory.findUnique({ where: { endpointId: A.id } });
+    const rows = await prisma.linuxPackageUpdate.findMany({ where: { endpointId: A.id } });
+    const o = rows.find((x) => x.name === 'openssl');
+    check(inv?.source === 'worker_signed' && inv.pmKind === 'apt' && o?.candidate === V && o.security === true && rows.find((x) => x.name === 'nginx')?.held === true,
+      'the inventory is the worker\'s signed scan: openssl and libssl3 to 3.0.15 (security), nginx held', JSON.stringify(rows.map((x) => [x.name, x.candidate, x.held])));
+    const t1 = await txn(id);
+    check(t1?.status === 'succeeded', 'the transaction reads succeeded', JSON.stringify(t1?.status));
+  }
+
+  section('Approvals for openssl and libssl3 (0.258): requested by the owner, approved by someone else');
+  {
+    const items = ['libssl3', 'openssl'].map((name) => ({ endpointId: A.id, name, arch: 'amd64', version: V }));
+    const r1 = await req('POST', '/linux-updates/decisions', { s: S.owen, business: acme.id, body: { action: 'request', items, reason: 'monthly patching' } });
+    const r2 = await req('POST', '/linux-updates/decisions', { s: S.ola, business: acme.id, body: { action: 'approve', items, reason: 'reviewed' } });
+    check(r1.status === 200 && r2.status === 200 && r2.body?.data?.results?.every((x) => x.ok), 'requested and approved at exactly 3.0.15-1~deb12u1', `${msg(r1)} / ${msg(r2)}`);
+  }
+
+  let P;
+  section('Preview updates (all eligible): the exact transaction, simulated by the worker');
+  {
+    const v = await view();
+    const el = v.body?.data?.eligible;
+    check(el?.count === 2 && el.packages.map((x) => x.name).sort().join(',') === 'libssl3,openssl', 'eligible: the two approved updates, not held nginx', JSON.stringify(el));
+    const r = await req('POST', `/endpoints/${A.id}/linux-packages/preview`, { s: S.owenF, business: acme.id, body: { reason: 'preview the security updates', downloadOnly: false, select: 'all_eligible' } });
+    P = asked(r);
+    check(!!P, 'requested', msg(r));
+    const job = await jobRow(await jobOf(P));
+    check(job?.actionId === 'linux.packages.scan' && job.params?.mode === 'preview' && job.params.downloadOnly === false && job.risk === 'low'
+      && job.params.packages.map((x) => `${x.name}=${x.version}`).sort().join(',') === `libssl3=${V},openssl=${V}`, 'a low-risk scan plan in preview mode naming exactly the approved versions', JSON.stringify(job?.params));
+    const bad = await req('POST', `/endpoints/${A.id}/linux-packages/preview`, { s: S.owenF, business: acme.id, body: { reason: 'preview a held one', downloadOnly: false, select: { packages: [{ name: 'nginx', arch: 'amd64', version: '1.22.1-9+deb12u1' }] } } });
+    check(bad.status === 409 || bad.status === 400, 'a package that is not eligible (held on the device) is refused', msg(bad));
+    await approve(job.id, pk.olivia);
+    const out = await workerPoll(A, 'debian12/worker');
+    const ran = out.ran?.[0];
+    check(ran?.outcome === 'succeeded' && ran.linuxPackages?.kind === 'preview' && /^[0-9a-f]{64}$/.test(ran.linuxPackages.manifestSha256 ?? '') && changedPackages(out).length === 0,
+      'the worker simulated it and returned a manifest; nothing changed', JSON.stringify(out).slice(0, 600));
+    const t = await txn(P);
+    const row = await prisma.linuxPackageTxn.findUnique({ where: { id: P } });
+    check(t?.status === 'succeeded' && row?.manifestSha256 === ran.linuxPackages.manifestSha256 && row.manifest?.ops?.length === 2 && row.manifest.removals.length === 0,
+      'the server checked and stored the exact manifest', JSON.stringify({ s: t?.status, h: row?.manifestSha256 }));
+    check(t?.preview?.ops?.length === 2 && t.preview.ops.every((o) => o.approved === true) && t.preview.dependencies === 0 && t.preview.kernel === false && t.preview.downloadBytes === 2027412 + 1186980 && t.preview.repos?.length >= 1,
+      'the console reads its operations, approvals, dependencies, repositories, size and kernel flag', JSON.stringify(t?.preview).slice(0, 500));
+  }
+
+  let I;
+  section('Install: from the preview, two approvers, the manifest, the package database');
+  {
+    const g = await req('POST', `/linux-packages/transactions/${P}/install`, { s: S.bobF, business: globex.id, body: { reason: 'cross-customer', bandwidthKBps: null } });
+    check(g.status === 404 || g.status === 403, 'another customer\'s owner cannot install this device\'s preview', msg(g));
+    const r = await req('POST', `/linux-packages/transactions/${P}/install`, { s: S.owenF, business: acme.id, body: { reason: 'install the security updates', bandwidthKBps: 500 } });
+    I = asked(r);
+    check(!!I, 'requested', msg(r));
+    const job = await jobRow(await jobOf(I));
+    const preview = await prisma.linuxPackageTxn.findUnique({ where: { id: P } });
+    check(job?.actionId === 'linux.packages.install' && job.risk === 'high' && job.approvalsRequired === 2 && job.params?.bandwidthKBps === 500
+      && job.params.manifest?.manifestSha256 === preview.manifestSha256 && JSON.stringify(job.params.manifest) === JSON.stringify(preview.manifest),
+      'a high-risk install plan (two approvers) carrying the previewed manifest and its hash, exactly', JSON.stringify({ r: job?.risk, n: job?.approvalsRequired, bw: job?.params?.bandwidthKBps }));
+    const dup = await req('POST', `/linux-packages/transactions/${P}/install`, { s: S.owenF, business: acme.id, body: { reason: 'again', bandwidthKBps: null } });
+    check(dup.status === 409 && ['DUPLICATE_TRANSACTION', 'ACTION_PENDING'].includes(code(dup)), 'a second install of the same manifest while the first is pending: refused', msg(dup));
+    const one = await approve(job.id, pk.olivia);
+    const mid = await prisma.actionJob.findUnique({ where: { id: job.id } });
+    check(one.status === 200 && mid.status === 'AWAITING_APPROVAL', 'one approval is not enough', JSON.stringify(mid?.status));
+    await approve(job.id, pk.percy);
+    const out = await workerPoll(A, 'debian12/worker');
+    const ran = out.ran?.[0];
+    const lp = ran?.linuxPackages;
+    check(ran?.outcome === 'succeeded' && lp?.kind === 'install' && lp.verified === true && lp.verifiedBy === 'package-db' && lp.manifestSha256 === preview.manifestSha256,
+      'installed and verified from the package database, naming the approved hash', JSON.stringify(out).slice(0, 700));
+    const ch = changedPackages(out);
+    check(ch.length === 1 && ch[0].startsWith('/usr/bin/apt-get -o Acquire::http::Dl-Limit=500 -o Acquire::https::Dl-Limit=500 -y -q --no-remove -o Dpkg::Options::=--force-confold install --only-upgrade libssl3:amd64=3.0.15-1~deb12u1 openssl:amd64=3.0.15-1~deb12u1'),
+      'exactly one package-changing command: the library\'s argv, pinned, with the bandwidth limit', JSON.stringify(ch));
+    check(lp?.before?.find((x) => x.name === 'openssl')?.version === '3.0.14-1~deb12u2' && lp.after.find((x) => x.name === 'openssl')?.version === V && lp.scan?.posted === true,
+      'before and after from the package database, and a fresh signed scan posted', JSON.stringify({ b: lp?.before, a: lp?.after }));
+    const t = await txn(I);
+    check(t?.status === 'succeeded' && t.result?.verified === true, 'the transaction reads succeeded, verified', JSON.stringify(t?.status));
+    const h = await req('GET', `/endpoints/${A.id}/linux-packages/history?name=openssl&arch=amd64`, { s: S.owen, business: acme.id });
+    const items = h.body?.data?.items ?? h.body?.data ?? [];
+    check(h.status === 200 && Array.isArray(items) && items.some((x) => x.outcome === 'installed' && x.to === V && x.installedAfter === V), 'the history per package records it installed', msg(h));
+  }
+
+  section('Verify installation: a scan that reads the package database');
+  {
+    const r = await req('POST', `/linux-packages/transactions/${I}/verify`, { s: S.owenF, business: acme.id, body: { reason: 'verify the install' } });
+    const id = asked(r);
+    const job = await jobRow(await jobOf(id));
+    check(job?.params?.mode === 'verify' && job.params.packages.length === 2 && job.risk === 'low', 'a low-risk scan plan in verify mode for the install\'s versions', JSON.stringify(job?.params));
+    await approve(job.id, pk.olivia);
+    const out = await workerPoll(A, 'debian12/worker/installed');
+    const ran = out.ran?.[0];
+    check(ran?.outcome === 'succeeded' && ran.linuxPackages?.verified === true && ran.linuxPackages.packages.every((x) => x.ok === true) && changedPackages(out).length === 0, 'verified: both packages at 3.0.15-1~deb12u1', JSON.stringify(ran?.linuxPackages?.packages));
+    const t = await txn(id);
+    check(t?.status === 'succeeded', 'the verification reads succeeded', JSON.stringify(t?.status));
+  }
+
+  let I2;
+  section('transaction_changed: the transaction moved after approval; nothing runs; Retry safely is a new preview');
+  {
+    const r = await req('POST', `/endpoints/${A.id}/linux-packages/preview`, { s: S.owenF, business: acme.id, body: { reason: 'preview again', downloadOnly: false, select: 'all_eligible' } });
+    const P2 = asked(r);
+    await approve(await jobOf(P2), pk.olivia);
+    await workerPoll(A, 'debian12/worker');
+    const ri = await req('POST', `/linux-packages/transactions/${P2}/install`, { s: S.owenF, business: acme.id, body: { reason: 'install again', bandwidthKBps: null } });
+    I2 = asked(ri);
+    const jid = await jobOf(I2);
+    await approve(jid, pk.olivia); await approve(jid, pk.percy);
+    const out = await workerPoll(A, 'debian12/worker/changed');
+    const ran = out.ran?.[0];
+    check(ran?.outcome === 'refused' && ran.reason === 'transaction_changed' && ran.linuxPackages?.changes?.some((c) => /libssl3/.test(c)), 'refused transaction_changed, saying what moved', JSON.stringify(ran).slice(0, 600));
+    check(changedPackages(out).length === 0, 'and no package-changing command ran', JSON.stringify(changedPackages(out)));
+    const t = await txn(I2);
+    check(t?.status === 'refused' && t.offers?.retry?.ok === true && t.offers?.install?.ok !== true && (t.result?.changes ?? []).length > 0, 'the console reads refused, with the changes, and offers Retry safely', JSON.stringify({ s: t?.status, o: t?.offers }));
+    const rr = await req('POST', `/linux-packages/transactions/${I2}/retry`, { s: S.owenF, business: acme.id, body: { reason: 'retry after the change' } });
+    const R = asked(rr);
+    const rjob = R ? await jobRow(await jobOf(R)) : null;
+    const rrow = R ? await prisma.linuxPackageTxn.findUnique({ where: { id: R } }) : null;
+    check(!!R && rrow?.kind === 'preview' && rrow.previewOfId === I2 && rjob?.params?.mode === 'preview', 'Retry safely makes a new preview of the same packages (a new approval follows)', msg(rr));
+    const rr2 = await req('POST', `/linux-packages/transactions/${I}/retry`, { s: S.owenF, business: acme.id, body: { reason: 'retry a success' } });
+    check(rr2.status === 409 || rr2.status === 400, 'Retry safely is refused after a success', msg(rr2));
+
+    section('An approval revoked after the preview: the install is refused (NOT_APPROVED)');
+    await approve(rjob.id, pk.olivia);
+    await workerPoll(A, 'debian12/worker');
+    const ap = await prisma.linuxPackageApproval.findFirst({ where: { endpointId: A.id, name: 'openssl', status: 'approved' } });
+    const rv = await req('POST', '/linux-updates/revoke', { s: S.ola, business: acme.id, body: { ids: [ap.id], reason: 'not this month' } });
+    const ni = await req('POST', `/linux-packages/transactions/${R}/install`, { s: S.owenF, business: acme.id, body: { reason: 'install without approval', bandwidthKBps: null } });
+    check(rv.status === 200 && ni.status === 409 && code(ni) === 'NOT_APPROVED' && /openssl/.test(JSON.stringify(ni.body)), 'refused, naming openssl', msg(ni));
+  }
+}
+
+async function cleanup() {
+  await stop('api'); await stop('signer');
+  try {
+    if (created.businesses.length) {
+      await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
+      const eps = await prisma.endpoint.findMany({ where: { customerId: { in: created.businesses } }, select: { id: true } });
+      const ids = eps.map((e) => e.id);
+      await prisma.deviceClaimToken.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: ids } } });
+      await prisma.endpoint.deleteMany({ where: { id: { in: ids } } });
+      await prisma.membership.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.customer.deleteMany({ where: { id: { in: created.businesses } } });
+    }
+    if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } });
+  } catch (e) { console.error('cleanup:', e.message); }
+  await prisma.$disconnect();
+  rmSync(work, { recursive: true, force: true });
+}
+
+all().catch((e) => { fail++; failures.push(`crashed: ${e.stack ?? e}`); console.error(e); if (kids.api) console.error(kids.api.log.slice(-2500)); if (kids.signer) console.error(kids.signer.log.slice(-1500)); })
+  .finally(async () => {
+    await cleanup();
+    console.log(`\n${fail ? '\x1b[31m' : '\x1b[32m'}${pass} passed, ${fail} failed\x1b[0m`);
+    if (failures.length) { for (const f of failures) console.log(`  - ${f}`); process.exit(1); }
+  });

@@ -30,7 +30,7 @@ check('at most two retries, within 24 hours, 15 minutes apart, never a window un
 const eligible = ACTION_CATALOG.filter((a) => R.retryRefusal(a) === null).map((a) => a.id);
 check('only actions safe to repeat may be retried', ACTION_CATALOG.every((a) => (R.retryRefusal(a) === null) === (a.repeat.safe && a.id !== 'windows.script.run')));
 check('a scheduled restart and a script run are never retried', !eligible.includes('windows.reboot.schedule') && !eligible.includes('windows.script.run'), eligible.join(', '));
-check('twelve actions are eligible (§89\'s safe ones; windows.update.uninstall from 0.252, the read-only linux.health.check from 0.256)', eligible.length === 12, eligible.join(', '));
+check('fifteen actions are eligible (§89\'s safe ones; windows.update.uninstall from 0.252, the read-only linux.health.check from 0.256; 0.259\'s linux.packages scan, refresh and download, never its install)', eligible.length === 15 && !eligible.includes('linux.packages.install'), eligible.join(', '));
 
 // ── the allowance ───────────────────────────────────────────────────────────
 check('an allowance is exactly { max: 1 | 2, withinHours: 24 }',

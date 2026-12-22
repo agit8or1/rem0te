@@ -923,8 +923,22 @@ const SECTIONS: Section[] = [
           that exact version only; a kernel update is approved on its own. Each customer&apos;s approval rules, edited
           from a template, are under{' '}
           <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link>, with the
-          pending approvals. Nothing installs on Linux yet. More in{' '}
+          pending approvals. More in{' '}
           <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
+        </p>
+        <p className="font-medium text-foreground">Linux package actions (0.259)</p>
+        <p>
+          With the Linux management worker on a device, its Patches tab offers Scan now, Refresh repositories,
+          Preview updates, Download, Install selected, Install all eligible, Retry safely and Verify installation.
+          Each one is a signed plan run only once it is approved: a scan, refresh or preview by one approver, a
+          download or install by two. An install is always of an exact previewed transaction built only from
+          approved updates; just before it runs the device checks its package-manager lock (waiting a while, never
+          deleting a lock or stopping a program), disk space, inodes and package database, simulates again and
+          refuses if anything changed. Success means the package database shows every approved version, never only
+          a clean exit. An interrupted or failed install is reported with a recovery procedure for a technician;
+          nothing is repaired automatically. A button that cannot work for a device is not drawn; the reason is
+          said instead. Tested against a simulated worker and transcribed package-manager output only, not yet on a
+          real Linux server.
         </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>

@@ -1,0 +1,15 @@
+{
+ "source": "Transcribed by hand (dpkg 1.21 output format), NOT recorded; overlays debian12/worker. After the install: the package database shows openssl and libssl3 at 3.0.15-1~deb12u1.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "out": "../out/dpkg-after.txt"
+  }
+ ]
+}

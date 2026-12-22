@@ -54,6 +54,7 @@
  * before and after), and a device's Notices and deferrals with seeded
  * deferrals, each state a StatusBadge; axe on each.
  *
+ * 0.259: the Linux package actions (linuxPackagesUi), on the same customer.
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -3287,6 +3288,142 @@ async function linuxUpdatesUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.259 (§261): the Linux management worker's package actions. Seeded once
+ * on f.lx's devices: WEB has no worker (every control says why), WKR has a
+ * worker that reports the four actions but no signed worker build is
+ * published here, so every control again says why in words; and WEB carries
+ * five transactions, each with its ActionJob: a preview awaiting nothing, an
+ * install refused because the transaction changed, an install verified
+ * against the package database, an install whose verification failed (with
+ * its recovery procedure) and an install awaiting approval.
+ */
+async function seedLinuxPackages(f) {
+  const x = f.lx;
+  const wkr = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: x.business.id, name: `LX-${sfx}-WKR`, hostname: `lx-wkr-${sfx}`, platform: 'linux', osVersion: 'Debian 12',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'SERVER', ipAddress: '10.30.0.9',
+    linuxWorkerSha256: 'c'.repeat(64), linuxWorkerArch: 'amd64', linuxWorkerSeenAt: new Date(),
+    linuxWorkerActions: ['linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1'],
+  } });
+  const now = Date.now();
+  const sha = (c) => c.repeat(64);
+  const manifest = (s, downloadOnly = false) => ({
+    schema: 'rem0te-linux-txn/1', endpointId: x.web.id, identity: 'b'.repeat(64), pm: 'apt', os: { id: 'ubuntu', versionId: '22.04' }, arch: 'amd64',
+    repos: [{ id: 'jammy-security', origin: 'Ubuntu', signed: true }],
+    ops: [
+      { op: 'upgrade', name: 'curl', arch: 'amd64', from: '7.81.0-1ubuntu1.15', to: '7.81.0-1ubuntu1.16' },
+      { op: 'install', name: 'libcurl-extra', arch: 'amd64', from: null, to: '7.81.0-1ubuntu1.16' },
+    ],
+    removals: [], kernel: false, downloadOnly, simulatedAt: new Date(now - 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z'), manifestSha256: s,
+  });
+  const empty = { scan: null, refresh: null, manifest: null, manifestSha256: null, downloadBytes: null, changes: [], preflight: [], before: [], after: [], packages: [],
+    verified: null, verifiedBy: null, rebootRequired: null, restartServices: null, recovery: null, bandwidth: null, lockWaitedSec: null };
+  let n = 0;
+  const txn = async (o) => {
+    n++;
+    const id = `uilx${sfx}${n}`.replace(/[^A-Za-z0-9]/g, '').slice(0, 30).padEnd(32, '0');
+    await prisma.actionJob.create({ data: {
+      id, tenantId: f.tenant.id, customerId: x.business.id, endpointId: x.web.id, actionId: `linux.packages.${o.kind === 'preview' || o.kind === 'verify' ? 'scan' : o.kind}`, actionVersion: 1, params: {},
+      reason: o.requestReason, origin: 'technician', via: 'portal', requestedById: f.owner.id, status: o.jobStatus, risk: o.kind === 'install' ? 'high' : 'low', approvalsRequired: o.kind === 'install' ? 2 : 1, customerSignoff: false,
+      notBefore: new Date(now - 3_600_000), notAfter: new Date(now + 3_600_000), plan: {}, digest: 'a'.repeat(64), approvalUrl: o.jobStatus === 'AWAITING_APPROVAL' ? 'https://signer.example.com/approve/ui' : '',
+      ...(o.status !== 'requested' ? { outcome: o.status, resultAt: new Date(now - 600_000) } : {}),
+      targets: { create: [{ endpointId: x.web.id, status: o.targetStatus, ...(o.status !== 'requested' ? { outcome: o.status, resultAt: new Date(now - 600_000) } : {}) }] },
+    } });
+    const t = await prisma.linuxPackageTxn.create({ data: {
+      tenantId: f.tenant.id, customerId: x.business.id, endpointId: x.web.id, jobId: id, kind: o.kind, status: o.status, reason: o.reason ?? null, detail: o.detail ?? null,
+      requestedById: f.owner.id, requestReason: o.requestReason, previewOfId: o.previewOfId ?? null, downloadOnly: false,
+      manifestSha256: o.manifest?.manifestSha256 ?? null, manifest: o.manifest ?? Prisma.DbNull,
+      packages: [{ name: 'curl', arch: 'amd64', version: '7.81.0-1ubuntu1.16' }], downloadBytes: o.manifest ? 400_000n : null, kernel: false,
+      result: o.result ? { ...empty, kind: o.kind, ...o.result } : Prisma.DbNull, createdAt: new Date(now - (10 - n) * 60_000),
+      ...(o.status !== 'requested' ? { completedAt: new Date(now - 600_000) } : {}),
+    } });
+    if (o.items) await prisma.linuxPackageTxnItem.createMany({ data: o.items.map((i) => ({ txnId: t.id, endpointId: x.web.id, customerId: x.business.id, ...i })) });
+    return t;
+  };
+  const pv = await txn({ kind: 'preview', status: 'succeeded', jobStatus: 'SUCCEEDED', targetStatus: 'SUCCEEDED', requestReason: 'UI preview of curl', manifest: manifest(sha('d')),
+    result: { manifest: manifest(sha('d')), manifestSha256: sha('d'), downloadBytes: 400_000 },
+    items: [{ name: 'curl', arch: 'amd64', op: 'upgrade', fromVersion: '7.81.0-1ubuntu1.15', toVersion: '7.81.0-1ubuntu1.16', outcome: 'planned' }] });
+  await txn({ kind: 'install', status: 'refused', jobStatus: 'REFUSED_BY_ENDPOINT', targetStatus: 'REFUSED_BY_ENDPOINT', reason: 'transaction_changed', detail: 'the re-simulation differs from the approved transaction', requestReason: 'UI install that changed',
+    previewOfId: pv.id, manifest: manifest(sha('e')), result: { manifestSha256: sha('e'), changes: ['op changed: upgrade curl.amd64 7.81.0-1ubuntu1.15 -> 7.81.0-1ubuntu1.16 => upgrade curl.amd64 7.81.0-1ubuntu1.15 -> 7.81.0-1ubuntu1.17'] } });
+  await txn({ kind: 'install', status: 'succeeded', jobStatus: 'SUCCEEDED', targetStatus: 'SUCCEEDED', requestReason: 'UI install verified', previewOfId: pv.id, manifest: manifest(sha('f')),
+    result: { manifestSha256: sha('f'), verified: true, verifiedBy: 'package-db', rebootRequired: false, restartServices: ['nginx.service'],
+      before: [{ name: 'curl', arch: 'amd64', version: '7.81.0-1ubuntu1.15' }], after: [{ name: 'curl', arch: 'amd64', version: '7.81.0-1ubuntu1.16' }],
+      packages: [{ name: 'curl', arch: 'amd64', want: '7.81.0-1ubuntu1.16', installed: '7.81.0-1ubuntu1.16', ok: true }] },
+    items: [{ name: 'curl', arch: 'amd64', op: 'upgrade', fromVersion: '7.81.0-1ubuntu1.15', toVersion: '7.81.0-1ubuntu1.16', outcome: 'installed', installedAfter: '7.81.0-1ubuntu1.16' }] });
+  await txn({ kind: 'install', status: 'failed', jobStatus: 'FAILED', targetStatus: 'FAILED', reason: 'verification_failed', requestReason: 'UI install not verified', previewOfId: pv.id, manifest: manifest(sha('9')),
+    result: { manifestSha256: sha('9'), verified: false, verifiedBy: 'package-db', recovery: { state: 'failed', procedure: 'docs/linux-updates.md#recovery-apt' },
+      packages: [{ name: 'curl', arch: 'amd64', want: '7.81.0-1ubuntu1.16', installed: '7.81.0-1ubuntu1.15', ok: false }] } });
+  await txn({ kind: 'install', status: 'requested', jobStatus: 'AWAITING_APPROVAL', targetStatus: 'PENDING', requestReason: 'UI install waiting', previewOfId: pv.id, manifest: manifest(sha('8')) });
+  return { wkr };
+}
+
+async function linuxPackagesUi(browser, f, vp, theme, label) {
+  const x = f.lx;
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} linux packages`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, Linux package actions)`, theme);
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const actionWord = /^(Scan now|Refresh repositories|Preview updates|Install selected|Install all eligible|Download|Request installation)$/;
+
+    for (const [dev, who] of [[x.web, 'a device with no worker'], [f.lxp.wkr, 'a device whose worker build is not the published one']]) {
+      await go(page, `/endpoints/${dev.id}?tab=patches`);
+      const card = page.getByTestId('linux-package-actions');
+      await card.waitFor({ timeout: 20_000 }).catch(() => {});
+      const t = await text(card);
+      const buttons = await card.getByRole('button').allInnerTexts();
+      check(await card.isVisible() && !buttons.some((b) => /^(Scan now|Refresh repositories|Install all eligible|Install selected)$/.test(b.trim())), `${L}: ${who}: no scan, refresh or install button is drawn`, JSON.stringify(buttons));
+      const why = await card.getByTestId('linux-package-unavailable').innerText().catch(() => '');
+      check(['Scan now:', 'Refresh repositories:', 'Preview updates:', 'Download:', 'Install:'].every((w) => why.includes(w)) && why.split('\n').every((l) => l.replace(/^[^:]*:/, '').trim().length > 10),
+        `${L}: ${who}: each unavailable action says why in words`, why.slice(0, 600));
+      check(!/%/.test(t), `${L}: ${who}: no percentage anywhere`, t.slice(0, 300));
+      if (dev === x.web) {
+        const rows = card.getByTestId('linux-txn');
+        check(await rows.count() === 5, `${L}: the device's five package actions are listed`, String(await rows.count()));
+        const statuses = await card.locator('[data-testid="linux-txn"] > div:first-child [data-tone]').allInnerTexts();
+        check(['Succeeded', 'Refused by the device', 'Failed', 'Awaiting approval'].every((w) => statuses.includes(w)), `${L}: each status is a StatusBadge with a word`, JSON.stringify(statuses));
+        const changed = card.locator('[data-testid="linux-txn"][data-status="refused"]');
+        const ct = await text(changed);
+        check(/changed since it was approved/.test(ct) && /new approval/.test(ct) && /1\.17/.test(ct), `${L}: a transaction_changed install shows what changed and that a new approval is needed`, ct.slice(0, 400));
+        const ok = card.locator('[data-testid="linux-txn"][data-status="succeeded"][data-kind="install"]');
+        const ot = await text(ok);
+        check(/Verified against the package database: yes/.test(ot) && /7\.81\.0-1ubuntu1\.16/.test(ot) && /Installed/.test(ot) && /nginx\.service/.test(ot), `${L}: a verified install shows each package's approved and installed version and the services to restart`, ot.slice(0, 400));
+        const bad = card.locator('[data-testid="linux-txn"][data-status="failed"]');
+        const link = bad.getByRole('link', { name: 'recovery procedure' });
+        check(await link.isVisible().catch(() => false) && (await link.getAttribute('href')) === '/docs/linux-updates#recovery-apt' && /Not installed/.test(await text(bad)),
+          `${L}: a failed verification links the technician's recovery procedure`, await text(bad));
+        const wait = card.locator('[data-testid="linux-txn"][data-status="awaiting_approval"]');
+        check(await wait.getByRole('link', { name: 'Open on the approval signer' }).isVisible().catch(() => false), `${L}: an install awaiting approval links the approval signer`);
+        const pv = card.locator('[data-testid="linux-txn"][data-kind="preview"]');
+        const pt = await text(pv);
+        check(/New dependency/.test(pt) && /jammy-security \(signed\)/.test(pt) && /dddddddddddddddd/.test(pt), `${L}: a preview lists its operations, the new dependency, its repositories and the transaction`, pt.slice(0, 500));
+        const pvButtons = await pv.getByRole('button').allInnerTexts();
+        const pvWhy = await text(pv);
+        check(pvButtons.some((b) => actionWord.test(b.trim())) || /Request installation:/.test(pvWhy), `${L}: a preview either offers its installation or says why not`, JSON.stringify(pvButtons) + pvWhy.slice(-300));
+        await axe('the device\'s package actions');
+        await shot(page, `${label}-linux-package-actions`);
+      }
+      await cleanCheck(page, `${L} ${who}`);
+    }
+    await go(page, '/patching/linux');
+    await page.locator('#linux-customer').selectOption(x.business.id).catch(() => {});
+    await settled(page);
+    const cust = page.getByTestId('linux-package-customer');
+    await cust.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ctt = await text(cust);
+    check(/Install all eligible/.test(ctt) && (await cust.getByTestId('linux-txn').count()) >= 5 && /Awaiting approval/.test(ctt), `${L}: Patching → Linux lists the customer's package actions and offers Install all eligible for chosen devices`, ctt.slice(0, 400));
+    check((await cust.getByRole('button', { name: 'Install all eligible' }).isDisabled()), `${L}: Install all eligible needs a chosen device`);
+    await axe('the customer\'s package actions');
+    if (vp === 'phone') await noSideScroll(page, `${L} Linux patching`);
+    await cleanCheck(page, `${L} Linux patching`);
+  } finally { await ctx.close(); }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -3958,7 +4095,7 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -4042,6 +4179,7 @@ async function combo(browser, f, vp, theme) {
     await appLifecycleUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);
     await linuxUpdatesUi(browser, f, vp, theme, label);
+    await linuxPackagesUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -8545,6 +8683,7 @@ async function main() {
   f.eos = await seedAppLifecycle(f);
   f.un = await seedUserNotices(f);
   f.lx = await seedLinuxUpdates(f);
+  f.lxp = await seedLinuxPackages(f);
   if (process.env.UI_HOLD === '1') {
     // Debugging only: leave the stack and fixtures up until interrupted.
     console.log(`  holding: ${WEB}  admin ${f.admin.email} / owner ${f.owner.email}  password in UI_HOLD_PW_FILE`);

@@ -422,6 +422,23 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       revoke: 'service',
     },
   },
+  LinuxPackagesController: {
+    why: '0.259 (§261): LinuxPackagesService checks scope on every call (assertEndpointInScope with computers:view, a transaction through its device, a customer through assertBusinessInScope and the visible devices), and every request is a plan made by ActionsService.createPlan, which decides access level, containment, worker readiness and one-at-a-time per device.',
+    routes: {
+      endpoint: 'service',
+      history: 'service',
+      scan: 'service',
+      refresh: 'service',
+      preview: 'service',
+      previewMany: 'service',
+      forCustomer: 'service',
+      get: 'service',
+      install: 'service',
+      download: 'service',
+      verify: 'service',
+      retry: 'service',
+    },
+  },
   KbHoldController: {
     why: 'KbHoldService checks scope, capability and the step-up on every call.',
     routes: {

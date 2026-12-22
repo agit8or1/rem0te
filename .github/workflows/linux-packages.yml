@@ -17,6 +17,16 @@ name: Linux package managers
 # /.dockerenv). Every command the library ran is kept as evidence and as
 # material for recorded fixtures (testdata/README.md).
 #
+# 0.259 (§261, pm.linux-worker-real-distros): the same binary also runs
+# TestRealWorkerInstallPath (real_worker_test.go), in a fresh container of the
+# same image so the two results are independent: a linux.packages.install@1
+# plan signed in the container with a key made there, run through
+# internal/action (signature, catalog, target, window, artifact, two
+# approvers) and the worker's package bridge (internal/linuxworker): the
+# preview's manifest, the preflight, the re-simulation, the package manager
+# through the library's argv, and the package-database verification. Its
+# own result is linuxpkg-worker-<image>.
+#
 # A container in CI is automated testing, never a lab or production machine.
 # An image where no older version of any candidate package exists reports
 # WARNING with the install round-trip NOT RUN, never PASS. Not a required
@@ -93,7 +103,21 @@ jobs:
             -e LINUXPKG_REAL_CONTAINER=1 \
             -e LINUXPKG_RECORD_DIR=/out/record \
             -e LINUXPKG_RESULT=/out/gate-result.json \
-            "$IMAGE" /linuxpkg.test -test.run '^TestReal' -test.v -test.timeout 25m
+            "$IMAGE" /linuxpkg.test -test.run '^TestRealPackageManager$' -test.v -test.timeout 25m
+      - name: Worker install path in a fresh container
+        id: worker
+        if: ${{ always() && steps.build.outcome == 'success' && steps.pull.outcome == 'success' }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/tools/windows-installer/internal/linuxpkg:/pkg:ro" \
+            -v "$RUNNER_TEMP/linuxpkg.test:/linuxpkg.test:ro" \
+            -v "$RUNNER_TEMP/out:/out" \
+            -w /pkg \
+            -e LINUXPKG_REAL_CONTAINER=1 \
+            -e LINUXPKG_WORKER_RESULT=/out/worker-result.json \
+            "$IMAGE" /linuxpkg.test -test.run '^TestRealWorkerInstallPath$' -test.v -test.timeout 25m
       - name: Result
         if: ${{ always() }}
         env:
@@ -103,6 +127,15 @@ jobs:
           PULL: ${{ steps.pull.outcome }}
           REAL: ${{ steps.real.outcome }}
         run: node scripts/check-result.mjs --check "linuxpkg-real-$NAME" --tool "$IMAGE" --install "build=$BUILD" --install "pull=$PULL" --step "real=$REAL" --gate-result "$RUNNER_TEMP/out/gate-result.json" --out "$RUNNER_TEMP/out/check-result.json"
+      - name: Worker install path result
+        if: ${{ always() }}
+        env:
+          NAME: ${{ matrix.name }}
+          IMAGE: ${{ matrix.image }}
+          BUILD: ${{ steps.build.outcome }}
+          PULL: ${{ steps.pull.outcome }}
+          WORKER: ${{ steps.worker.outcome }}
+        run: node scripts/check-result.mjs --check "linuxpkg-worker-$NAME" --tool "$IMAGE" --install "build=$BUILD" --install "pull=$PULL" --step "worker=$WORKER" --gate-result "$RUNNER_TEMP/out/worker-result.json" --out "$RUNNER_TEMP/out/worker-check-result.json"
       - name: Keep the evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

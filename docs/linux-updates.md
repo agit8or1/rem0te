@@ -6,10 +6,12 @@ Release 0.258 (*Keel*) adds three things for Linux devices:
 - **approval rules**, which each customer edits from a template;
 - **package approvals** that people request and decide.
 
-This is the server and console half of Linux patch management. **Nothing here
-installs, downloads, refreshes, scans or restarts anything on a Linux device.**
-Those actions come with the Linux management worker's signed plans in a later
-release, and the console shows no button for them until they work.
+This is the server and console half of Linux patch management. Release 0.259
+(*Plumb*) wires the package library into signed actions: **Scan now**,
+**Refresh repositories**, **Preview updates**, **Download**, **Install** and
+**Verify installation** run on the Linux management worker through approved,
+signed plans ([Signed package actions](#signed-package-actions-0259)). Nothing
+restarts or reboots a device yet; that, and scheduling, are their own releases.
 
 ## Where the inventory comes from
 
@@ -206,10 +208,195 @@ transaction that makes it:
 Each row records the version, the repository, the reason and, for an
 approval, who requested it.
 
-**What an approval does in this release:** it records the decision. Installing
-an approved version needs the worker's signed install plan (a later release).
-That plan is bound to the exact transaction, and the approval signer still
-signs it.
+**What an approval does:** it records the decision, for one exact version.
+From 0.259 an install names only approved versions, through a signed plan
+bound to the exact transaction, which the approval signer still signs
+([Signed package actions](#signed-package-actions-0259)).
+
+## Signed package actions (0.259)
+
+The Linux management worker (opt-in, `install.sh --worker`,
+[connecting](connecting.md)) runs four catalog actions. Each is requested from
+the device's **Patches** tab (the Linux updates card) or **Patching → Linux
+patching**, becomes a plan the approval signer signs, and runs only after the
+worker verifies the plan: the signature, the catalog, this computer's
+endpoint id and enrolment identity, the window, the worker build, the
+approvals, the signed pause and the revocations (`internal/action`, the same
+verifier the Windows agent runs). There is no other way to run them.
+
+| Action | Risk | What it does |
+|---|---|---|
+| `linux.packages.scan@1`, mode `scan` | low (1 approver) | Detects the system, scans, signs the `rem0te-linux-scan/1` statement and posts it to `POST /linux-updates/scan`. **Scan now.** |
+| `linux.packages.scan@1`, mode `preview` | low | Scans, then **simulates** the named packages at their versions and returns the exact `rem0te-linux-txn/1` manifest and its `manifestSha256`. Changes nothing. **Preview updates**, and the first step of **Install selected** and **Install all eligible**. |
+| `linux.packages.scan@1`, mode `verify` | low | Scans, then reads the package database for named versions. **Verify installation.** |
+| `linux.packages.refresh@1` | low | Refreshes the repository metadata and reports each repository. **Refresh repositories.** |
+| `linux.packages.download@1` | high (2 approvers) | Stages exactly an approved download-only manifest in the package manager's cache. **Download.** |
+| `linux.packages.install@1` | high (2 approvers) | Installs exactly an approved manifest. **Install.** |
+
+**Why download and install are high.** The programme's contract calls them
+medium, and high when a kernel or protected package is involved or on a
+Proxmox node. A signed plan has two tiers only (one approver or two), so
+medium is folded **up**: every download and install needs two approvers, as a
+Windows update install does. The approval page still says when the manifest
+carries a kernel or protected package, or the device is a Proxmox node.
+
+### Preview: the exact transaction
+
+The preview is a mode of the scan action rather than of the install, so that
+it is low risk and never one flag away from changing anything. The server
+sends the packages that are **eligible now**: reported by the worker's signed
+scan, at the version the device reports, approved (by a person or a rule),
+not held on the device and not excluded. The worker simulates exactly those
+(`apt-get -s install --only-upgrade name:arch=version`, `dnf --assumeno
+upgrade name-version.arch`, `zypper install --dry-run name=version`,
+`apk upgrade --simulate name`), refuses a simulation that would remove a
+package, and returns the manifest.
+
+The server checks the manifest's hash, that it names this device and its
+enrolment identity and removes nothing, and stores it. The console shows its
+operations (installed → new version), the **dependencies** the package
+manager pulls in (new packages), the repositories and whether each is
+signature-checked, the download size, and whether it touches the kernel.
+
+A preview whose package now resolves to a different version than the
+inventory showed is refused (`candidate_changed`): scan again.
+
+### Install: the manifest or nothing
+
+An install is requested from a preview, never from a package list. The
+server refuses it unless every **upgrade** in the manifest is approved now at
+exactly its version, and none is held or excluded (`NOT_APPROVED`, with the
+names). New dependencies are listed and allowed. The plan carries the whole
+manifest and its `manifestSha256`; the approvers sign that.
+
+On the device, in order:
+
+1. The manifest must hash to its `manifestSha256` and name this computer and
+   its enrolment identity (`manifest_invalid`, `manifest_wrong_device`).
+2. **Preflight**, in this order:
+   - **The package manager's lock.** A held lock is waited for, for up to ten
+     minutes, then refused (`pm_locked`). Locks are read from `/proc/locks`
+     and pid files. **A lock file is never deleted and no process is ever
+     signalled.**
+   - **Free space and inodes** on `/` and `/var`, against twice the download
+     size (`insufficient_disk`, `insufficient_inodes`, `disk_unknown`).
+   - **The package database's health** (`dpkg --audit`, `rpmdb --verifydb`;
+     `pm_db_unhealthy`).
+   - **An automatic updater running now** (`competing_updater_active`).
+   The signed pause and the revocations have already been checked by the
+   verifier.
+3. **Holds.** A package held on the device since the approval is refused
+   (`package_held`): a hold is respected, never overridden.
+4. **Re-simulation.** The same request is simulated again and compared with
+   the approved manifest: every operation, version, repository and its
+   signing, the kernel flag and download-only. Any difference refuses with
+   `transaction_changed` and **nothing runs**. The console shows what changed
+   and that a new preview and a new approval are needed.
+5. **The package manager** installs the approved versions, pinned, through
+   the library's fixed argv (no shell). `bandwidthKBps` is applied where the
+   package manager has a limit (APT `Acquire::http::Dl-Limit` and
+   `Acquire::https::Dl-Limit`, DNF `throttle`); Zypper and APK have none, and
+   the result says so. **A running package manager is never killed**: not by
+   a timeout and not when the plan's window closes. The transaction finishes.
+6. **Verification.** The package database is read again. The install
+   succeeds only when it shows every operation's approved version;
+   **the exit code alone never makes an install succeed.** The worker then
+   posts a fresh signed scan.
+
+The result carries `manifestSha256`, each package before and after, whether
+it was verified (`verifiedBy: "package-db"`), the restart requirement and the
+services to restart (as the package manager reports them; null when not
+known), and, when it did not finish cleanly, a recovery procedure (below).
+
+| Outcome | Means |
+|---|---|
+| succeeded | Verified from the package database. |
+| refused | Nothing ran: a preflight, a hold or a changed transaction. **Retry safely** previews again. |
+| failed | The package manager failed (`package_manager_failed`) or the database does not show every approved version (`verification_failed`). The result names the recovery procedure. |
+| uncertain | The worker stopped while the package manager ran (`interrupted`), or the database could not be read afterwards. Never re-run; follow the procedure and reconcile. |
+
+**Download** does the same up to the package manager, which only downloads
+(`--download-only`). It is verified by the later install's re-simulation and
+the package manager's own signature checks, not file by file, and says so.
+
+**Retry safely** is offered only after a refused or failed install or
+download. It makes a **new preview** of the same packages; the new manifest
+needs its own approval. **Verify installation** scans and reads the package
+database for the install's versions.
+
+**One at a time.** A second install or download for the same device while one
+is awaiting approval or running is refused, and so is a second request for
+the same manifest (`DUPLICATE_TRANSACTION`).
+
+**Several devices.** **Install all eligible** on **Patching → Linux patching**
+makes one preview per device: one plan, and one exact manifest, per device. A
+fleet of different distributions or versions therefore has one manifest per
+distribution and version, never a shared one.
+
+## Recovery
+
+These are procedures for a technician to review and run by hand on the
+device. **The worker never runs any of them**: it does not run
+`dpkg --configure -a`, `rpm --rebuilddb`, `zypper verify` or `apk fix`, never
+deletes a lock and never stops a process. A result whose recovery is
+`interrupted` or `failed` names one of the sections below.
+
+Before anything, on every distribution:
+
+1. **Do not kill a package manager that is still running.** Check with
+   `ps -ef | grep -E 'apt|dpkg|dnf|rpm|zypper|apk' | grep -v grep` and wait
+   for it to finish. A held lock (`lslocks`, `fuser -v <lock file>`) means
+   something is still working.
+2. Note what the result says was installed (`before`, `after`, `packages`).
+3. After the repair, run **Verify installation** (or **Scan now**) and
+   reconcile the action (**Reconcile** on the job) with what you found.
+
+### Recovery: APT
+
+For Debian, Ubuntu and Proxmox VE (`apt`, `dpkg`).
+
+1. `dpkg --audit` lists packages left unpacked or half-configured.
+2. If it lists any, review them, then run `dpkg --configure -a`. Answer
+   configuration prompts by keeping the installed configuration unless you
+   know otherwise (the worker installs with `--force-confold`).
+3. Simulate the repair first: `apt-get -s -f install`. If it would **remove**
+   anything, stop and investigate; otherwise run `apt-get -f install`.
+4. Check the versions: `dpkg-query -W <package>`.
+5. Never delete `/var/lib/dpkg/lock*`, `/var/lib/apt/lists/lock` or
+   `/var/cache/apt/archives/lock`.
+
+### Recovery: DNF
+
+For RHEL, Rocky, AlmaLinux and Fedora (`dnf`, `dnf5`, `rpm`).
+
+1. `dnf history info last` shows the last transaction and whether it
+   finished.
+2. `rpmdb --verifydb` checks the database. Only if it fails, copy
+   `/var/lib/rpm` (or `/usr/lib/sysimage/rpm`) aside and run
+   `rpm --rebuilddb`.
+3. `dnf check` lists duplicate packages and broken dependencies. Review
+   `dnf remove --duplicates --assumeno` before running it without
+   `--assumeno`.
+4. Check the versions: `rpm -q <package>`.
+
+### Recovery: Zypper
+
+For SLES and openSUSE Leap.
+
+1. `zypper verify --dry-run` shows what a dependency repair would do. Review
+   it; run `zypper verify` only if it removes nothing you need.
+2. `rpmdb --verifydb` as for DNF.
+3. Check the versions: `rpm -q <package>`; `zypper ps -s` lists services
+   using replaced files.
+
+### Recovery: APK
+
+For Alpine.
+
+1. `apk audit --system` lists changed system files.
+2. `apk fix --simulate` shows what a repair would do; review it before
+   `apk fix`.
+3. Check the versions: `apk info -v | grep <package>`.
 
 ## Routes
 
@@ -224,13 +411,26 @@ signs it.
 | `POST /linux-updates/decisions` | request: `actions:request`; the rest: approver reach |
 | `POST /linux-updates/revoke` | approver reach |
 | `POST /linux-updates/scan` | the device secret, and a statement signed by the pinned key |
+| `GET /endpoints/:id/linux-packages` | View devices on the device: controls (each with its reason), eligible updates, transactions |
+| `GET /endpoints/:id/linux-packages/history?name=&arch=` | View devices: per-package history |
+| `POST /endpoints/:id/linux-packages/scan`, `/refresh`, `/preview` | `actions:request` on the device (a signed plan through the approval signer) |
+| `POST /linux-packages/preview-many` | the same, per device: one plan and one manifest each |
+| `GET /linux-packages/transactions?businessId=`, `GET /linux-packages/transactions/:id` | View devices; the devices you see |
+| `POST /linux-packages/transactions/:id/install`, `/download`, `/verify`, `/retry` | `actions:request` on the device |
 
 ## Known limits
 
-- **No real Linux machine has sent a signed scan.** The worker that signs one
-  ships in its own release. Testing is automated: a unit suite, and an
-  end-to-end suite on a scratch database with statements signed by a test
-  key. Readiness is none (`pm.linux-scan-real-machine`).
+- **No real Linux machine has sent a signed scan or run a package action.**
+  From 0.259 the worker signs and posts its scan and installs approved
+  manifests, but that has run only in the simulator over transcribed APT and
+  dpkg output, and the real-distro CI job has not run on GitHub. Readiness is
+  none (`pm.linux-scan-real-machine`, `pm.linux-worker-real-distros`).
+- **Download and install need two approvers** (`pm.linux-medium-approval-tier`).
+- **The package-level result is not signed**; its outcome is, and so is the
+  fresh scan after an install (`pm.linux-txn-result-signature`).
+- **A download is not checked file by file** (`pm.linux-download-cache-verify`).
+- **No scheduling, rings, restarts or reboots** here: those are their own
+  releases.
 - **Trust on first use.** The first statement for an enrolment identity pins
   its key. Anyone who held the device secret before the worker first
   reported could pin their own key; the device secret is what authenticates

@@ -414,6 +414,8 @@ jobs:
       # approval bound to its exact version and never the requester's own.
       - name: Linux update tests
         run: node apps/api/scripts/unit-linux-updates.mjs
+      - name: Linux package action tests
+        run: node apps/api/scripts/unit-linux-packages.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -2033,6 +2035,17 @@ jobs:
       # (txn_test.go); and no shell, the absolute-path allowlist, token
       # validation and the forced environment (runner_test.go). The real
       # package managers run in .github/workflows/linux-packages.yml.
+      # And the Linux worker's package actions (0.259, §261): the transaction
+      # steps over fixtures: the exact manifest, transaction_changed and a
+      # new dependency after approval running nothing, a held package, too
+      # little disk, a lock waited for then refused, a failed package
+      # manager, exit 0 contradicted by the package database, an interrupted
+      # install, a repository failure and security-only filtering
+      # (internal/linuxpkg/txnrun_test.go); the closed parameters, risk,
+      # two approvers and an interrupted install never re-run
+      # (internal/action/linuxpkgs_test.go); and the worker's bridge posting
+      # the signed scan and installing a previewed manifest
+      # (internal/linuxworker/packages_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

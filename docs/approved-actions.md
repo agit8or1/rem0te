@@ -248,6 +248,10 @@ action, and on every job in the history.
 | `windows.agent.remove` | none | Nothing Rem0te sends can undo it. Reinstall the agent at the device from the device page's reinstall link; it enrols with a new device secret | **No** | A second plan can't reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried |
 | `windows.update.uninstall` | none | Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first) | Yes | The device reads its package list first: once the update is gone, a second run is refused as *not found* and runs nothing |
 | `linux.health.check` | read-only | Nothing to undo: the health check only reads (0.256, the Linux management worker) | Yes | It only reads, so a second run changes nothing the first did not |
+| `linux.packages.scan` | read-only | Nothing to undo: a scan, a preview (a simulation) and a verification only read (0.259) | Yes | It only reads, so a second run changes nothing the first did not |
+| `linux.packages.refresh` | none | Nothing to undo: only the repository metadata changed; no package was installed or removed (0.259) | Yes | Refreshing twice only fetches the same metadata again |
+| `linux.packages.download` | none | Nothing is installed. The downloaded files stay in the package manager's cache until it cleans it (0.259) | Yes | The worker simulates again before every run and downloads only the same transaction |
+| `linux.packages.install` | none | Package managers have no safe automatic downgrade: a technician follows the recovery procedure ([linux-updates.md](linux-updates.md#recovery)) (0.259) | **No** | A second install is previewed and approved again (*Retry safely*), never re-run from the old plan: the transaction may have changed |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.
@@ -674,6 +678,16 @@ taking or breaking one), the package database's own check and the automatic
 updaters that would compete with patching. Anything it cannot read is shown
 as unknown. A Linux device's Actions tab offers only the worker's actions; with
 no worker installed it says so. It has not run on a real Linux server.
+
+## Linux: package actions (0.259)
+
+The worker also runs `linux.packages.scan@1` (scan, preview and verify; low
+risk), `linux.packages.refresh@1` (low), `linux.packages.download@1` and
+`linux.packages.install@1` (high: two approvers). They are requested from the
+device's Patches tab, not the Actions tab, and an install names exactly one
+previewed and approved transaction manifest. See
+[linux-updates.md](linux-updates.md#signed-package-actions-0259). None has run on a
+real Linux server.
 
 ## Script runs (0.34)
 

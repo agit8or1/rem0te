@@ -13,10 +13,18 @@ package main
 //
 //	rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json \
 //	    -self-sha HEX [-arch amd64|arm64] [-rot-dir DIR] [-rustdesk-config FILE]
-//	    [-pause FILE] [-health health.json | -host-root DIR]
+//	    [-pause FILE] [-health health.json | -host-root DIR] [-pkg-fixture DIR]
 //
 // It prints {endpointId, reported, acked, ran} as JSON; the state directory
 // carries the journal and the endpoint pin, as on a real computer.
+//
+// 0.259 (§261): -pkg-fixture names a linuxpkg fixture scenario
+// (internal/linuxpkg/testdata/...); linux.packages.* then run the worker's
+// real package code against it through internal/linuxfixture, which runs
+// no program. Without it the package actions have no machine to act on and
+// fail (no fixture), so the simulator can never touch this host's packages.
+// The output then also carries "pkgCommands": every argv the package code
+// asked for, and whether it would have changed packages.
 
 import (
 	"encoding/json"
@@ -28,6 +36,7 @@ import (
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/action"
 	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxfixture"
 	"github.com/agit8or1/rem0te/windows-installer/internal/linuxhost"
 	"github.com/agit8or1/rem0te/windows-installer/internal/linuxworker"
 )
@@ -49,6 +58,7 @@ func linuxWorkerMain(args []string) int {
 	arch := fs.String("arch", "amd64", "this build's architecture")
 	healthPath := fs.String("health", "", "what the probe reads (action.LinuxHealth JSON)")
 	hostRoot := fs.String("host-root", "", "read health with internal/linuxhost from this fixture tree (runs nothing)")
+	pkgFixture := fs.String("pkg-fixture", "", "a linuxpkg fixture scenario directory the package actions run against (runs nothing)")
 	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
 		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
 		return 2
@@ -114,8 +124,29 @@ func linuxWorkerMain(args []string) int {
 			return b
 		},
 	}
+	var fxRun *linuxfixture.Runner
+	if *pkgFixture != "" {
+		fsys, frun, err := linuxfixture.Load(*pkgFixture)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		o.PkgSys, o.PkgRun, fxRun = fsys, frun, frun
+	} else {
+		// Never this host's package manager.
+		empty := &linuxfixture.Runner{}
+		o.PkgSys, o.PkgRun = linuxfixture.Empty(), empty
+	}
+	o.LockWait, o.LockPoll, o.Sleep = 3*time.Second, time.Second, time.Sleep
 	s, err := linuxworker.PollOnce(o)
 	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran}
+	if fxRun != nil {
+		cmds := []map[string]any{}
+		for _, c := range fxRun.Ran {
+			cmds = append(cmds, map[string]any{"argv": c.Argv(), "changesPackages": c.Install})
+		}
+		out["pkgCommands"] = cmds
+	}
 	if s.Ran == nil {
 		out["ran"] = []action.Result{}
 	}

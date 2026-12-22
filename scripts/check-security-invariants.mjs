@@ -425,8 +425,9 @@ check(
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
   // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
   // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
-  // worker's linux.health.check (§258), the one Linux action.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check'];
+  // worker's linux.health.check (§258), the one Linux action; 0.259 the
+  // worker's four package actions (§261).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -454,7 +455,9 @@ check(
     // 0.250: RustDesk kept or removed, nothing else (§251).
     /ParamsOK:\s+agentRemoveParamsOK,/,
     // 0.252: one KB number, nothing else (§253).
-    /ParamsOK:\s+updateUninstallParamsOK,/];
+    /ParamsOK:\s+updateUninstallParamsOK,/,
+    // 0.259: the Linux package scan's three closed modes, and an approved manifest with its bandwidth (§261).
+    /ParamsOK:\s+linuxScanParamsOK,/, /ParamsOK:\s+linuxTxnParamsOK\((?:true|false)\),/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -505,8 +508,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 13 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 17 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -8068,7 +8071,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252, fifteen from 0.256) says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252, fifteen from 0.256, nineteen from 0.259) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8085,7 +8088,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20935,8 +20938,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const goAct = read(`${W}/internal/action/action.go`);
   const lwk = strip(read(`${W}/internal/linuxworker/worker.go`));
   const linuxEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).filter((e) => /\bLinux: true\b/.test(e));
-  check('§258: the worker\'s catalog is exactly linux.health.check@1, closed, low risk, read only; the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 1 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+  check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only) and, from 0.259, the four package actions §261 checks; the Windows agent and the worker refuse each other\'s actions',
+    // 0.259 (§261) lists the four package actions after it; §261 checks them.
+    linuxEntries.length === 5 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
       && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
       && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
@@ -21153,6 +21157,107 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§260 (0.258)') && md.slice(md.indexOf('§260 (0.258)'), md.indexOf('§260 (0.258)') + 6000).includes('**No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§260 Linux update inventory: verified under the pinned key, unknown never compliant, approvals bound to their version and never one\'s own (0.258)');
+}
+
+{
+  // §261 (0.259): the Linux worker's package actions (pm.linux-packages-*). No shell; an install or a download runs
+  // only the approved manifest's operations, after a preflight and a re-simulation that must match it; success is the
+  // package database's, never an exit code; no lock is deleted and no process killed or a running package manager
+  // aborted; recovery is a technician's procedure the worker names and never runs.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer';
+  const lp = `${W}/internal/linuxpkg`;
+  const txn = strip(read(`${lp}/txnrun.go`));
+  const runner = strip(read(`${lp}/runner.go`));
+  const bridge = strip(read(`${W}/internal/linuxworker/packages.go`));
+  const act = strip(read(`${W}/internal/action/linuxpkgs.go`));
+  const goCat = read(`${W}/internal/action/catalog.go`);
+  const fx = strip(read(`${W}/internal/linuxfixture/fixture.go`));
+  const newGo = { txnrun: txn, bandwidth: strip(read(`${lp}/bandwidth.go`)), installed: strip(read(`${lp}/installed.go`)), refreshrepos: strip(read(`${lp}/refreshrepos.go`)), bridge, act, fixture: fx };
+  const shellish = /"\/bin\/(?:ba|da|a|z)?sh"|"(?:ba|da|a|z)?sh"|"-c"|exec\.Command|exec\.LookPath|os\.StartProcess|syscall\.Exec|syscall\.ForkExec|"os\/exec"/;
+  const shelly = Object.entries(newGo).filter(([, t]) => shellish.test(t)).map(([k]) => k);
+  check('§261: no shell and no process of its own in the package actions: the library, the worker\'s bridge, the action layer and the simulator\'s fixture machine run nothing but the library\'s ExecRunner',
+    shelly.length === 0 && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?exec\.CommandContext\(ctx, c\.Path, c\.Args\.\.\.\)/.test(runner)
+      && !/linuxfixture/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)) && !/linuxfixture/.test(strip(read(`${W}/internal/linuxworker/worker.go`))),
+    `exec or shell in: ${shelly.join(', ')}`);
+  const exe = txn.slice(txn.indexOf(') Execute('), txn.indexOf('\nfunc exitWords('));
+  check('§261: an install or download runs only the approved manifest\'s operations, after the manifest verifies, the preflight in order, the holds and a re-simulation that must match it',
+    inOrder(exe, 'approved.Verify()', 'approved.EndpointID != t.EndpointID', 't.waitForLock()', 'Preflight(h, need, AutoUpdaters(ctx, t.Env))', 't.heldAmong(ctx, upNames)',
+      't.A.Simulate(ctx, SimRequest{Packages: sp})', 'NewManifest(t.meta(approved.DownloadOnly), sim, t.A.Repos(ctx))', 'SameTransaction(approved, fresh)', 'ErrTransactionChange',
+      'ops := OpsFromManifest(approved)', 't.A.DownloadArgv(ops)', 't.A.InstallArgv(ops)', 'WithBandwidth(pm, c, bandwidthKBps)', 't.Env.Run.Run(ctx, c)')
+      && (txn.match(/\.InstallArgv\(/g) ?? []).length === 1 && (txn.match(/\.DownloadArgv\(/g) ?? []).length === 1
+      && !/InstallArgv\(|DownloadArgv\(|\.Run\.Run\(/.test(bridge + act)
+      && /lockRank|preflightRank/.test(txn) && /case ErrPMLocked, ErrLockUnknown:\s*return 0/.test(txn),
+    'internal/linuxpkg/txnrun.go Execute');
+  check('§261: success is the package database\'s: an install succeeds only when every approved version reads back, never on exit 0 alone; the result is closed and bounded',
+    inOrder(exe, 'res := t.Env.Run.Run(ctx, c)', 'after, aerr := ReadInstalled(ctx, t.Env)', 'SameVersion(pm, *pc.Installed, o.To)', 'case ran && allOK:\n\t\tout.Outcome = "succeeded"')
+      && (exe.slice(exe.indexOf('after, aerr := ReadInstalled')).match(/out\.Outcome = "succeeded"/g) ?? []).length === 1
+      && /ErrVerificationFailed/.test(exe) && /an exit code is not success/.test(exe)
+      && /switch r\.Outcome \{\s*case "succeeded", "failed", "refused", "uncertain":\s*default:\s*r\.Outcome, r\.Reason = "failed", "no_outcome"/.test(act),
+    'internal/linuxpkg/txnrun.go / internal/action/linuxpkgs.go');
+  const lockFiles = [txn, bridge, act, newGo.installed, newGo.refreshrepos, newGo.bandwidth];
+  check('§261: no lock deleted, no process signalled, no running package manager aborted (no timeout, no cancellation), and no repair run by the worker',
+    lockFiles.every((t) => !/os\.Remove|syscall\.Kill|unix\.Kill|\.Kill\(|\.Signal\(|Flock\(|FcntlFlock|O_WRONLY|O_RDWR/.test(t))
+      && /p := ProbeLocks\(t\.Env\.Sys, t\.A\.LockFiles\(\)\)/.test(txn)
+      && /if c\.Install \{\s*ctx = context\.WithoutCancel\(ctx\)\s*to = 0\s*\} else \{/.test(runner)
+      && ![txn, bridge, act].some((t) => /--configure|rebuilddb|"verify"\s*,|"fix"|"-f", "install"/.test(t)),
+    'txnrun.go / runner.go / packages.go / linuxpkgs.go');
+  const lEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).filter((e) => /\bLinux: true\b/.test(e));
+  const ent = (id) => lEntries.find((e) => e.includes(`ID: "${id}", Version: 1, MaxTargets: 1, Linux: true,`)) ?? '';
+  check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
+    lEntries.length === 5 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+      && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
+      && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
+      && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
+      && /ParamsOK:\s+linuxTxnParamsOK\(false\),/.test(ent('linux.packages.install')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.install'))
+      && /InterruptedResult: linuxTxnInterrupted\("install"\),/.test(ent('linux.packages.install')) && /Repeatable:\s+false,/.test(ent('linux.packages.install'))
+      && /if rem, ok := m\["removals"\]\.\(\[\]any\); !ok \|\| len\(rem\) != 0 \{/.test(act) && /keysExactly\(m, "schema", "endpointId", "identity", "pm", "os", "arch", "repos", "ops", "removals", "kernel", "downloadOnly", "simulatedAt", "manifestSha256"\)/.test(act)
+      && /a\.InterruptedResult\(j\.Params, o, &r\)\s*r\.Outcome, r\.Reason = "uncertain", "interrupted"/.test(read(`${W}/internal/action/action.go`)),
+    'internal/action/catalog.go / linuxpkgs.go / action.go');
+}
+{
+  // §261 (0.259), the portal half: every package action is a plan createPlan makes, an install names exactly one
+  // previewed manifest of the device with every upgrade approved at exactly its version, the console never adds
+  // these controls to the file §260 pins, and the docs and CI say what ran.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const lps = strip(read('apps/api/src/linux-updates/linux-packages.service.ts'));
+  const lpt = strip(read('apps/api/src/linux-updates/linux-packages.ts'));
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const tsEntry = (name) => { const i = tsCat.indexOf(`export const ${name}: CatalogAction = {`); return i < 0 ? '' : tsCat.slice(i, tsCat.indexOf('\n};', i)); };
+  check('§261: the portal catalog: scan and refresh low, download and install high, one computer, Linux only, never offered to ClientSt0r or the Actions tab',
+    [['LINUX_PACKAGES_SCAN', 'low'], ['LINUX_PACKAGES_REFRESH', 'low'], ['LINUX_PACKAGES_DOWNLOAD', 'high'], ['LINUX_PACKAGES_INSTALL', 'high']].every(([n, r]) => {
+      const e = tsEntry(n);
+      return e && new RegExp(`risk: \\(\\) => '${r}',`).test(e) && /maxTargets: 1,/.test(e) && /platform: 'linux',/.test(e) && /integration: false,/.test(e) && /direct: false,/.test(e);
+    }) && /removals: z\.array\(z\.string\(\)\)\.max\(0\),/.test(tsCat),
+    'apps/api/src/actions/catalog.ts');
+  check('§261: every package action is a plan createPlan makes (nothing writes a job or asks the signer here), audited with its transaction row',
+    (lps.match(/this\.actions\.createPlan\(/g) ?? []).length === 1 && !/signer\.(submit|approve|sign)|actionJob\.create/.test(lps)
+      && inOrder(lps, "code: 'DUPLICATE_TRANSACTION'", 'this.actions.createPlan(', 'this.prisma.$transaction(', "action: 'LINUX_PACKAGES_REQUESTED'"),
+    'apps/api/src/linux-updates/linux-packages.service.ts');
+  const ir = lps.slice(lps.indexOf('  private installRefusal('), lps.indexOf('  async fromPreview('));
+  const fp = lps.slice(lps.indexOf('  async fromPreview('), lps.indexOf('  async verify('));
+  check('§261: an install or download names one completed, fresh preview of this device, its manifest checked, every upgrade approved now at exactly its version and not held or excluded',
+    inOrder(ir, "p.kind !== 'preview' || p.status !== 'succeeded'", 'PREVIEW_STALE', 'manifestProblem(p.manifest, { endpointId: ep.id, identity: ep.identity, downloadOnly })', 'unapprovedOps(', "code: 'NOT_APPROVED'")
+      && inOrder(fp, 'this.installRefusal(', 'if (why) throw', '{ manifest, bandwidthKBps: b.bandwidthKBps }')
+      && /if \(!r \|\| r\.candidate !== o\.to \|\| eligibilityRefusal\(r\)\) out\.push/.test(lpt)
+      && inOrder(lpt.slice(lpt.indexOf('export function eligibilityRefusal(')), "if (r.source !== 'worker_signed') return", 'if (r.held) return', "if (r.state !== 'approved' && r.state !== 'auto_approved') return"),
+    'linux-packages.service.ts installRefusal / fromPreview; linux-packages.ts');
+  const ui = read('apps/web/components/patching/linux-updates.tsx');
+  const pa = strip(read('apps/web/components/patching/linux-package-actions.tsx'));
+  check('§261: the controls live in linux-package-actions.tsx, drawn from the server\'s controls and offers; §260\'s file still draws none',
+    !/>\s*(Install|Download|Scan now|Refresh|Reboot|Restart services|Restart now)\b/.test(ui) && /linuxPackagesApi\./.test(pa) && /controls/.test(pa) && /offers/.test(pa) && !/window\.confirm/.test(pa) && !/\d+\s*%|percent/i.test(pa),
+    'apps/web/components/patching/linux-package-actions.tsx');
+  const md = read('docs/security-invariants.md');
+  const wf = read('.github/workflows/linux-packages.yml');
+  check('§261: CI runs unit-linux-packages and the Go tests; run-e2e.sh runs linux-packages; the real-distro job runs the worker path; the docs say no real machine has installed anything',
+    /run: node apps\/api\/scripts\/unit-linux-packages\.mjs/.test(read('.github/workflows/ci.yml')) && /txnrun_test\.go/.test(read('.github/workflows/ci.yml'))
+      && /run linux-packages node scripts\/e2e-linux-packages\.mjs/.test(read('scripts/run-e2e.sh'))
+      && /-test\.run '\^TestRealWorkerInstallPath\$'/.test(wf) && /--check "linuxpkg-worker-\$NAME"/.test(wf)
+      && md.includes('§261 (0.259)') && md.slice(md.indexOf('§261 (0.259)'), md.indexOf('§261 (0.259)') + 8000).includes('**No real Linux machine has run a linux.packages action; the real-distro job has not run on GitHub.**'),
+    'ci.yml / run-e2e.sh / linux-packages.yml / docs');
+  console.log('\n§261 Linux package actions: the approved manifest or nothing, re-simulated, verified from the package database, no lock broken (0.259)');
 }
 
 if (failures.length > 0) {

@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/action"
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxpkg"
 )
 
 // Paths on a real computer, the same files the sh agent and its installer use.
@@ -85,9 +86,19 @@ type Options struct {
 	// Revocations returns the signed revocation statement the portal relays (nil: none had).
 	Revocations func(apiBase string) []byte
 	Probe       action.LinuxProbe
-	SelfSHA256  func() (string, error)
-	Now         func() time.Time
-	Logf        func(format string, a ...any)
+	// PkgSys and PkgRun (0.259, §261, packages.go): the machine the package
+	// library reads and runs its allowlisted commands on; nil means this
+	// computer (linuxpkg.Host and linuxpkg.ExecRunner). The simulator
+	// passes recorded fixtures. LockWait, LockPoll and Sleep bound the wait
+	// for a held package-manager lock (the library's defaults when zero).
+	PkgSys     linuxpkg.System
+	PkgRun     linuxpkg.Runner
+	LockWait   time.Duration
+	LockPoll   time.Duration
+	Sleep      func(time.Duration)
+	SelfSHA256 func() (string, error)
+	Now        func() time.Time
+	Logf       func(format string, a ...any)
 }
 
 func (o *Options) logf(f string, a ...any) {
@@ -399,7 +410,7 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 		r, err := action.Run(a.JobID, a.Envelope, action.Options{
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
 			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
-			Linux:  o.Probe,
+			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID},
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)

@@ -56,6 +56,11 @@ const (
 	// anything another rem0te key signs.
 	ResultPrefix = "rem0te-device-result-v1\n"
 	ScanPrefix   = "rem0te-device-scan-v1\n"
+
+	// LinuxScanPrefix (0.258, §260; signed by the Linux worker from 0.259):
+	// the Linux management worker's rem0te-linux-scan/1 statement, under its
+	// own prefix so it can never be read as a Windows scan or a result.
+	LinuxScanPrefix = "rem0te-device-linux-scan-v1\n"
 )
 
 // Signed is one statement and this computer's signature over it.

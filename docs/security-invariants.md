@@ -9516,4 +9516,40 @@ worker's signed plans. Tested by `unit-linux-updates.mjs` (CI) and
 `e2e-linux-updates.mjs` (`run-e2e.sh`, statements signed with a test key).
 **No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**
 
+§261 (0.259) is the Linux management worker's package actions
+(`pm.linux-packages-scan-action`, `pm.linux-packages-preview`,
+`pm.linux-packages-install-action`, `pm.linux-packages-download-action`,
+`pm.linux-packages-refresh-action`; `docs/linux-updates.md`).
+`linux.packages.scan@1` (modes scan, preview and verify) and
+`linux.packages.refresh@1` are low risk; `linux.packages.download@1` and
+`linux.packages.install@1` are high (two approvers: the programme's
+"medium" is folded up, never down). Each has closed parameters on both
+sides, one computer, and is requested only through `createPlan`, from the
+device's Patches tab, never the Actions tab or ClientSt0r. **No shell**: the
+worker's bridge, the action layer and the library's transaction steps run
+nothing but the library's `ExecRunner`, whose argv is re-checked against the
+compiled-in allowlist. **Only the approved manifest**: an install or
+download names exactly one completed preview of this device under a day old,
+its `rem0te-linux-txn/1` hash, device and enrolment identity checked, every
+upgrade in it approved now at exactly its version and not held or excluded
+(`NOT_APPROVED`); on the device the manifest must verify again, then the
+preflight runs in order (the package-manager lock, waited for a bounded time
+and refused `pm_locked`, never deleted and no process signalled; disk and
+inodes against the download; the package database; a competing updater),
+holds are respected (`package_held`), and a **re-simulation** must equal the
+approved manifest or nothing runs (`transaction_changed`). The install argv
+is the adapter's, from the manifest's operations, pinned. **A package manager
+is never killed**: an install command has no timeout and ignores
+cancellation, so a closing window lets it finish. **Success is the package
+database's**: every approved version must read back after the install, never
+exit 0 alone (`verification_failed`); an interrupted transaction is
+uncertain, never re-run, and names a technician's recovery procedure the
+worker never runs (no `dpkg --configure -a`). Tested by the Go unit tests
+over transcribed fixtures (`txnrun_test.go`, `linuxpkgs_test.go`,
+`packages_test.go`, CI's installer job), `unit-linux-packages.mjs` (CI) and
+`e2e-linux-packages.mjs` (`run-e2e.sh`, the worker's own code in the
+simulator over the same fixtures). The real-distro job runs the worker's
+install path through a locally signed plan in each image
+(`real_worker_test.go`). **No real Linux machine has run a linux.packages action; the real-distro job has not run on GitHub.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

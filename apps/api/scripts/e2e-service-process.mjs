@@ -312,7 +312,7 @@ async function all() {
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${pc.id}`, { s: S.owen, business: acme.id })).body?.data;
     const by = Object.fromEntries((cat?.actions ?? []).map((a) => [a.id, a]));
-    check(cat?.actions?.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1'].join(','), 'GET /actions/catalog lists the fourteen (and 0.256\'s Linux health check last), the two 0.45 ones before 0.250\'s agent removal', JSON.stringify(cat?.actions?.map((a) => a.id)));
+    check(cat?.actions?.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1'].join(','), 'GET /actions/catalog lists the fourteen (and 0.256\'s Linux health check and 0.259\'s four Linux package actions after them), the two 0.45 ones before 0.250\'s agent removal', JSON.stringify(cat?.actions?.map((a) => a.id)));
     check(['windows.service.control', 'windows.process.stop'].every((id) => by[id]?.direct === false && by[id]?.maxTargets === 1 && by[id]?.workstationRisk === 'high' && by[id]?.warnings?.some((w) => /not yet run on a real Windows computer/.test(w))),
       'both: high impact even on a workstation, one computer, not from the Actions tab, and they say they have not run on real Windows');
     const o = await req('GET', `/endpoints/${pc.id}/device-control`, { s: S.owen, business: acme.id });

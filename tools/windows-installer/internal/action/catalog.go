@@ -42,6 +42,11 @@ type Action struct {
 	// was executing when the agent stopped. It must not change anything.
 	// params are the plan's, as journaled; check them before use.
 	Interrupted func(params map[string]any, o Options) map[string]string
+	// InterruptedResult (0.259, §261), if set, adds to an interrupted job's
+	// result what Observed cannot carry (a Linux transaction's package
+	// states and recovery procedure). It must not change anything; the
+	// outcome stays uncertain.
+	InterruptedResult func(params map[string]any, o Options, r *Result)
 	// Linux (0.256, §258): an action of the Linux management worker. The
 	// worker's catalog is exactly the Linux actions and the Windows
 	// agent's exactly the others; verify refuses an action from the other
@@ -312,6 +317,67 @@ var catalog = []Action{
 		Execute:    linuxHealthCheck,
 		Rollback:   Rollback{Kind: RollbackReadOnly},
 		Repeatable: true,
+	},
+	{
+		// Scan the packages (0.259, §261, linuxpkgs.go): detect, scan, sign
+		// and post rem0te-linux-scan/1. Its preview mode then simulates the
+		// named packages at their versions and returns the exact
+		// rem0te-linux-txn/1 an approval will bind; its verify mode reads
+		// the package database for named versions. It changes no package:
+		// low risk, one computer.
+		ID: "linux.packages.scan", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   linuxScanParamsOK,
+		Risk:       func(int, int) string { return "low" },
+		Precheck:   needLinuxPkgs,
+		Execute:    linuxPackagesScan,
+		Rollback:   Rollback{Kind: RollbackReadOnly},
+		Repeatable: true,
+	},
+	{
+		// Refresh the repository metadata (0.259, §261), repository by
+		// repository; a failed refresh is never reported as clean. Changes
+		// no package: low risk, one computer.
+		ID: "linux.packages.refresh", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   func(p map[string]any) bool { return len(p) == 0 },
+		Risk:       func(int, int) string { return "low" },
+		Precheck:   needLinuxPkgs,
+		Execute:    linuxPackagesRefresh,
+		Rollback:   Rollback{Kind: RollbackNone},
+		Repeatable: true,
+	},
+	{
+		// Download only (0.259, §261): stage exactly an approved
+		// download-only manifest in the package manager's cache, after the
+		// preflight and a re-simulation that must match it. Nothing is
+		// installed. High risk (two approvers): the signed plan has two
+		// tiers and the programme's "medium" is folded up, never down.
+		ID: "linux.packages.download", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          linuxTxnParamsOK(true),
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          needLinuxPkgs,
+		Execute:           linuxPackagesTxn("download"),
+		InterruptedResult: linuxTxnInterrupted("download"),
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        true,
+	},
+	{
+		// Install exactly an approved manifest (0.259, §261): preflight
+		// (lock, disk and inodes, package database, competing updater),
+		// holds, a re-simulation that must match the manifest or it is
+		// refused transaction_changed, the pinned versions through the
+		// adapter's argv (never a shell, never killed), then the package
+		// database must show every approved version: the exit code alone
+		// never succeeds. High risk on any computer (two approvers). Not
+		// repeatable from the same plan: a second install is previewed and
+		// approved again.
+		ID: "linux.packages.install", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          linuxTxnParamsOK(false),
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          needLinuxPkgs,
+		Execute:           linuxPackagesTxn("install"),
+		InterruptedResult: linuxTxnInterrupted("install"),
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        false,
 	},
 }
 
