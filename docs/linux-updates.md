@@ -444,5 +444,7 @@ For Alpine.
   produces it, and a technician needs it on an assignment covering the whole
   customer. A customer's rules can still narrow approving to its Business
   Owners only. Nobody approves their own request.
+- **When an approved update installs** is decided by the device's maintenance
+  schedule ([linux-maintenance.md](linux-maintenance.md), 0.260).
 - **Pending approvals are not in the header's pending-approvals indicator**
   (`pm.linux-pending-indicator`).

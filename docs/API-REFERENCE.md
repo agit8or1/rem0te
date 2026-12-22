@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **930** of them across
-**160** controllers.
+integration, under `/api/integration/v1`). There are **940** of them across
+**161** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -762,6 +762,23 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/launcher/token` | signed in | — |
 | `PATCH` | `/api/v1/launcher/token/:id/revoke` | signed in | `COMPUTERS_CONNECT` |
 | `GET` | `/api/v1/launcher/validate` | public, throttled | — |
+
+## Linux maintenance
+
+`apps/api/src/linux-maintenance/linux-maintenance.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/linux-maintenance` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-maintenance/assignments` | signed in, throttled | — |
+| `DELETE` | `/api/v1/linux-maintenance/assignments/:id` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-maintenance/calendar` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-maintenance/policies` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-maintenance/policies` | signed in, throttled | — |
+| `PUT` | `/api/v1/linux-maintenance/policies/:id` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-maintenance/policies/:id/delete` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-maintenance/templates` | signed in | — |
+| `PUT` | `/api/v1/linux-maintenance/timezone` | signed in, throttled | — |
 
 ## Linux packages
 

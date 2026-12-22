@@ -17,6 +17,7 @@ import { AlertTriangle, Download, Loader2, RefreshCw, ShieldCheck } from 'lucide
 import { RebootChoice, type RebootRule } from '@/components/patching/patch-reboot-choice';
 import { LinuxUpdatesCard } from '@/components/patching/linux-updates';
 import { LinuxPackageActions } from '@/components/patching/linux-package-actions';
+import { LinuxDeviceSchedule } from '@/components/patching/linux-maintenance';
 import { osName, updateSourceLabel } from '@/lib/platform-wording';
 import { connectivityLabel, connectivityOf } from '@/lib/connectivity';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
@@ -457,6 +458,8 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
         {/* 0.258 (§260): the Linux update inventory, its approvals and compliance. */}
         {os === 'Linux' && <LinuxUpdatesCard endpointId={endpointId} />}
         {os === 'Linux' && <LinuxPackageActions endpointId={endpointId} />}
+        {/* 0.260 (§262): its effective maintenance policy and next scan, download, install and reboot. */}
+        {os === 'Linux' && <LinuxDeviceSchedule endpointId={endpointId} />}
         <Card>
           <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm flex items-center gap-2"><ShieldCheck className="h-4 w-4" />{source}</CardTitle>

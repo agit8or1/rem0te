@@ -9552,4 +9552,41 @@ simulator over the same fixtures). The real-distro job runs the worker's
 install path through a locally signed plan in each image
 (`real_worker_test.go`). **No real Linux machine has run a linux.packages action; the real-distro job has not run on GitHub.**
 
+§262 (0.260) is Linux maintenance schedules (`pm.linux-schedule-policy`,
+`pm.linux-schedule-assignment`, `pm.linux-schedule-effective`,
+`pm.linux-schedule-sweep`, `pm.linux-schedule-console`;
+`docs/linux-maintenance.md`). **No second scheduler.** Nothing in
+`apps/api/src/linux-maintenance/` keeps a timer; `LinuxMaintenanceService`
+attaches itself to `PatchPolicyService` at start, and the patch policy sweep
+calls its `tick` once per pass, after the company-wide revisions. **No
+missed-window catch-up.** `schedule.ts` `step` is the whole rule: it returns
+`dispatch` only while `now` is inside the open segment of the current
+occurrence (blackouts and, for install and reboot, excluded weekdays cut
+out); a run still waiting when its window closed is recorded `missed`; the
+one dispatch outside a window is a scan whose last window was missed, when
+the device is back online. The service calls `dispatch` from that branch
+only, and migration 0205's CHECKs refuse a caught-up run of any phase but
+scan (`LinuxMaintenanceRun_catchup_scan_only`) and a planned start outside
+its window (`LinuxMaintenanceRun_planned_inside`). **Jitter from crypto.**
+`jitteredStart` draws with `node:crypto` `randomInt` over at most
+`jitterMinutes`, never closer than 15 minutes to the segment's end; no
+`Math.random` or modulo in the directory. **Zones through Intl.**
+`wallToInstant` resolves a wall time with the patch policy's own Intl-based
+`localTime`: a repeated time is its earlier instant (a window opens once), a
+skipped time is the first valid instant after the gap (02:30 on the US
+spring-forward night is 03:00 EDT), and a window both of whose edges fall in
+the gap does not happen. No `getTimezoneOffset`, zone abbreviation or
+numeric offset appears in the code. **Never on unknown.** The reboot phase
+plans a restart only when the device's scan says `rebootRequired: true`.
+Retries are bounded (at most five) and never scheduled past the segment.
+**Writes.** Policies, assignments and the customer's time zone are changed
+only by the Linux approvers (`LinuxUpdatesService.approverRefusal`), each
+audited in its transaction with what it replaced; the owner's template is
+only offered, never applied. Tested by `unit-linux-maintenance.mjs` (CI,
+with time travel over New York's and London's 2027 DST changes) and
+`e2e-linux-maintenance.mjs` (`run-e2e.sh`, the real sweep at a 2-second
+interval on a scratch database). The approval signer does not see a Linux
+schedule; like a blackout it is the portal's own hold.
+**No real Linux machine has run a scheduled maintenance window; this release registers no package action, so a due window records that nothing was sent.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

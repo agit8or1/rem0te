@@ -439,6 +439,21 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       retry: 'service',
     },
   },
+  LinuxMaintenanceController: {
+    why: '0.260 (§262): LinuxMaintenanceService checks scope and capability on every call: assertBusinessInScope and computers:view to read a customer\'s policies and calendar (the devices this person sees), assertEndpointInScope and computers:view to read one device, the Linux approvers\' reach (LinuxUpdatesService.approverRefusal) to create, change or delete a policy, set the customer\'s time zone or assign; the templates are a vocabulary (signed-in).',
+    routes: {
+      templates: 'signed-in',
+      list: 'service',
+      create: 'service',
+      update: 'service',
+      remove: 'service',
+      timezone: 'service',
+      assign: 'service',
+      unassign: 'service',
+      calendar: 'service',
+      device: 'service',
+    },
+  },
   KbHoldController: {
     why: 'KbHoldService checks scope, capability and the step-up on every call.',
     routes: {

@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { Label } from '@/components/ui/label';
 import { LinuxPendingApprovals, LinuxRulesEditor } from '@/components/patching/linux-updates';
 import { LinuxPackageCustomerPanel } from '@/components/patching/linux-package-actions';
+import { LinuxMaintenanceCalendar, LinuxMaintenancePolicies } from '@/components/patching/linux-maintenance';
 
 /**
  * Linux patching (0.258, §260, roadmap `pm.linux-approvals-console`): one
@@ -17,6 +18,9 @@ import { LinuxPackageCustomerPanel } from '@/components/patching/linux-package-a
  * Patching hub (nav-model.ts). 0.259 (§261): the customer's recent package
  * actions and "Install all eligible" for chosen devices, each a signed plan
  * through the approval signer (linux-package-actions.tsx).
+ *
+ * 0.260 (§262, pm.linux-schedule-console): the customer's maintenance
+ * schedules, their assignments and the maintenance calendar.
  */
 
 const selectClass = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -35,7 +39,7 @@ export default function LinuxPatchingPage() {
 
   return (
     <div className="p-4 md:p-6 space-y-4">
-      <PageHeader title="Linux patching" description="Updates the Linux management worker reported that wait for a person, the approval rules that decide the rest, and package actions: every install is an exact, previewed transaction run by the worker only once it is approved." />
+      <PageHeader title="Linux patching" description="Updates the Linux management worker reported that wait for a person, the approval rules that decide the rest, the maintenance schedules that decide when, and package actions: every install is an exact, previewed transaction run by the worker only once it is approved." />
       {isPlatformAdmin && (
         <div className="max-w-sm">
           <Label className="text-xs" htmlFor="linux-customer">Customer</Label>
@@ -50,6 +54,8 @@ export default function LinuxPatchingPage() {
           <LinuxPendingApprovals businessId={businessId} />
           <LinuxPackageCustomerPanel businessId={businessId} />
           <LinuxRulesEditor businessId={businessId} />
+          <LinuxMaintenancePolicies businessId={businessId} />
+          <LinuxMaintenanceCalendar businessId={businessId} />
         </div>
       ) : <p className="text-sm text-muted-foreground">Choose a customer.</p>}
     </div>

@@ -5,6 +5,89 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.260.0] — 2026-12-21 · *Plumb*
+
+**Linux maintenance schedules, part E of batch 11 (§262).** A Linux device now has a maintenance policy that says *when* it may scan, download, install and reboot. Each phase has its own window: once, every day, weekly, a day of the month, or the Nth, fifth or last weekday. Windows may cross midnight and are read in a named time zone, with daylight saving handled through the runtime's zone data. Policies are assigned by customer, site, tag, device group or device, with overrides and exclusions. Each device shows its effective policy, which assignment won and why, and its next runs in its own zone. A maintenance calendar lists one customer's coming windows and reboots. The windows run inside the existing patch policy sweep, not a new scheduler. A device that was off for its whole window is never installed on or restarted late. **No package action is registered in this release**, so a window that opens records "nothing sent".
+
+**Why.** The owner's Linux patch management directive (2026-12-21, section 5) asks for these schedule types, customer and site time zones, DST handling and separate scan, download, install and reboot schedules. It asks for windows across midnight, blackouts and change freezes, excluded weekdays, deadlines and offline handling. It asks for bounded retries, bandwidth limits, concurrency limits and random start times, and for assignment with inheritance, overrides and exclusions. It asks to show each managed device's effective policy and next run times. It offers an optional template, and says: "Never automatically run missed disruptive maintenance outside an authorized window."
+
+**Before this release** a Linux device had an update inventory and approvals (0.258), but nothing said when anything could happen to it. The only maintenance windows were the Windows patch policy's, inside its signed document, and the restart windows, which Linux never used.
+
+**Not a new scheduler** (the directive forbids one).
+
+- **The sweep.** `PatchPolicyService.sweep` calls `LinuxMaintenanceService.tick` once per pass, after the company-wide revisions, through `attachLinuxMaintenance`, the same pattern as the series. Nothing in `apps/api/src/linux-maintenance/` keeps a timer, and `PATCH_POLICY_SWEEP=off` stops Linux windows too.
+- **What is reused.** The patch policy's Intl-based `localTime` and `validTimezone`; `PatchBlackout` rows, which hold Linux windows exactly as they hold everything else; the Linux approvers' rule (`LinuxUpdatesService.approverRefusal`) for who may edit.
+- **What is new, and why.** The assignment resolver is its own small function. `group-policy/precedence.ts` has no tag scope, and adding one would change the order for monitors, client updates and restart windows.
+
+**A policy** (migration 0205: `LinuxMaintenancePolicy`, validated by `schedule.ts` `LinuxSchedule` on every write and read; an unreadable one schedules nothing).
+
+- **Windows.** Separate scan, download, install and reboot windows, each optional: `once`, `daily`, `weekly`, `monthly_day` (1 to 28), `monthly_weekday` (first to fifth, or last; a fifth skips months that have four). An end at or before the start ends the next day.
+- **Time zone.** The policy's own, else the device's site's, else the customer's (`Customer.timezone`, new, set on the Linux patching page). With none, nothing is scheduled and the device page says so. A site zone the server does not know is ignored and named.
+- **Excluded weekdays** hold install and reboot (the disruptive phases) from local midnight to midnight. **Blackouts** hold download, install and reboot, never a scan.
+- **Retries** inside the window: 0 to 5, backoff doubling from 5 to 240 minutes, never past the window.
+- **Random start** within 0 to 240 minutes, from `crypto.randomInt`, never within 15 minutes of the window's end.
+- **Concurrency:** at most N installs in flight per policy, and per site. The rest wait inside the window.
+- **Bandwidth:** `bandwidthKBps` is passed to the download and install dispatchers, per the batch 11 contract. The device page says how its package manager applies it: APT `Acquire::http::Dl-Limit`, DNF `throttle`, Zypper and APK "not supported by this package manager".
+- **Deadline:** approved updates within N days. The device page reports it on track, at risk or overdue. Nothing is ever installed outside a window to meet it.
+
+**Daylight saving.** A time the clocks skip moves to the first valid instant after the gap: 02:30 on New York's 14 March 2027 is 03:00 EDT. A repeated time is read once, at its earlier instant, so a window opens once that night. A window whose two edges fall in the same gap does not happen that day. The owner's template's Sunday 02:00–03:00 reboot window therefore does not exist on 14 March 2027, and the next one is 21 March. Running it at 03:00–04:00 instead would restart computers outside the hour the policy authorizes. The Windows patch policy reads a skipped 02:30 as 03:30. That rule is in the document the approval signer signs, and is left as it is.
+
+**Missed windows.** `schedule.ts` `step` holds the whole rule.
+
+- **Dispatch only while open.** It returns `dispatch` only while `now` is inside the open segment of the current occurrence.
+- **Missed, never late.** A run still waiting when its window closes is recorded `missed` and never dispatched. That covers a device offline for the window, or one held back by a concurrency limit.
+- **A scan on return.** The one exception is a scan whose last window was missed, when the device is back online, because a scan changes nothing.
+- **The database agrees.** Migration 0205's CHECKs refuse a caught-up run of any other phase (`LinuxMaintenanceRun_catchup_scan_only`) and a planned start outside its window (`LinuxMaintenanceRun_planned_inside`).
+- **Once per window.** The unique (device, phase, window) and a claimed attempt number stop a second sweep or process from asking twice.
+
+**Reboots** are planned only when the device's scan says `rebootRequired: true`, never on unknown.
+
+**Assignment** (`LinuxMaintenanceAssignment`). The most specific wins: device > device group > tag > site > customer. Group and tag assignments carry a priority, unique per customer and kind, so they never tie. An exclusion is an assignment like any other: a device's own assignment overrides its group's exclusion. Targets must belong to the customer. A Windows device is refused (`NOT_LINUX`), and another customer's device is not found. **Proxmox clusters, nodes and containers** (batch 12) slot in without a rewrite: ranks 5 to 7 are reserved, and each needs one `applies` case and one CHECK value. They are not accepted, and not drawn, before their models exist.
+
+**For parts D and F.** `LinuxMaintenanceService.registerDispatcher(phase, fn)` is the interface. The sweep hands the dispatcher `{ phase, runId, customerId, endpointId, policyId, policyRevision, windowKey, window, notAfter, attempt, catchUp, bandwidthKBps }`. It expects `{ ok, code, message, jobId?, retryable? }`. It follows the job, then retries inside the window or records the failure. With no dispatcher, a due run is `unavailable` with `no_action`, and the console says the phase is not run by this release. The contract is in `docs/linux-maintenance.md`.
+
+**Routes** (all decided in the service; writes need the Linux approvers' reach and are audited with what they replaced):
+
+- `GET /linux-maintenance/templates`;
+- `GET`/`POST /linux-maintenance/policies`, `PUT /linux-maintenance/policies/:id`, `POST /linux-maintenance/policies/:id/delete` (revision-checked);
+- `PUT /linux-maintenance/timezone`;
+- `POST /linux-maintenance/assignments`, `DELETE /linux-maintenance/assignments/:id`;
+- `GET /linux-maintenance/calendar`;
+- `GET /endpoints/:id/linux-maintenance`.
+
+New audit actions: `LINUX_MAINTENANCE_POLICY_CREATED`, `_CHANGED`, `_DELETED`, `LINUX_MAINTENANCE_ASSIGNED`, `_UNASSIGNED`, `LINUX_MAINTENANCE_TIMEZONE_CHANGED`.
+
+**The owner's template**, "Weekend nights, New York": installs Saturday 22:00 to Sunday 02:00, reboots when required Sunday 02:00–03:00, America/New_York, no install or reboot on Mondays. Scan and download are left unscheduled because the directive does not name them. It is offered in the editor and by the templates route, never applied by itself, and never a default.
+
+**Console.**
+
+- **Patching → Linux patching** gains the schedule editor (template optional, every field labelled and editable), the customer's time zone, assignments, and a maintenance calendar. The calendar covers 7, 14 or 31 days, per policy and zone, with blackouts and excluded days cut out. Reboot entries count the devices needing a restart and the ones not known.
+- **The device's Patches tab** gains its schedule: which assignment won and why, and the next scan, download, install and reboot in its own zone. It also shows the bandwidth limit against its package manager, the deadline and the recent runs.
+- **No install, scan or reboot control** is drawn. Everything shown is the server's answer.
+
+**Changes to existing checks and pinned lists** (disclosed):
+
+- `run-e2e.sh` runs `linux-maintenance`, inserted after `linux-updates` and before `user-deferral`, keeping §254's `user-deferral support-invitations` pair together.
+- `ci.yml` runs `unit-linux-maintenance.mjs` after the Linux update tests.
+- `PatchPolicyService` gains `attachLinuxMaintenance` and one line in `sweep`. Nothing else in the Windows sweep changed.
+- `common/route-access.ts` gains a reviewed entry for `LinuxMaintenanceController` (every route decided in the service), as every new in-handler controller needs; `docs/route-inventory.json` and `docs/API-REFERENCE.md` are regenerated.
+- `e2e-ui.mjs` gains the `linuxMaintenanceUi` section and a `UI_SECTIONS=linux-maintenance` switch.
+- **No invariant check, validator or threshold was edited.**
+
+**Tests.**
+
+- `unit-linux-maintenance.mjs` (CI): 95 passed, 0 failed, with time travel. It covers New York across both 2027 DST changes (a skipped-hour start, a repeated hour once, a window wholly in the gap); London's; a window across midnight; the Nth, fifth and last weekday, including February 2027's four Mondays; excluded weekdays; a blackout over a window; a missed window never run late, and a scan only on return; reboot never on unknown; 2,000 random starts inside the window; bounded retries; concurrency; zones; assignment inheritance, override and exclusion; and the owner's template's next instants from fixed nows. Three deliberate mutations of the compiled code (a caught-up install, the later instant of a repeated hour, one retry too many) each failed it.
+- `e2e-linux-maintenance.mjs` (`run-e2e.sh`, port 5071, a scratch database, the real sweep at 2 s): 70 passed, 0 failed. It covers CRUD, revisions and audit; zones and "nothing scheduled" without one; assignment inheritance, override, exclusion and priority; Windows and other-customer targets refused; the calendar with a blackout; the sweep's planned start inside the window, "nothing sent", an offline device waiting, and a stale run recorded missed and never dispatched; the database refusing a caught-up install and a start outside its window; and cross-customer refusal on every route. Port 5061 was tried first and is one `fetch` refuses (SIP), so the suite says so.
+- The browser suite's `linuxMaintenanceUi` (`UI_SECTIONS=linux-maintenance`, a scratch database, all four combinations, axe on every view): 119 passed. The two failures are the partial-run markers a section run always records.
+- Regressions on a scratch database: `patch-policies` 229 passed, `patch-assignment` 77, `restart-windows` 65, `blackouts` 31, all with 0 failed.
+- `linux-updates`: 31 passed, 4 failed. **The same 4 fail on the unchanged base** (`stack-1229` at 0.258.0, built and run separately): the read-only agent's scan mapping, from 0.258's `@Optional() … LinuxUpdatesService | null` injection, which the integrator has since fixed on `stack-1229` (0.258.1). Not caused by this release and not fixed here.
+- All 182 unit suites `ci.yml` names: 0 failed. `check-security-invariants` (§262's seven checks) passes. So do `dev-status --check`, `roadmap-reconcile`, `check-versions`, `check-migration-integrity`, `check-markdown-links`, `check-design-tokens`, `check-terminology`, `check-conflict-markers`, `gen-route-inventory --check` and `gen-competitive-docs --check`.
+- **Not run:** the full `run-e2e.sh` and the full browser suite (only the sections above); CI. No real Linux machine; no package action exists to run.
+
+Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedule-assignment` (new, complete, automated), `pm.linux-schedule-effective` (new, complete, automated), `pm.linux-schedule-sweep` (new, substantial, automated), `pm.linux-schedule-console` (new, complete, automated), `pm.linux-schedule-template` (new, complete, automated), `pm.linux-schedule-dispatch` (new, planned), `pm.linux-schedule-proxmox-targets` (new, planned), `pm.linux-schedule-signer-window` (new, planned), `pm.linux-schedule-real-machine` (new, planned), `pm.linux-schedule-site-concurrency` (new, planned)
+
+---
+
 ## [0.259.0] — 2026-12-21 · *Plumb*
 
 **The Linux management worker's package actions, part D of batch 11 (§261). The package library from 0.257 is wired into signed actions end to end: Scan now, Refresh repositories, Preview updates, Download, Install (selected or all eligible), Retry safely and Verify installation, each a plan the approval signer signs and the worker's own verifier checks. An install names exactly one previewed `rem0te-linux-txn/1` manifest whose every upgrade is approved at exactly its version. The worker runs a preflight, re-simulates and refuses with `transaction_changed` if anything moved, installs the pinned versions through the library's argv (never a shell, never killed), and succeeds only when the package database shows every approved version. No real Linux machine has run any of it; it ran in the simulator over transcribed fixtures.**

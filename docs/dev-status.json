@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.259.0",
+  "version": "0.260.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 563,
-    "development": 85,
+    "items": 574,
+    "development": 84,
     "testing": 46,
     "readiness": 9
   },
-  "tracked": 619,
+  "tracked": 630,
   "futureItems": 56,
-  "grades": 579,
+  "grades": 590,
   "levels": {
     "implementation": {
-      "complete": 490,
-      "substantial": 6,
+      "complete": 495,
+      "substantial": 7,
       "partial": 5,
       "early": 0,
-      "not_started": 78
+      "not_started": 83
     },
     "testing": {
       "validated": 67,
-      "automated": 411,
-      "none": 101
+      "automated": 417,
+      "none": 106
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 512
+      "none": 523
     }
   },
   "builtUntested": [
@@ -461,7 +461,13 @@
     "pm.linux-packages-console",
     "pm.linux-worker-real-distros",
     "pm.linux-recovery-procedures",
-    "pm.linux-fixture-caches-committed"
+    "pm.linux-fixture-caches-committed",
+    "pm.linux-schedule-policy",
+    "pm.linux-schedule-assignment",
+    "pm.linux-schedule-effective",
+    "pm.linux-schedule-sweep",
+    "pm.linux-schedule-console",
+    "pm.linux-schedule-template"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -552,7 +558,13 @@
     "pm.linux-zypper-autoinstalled",
     "pm.linux-medium-approval-tier",
     "pm.linux-txn-result-signature",
-    "pm.linux-download-cache-verify"
+    "pm.linux-download-cache-verify",
+    "pm.linux-schedule-sweep",
+    "pm.linux-schedule-dispatch",
+    "pm.linux-schedule-proxmox-targets",
+    "pm.linux-schedule-signer-window",
+    "pm.linux-schedule-real-machine",
+    "pm.linux-schedule-site-concurrency"
   ],
   "future": [
     {
@@ -882,10 +894,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 72,
-      "development": 68,
-      "testing": 34,
-      "readiness": 3
+      "items": 83,
+      "development": 65,
+      "testing": 33,
+      "readiness": 2
     },
     {
       "id": "scripting",
@@ -5723,6 +5735,94 @@
     },
     {
       "id": "pm.linux-download-cache-verify",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-assignment",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-effective",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-sweep",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-template",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-dispatch",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-proxmox-targets",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-signer-window",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-real-machine",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-site-concurrency",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

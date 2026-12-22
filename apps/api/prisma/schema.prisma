@@ -132,6 +132,12 @@ enum ActivityAction {
   // 0.259 (§261): the Linux package actions (migration 0204).
   LINUX_PACKAGES_REQUESTED
   LINUX_PACKAGES_RESULT
+  LINUX_MAINTENANCE_POLICY_CREATED
+  LINUX_MAINTENANCE_POLICY_CHANGED
+  LINUX_MAINTENANCE_POLICY_DELETED
+  LINUX_MAINTENANCE_ASSIGNED
+  LINUX_MAINTENANCE_UNASSIGNED
+  LINUX_MAINTENANCE_TIMEZONE_CHANGED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -953,6 +959,13 @@ model Customer {
   // 0.169 (§159): KB holds set for this customer, its sites, groups and computers.
   patchKbHolds          PatchKbHold[]
   linuxApprovalRules    LinuxApprovalRuleSet?
+  /// 0.260 (§262): Linux maintenance policies, their assignments and the sweep's runs.
+  linuxMaintenancePolicies    LinuxMaintenancePolicy[]
+  linuxMaintenanceAssignments LinuxMaintenanceAssignment[]
+  /// 0.260 (§262, migration 0205): the customer's own IANA time zone, read by
+  /// Linux maintenance schedules after a policy's override and the site's.
+  /// Null: none set. Validated against the runtime's zone data on write.
+  timezone              String?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1159,6 +1172,8 @@ model Endpoint {
   linuxPackageUpdates  LinuxPackageUpdate[]
   linuxPackageApprovals LinuxPackageApproval[]
   linuxPackageTxns     LinuxPackageTxn[]
+  /// 0.260 (§262): the Linux maintenance sweep's runs for this computer.
+  linuxMaintenanceRuns  LinuxMaintenanceRun[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -7700,4 +7715,92 @@ model LinuxPackageTxnItem {
 
   @@index([endpointId, name, createdAt])
   @@index([txnId])
+}
+
+/// 0.260 (§262, pm.linux-schedule-policy; migration 0205): a Linux maintenance
+/// policy, the schedule of one customer's Linux computers: separate scan,
+/// download, install and reboot windows in an IANA zone, excluded weekdays,
+/// retries, jitter, concurrency, bandwidth and a deadline.
+/// `schedule` is linux-maintenance/schedule.ts LinuxSchedule, validated on
+/// every write and every read (an unreadable one schedules nothing). The
+/// portal's own setting, like a blackout: the approval signer does not see it,
+/// and it only ever decides *when* the sweep asks for a plan, never widens
+/// what a plan may do. Written only by LinuxMaintenanceService, audited.
+model LinuxMaintenancePolicy {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name        String
+  schedule    Json
+  revision    Int      @default(1)
+  createdById String
+  updatedById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+  assignments LinuxMaintenanceAssignment[]
+  runs        LinuxMaintenanceRun[]
+
+  @@unique([customerId, name])
+  @@index([customerId])
+}
+
+/// 0.260 (§262, pm.linux-schedule-assignment): which policy governs which Linux
+/// computers. targetKind 'customer' | 'site' | 'tag' | 'group' | 'endpoint'
+/// (CHECK; batch 12 adds 'cluster', 'node', 'container'); targetId the
+/// customer, site, group or endpoint id, or the tag text. mode 'assign' names
+/// a policy; 'exclude' names none (CHECK). Most specific wins
+/// (schedule.ts effectiveAssignment); group and tag assignments carry a
+/// priority, unique per customer and kind (partial unique).
+model LinuxMaintenanceAssignment {
+  id          String                  @id @default(cuid())
+  tenantId    String?
+  customerId  String
+  customer    Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  policyId    String?
+  policy      LinuxMaintenancePolicy? @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  targetKind  String
+  targetId    String
+  mode        String
+  priority    Int?
+  createdById String
+  createdAt   DateTime                @default(now())
+
+  @@unique([customerId, targetKind, targetId])
+  @@index([policyId])
+}
+
+/// 0.260 (§262, pm.linux-schedule-sweep): one phase of one computer in one
+/// occurrence of its window, as the patch policy sweep handled it. The unique
+/// (endpoint, phase, windowKey) is what stops a second sweep, or a second
+/// process, from asking twice in one window. status 'waiting' | 'retry' |
+/// 'dispatched' | 'succeeded' | 'failed' | 'unavailable' | 'missed' (CHECK). plannedAt is the jittered start (crypto.randomInt)
+/// inside the segment. A 'missed' disruptive run is never dispatched later.
+model LinuxMaintenanceRun {
+  id            String                 @id @default(cuid())
+  tenantId      String?
+  customerId    String
+  endpointId    String
+  endpoint      Endpoint               @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  policyId      String
+  policy        LinuxMaintenancePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  siteId        String?
+  phase         String
+  windowKey     String
+  windowStart   DateTime
+  windowEnd     DateTime
+  plannedAt     DateTime
+  status        String
+  attempt       Int                    @default(0)
+  nextAttemptAt DateTime?
+  catchUp       Boolean                @default(false)
+  jobId         String?
+  code          String?
+  message       String?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @default(now())
+
+  @@unique([endpointId, phase, windowKey])
+  @@index([policyId, phase, status])
+  @@index([customerId, windowStart])
 }

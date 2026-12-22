@@ -1677,6 +1677,20 @@ export const kbHoldsApi = {
 // Reading needs View devices; requesting, deciding and the rules are decided by the server.
 export type LinuxDecisionAction = 'request' | 'approve' | 'deny' | 'defer';
 export interface LinuxItemRef { endpointId: string; name: string; arch: string; version: string }
+/** 0.260 (§262): Linux maintenance schedules: policies, assignments, the calendar and one device's effective schedule. */
+export const linuxMaintenanceApi = {
+  templates: () => api.get('/linux-maintenance/templates'),
+  list: (businessId: string) => api.get('/linux-maintenance/policies', { params: { businessId } }),
+  create: (body: { businessId: string; name: string; schedule: unknown }) => api.post('/linux-maintenance/policies', body),
+  update: (id: string, body: { name: string; schedule: unknown; revision: number }) => api.put(`/linux-maintenance/policies/${encodeURIComponent(id)}`, body),
+  remove: (id: string, revision: number) => api.post(`/linux-maintenance/policies/${encodeURIComponent(id)}/delete`, { revision }),
+  setTimezone: (businessId: string, timezone: string | null) => api.put('/linux-maintenance/timezone', { businessId, timezone }),
+  assign: (body: { businessId: string; targetKind: string; targetId: string; mode: 'assign' | 'exclude'; policyId: string | null; priority: number | null }) => api.post('/linux-maintenance/assignments', body),
+  unassign: (id: string) => api.delete(`/linux-maintenance/assignments/${encodeURIComponent(id)}`),
+  calendar: (businessId: string, days = 14) => api.get('/linux-maintenance/calendar', { params: { businessId, days } }),
+  device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-maintenance`),
+};
+
 export const linuxUpdatesApi = {
   endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates`),
   forgetKey: (endpointId: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates/forget-key`),

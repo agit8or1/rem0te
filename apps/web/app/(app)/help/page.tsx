@@ -940,6 +940,22 @@ const SECTIONS: Section[] = [
           said instead. Tested against a simulated worker and transcribed package-manager output only, not yet on a
           real Linux server.
         </p>
+        <p className="font-medium text-foreground">Linux maintenance schedules (0.260)</p>
+        <p>
+          A maintenance policy, under{' '}
+          <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link>, sets
+          separate scan, download, install and reboot windows: once, every day, weekly, a day of the month, or the
+          Nth or last weekday. Windows may cross midnight and are read in the policy&apos;s time zone, else the
+          device&apos;s site&apos;s, else the customer&apos;s. Daylight saving is handled by the time zone itself: a time the
+          clocks skip opens at the first valid moment after it, and a repeated hour runs once. Blackouts and excluded
+          weekdays hold installs and reboots. A device that was off for its whole window is never installed on or
+          restarted late; only its scan runs when it is back. Assign a policy to the customer, a site, a tag, a device
+          group or one device: the most specific wins, and an exclusion counts like any other. The device&apos;s Patches tab
+          shows which assignment won, why, and the next runs in its own time zone; the calendar lists the coming windows
+          and reboots. The weekend-nights template is offered, never applied. This release has no scan, install or
+          reboot action yet, so an open window records that nothing was sent. More in{' '}
+          <Link href="/docs/linux-maintenance" className="underline text-foreground">Linux maintenance schedules</Link>.
+        </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>
           A Platform Admin finds <strong className="text-foreground">Administration → Guided setup</strong> at{' '}

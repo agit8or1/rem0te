@@ -55,6 +55,10 @@
  * deferrals, each state a StatusBadge; axe on each.
  *
  * 0.259: the Linux package actions (linuxPackagesUi), on the same customer.
+ * 0.260: Linux maintenance schedules (linuxMaintenanceUi): the device's
+ * schedule card, the policy editor with the owner's template, and the
+ * maintenance calendar, with axe in every combination.
+ *
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -3424,6 +3428,110 @@ async function linuxPackagesUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.260 (§262): Linux maintenance schedules, in the Linux customer of
+ * seedLinuxUpdates. A policy from the owner's template is put back at the
+ * start of each combination and assigned to the customer, so every
+ * combination sees the same state: the device's schedule card with its next
+ * runs in New York time, the policy list, the editor loading the template
+ * (cancelled, then, at desktop light, saved through the console's dialog),
+ * and the maintenance calendar, each with axe.
+ */
+async function linuxMaintenanceUi(browser, f, vp, theme, label) {
+  const x = f.lx;
+  await prisma.linuxMaintenanceAssignment.deleteMany({ where: { customerId: x.business.id } });
+  await prisma.linuxMaintenancePolicy.deleteMany({ where: { customerId: x.business.id } });
+  await prisma.customer.update({ where: { id: x.business.id }, data: { timezone: null } });
+  const tplSchedule = {
+    schema: 'rem0te-linux-maintenance/1', timezone: 'America/New_York', scan: { kind: 'daily', start: '03:00', end: '04:00' }, download: null,
+    install: { kind: 'weekly', days: ['sat'], start: '22:00', end: '02:00' }, reboot: { kind: 'weekly', days: ['sun'], start: '02:00', end: '03:00' },
+    excludedWeekdays: ['mon'], deadlineDays: null, retry: { maxAttempts: 2, backoffMinutes: 15 }, jitterMinutes: 30, maxConcurrent: null, maxConcurrentPerSite: null, bandwidthKBps: 256,
+  };
+  const pol = await prisma.linuxMaintenancePolicy.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, name: 'Weekend nights', schedule: tplSchedule, createdById: f.admin.id, updatedById: f.admin.id } });
+  await prisma.linuxMaintenanceAssignment.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, policyId: pol.id, targetKind: 'customer', targetId: x.business.id, mode: 'assign', createdById: f.admin.id } });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} linux schedule`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, Linux schedules)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\/linux-maintenance\//.test(q.url())) writes.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    // ── The device's schedule card ───────────────────────────────────────────
+    await go(page, `/endpoints/${x.web.id}?tab=patches`);
+    const card = page.getByTestId('linux-schedule');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const t = await text(card);
+    check(await card.isVisible() && /Policy: Weekend nights/.test(t) && /Times in America\/New_York \(from the policy\)/.test(t), `${L}: the device's Patches tab names its effective policy and its zone`, t.slice(0, 300));
+    check(/Install/.test(t) && /Saturdays, 22:00–02:00 \(ends the next day\)/.test(t) && /Next: Sat \d{4}-\d\d-\d\d 22:00 America\/New_York to Sun \d{4}-\d\d-\d\d 0[23]:00 America\/New_York/.test(t),
+      `${L}: the next install window in the device's own zone, across midnight`, t.slice(0, 900));
+    check(/only if the device reports a restart is required \(never on unknown\)/.test(t) && /Download.*None scheduled/.test(t), `${L}: reboot only when required; an unscheduled phase says so`);
+    check(/Not run by this release/.test(t) && /256 KB\/s \(APT Acquire::http::Dl-Limit\)/.test(t) && /No install or reboot on Monday/.test(t), `${L}: what this release does not run, the bandwidth limit and the excluded day, in words`);
+    const btns = await card.getByRole('button').allInnerTexts();
+    check(!btns.some((b) => /install|download|scan|reboot|restart|run now/i.test(b)), `${L}: the schedule card draws no install, scan or reboot control`, JSON.stringify(btns));
+    await axe('the device\'s maintenance schedule');
+    await cleanCheck(page, `${L} device page`);
+
+    // ── Patching → Linux patching: policies, the editor, the calendar ────────
+    await go(page, '/patching/linux');
+    await page.locator('#linux-customer').selectOption(x.business.id);
+    await settled(page);
+    const box = page.getByTestId('linux-maintenance');
+    await box.waitFor({ timeout: 20_000 }).catch(() => {});
+    const bt = await text(box);
+    check(/Weekend nights/.test(bt) && /Install: Saturdays, 22:00–02:00 \(ends the next day\)/.test(bt) && /No install or reboot on Monday/.test(bt) && /Customer: /.test(bt),
+      `${L}: the policy list says each phase's window in words, and its assignment`, bt.slice(0, 600));
+    check(/Not yet run by this release: Scan, Download, Install, Reboot when required/.test(bt), `${L}: the page says no phase is run by this release`);
+    await axe('the maintenance policies');
+    await box.getByTestId('linux-maint-new').click();
+    const form = box.getByTestId('linux-maint-form');
+    await form.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await form.getByLabel('Install schedule').inputValue() === '' && await form.getByLabel('Time zone (blank: the device\'s site, then the customer\'s)').inputValue() === '', `${L}: a new policy starts empty (the template is not a default)`);
+    await form.getByLabel('Start from a template (optional)').selectOption('weekend-nights-new-york');
+    await form.getByTestId('linux-maint-apply-template').click();
+    check(await form.getByLabel('Install schedule').inputValue() === 'weekly' && await form.getByLabel('Reboot when required schedule').inputValue() === 'weekly'
+      && await form.locator('#lm-install-start').inputValue() === '22:00' && await form.locator('#lm-install-end').inputValue() === '02:00'
+      && await form.getByLabel('Time zone (blank: the device\'s site, then the customer\'s)').inputValue() === 'America/New_York'
+      && await form.getByRole('group', { name: 'No install or reboot on' }).getByLabel('Monday').isChecked(),
+      `${L}: the template loads into labelled, editable fields: Saturday 22:00–02:00, New York, no Mondays`);
+    check(/Closes the next day \(across midnight\)/.test(await text(form)), `${L}: a window across midnight is said`);
+    await axe('the maintenance policy editor');
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    check(writes.length === 0 && (await prisma.linuxMaintenancePolicy.count({ where: { customerId: x.business.id } })) === 1, `${L}: cancelled, nothing is written`, JSON.stringify(writes));
+    if (vp === 'desktop' && theme === 'light') {
+      await box.getByTestId('linux-maint-new').click();
+      await form.getByLabel('Start from a template (optional)').selectOption('weekend-nights-new-york');
+      await form.getByTestId('linux-maint-apply-template').click();
+      await form.getByLabel('Name', { exact: true }).fill(`UI ${sfx}`);
+      await form.getByRole('button', { name: 'Save policy', exact: true }).click();
+      const ask = page.getByRole('dialog');
+      await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+      check(/Create this maintenance policy\?/.test(await text(ask)), `${L}: saving asks in the console's dialog`, await text(ask));
+      await axe('the save dialog');
+      await ask.getByRole('button', { name: 'Save policy', exact: true }).click();
+      let saved = null;
+      for (let i = 0; i < 40 && !saved; i++) { saved = await prisma.linuxMaintenancePolicy.findFirst({ where: { customerId: x.business.id, name: `UI ${sfx}` } }); if (!saved) await new Promise((r) => setTimeout(r, 250)); }
+      check(saved?.schedule?.install?.start === '22:00' && saved.schedule.timezone === 'America/New_York' && saved.createdById === f.admin.id, `${L}: confirmed, the policy is saved as edited`, JSON.stringify(saved?.schedule ?? null));
+    }
+    const cal = page.getByTestId('linux-maint-calendar');
+    await cal.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ct = await text(cal);
+    const rows = await cal.getByTestId('linux-maint-calendar-entry').count();
+    check(rows > 0 && /Install/.test(ct) && /Reboot when required/.test(ct) && /Scan/.test(ct) && /America\/New_York/.test(ct), `${L}: the calendar lists the coming scans, installs and reboots in the policy's zone`, ct.slice(0, 500));
+    check(/need a restart/.test(ct) && /not known/.test(ct), `${L}: a reboot entry counts devices needing a restart and says how many are not known`);
+    await cal.getByLabel('Show the next').selectOption('7');
+    await settled(page);
+    await axe('the maintenance calendar');
+    if (vp === 'phone') await noSideScroll(page, `${L} Linux patching`);
+    await shot(page, `${label}-linux-maintenance`);
+    await cleanCheck(page, `${L} Linux patching`);
+  } finally { await ctx.close(); }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -4096,6 +4204,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=linux-maintenance (debugging, 0.260): only the Linux schedule card, the policy editor and the calendar; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'linux-maintenance') { await linuxMaintenanceUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -4180,6 +4290,7 @@ async function combo(browser, f, vp, theme) {
     await userNoticesUi(browser, f, vp, theme, label);
     await linuxUpdatesUi(browser, f, vp, theme, label);
     await linuxPackagesUi(browser, f, vp, theme, label);
+    await linuxMaintenanceUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

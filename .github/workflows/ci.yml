@@ -416,6 +416,14 @@ jobs:
         run: node apps/api/scripts/unit-linux-updates.mjs
       - name: Linux package action tests
         run: node apps/api/scripts/unit-linux-packages.mjs
+      # Linux maintenance schedules (0.260, §262): the next-run calculator
+      # with time travel: New York and London across both 2027 DST changes, a
+      # window across midnight, the Nth, fifth and last weekday, excluded
+      # weekdays, a blackout over a window, a missed window never run late,
+      # jitter inside the window, bounded retries, concurrency, assignment
+      # inheritance and the owner's template from a fixed now.
+      - name: Linux maintenance schedule tests
+        run: node apps/api/scripts/unit-linux-maintenance.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry

@@ -21260,6 +21260,68 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§261 Linux package actions: the approved manifest or nothing, re-simulated, verified from the package database, no lock broken (0.259)');
 }
 
+{
+  // §262 (0.260): Linux maintenance schedules (pm.linux-schedule-policy, pm.linux-schedule-assignment,
+  // pm.linux-schedule-effective, pm.linux-schedule-sweep, pm.linux-schedule-console). No second scheduler:
+  // the patch policy sweep calls tick, and nothing in linux-maintenance/ keeps a timer. A missed window is
+  // never caught up: disruptive work is dispatched only inside the open segment, and only a scan runs on
+  // return (the code and a database CHECK). The random start comes from crypto.randomInt, never Math.random
+  // or a modulo. Zones go through Intl (patch-policy localTime), never a fixed offset. A reboot is never
+  // planned on an unknown requirement. Retries are bounded and inside the window. Writes are the Linux
+  // approvers' and audited; templates are never applied by themselves.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const sch = strip(read('apps/api/src/linux-maintenance/schedule.ts'));
+  const svc = strip(read('apps/api/src/linux-maintenance/linux-maintenance.service.ts'));
+  const pol = strip(read('apps/api/src/patching/policies.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0205_linux_maintenance_schedule/migration.sql');
+  const dir = walk('apps/api/src/linux-maintenance').map((f) => strip(read(f)));
+  check('§262: no second scheduler: nothing in linux-maintenance/ keeps a timer; the patch policy sweep calls tick, attached once at start',
+    dir.every((t) => !/\bsetInterval\(|\bsetTimeout\(|@Cron\(|@Interval\(|SchedulerRegistry/.test(t))
+      && /onModuleInit\(\) \{ this\.policies\.attachLinuxMaintenance\(\{ tick: \(now\) => this\.tick\(now\) \}\); \}/.test(svc)
+      && inOrder(pol, 'async sweep(now = new Date()) {', 'if (this.series) await this.series.tick(now)', 'if (this.linuxMaintenance) await this.linuxMaintenance.tick(now)'),
+    'linux-maintenance/*.ts; patching/policies.service.ts sweep');
+  const stepBody = sch.slice(sch.indexOf('export function step('), sch.indexOf('// ── Assignment and the effective policy'));
+  check('§262: a missed window is never caught up: dispatch only inside the open segment; outside it only a scan, after a missed window, on return',
+    inOrder(stepBody, 'const open = openSegment(', "if (i.previous && OPEN_RUN.includes(i.previous.status) && (!open || open.occurrence.start.toISOString() !== i.previous.windowKey)) {", "return { kind: 'miss'",
+      'if (!open) {', "if (i.phase === 'scan' && i.previous?.status === 'missed' && i.online) return { kind: 'dispatch'", "return { kind: 'idle', why: 'outside its window' };",
+      "return { kind: 'dispatch', windowKey: key, segment: open.segment, catchUp: false };")
+      && (stepBody.match(/kind: 'dispatch'/g) ?? []).length === 2
+      && (svc.match(/this\.dispatch\(/g) ?? []).length === 1 && /if \(st\.kind === 'miss'\)/.test(svc) && /else if \(st\.kind === 'dispatch'\) \{/.test(svc)
+      && /CONSTRAINT "LinuxMaintenanceRun_catchup_scan_only" CHECK \(NOT "catchUp" OR "phase" = 'scan'\)/.test(sql)
+      && /CONSTRAINT "LinuxMaintenanceRun_planned_inside" CHECK \("catchUp" OR \("plannedAt" >= "windowStart" AND "plannedAt" < "windowEnd"\)\)/.test(sql),
+    'linux-maintenance/schedule.ts step; linux-maintenance.service.ts tickCustomer; migration 0205');
+  const jit = sch.slice(sch.indexOf('export function jitteredStart('), sch.indexOf('export function retryAt('));
+  check('§262: the random start comes from crypto.randomInt, inside the segment less MIN_RUN_MINUTES; no Math.random or modulo anywhere in linux-maintenance/',
+    /^import \{ randomInt \} from 'node:crypto';$/m.test(sch) && /rnd: \(min: number, max: number\) => number = randomInt\)/.test(jit)
+      && /Math\.floor\(\(seg\.end\.getTime\(\) - seg\.start\.getTime\(\)\) \/ 1000\) - MIN_RUN_MINUTES \* 60/.test(jit) && !jit.includes('%')
+      && dir.every((t) => !/Math\.random/.test(t)) && /plannedAt: jitteredStart\(open\.segment, i\.schedule\.jitterMinutes, i\.rnd\)/.test(stepBody),
+    'linux-maintenance/schedule.ts jitteredStart');
+  const wall = sch.slice(sch.indexOf('export function wallToInstant('), sch.indexOf('export function localDateOf('));
+  check('§262: zones through Intl (the patch policy\'s localTime and validTimezone), never a fixed offset: no getTimezoneOffset, no zone abbreviation or numeric offset in code',
+    /import \{ WEEKDAYS, localTime, validTimezone, type Weekday \} from '\.\.\/actions\/patch-policy';/.test(sch)
+      && /const wallAt = \(t: number, tz: string\) => \{ const l = localTime\(new Date\(t\), tz\);/.test(sch) && /\.filter\(\(t\) => wallAt\(t, tz\) === want\)\.sort\(\(a, b\) => a - b\)/.test(wall)
+      && dir.every((t) => !/getTimezoneOffset|['"`](?:EST|EDT|CST|CDT|PST|PDT|GMT|BST|CET|CEST)['"`]|['"`][+-]\d\d:?\d\d['"`]/.test(t)),
+    'linux-maintenance/schedule.ts wallToInstant');
+  check('§262: a reboot is planned only when the device reports one is required, never on unknown; retries are bounded and never past the segment',
+    /if \(i\.phase === 'reboot' && i\.rebootRequired !== true\) return \{ kind: 'idle'/.test(stepBody)
+      && /if \(attempt > retry\.maxAttempts\) return \{ ok: false/.test(sch) && /if \(at\.getTime\(\) >= seg\.end\.getTime\(\) - MIN_RUN_MINUTES \* 60_000\) return \{ ok: false/.test(sch)
+      && /const same = !!open && r\.windowKey === open\.occurrence\.start\.toISOString\(\);/.test(svc),
+    'linux-maintenance/schedule.ts step / mayRetry; linux-maintenance.service.ts sync');
+  const writes = ['async create(', 'async update(', 'async remove(', 'async setTimezone(', 'async assign(', 'async unassign('];
+  check('§262: every write is the Linux approvers\' (approverRefusal) and audited in its transaction; a template is only ever offered, never applied',
+    writes.every((w) => { const a = svc.indexOf(w); const b = svc.indexOf('\n  }\n', a); const body = svc.slice(a, b); return a > 0 && body.includes('await this.assertEdit(actor,') && body.includes('tx.activityLog.create('); })
+      && /return this\.linuxUpdates\.approverRefusal\(actor, customerId, rs \? readRules\(rs\.rules\) : null\);/.test(svc)
+      && (svc.match(/LINUX_SCHEDULE_TEMPLATES/g) ?? []).length === 2 && /templates\(\) \{ return LINUX_SCHEDULE_TEMPLATES\.map/.test(svc),
+    'linux-maintenance.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§262: CI runs unit-linux-maintenance; run-e2e.sh runs linux-maintenance; the docs say no real Linux machine has run a scheduled window',
+    /run: node apps\/api\/scripts\/unit-linux-maintenance\.mjs/.test(read('.github/workflows/ci.yml')) && /\slinux-maintenance\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§262 (0.260)') && md.slice(md.indexOf('§262 (0.260)'), md.indexOf('§262 (0.260)') + 6000).includes('**No real Linux machine has run a scheduled maintenance window; this release registers no package action, so a due window records that nothing was sent.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§262 Linux maintenance schedules: no second scheduler, no missed-window catch-up, jitter from crypto, zones through Intl (0.260)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

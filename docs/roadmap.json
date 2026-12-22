@@ -8830,6 +8830,153 @@
       "readiness": "none",
       "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read.",
       "area": "patch-management"
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-policy",
+      "title": "Linux maintenance policies: separate scan, download, install and reboot windows in a named time zone, DST handled",
+      "release": "0.260.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ],
+      "note": "Built in 0.260 (§262, migration 0205): LinuxMaintenancePolicy, schedule validated by schedule.ts LinuxSchedule on every write and read (unreadable schedules nothing). Five window kinds, a window across midnight, a fifth weekday that skips months of four, excluded weekdays (install and reboot only), retries, jitter, per-policy and per-site concurrency, bandwidthKBps, and a reported deadline. Zone: the policy's override, then the site's, then the customer's (Customer.timezone, new); none is said and schedules nothing. DST through Intl: a skipped time opens at the first valid instant after the gap, a repeated time once at its earlier instant, a window wholly in the gap does not happen. Tested with time travel in unit-linux-maintenance.mjs (New York and London across both 2027 changes) and over the routes in e2e-linux-maintenance.mjs. No real Linux machine has run a window."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-assignment",
+      "title": "Linux maintenance assignment by customer, site, tag, group and device, with overrides and exclusions",
+      "release": "0.260.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ],
+      "note": "Built in 0.260 (§262): LinuxMaintenanceAssignment, most specific wins (device > group > tag > site > customer), group and tag priorities unique per customer (partial unique), an exclusion is an assignment like any other (a device's own assignment overrides its group's exclusion). Targets must be the customer's own; a Windows device and another customer's device are refused. Cluster, node and container targets are batch 12 (pm.linux-schedule-proxmox-targets): ranks 5-7 are reserved and the CHECK lists the five kinds that exist. Proven by unit-linux-maintenance.mjs and e2e-linux-maintenance.mjs."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-effective",
+      "title": "Each Linux device's effective maintenance policy, why it won, and its next runs in its own zone",
+      "release": "0.260.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.260 (§262): GET /endpoints/:id/linux-maintenance, computers:view on the device. Lists every assignment that applies with why it won or lost, the zone and where it came from (an unknown site zone is said and ignored), each phase's next segment (blackouts and excluded weekdays cut out) or why none is scheduled, the bandwidth limit against the device's package manager (Zypper and APK: not supported), the deadline state and the recent runs. Drawn on the device's Patches tab (LinuxDeviceSchedule)."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-sweep",
+      "title": "Linux maintenance windows in the patch policy sweep: no late runs, bounded retries, jitter, concurrency",
+      "release": "0.260.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ],
+      "note": "Built in 0.260 (§262): no second scheduler; PatchPolicyService.sweep calls LinuxMaintenanceService.tick. Per device, phase and occurrence one LinuxMaintenanceRun (unique), a jittered planned start inside the window (database CHECK), offline devices wait inside the window, a run still waiting when the window closes is recorded missed and never dispatched (only a scan runs on return; database CHECK), reboot only when the scan says required (never on unknown), retries bounded and inside the same occurrence, per-policy and per-site concurrency. Substantial, not complete: what each phase runs is a dispatcher the package-action releases register (pm.linux-schedule-dispatch); this release registers none, so a due run records 'unavailable' and nothing is sent. e2e-linux-maintenance.mjs drives the real sweep at 2 s on a scratch database."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-console",
+      "title": "Console: the Linux maintenance policy editor, assignments, the maintenance calendar and the device's schedule card",
+      "release": "0.260.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ],
+      "note": "Built in 0.260 (§262): Patching -> Linux patching gains the schedule editor (template optional, every field editable), the customer time zone, assignments and a maintenance calendar (up to 31 days, per policy and zone, blackouts and excluded days cut out, reboot counts with unknown said); the device's Patches tab gains its schedule. Real data from the API only; no install, scan or reboot control. e2e-ui.mjs runs them with axe in light and dark at desktop and phone."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-template",
+      "title": "The owner's weekend-nights maintenance template, optional and editable, never a default",
+      "release": "0.260.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.260: LINUX_SCHEDULE_TEMPLATES, offered by GET /linux-maintenance/templates and the editor's 'Start from a template'. Never applied by itself (the service reads it only to list it; §262). unit-linux-maintenance.mjs checks its next instants from fixed nows: 10 March 2027 (install Sat 22:00 EST to Sun 03:00 EDT; the 14 March 02:00-03:00 reboot window does not exist, next is 21 March) and 3 November 2027 (a five-hour fall-back night)."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-dispatch",
+      "title": "Register the scan, download, install and reboot dispatchers so a due Linux maintenance window requests its signed plan",
+      "release": "0.260.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building 0.260: the sweep decides when; LinuxMaintenanceService.registerDispatcher(phase, fn) is the interface (docs/linux-maintenance.md, 'For the package-action releases'). linux.packages.scan/download/install@1 (part D, 0.259) and linux.reboot@1 (part F, 0.261) register theirs when they are integrated; until then every due run records that nothing was sent."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-proxmox-targets",
+      "title": "Linux maintenance assignment to Proxmox clusters, nodes and containers",
+      "release": "0.260.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Batch 12 (Quorum) brings the cluster, node and container models. The assignment was designed for them in 0.260: ranks 5-7 are reserved between group and device, and each kind needs one applies() case and one CHECK value. Nothing is drawn for them before they exist."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-signer-window",
+      "title": "The approval signer does not know a Linux maintenance window",
+      "release": "0.260.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-real-machine",
+      "title": "A real Linux machine patched and restarted inside its scheduled window",
+      "release": "0.260.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Needs the package actions (pm.linux-schedule-dispatch) and a real Debian or Ubuntu host under the management worker. Readiness is none until then."
+    },
+    {
+      "area": "patch-management",
+      "docs": "docs/linux-maintenance.md",
+      "id": "pm.linux-schedule-site-concurrency",
+      "title": "Per-site install limits across every policy at a site",
+      "release": "0.260.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building 0.260: maxConcurrentPerSite counts installs in flight under one policy at a site. Two policies at one site are not limited together."
     }
   ]
 }
