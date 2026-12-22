@@ -331,6 +331,8 @@ export const DIAGNOSTIC_KEYS = [
   'signed_in_sessions',
   // 0.120: the Windows security baseline (sec.assessment-windows, §114).
   'security_baseline',
+  // 0.269: application control's audit read (sec.application-control, §272).
+  'app_control_audit',
 ] as const;
 export type DiagnosticKey = (typeof DIAGNOSTIC_KEYS)[number];
 
@@ -387,6 +389,8 @@ export const DIAGNOSTIC_GROUPS: readonly { id: DiagnosticGroup; label: string }[
 export const PALETTE_MIN_AGENT = '0.76.0';
 /** The release that added security_baseline (0.120). */
 export const BASELINE_MIN_AGENT = '0.120.0';
+/** The release that added app_control_audit (0.269, §272). */
+export const APP_CONTROL_MIN_AGENT = '0.269.0';
 /** "Run all security checks" runs exactly these, in this order. 0.120 added security_baseline. */
 export const SECURITY_KEYS = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'] as const;
 
@@ -528,6 +532,12 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'security_baseline', label: 'Security settings', ...RO, minAgent: BASELINE_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: VIEW, duration: 'seconds',
     description: 'User Account Control, SMB 1.0, NTLM level, Remote Desktop and its Network Level Authentication, LSA protection, Credential Guard and virtualization-based security, PowerShell logging, AutoRun, the Guest account, anonymous enumeration, Defender preferences (attack surface reduction rules, PUA, cloud protection, network protection, Controlled Folder Access, how many exclusions), the listening TCP ports with their process names, each with whether Group Policy or an MDM sets it, and (0.140) the computer’s own certificates in its Personal store: thumbprint, expiry, issuer and whether each traces to a trusted root. Reads only. Exclusions are counted on the computer and their paths never leave it; command lines are never read; a certificate’s private key is never opened and its subject never leaves the computer. From 0.243 it also reports device control, reading only: the removable-storage Group Policy and MDM values and the USB storage driver’s start type, AppLocker’s effective rule collections (type, enforcement mode and rule count; never a rule) with the Application Identity service, and App Control (WDAC) code integrity enforcement from Device Guard.',
     capabilityReason: 'Settings and their states, port numbers and process names: what the Services and Processes tabs already show, and the computer’s certificate thumbprints, expiry dates and issuers. No exclusion path, command line, account, private key, user certificate or secret is collected.',
+  },
+  // ── 0.269: application control's audit read (sec.application-control, §272) ──
+  {
+    key: 'app_control_audit', label: 'Application control audit', ...RO, minAgent: APP_CONTROL_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: 'computers:event_logs', duration: 'seconds',
+    description: 'Who sets AppLocker on this device and what it would have blocked: the local and the effective AppLocker policy per rule collection (type, mode, how many rules, how many are Rem0te\'s), whether an MDM or a domain Group Policy sets it, the Application Identity service, and the AppLocker audit and block events of the last 30 days (8003/8004, 8006/8007, 8021/8022) grouped by file, signer and hash with a count. Reads only.',
+    capabilityReason: 'It returns event-log content (the path, signer and hash of each program AppLocker logged), which is what computers:event_logs gates on the Event Log tab. A user\'s folder name in a path is replaced on the device and again here; the user is never read.',
   },
 ];
 
@@ -1320,9 +1330,78 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         laps: sanitizeLaps(r.laps),
       };
     }
+    case 'app_control_audit':
+      return sanitizeAppControlAudit(r);
     default:
       return null;
   }
+}
+
+// ── app_control_audit (0.269, §272) ─────────────────────────────────────────
+
+/** AppLocker's event ids this read collects, and what each means. */
+export const APP_CONTROL_EVENT_IDS = { 8003: 'audit', 8004: 'blocked', 8006: 'audit', 8007: 'blocked', 8021: 'audit', 8022: 'blocked' } as const;
+/** The collection names AppLocker's events use. */
+export const APP_CONTROL_EVENT_COLLECTIONS = ['EXE', 'DLL', 'MSI', 'SCRIPT', 'APPX'] as const;
+const AL_HASH_IN = /^(?:0x)?([0-9A-Fa-f]{64})$/;
+const AL_PROFILE_IN = /\\(?:USERS|DOCUMENTS AND SETTINGS)\\(?!%USERNAME%\\)[^\\]+\\/gi;
+
+function alPolicyRead(v: unknown) {
+  const p = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const read = bool(p.read) === true;
+  return {
+    read,
+    collections: read ? list(p.collections, 8).map((c) => ({
+      type: oneOfOrNull(c.type, APPLOCKER_COLLECTIONS),
+      mode: oneOfOrNull(c.mode, APPLOCKER_MODES),
+      rules: int(c.rules, 0, 100_000),
+      rem0teRules: int(c.rem0teRules, 0, 100_000),
+    })).filter((c) => c.type) : [],
+    error: str(p.error, 200),
+  };
+}
+
+/**
+ * The audit read as stored: closed words, bounded numbers and lists. A path
+ * keeps its folder but never a user's folder name (the device replaces it,
+ * and this again); a hash is 64 hex digits or nothing; a signer is text the
+ * server parses again before it becomes a rule (applocker-policy.ts parseFqbn).
+ */
+export function sanitizeAppControlAudit(r: Record<string, unknown>): Record<string, unknown> {
+  const sub = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const svc = sub(r.appIdService), mdm = sub(r.mdm), gpo = sub(r.domainGpo), ev = sub(r.events);
+  const svcRead = bool(svc.read) === true, mdmRead = bool(mdm.read) === true, gpoRead = bool(gpo.read) === true, evRead = bool(ev.read) === true;
+  return {
+    appLockerAvailable: bool(r.appLockerAvailable) === true,
+    local: alPolicyRead(r.local),
+    effective: alPolicyRead(r.effective),
+    appIdService: { read: svcRead, status: svcRead ? oneOf(svc.status, STATES, 'Unknown') : null, startType: svcRead ? oneOf(svc.startType, START, 'Unknown') : null, error: str(svc.error, 200) },
+    mdm: { read: mdmRead, groupings: mdmRead ? int(mdm.groupings, 0, 64) : null, error: str(mdm.error, 200) },
+    domainGpo: { read: gpoRead, domain: gpoRead ? int(gpo.domain, 0, 64) : null, error: str(gpo.error, 200) },
+    events: {
+      read: evRead,
+      error: str(ev.error, 200),
+      sinceDays: 30,
+      scanned: int(ev.scanned, 0, 1_000_000),
+      capped: bool(ev.capped) === true,
+      groups: evRead ? list(ev.groups, 100).map((g) => {
+        const id = int(g.eventId, 0, 65535);
+        const hash = typeof g.fileHash === 'string' ? AL_HASH_IN.exec(g.fileHash)?.[1]?.toUpperCase() ?? null : null;
+        const rawPath = typeof g.filePath === 'string' ? g.filePath.replace(AL_PROFILE_IN, '\\USERS\\%USERNAME%\\') : null;
+        const fqbn = typeof g.fqbn === 'string' ? g.fqbn.replace(CONTROL, ' ').trim().slice(0, 600) : null;
+        return {
+          eventId: id !== null && Object.prototype.hasOwnProperty.call(APP_CONTROL_EVENT_IDS, id) ? id : null,
+          collection: oneOfOrNull(typeof g.collection === 'string' ? g.collection.toUpperCase() : null, APP_CONTROL_EVENT_COLLECTIONS),
+          filePath: rawPath ? str(rawPath, 400) : null,
+          fqbn: fqbn && fqbn !== '-' ? fqbn : null,
+          fileHash: hash ? `0x${hash}` : null,
+          count: int(g.count, 1, 1_000_000),
+          firstAt: iso(g.firstAt),
+          lastAt: iso(g.lastAt),
+        };
+      }).filter((g) => g.eventId !== null && g.count !== null) : [],
+    },
+  };
 }
 
 const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8');

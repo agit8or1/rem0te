@@ -114,6 +114,7 @@ const ORDER = [
   ['security-exceptions.md', 'Security exceptions', 'Security and incidents', 'Accepting the risk of a failing security control until a date; never on a critical control, never counted as passing, and ended by expiry or changed evidence.'],
   ['local-admin-passwords.md', 'Local administrator passwords', 'Security and incidents', 'A unique, rotated local administrator password per Windows device, drawn on the device and escrowed encrypted; audited reveal; never fights Windows LAPS (0.268).'],
   ['security-policies.md', 'Security policies', 'Security and incidents', 'What each device should have, in audit mode: revisions, assignments, which setting wins, conflicts never resolved, and compliance only from a current pass.'],
+  ['application-control.md', 'Application control', 'Security and incidents', 'AppLocker on Windows in audit mode first: closed rule kinds, the default rules, the audit period, a recorded review before enforcement, and how to roll back.'],
   ['vulnerabilities.md', 'Vulnerabilities', 'Security and incidents', 'The CVEs Windows Update names on pending updates, by device; Unknown is never "not exposed", and the KEV and EPSS feeds are off until switched on.'],
   ['incident-recovery.md', 'Incident recovery', 'Security and incidents', 'What to do, in order, when you suspect a compromise.'],
   ['update-signing.md', 'Update signing', 'Security and incidents', 'The offline-signed update chain and what a compromised portal cannot do.'],

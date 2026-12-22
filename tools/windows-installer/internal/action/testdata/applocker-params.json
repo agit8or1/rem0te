@@ -1,0 +1,183 @@
+{
+  "apply": {
+    "collections": [
+      "Exe",
+      "Msi",
+      "Script",
+      "Appx"
+    ],
+    "rules": [
+      {
+        "kind": "publisher",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "Chrome",
+        "publisher": "O=GOOGLE LLC, L=MOUNTAIN VIEW, S=CALIFORNIA, C=US",
+        "product": "GOOGLE CHROME",
+        "binary": "CHROME.EXE",
+        "versionLow": "0.0.0.0",
+        "versionHigh": "*"
+      },
+      {
+        "kind": "publisher",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "Notepad",
+        "publisher": "O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US",
+        "product": "MICROSOFT® WINDOWS® OPERATING SYSTEM",
+        "binary": "NOTEPAD.EXE",
+        "versionLow": "10.0.0.0",
+        "versionHigh": "10.0.65535.65535"
+      },
+      {
+        "kind": "publisher",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "AT and T",
+        "publisher": "O=AT&T, C=US",
+        "product": "*",
+        "binary": "*",
+        "versionLow": "0.0.0.0",
+        "versionHigh": "*"
+      },
+      {
+        "kind": "hash",
+        "collection": "Exe",
+        "action": "Deny",
+        "principal": "everyone",
+        "name": "bad tool",
+        "hash": "0xABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+        "fileName": "bad tool.exe",
+        "fileLength": 1234
+      },
+      {
+        "kind": "path",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "Vendor",
+        "path": "%PROGRAMFILES%\\Vendor App\\*"
+      },
+      {
+        "kind": "path",
+        "collection": "Msi",
+        "action": "Allow",
+        "principal": "administrators",
+        "name": "pf msi",
+        "path": "%PROGRAMFILES%\\*"
+      },
+      {
+        "kind": "hash",
+        "collection": "Script",
+        "action": "Allow",
+        "principal": "administrators",
+        "name": "login script",
+        "hash": "0x0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "fileName": "login.ps1",
+        "fileLength": 0
+      }
+    ],
+    "policySha256": "35cc801a755103240cdae6d6856a38856068b522aafd6560d38336236108e937",
+    "policyBytes": 5658
+  },
+  "enforce": {
+    "collections": [
+      "Exe",
+      "Msi",
+      "Script",
+      "Appx"
+    ],
+    "rules": [
+      {
+        "kind": "publisher",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "Chrome",
+        "publisher": "O=GOOGLE LLC, L=MOUNTAIN VIEW, S=CALIFORNIA, C=US",
+        "product": "GOOGLE CHROME",
+        "binary": "CHROME.EXE",
+        "versionLow": "0.0.0.0",
+        "versionHigh": "*"
+      },
+      {
+        "kind": "publisher",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "Notepad",
+        "publisher": "O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US",
+        "product": "MICROSOFT® WINDOWS® OPERATING SYSTEM",
+        "binary": "NOTEPAD.EXE",
+        "versionLow": "10.0.0.0",
+        "versionHigh": "10.0.65535.65535"
+      },
+      {
+        "kind": "publisher",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "AT and T",
+        "publisher": "O=AT&T, C=US",
+        "product": "*",
+        "binary": "*",
+        "versionLow": "0.0.0.0",
+        "versionHigh": "*"
+      },
+      {
+        "kind": "hash",
+        "collection": "Exe",
+        "action": "Deny",
+        "principal": "everyone",
+        "name": "bad tool",
+        "hash": "0xABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+        "fileName": "bad tool.exe",
+        "fileLength": 1234
+      },
+      {
+        "kind": "path",
+        "collection": "Exe",
+        "action": "Allow",
+        "principal": "everyone",
+        "name": "Vendor",
+        "path": "%PROGRAMFILES%\\Vendor App\\*"
+      },
+      {
+        "kind": "path",
+        "collection": "Msi",
+        "action": "Allow",
+        "principal": "administrators",
+        "name": "pf msi",
+        "path": "%PROGRAMFILES%\\*"
+      },
+      {
+        "kind": "hash",
+        "collection": "Script",
+        "action": "Allow",
+        "principal": "administrators",
+        "name": "login script",
+        "hash": "0x0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "fileName": "login.ps1",
+        "fileLength": 0
+      }
+    ],
+    "enforce": [
+      "Exe",
+      "Script"
+    ],
+    "auditedSha256": "35cc801a755103240cdae6d6856a38856068b522aafd6560d38336236108e937",
+    "policySha256": "2a00578d5789388f287e4d2ae3b9fb51a0238e3260de612c56a9e3a0965f21bb",
+    "policyBytes": 5654
+  },
+  "minimal": {
+    "collections": [
+      "Exe"
+    ],
+    "rules": [],
+    "policySha256": "04974aeb0fb124300e8aea8e6e31eb813bcbc2f68a20b1e2e2531c3398a13baa",
+    "policyBytes": 868
+  }
+}

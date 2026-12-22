@@ -241,6 +241,10 @@ type Options struct {
 	ResultKey ed25519.PrivateKey
 	// Script runs (v0.34): the content delivered beside the envelope (nil
 	// when none was), and what runs PowerShell; nil where not available.
+	// 0.269 (§272): the same courier carries an application-control plan's
+	// AppLocker policy XML (applocker.go), refused unless it hashes to the
+	// signed policySha256. It is data for that action only: no other action
+	// reads it.
 	ScriptContent []byte
 	Scripts       ScriptHost
 	// ScriptMinute: how long one minute of a plan's timeout lasts; a minute
@@ -281,6 +285,11 @@ type Options struct {
 	// Storage Access policy values, the MDM and local Group Policy reads;
 	// nil where not available.
 	Storage RemovableStoragePolicy
+	// Application control (0.269, §272, applocker.go): the local and
+	// effective AppLocker policy, Set-AppLockerPolicy, and whether an MDM or
+	// a domain Group Policy carries AppLocker; nil where not available.
+	// The Application Identity service goes through Services.
+	AppLocker AppLockerHost
 	// Revocations (v0.36): the approval signer's signed revocation
 	// statement as delivered for this run, unverified (nil when none was).
 	// revocation.go verifies it, keeps the newest, and refuses a plan

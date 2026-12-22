@@ -21,6 +21,7 @@ import { SecurityShareCard } from './security-share-card';
 import { TicketLinksCard } from './ticket-links-card';
 import { DeviceControlReportCard, type DeviceControlView } from './device-control-report-card';
 import { RemovableStorageCard } from './removable-storage-card';
+import { AppControlCard } from './app-control-card';
 import { AntivirusProductsCard, type AntivirusProductsView } from './antivirus-products-card';
 import { LocalAdminCard } from './local-admin-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
@@ -62,6 +63,10 @@ import { SCORE_ABOUT, SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
  * 0.243 (sec.device-control): a Device control card under the findings, the
  * removable-storage and application-control report (device-control-report-card.tsx).
  * Reported only.
+ *
+ * 0.269 (sec.application-control, §272): an Application control card under it
+ * (app-control-card.tsx): AppLocker applied in audit mode, reviewed and
+ * enforced through approved actions.
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -353,6 +358,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
       <RemovableStorageCard endpointId={endpointId} />
       {/* 0.268 (§271): the managed local administrator password (drawn only where the server offers it). */}
       <LocalAdminCard endpointId={endpointId} />
+      <AppControlCard endpointId={endpointId} />
       <DeviceSecurityPolicyCard endpointId={endpointId} />
       <DeviceVulnerabilitiesCard endpointId={endpointId} deviceName={deviceName} groups={groups} />
       <KevExposureHistoryCard endpointId={endpointId} />

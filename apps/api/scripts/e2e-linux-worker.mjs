@@ -409,7 +409,7 @@ async function all() {
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${win.id}`, { s: S.owen, business: acme.id })).body?.data;
     const ids = (cat?.actions ?? []).map((x) => `${x.id}@${x.version}`);
-    check(ids.length === 23 && ids[21] === 'linux.services.restart@1' && ids[22] === 'linux.reboot@1' && ids[16] === 'linux.health.check@1' && cat.actions.slice(16).every((x) => x.platform === 'linux') && cat.actions.slice(0, 16).every((x) => x.platform === 'windows'), 'the catalog: the sixteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot, each with its platform', JSON.stringify(ids));
+    check(ids.length === 25 && ids[23] === 'linux.services.restart@1' && ids[24] === 'linux.reboot@1' && ids[18] === 'linux.health.check@1' && cat.actions.slice(18).every((x) => x.platform === 'linux') && cat.actions.slice(0, 18).every((x) => x.platform === 'windows'), 'the catalog: the eighteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot, each with its platform', JSON.stringify(ids));
     const h = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: win.rid, agentSecret: win.secret, platform: 'Windows' } });
     check(h.status === 200 && h.body?.data?.authenticated === true, 'a Windows heartbeat by RustDesk ID authenticates as before', msg(h));
   }

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.268.0",
+  "version": "0.269.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 621,
+    "items": 624,
     "development": 83,
     "testing": 44,
     "readiness": 8
   },
-  "tracked": 686,
-  "futureItems": 65,
-  "grades": 637,
+  "tracked": 690,
+  "futureItems": 66,
+  "grades": 640,
   "levels": {
     "implementation": {
-      "complete": 521,
+      "complete": 522,
       "substantial": 12,
       "partial": 7,
-      "early": 0,
-      "not_started": 97
+      "early": 1,
+      "not_started": 98
     },
     "testing": {
       "validated": 67,
-      "automated": 445,
-      "none": 125
+      "automated": 446,
+      "none": 127
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 570
+      "none": 573
     }
   },
   "builtUntested": [
@@ -456,6 +456,7 @@
     "mon.disk-forecast",
     "mon.disk-forecast-posix-volumes",
     "sec.device-control",
+    "sec.application-control",
     "sec.removable-storage",
     "sec.removable-storage-never-direct-signer",
     "sec.app-lifecycle",
@@ -581,8 +582,10 @@
     "sec.third-party-firewall-judgement",
     "sec.third-party-av-server",
     "sec.device-control-windows-validation",
+    "sec.application-control-windows-validation",
+    "sec.application-control-inventory-rules",
+    "sec.application-control-scheduled-audit",
     "sec.device-control-sources",
-    "sec.application-control",
     "sec.removable-storage-windows-validation",
     "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
@@ -912,6 +915,10 @@
       "reason": "Blocked: each vendor's documented API needs a tenant, API credentials and an account Rem0te does not have, so nothing can be built or tested honestly; no integration is simulated. Revisit when the owner provides vendor test tenants."
     },
     {
+      "id": "sec.application-control-wdac",
+      "reason": "The owner's 2026-12-22 decision covers AppLocker in audit mode; WDAC (code integrity policies, CiTool, signed policies, reboot semantics) is a separate enforcement family for a later decision."
+    },
+    {
       "id": "sec.device-control-posix",
       "reason": "Windows first, as the 2026-12-20 build of sec.device-control was directed. macOS and Linux need different sources: configuration profiles and MDM for macOS, and udev, USBGuard or fapolicyd for Linux."
     },
@@ -1006,7 +1013,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 232,
+      "items": 235,
       "development": 85,
       "testing": 44,
       "readiness": 5
@@ -5743,7 +5750,28 @@
       "readiness": 0
     },
     {
-      "id": "sec.device-control-sources",
+      "id": "sec.application-control",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.application-control-windows-validation",
+      "area": "security",
+      "scope": "current",
+      "development": 25,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.application-control-wdac",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.application-control-inventory-rules",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -5751,7 +5779,15 @@
       "readiness": 0
     },
     {
-      "id": "sec.application-control",
+      "id": "sec.application-control-scheduled-audit",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.device-control-sources",
       "area": "security",
       "scope": "current",
       "development": 0,

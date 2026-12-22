@@ -9993,4 +9993,79 @@ unit tests (`internal/action/localadmin_test.go`), `unit-local-admin.mjs`
 simulated computer); `TestLabLocalAdminDryRun` is written, not run.
 **No real Windows computer has had a password rotated or revealed through this; every test is simulated.**
 
+
+§272 (0.269) is application control on Windows, AppLocker in audit mode
+by default (`sec.application-control`; `docs/application-control.md`,
+`docs/approved-actions.md`), through two approved actions,
+`windows.applocker.apply@1` and `windows.applocker.enforce@1` (the owner's
+decision of 2026-12-22). **Closed rule kinds.** A customer's rule set holds
+rows of three kinds only (`apps/api/src/actions/applocker-policy.ts`
+`RuleRow`): a publisher (a signer subject, product, binary and version
+range; never `*` as the signer), a path (allow only, and only
+`%WINDIR%\*`, `%PROGRAMFILES%\*`, a folder directly under
+`%PROGRAMFILES%`, or `%WINDIR%\Installer\*` for Windows Installer files:
+never a user-writable, temporary, removable, network or other root) and a
+file hash; each allows or denies for Everyone or Administrators, at most 60.
+The database holds the kinds and the allow-only path rule too (0216).
+**Portal-composed XML with its hash.** Nobody sends XML: `composePolicy`
+writes it byte for byte from the rows, adds the standard default rules to
+every collection (Windows folder and Program Files for everyone,
+administrators run anything, signed installers and packaged apps), and the
+plan carries the rows, the collections and the composed policy's SHA-256 and
+length. The catalog's parameters (`AppLockerApplyParams`,
+`AppLockerEnforceParams`) compose it again and refuse a plan whose hash is
+not that composition's, at the portal and at the approval signer, which
+loads the composer as it loads the catalog. The XML travels beside the
+envelope (the script courier), composed again from the signed plan at
+delivery and handed over only when it hashes to the signed value.
+**The agent re-validates.** `checkALContent` refuses content whose SHA-256
+or length is not the plan's (`policy_mismatch`) before anything else, then
+`ALPolicyProblem` holds it to a strict allowlist (`policy_invalid`): UTF-8
+without a byte order mark, no `<!` or `<?` (DOCTYPE, comment, CDATA,
+processing instruction), AppLocker's own elements and attributes only, the
+same vocabulary as the portal character for character, every rule matching
+one of the plan's rows or a default rule exactly (Id included) and nothing
+else, the default rules (the lockout guard) present in every collection,
+and the modes the plan says. **Audit by default.** `apply` sets every
+collection `AuditOnly`; `enforce` sets `Enabled` only on the collections it
+names, and the agent refuses it unless it holds exactly the audit-only policy
+Rem0te applied, with the same rules (`not_audited`). **Enforce needs a
+review.** The portal refuses enforcement (`ENFORCEMENT_NOT_READY`) unless the
+device holds the current audited policy, read back since, the audit period
+(7, 14 or 30 days) has passed, the events were collected after it, and a
+person with `security:configure` and `computers:event_logs` recorded a review
+of them for that policy (`AppControlReview`, append-only by a trigger,
+audited `APP_CONTROL_REVIEW_RECORDED`). **Conflict refusal, never fought.**
+The portal refuses before any plan where the newest audit read shows an MDM,
+a domain Group Policy, another manager or someone else's rules
+(`APPLOCKER_MANAGED_ELSEWHERE`); the agent refuses before writing where an
+MDM holds AppLocker (`mdm_managed`), a domain GPO carries the AppLocker
+extension or the effective policy is not the local one (`gpo_managed`), the
+local policy has rules Rem0te did not write (`set_elsewhere`) or changed
+since (`changed_elsewhere`); anything it cannot read is `not_executed`.
+**Read-back.** After `Set-AppLockerPolicy` (on a file in the agent's
+SYSTEM-only state folder, by System32's Windows PowerShell with a fixed
+command) and the Application Identity service set to automatic and started,
+the agent reads the local and effective policy back: "succeeded" only when
+both are exactly the policy applied and the service runs; unreadable is
+`uncertain`, different is `failed`, and a refused set puts the previous local
+policy back. **neverDirect.** Both entries are `neverDirect` (the portal, the
+signer and the agent's precheck refuse a direct plan; §251's count is three),
+high impact on any device, one device per plan, two approvers, never offered
+to ClientSt0r; enforce carries the destructive banner
+(`APPLOCKER_ENFORCE_DESTRUCTIVE`). Both respect containment and the actions
+pause through `createPlan`, and a blackout in force during the plan's window
+refuses them. The confirm keys `appcontrol.rules`, `.apply` and `.enforce`
+are off by default. `app_control_audit`, the read that says who sets AppLocker
+and what would have been blocked (8003/8004, 8006/8007, 8021/8022), is a
+read-only key inside §86's guarded palette, asked for by a person only
+(`computers:event_logs`; not an automatic key), and replaces a user's folder
+name in a path on the device and on the server. Unknown is never compliant
+and never ready. Tested by `internal/action/applocker_test.go` (CI),
+`unit-app-control.mjs` (CI), `unit-approval-signer.mjs` (the signer's §272
+checks) and `e2e-app-control.mjs` (`run-e2e.sh`, the agent's own code over a
+simulated policy store). The Windows lab's `TestLabAppLockerDryRun` is
+written and has not run.
+**No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

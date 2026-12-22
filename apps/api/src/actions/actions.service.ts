@@ -34,6 +34,8 @@ import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
 import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
+import { APPLOCKER_APPLY, APPLOCKER_ENFORCE } from './catalog';
+import { composePolicy } from './applocker-policy';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
 import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
 import { LocalAdminAgentResult } from '../local-admin/local-admin';
@@ -1056,6 +1058,18 @@ export class ActionsService {
    * row is immutable (migration 0035's trigger), so this is what was approved.
    */
   private async scriptFor(job: ActionJob): Promise<{ script?: { content: string } }> {
+    // 0.269 (§272): an application-control plan's AppLocker policy travels the
+    // same way. It is composed again here from the signed plan's own rule rows
+    // (applocker-policy.ts), never stored or taken from anywhere else, and
+    // handed over only when it hashes to the plan's policySha256; the agent
+    // refuses it otherwise, and checks it against its own strict allowlist.
+    if (job.actionId === APPLOCKER_APPLY.id || job.actionId === APPLOCKER_ENFORCE.id) {
+      const p = ((job.plan as unknown as Plan | null)?.params ?? {}) as { collections?: unknown; rules?: unknown; enforce?: unknown; policySha256?: unknown };
+      const c = Array.isArray(p.collections) && Array.isArray(p.rules)
+        ? composePolicy(p.collections as string[], p.rules, job.actionId === APPLOCKER_ENFORCE.id && Array.isArray(p.enforce) ? p.enforce as string[] : [])
+        : null;
+      return c?.ok && c.sha256 === p.policySha256 ? { script: { content: Buffer.from(c.xml, 'utf8').toString('base64') } } : {};
+    }
     if (job.actionId !== SCRIPT_RUN_ACTION) return {};
     const id = (job.params as { scriptVersionId?: unknown } | null)?.scriptVersionId;
     const v = typeof id === 'string' ? await this.prisma.scriptVersion.findUnique({ where: { id }, select: { content: true } }) : null;

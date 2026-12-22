@@ -177,6 +177,9 @@ enum ActivityAction {
   LOCAL_ADMIN_PASSWORD_REVEALED
   LOCAL_ADMIN_REVEAL_REFUSED
   LOCAL_ADMIN_ESCROW_KEY_CREATED
+  // 0.269 (§272): application control.
+  APP_CONTROL_RULES_CHANGED
+  APP_CONTROL_REVIEW_RECORDED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1028,6 +1031,10 @@ model Customer {
   /// 0.264 (§267): third-party application patching for this customer (no row: off).
   thirdPartyPatchSetting ThirdPartyPatchSetting?
   localAdminPolicy      LocalAdminPolicy?
+  /// 0.269 (§272): the customer's application-control rule set, its rules and the recorded reviews.
+  appControlRuleSet     AppControlRuleSet?
+  appControlRules       AppControlRule[]
+  appControlReviews     AppControlReview[]
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1244,6 +1251,8 @@ model Endpoint {
   linuxReboots          LinuxReboot[]
   localAdminEscrows     LocalAdminEscrow[]
   localAdminDevice      LocalAdminDevice?
+  /// 0.269 (§272): recorded reviews of this device's would-have-been-blocked events.
+  appControlReviews     AppControlReview[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -8367,4 +8376,74 @@ model LocalAdminDevice {
   lastAttemptMessage  String?
   lastJobId           String?
   updatedAt           DateTime  @default(now())
+}
+
+/// 0.269 (§272, sec.application-control): a customer's application-control
+/// rule set. `collections` names the AppLocker rule collections the policy
+/// covers (applocker-policy.ts AL_COLLECTIONS, in order; CHECK), `auditDays`
+/// how long a device stays in audit mode before enforcement may be asked for
+/// (7, 14 or 30; CHECK). The rules are AppControlRule rows; the policy XML is
+/// never stored: it is composed from them, on request and at delivery.
+model AppControlRuleSet {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  collections String[]
+  auditDays   Int      @default(14)
+  revision    Int      @default(1)
+  updatedById String
+  updatedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+/// 0.269 (§272): one rule of a customer's rule set, of a closed kind
+/// (publisher, path, hash; CHECK), validated by applocker-policy.ts RuleRow
+/// before it is written. `row` is that validated row; `contentKey` the hash
+/// of what it matches, unique per customer, so a rule is never there twice.
+/// `source`: 'manual' or 'event' (turned from a would-have-been-blocked
+/// event; CHECK). A rule takes effect on a device only through an approved
+/// windows.applocker.apply plan.
+model AppControlRule {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  kind        String
+  collection  String
+  action      String
+  row         Json
+  contentKey  String
+  source      String   @default("manual")
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([customerId, contentKey])
+  @@index([customerId, createdAt])
+}
+
+/// 0.269 (§272): a person's recorded review of one device's
+/// would-have-been-blocked events after its audit period, for one audited
+/// policy (auditedSha256). Enforcement is refused without one that is newer
+/// than the audit period and names the policy being enforced. Append-only:
+/// a trigger in 0216 refuses UPDATE.
+model AppControlReview {
+  id               String   @id @default(cuid())
+  tenantId         String?
+  customerId       String
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId       String
+  endpoint         Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  auditedSha256    String
+  applyJobId       String
+  auditFrom        DateTime
+  eventsRunId      String
+  eventsAt         DateTime
+  wouldBlock       Int
+  wouldBlockGroups Int
+  note             String
+  reviewedById     String
+  createdAt        DateTime @default(now())
+
+  @@index([endpointId, createdAt])
+  @@index([customerId, createdAt])
 }

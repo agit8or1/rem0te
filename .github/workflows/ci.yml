@@ -1336,6 +1336,15 @@ jobs:
       - name: Local administrator password tests
         run: node apps/api/scripts/unit-local-admin.mjs
 
+      # Application control (0.269, §272): the two catalog entries and their
+      # closed parameters (rule rows of three kinds, the composed policy's
+      # hash, the default rules, no free-form XML), the agent's vocabulary
+      # character for character, the refusal words against the agent's, the
+      # confirm keys, app_control_audit's sanitiser and its PowerShell inside
+      # §86's guard, who sets AppLocker, the events and enforcement readiness.
+      - name: Application control tests
+        run: node apps/api/scripts/unit-app-control.mjs
+
       # Headless Linux enrolment and the Linux management worker (0.256,
       # §258): the management ID's pattern and the one-name rule, the plan
       # target and artifact for a Linux action, the health check's catalog
@@ -2092,6 +2101,12 @@ jobs:
       # installed, ambiguous, not an update, direct) running nothing, and
       # "succeeded" only when DISM's fresh list no longer shows the package
       # (internal/action/updateuninstall_test.go).
+      # And application control (0.269, §272): the strict XML allowlist
+      # against the portal's own compositions and hostile policies, the hash
+      # and length, every refusal (an MDM, a domain GPO, someone else's rules,
+      # a changed policy, enforcement of anything but the audited policy)
+      # applying nothing, read-back, the previous policy put back, and the
+      # Application Identity service (internal/action/applocker_test.go).
       # And the Linux package library (0.257, §259; batch 11 wires it into
       # the Linux management worker's actions): dpkg, rpm and apk version
       # comparison against Rem0te's own rule-derived vectors

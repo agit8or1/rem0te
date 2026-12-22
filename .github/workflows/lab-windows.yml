@@ -142,6 +142,8 @@ jobs:
         # 0.268 (§271): TestLabLocalAdminDryRun runs here: it reads the Windows LAPS and
         # legacy LAPS policy and, on the disposable runner, creates a throwaway local
         # administrator, checks, rotates and checks its password, and deletes it.
+        # 0.269 (§272): TestLabAppLockerDryRun runs here, a dry run of windows.applocker.apply
+        # that reads the local and effective AppLocker policy and AppIDSvc and applies nothing.
         run: go test -tags labwindows -count=1 -v -timeout 35m -run '^TestLab' . ./internal/action/ ./internal/remote/ -skip '^TestLabAgentUninstall$'
       - name: Keep the part
         if: always()

@@ -208,6 +208,10 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-policies.md](security-policies.md)** — security policies (0.127): what each device should have, in
   audit mode only; immutable revisions, assignments to a customer, site, group, OS, device type or device, the most
   specific winning, conflicts shown and never resolved, compliance only from a current pass; two templates.
+- **[application-control.md](application-control.md)** — application control (0.269): AppLocker on Windows from a
+  customer's rule set of closed rule kinds, composed by Rem0te with the default rules; applied in audit mode first,
+  enforced only after the audit period and a recorded review of the would-have-been-blocked events, two approvers,
+  never direct, never over a Group Policy or MDM; rolled back by returning to audit mode.
 - **[vulnerabilities.md](vulnerabilities.md)** — vulnerabilities (0.125): the CVEs Windows Update names on pending
   updates, by computer, with Unknown counted apart and never as not exposed; ranked by the CISA KEV and FIRST EPSS
   feeds, which are off until a Platform Admin switches one on; audited exports under `security:view`.

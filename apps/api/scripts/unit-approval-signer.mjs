@@ -1099,6 +1099,37 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
       const html = await (await fetch(`${PUB4}/approve/${ok.jobId}`)).text();
       check('§271: its approval page names the action and the escrow key id, and carries no destructive banner', !html.includes('data-destructive') && html.includes('windows.localadmin.rotate') && html.includes(kid));
     }
+    // 0.269 (§272): application control is never signed in direct mode either,
+    // and the signer recomposes the policy from the signed rows: a hash that is
+    // not that composition's, an XML parameter or a user-writable path is refused.
+    {
+      const AL = require(join(dist, 'actions', 'applocker-policy.js'));
+      const ROW = { kind: 'publisher', collection: 'Exe', action: 'Allow', principal: 'everyone', name: 'LOB', publisher: 'O=ACME, C=US', product: 'ACME LOB', binary: '*', versionLow: '1.0.0.0', versionHigh: '*' };
+      const c = AL.composePolicy(['Exe'], [ROW]), e = AL.composePolicy(['Exe'], [ROW], ['Exe']);
+      const AP = { action: { id: 'windows.applocker.apply', version: 1 }, params: { collections: ['Exe'], rules: [ROW], policySha256: c.sha256, policyBytes: c.bytes }, risk: 'high', hours: 2 };
+      const EN = { action: { id: 'windows.applocker.enforce', version: 1 }, params: { collections: ['Exe'], rules: [ROW], enforce: ['Exe'], auditedSha256: c.sha256, policySha256: e.sha256, policyBytes: e.bytes }, risk: 'high', hours: 2 };
+      for (const [name, X] of [['apply', AP], ['enforce', EN]]) {
+        const d = directPlan(X);
+        d.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' };
+        const x = await post4('/internal/v1/plans', { plan: d });
+        check(`§272: a direct plan to ${name} application control is refused at admission (direct_not_allowed)`, x.status === 409 && x.body?.error === 'direct_not_allowed' && !(await j(`${IN4}/internal/v1/plans/${d.jobId}`)).body?.envelope, JSON.stringify(x.body));
+        const one = await post4('/internal/v1/plans', { plan: plan({ biz: 'biz_other_0001', ...X, approvalsRequired: 1 }) });
+        check(`§272: one approver is not enough to ${name} it in signed mode`, one.status === 409 && one.body?.error === 'too_few_approvals_required', JSON.stringify(one.body));
+      }
+      for (const params of [{ ...AP.params, policySha256: 'f'.repeat(64) }, { ...AP.params, xml: '<AppLockerPolicy Version="1" />' }, { ...AP.params, rules: [{ ...ROW, kind: 'path', path: '%OSDRIVE%\\Users\\*' }] }, { collections: ['Exe'], rules: [], policySha256: AL.composePolicy(['Exe'], [], ['Exe']).sha256, policyBytes: AL.composePolicy(['Exe'], [], ['Exe']).bytes }]) {
+        const q = await post4('/internal/v1/plans', { plan: plan({ biz: 'biz_other_0001', ...AP, params }) });
+        check(`§272: apply parameters refused (${Object.keys(params).join(',')})`, q.status === 409 && q.body?.error === 'params_not_allowed', JSON.stringify(q.body));
+      }
+      const q = await post4('/internal/v1/plans', { plan: plan({ biz: 'biz_other_0001', ...EN, params: { ...EN.params, auditedSha256: 'a'.repeat(64) } }) });
+      check('§272: an enforce plan whose audited hash is not the rules\' audit-only policy is refused', q.status === 409 && q.body?.error === 'params_not_allowed', JSON.stringify(q.body));
+      const ok = plan({ biz: 'biz_other_0001', ...AP });
+      const v = await post4('/internal/v1/plans', { plan: ok });
+      check('§272: in signed mode an apply waits for two approvers, without the destructive banner', v.status === 201 && v.body.status === 'AWAITING_APPROVAL' && !(await (await fetch(`${PUB4}/approve/${ok.jobId}`)).text()).includes('data-destructive'), JSON.stringify(v.body));
+      const ok2 = plan({ biz: 'biz_other_0001', ...EN });
+      const w = await post4('/internal/v1/plans', { plan: ok2 });
+      const html = await (await fetch(`${PUB4}/approve/${ok2.jobId}`)).text();
+      check('§272: an enforce waits for two approvers and its approval page leads with the destructive warning', w.status === 201 && html.includes('data-destructive="1"') && html.includes('Destructive: Enforcing application control blocks every program') && html.indexOf('data-destructive') < html.indexOf('Before you approve'), JSON.stringify(w.body));
+    }
     // Signed mode is untouched beside it.
     {
       const p = plan({ biz: 'biz_other_0001' });

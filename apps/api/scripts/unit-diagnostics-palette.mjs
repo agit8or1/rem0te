@@ -46,7 +46,7 @@ const stateOf = (i, id) => i?.findings?.find((f) => f.id === id)?.state;
 // ── The catalog ─────────────────────────────────────────────────────────────
 {
   // 0.120 appended security_baseline after them (unit-security-findings.mjs covers it).
-  check('the thirteen palette keys follow the twelve, in order', JSON.stringify(c.DIAGNOSTIC_KEYS.slice(12, 25)) === JSON.stringify(PALETTE) && c.DIAGNOSTIC_KEYS[25] === 'security_baseline' && c.DIAGNOSTIC_KEYS.length === 26);
+  check('the thirteen palette keys follow the twelve, in order', JSON.stringify(c.DIAGNOSTIC_KEYS.slice(12, 25)) === JSON.stringify(PALETTE) && c.DIAGNOSTIC_KEYS[25] === 'security_baseline' && c.DIAGNOSTIC_KEYS[26] === 'app_control_audit' && c.DIAGNOSTIC_KEYS.length === 27);
   for (const k of PALETTE) {
     const e = c.catalogEntry(k);
     check(`${k}: read-only, no impact, no approvals, Windows, a group, agent 0.76.0, lab evidence only`,

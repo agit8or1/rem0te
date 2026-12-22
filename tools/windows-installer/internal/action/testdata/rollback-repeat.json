@@ -18,6 +18,8 @@
     { "id": "windows.update.uninstall", "version": 1, "rollback": "none", "via": "", "repeatable": true },
     { "id": "windows.storage.removable", "version": 1, "rollback": "inverse", "via": "windows.storage.removable", "repeatable": true },
     { "id": "windows.localadmin.rotate", "version": 1, "rollback": "none", "via": "", "repeatable": true },
+    { "id": "windows.applocker.apply", "version": 1, "rollback": "inverse", "via": "windows.applocker.apply", "repeatable": true },
+    { "id": "windows.applocker.enforce", "version": 1, "rollback": "inverse", "via": "windows.applocker.apply", "repeatable": true },
     { "id": "linux.health.check", "version": 1, "rollback": "read_only", "via": "", "repeatable": true },
     { "id": "linux.packages.scan", "version": 1, "rollback": "read_only", "via": "", "repeatable": true },
     { "id": "linux.packages.refresh", "version": 1, "rollback": "none", "via": "", "repeatable": true },

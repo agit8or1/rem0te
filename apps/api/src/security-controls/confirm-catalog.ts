@@ -325,6 +325,18 @@ export const CONFIRM_CATALOG = [
   { key: 'security.policy', group: 'Security & access', label: 'Security policies', default: 'off',
     prompt: 'change a security policy',
     description: 'Creating a security policy, saving a new revision of one, or assigning or excluding one (0.127), which changes what devices are judged against. Policies are audit only: nothing changes on a device. Removing an assignment never asks.' },
+  // 0.269 (§272): application control. Off by default (the owner's 0.64 "just
+  // on login"); the apply and enforce plans are signed by two approvers on the
+  // signer either way, and never requested in direct mode.
+  { key: 'appcontrol.rules', group: 'Security & access', label: 'Application-control rules', default: 'off',
+    prompt: 'change the application-control rule set',
+    description: 'Changing a customer\'s application-control rule set: its collections, audit period and rules (0.269). A rule reaches a device only through an approved apply.' },
+  { key: 'appcontrol.apply', group: 'Security & access', label: 'Applying application control', default: 'off',
+    prompt: 'ask for application control to be applied in audit mode on this device',
+    description: 'Requesting the approved action that applies the customer\'s AppLocker rule set in audit mode on a Windows device, or returns it to audit mode (0.269). Two approvers still sign it.' },
+  { key: 'appcontrol.enforce', group: 'Security & access', label: 'Enforcing application control', default: 'off',
+    prompt: 'ask for application control to be enforced on this device',
+    description: 'Recording the review of a device\'s would-have-been-blocked events, and requesting the approved action that enforces application control on it (0.269). Two approvers still sign it.' },
   { key: 'security.webhook', group: 'Security & access', label: 'Security webhooks', default: 'off',
     prompt: 'change a security webhook',
     description: 'Creating a security webhook, or changing its address, signing secret, events or label, or switching it back on (0.132), which decides where this server sends a business\'s security events. Switching one off, deleting one and sending a test never ask.' },

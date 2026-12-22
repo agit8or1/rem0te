@@ -188,6 +188,8 @@ export const NAV: NavSection[] = [
       { href: '/security/compliance/exceptions', label: 'Security exceptions', icon: ShieldOff, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'exceptions accepted risk waiver expiry revoke' },
       // 0.127: security policies in audit mode (security:view to read; creating and assigning need security:configure).
       { href: '/security/compliance/policies', label: 'Security policies', icon: ShieldPlus, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'policies baseline desired required assignment conflict precedence audit compliance template' },
+      // 0.269: application control, AppLocker in audit mode by default (security:view; changes need security:configure).
+      { href: '/security/compliance/application-control', label: 'Application control', icon: AppWindow, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'applocker allow block applications whitelist allowlist audit enforce wdac' },
       // 0.125: CVEs Windows Update names on pending updates (security:view), ranked with KEV and EPSS when a feed is on.
       { href: '/security/compliance/vulnerabilities', label: 'Vulnerabilities', icon: Bug, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'vulnerabilities cve kev epss exposed exploited windows update' },
       // 0.132: signed security events to a PSA (security:configure). The routes check it themselves.

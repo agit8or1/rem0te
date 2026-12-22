@@ -249,6 +249,8 @@ action, and on every job in the history.
 | `windows.update.uninstall` | none | Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first) | Yes | The device reads its package list first: once the update is gone, a second run is refused as *not found* and runs nothing |
 | `windows.storage.removable` | inverse, `windows.storage.removable` | Restore from the device's Security tab puts back the values the device recorded before Rem0te changed them (0.267) | Yes | The device reads the values first: once they are as the mode sets them, a second run writes nothing |
 | `windows.localadmin.rotate` | none | A rotation can't be undone: the old password is not kept once the new one is confirmed. Reveal the new one, or rotate again (0.268) | Yes | A second run draws another password and escrows it the same way; nothing else changes |
+| `windows.applocker.apply` | inverse, `windows.applocker.apply` | Applying the audit-only policy again returns enforced collections to audit mode; removing the policy altogether is done at the device (0.269) | Yes | The device reads the local policy first: once it is exactly this policy and the service runs, a second run changes nothing |
+| `windows.applocker.enforce` | inverse, `windows.applocker.apply` | Return to audit mode: apply the audit-only policy again, with its own approvals (0.269) | Yes | The device reads the local policy first: once it is exactly this policy, a second run changes nothing |
 | `linux.health.check` | read-only | Nothing to undo: the health check only reads (0.256, the Linux management worker) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.scan` | read-only | Nothing to undo: a scan, a preview (a simulation) and a verification only read (0.259) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.refresh` | none | Nothing to undo: only the repository metadata changed; no package was installed or removed (0.259) | Yes | Refreshing twice only fetches the same metadata again |
@@ -749,6 +751,25 @@ that is not an administrator (`not_administrator`) and a domain controller
 new password. The whole flow, the reveal and the escrow are in
 [local-admin-passwords.md](local-admin-passwords.md). Tested against a
 simulated Windows computer only.
+
+## Application control (0.269)
+
+> **Not yet run on real Windows.** Proven against a simulated AppLocker policy store through the real portal, signer
+> and agent decision code; the Windows lab's step reads and writes nothing.
+
+`windows.applocker.apply@1` applies a customer's AppLocker rule set to one Windows device with **every collection in
+audit mode**, and `windows.applocker.enforce@1` switches chosen collections of that same audited policy to
+**Enabled**. Both are high risk on any device, one device per plan, two approvers, **never in direct mode** (the
+catalog's `neverDirect`: the portal, the signer and the agent refuse a direct plan), never from the Actions tab and
+never offered to ClientSt0r. Enforce carries the destructive warning on the approval page. Both are rolled back
+through `windows.applocker.apply` with the audit-only policy (*Return to audit mode*).
+
+The parameters are closed: the collections, the rule rows (publisher, a safe allow path, a file hash), and the
+SHA-256 and length of the policy composed from them by `applocker-policy.ts`; enforce adds the collections to
+enforce and the audited policy's hash. The portal and the signer compose the policy again and refuse a plan whose
+hash differs; the XML travels beside the envelope, and the agent refuses it unless it hashes to the signed value and
+passes its own strict allowlist. The portal refuses enforcement without an elapsed audit period, a fresh events read
+and a recorded review. The full workflow is [Application control](application-control.md).
 
 ## Linux: the health check (0.256)
 

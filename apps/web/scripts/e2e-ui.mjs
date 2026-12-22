@@ -3274,6 +3274,109 @@ async function removableStorageUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.269 (§272, sec.application-control): Security → Application control and
+ * the device's Application control card, in a business of its own so no other
+ * section's counts move. A rule set (Exe and Msi, one publisher rule); one
+ * Windows device whose newest audit read shows nothing set and two
+ * would-have-been-blocked files; one Windows device never read (unknown, never
+ * compliant); one Linux device (no card). The suite's stack has no approval
+ * signer, so the card says why nothing can be applied and draws no request;
+ * looking writes nothing.
+ */
+async function seedAppControl(f) {
+  const B = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `ACU ${sfx} AppControl` } });
+  created.businesses.push(B.id);
+  const ACTIONS = ['windows.update.uninstall@1', 'windows.applocker.apply@1', 'windows.applocker.enforce@1'];
+  const mk = (tag, extra = {}) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: B.id, name: `ACU-${sfx}-${tag}`, hostname: `acu-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION',
+    updateChannel: 'signed', signedSeenAt: new Date(), agentActions: ACTIONS, agentVersion: '0.269.0', ...extra,
+  } });
+  const read = await mk('READ'), unread = await mk('UNREAD'), linux = await mk('LNX', { platform: 'Linux', osVersion: 'Ubuntu 24.04', updateChannel: null, agentActions: [] });
+  const row = { kind: 'publisher', collection: 'Exe', action: 'Allow', principal: 'everyone', name: 'Line-of-business app', publisher: 'O=ACU CORP, C=US', product: 'ACU LOB', binary: '*', versionLow: '1.0.0.0', versionHigh: '*' };
+  await prisma.appControlRuleSet.create({ data: { customerId: B.id, tenantId: f.tenant.id, collections: ['Exe', 'Msi'], auditDays: 14, updatedById: f.admin.id } });
+  const key = createHash('sha256').update(JSON.stringify(Object.entries({ kind: row.kind, collection: row.collection, action: row.action, principal: row.principal, publisher: row.publisher, product: row.product, binary: row.binary, versionLow: row.versionLow, versionHigh: row.versionHigh }).sort(([a], [b]) => a.localeCompare(b)))).digest('hex');
+  await prisma.appControlRule.create({ data: { customerId: B.id, tenantId: f.tenant.id, kind: 'publisher', collection: 'Exe', action: 'Allow', row, contentKey: key, createdById: f.admin.id } });
+  const now = new Date();
+  await prisma.diagnosticRun.create({ data: { endpointId: read.id, tenantId: f.tenant.id, customerId: B.id, key: 'app_control_audit', status: 'COMPLETED', requestedById: f.admin.id, expiresAt: now, completedAt: now,
+    result: {
+      appLockerAvailable: true, local: { read: true, collections: [], error: null }, effective: { read: true, collections: [], error: null },
+      appIdService: { read: true, status: 'Stopped', startType: 'Manual', error: null }, mdm: { read: true, groupings: 0, error: null }, domainGpo: { read: true, domain: 0, error: null },
+      events: { read: true, error: null, sinceDays: 30, scanned: 9, capped: false, groups: [
+        { eventId: 8003, collection: 'EXE', filePath: '%OSDRIVE%\\USERS\\%USERNAME%\\DOWNLOADS\\TOOL.EXE', fqbn: 'O=CONTOSO LTD, C=US\\CONTOSO TOOL\\TOOL.EXE\\2.1.0.0', fileHash: `0x${'CD'.repeat(32)}`, count: 7, firstAt: now.toISOString(), lastAt: now.toISOString() },
+        { eventId: 8003, collection: 'EXE', filePath: '%OSDRIVE%\\USERS\\%USERNAME%\\APPDATA\\LOCAL\\X\\HELPER.EXE', fqbn: null, fileHash: `0x${'EF'.repeat(32)}`, count: 2, firstAt: now.toISOString(), lastAt: now.toISOString() },
+      ] },
+    } } });
+  return { business: B, read, unread, linux };
+}
+
+async function appControlUi(browser, f, vp, theme, label) {
+  const r = f.acu;
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} application control`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, application control)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    await go(page, `/security/compliance/application-control?customerId=${r.business.id}`);
+    await page.getByTestId('app-control-rule-set').waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    const ov = await apiGet(`/security/application-control?customerId=${r.business.id}`);
+    check(await page.getByTestId('app-control-rule-set').getAttribute('data-present').catch(() => null) === 'yes' && await page.getByTestId('app-control-rule').count() === 1 && ov?.ruleSet?.rows?.length === 1,
+      `${L}: the page shows the rule set the API holds, one rule`, JSON.stringify(ov?.ruleSet?.set));
+    const devs = page.getByTestId('app-control-device');
+    check(await devs.count() === 2 && ov?.devices?.length === 2, `${L}: the two Windows devices are listed (not the Linux one)`, String(await devs.count()));
+    const states = await devs.evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute('data-readiness'), e.getAttribute('data-managed')]));
+    check(states.some(([n, rd, m]) => /acu-unread-/i.test(n) && m === 'unknown' && rd === 'not_applied') && states.some(([n, , m]) => /acu-read-/i.test(n) && m === 'none'),
+      `${L}: an unread device is Unknown, the read one Not set`, JSON.stringify(states));
+    const text = (await page.innerText('main').catch(() => '')).replace(/\s+/g, ' ');
+    check(/Enforcement can block software/.test(text) && /Rem0te writes the AppLocker policy itself/.test(text), `${L}: the page warns that enforcement can block software, and that nobody writes XML`, text.slice(0, 300));
+    check(await page.getByTestId('app-control-customer-event').count() === 2, `${L}: the two would-have-been-blocked files across the customer`);
+    check(await page.getByTestId('app-control-add').count() === 1 && await page.getByTestId('app-control-save').count() === 1, `${L}: the editor is drawn for someone who may configure it`);
+    await axe('Security → Application control');
+    if (vp === 'phone') await noSideScroll(page, `${L} page`);
+    await shot(page, `${label}-application-control`);
+    await cleanCheck(page, `${L} page`);
+
+    await go(page, `/endpoints/${r.read.id}?tab=security`);
+    const card = page.getByTestId('app-control');
+    await card.getByTestId('app-control-state').waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    const api = await apiGet(`/endpoints/${r.read.id}/application-control`);
+    const st = card.getByTestId('app-control-state');
+    check(await st.getAttribute('data-managed').catch(() => null) === 'none' && api?.state?.managedBy === 'none' && await card.getByTestId('app-control-readiness').getAttribute('data-state').catch(() => null) === 'not_applied',
+      `${L}: the card shows what the API read: nothing set, not applied`, JSON.stringify(api?.state?.managedBy));
+    check(await card.getByTestId('app-control-event').count() === 2 && await card.getByTestId('app-control-allow-publisher').count() === 1 && await card.getByTestId('app-control-allow-hash').count() === 2,
+      `${L}: two events; the signed one can become a publisher or hash rule, the unsigned one a hash rule`);
+    const blocked = card.getByTestId('app-control-blocked');
+    check(api?.apply?.offered === true && api.apply.possible === false && (await blocked.innerText().catch(() => '')).includes(api.apply.reason ?? '\u0000'),
+      `${L}: apply is offered but not possible here, with the server's own reason`, JSON.stringify(api?.apply));
+    check(await card.getByTestId('app-control-apply').count() === 0 && await card.getByTestId('app-control-enforce').count() === 0 && await card.getByTestId('app-control-review').count() === 0,
+      `${L}: nothing is drawn that cannot work: no apply, review or enforce`);
+    await axe('the device\'s Application control card');
+    if (vp === 'phone') await noSideScroll(page, `${L} card`);
+    await cleanCheck(page, `${L} card`);
+
+    await go(page, `/endpoints/${r.unread.id}?tab=security`);
+    await page.getByTestId('app-control-unread').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/never assumed compliant/.test(await page.getByTestId('app-control-unread').innerText().catch(() => '')), `${L}: a device never read says unknown, never compliant`);
+    await axe('an unread device\'s Application control card');
+
+    await go(page, `/endpoints/${r.linux.id}?tab=security`);
+    await settled(page);
+    check(await page.getByTestId('app-control').count() === 0, `${L}: a Linux device has no card`);
+    check(writes.length === 0, `${L}: looking writes nothing`, writes.join(', '));
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
  * 0.255.1 (pm.user-deferral-browser-test): notices to the person at the
  * device and their deferrals (0.253, §254), in a business of its own so no
  * other section's counts move. One device with three notices from one
@@ -4996,6 +5099,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'removable-storage') { await removableStorageUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=local-admin (debugging, 0.268): only the Local administrator password and policy cards; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'local-admin') { await localAdminUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=app-control (debugging, 0.269): only Security → Application control and the device's card; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'app-control') { await appControlUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
@@ -5092,6 +5197,7 @@ async function combo(browser, f, vp, theme) {
     await appLifecycleUi(browser, f, vp, theme, label);
     await removableStorageUi(browser, f, vp, theme, label);
     await localAdminUi(browser, f, vp, theme, label);
+    await appControlUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);
     await linuxUpdatesUi(browser, f, vp, theme, label);
     await linuxPackagesUi(browser, f, vp, theme, label);
@@ -5857,7 +5963,7 @@ async function seedTools(f) {
   created.businesses.push(D.id);
   const ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1',
     'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1',
-    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1', 'windows.localadmin.rotate@1'];
+    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1', 'windows.localadmin.rotate@1', 'windows.applocker.apply@1', 'windows.applocker.enforce@1'];
   const mk = async (suffix, extra) => {
     const e = await prisma.endpoint.create({ data: {
       tenantId: f.tenant.id, customerId: D.id, name: `TLS-${sfx}-${suffix}`, hostname: `tls-${sfx}-${suffix.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
@@ -6382,7 +6488,7 @@ async function diagnosticsPaletteUi(page, f, vp, theme, label) {
     const groups = await page.locator('[data-diag-group]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diag-group')));
     check(groups.join('|') === 'security|networking|maintenance|general', `${label}: Diagnostics is grouped Security, Networking, Maintenance, General`, groups.join('|'));
     const secKeys = await page.locator('[data-diag-group="security"] [data-diag-key]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diag-key')));
-    check(secKeys.join('|') === ['os_support', ...SECURITY_KEYS, BASELINE_KEY].join('|'), `${label}: Security lists the Windows support row, then the six security checks`, secKeys.join('|'));
+    check(secKeys.join('|') === ['os_support', ...SECURITY_KEYS, BASELINE_KEY, 'app_control_audit'].join('|'), `${label}: Security lists the Windows support row, then the six security checks, then (0.269) the application control audit`, secKeys.join('|'));
     const bl = page.locator(`[data-diag-key="${BASELINE_KEY}"]`);
     check(await bl.locator('[data-simulated-only]').count() === 1 && await bl.locator('[data-diag-needs-newer]').count() === 1 && await bl.locator('button[data-diag-run]').isDisabled(),
       `${label}: Security settings says it has never run on real Windows, and on agent 0.78 that it needs 0.120.0, with Run disabled`);
@@ -6470,7 +6576,7 @@ async function diagnosticsPaletteUi(page, f, vp, theme, label) {
     const pal = rows.filter((r) => r.lab);
     check(pal.length === Object.keys(PALETTE_TOOLS).length && pal.every((r) => r.newer && r.disabled === true && !r.form),
       `${label}: on agent 0.73.0 every palette check says it needs a newer agent, with Run disabled and no form`, JSON.stringify(pal.filter((r) => !(r.newer && r.disabled && !r.form))));
-    check(rows.filter((r) => !r.lab && r.key !== 'os_support' && r.key !== BASELINE_KEY).every((r) => !r.newer) && rows.find((r) => r.key === BASELINE_KEY)?.newer === true, `${label}: …and the older checks do not (Security settings needs 0.120.0 too)`);
+    check(rows.filter((r) => !r.lab && r.key !== 'os_support' && r.key !== BASELINE_KEY && r.key !== 'app_control_audit').every((r) => !r.newer) && rows.find((r) => r.key === BASELINE_KEY)?.newer === true && rows.find((r) => r.key === 'app_control_audit')?.newer === true, `${label}: …and the older checks do not (Security settings needs 0.120.0 too, and the application control audit 0.269)`);
     check(await page.locator('[data-diag-run-all="security"]').isDisabled(), `${label}: …and Run all security checks is disabled`);
     await cleanCheck(page, `${label} Diagnostics palette on an older agent`);
   } finally {
@@ -9654,6 +9760,7 @@ async function main() {
   f.eos = await seedAppLifecycle(f);
   f.rsu = await seedRemovableStorage(f);
   f.lau = await seedLocalAdmin(f);
+  f.acu = await seedAppControl(f);
   f.un = await seedUserNotices(f);
   f.lx = await seedLinuxUpdates(f);
   f.lxp = await seedLinuxPackages(f);

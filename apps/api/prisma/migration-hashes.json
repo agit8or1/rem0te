@@ -737,6 +737,10 @@
     {
       "name": "0215_local_admin_passwords",
       "sha256": "74ca49f624a54533e45188cb852267f46df0eda91164401700dde07ba3a9f76c"
+    },
+    {
+      "name": "0216_application_control",
+      "sha256": "df16265266ad4f2ce5d480f5c5dd5d9da0152dcef370720a56cb5e3003151058"
     }
   ]
 }

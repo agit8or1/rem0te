@@ -8721,6 +8721,65 @@
       "note": "Found while building sec.device-control (0.243). Get-Rem0tePalDeviceControl has run only against stubs under PowerShell 7 on Linux. A real Windows run is still needed: a computer with Removable Storage Access policies set by Group Policy and by Intune, an enforced and an audit-only AppLocker policy (Application Identity running and stopped), an App Control for Business policy, and one with none. It should confirm what Get-AppLockerPolicy -Effective -Xml, Get-Service AppIDSvc and Win32_DeviceGuard's code integrity fields actually return as SYSTEM, and that Intune's Storage policy shows where it is read."
     },
     {
+      "id": "sec.application-control",
+      "area": "security",
+      "title": "Application control",
+      "docs": "docs/application-control.md",
+      "release": "0.269.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/applocker_test.go",
+        "apps/api/scripts/unit-app-control.mjs",
+        "apps/api/scripts/e2e-app-control.mjs"
+      ],
+      "blockedBy": "A real Windows computer (sec.application-control-windows-validation).",
+      "note": "Built in 0.269 (§272, migration 0216), the owner's decision of 2026-12-22: AppLocker on Windows, audit mode by default. A customer's rule set of closed rule kinds only (publisher with version range, path allow-only from a closed list of safe locations, file hash; Everyone or Administrators; at most 60), edited under security:configure for the whole customer on Security → Application control. The portal composes the AppLocker XML from the rows with the standard default rules in every collection (applocker-policy.ts); the plan signs the rows and the policy's SHA-256 and length; the portal and the signer recompose and refuse another hash; the XML goes beside the envelope. windows.applocker.apply@1 (every collection AuditOnly, AppIDSvc automatic and started) and windows.applocker.enforce@1 (chosen collections Enabled, only of the audited policy): high, one device, two approvers, neverDirect, enforce destructive, rolled back through apply (Return to audit mode); containment, the actions pause and blackouts hold them. The agent (applocker.go) checks hash and length, then a strict XML allowlist, refuses an MDM, a domain GPO, an effective policy other than the local one, someone else's rules or a changed policy, and succeeds only on read-back. The portal refuses enforcement without the audit period, a fresh events read and a recorded review (AppControlReview, append-only). app_control_audit (read-only palette key, person-requested, computers:event_logs) reports who sets AppLocker and the 8003/8004/8006/8007/8021/8022 events; an event becomes an allow rule (publisher or hash). Device Security tab card and a customer page; browser section with axe. Tested by applocker_test.go (CI, 11 tests incl. the portal's own compositions), unit-app-control.mjs (CI), unit-approval-signer.mjs §272 checks and e2e-app-control.mjs (run-e2e.sh; the agent's decision code in rem0te-action-sim over a simulated policy store). Never run on real Windows, so readiness none. Integration (stack-1233): 0.265's comparison-gap item of the same id (reporting only, sec.device-control 0.243; planned for a later release) is merged into this one, and its title, the comparison page's name, is kept."
+    },
+    {
+      "id": "sec.application-control-windows-validation",
+      "area": "security",
+      "title": "Application control validated on a real Windows computer",
+      "docs": "docs/application-control.md",
+      "implementation": "early",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.application-control (0.269). The lab step TestLabAppLockerDryRun (lab_applocker_windows_test.go, read-only, picked up by lab-windows.yml's ^TestLab step) is written and has not run. Still needed on real Windows: what Get-AppLockerPolicy -Local/-Effective -Xml return as SYSTEM after Set-AppLockerPolicy (declaration, empty NotConfigured collections, RuleCollectionExtensions, whether rule Ids and Names survive), that Set-AppLockerPolicy and SetStartType(AppIDSvc, automatic) work as SYSTEM, the AppLocker CSP's MDM folder and the Group Policy history detection, the AppLocker event XML (RuleAndFileData field names, packaged-app events) the audit read parses, and a real block in enforcement and its rollback."
+    },
+    {
+      "id": "sec.application-control-wdac",
+      "area": "security",
+      "title": "App Control for Business (WDAC) policy management",
+      "docs": "docs/application-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "The owner's 2026-12-22 decision covers AppLocker in audit mode; WDAC (code integrity policies, CiTool, signed policies, reboot semantics) is a separate enforcement family for a later decision.",
+      "note": "0.243 reports WDAC enforcement state only (sec.device-control); 0.269 manages AppLocker only."
+    },
+    {
+      "id": "sec.application-control-inventory-rules",
+      "area": "security",
+      "title": "Application-control publisher rules from the software inventory and curated catalog",
+      "docs": "docs/application-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in."
+    },
+    {
+      "id": "sec.application-control-scheduled-audit",
+      "area": "security",
+      "title": "Application-control audit events collected on a schedule",
+      "docs": "docs/application-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.application-control (0.269). app_control_audit runs only when a person asks (it returns event-log content under computers:event_logs), so the would-have-been-blocked list is as fresh as the last Collect audit, and the review needs one after the audit period. Collecting it daily without a requester widens §50's automatic keys and migration 0113's CHECK, which is the owner's decision."
+    },
+    {
       "id": "sec.device-control-sources",
       "area": "security",
       "title": "Device control: read the sources 0.243 does not (Defender device control, per-user policy, CiTool policies)",
@@ -8729,16 +8788,6 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found while building sec.device-control (0.243). Not read: Defender for Endpoint device control, the per-user (HKCU) Removable Storage Access policy, the Custom Classes lists, the second WPD class key {F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}, third-party device-control tools, and CiTool's list of App Control policies (base or supplemental, signed, audit or enforced). Reading CiTool needs a palette change, because the guarded read-only palette runs no tool but w32tm (\u00a786). Until these are read, a device restricted by one of them can show Not set, and the control fails. The evidence says so."
-    },
-    {
-      "id": "sec.application-control",
-      "area": "security",
-      "title": "Application control",
-      "docs": "docs/security-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. What exists is reporting only: sec.device-control (0.243) reads AppLocker's effective policy per rule collection (mode and rule count) and App Control (WDAC) code integrity, and an audit-mode control can require application control enforced. Nothing sets an allow or block list or enforces one; that is what this item tracks, governed by sec.enforcement's per-family rule (owner decision D3). Planned for a later release."
     },
     {
       "id": "sec.device-control-posix",

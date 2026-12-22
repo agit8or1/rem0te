@@ -436,6 +436,18 @@ function Result({ run }: { run: Run }) {
         </div>
       );
     }
+    case 'app_control_audit': {
+      // 0.269 (§272): the full view, with who sets it and what each event can become, is the Application control card on the Security tab.
+      const ev = (r.events ?? {}) as Record<string, unknown>;
+      return (
+        <div className="space-y-2" data-app-control-viewer="">
+          <p className="text-xs text-muted-foreground">The Application control card on the Security tab reads this: who sets AppLocker here, each collection&apos;s mode, and what would have been blocked.</p>
+          {ev.read === true
+            ? <Table head={['Event', 'Collection', 'File', 'Runs']} rows={arr(ev.groups).map((x) => [<span key="e" className="font-mono">{s(x.eventId)}</span>, s(x.collection), <span key="f" className="break-all">{s(x.filePath)}</span>, s(x.count)])} />
+            : <p className="text-xs text-muted-foreground">The AppLocker events could not be read{ev.error ? `: ${s(ev.error)}` : '.'}</p>}
+        </div>
+      );
+    }
     default:
       return <p className="text-sm text-muted-foreground">No viewer for this diagnostic.</p>;
   }

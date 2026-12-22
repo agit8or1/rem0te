@@ -5,6 +5,91 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.269.0] — 2026-12-22 · *Sentry*
+
+**Application control on Windows: AppLocker, in audit mode by default (§272, `sec.application-control`).** The comparison page listed Rem0te as "Not available" for application control, and 0.243 only reported AppLocker's state. The owner decided on 2026-12-22: "App control: audit mode — AppLocker rules pushed by signed plan, audit-only by default, with enforce as a separate high-risk action and blocked-run events collected." This release builds that.
+
+**Why it is built this way.** Enforcement blocks software for every user of a device. So nothing is enforced until the device has run in audit mode for a set period, its would-have-been-blocked runs have been read after that period, and a person has recorded a review of them. The XML that AppLocker applies is never accepted from a request. The portal writes it from closed rule rows, the plan signs its hash, and the agent checks it again.
+
+**The rule set** (Security → Application control, `/security/compliance/application-control`; migration 0216).
+- One per customer: the collections it covers (Exe, Msi, Script, Dll, Appx; DLLs opt-in) and an audit period of 7, 14 or 30 days.
+- **Closed rule kinds only** (`actions/applocker-policy.ts` `RuleRow`): a publisher (the signer subject exactly as AppLocker reports it, product, binary, version range; never `*` as the signer), a path (allow only, and only `%WINDIR%\*`, `%PROGRAMFILES%\*`, a folder directly under Program Files, or `%WINDIR%\Installer\*` for Windows Installer files), or a file hash. Each is for Everyone or Administrators; at most 60. The database holds the kinds and the allow-only path rule too.
+- Changed under `security:configure` with access to the whole customer; audited `APP_CONTROL_RULES_CHANGED`; confirm key `appcontrol.rules` (off by default).
+- **The default rules** (Windows folder and Program Files for everyone, administrators run anything, signed installers and packaged apps) are added to every covered collection, so Windows and administrators are never locked out. The agent refuses a policy without them.
+- Not offered: rules from the software inventory or the curated catalog. Neither records the certificate subject AppLocker matches, so a rule built from them would not match (`sec.application-control-inventory-rules`).
+
+**Apply in audit mode** (`windows.applocker.apply@1`).
+- The policy is composed byte for byte by `composePolicy`, with deterministic rule ids. The plan signs the rows, the collections, and the policy's SHA-256 and length. The portal and the approval signer compose it again and refuse a plan whose hash differs (`AppLockerApplyParams`). The XML goes beside the envelope through the courier a script's content uses, composed again from the signed plan at delivery.
+- **On the device** (`internal/action/applocker.go`), before anything is written:
+  - the hash and length must match (`policy_mismatch`);
+  - the XML must pass a strict allowlist (`policy_invalid`): no DOCTYPE, comment or processing instruction, AppLocker's own elements and attributes only, every rule exactly a plan row or a default rule, every collection `AuditOnly`;
+  - it refuses where an MDM (`mdm_managed`) or a domain GPO (`gpo_managed`) sets AppLocker, where the effective policy is not the local one (`gpo_managed`), and where the local policy has rules Rem0te did not write (`set_elsewhere`) or that changed since (`changed_elsewhere`).
+- It then runs `Set-AppLockerPolicy` on a file in the SYSTEM-only state folder (System32's Windows PowerShell, a fixed command) and sets AppIDSvc to automatic and starts it. **"Succeeded" only when the local and effective policy read back exactly as applied**; unreadable is uncertain, and a refused set puts the previous policy back.
+
+**Enforce** (`windows.applocker.enforce@1`).
+- Switches chosen collections of the audited policy to `Enabled`, and nothing else. The agent refuses unless it holds exactly that audited policy with the same rules (`not_audited`).
+- **The portal refuses it** (`ENFORCEMENT_NOT_READY`) unless all of these hold: the device holds the current audited policy, read back since; the audit period has passed; the events were collected after it; and a person recorded a review for that policy (`AppControlReview`, append-only by a trigger, audited `APP_CONTROL_REVIEW_RECORDED`, confirm key `appcontrol.enforce`).
+- The approval page leads with the destructive warning.
+- **Rollback: Return to audit mode** is `windows.applocker.apply` with the enforced run's own rules, every collection `AuditOnly` again. It needs its own two approvals.
+
+**Both actions.**
+- High impact anywhere, one device, two approvers, **`neverDirect`**: the portal, the signer and the agent's precheck all refuse a direct plan.
+- Not offered to ClientSt0r.
+- Made only by `ActionsService.createPlan`, so containment and the actions pause apply. A blackout in force during the plan's window refuses them, and a request may start up to a week ahead, into a maintenance window.
+- The portal refuses before any plan where the newest audit read shows another manager (`APPLOCKER_MANAGED_ELSEWHERE`).
+
+**Audit and block events.**
+- A new read-only diagnostic key, `app_control_audit` (migration 0216 extends the key CHECK). It sits inside §86's guarded palette (`Get-Rem0tePalAppControl`; the palette's method list gains `ToXml`, read-only).
+- It reports the local and effective policy per collection (counts and modes, never a rule), MDM and domain-GPO presence, AppIDSvc, and the AppLocker events 8003/8004, 8006/8007 and 8021/8022 of the last 30 days, grouped with counts. A user's folder name in a path is replaced on the device and on the server.
+- It needs `computers:event_logs`, and it is asked for by a person. It is **not** an automatic key: a daily read is `sec.application-control-scheduled-audit`, which widens §50 and is the owner's decision.
+- The device card and the customer page list the "would have been blocked" runs with counts. **Allow by publisher…** and **Allow this file (hash)…** turn one into a rule. The event is read again from the device's newest read, never from the request. A rule reaches a device only with the next approved apply.
+
+**Console.**
+- Security → Application control: the rule set editor, each device's state ("who sets it": Rem0te, domain GPO, MDM, another manager, local, none, unknown), enforcement readiness, and the customer-wide events.
+- The device's Security tab has an Application control card: collect, apply, review, enforce, return to audit mode.
+- Nothing is drawn that cannot work.
+
+**Tests.**
+- `internal/action/applocker_test.go` (11 tests, including the portal's own compositions as fixtures).
+- `unit-app-control.mjs` (CI, 69).
+- `unit-approval-signer.mjs` (§272 checks: direct refused, one approver refused, hash, XML and path refused, and the destructive banner on enforce only).
+- `e2e-app-control.mjs` (`run-e2e.sh`; the agent's decision code in `rem0te-action-sim -applocker` over a simulated policy store).
+- A browser section with axe (`e2e-ui.mjs`, `UI_SECTIONS=app-control`; run alone: 114 passed, axe clean on 12 page views, at desktop and phone in both themes).
+- `TestLabAppLockerDryRun` is written and **not run**.
+- **No real Windows computer has applied or enforced a policy through this; readiness none** (`sec.application-control-windows-validation`).
+
+**Disclosed list changes (invariant and test pins, changed in this commit).**
+- §14: the catalog list (two actions after `windows.update.uninstall`; in this stack after 0.267's removable storage and 0.268's local administrator rotation), their closed `ParamsOK`, `integration: false` count 19 → 21 as built (21 → 23 in this stack), and the signer's import rule (`applocker-policy.ts` is held to it and may be imported by `catalog.ts`).
+- §89: the action list.
+- §86: the palette key count 26 → 27.
+- The diagnostics CHECK now read from 0216.
+- §62: the step-up site keys for `app-control.service.ts`.
+- §116 and §117: the `security:view` and `security:configure` file lists.
+- §239: the writer list gains `applocker_windows.go` and the simulator (the approved action is the one writer).
+- §251: `neverDirect` count 1 → 3 as built (3 → 5 in this stack: `windows.agent.remove`, `windows.storage.removable`, `windows.localadmin.rotate` and these two), and `destructive` on `windows.applocker.enforce` too.
+- The palette guard's `PALETTE_METHODS` gains `ToXml`.
+- The catalog count pins in the unit and e2e suites, the Go tests and the rollback table.
+- The diagnostics key pins (26 → 27).
+- Retry eligibility 16 → 18 as built (18 → 20 in this stack): both actions are repeat-safe, and the console never asks for retries on them.
+
+**Not built.** WDAC (`sec.application-control-wdac`, future), rules from the inventory or catalog, and a scheduled audit read.
+
+**Owner decisions (accepted 2026-12-22).**
+
+- **The audit read is on demand only.** `app_control_audit` runs when a person asks for it (it returns event-log content under `computers:event_logs`). There is no scheduled read, §50's automatic keys and migration 0113's CHECK are not widened, and `sec.application-control-scheduled-audit` stays a follow-up.
+- **Enforce keeps the destructive banner** (`APPLOCKER_ENFORCE_DESTRUCTIVE`, led with on the approval page); apply has none.
+- **Both actions stay retry-eligible** (`repeat.safe: true`; bounded automatic retry under §110, and the console never asks for one).
+
+Checked at integration against the built code: `app_control_audit` is in neither `AUTOMATIC_KEYS` (`security-schedule.ts`) nor 0113's `DiagnosticRun_automatic_keys_only` CHECK, which §50 and §114's pinned list still hold; `APPLOCKER_ENFORCE` carries `destructive: APPLOCKER_ENFORCE_DESTRUCTIVE`; `unit-action-retry.mjs` counts both among the twenty eligible actions.
+
+**Integration (stack-1233).** Built on 0.261 as 0.270.0 with §265 and migration `0207_application_control`; renumbered at integration to 0.269.0, §272 and `0216_application_control` (the diagnostics CHECK is now read from 0216). Stacked on 0.267 (removable storage) and 0.268 (local administrator passwords), whose catalog base this release did not have: the catalog is twenty-five actions (`windows.update.uninstall`, `windows.storage.removable`, `windows.localadmin.rotate`, then these two, then the Linux actions), and every pin above was merged to that union: §14's two lists and import allowlist, §89, §116's file list, the §239 writer list (now removable storage's three files and AppLocker's two), §251, the Go `Supported()` tests (eighteen Windows actions), the rollback fixture, `unit-action-retry`/`-rollback`, `unit-script-run`, `unit-service-process`, `unit-software`, `unit-linux-worker`, `unit-update-uninstall`, `unit-removable-storage`, `unit-local-admin`, `unit-device-tools`, and every e2e suite's `GET /actions/catalog` pin and agent action list (0.267's and 0.268's own suites included). 0.265 had created a `sec.application-control` item for the comparison page (reporting only, planned); it is merged into this release's item, which keeps that title. `docs/security-policies.md` and the competitive notes say both removable storage (0.267) and AppLocker (0.269) are set only by approved actions. `e2e-route-object-scope.mjs` gains bodies for this release's routes and a fixture rule for `DELETE /security/application-control/rules/:ruleId`. `e2e-app-control.mjs`'s check of the update hint (`/0\.270/`, the escaped form the renumbering missed) now reads `/0\.269/`. The browser suite's diagnostics-palette checks expect `app_control_audit` after the security baseline in the Security group, and needing a newer agent on an old one (the full browser suite found both, at every viewport and theme). Fixed at integration in this release's own files: the approval signer's bundle allowlist (`build-approval-signer.mjs` `ALLOWED`) gains `actions/applocker-policy.js`, which `catalog.ts` now imports (CI's approval-signer step refused the bundle without it), and `e2e-app-control.mjs` drops an assignment ESLint's `no-useless-assignment` refuses. The contract's revision-3 example `capabilities.json` (`gen-r3-examples.mjs`) is regenerated: it lists the diagnostic keys, so it now names `app_control_audit` (CI's integration-contract step found it out of date).
+
+**Fixed at integration: the heartbeat refused an agent that runs every Windows action (`sec.application-control`).** With 0.267's removable storage, 0.268's rotation and these two, a signed Windows agent runs eighteen catalog actions, and its heartbeat lists them all. The heartbeat's `agentActions` allowed at most 16 (`@ArrayMaxSize(16)`, from 0.26), so the server answered 400 to every heartbeat that listed eighteen, and the served PowerShell (`Select-Object -First 16`) would have sent only the first sixteen, so the two AppLocker actions would never have been offered. The stacked e2e suites found it: every suite whose simulated agent lists the full catalog failed to make a plan. Both caps are now 32 (`enrollment.dto.ts`, `windows-script.ts`), and `unit-app-control.mjs` checks that both are at least the catalog's Windows count. Before this stack the catalog had at most fifteen Windows actions, so no earlier agent build could have been refused.
+
+Roadmap: `sec.application-control` (new, complete, automated; merged with 0.265's item of that id), `sec.application-control-windows-validation` (new, early), `sec.application-control-wdac` (new, future), `sec.application-control-inventory-rules` (new), `sec.application-control-scheduled-audit` (new)
+
+---
+
 ## [0.268.0] — 2026-12-22 · *Strongbox*
 
 **Local administrator passwords: a unique, rotated password for one managed local administrator account on each Windows device, drawn on the device and escrowed encrypted, with an audited reveal (§271, `sec.local-admin-passwords`).** Rem0te now rotates a managed local administrator's password through a new approved action, `windows.localadmin.rotate@1`, keeps an encrypted copy, and lets someone with a new permission reveal it. Where Microsoft's Windows LAPS or legacy LAPS manages the password, Rem0te reports it and leaves the device alone.

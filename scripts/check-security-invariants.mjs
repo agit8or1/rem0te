@@ -401,8 +401,9 @@ check(
   // plan block, allowlist proposal), and (0.58) the automation-policy evaluator,
   // and (0.266, §269) the remediation-rule evaluator (which reads automation-policy's shapes).
   // 0.268 (§271): the local administrator rotation's closed parameters (local-admin-params.ts, node:crypto and zod only), held to the same rule.
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts']) {
-    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\/local-admin-params$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
+  // 0.269 (§272): the AppLocker policy composer the catalog's parameters run.
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts', 'apps/api/src/actions/applocker-policy.ts']) {
+    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\/local-admin-params$|\.\/applocker-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
   }
   check('approval signer loads no Nest, Prisma or portal module', signerFiles.length >= 4 && bad.length === 0,
@@ -430,8 +431,9 @@ check(
   // worker's linux.health.check (§258), the one Linux action; 0.259 the
   // worker's four package actions (§261); 0.261 its service restart and reboot (§263);
   // 0.267 windows.storage.removable (§270), after the update uninstall;
-  // 0.268 windows.localadmin.rotate (§271), after it.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  // 0.268 windows.localadmin.rotate (§271), after it;
+  // 0.269 windows.applocker.apply and windows.applocker.enforce (§272), after that.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -467,7 +469,9 @@ check(
     // 0.261: restartable service units from the scan; the reboot's basis, warning, session rule, kernel and units (§263).
     /ParamsOK:\s+servicesRestartParamsOK,/, /ParamsOK:\s+linuxRebootParamsOK,/,
     // 0.268: the policy's account, create-if-missing, length, character set and the escrow key with its id (§271).
-    /ParamsOK:\s+localAdminParamsOK,/];
+    /ParamsOK:\s+localAdminParamsOK,/,
+    // 0.269: the collections, closed rule rows and the composed policy's hash and length; enforce adds the collections and the audited hash (§272).
+    /ParamsOK:\s+alApplyParamsOK,/, /ParamsOK:\s+alEnforceParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -518,8 +522,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 21 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 23 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -841,8 +845,8 @@ check(
       && /export function isCatalogKey\(k: unknown\): k is DiagnosticKey \{\s*return typeof k === 'string' && BY_KEY\.has\(k\);/.test(cat),
     'request() and report() must refuse a non-catalog key first; report() must match the run\'s key');
   const mig = read('apps/api/prisma/migrations/0031_diagnostic_runs/migration.sql');
-  // 0042 (0.33), 0092 (0.76) and 0113 (0.120) redefine the key list; the newest definition is the one in force.
-  const migKeys = read('apps/api/prisma/migrations/0113_security_findings/migration.sql');
+  // 0042 (0.33), 0092 (0.76), 0113 (0.120) and 0216 (0.269, §272) redefine the key list; the newest definition is the one in force.
+  const migKeys = read('apps/api/prisma/migrations/0216_application_control/migration.sql');
   const dbKeys = [...(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\)/.exec(migKeys)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   check('the database refuses a key outside the catalog', JSON.stringify(dbKeys) === JSON.stringify(keys), `CHECK lists: ${dbKeys.join(',')}`);
   // 0.76: a key and, for dns_lookup and tcp_port only, the closed schema of
@@ -4847,6 +4851,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'removable-storage/removable-storage.service.ts': ['storage.removable'],
     // 0.268 (§271): a rotation and a policy change ask localadmin.manage, a reveal localadmin.reveal.
     'local-admin/local-admin.service.ts': ['localadmin.manage', 'localadmin.reveal'],
+    // 0.269 (§272): the rule set, apply and return to audit mode, the review and enforcement.
+    'app-control/app-control.service.ts': ['appcontrol.apply', 'appcontrol.enforce', 'appcontrol.rules'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -7722,8 +7728,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const mig = read('apps/api/prisma/migrations/0092_diagnostics_palette/migration.sql');
   const PAL = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions'];
   const keys = [...(/export const DIAGNOSTIC_KEYS = \[([\s\S]*?)\] as const;/.exec(cat)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  // 0.120 appended security_baseline (§114) after the thirteen.
-  check('palette: the thirteen keys are catalog keys, after the twelve, in order', JSON.stringify(keys.slice(12, 25)) === JSON.stringify(PAL) && keys.length === 26 && keys[25] === 'security_baseline', keys.join(','));
+  // 0.120 appended security_baseline (§114) after the thirteen; 0.269 app_control_audit (§272) after it.
+  check('palette: the thirteen keys are catalog keys, after the twelve, in order', JSON.stringify(keys.slice(12, 25)) === JSON.stringify(PAL) && keys.length === 27 && keys[25] === 'security_baseline' && keys[26] === 'app_control_audit', keys.join(','));
   check('palette: every served script goes through assertPaletteBlockSafe',
     /function template\(v: Variant, host: string \| null\): string \{\s*return assertPaletteBlockSafe\(templateText\(v, host\)\);\s*\}/.test(ws)
       && /const PALETTE_ALLOWED_COMMANDS = \/\^\(Get-\[A-Za-z0-9\]\+\|Test-Path\|Join-Path\|Select-Object\|Sort-Object\|Confirm-SecureBootUEFI\|New-Object\|Test-Rem0tePal\[A-Za-z\]\+\)\$\/;/.test(ws)
@@ -8109,7 +8115,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -10200,7 +10206,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
       // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
       // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.269 (§272): application control reads its rule set and devices under security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -10340,7 +10347,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.149 (§141): remediation requests are read and dismissed under security:configure.
       // 0.165 (§156): the work queue shows drift and expiring exceptions only to someone holding security:configure.
       // 0.170 (§160): security policy rollouts are previewed, proposed and decided under security:configure.
-      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
+      // 0.269 (§272): application control's rule set, review and requests need security:configure for the whole customer.
+      && naming.every((f) => /rbac\/capabilities\.ts$|app-control\/app-control\.(service|controller)\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -20046,8 +20054,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§239: nothing sets either policy: the removable-storage keys are named only by the catalog, the read-only collector and the judges\' words, and no code sets an AppLocker or App Control policy',
     // 0.267 (§270): removable storage is set by one approved action, windows.storage.removable@1, in the agent's
     // removablestorage.go (its test) and removable_storage_windows.go only; §270 holds what it may write. Nothing sets
-    // an AppLocker or App Control policy.
+    // App Control (WDAC) policy. 0.269 (§272): Set-AppLockerPolicy is run by the agent's Windows host for
+    // windows.applocker.apply/.enforce (an approved action, never a policy) and named by the simulator that stands in
+    // for it; §272 holds that path.
     JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts',
+      'tools/windows-installer/applocker_windows.go', 'tools/windows-installer/cmd/rem0te-action-sim/applocker.go',
       'tools/windows-installer/internal/action/removablestorage.go', 'tools/windows-installer/internal/action/removablestorage_test.go', 'tools/windows-installer/removable_storage_windows.go'])
       && ['win.removable_storage.write_denied', 'win.app_control.enforced'].every((id) => new RegExp(`id: '${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'[\\s\\S]{0,1200}?Rem0te reports this setting and does not change it\\.`).test(ctl)), writers.join(', '));
   check('§239: CI runs the unit suite, run-e2e.sh the e2e suite, and the docs describe it',
@@ -20445,8 +20456,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}destructive: '/.test(entry)
       // 0.267 (§270): the owner decided on 2026-12-22 that windows.storage.removable is never direct either; destructive stays this entry's alone.
       // 0.268 (§271): windows.localadmin.rotate is never direct too (count 2 -> 3); still one destructive banner.
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 3 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
-      && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
+      // 0.269 (§272, owner decision 2026-12-22): windows.applocker.apply and .enforce are never direct either (3 -> 5), and
+      // enforce carries the destructive warning too (APPLOCKER_ENFORCE_DESTRUCTIVE); §272 checks both entries.
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 5 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1
+      && (tsCat.match(/\n {2}destructive: /g) ?? []).length === 2 && /\n {2}destructive: APPLOCKER_ENFORCE_DESTRUCTIVE,\n/.test(tsCat), 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
     /func agentRemoveParamsOK\(p map\[string\]any\) bool \{\s*if len\(p\) != 1 \{\s*return false\s*\}\s*s, ok := p\["rustdesk"\]\.\(string\)\s*return ok && \(s == "keep" \|\| s == "remove"\)\s*\}/.test(ar)
       && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+agentRemovePrecheck,/.test(goEntry) && /Repeatable:\s+false,/.test(goEntry)
@@ -21979,6 +21993,93 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§271 Local administrator passwords: escrowed encrypted, never plaintext, audited reveal, never direct, never fights Windows LAPS, never exported (0.268)');
+}
+
+// ── §272 (0.269): application control, AppLocker in audit mode by default ─────
+//     windows.applocker.apply@1 and .enforce@1 (sec.application-control, the
+//     owner's decision of 2026-12-22): closed rule kinds; the policy XML
+//     composed by the portal from them, the plan carrying its hash, the signer
+//     composing it again; the agent checking the hash first and its own strict
+//     allowlist second; audit mode by default, enforcement only of the audited
+//     policy and only after a recorded review; conflict refusal at the portal
+//     and the agent; read-back; never direct.
+{
+  const W = 'tools/windows-installer';
+  const pol = read('apps/api/src/actions/applocker-policy.ts');
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const go = read(`${W}/internal/action/applocker.go`);
+  const goCat = read(`${W}/internal/action/catalog.go`);
+  const win = read(`${W}/applocker_windows.go`);
+  const svc = read('apps/api/src/app-control/app-control.service.ts');
+  const pure = read('apps/api/src/app-control/app-control.ts');
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  const sql = read('apps/api/prisma/migrations/0216_application_control/migration.sql');
+  const io = (src, ...parts) => { let at = -1; for (const p of parts) { const n = src.indexOf(p, at + 1); if (n < 0 || n <= at) return false; at = n; } return true; };
+  check('§272: closed rule kinds only: publisher, path (allow, a closed list of locations) and hash; nothing else becomes XML',
+    /export const RuleRow = z\.union\(\[PublisherRow, PathRow, HashRow\]\);/.test(pol)
+      && /refine\(\(r\) => r\.action === 'Allow', 'a path rule only allows: a deny names a publisher or a hash'\)/.test(pol)
+      && /export const AL_PATHS_FIXED = \['%WINDIR%\\\\\*', '%PROGRAMFILES%\\\\\*'\] as const;/.test(pol) && /if \(path === AL_PATH_INSTALLER\) return collection === 'Msi';/.test(pol)
+      && /CONSTRAINT "AppControlRule_kind_check" CHECK \("kind" IN \('publisher', 'path', 'hash'\)\)/.test(sql) && /CHECK \("kind" <> 'path' OR "action" = 'Allow'\)/.test(sql)
+      && /func ALPathAllowed\(path, collection string\) bool \{/.test(go),
+    'applocker-policy.ts RuleRow / pathAllowed / 0216 / applocker.go');
+  check('§272: the portal composes the XML from the rows, the default rules in every collection, and nothing is ever taken as XML',
+    io(pol, 'export function composePolicy(', 'for (const d of DEFAULT_RULES[c]) { xml += ruleXml(d, true); ruleCount++; }', 'for (const r of parsed) if (r.collection === c) { xml += ruleXml(r, false); ruleCount++; }')
+      && !/xml/i.test(svc.replace(/\/\/.*$|\*.*$/gm, '').replace(/\.xml\b|c\.xml|composed|AppLocker policy XML/g, '')) && !/policyXml|body\.xml/.test(svc),
+    'applocker-policy.ts composePolicy / app-control.service.ts');
+  check('§272: the plan carries the composed policy\'s SHA-256 and length; the portal and the signer recompose and refuse another hash',
+    /export const AppLockerApplyParams = z\.object\(\{ collections: AlCollections, rules: AlRules, policySha256: AlHex64, policyBytes: AlBytes \}\)\.strict\(\)/.test(tsCat)
+      && /else if \(c\.sha256 !== p\.policySha256 \|\| c\.bytes !== p\.policyBytes\) ctx\.addIssue/.test(tsCat)
+      && /else if \(audited\.sha256 !== p\.auditedSha256\) ctx\.addIssue/.test(tsCat)
+      && /if \(!a\.params\.safeParse\(p\.params\)\.success\) return \{ ok: false, reason: 'params_not_allowed' \};/.test(tsCat)
+      && /c\?\.ok && c\.sha256 === p\.policySha256 \? \{ script: \{ content: Buffer\.from\(c\.xml, 'utf8'\)\.toString\('base64'\) \} \} : \{\}/.test(asvc),
+    'catalog.ts AppLocker params / validatePlanAction / actions.service.ts scriptFor');
+  check('§272: the agent checks the hash and length first, then its strict allowlist (no DOCTYPE, comment or PI, the default rules, exactly the plan\'s rows), before reading anything',
+    io(go, 'func checkALContent(', 'hex.EncodeToString(sum[:]) != ap.PolicySHA256 || len(content) != ap.PolicyBytes', '"policy_mismatch"', 'ALPolicyProblem(content, ap)', '"policy_invalid"')
+      && /bytes\.Contains\(content, \[\]byte\("<!"\)\) \|\| bytes\.Contains\(content, \[\]byte\("<\?"\)\)/.test(go) && /d\.Strict = true/.test(go)
+      && io(go, 'func alPrecheck(', 'if p.Policy.Approval != "" {', '"direct_not_allowed"', 'checkALContent(ap, o.ScriptContent)', 'decideAL(o, pl,'),
+    'applocker.go checkALContent / ALPolicyProblem / alPrecheck');
+  check('§272: audit mode by default: apply sets every collection AuditOnly; enforce only the audited policy\'s modes, its rules unchanged',
+    /xml \+= `<RuleCollection Type="\$\{c\}" EnforcementMode="\$\{enforce\.includes\(c\) \? 'Enabled' : 'AuditOnly'\}">`;/.test(pol)
+      && !/enforce/.test((tsCat.match(/export const AppLockerApplyParams = [^\n]*/) ?? [''])[0])
+      && io(go, 'if ap.Enforce {', 'r.AuditedSHA256 != ap.AuditedSHA256', 'r.Stripped != pl.policy.Stripped', '"not_audited"'),
+    'applocker-policy.ts / catalog.ts / applocker.go decideAL');
+  check('§272: enforcement needs the audit period, a fresh read and a recorded review; the review is append-only',
+    /if \(ready\.state !== 'ready' && ready\.state !== 'enforced'\) throw new ConflictException\(\{ code: 'ENFORCEMENT_NOT_READY'/.test(svc)
+      && io(pure, 'export function readiness(', "if (now < auditEndsAt) return say('auditing'", "if (!read || read.at <= auditEndsAt || !read.events.read) return say('needs_events'", 'r.auditedSha256 === auditedSha256 && r.eventsAt > auditEndsAt && r.createdAt > auditEndsAt', "return say('needs_review'", "return say('ready'")
+      && /CREATE TRIGGER "AppControlReview_no_update" BEFORE UPDATE ON "AppControlReview"/.test(sql) && /if \(ready\.state !== 'needs_review'\) throw new ConflictException\(\{ code: 'REVIEW_NOT_DUE'/.test(svc),
+    'app-control.service.ts / app-control.ts readiness / 0216');
+  check('§272: conflict refusal, never fought: the portal before any plan, the agent before writing (MDM, domain GPO, effective ≠ local, someone else\'s rules, changed since)',
+    (svc.match(/this\.refuseManagedElsewhere\(facts\.read, facts\.last\);/g) ?? []).length === 2 && /\['mdm', 'domain_gpo', 'other_manager', 'local'\]\.includes\(s\.managedBy\)\) throw new ConflictException\(\{ code: 'APPLOCKER_MANAGED_ELSEWHERE'/.test(svc)
+      && io(go, 'func decideAL(', 'o.AppLocker.MDMPolicy()', '"mdm_managed"', 'o.AppLocker.DomainGPOs()', '"gpo_managed"', 'if eff.Digest != st.local.Digest {', '"gpo_managed"', '"set_elsewhere"', '"changed_elsewhere"'),
+    'app-control.service.ts / applocker.go decideAL');
+  check('§272: read-back: the local and effective policy must be exactly the one applied; one fixed PowerShell command on a file in the state folder',
+    /"not_effective"/.test(go) && /"unverified"/.test(go) && /"apply_failed"/.test(go)
+      && /return runPS\("\[Console\]::Out\.Write\(\(Get-AppLockerPolicy -Local -Xml\)\)"\)/.test(win) && /_, err := runPS\("Set-AppLockerPolicy -XmlPolicy '" \+ p \+ "'"\)/.test(win)
+      && /!strings\.HasPrefix\(strings\.ToLower\(p\), strings\.ToLower\(dir\)\)/.test(win) && /return filepath\.Join\(d, "WindowsPowerShell", "v1\.0", "powershell\.exe"\), nil/.test(win)
+      && (win.match(/runPS\(/g) ?? []).length === 4,
+    'applocker.go / applocker_windows.go');
+  const entry = (name) => (tsCat.match(new RegExp(`export const ${name}: CatalogAction = \\{([\\s\\S]*?)\\n\\};`)) ?? [])[1] ?? '';
+  check('§272: neverDirect, high impact anywhere, one device, not direct, not offered to ClientSt0r; enforce destructive; rolled back through apply',
+    ['APPLOCKER_APPLY', 'APPLOCKER_ENFORCE'].every((n) => { const e = entry(n); return /\n {2}neverDirect: true,\n/.test(e) && /\n {2}risk: \(\) => 'high',\n/.test(e) && /\n {2}maxTargets: 1,\n/.test(e) && /\n {2}direct: false,\n/.test(e) && /\n {2}integration: false,\n/.test(e) && /\n {2}rollback: \{ kind: 'inverse', via: 'windows\.applocker\.apply', /.test(e); })
+      && /\n {2}destructive: APPLOCKER_ENFORCE_DESTRUCTIVE,\n/.test(entry('APPLOCKER_ENFORCE')) && !/destructive/.test(entry('APPLOCKER_APPLY'))
+      && /ID: "windows\.applocker\.apply", Version: 1, MaxTargets: 1,/.test(goCat) && /ID: "windows\.applocker\.enforce", Version: 1, MaxTargets: 1,/.test(goCat),
+    'catalog.ts APPLOCKER_APPLY / APPLOCKER_ENFORCE / catalog.go');
+  check('§272: only ActionsService.createPlan makes a plan (containment, the pause); a blackout in the window refuses; the confirm keys are off by default',
+    (svc.match(/this\.actions\.createPlan\(/g) ?? []).length === 3 && (svc.match(/await this\.assertNoBlackout\(/g) ?? []).length === 3
+      && ['appcontrol.rules', 'appcontrol.apply', 'appcontrol.enforce'].every((k) => new RegExp(`\\{ key: '${k.replace('.', '\\.')}', group: 'Security & access', label: '[^']+', default: 'off',`).test(read('apps/api/src/security-controls/confirm-catalog.ts'))),
+    'app-control.service.ts / confirm-catalog.ts');
+  check('§272: app_control_audit is read-only, in §86\'s palette, person-requested only (not an automatic key), event-log gated',
+    /key: 'app_control_audit', label: 'Application control audit', \.\.\.RO, minAgent: APP_CONTROL_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: 'computers:event_logs'/.test(read('apps/api/src/diagnostics-catalog/catalog.ts'))
+      && !/app_control_audit/.test(read('apps/api/src/diagnostics-catalog/security-schedule.ts')) && !/automatic/i.test(sql.replace(/^--.*$/gm, ''))
+      && (() => { const ws = read('apps/api/src/public/windows-script.ts'); const a = ws.indexOf('\n# ---- Read-only palette (0.76)'); const b = ws.indexOf('\n# ---- Snapshots (0.33)', a); const f = ws.indexOf('function Get-Rem0tePalAppControl {'); return f > a && f < b; })(),
+    'diagnostics catalog / security-schedule.ts / windows-script.ts');
+  const md = read('docs/security-invariants.md');
+  check('§272: CI runs unit-app-control and the Go tests; run-e2e.sh runs app-control; the paragraph says no real Windows computer has applied it',
+    /run: node apps\/api\/scripts\/unit-app-control\.mjs/.test(read('.github/workflows/ci.yml')) && /run app-control node scripts\/e2e-app-control\.mjs/.test(read('scripts/run-e2e.sh'))
+      && /func TestALStrictCheckRefusals\(/.test(read(`${W}/internal/action/applocker_test.go`))
+      && md.includes('§272 (0.269)') && md.slice(md.indexOf('§272 (0.269)'), md.indexOf('§272 (0.269)') + 8000).includes('**No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§272 Application control: closed rule kinds, portal-composed XML with its hash, audit by default, a review before enforcement, never fought, never direct (0.269)');
 }
 
 if (failures.length > 0) {

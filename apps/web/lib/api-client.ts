@@ -415,6 +415,13 @@ export const endpointsApi = {
   removableStorage: (id: string) => api.get(`/endpoints/${id}/removable-storage`),
   requestRemovableStorage: (id: string, body: { mode: 'block' | 'read_only' | 'allow'; classes: string[]; reason: string }) => api.post(`/endpoints/${id}/removable-storage`, body),
   restoreRemovableStorage: (id: string, body: { jobId: string; reason: string }) => api.post(`/endpoints/${id}/removable-storage/restore`, body),
+  /** 0.269 (§272): application control on one device (windows.applocker.apply@1 / .enforce@1, approved actions). Requests may answer STEP_UP_REQUIRED (appcontrol.apply / appcontrol.enforce). */
+  appControl: (id: string) => api.get(`/endpoints/${id}/application-control`),
+  applyAppControl: (id: string, body: { reason: string; windowHours?: number; startsInMinutes?: number }) => api.post(`/endpoints/${id}/application-control/apply`, body),
+  appControlAuditMode: (id: string, body: { reason: string; windowHours?: number; startsInMinutes?: number }) => api.post(`/endpoints/${id}/application-control/audit-mode`, body),
+  reviewAppControl: (id: string, body: { note: string; auditedSha256: string }) => api.post(`/endpoints/${id}/application-control/review`, body),
+  enforceAppControl: (id: string, body: { collections: string[]; reason: string; windowHours?: number; startsInMinutes?: number; acknowledge: true }) => api.post(`/endpoints/${id}/application-control/enforce`, body),
+  collectAppControlAudit: (id: string) => api.post(`/endpoints/${id}/diagnostics/runs`, { key: 'app_control_audit' }),
   agentMigrations: (params?: { state?: string; businessId?: string }) => api.get('/agent-migrations', { params }),
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).
@@ -1972,6 +1979,17 @@ export const securityWebhooksApi = {
 // confirm it is you (security.policy); removing an assignment never does.
 export type SecurityPolicyDoc = { schema: number; settings: { control: string; value: 'required' | 'not_required' }[] };
 export type SecurityPolicyAssignInput = { scope: string; customerId?: string; siteId?: string; groupId?: string; endpointId?: string; value?: string; exclude?: boolean; startsAt?: { local: string; timeZone: string }; endsAt?: { local: string; timeZone: string } };
+// 0.269 (§272): Security → Application control. Reading needs security:view
+// (the events also computers:event_logs); changing the rule set needs
+// security:configure for the whole customer and may ask to confirm it is you
+// (appcontrol.rules).
+export const appControlApi = {
+  overview: (customerId?: string) => api.get('/security/application-control', { params: customerId ? { customerId } : {} }),
+  saveRuleSet: (body: { customerId?: string; collections: string[]; auditDays: number }) => api.put('/security/application-control/rule-set', body),
+  addRule: (body: { customerId?: string; row: Record<string, unknown> }) => api.post('/security/application-control/rules', body),
+  ruleFromEvent: (body: { endpointId: string; key: string; kind: 'publisher' | 'hash' }) => api.post('/security/application-control/rules/from-event', body),
+  removeRule: (ruleId: string) => api.delete(`/security/application-control/rules/${encodeURIComponent(ruleId)}`),
+};
 export const securityPoliciesApi = {
   catalog: () => api.get('/security/policies/catalog'),
   list: (params: Record<string, string>) => api.get('/security/policies', { params }),
