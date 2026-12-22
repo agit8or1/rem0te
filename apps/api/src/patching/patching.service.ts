@@ -533,7 +533,8 @@ export class PatchingService {
 
   private async scoped(actor: ActorContext, id: string): Promise<PatchDeployment> {
     const d = Id.safeParse(id).success ? await this.prisma.patchDeployment.findUnique({ where: { id } }) : null;
-    if (!d) throw new NotFoundException('Deployment not found');
+    // 0.261 (§263): a Linux deployment is LinuxRingsService's; these routes never read one.
+    if (!d || d.platform !== 'windows') throw new NotFoundException('Deployment not found');
     // 0.214 (§209): the record's own customer first. The per-computer loop below passes vacuously for a record that names no computer, so on its own it let any caller read one.
     if (!actor.isPlatformAdmin && actor.businessId !== d.customerId) throw new NotFoundException('Deployment not found');
     // Every computer in it must be visible: a deployment is not readable
@@ -544,7 +545,7 @@ export class PatchingService {
 
   async list(actor: ActorContext, businessId: string) {
     if (!Id.safeParse(businessId).success) this.bad('INVALID_REQUEST', 'businessId is required');
-    const rows = await this.prisma.patchDeployment.findMany({ where: { customerId: businessId }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const rows = await this.prisma.patchDeployment.findMany({ where: { customerId: businessId, platform: 'windows' }, orderBy: { createdAt: 'desc' }, take: 50 });
     const out = [];
     for (const d of rows) {
       try { await this.scoped(actor, d.id); } catch { continue; }

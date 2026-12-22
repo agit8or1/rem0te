@@ -82,6 +82,7 @@ const ORDER = [
   ['releases.md', 'Releases', 'Computers and monitoring', 'How a release is cut and published: draft releases with an evidence bundle, the owner publishes, and why GitHub stopped at v0.103.0.'],
   ['staged-patching.md', 'Staged patching', 'Computers and monitoring', 'Windows updates in rings — canary, approvals, halt on failure.'],
   ['linux-updates.md', 'Linux updates', 'Computers and monitoring', 'The Linux update inventory, approval rules and package approvals.'],
+  ['linux-maintenance.md', 'Linux maintenance schedules', 'Computers and monitoring', 'When Linux devices scan, download, install and reboot: windows, time zones and DST, assignment, missed windows.'],
   ['patching-setup.md', 'Patching setup', 'Computers and monitoring', 'Turning on signed patching in production, in order, with a live pre-flight.'],
   ['linux-packages.md', 'Linux package management', 'Computers and monitoring', 'The Linux worker\'s package library: detection, APT, DNF, Zypper and APK, and what stays unknown.'],
   ['approved-actions.md', 'Approved actions', 'Computers and monitoring', 'Actions on a computer approved by passkey on a separate signer.'],

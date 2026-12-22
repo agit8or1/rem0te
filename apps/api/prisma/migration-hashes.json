@@ -701,6 +701,18 @@
     {
       "name": "0203_linux_update_inventory",
       "sha256": "c2f905e10500314c7dfd73c43ebaedc4cc62217ba0858005232badb240fe886a"
+    },
+    {
+      "name": "0204_linux_package_transactions",
+      "sha256": "cc5fb5b82dbc6b6d7d5c760eb9bdd63acc53cf758e2bf24f4c937563c8fca06d"
+    },
+    {
+      "name": "0205_linux_maintenance_schedule",
+      "sha256": "03fb4bd0195a9000e3d97e50642b865f3f24fe263a40439b4948ada42e370489"
+    },
+    {
+      "name": "0206_linux_rings_reboots",
+      "sha256": "e781b3f1e584a4ce7bd0bc50cddcf1733b0000228ca85bb0de068c88947d59a0"
     }
   ]
 }

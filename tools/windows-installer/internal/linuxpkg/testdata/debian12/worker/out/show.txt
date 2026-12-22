@@ -1,0 +1,14 @@
+Package: libssl3
+Version: 3.0.15-1~deb12u1
+Architecture: amd64
+Size: 2027412
+
+Package: openssl
+Version: 3.0.15-1~deb12u1
+Architecture: amd64
+Size: 1186980
+
+Package: nginx
+Version: 1.22.1-9+deb12u1
+Architecture: amd64
+Size: 527700

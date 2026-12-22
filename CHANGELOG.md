@@ -5,6 +5,217 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.261.0] — 2026-12-21 · *Plumb*
+
+**Linux reboots, service restarts and deployment rings, part F of batch 11 of the Linux patch-management programme (§263).** The Linux management worker gains its first two actions that change anything other than packages: `linux.services.restart@1` and `linux.reboot@1`. Every reboot is checked after it comes back. The existing deployment rings now carry Linux computers.
+
+**Why.** The owner's Linux directive (2026-12-21), sections 6 and 7, asks for rings with soak, failure thresholds, suspension, site concurrency and redundancy groups. It asks for reboot policies, deferral and escalation, and verification after a reboot. Unknown reboot requirements must never reboot anything. Before this release a Linux computer could report that it needed a reboot or a service restart, and nothing could act on it. Linux computers had no rings at all.
+
+**Restarting services** (`linux.services.restart@1`).
+
+- **Only listed units.** The plan names services the computer's latest signed scan listed in `restartServices`. Anything else is `UNIT_NOT_LISTED`; a scan that could not tell is `RESTART_STATE_UNKNOWN`.
+- **Units never restarted this way:** the worker itself, the message bus, the journal, logind and session units (`linuxpkg.RestartableUnit`). A reboot restarts those.
+- **On the computer.** The worker asks its own detection again and restarts only units still listed and running, with the fixed argv `systemctl try-restart <unit>`. That never starts a stopped unit. It then checks `systemctl is-active` twice.
+- **Without systemd** the action is refused (`not_supported`). OpenRC is not guessed at (`pm.linux-openrc-restart`, future).
+- **Risk.** The contract says medium. The catalog has only low and high, so it is high, two approvers, until the owner decides (`pm.linux-risk-medium`).
+
+**Rebooting** (`linux.reboot@1`).
+
+- **The command.** Fixed argv `shutdown -r +N <message>`. N is 1 to 240 minutes; the message is `linuxpkg.RebootMessage`, a compiled-in sentence and the minutes, never text from a plan.
+- **Basis.** `required`: the latest scan and the computer itself both say a reboot is required. `authorized`: people authorized it, where the policy allows. **`required: null` never reboots.** The portal refuses to ask (`REBOOT_STATE_UNKNOWN`), the worker refuses to run it (`reboot_state_unknown`), automation may ask only on the `required` basis, and two CHECKs in migration 0206 hold both. Proven by `TestUnknownRebootRequirementNeverReboots`, the unit suite (every mode, person and schedule) and the end-to-end suite.
+- **Never a Proxmox VE node.** Refused, authorized or not, naming batch 12's rolling-maintenance flow. **Never an LXC container**: "restart the container from its host". A computer that cannot tell whether it is a container is refused too. Both the portal and the worker check.
+- **Deferral.** Logged-in sessions (`loginctl list-sessions --output=json`, or `who` only where loginctl is absent; a loginctl that fails counts as "someone may be logged in") and the platform's own open support or terminal sessions defer it. At the policy's maximum it escalates: an email to the customer's confirmed recipients, automation stops, and nothing is forced unless the policy lets a person.
+- **Loops and duplicates.** One reboot in flight per computer (a partial unique index). The worker also refuses while a shutdown is pending or its own previous reboot is unchecked; it writes its record before `shutdown` runs. A cooldown and a daily counter stop automation; a person overrides them only explicitly, audited.
+
+**The check after a reboot** (`pm.linux-reboot-verify`).
+
+- The worker runs a fresh read-only scan after boot and reads each required service. It signs the result (`rem0te-linux-reboot-check/1`, prefix `rem0te-device-linux-reboot-check-v1\n`, beside the other device prefixes in `actions/device-result.ts`) and posts it to `POST /linux-updates/reboot-check`.
+- The portal verifies it under the key the device's first signed scan pinned, and decides itself: a new boot id, the expected kernel (the newest installed one when the reboot was for a kernel), the package database's own check (unknown fails), each required service active. No check within the return timeout is `did_not_return`.
+- **A failed reboot is left for a person.** *Record recovery* notes what was done, following the procedure in docs/linux-updates.md, "Failed reboot recovery".
+
+**The reboot policy** (`pm.linux-reboot-policy`, migration 0206). One per customer, edited from a template and never a default; with none, people ask for and approve every reboot. The modes are the directive's six: never; as soon as authorized; only when required; inside the install plan's window; inside a separate weekly reboot window (the owner's template is Sundays 2–3 AM, America/New_York); and manual approval, never direct mode. The policy also sets the warning, the maximum deferrals, the cooldown, the daily limit, the return timeout and the services that must be active afterwards.
+
+**Linux rings** (`pm.linux-rings`). They extend the existing `PatchDeployment` (migration 0206: `platform` and the Linux ring settings), and the Windows routes never read a Linux one.
+
+- **Ring kinds:** canary, pilot, production or custom. A ring has a soak time, a failure threshold with automatic suspension, and pause, resume and cancel.
+- **Gate.** `evaluateLinuxRingGate` sits beside the Windows gate in `patch-policy.ts`. A ring passes only when every install was verified by the package database (`verified: true, verifiedBy: "package-db"` from the batch 11 result contract), a signed scan arrived since, and (if asked) a health check passed. **Unknown blocks and counts against the threshold.**
+- **Per-site concurrency and redundancy groups.** Never two members of a group in maintenance at once. Reboot requests honour both (`RING_HOLDS_REBOOT`). The install request is part D's to wire (`LinuxRingsService.mayStart`, `pm.linux-install-ring-wiring`).
+- **Manifests:** each ring's computers grouped by package manager, OS, version and architecture.
+
+**Console** (`pm.linux-maintenance-console`). The device's Patches tab gains a *Reboot and services* card: Reboot (required), Authorize a reboot and Restart services, each disabled with the server's own reason where it cannot work, plus the reboot history in words. *Patching → Linux patching* gains the rings (progress, gate, soak time left, suspension reason), upcoming reboots and the policy editor. The browser suite runs axe on each (`linuxMaintenanceUi`).
+
+**Pinned lists changed (disclosed).** The action catalog grows to seventeen. That moves §14's two catalog lists, the closed-parameter forms (two named validators), the `integration: false` count (13 to 15) and §258's worker-catalog list (now three; the health check's own conditions are unchanged). It also moves the shared rollback fixture, the Go tests that pin `SupportedLinux` and the non-repeatable list (linux.reboot), `unit-action-retry.mjs` (13 eligible), `unit-action-rollback.mjs`, `unit-script-run.mjs`, `unit-service-process.mjs`, `unit-linux-worker.mjs`, and every e2e suite that pins `GET /actions/catalog`. linuxpkg's tool allowlist gains `shutdown`, `loginctl` and `who`. The Windows deployment list, the deployment page and the dashboard now read `platform: 'windows'` only.
+
+**Not proven.** Nothing here has run on a real Linux computer. The worker's code ran as the simulator with a simulated computer, and the commands were checked against transcribed fixtures. Automatic reboot requests from part E's reboot schedule are decided but not wired (`pm.linux-reboot-automation`).
+
+
+**Integrated onto 0.259 and 0.260 (batch 11 integration).** Parts D, E and F were built side by side from 0.258.0. Stacking them changed the following, all disclosed here.
+
+- **Wiring: rings and installs** (`pm.linux-install-ring-wiring`).
+  - `LinuxPackagesService` calls `LinuxRingsService.mayStart` before every install plan and refuses with `RING_HOLDS_INSTALL`, the same hold a reboot meets. The device's Install control says the hold in words.
+  - The gate reads the install's verification from the field 0.259's worker actually signs and the portal stores, `linuxPackages`. `LINUX_INSTALL_RESULT_FIELD` changed from `linuxInstall`, which no worker ever sent, and the gate reads it only when its `kind` is `install`. Until this change every real install read as unknown, which blocks (fail closed).
+- **Wiring: maintenance windows** (`pm.linux-schedule-dispatch`, `pm.linux-reboot-automation`).
+  - `linux-maintenance/linux-dispatchers.ts` registers 0.260's four phases: scan, download and install through `LinuxPackagesService.scheduled`, the reboot through `LinuxRebootService.requestReboot` with trigger `schedule`.
+  - Each is requested as the policy's last editor through `createPlan`, so people approve every plan, and the plan never outlives the window.
+  - A download or install uses only the newest completed preview that is still installable and unused. Without one, a preview of the eligible approved updates is asked for and the run is retried inside the window. With nothing eligible, nothing is sent and the run says so.
+  - A scheduled reboot is basis `required` only, never over logged-in users and never past the limits. Its window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes.
+- **Name collisions.**
+  - 0.261's controller class `LinuxMaintenanceController` (0.260 has one of that name) is now `LinuxRolloutController`, in `linux-updates/linux-reboot.controller.ts`. In `route-access.ts`, two keys of one name would silently have replaced 0.260's entry.
+  - 0.261's `components/patching/linux-maintenance.tsx` and `lib/linux-maintenance.ts` are now `linux-reboots.tsx` and `linux-reboots.ts`.
+  - The browser suite's second `linuxMaintenanceUi` is now `linuxRebootsUi`, and the second `linuxMaintenanceApi` in `lib/api-client.ts` (a redeclaration the web build refused) is now `linuxRebootsApi`.
+  - The lib's comment named a `unit-linux-maintenance-web.mjs` that was never written; it now says the browser suite checks those words.
+- **Pinned lists merged** (the union of 0.259's and 0.261's changes; no check's logic changed):
+  - **Catalog:** twenty-one actions, in every catalog pin: `unit-linux-packages` (the package actions now precede 0.261's two), `unit-action-rollback`, `unit-linux-worker`, `unit-script-run`, `unit-service-process`, `unit-software`, `unit-update-uninstall`, and the `GET /actions/catalog` pins of `e2e-agent-removal-console`, `e2e-linux-worker`, `e2e-maintenance-actions`, `e2e-script-run`, `e2e-service-process`, `e2e-software-catalog`, `e2e-software-deploy` and `e2e-update-uninstall`.
+  - **Not safe to repeat:** five actions (adds `linux.packages.install` and `linux.reboot`).
+  - **Retry-eligible:** sixteen actions.
+  - **Invariants:** §14's two catalog lists and the closed-parameter forms (both sets of validators); the `integration: false` count is now 19; §258's worker catalog has seven Linux entries (the service restart and reboot at 5 and 6, high risk); §261's Linux entry count is now 7.
+  - **Go:** `SupportedLinux`, the worker's reported list (and `e2e-linux-reboot`'s pin on it, now all seven), `rollback_test.go` and `testdata/rollback-repeat.json`.
+  - **The simulator:** its output carries both `pkgCommands` and `rebootCheck`, and its `time` import (which 0.261 dropped and 0.259 still uses) is back.
+- **Checks and suites changed for the wiring.**
+  - §262's pinned docs sentence said no package action was registered. It now reads "**No real Linux machine has run a scheduled maintenance window.**", and the check matches that.
+  - `e2e-linux-maintenance` expects every phase dispatchable.
+  - The browser suite expects no "Not run by this release" (the device card) and no "Not yet run by this release" (the policy list). `linuxRebootsUi`'s ring now opens when that section starts, not an hour before, because 0.259's fixture installs on the same device (some failed on purpose) were counted against it.
+  - `unit-linux-reboot` and `e2e-linux-reboot` use `linuxPackages` with kind `install`.
+  - `e2e-linux-packages` drives a paused deployment holding the install.
+- **Roadmap:** `pm.install`'s Linux platform keeps future scope; its reason now points to `pm.linux-packages-install-action` and `pm.linux-rings` instead of "read-only by design". `pm.linux-medium-approval-tier` and `pm.linux-risk-medium` cross-reference each other: one owner decision answers both.
+
+Fixed at integration, in `e2e-route-object-scope.mjs` only (no product code): the suite reads every scoped parameterised route from the inventory, and 0.259–0.261's Linux routes were not covered. It now builds the other customer's Linux maintenance policy and assignment, package transaction, Linux ring deployment and reboot record, maps their path prefixes, and sends validation-passing bodies to the package, schedule, ring and reboot routes, so each request reaches its scope lookup (every one answers 404 or 403 to the other customer). Two older routes from 0.253 and 0.255 (`curated-install`, `user-notice`) also had no body and answered 400 before their scope check; they now have one. 1,074 passed, 0 failed.
+
+Roadmap: `pm.linux-services-restart` (new, complete), `pm.linux-reboot` (new, complete), `pm.linux-reboot-verify` (new, complete), `pm.linux-reboot-policy` (new, substantial), `pm.linux-rings` (new, substantial), `pm.linux-maintenance-console` (new, complete), `pm.linux-reboot-automation` (new, planned), `pm.linux-install-ring-wiring` (new, planned), `pm.linux-reboot-real-machine` (new, planned), `pm.linux-openrc-restart` (new, future), `pm.linux-risk-medium` (new, owner decision), `pm.linux-install-ring-wiring` (complete, integration), `pm.linux-schedule-dispatch` (complete, integration), `pm.linux-reboot-automation` (complete, integration; testing none), `pm.linux-schedule-sweep` (note), `pm.linux-medium-approval-tier` (note), `pm.install` (linux scope reason)
+
+---
+
+## [0.260.0] — 2026-12-21 · *Plumb*
+
+**Linux maintenance schedules, part E of batch 11 (§262).** A Linux device now has a maintenance policy that says *when* it may scan, download, install and reboot. Each phase has its own window: once, every day, weekly, a day of the month, or the Nth, fifth or last weekday. Windows may cross midnight and are read in a named time zone, with daylight saving handled through the runtime's zone data. Policies are assigned by customer, site, tag, device group or device, with overrides and exclusions. Each device shows its effective policy, which assignment won and why, and its next runs in its own zone. A maintenance calendar lists one customer's coming windows and reboots. The windows run inside the existing patch policy sweep, not a new scheduler. A device that was off for its whole window is never installed on or restarted late. **No package action is registered in this release**, so a window that opens records "nothing sent".
+
+**Why.** The owner's Linux patch management directive (2026-12-21, section 5) asks for these schedule types, customer and site time zones, DST handling and separate scan, download, install and reboot schedules. It asks for windows across midnight, blackouts and change freezes, excluded weekdays, deadlines and offline handling. It asks for bounded retries, bandwidth limits, concurrency limits and random start times, and for assignment with inheritance, overrides and exclusions. It asks to show each managed device's effective policy and next run times. It offers an optional template, and says: "Never automatically run missed disruptive maintenance outside an authorized window."
+
+**Before this release** a Linux device had an update inventory and approvals (0.258), but nothing said when anything could happen to it. The only maintenance windows were the Windows patch policy's, inside its signed document, and the restart windows, which Linux never used.
+
+**Not a new scheduler** (the directive forbids one).
+
+- **The sweep.** `PatchPolicyService.sweep` calls `LinuxMaintenanceService.tick` once per pass, after the company-wide revisions, through `attachLinuxMaintenance`, the same pattern as the series. Nothing in `apps/api/src/linux-maintenance/` keeps a timer, and `PATCH_POLICY_SWEEP=off` stops Linux windows too.
+- **What is reused.** The patch policy's Intl-based `localTime` and `validTimezone`; `PatchBlackout` rows, which hold Linux windows exactly as they hold everything else; the Linux approvers' rule (`LinuxUpdatesService.approverRefusal`) for who may edit.
+- **What is new, and why.** The assignment resolver is its own small function. `group-policy/precedence.ts` has no tag scope, and adding one would change the order for monitors, client updates and restart windows.
+
+**A policy** (migration 0205: `LinuxMaintenancePolicy`, validated by `schedule.ts` `LinuxSchedule` on every write and read; an unreadable one schedules nothing).
+
+- **Windows.** Separate scan, download, install and reboot windows, each optional: `once`, `daily`, `weekly`, `monthly_day` (1 to 28), `monthly_weekday` (first to fifth, or last; a fifth skips months that have four). An end at or before the start ends the next day.
+- **Time zone.** The policy's own, else the device's site's, else the customer's (`Customer.timezone`, new, set on the Linux patching page). With none, nothing is scheduled and the device page says so. A site zone the server does not know is ignored and named.
+- **Excluded weekdays** hold install and reboot (the disruptive phases) from local midnight to midnight. **Blackouts** hold download, install and reboot, never a scan.
+- **Retries** inside the window: 0 to 5, backoff doubling from 5 to 240 minutes, never past the window.
+- **Random start** within 0 to 240 minutes, from `crypto.randomInt`, never within 15 minutes of the window's end.
+- **Concurrency:** at most N installs in flight per policy, and per site. The rest wait inside the window.
+- **Bandwidth:** `bandwidthKBps` is passed to the download and install dispatchers, per the batch 11 contract. The device page says how its package manager applies it: APT `Acquire::http::Dl-Limit`, DNF `throttle`, Zypper and APK "not supported by this package manager".
+- **Deadline:** approved updates within N days. The device page reports it on track, at risk or overdue. Nothing is ever installed outside a window to meet it.
+
+**Daylight saving.** A time the clocks skip moves to the first valid instant after the gap: 02:30 on New York's 14 March 2027 is 03:00 EDT. A repeated time is read once, at its earlier instant, so a window opens once that night. A window whose two edges fall in the same gap does not happen that day. The owner's template's Sunday 02:00–03:00 reboot window therefore does not exist on 14 March 2027, and the next one is 21 March. Running it at 03:00–04:00 instead would restart computers outside the hour the policy authorizes. The Windows patch policy reads a skipped 02:30 as 03:30. That rule is in the document the approval signer signs, and is left as it is.
+
+**Missed windows.** `schedule.ts` `step` holds the whole rule.
+
+- **Dispatch only while open.** It returns `dispatch` only while `now` is inside the open segment of the current occurrence.
+- **Missed, never late.** A run still waiting when its window closes is recorded `missed` and never dispatched. That covers a device offline for the window, or one held back by a concurrency limit.
+- **A scan on return.** The one exception is a scan whose last window was missed, when the device is back online, because a scan changes nothing.
+- **The database agrees.** Migration 0205's CHECKs refuse a caught-up run of any other phase (`LinuxMaintenanceRun_catchup_scan_only`) and a planned start outside its window (`LinuxMaintenanceRun_planned_inside`).
+- **Once per window.** The unique (device, phase, window) and a claimed attempt number stop a second sweep or process from asking twice.
+
+**Reboots** are planned only when the device's scan says `rebootRequired: true`, never on unknown.
+
+**Assignment** (`LinuxMaintenanceAssignment`). The most specific wins: device > device group > tag > site > customer. Group and tag assignments carry a priority, unique per customer and kind, so they never tie. An exclusion is an assignment like any other: a device's own assignment overrides its group's exclusion. Targets must belong to the customer. A Windows device is refused (`NOT_LINUX`), and another customer's device is not found. **Proxmox clusters, nodes and containers** (batch 12) slot in without a rewrite: ranks 5 to 7 are reserved, and each needs one `applies` case and one CHECK value. They are not accepted, and not drawn, before their models exist.
+
+**For parts D and F.** `LinuxMaintenanceService.registerDispatcher(phase, fn)` is the interface. The sweep hands the dispatcher `{ phase, runId, customerId, endpointId, policyId, policyRevision, windowKey, window, notAfter, attempt, catchUp, bandwidthKBps }`. It expects `{ ok, code, message, jobId?, retryable? }`. It follows the job, then retries inside the window or records the failure. With no dispatcher, a due run is `unavailable` with `no_action`, and the console says the phase is not run by this release. The contract is in `docs/linux-maintenance.md`.
+
+**Routes** (all decided in the service; writes need the Linux approvers' reach and are audited with what they replaced):
+
+- `GET /linux-maintenance/templates`;
+- `GET`/`POST /linux-maintenance/policies`, `PUT /linux-maintenance/policies/:id`, `POST /linux-maintenance/policies/:id/delete` (revision-checked);
+- `PUT /linux-maintenance/timezone`;
+- `POST /linux-maintenance/assignments`, `DELETE /linux-maintenance/assignments/:id`;
+- `GET /linux-maintenance/calendar`;
+- `GET /endpoints/:id/linux-maintenance`.
+
+New audit actions: `LINUX_MAINTENANCE_POLICY_CREATED`, `_CHANGED`, `_DELETED`, `LINUX_MAINTENANCE_ASSIGNED`, `_UNASSIGNED`, `LINUX_MAINTENANCE_TIMEZONE_CHANGED`.
+
+**The owner's template**, "Weekend nights, New York": installs Saturday 22:00 to Sunday 02:00, reboots when required Sunday 02:00–03:00, America/New_York, no install or reboot on Mondays. Scan and download are left unscheduled because the directive does not name them. It is offered in the editor and by the templates route, never applied by itself, and never a default.
+
+**Console.**
+
+- **Patching → Linux patching** gains the schedule editor (template optional, every field labelled and editable), the customer's time zone, assignments, and a maintenance calendar. The calendar covers 7, 14 or 31 days, per policy and zone, with blackouts and excluded days cut out. Reboot entries count the devices needing a restart and the ones not known.
+- **The device's Patches tab** gains its schedule: which assignment won and why, and the next scan, download, install and reboot in its own zone. It also shows the bandwidth limit against its package manager, the deadline and the recent runs.
+- **No install, scan or reboot control** is drawn. Everything shown is the server's answer.
+
+**Changes to existing checks and pinned lists** (disclosed):
+
+- `run-e2e.sh` runs `linux-maintenance`, inserted after `linux-updates` and before `user-deferral`, keeping §254's `user-deferral support-invitations` pair together.
+- `ci.yml` runs `unit-linux-maintenance.mjs` after the Linux update tests.
+- `PatchPolicyService` gains `attachLinuxMaintenance` and one line in `sweep`. Nothing else in the Windows sweep changed.
+- `common/route-access.ts` gains a reviewed entry for `LinuxMaintenanceController` (every route decided in the service), as every new in-handler controller needs; `docs/route-inventory.json` and `docs/API-REFERENCE.md` are regenerated.
+- `e2e-ui.mjs` gains the `linuxMaintenanceUi` section and a `UI_SECTIONS=linux-maintenance` switch.
+- **No invariant check, validator or threshold was edited.**
+
+**Tests.**
+
+- `unit-linux-maintenance.mjs` (CI): 95 passed, 0 failed, with time travel. It covers New York across both 2027 DST changes (a skipped-hour start, a repeated hour once, a window wholly in the gap); London's; a window across midnight; the Nth, fifth and last weekday, including February 2027's four Mondays; excluded weekdays; a blackout over a window; a missed window never run late, and a scan only on return; reboot never on unknown; 2,000 random starts inside the window; bounded retries; concurrency; zones; assignment inheritance, override and exclusion; and the owner's template's next instants from fixed nows. Three deliberate mutations of the compiled code (a caught-up install, the later instant of a repeated hour, one retry too many) each failed it.
+- `e2e-linux-maintenance.mjs` (`run-e2e.sh`, port 5071, a scratch database, the real sweep at 2 s): 70 passed, 0 failed. It covers CRUD, revisions and audit; zones and "nothing scheduled" without one; assignment inheritance, override, exclusion and priority; Windows and other-customer targets refused; the calendar with a blackout; the sweep's planned start inside the window, "nothing sent", an offline device waiting, and a stale run recorded missed and never dispatched; the database refusing a caught-up install and a start outside its window; and cross-customer refusal on every route. Port 5061 was tried first and is one `fetch` refuses (SIP), so the suite says so.
+- The browser suite's `linuxMaintenanceUi` (`UI_SECTIONS=linux-maintenance`, a scratch database, all four combinations, axe on every view): 119 passed. The two failures are the partial-run markers a section run always records.
+- Regressions on a scratch database: `patch-policies` 229 passed, `patch-assignment` 77, `restart-windows` 65, `blackouts` 31, all with 0 failed.
+- `linux-updates`: 31 passed, 4 failed. **The same 4 fail on the unchanged base** (`stack-1229` at 0.258.0, built and run separately): the read-only agent's scan mapping, from 0.258's `@Optional() … LinuxUpdatesService | null` injection, which the integrator has since fixed on `stack-1229` (0.258.1). Not caused by this release and not fixed here.
+- All 182 unit suites `ci.yml` names: 0 failed. `check-security-invariants` (§262's seven checks) passes. So do `dev-status --check`, `roadmap-reconcile`, `check-versions`, `check-migration-integrity`, `check-markdown-links`, `check-design-tokens`, `check-terminology`, `check-conflict-markers`, `gen-route-inventory --check` and `gen-competitive-docs --check`.
+- **Not run:** the full `run-e2e.sh` and the full browser suite (only the sections above); CI. No real Linux machine; no package action exists to run.
+
+Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedule-assignment` (new, complete, automated), `pm.linux-schedule-effective` (new, complete, automated), `pm.linux-schedule-sweep` (new, substantial, automated), `pm.linux-schedule-console` (new, complete, automated), `pm.linux-schedule-template` (new, complete, automated), `pm.linux-schedule-dispatch` (new, planned), `pm.linux-schedule-proxmox-targets` (new, planned), `pm.linux-schedule-signer-window` (new, planned), `pm.linux-schedule-real-machine` (new, planned), `pm.linux-schedule-site-concurrency` (new, planned)
+
+---
+
+## [0.259.0] — 2026-12-21 · *Plumb*
+
+**The Linux management worker's package actions, part D of batch 11 (§261). The package library from 0.257 is wired into signed actions end to end: Scan now, Refresh repositories, Preview updates, Download, Install (selected or all eligible), Retry safely and Verify installation, each a plan the approval signer signs and the worker's own verifier checks. An install names exactly one previewed `rem0te-linux-txn/1` manifest whose every upgrade is approved at exactly its version. The worker runs a preflight, re-simulates and refuses with `transaction_changed` if anything moved, installs the pinned versions through the library's argv (never a shell, never killed), and succeeds only when the package database shows every approved version. No real Linux machine has run any of it; it ran in the simulator over transcribed fixtures.**
+
+**Why.** The owner's directive of 2026-12-21 (sections 3, 4, 11 and 12) asks for repository refresh, scans, dry-run previews, download-only staging, installs bound to the exact approved transaction, installation history, post-install verification, failed-install recovery, lock handling that never deletes or kills, and real progress in the console. 0.257 built the library and 0.258 the inventory and approvals; nothing used either to change a package.
+
+**Before this release** the worker's only action was the read-only health check. Approved Linux updates were recorded and nothing could install them, and the console said so.
+
+**The four actions** (Go `internal/action/catalog.go` + `linuxpkgs.go`; portal and signer `actions/catalog.ts`). Closed parameters on both sides, one computer, Linux worker only, `direct: false` (requested from the Patches tab, never the Actions tab or ClientSt0r):
+
+- `linux.packages.scan@1` (low): `{mode:"scan"}`, `{mode:"preview", downloadOnly, packages}`, `{mode:"verify", packages}`. Scan signs `rem0te-linux-scan/1` with the device key under `rem0te-device-linux-scan-v1\n` and posts it to the 0.258 route; success means the portal accepted it. **The preview is a scan mode, not an install mode,** so a preview is low risk and never one flag away from installing.
+- `linux.packages.refresh@1` (low): per-repository results (`RefreshByRepo`); a failed refresh is never reported as clean, and an error line naming no repository is kept as "(unattributed)".
+- `linux.packages.download@1` and `linux.packages.install@1` (**high: two approvers**): `{manifest, bandwidthKBps}`. The contract calls them medium (high with a kernel or protected package or on Proxmox); a signed plan has only two tiers, so medium is folded **up**. Owner decision: `pm.linux-medium-approval-tier`.
+
+**On the device** (`internal/linuxpkg/txnrun.go`, reached through `internal/linuxworker/packages.go`), an install, in order: the manifest's hash and its computer and identity; the lock (waited up to 10 minutes then `pm_locked`, read from `/proc/locks` and pid files, nothing deleted or signalled); disk and inodes against the download; the package database; a competing updater; holds (`package_held`); the re-simulation compared by `SameTransaction` (`transaction_changed`, nothing runs); the adapter's install argv from the manifest's operations, with `bandwidthKBps` as APT `Acquire::http(s)::Dl-Limit` or DNF `throttle` (Zypper and APK say "not supported", never silently); then the package database again. Exit 0 with a wrong version is `verification_failed`. A fresh signed scan is posted afterwards. **A package manager is never killed:** `ExecRunner` gives an install command no timeout and detaches it from cancellation, so a window that closes lets it finish. An interrupted transaction is uncertain, never re-run, and names a technician's recovery procedure (`docs/linux-updates.md#recovery-apt` and siblings, new); the worker never runs `dpkg --configure -a` or any repair.
+
+**On the server** (`linux-updates/linux-packages*.ts`, migration 0204: `LinuxPackageTxn`, `LinuxPackageTxnItem`, audit `LINUX_PACKAGES_REQUESTED` and `LINUX_PACKAGES_RESULT`). Every request goes through `ActionsService.createPlan`; there is no parallel action system. A preview names only eligible packages (worker-signed, approved at the reported version, not held or excluded, installed); the result hook checks the returned manifest (hash, device, identity, no removals) and stores it with its operations, dependencies, repositories, size and kernel flag. An install or download comes only from a completed preview of the device under 24 hours, with every upgrade approved now at exactly its version (`NOT_APPROVED`). A second request for the same manifest while one waits is `DUPLICATE_TRANSACTION` (also a partial unique index). Install all eligible across devices is one preview, one plan and one manifest per device. History per device and per package.
+
+**Console** (`components/patching/linux-package-actions.tsx`, on the device's Patches tab Linux card and Patching → Linux): each button exists only when the server says it works for the device, otherwise its reason in words; progress is the job's and the result's status in words, polled, never a percentage. Help text updated.
+
+**Fixed along the way: three library tests were failing everywhere but one machine.** The root `.gitignore`'s `cache/` rule kept 0.257's `testdata/*/root/var/cache` repository caches out of its commit, so `TestRockyDNF4Scan`, `TestFedoraDNF5Scan` and `TestLeapZypperScan` failed on any checkout (CI's `go test ./...` included): security metadata read as unknown. The caches are restored from the 0.257 worktree and re-included by `testdata/.gitignore` (`pm.linux-fixture-caches-committed`).
+
+**Changes to existing checks and pinned lists** (disclosed):
+
+- `scripts/check-security-invariants.mjs`: §14's and §89's catalog lists gain the four ids (nineteen); §14's not-offered-to-ClientSt0r count 13 → 17; §14's closed-parameter forms gain `linuxScanParamsOK` and `linuxTxnParamsOK(true|false)`; §258's worker-catalog check counts five Linux entries instead of one (its health-check assertions are unchanged) and its label says so. §260's console check is unchanged and still passes: the new controls live in a new file, because §260 pins `linux-updates.tsx` to draw none. **Owner decision:** §260's premise ("they arrive with signed plans") is now met; whether to reword it is yours.
+- Go: `SupportedLinux` (worker_test.go), the reported-actions pin (linuxworker worker_test.go), `TestOnlyTheSpoolerStartIsLowRisk` (scan and refresh also low), `TestOnlyRestartScriptAndAgentRemovalAreNotRepeatable` (adds `linux.packages.install`), `testdata/rollback-repeat.json` (four rows).
+- Unit: `unit-service-process`, `unit-software`, `unit-update-uninstall`, `unit-linux-worker`, `unit-script-run` (15 → 19 ids), `unit-action-rollback` (19, and four not safe to repeat), `unit-action-retry` (eligible 12 → 15; install asserted not eligible). `docs/approved-actions.md` gains four rows.
+- e2e suites comparing `GET /actions/catalog`: `agent-removal-console`, `script-run`, `update-uninstall`, `maintenance-actions`, `service-process`, `software-deploy`, `software-catalog`, `linux-worker` (fourteen Windows actions, then five Linux).
+- `apps/api/src/common/route-access.ts` lists `LinuxPackagesController` with the reviewed in-handler controllers, as 0.258 did for `LinuxUpdatesController`.
+- `ExecRunner` (runner.go): install commands are no longer bounded by the 10-minute default timeout. §259's checks on it are unchanged and pass.
+
+**Tests.** No real Linux machine and no package manager ran here. Every package-manager answer is transcribed APT and dpkg output (`testdata/debian12/worker*`, new, documented in `testdata/README.md`).
+
+- **Go** (CI's `installer` job, `go test ./...`: all 17 packages with tests pass, including `linuxpkg` again after the fixture fix):
+  - `internal/linuxpkg/txnrun_test.go` (19 tests): the exact manifest; a held package never previewed; install verified from the package database; bandwidth on APT, "not supported" on Zypper, applied on DNF 5; `transaction_changed` for a moved version and for a new dependency, both running nothing; a held package respected; too little disk refused before the re-simulation; a lock waited for (exactly the bounded time) then refused, the lock untouched; a lock released while waiting; exit 0 contradicted by the database (`verification_failed`); a package manager failing half way; an interrupted install uncertain with its procedure and no `dpkg --configure`; download-only; another computer's or a tampered manifest; a repository failure attributed per repository; security-only filtering; the worker scenario's scan and download size.
+  - `internal/action/linuxpkgs_test.go` (6): closed parameters (removals, extra keys, tokens, over 200, a fractional or out-of-range bandwidth, a download manifest on install); risk; one approver refused for an install (`risk_understated`); an interrupted install uncertain and never re-run; an outcome outside the closed list is a failure; bounds.
+  - `internal/linuxworker/packages_test.go` (3): the signed scan posted under the Linux prefix (and not verifiable under the Windows one) for this computer; a refused post fails the scan; preview then install through the bridge; the same manifest on a changed computer runs nothing.
+  - Windows and arm64 cross-builds and `go vet` (Linux and Windows): clean.
+- **Real distributions** (`linux-packages.yml`, `real_worker_test.go`): compiled here (`go test -c -tags linuxpkg_real`, `CGO_ENABLED=0`) and confirmed to refuse outside a container. **NOT RUN**: it runs only on GitHub, and has not run.
+- **Unit (CI):** `unit-linux-packages` 51 passed (new); `unit-linux-updates` 105; `unit-linux-worker` 41; `unit-action-retry` 63; `unit-action-rollback` 197; `unit-update-uninstall` 37; `unit-service-process` 109; `unit-script-run` 143; `unit-software` 272 (its PowerShell fixture run skipped, no PWSH). Every other `run: node` step of `ci.yml` was run here and passes, except the clippy steps (NOT RUN: no Rust report on this host).
+- **e2e** (`run-e2e.sh` suites, scratch database `rem0te_scratch_plumbd`, simulators built from this branch): `linux-packages` 40 passed, 0 failed (new); `linux-worker` 50; `agent-removal-console` 54; `script-run` 90; `update-uninstall` 50; `maintenance-actions` 73; `service-process` 96; `software-deploy` 157; `software-catalog` 84 (run alone: in the shared run it found the previous suite's winget index and stopped). **`linux-updates` 31 passed, 4 failed**: the four read-only-agent mapping checks. That matches the known 0.258.0 bug fixed on the integrator's `stack-1229` (an `@Optional()` union-typed injection in `EndpointInventoryService` received null); this branch's base predates that fix, and nothing here touches that path. Not proven by a run on the fixed base.
+- **Browser** (`e2e-ui.mjs`, `UI_SECTIONS=linux`, both themes, axe): 249 passed, 2 failed, and both failures are by design for a section run ("a partial run" and "axe scanned 12 page views", which needs the full run). Axe found nothing on the device card, the customer panel or the Linux pages after two fixes made here: `/patching/linux` crashed (the customer panel read the transactions list as an array; the server answers `{ transactions }`), and three checkboxes were under the 24 px target size. **NOT RUN:** the full browser run.
+- **Static:** `check-security-invariants` (all hold, §261 new), `dev-status --check`, `roadmap-reconcile`, `check-versions`, `check-migration-integrity`, `check-conflict-markers`, `check-markdown-links`, `check-terminology`, `check-design-tokens`, `gen-competitive-docs --check`, `gen-route-inventory --check`, `gen-r3-examples --check`, `gen-integration-contracts --check`, `actionlint` (ci.yml, linux-packages.yml), `shellcheck` (run-e2e.sh), full `pnpm lint` in `apps/api` and `apps/web`: all pass. gitleaks over the new fixtures: no leaks. **NOT RUN:** Semgrep registry packs, CodeQL, gitleaks over the whole history, PSScriptAnalyzer (no PowerShell changed).
+
+Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
+
+---
+
 ## [0.258.1] — 2026-12-21 · *Keel*
 
 Two of 0.258's open questions, decided by the owner on 2026-12-21. Nothing on a device changes.

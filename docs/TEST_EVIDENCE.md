@@ -167,7 +167,7 @@ Proven against a scratch API and database, the agent simulators or loopback stan
 | P4 | Ubuntu LTS: enrollment | Simulated only | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none); apps/api/scripts/e2e-linux-worker.mjs |
 | P4 | Ubuntu LTS: inventory | Simulated only | roadmap: dm.inventory (linux automated/none) |
 | P4 | Ubuntu LTS: monitoring | Partial | roadmap: mon.basic (linux automated/none); docs/capabilities.md (no services or events) |
-| P4 | Ubuntu LTS: updates | Partial | roadmap: pm.scan (linux automated), pm.install (linux future); roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest; tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run) |
+| P4 | Ubuntu LTS: updates | Partial | roadmap: pm.scan (linux automated), pm.install (linux future; the device-level install is pm.linux-packages-install-action); roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest; tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run) |
 | P4 | Ubuntu LTS: remote access | Simulated only | roadmap: ra.rustdesk (linux automated/none), ra.credentials (linux future) |
 | P4 | Ubuntu LTS: diagnostics | Partial | docs/capabilities.md (Linux agent reads no diagnostics); roadmap: sec.assessment-posix, sec.posix-lab |
 | P4 | Ubuntu LTS: admin operations | Partial | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost; apps/api/scripts/e2e-linux-worker.mjs, unit-linux-worker.mjs |
@@ -176,7 +176,7 @@ Proven against a scratch API and database, the agent simulators or loopback stan
 | P4 | Debian: enrollment | Simulated only | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none); apps/api/scripts/e2e-linux-worker.mjs |
 | P4 | Debian: inventory | Simulated only | roadmap: dm.inventory (linux automated/none) |
 | P4 | Debian: monitoring | Partial | roadmap: mon.basic (linux automated/none); docs/capabilities.md (no services or events) |
-| P4 | Debian: updates | Partial | roadmap: pm.scan (linux automated), pm.install (linux future); roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest; tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run) |
+| P4 | Debian: updates | Partial | roadmap: pm.scan (linux automated), pm.install (linux future; the device-level install is pm.linux-packages-install-action); roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest; tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run) |
 | P4 | Debian: remote access | Simulated only | roadmap: ra.rustdesk (linux automated/none), ra.credentials (linux future) |
 | P4 | Debian: diagnostics | Partial | docs/capabilities.md (Linux agent reads no diagnostics); roadmap: sec.assessment-posix, sec.posix-lab |
 | P4 | Debian: admin operations | Partial | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost; apps/api/scripts/e2e-linux-worker.mjs, unit-linux-worker.mjs |
@@ -185,7 +185,7 @@ Proven against a scratch API and database, the agent simulators or loopback stan
 | P4 | RHEL-compatible: enrollment | Simulated only | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none); apps/api/scripts/e2e-linux-worker.mjs |
 | P4 | RHEL-compatible: inventory | Simulated only | roadmap: dm.inventory (linux automated/none) |
 | P4 | RHEL-compatible: monitoring | Partial | roadmap: mon.basic (linux automated/none); docs/capabilities.md (no services or events) |
-| P4 | RHEL-compatible: updates | Partial | roadmap: pm.scan (linux automated), pm.install (linux future); roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest; tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run) |
+| P4 | RHEL-compatible: updates | Partial | roadmap: pm.scan (linux automated), pm.install (linux future; the device-level install is pm.linux-packages-install-action); roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest; tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run) |
 | P4 | RHEL-compatible: remote access | Simulated only | roadmap: ra.rustdesk (linux automated/none), ra.credentials (linux future) |
 | P4 | RHEL-compatible: diagnostics | Partial | docs/capabilities.md (Linux agent reads no diagnostics); roadmap: sec.assessment-posix, sec.posix-lab |
 | P4 | RHEL-compatible: admin operations | Partial | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost; apps/api/scripts/e2e-linux-worker.mjs, unit-linux-worker.mjs |

@@ -20,9 +20,15 @@
 // or RustDesk ID), window, artifact (this build), approvals, pause,
 // revocations, then the journal.
 //
-// In 0.256 its catalog is linux.health.check@1 and nothing else: it reads
-// this computer's health and changes nothing (internal/linuxhost). It runs
-// no shell and takes no command, path, URL or argument from the portal.
+// In 0.256 its catalog was linux.health.check@1 alone: it reads this
+// computer's health and changes nothing (internal/linuxhost). 0.259 (§261)
+// adds linux.packages.scan@1 (scan, preview and verify), refresh@1,
+// download@1 and install@1, through the package library
+// (internal/linuxpkg): an install runs only an approved rem0te-linux-txn/1
+// manifest, after a preflight and a re-simulation that must match it, and
+// succeeds only when the package database shows every approved version. It
+// runs no shell and takes no command, path, URL or argument from the
+// portal: package names and versions are validated tokens in a fixed argv.
 package main
 
 import (
@@ -111,7 +117,7 @@ func poll() error {
 	o := linuxworker.Options{
 		Conf: linuxworker.ConfPath, SecretFile: linuxworker.SecretPath, RotDir: linuxworker.RotDir, StateDir: linuxworker.StateDir,
 		RustdeskConfigs: linuxworker.RustdeskConfigs, Arch: runtime.GOARCH, Version: version,
-		Probe: linuxhost.Host{}, SelfSHA256: selfSHA256, Now: time.Now, Logf: log.Printf,
+		Probe: linuxhost.Host{}, Ops: linuxhost.NewOps(), SelfSHA256: selfSHA256, Now: time.Now, Logf: log.Printf,
 		Trust: func(apiBase string) ([]action.Key, *action.Pause, error) {
 			host, scheme, err := linuxworker.PortalHost(apiBase)
 			if err != nil {

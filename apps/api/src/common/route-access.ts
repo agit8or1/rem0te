@@ -422,6 +422,56 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       revoke: 'service',
     },
   },
+  LinuxPackagesController: {
+    why: '0.259 (§261): LinuxPackagesService checks scope on every call (assertEndpointInScope with computers:view, a transaction through its device, a customer through assertBusinessInScope and the visible devices), and every request is a plan made by ActionsService.createPlan, which decides access level, containment, worker readiness and one-at-a-time per device.',
+    routes: {
+      endpoint: 'service',
+      history: 'service',
+      scan: 'service',
+      refresh: 'service',
+      preview: 'service',
+      previewMany: 'service',
+      forCustomer: 'service',
+      get: 'service',
+      install: 'service',
+      download: 'service',
+      verify: 'service',
+      retry: 'service',
+    },
+  },
+  LinuxMaintenanceController: {
+    why: '0.260 (§262): LinuxMaintenanceService checks scope and capability on every call: assertBusinessInScope and computers:view to read a customer\'s policies and calendar (the devices this person sees), assertEndpointInScope and computers:view to read one device, the Linux approvers\' reach (LinuxUpdatesService.approverRefusal) to create, change or delete a policy, set the customer\'s time zone or assign; the templates are a vocabulary (signed-in).',
+    routes: {
+      templates: 'signed-in',
+      list: 'service',
+      create: 'service',
+      update: 'service',
+      remove: 'service',
+      timezone: 'service',
+      assign: 'service',
+      unassign: 'service',
+      calendar: 'service',
+      device: 'service',
+    },
+  },
+  // 0.261's controller was named LinuxMaintenanceController too; renamed LinuxRolloutController at integration
+  // (two keys of one name in this object: the later silently replaced 0.260's entry).
+  LinuxRolloutController: {
+    why: '0.261 (§263): LinuxRebootService and LinuxRingsService check scope on every call: the customer in scope (and only the devices this person sees) to read the reboot policy, the reboots and the Linux deployments; approver reach over the whole customer (LinuxUpdatesService.approverRefusal) to change the reboot policy, record a failed reboot\'s recovery, create, advance, pause or resume a Linux deployment, every one of whose devices must be in scope. None requests a plan.',
+    routes: {
+      policy: 'service',
+      setPolicy: 'service',
+      rebootList: 'service',
+      resolve: 'service',
+      deployments: 'service',
+      create: 'service',
+      deployment: 'service',
+      advance: 'service',
+      pause: 'service',
+      resume: 'service',
+      cancel: 'service',
+    },
+  },
   KbHoldController: {
     why: 'KbHoldService checks scope, capability and the step-up on every call.',
     routes: {
@@ -1018,6 +1068,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
   LinuxUpdatesDeviceController: {
     why: '0.258 (§260): the Linux management worker\'s signed scan statement; the device secret authenticates the computer and the statement must name it and verify under the key pinned for its enrolment identity.',
     routes: { scan: 'device' },
+  },
+  LinuxRebootDeviceController: {
+    why: '0.261 (§263): the Linux management worker\'s signed check after a reboot it scheduled; the device secret authenticates the computer, and the check must name it and verify under the key pinned for its enrolment identity (the scan\'s).',
+    routes: { rebootCheck: 'device' },
   },
   TrayDeviceController: {
     why: 'The tray: pairing needs the device secret, every other route the tray key (§55); 0.253 (§254) notice is the person\'s answer to a patch notice, decided by the API.',

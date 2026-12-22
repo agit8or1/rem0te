@@ -1,0 +1,37 @@
+libssl3:
+  Installed: 3.0.14-1~deb12u2
+  Candidate: 3.0.15-1~deb12u1
+  Version table:
+     3.0.15-1~deb12u1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 3.0.14-1~deb12u2 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status
+openssl:
+  Installed: 3.0.14-1~deb12u2
+  Candidate: 3.0.15-1~deb12u1
+  Version table:
+     3.0.15-1~deb12u1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 3.0.14-1~deb12u2 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status
+nginx:
+  Installed: 1.22.1-9
+  Candidate: 1.22.1-9+deb12u1
+  Version table:
+     1.22.1-9+deb12u1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 1.22.1-9 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status
+postgresql-15:
+  Installed: 15.6-0+deb12u1
+  Candidate: 15.6-0+deb12u1
+  Package pin: 15.6-0+deb12u1
+  Version table:
+     15.10-0+deb12u1 1001
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 15.6-0+deb12u1 1001
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status

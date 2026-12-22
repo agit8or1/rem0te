@@ -9516,4 +9516,128 @@ worker's signed plans. Tested by `unit-linux-updates.mjs` (CI) and
 `e2e-linux-updates.mjs` (`run-e2e.sh`, statements signed with a test key).
 **No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**
 
+§261 (0.259) is the Linux management worker's package actions
+(`pm.linux-packages-scan-action`, `pm.linux-packages-preview`,
+`pm.linux-packages-install-action`, `pm.linux-packages-download-action`,
+`pm.linux-packages-refresh-action`; `docs/linux-updates.md`).
+`linux.packages.scan@1` (modes scan, preview and verify) and
+`linux.packages.refresh@1` are low risk; `linux.packages.download@1` and
+`linux.packages.install@1` are high (two approvers: the programme's
+"medium" is folded up, never down). Each has closed parameters on both
+sides, one computer, and is requested only through `createPlan`, from the
+device's Patches tab, never the Actions tab or ClientSt0r. **No shell**: the
+worker's bridge, the action layer and the library's transaction steps run
+nothing but the library's `ExecRunner`, whose argv is re-checked against the
+compiled-in allowlist. **Only the approved manifest**: an install or
+download names exactly one completed preview of this device under a day old,
+its `rem0te-linux-txn/1` hash, device and enrolment identity checked, every
+upgrade in it approved now at exactly its version and not held or excluded
+(`NOT_APPROVED`); on the device the manifest must verify again, then the
+preflight runs in order (the package-manager lock, waited for a bounded time
+and refused `pm_locked`, never deleted and no process signalled; disk and
+inodes against the download; the package database; a competing updater),
+holds are respected (`package_held`), and a **re-simulation** must equal the
+approved manifest or nothing runs (`transaction_changed`). The install argv
+is the adapter's, from the manifest's operations, pinned. **A package manager
+is never killed**: an install command has no timeout and ignores
+cancellation, so a closing window lets it finish. **Success is the package
+database's**: every approved version must read back after the install, never
+exit 0 alone (`verification_failed`); an interrupted transaction is
+uncertain, never re-run, and names a technician's recovery procedure the
+worker never runs (no `dpkg --configure -a`). Tested by the Go unit tests
+over transcribed fixtures (`txnrun_test.go`, `linuxpkgs_test.go`,
+`packages_test.go`, CI's installer job), `unit-linux-packages.mjs` (CI) and
+`e2e-linux-packages.mjs` (`run-e2e.sh`, the worker's own code in the
+simulator over the same fixtures). The real-distro job runs the worker's
+install path through a locally signed plan in each image
+(`real_worker_test.go`). **No real Linux machine has run a linux.packages action; the real-distro job has not run on GitHub.**
+
+§262 (0.260) is Linux maintenance schedules (`pm.linux-schedule-policy`,
+`pm.linux-schedule-assignment`, `pm.linux-schedule-effective`,
+`pm.linux-schedule-sweep`, `pm.linux-schedule-console`;
+`docs/linux-maintenance.md`). **No second scheduler.** Nothing in
+`apps/api/src/linux-maintenance/` keeps a timer; `LinuxMaintenanceService`
+attaches itself to `PatchPolicyService` at start, and the patch policy sweep
+calls its `tick` once per pass, after the company-wide revisions. **No
+missed-window catch-up.** `schedule.ts` `step` is the whole rule: it returns
+`dispatch` only while `now` is inside the open segment of the current
+occurrence (blackouts and, for install and reboot, excluded weekdays cut
+out); a run still waiting when its window closed is recorded `missed`; the
+one dispatch outside a window is a scan whose last window was missed, when
+the device is back online. The service calls `dispatch` from that branch
+only, and migration 0205's CHECKs refuse a caught-up run of any phase but
+scan (`LinuxMaintenanceRun_catchup_scan_only`) and a planned start outside
+its window (`LinuxMaintenanceRun_planned_inside`). **Jitter from crypto.**
+`jitteredStart` draws with `node:crypto` `randomInt` over at most
+`jitterMinutes`, never closer than 15 minutes to the segment's end; no
+`Math.random` or modulo in the directory. **Zones through Intl.**
+`wallToInstant` resolves a wall time with the patch policy's own Intl-based
+`localTime`: a repeated time is its earlier instant (a window opens once), a
+skipped time is the first valid instant after the gap (02:30 on the US
+spring-forward night is 03:00 EDT), and a window both of whose edges fall in
+the gap does not happen. No `getTimezoneOffset`, zone abbreviation or
+numeric offset appears in the code. **Never on unknown.** The reboot phase
+plans a restart only when the device's scan says `rebootRequired: true`.
+Retries are bounded (at most five) and never scheduled past the segment.
+**Writes.** Policies, assignments and the customer's time zone are changed
+only by the Linux approvers (`LinuxUpdatesService.approverRefusal`), each
+audited in its transaction with what it replaced; the owner's template is
+only offered, never applied. Tested by `unit-linux-maintenance.mjs` (CI,
+with time travel over New York's and London's 2027 DST changes) and
+`e2e-linux-maintenance.mjs` (`run-e2e.sh`, the real sweep at a 2-second
+interval on a scratch database). The approval signer does not see a Linux
+schedule; like a blackout it is the portal's own hold.
+**No real Linux machine has run a scheduled maintenance window.** At batch 11's integration the sweep's dispatchers are registered (`linux-maintenance/linux-dispatchers.ts`): scan, download and install through 0.259's request path, the reboot through 0.261's with the 'schedule' trigger, each as the policy's last editor and approved by people; tested against a simulated worker only.
+
+
+§263 (0.261) is Linux reboots, service restarts and Linux deployment
+rings (`pm.linux-reboot`, `pm.linux-reboot-policy`, `pm.linux-reboot-verify`,
+`pm.linux-services-restart`, `pm.linux-rings`; `docs/linux-updates.md`,
+`docs/staged-patching.md`). **Unknown never reboots.** `linux.reboot@1` has
+two bases: `required` (the computer must say a reboot is required at that
+moment) and `authorized` (people approved a reboot whatever the detection
+says). The worker refuses `required` with `reboot.required` unknown as
+`not_executed`/`reboot_state_unknown` before it reads sessions or schedules
+anything; the portal refuses to ask (`REBOOT_STATE_UNKNOWN`); automation asks
+only on the `required` basis (`AUTOMATION_NEEDS_REQUIRED`), and two CHECKs in
+0206 hold both. **Never a node or a container.** A Proxmox VE node (the scan's
+`proxmox`) is refused, authorized or not, naming batch 12's rolling-maintenance
+flow; an LXC container is refused with "restart the container from its host";
+a computer that cannot tell whether it is a container is refused too. The
+worker checks all of it again from its own detection. **Fixed argv.** The
+only commands are `shutdown -r +N <message>`, N 1 to 240 and the message
+`linuxpkg.RebootMessage` (a compiled-in sentence and the minutes),
+`systemctl try-restart <unit>` (never `restart`, which would start a stopped
+unit) for a unit that passes `RestartableUnit` (a `.service`; never the
+worker, the bus, the journal, logind or a session unit), `systemctl
+is-active`, and `loginctl list-sessions --output=json`, or `who` only where
+loginctl is absent; each from linuxpkg's absolute-path allowlist and its one
+exec site. Without systemd both actions are refused, not guessed. **One in
+flight.** A partial unique index allows one requested or scheduled reboot per
+computer; the worker refuses while a shutdown is pending or an earlier reboot
+of its own is unchecked, and writes its record before `shutdown` runs. The
+cooldown and the daily limit stop automation; a person overrides them only
+explicitly, audited. Logged-in users or open technician sessions defer it;
+past the policy's maximum it escalates (email to the customer's confirmed
+recipients) and is never forced unless the policy lets a person. **The check
+after.** The worker signs, with its device key and the prefix
+`rem0te-device-linux-reboot-check-v1\n` (in `actions/device-result.ts`), what
+a fresh read-only scan shows after the reboot; the portal verifies it under
+the key the scan pinned and decides itself: a new boot id, the expected
+kernel, the package database's own check (unknown fails) and each required
+service active. A failure is recorded and left for a person. **Rings.** A
+Linux deployment is a `PatchDeployment` with `platform` `linux` (0206); the
+Windows routes never read one. A ring opens only when the one before passed
+`evaluateLinuxRingGate`: every install verified by the package database
+(`verified: true, verifiedBy: "package-db"`; anything else is unknown, which
+blocks and counts against the threshold), a signed scan since and, when
+asked, a passing health check. Too many failures suspend it; a redundancy
+group never has two members in maintenance and a site never more than its
+limit (enforced on reboot requests; `LinuxRingsService.mayStart` for the
+install request). Tested by Go unit tests (`internal/action/linuxreboot_test.go`,
+`internal/linuxpkg/sysops_test.go`, transcribed fixtures), `unit-linux-reboot.mjs`
+(CI) and `e2e-linux-reboot.mjs` (`run-e2e.sh`, the worker's own code with a
+simulated computer).
+**No real Linux computer has rebooted, restarted a service or run a ring through this; every test is simulated or recorded.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

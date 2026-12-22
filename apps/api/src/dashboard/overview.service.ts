@@ -191,7 +191,7 @@ export class DashboardOverviewService {
     // they always were, so the queue's items keep their order. A deployment's
     // computers are in a JSON column, so its "every computer visible" check
     // happens here against the visible set.
-    const deploymentsRead = when(visible, () => this.prisma.patchDeployment.findMany({ where: { ...bizWhere, status: { in: ['ACTIVE', 'PAUSED'] } }, include: { customer: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }));
+    const deploymentsRead = when(visible, () => this.prisma.patchDeployment.findMany({ where: { ...bizWhere, platform: 'windows', status: { in: ['ACTIVE', 'PAUSED'] } }, include: { customer: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }));
     const visibleDeploymentsRead = deploymentsRead.then((deployments) => deployments.filter((d) => (d.rings as unknown as { endpointIds: string[] }[]).every((r) => r.endpointIds.every((id) => seen.has(id)))));
     const ctx = { actor, scope, now };
     // The 0.165 causes and every approval queue, each through its own rule and only for someone who can act.

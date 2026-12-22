@@ -170,7 +170,7 @@ func TestWorkerAndWindowsCatalogsAreDisjoint(t *testing.T) {
 	q["action"] = map[string]any{"id": "linux.health.check", "version": 1}
 	q["params"] = map[string]any{}
 	expect(t, g.run(g.envelope(q, nil)), "refused", "unknown_action")
-	if got := SupportedLinux(); !reflect.DeepEqual(got, []string{"linux.health.check@1"}) {
+	if got := SupportedLinux(); !reflect.DeepEqual(got, []string{"linux.health.check@1", "linux.packages.scan@1", "linux.packages.refresh@1", "linux.packages.download@1", "linux.packages.install@1", "linux.services.restart@1", "linux.reboot@1"}) {
 		t.Fatalf("SupportedLinux = %v", got)
 	}
 	for _, s := range Supported() {

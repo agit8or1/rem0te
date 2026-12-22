@@ -1,0 +1,1 @@
+[{"session":"3","uid":1000,"user":"alice","seat":null,"tty":"pts/0","state":"active","idle":false,"since":null,"class":"user"},{"session":"c1","uid":1000,"user":"alice","seat":null,"tty":null,"state":"active","idle":false,"since":null,"class":"manager"},{"session":"5","uid":0,"user":"root","seat":null,"tty":"pts/1","state":"active","idle":false,"since":null,"class":"user"}]

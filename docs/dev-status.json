@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.258.1",
+  "version": "0.261.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 550,
-    "development": 85,
+    "items": 584,
+    "development": 84,
     "testing": 46,
     "readiness": 9
   },
-  "tracked": 606,
-  "futureItems": 56,
-  "grades": 566,
+  "tracked": 641,
+  "futureItems": 57,
+  "grades": 600,
   "levels": {
     "implementation": {
-      "complete": 480,
-      "substantial": 6,
+      "complete": 502,
+      "substantial": 9,
       "partial": 5,
       "early": 0,
-      "not_started": 75
+      "not_started": 84
     },
     "testing": {
       "validated": 67,
-      "automated": 403,
-      "none": 96
+      "automated": 425,
+      "none": 108
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 499
+      "none": 533
     }
   },
   "builtUntested": [
@@ -451,7 +451,32 @@
     "pm.linux-pkg-library",
     "pm.linux-version-compare",
     "pm.linux-txn-manifest",
-    "pm.linux-pkg-real-distros"
+    "pm.linux-pkg-real-distros",
+    "pm.linux-packages-scan-action",
+    "pm.linux-packages-preview",
+    "pm.linux-packages-install-action",
+    "pm.linux-packages-download-action",
+    "pm.linux-packages-refresh-action",
+    "pm.linux-packages-history",
+    "pm.linux-packages-console",
+    "pm.linux-worker-real-distros",
+    "pm.linux-recovery-procedures",
+    "pm.linux-fixture-caches-committed",
+    "pm.linux-schedule-policy",
+    "pm.linux-schedule-assignment",
+    "pm.linux-schedule-effective",
+    "pm.linux-schedule-sweep",
+    "pm.linux-schedule-console",
+    "pm.linux-schedule-template",
+    "pm.linux-schedule-dispatch",
+    "pm.linux-services-restart",
+    "pm.linux-reboot",
+    "pm.linux-reboot-verify",
+    "pm.linux-reboot-policy",
+    "pm.linux-rings",
+    "pm.linux-maintenance-console",
+    "pm.linux-reboot-automation",
+    "pm.linux-install-ring-wiring"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -539,7 +564,19 @@
     "pm.linux-pkg-recorded-fixtures",
     "pm.linux-dnf5-lock",
     "pm.linux-dnf-excludepkgs-holds",
-    "pm.linux-zypper-autoinstalled"
+    "pm.linux-zypper-autoinstalled",
+    "pm.linux-medium-approval-tier",
+    "pm.linux-txn-result-signature",
+    "pm.linux-download-cache-verify",
+    "pm.linux-schedule-sweep",
+    "pm.linux-schedule-proxmox-targets",
+    "pm.linux-schedule-signer-window",
+    "pm.linux-schedule-real-machine",
+    "pm.linux-schedule-site-concurrency",
+    "pm.linux-reboot-policy",
+    "pm.linux-rings",
+    "pm.linux-reboot-real-machine",
+    "pm.linux-risk-medium"
   ],
   "future": [
     {
@@ -584,7 +621,7 @@
     },
     {
       "id": "pm.install (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "This row is the Windows deployment and policy workflow; Linux installs are their own items from 0.259 (pm.linux-packages-install-action, signed plans through the Linux management worker) and Linux rings from 0.261 (pm.linux-rings)."
     },
     {
       "id": "pm.install (macos)",
@@ -813,6 +850,10 @@
     {
       "id": "pm.linux-apk-version-select",
       "reason": "apk selects a version only by pinning it in /etc/apk/world, which would leave a hold behind; 0.257 relies on re-simulating immediately before apk upgrade instead."
+    },
+    {
+      "id": "pm.linux-openrc-restart",
+      "reason": "The owner's directive prioritises Debian, Ubuntu, Proxmox and LXC; OpenRC has no pending-shutdown state Rem0te can read, so both actions refuse it with the limitation instead of guessing."
     }
   ],
   "platforms": [
@@ -869,10 +910,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 59,
-      "development": 66,
-      "testing": 35,
-      "readiness": 3
+      "items": 93,
+      "development": 68,
+      "testing": 34,
+      "readiness": 2
     },
     {
       "id": "scripting",
@@ -5611,6 +5652,283 @@
       "id": "pm.linux-apk-version-select",
       "area": "patch-management",
       "scope": "future"
+    },
+    {
+      "id": "pm.linux-packages-scan-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-preview",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-install-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-download-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-refresh-action",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-history",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-packages-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-worker-real-distros",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-recovery-procedures",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-fixture-caches-committed",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-medium-approval-tier",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-txn-result-signature",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-download-cache-verify",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-assignment",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-effective",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-sweep",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-template",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-dispatch",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-proxmox-targets",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-signer-window",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-real-machine",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-schedule-site-concurrency",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-services-restart",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-verify",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-rings",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-maintenance-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-automation",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-install-ring-wiring",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-reboot-real-machine",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-openrc-restart",
+      "area": "patch-management",
+      "scope": "future"
+    },
+    {
+      "id": "pm.linux-risk-medium",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

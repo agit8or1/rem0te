@@ -69,6 +69,27 @@ an architecture or vendor. The install command names only the approved upgrades 
 by name), so new dependencies stay marked as automatically installed. APT keeps every changed configuration file
 (`--force-confold`); package signature checks stay as each repository configures them.
 
+### Running a transaction (0.259)
+
+From 0.259 the library also runs the worker's transactions (`txnrun.go`, [Linux updates](linux-updates.md#signed-package-actions-0259)):
+
+- **Preview** simulates the named packages at their versions and returns the manifest; a package that now resolves
+  to another version is refused (`candidate_changed`), and a held package is never previewed.
+- **Execute** (install or download-only) verifies the approved manifest's hash and computer, then runs the preflight
+  in the programme's order (lock, waited for a bounded time and then refused `pm_locked`; disk and inodes against the
+  download size; package-database health; a competing updater), refuses a package held since the approval
+  (`package_held`), **re-simulates** and compares (`transaction_changed`, nothing runs), runs the adapter's install or
+  download argv with the bandwidth limit where the package manager has one (`bandwidth.go`: APT
+  `Acquire::http(s)::Dl-Limit`, DNF `throttle`; Zypper and APK say "not supported"), and reads the package database
+  again (`installed.go`): success is every approved version installed, never the exit code alone.
+- **A command that changes packages is never killed.** `ExecRunner` gives it no timeout and detaches it from the
+  caller's cancellation, so a closing window or a stopping worker lets it finish.
+- **Refresh** reports each repository (`refreshrepos.go`): APT's `Hit`/`Get` lines are read as read, `Err`/`Failed
+  to fetch` as failed, and an error line naming no repository is kept as "(unattributed)". A failed refresh is never
+  clean.
+- **Interrupted** describes the computer after a transaction the worker stopped in, and names a recovery procedure
+  ([Recovery](linux-updates.md#recovery)). It runs no repair.
+
 ## Safety rules
 
 - **No shell.** Every command is an executable from a compiled-in list of absolute paths, accepted only as a
@@ -100,6 +121,17 @@ by name), so new dependencies stay marked as automatically installed. APT keeps 
   and then upgrade it through the library's own command, and read the result back from the package database (the
   exit code is not evidence). **This job had not run on GitHub when 0.257 was written.** A container in CI is
   automated testing; it is not a managed machine, so nothing here counts as a lab or production result.
+- **The worker's install path** (0.259, `real_worker_test.go`) runs in the same job, in a fresh container of each
+  image: a `linux.packages.install@1` plan signed in the container with a key made there goes through the worker's
+  verifier and package bridge and is checked against the package database. It reports its own result,
+  `linuxpkg-worker-<image>`. **It had not run on GitHub when 0.259 was written either.**
+- **The worker's transaction steps** are unit-tested over fixtures (`txnrun_test.go`): the exact manifest, a changed
+  version and a new dependency after approval (`transaction_changed`, nothing runs), a held package, too little disk, a
+  lock waited for then refused (and one released while waiting), a package manager that fails half way, an exit code 0
+  the database contradicts, an interrupted install, a repository failure and security-only filtering.
+- **The fixtures' repository caches** (`*/root/var/cache`) were dropped from 0.257's commit by the root `.gitignore`'s
+  `cache/` rule, so the DNF 4, DNF 5 and Zypper scans failed their security checks everywhere but the machine that
+  wrote them. 0.259 commits them, with a `testdata/.gitignore` that re-includes them.
 - **Proxmox VE** is tested only against transcribed output; there is no Proxmox lab.
 
 ## Known limits
@@ -108,3 +140,5 @@ by name), so new dependencies stay marked as automatically installed. APT keeps 
 - DNF 5's own lock file is not probed; the rpm database lock, which every transaction takes, is.
 - `zypper install name=edition` may mark an upgraded package as installed by the user.
 - DNF's `excludepkgs` setting is not reported as a hold.
+- A download is not checked file by file in the cache; the later install's re-simulation and the package manager's own
+  signature checks are what stand behind it.

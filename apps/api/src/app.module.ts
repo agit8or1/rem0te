@@ -72,6 +72,7 @@ import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
+import { LinuxMaintenanceModule } from './linux-maintenance/linux-maintenance.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
@@ -191,6 +192,8 @@ import { TrayModule } from './tray/tray.module';
     KbHoldModule,
     // 0.258 (§260): Linux update inventory, approval rules and package approvals.
     LinuxUpdatesModule,
+    // 0.260 (§262): Linux maintenance schedules, decided in the patch policy sweep.
+    LinuxMaintenanceModule,
     DeviceControlModule,
     AgentRemovalModule,
     UpdateUninstallModule,
