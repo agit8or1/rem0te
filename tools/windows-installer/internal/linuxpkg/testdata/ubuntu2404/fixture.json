@@ -1,0 +1,90 @@
+{
+ "source": "Command output transcribed by hand from APT 2.7 output formats, NOT recorded. os-release, ubuntu.sources and apt.conf.d under root/ are recorded from the ubuntu:24.04 image (amd64 manifest sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a). Overlays debian12 for the machine files.",
+ "base": "../debian12",
+ "remove": [
+  "/usr/lib/os-release",
+  "/etc/apt/sources.list.d",
+  "/run/reboot-required",
+  "/run/reboot-required.pkgs",
+  "/usr/bin/unattended-upgrade",
+  "/etc/apt/apt.conf.d"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "--version"
+   ],
+   "exit": 0,
+   "out": "out/apt-version.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "dist-upgrade"
+   ],
+   "exit": 0,
+   "out": "out/sim.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "out": "out/dq.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-mark",
+    "showhold"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy"
+   ],
+   "exit": 0,
+   "out": "out/policy-all.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy",
+    "openssl",
+    "libssl3t64",
+    "systemd",
+    "snapd"
+   ],
+   "exit": 0,
+   "out": "out/policy.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "show",
+    "--no-all-versions",
+    "openssl=3.0.13-0ubuntu3.6",
+    "libssl3t64=3.0.13-0ubuntu3.6",
+    "systemd=255.4-1ubuntu8.8",
+    "snapd=2.67+24.04"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/needrestart",
+    "-b"
+   ],
+   "exit": 0,
+   "out": "out/nr.txt"
+  }
+ ]
+}

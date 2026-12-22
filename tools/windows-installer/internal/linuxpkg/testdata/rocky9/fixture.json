@@ -1,0 +1,202 @@
+{
+ "source": "Command output transcribed by hand from DNF 4.14 / rpm 4.16 output formats (dnf repoquery --qf, dnf updateinfo list, dnf --assumeno, needs-restarting), NOT recorded. os-release, dnf.conf, protected.d and yum.repos.d under root/ are recorded from the rockylinux/rockylinux:9 image (amd64 manifest sha256:7b2eba7b6bf1c5c93f343c5f03a582e4e32ffd7c19187010c6aa2a848bce295a).",
+ "tools": [
+  "/usr/bin/dnf",
+  "/usr/bin/rpm",
+  "/usr/bin/rpmdb",
+  "/usr/bin/needs-restarting",
+  "/usr/bin/systemctl",
+  "/usr/bin/systemd-detect-virt",
+  "/usr/bin/uname"
+ ],
+ "statfs": {
+  "/": [
+   8000000000,
+   4000000,
+   5000000
+  ],
+  "/var": [
+   8000000000,
+   4000000,
+   5000000
+  ]
+ },
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--container"
+   ],
+   "exit": 1,
+   "out": "out/none.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--vm"
+   ],
+   "exit": 0,
+   "out": "out/vmware.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/uname",
+    "-m"
+   ],
+   "exit": 0,
+   "out": "out/uname.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "--version"
+   ],
+   "exit": 0,
+   "out": "out/dnf-version.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "--setopt=skip_if_unavailable=False",
+    "--refresh",
+    "makecache"
+   ],
+   "exit": 0,
+   "out": "out/makecache.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "-q",
+    "--cacheonly",
+    "repoquery",
+    "--upgrades",
+    "--latest-limit=1",
+    "--qf=%{name}|%{arch}|%{epoch}|%{version}|%{release}|%{repoid}|%{downloadsize}\\n"
+   ],
+   "exit": 0,
+   "out": "out/repoquery.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/rpm",
+    "-qa",
+    "--qf=%{NAME}|%{ARCH}|%{EPOCHNUM}|%{VERSION}|%{RELEASE}\\n"
+   ],
+   "exit": 0,
+   "out": "out/rpmqa.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "-q",
+    "--cacheonly",
+    "updateinfo",
+    "list",
+    "--security"
+   ],
+   "exit": 0,
+   "out": "out/updateinfo.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "-q",
+    "--cacheonly",
+    "updateinfo",
+    "list",
+    "--security",
+    "--with-cve"
+   ],
+   "exit": 0,
+   "out": "out/updateinfo-cve.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/needs-restarting",
+    "-r"
+   ],
+   "exit": 1,
+   "out": "out/needs-r.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/needs-restarting",
+    "-s"
+   ],
+   "exit": 0,
+   "out": "out/needs-s.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/rpmdb",
+    "--verifydb"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "--assumeno",
+    "upgrade"
+   ],
+   "exit": 1,
+   "out": "out/sim.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf-automatic.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf-automatic-install.timer"
+   ],
+   "exit": 0,
+   "out": "out/enabled.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "dnf-automatic-install.service"
+   ],
+   "exit": 3,
+   "out": "out/inactive.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf-automatic-download.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf5-automatic.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "packagekit.service"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  }
+ ]
+}

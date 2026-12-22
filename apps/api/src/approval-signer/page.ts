@@ -39,9 +39,11 @@ export function renderApprovalPage(v: View, nonce: string): string {
   const t = p.targets[0];
   const row = (k: string, val: string) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`;
   const fmt = (iso: string) => `${esc(new Date(iso).toUTCString())}`;
+  // 0.256 (§258): a headless Linux computer has no RustDesk ID; it is named by its management ID.
+  const named = (x: typeof t) => (x.managementId ? `management ID ${esc(x.managementId)}, no remote control` : `RustDesk ID ${esc(x.rustdeskId)}`);
   const computers = p.targets.length === 1
-    ? `${esc(t.hostname)} <span class="mut">(${esc(t.deviceClass.toLowerCase())}, RustDesk ID ${esc(t.rustdeskId)})</span>`
-    : `<strong>${p.targets.length} computers</strong><ul>${p.targets.map((x) => `<li>${esc(x.hostname)} <span class="mut">(${esc(x.deviceClass.toLowerCase())}, RustDesk ID ${esc(x.rustdeskId)})</span></li>`).join('')}</ul>`;
+    ? `${esc(t.hostname)} <span class="mut">(${esc(t.deviceClass.toLowerCase())}, ${named(t)})</span>`
+    : `<strong>${p.targets.length} computers</strong><ul>${p.targets.map((x) => `<li>${esc(x.hostname)} <span class="mut">(${esc(x.deviceClass.toLowerCase())}, ${named(x)})</span></li>`).join('')}</ul>`;
   const dep = p.display?.deployment;
   const updates = p.display?.updates?.length
     ? `<table class="inner"><tr><th>Update</th><th>Classification</th><th>Severity</th></tr>${p.display.updates.map((u) => `<tr><td>${u.kb ? `<strong>${esc(u.kb)}</strong> ` : ''}${esc(u.title)}<br><code>${esc(u.updateId)} rev ${esc(u.revision)}</code></td><td>${esc(u.className ?? 'unknown')}</td><td>${esc(u.severity ?? '—')}</td></tr>`).join('')}</table><p class="mut">Titles and KBs are as the computers reported them. Each computer installs an update only if Windows Update itself offers it as a security, critical, rollup, ordinary, driver or definition update.</p>`

@@ -1,0 +1,4 @@
+{
+ "source": "Command output transcribed by hand from zypper 1.14 --xmlout and text formats (list-updates, list-patches, info -t patch, install --dry-run, needs-rebooting, ps -sss), NOT recorded. os-release and repos.d under root/ are recorded from the opensuse/leap:15.6 image (amd64 manifest sha256:ca2942f9510c3e30fd322017782cdf6c067b2183dd7d56b39d0c697a9808ce2a). Overlay: /run/zypp.pid names a running zypper (pid 5150).",
+ "base": ".."
+}

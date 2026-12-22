@@ -5,6 +5,269 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.258.1] — 2026-12-21 · *Keel*
+
+Two of 0.258's open questions, decided by the owner on 2026-12-21. Nothing on a device changes.
+
+### Changed: approving Linux updates is its own permission (`patching:approve`)
+
+0.258 let anyone with "approver reach" approve Linux updates. That reach was borrowed from KB holds and blackouts: a Business Owner, the MSP, or a technician whose whole-customer assignment granted both `computers:edit` and `actions:request`. So an MSP could not let someone approve updates without also giving them device administration and the right to ask for actions.
+
+The new permission, *Approve Linux updates* (`patching:approve`), now covers approving, denying, deferring and revoking Linux update approvals, and editing a customer's Linux approval rules. It is separate from requesting (`actions:request`) and from `computers:edit`.
+- **Who holds it:** a Business Owner and the MSP. A Business User only when granted. No technician preset produces it, and a technician needs it on an assignment covering the whole customer.
+- **What is unchanged:**
+  - A customer's rules can still narrow approving to its Business Owners.
+  - Nobody approves their own request; the API refuses it and the database CHECK still backs that up.
+  - API keys still never approve.
+- **Upgrade note:** 0.258 has never been released, so no existing assignment loses anything.
+
+### Changed: a backported fix shows as fixed in the installed build
+
+Every CVE on a Linux update row was "possible", even when the distribution's own advisory said the installed build already carries the fix. Debian, Ubuntu, AlmaLinux and Rocky backport fixes without moving the upstream version.
+
+The update inventory now reads the distribution feed's verdicts through `VulnAppsService.forDevice`. That is the device's third-party view, read in the caller's own scope and under §149's rules:
+- only while the distribution feed is on and fresh;
+- only a well-formed "fixed" advisory counts.
+
+A CVE the distribution says is fixed in exactly the installed version is shown as *already fixed in the installed build*, with the advisory. A fix in any other build does not count. If the view fails or says nothing, every CVE stays possible.
+
+Not built yet: the feed still asks only about the third-party view's possible matches, not about every listed package. That half of `pm.linux-cve-osv-candidates` stays open.
+
+### Disclosed rule change
+§140's reader list gains `apps/api/src/linux-updates/linux-updates.service.ts`, with the owner's agreement (2026-12-21), and its paragraph in `docs/security-invariants.md` says so. §149 is unchanged: the inventory never reads its tables directly.
+
+### Tests
+- `unit-linux-updates.mjs`, the backport mapping with stubbed views. It checks:
+  - the caller and the device are passed through;
+  - a fix in exactly the installed build is shown as fixed;
+  - a CVE not fixed stays possible, and the KEV mark is kept;
+  - a fix in another build doesn't count;
+  - with no installed version, the CVE stays possible;
+  - a failed view leaves every CVE possible;
+  - with no CVEs, the view isn't asked.
+- `e2e-linux-updates.mjs`: a Business User holding only `patching:approve` decides a denial and cannot request. The deny/defer audit count now counts that approver.
+
+
+The device route `GET /endpoints/:id/linux-updates` now also declares the `filtered` object scope, because its CVE context reaches `endpointVisibilityWhere` through `forDevice`; `docs/route-inventory.json` is regenerated (§166/§196).
+
+Fixed at integration, in `e2e-linux-updates.mjs` only (no product code): the Business User granted `patching:approve` is now assigned the Linux computers (they use `ASSIGNED_USERS`, so a Business User sees only assigned computers and the decisions route answered 404); the "security unknown, however old" check rescans the device with unknown security first (the failed-scan fixture before it had replaced the update with a known-security one); and 0.258.0's kernel-flag check sent a two-character reason, which the decision schema refuses (`BAD_DECISION`) before the kernel rule is reached, so it now sends a valid one. 88 passed, 0 failed.
+
+Roadmap: `pm.linux-approver-capability` (complete, automated), `pm.linux-cve-osv-candidates` (partial, automated)
+
+---
+
+## [0.258.0] — 2026-12-21 · *Keel*
+
+**The server and console half of Linux patch management, part C of batch 10 (§260). Each Linux device gets an update inventory. The management worker's signed `rem0te-linux-scan/1` statement fills it, verified under a key pinned to the device's enrolment identity. The read-only agent's scan fills it too, with security always unknown. A device whose security, restart state or scan is not known is never counted compliant. Each customer has approval rules, edited from templates and never applied by default. People request and approve package versions: approving is a separate permission from requesting, an approval is never the requester's own, and it binds the exact version, so a new version needs a new approval. Nothing installs, downloads, scans or restarts on Linux yet, and the console draws no button for it. No real Linux machine has sent a signed scan.**
+
+**Why.** The owner's Linux patch management directive (2026-12-21, sections 3, 4 and 11) asks for an available-update inventory with versions, sizes, repositories, severities, CVEs and advisories. It asks that unknown security or a failed scan never count as clean, and for approval rules as editable templates. It asks for approvals with separate technician and approver permissions, expiry, revocation, denial and deferral with reasons, customer-specific requirements, separate kernel approval and package-age delays, bound to the exact package versions.
+
+**Before this release** a Linux device's Patches tab showed only the read-only agent's list of titles ("openssl 3.0.2-0ubuntu1.18 (installed …)"), at most 100. It had no repository, no security metadata, no compliance and nothing to approve. Its apt `-security` pocket hint was shown as a severity word.
+
+**The signed scan.** The new route is `POST /linux-updates/scan`, with `{ endpointId, agentSecret, signed }`.
+
+- **Where the verification lives.** The worker signs with its own device key in the existing `rem0te-device-signed/1` envelope, under a new prefix, `rem0te-device-linux-scan-v1\n`. The prefix is in `actions/device-result.ts` only, beside §38's two (`openLinuxScan`, `LinuxScanSigned`). A Linux scan is therefore never read as a Windows scan or an action result, and neither is read as a Linux scan.
+- **Contract for parts A and B.** The worker must sign with `devsig.Sign(key, "rem0te-device-linux-scan-v1\n", statement)`. The brief named only "like scansig.go", so this prefix is the one contract this release adds.
+- **What is checked, in order.** The device secret first. Then the statement must name the endpoint and its §210 enrolment identity (`identityDigest`), never a RustDesk ID. Then the signature, under the key pinned for that identity.
+- **Pinning.** The first verified statement for an identity pins its key, in the same transaction as `LINUX_SCAN_KEY_PINNED`. This is trust on first use, bound to the authenticated secret.
+- **Another key.** A statement under any other key is `scan_key_changed` until someone with `computers:edit` forgets the pin on the device page. Forgetting empties the inventory and is audited `LINUX_SCAN_KEY_FORGOTTEN`.
+- **Replays and duplicates.** A scan older than the stored one, dated in the future or more than seven days old is refused. The same statement sent twice is acknowledged and stored once.
+- **Bounds.** Every field is held to a strict zod contract: the programme's package and version charsets, at most 2,000 updates, no package listed twice, https advisory links only. One bad field refuses the whole statement.
+- **Refusals** are audited `LINUX_SCAN_REFUSED`, rate-limited by the existing `RejectionGate`.
+
+**The inventory** (migration 0203: `LinuxUpdateInventory`, `LinuxPackageUpdate`).
+
+- **Per device:** the source; the scan and receipt times; OS; kernel (running and newest installed); virtualisation; Proxmox; package manager and its capabilities; security coverage; repository refresh; holds; restart required and its reason; services to restart; automatic updaters; health; errors; whether the scan succeeded.
+- **Per package:** installed and available version; repository and origin; size; security and severity; CVEs; advisories; kernel, essential, held and protected.
+- **Unknown is `null`, never `false`.** Restart required, services to restart, security, severity and coverage can each be not known, and the console says so in words.
+- **Package age.** `firstSeenAt` is when the server first saw this exact available version, by its own clock, never the device's. A new available version starts its own count, and an unchanged one keeps it across scans.
+- **The read-only agent's scan.** `EndpointInventoryService.recordUpdateScan`, and its failure path, map the read-only agent's UPDATE_SCAN on a Linux device into the same tables:
+  - security and severity are null, held by a CHECK;
+  - repository and architecture read `unknown`;
+  - its rows are **Not managed** and cannot be approved;
+  - a failed scan is recorded as failed;
+  - it never replaces an inventory the worker signed.
+- **CVEs** are possible matches, never confirmed. They are compared with the distribution's own fixed version (the scan's available version), never an upstream range, so a backport is accounted for. KEV is marked only while the KEV feed is on.
+
+**Compliance** (`linuxCompliance`, pure).
+
+- **Unknown, never compliant:** no scan; a failed scan or one with errors; a scan more than 24 hours old; a failed or unknown repository refresh; missing or partial security metadata, including every read-only inventory; an unknown restart state.
+- **Known, not compliant:** a required restart, or a pending security update.
+
+**Approval rules** (migration 0203: `LinuxApprovalRuleSet`).
+
+- **Templates, not defaults.** Each customer's rules are edited from a template and are never applied by themselves; with no rules, a person approves every update. One template approves critical security updates 24 hours after they are first seen, other security updates after 72 hours, and holds ordinary updates 7 days. The other has a person approve everything.
+- **What a customer can set:**
+  - per-package exclusions, indefinitely or until a date;
+  - repository rules: `manual` or `exclude`;
+  - how long an approval stands: 1 to 90 days;
+  - a person approves every update (a customer-specific requirement);
+  - only Business Owners approve;
+  - an emergency policy: security updates approved 0 to 24 hours after first seen, for at most 30 days.
+- **Never approved by a rule,** emergency policy included: kernel, protected and essential packages, and updates whose security is not known.
+- **Not a new policy engine.** The rules decide only when a package version counts as approved in the portal. Installing it still needs the worker's signed plan through the existing approval signer (batch 11).
+- **Saving.** Approver reach only, revision-checked, and audited `LINUX_APPROVAL_RULES_CHANGED` with before and after.
+
+**Approvals** (migration 0203: `LinuxPackageApproval`; `POST /linux-updates/decisions`, `POST /linux-updates/revoke`).
+
+- **Who.** Requesting needs `actions:request` on the device. Approving, denying, deferring and revoking need approver reach over the whole customer. That is the existing KB-hold and blackout reach: a Business Owner, the MSP, or a whole-customer technician with `computers:edit` and `actions:request`. A customer's rules can narrow it to its Business Owners.
+- **Never one's own.** An approval answers a request by someone else (`self_approval`), and a database CHECK refuses an approval whose decider is its requester.
+- **Bound to the exact version and repository.** When the device reports a newer version, the update shows the version the old approval named and needs a new approval. A request or decision naming any other version is `version_changed`.
+- **Kernel on its own.** A kernel package is approved only as a kernel approval, never together with anything else.
+- **Bulk.** Up to 200 per call, each checked. A device the caller cannot see refuses the whole call with 404.
+- **Deny and defer** need reasons. A deferral ends within 90 days.
+- **Expiry and revocation.** Approvals expire after the rules' validity (14 days by default). Revocation needs a reason.
+- **Audit.** Every change is audited in the transaction that makes it: `LINUX_UPDATE_APPROVAL_REQUESTED`, `…_APPROVED`, `…_DENIED`, `…_DEFERRED`, `…_APPROVAL_REVOKED`.
+- **No step-up.** No existing confirm rule covers these actions.
+
+**Console.**
+
+- **The device's Patches tab** shows the Linux update inventory (`LinuxUpdatesCard`), with compliance and its reasons and every unknown in words. You can request, approve, deny or defer selected updates, and revoke a decision, each through `useConfirm` with a reason.
+- **Patching → Linux patching** (`/patching/linux`) has the pending Linux approvals with bulk decisions, and the rule-template editor.
+- **No buttons for actions not built yet.** There is no install, download, scan, refresh or restart button for Linux; §260 checks for it.
+- **Help.** The help page has a paragraph on it, and the new docs page is `docs/linux-updates.md`.
+
+**Changes to existing checks and pinned lists** (disclosed):
+
+- `run-e2e.sh` runs `linux-updates`, inserted before `user-deferral`. §254's pin reads `user-deferral support-invitations` together, so it could not go after it.
+- `NAVIGATION_MIGRATION.md` has a row for `/patching/linux`, which `unit-nav-model.mjs` requires.
+- `workspace-modes.ts` lists `/patching/linux` with the L3 pages.
+- **No invariant check, validator or threshold was edited.** Reading the distribution advisory feed's verdicts for the installed builds was tried. §140 and §149 refuse it: they keep those tables, and `VulnAppsService`, to the feed and the third-party view. So it is not done, and it needs the owner's decision (`pm.linux-cve-osv-candidates`).
+
+**Tests.**
+
+- `unit-linux-updates.mjs` (CI): 105 passed, 0 failed. It covers:
+  - the statement: genuine, forged, another key, the Windows and result prefixes, another device or identity, bounds;
+  - the read-only mapping;
+  - each compliance reason;
+  - the rules with time travel: 24 h, 72 h, 7 days, an exclusion until a date, an emergency starting and ending, kernel always a person;
+  - an approval bound to its version, no self-approval, and kernel kept separate.
+- `e2e-linux-updates.mjs` (`run-e2e.sh`, port 5021, a scratch database). **Not run in this session:** the scratch-database helper needs sudo, which this release's work was not allowed to use, so CI's `run-e2e.sh` is the first run. Statements are signed with a test key, as `devsig.Sign` does. It covers:
+  - the ingest and its refusals;
+  - the read-only route;
+  - rules;
+  - requests and decisions;
+  - the database CHECK;
+  - version change;
+  - cross-customer refusal on every route;
+  - forgetting the key.
+- The browser suite's `linuxUpdatesUi` section, with axe in all four combinations. **Not run in this session**, for the same reason; CI's browser step is the first run.
+
+Roadmap: `pm.linux-scan-ingest` (new, complete, automated), `pm.linux-update-inventory` (new, complete, automated), `pm.linux-compliance-unknown` (new, complete, automated), `pm.linux-approval-rules` (new, complete, automated), `pm.linux-package-approvals` (new, complete, automated), `pm.linux-approvals-console` (new, complete, automated), `pm.linux-scan-real-machine` (new, planned), `pm.linux-cve-osv-candidates` (new, planned), `pm.linux-approver-capability` (new, planned), `pm.linux-pending-indicator` (new, planned), `pm.linux-compliance-report` (new, planned)
+
+
+### Fixed at integration
+
+- **The read-only agent's scan was never mapped.** `EndpointInventoryService` took the Linux inventory as `@Optional() linux: LinuxUpdatesService | null`. TypeScript emits that union as `Object`, which Nest cannot resolve, so `@Optional()` injected null, and every read-only UPDATE_SCAN skipped the mapping without a word. The token is now named (`@Inject(LinuxUpdatesService)`). The new e2e suite, which had not run before integration, caught it.
+- **One e2e check moved.** "Security unknown is never approved by a rule" was asserted while no rules were set, when "no rules" is correctly the reason given. It now runs after the balanced rules are saved, against an update first seen 30 days earlier.
+
+---
+
+## [0.257.0] — 2026-12-21 · *Keel*
+
+**The Linux management worker's package library, part B of the Linux patch-management programme's first batch (the owner's directive of 2026-12-21). A Go library, `tools/windows-installer/internal/linuxpkg`, that detects a Linux machine and drives APT/dpkg, DNF 4, DNF 5, Zypper and APK through one interface; and a CI workflow that runs it against the real package managers in eight official images. Nothing an endpoint runs changes: no action, catalog entry, agent, worker binary, route or migration uses it yet. Batch 11 wires it into `linux.packages.scan/refresh/download/install`.**
+
+**Why a library first.** Until now a Linux computer's pending updates came only from the read-only POSIX agent's package-cache read, which cannot say which update is a security fix, what an install would remove, or whether a lock is held. Installing needs all of that before a person approves anything, and the approval has to bind to the exact transaction. The library gives the worker those facts in the programme's `rem0te-linux-scan/1` shape, and the `rem0te-linux-txn/1` manifest an approval binds to.
+
+**What it does.**
+- **Detection** (`detect.go`): `os-release` read as data, never sourced; architecture; virtualization from `systemd-detect-virt`, or without it from PID 1's `container=`, `/run/systemd/container`, `/.dockerenv`, `/proc/self/cgroup` and DMI; privileged or unprivileged LXC from `uid_map`; a Proxmox VE node from `pveversion` and `/etc/pve` (read only); the package manager, with DNF 5 told from DNF 4. Unsupported environments (an unknown distribution, `yum` without DNF, a package manager outside its family) come back as limitations with their reason.
+- **Five adapters** (`apt.go`, `dnf.go` for DNF 4 and 5, `zypper.go`, `apk.go`): refresh kept separate from scan; the upgradable list with installed and candidate versions, repository, origin and size; security from each distribution's own metadata (APT: the candidate's `-security` pocket or a newer-than-installed security version, so a candidate from `-updates` that supersedes a security fix still counts; DNF: `updateinfo`/`advisory list` with severity and CVEs; Zypper: security patches and the packages their conflicts name; APK: none); holds and pins; kernel, essential and protected flags, with Proxmox VE's own packages, kernels, Ceph, ZFS and LVM protected on a node; reboot and service-restart detection; lock probing; disk, inode and database checks (`Preflight`); competing automatic updaters.
+- **Simulation and argv builders**: `Simulate` refuses any removal (`simulation_removes_packages`) and any downgrade, reinstall or vendor/architecture change; `InstallArgv`/`DownloadArgv` build, and never run, `apt-get -y -q --no-remove -o Dpkg::Options::=--force-confold install --only-upgrade name:arch=version…`, `dnf upgrade NEVRA…`, `zypper install name.arch=edition…`, `apk upgrade name…`. Only upgrades are named, so new dependencies stay marked automatic.
+- **Manifest** (`txn.go`): canonical JSON with `manifestSha256`, `Verify`, and `SameTransaction`/`DiffManifests`, which name every changed op, version, repository or signing flag, so a dependency that appeared between approval and install is visible.
+- **Version comparison** (`version.go`): dpkg, rpmvercmp and apk-tools 3 ordering, written in Go from each project's documented rules and held to Rem0te's own vectors (`testdata/vectors/*.txt`: 112 dpkg ordering and 19 grammar cases, 182 rpmvercmp and 19 epoch:version-release cases, 209 apk cases), each file citing the documentation its rules come from. No GPL file or test case is copied: the owner's policy denies strong copyleft and the repository is MIT.
+
+**Rules it keeps (§259).** No shell: one `exec.CommandContext`, of an executable from a compiled-in absolute-path allowlist that must be a root-owned file nobody else can write, with literal or validated arguments (the programme's package, version and CTID patterns; no empty, NUL or newline argument). A forced environment (`LC_ALL=C`, `DEBIAN_FRONTEND=noninteractive`, a fixed `PATH`, the proxy variables only; `NEEDRESTART_SUSPEND=1` only on an install, so `needrestart -b` still answers on a read). Unknown is null: a security status, severity, reboot need or service list that cannot be read is nil, and the security-only filter counts unknown updates rather than dropping them as "not security". Locks are read from `/proc/locks` and PID files; nothing opens a lock for writing, deletes one or signals a process, and an unreadable lock stops an install like a held one.
+
+**If something here looks wrong six months from now.** The fixtures' command output is **transcribed** from documented formats, not recorded (`testdata/README.md`; only the `os-release` and repository files were recorded, from the images' layers by digest). A parser that disagrees with a real release will show first in `.github/workflows/linux-packages.yml`, whose artifact keeps every command the library ran; recording those is `pm.linux-pkg-recorded-fixtures`. Two choices to know: DNF 5's queryformat tags are `repoid` and `download_size` (DNF 4: `downloadsize`), unconfirmed against a real DNF 5; and Zypper's `list-patches` exits 100 or 101 when patches are needed, which is read as success.
+
+**The real-distro job.** It builds a static test binary (`-tags linuxpkg_real`) and runs it as root inside debian:12, ubuntu:24.04, ubuntu:22.04, Rocky 9, AlmaLinux 9, Fedora 45 (DNF 5), openSUSE Leap 15.6 and Alpine 3.25, pinned by digest: refresh, scan, two simulations compared, an older version of a small package installed and then upgraded through `InstallArgv`, the version read back from the package database. The binary is built outside the containers because Alpine's musl cannot run the runner's JavaScript actions. The tests refuse to run unless `LINUXPKG_REAL_CONTAINER=1` and `/.dockerenv` are both present (they refused on the build host). Each leg reports through `check-result.mjs`; an image with no older version reports WARNING with the install NOT RUN. **It has not run on GitHub yet**: this host can run no container. It is not a required check.
+
+**Also.** `.gitattributes` keeps the fixtures' bytes on Windows checkouts (`agent-real-os` runs `go test ./...` on Windows). CI's `installer` job names the new test files (it already ran `go test ./...`). New page `docs/linux-packages.md`, in the in-app docs. The Debian, Ubuntu and RHEL-compatible *updates* rows of the competitive matrix name the library and its limits; their status is unchanged.
+
+**Tests run.** `go test ./internal/linuxpkg/...`: 36 tests pass, including 541 version vectors (131 dpkg, 201 rpm, 209 apk); breaking a rule in the comparators (dpkg's tilde, rpm's digit-versus-letter and caret, apk's _rc order and leading zeros, rpm's missing release) fails them. `go vet` of the package for linux/amd64, linux/arm64 and windows, and with `-tags linuxpkg_real`; gofmt clean. actionlint clean on the new workflow and `ci.yml`; the workflow audit (§177) finds nothing. §259 was shown to fail on four mutations (a `-c` argument, `/bin/sh` in the allowlist, removals let through, APK claiming security). The new `exec.CommandContext` carries an inline `nosemgrep` registered in `.scan-exceptions.json`, as every other exec site in the module does; Semgrep's registry packs were NOT RUN here. NOT RUN: the real-distro job; `go test ./...` of the whole module (queued behind other work on the shared host and cancelled; nothing outside the new package imports it, and CI's `installer` job runs it).
+
+Roadmap: `pm.linux-detection` (new, complete), `pm.linux-pkg-library` (new, substantial), `pm.linux-version-compare` (new, complete), `pm.linux-txn-manifest` (new, complete), `pm.linux-pkg-real-distros` (new, complete, not yet run), `pm.linux-pkg-recorded-fixtures` (new, not started), `pm.linux-dnf5-lock` (new, not started), `pm.linux-dnf-excludepkgs-holds` (new, not started), `pm.linux-zypper-autoinstalled` (new, not started), `pm.linux-apk-version-select` (new, future)
+
+---
+
+## [0.256.0] — 2026-12-21 · *Keel*
+
+**A Linux computer can now be enrolled and managed with no RustDesk installed (`install.sh --headless`), and approved plans can run on Linux through a new, opt-in, signed Linux management worker (`--worker`). Its one action in this release is `linux.health.check@1`, which reads a computer's health and changes nothing (§258, `linux.headless-enrolment`, `linux.management-worker`, `linux.health-check`). None of it has run on a real Linux server yet.**
+
+**What was missing.** Every device route named a computer by its RustDesk ID, and the device credential (`RustdeskNode.agentSecretHash`) hung off a `NOT NULL` RustDesk ID. A Linux server with no desktop and no RustDesk could not enrol at all: the Linux agent exited with "RustDesk has no ID yet" and sent nothing. On Linux nothing could act either. The only agent there is the read-only `sh` agent (§24), and it ignores every `actions` field by design.
+
+**Headless identity, not a made-up RustDesk ID.** Migration 0202 makes `RustdeskNode.rustdeskId` nullable and adds `managementId`, a unique column of its own, with two CHECKs: every node has at least one name (`RustdeskNode_identity_present`), and a management ID is exactly `rm-` followed by 32 lower-case hex characters (`RustdeskNode_managementId_format`). Existing rows are untouched, because each has a RustDesk ID. The installer makes the management ID from `/dev/urandom` and keeps it in `/etc/rem0te-agent.conf` (`MANAGEMENT_ID=`) so that a re-run keeps the same record.
+
+The following routes take exactly one of the two names, through `common/management-id.ts` `deviceKeyOf`: `claim` (token and deployment key), `heartbeat`, `command-result`, `rotate-secret`, `rotate-secret/confirm` and the worker's poll. A request with both names or with neither is refused (400) before anything is looked up. Every enrolment refusal holds for a management ID too:
+
+- a token is single-use;
+- the secret must be proven;
+- another business's token or deployment key cannot adopt a computer that is already enrolled. This is the cross-customer case, and `e2e-linux-worker.mjs` proves it for both.
+
+A headless install refuses to run without a token or key. An unknown management ID never creates a row in the Unassigned pool: the heartbeat answers 401 and audits `management_id_unknown`. A RustDesk claim clears a stale management ID, and a headless claim clears a stale RustDesk ID, so a node keeps one name. The device page shows **No remote control installed** where the Connect button would be, and so does the device list (`remoteControl: 'none'`). The *Connect view-only* item is not drawn. hbbs presence and the stale sweep only ask about nodes that have a RustDesk ID.
+
+**The read-only agent still never acts.** The shared POSIX fragments (`posix-agent.ts`) now put `$IDJ` in all four requests where they put `"rustdeskId":"$RID"` before. The Linux identity block sets it to the management ID when the config names one in the right shape, and otherwise to the RustDesk ID, exactly as before. The macOS identity block always sets the RustDesk ID, so a Mac sends the same bytes as before (its script text changed by two lines). §24's checks and its seven response reads are unchanged.
+
+**The Linux management worker.** `tools/windows-installer/cmd/rem0te-linux-worker` (linux/amd64 and linux/arm64) is a new signed Go binary, installed only with `--worker` and run as `rem0te-linux-worker.service`. It does not fork the Windows agent's decision code. Every envelope goes through `internal/action.Run`, which covers the journal, signature, catalog, target, window, artifact, approvals, signed pause, revocations and signed result. The new `Options.Worker` changes three checks and nothing else:
+
+- the artifact must be the worker build's own TUF target (`linux/<arch>/rem0te-linux-worker`);
+- the worker's catalog is exactly the actions marked `Linux`, and the two catalogs are disjoint. The Windows agent refuses a Linux action and the worker refuses a Windows one, both as `unknown_action`. `Supported()` still lists only the Windows ones;
+- the target must name this computer's endpoint id, its enrolment identity and exactly one of its RustDesk ID or management ID (`internal/action/worker.go`). The endpoint id is pinned at the worker's first authenticated poll and never moved by a later answer; re-running the installer clears the pin.
+
+The Windows path through step 4 is the same code, unchanged. The worker takes approval keys and the pause from the signed chain through the owner's root, which is built in at link time (`-X main.trustRootB64`; §183's embed list is unchanged). A build without a root runs nothing.
+
+**How envelopes reach it, and why.** The worker polls its own route, `POST /enrollment/worker/poll`, about once a minute, with the same device secret and name as the `sh` agent. The portal hands it the Linux actions due for this computer through the same delivery code the heartbeat uses: `ActionsService.forHeartbeat` with a `linux_worker` channel, so there is still exactly one place that dispatches. A heartbeat is never handed a Linux plan, whether it claims the signed channel or not. The poll records only what the worker says about itself (version, SHA-256, architecture and the Linux actions it implements, in five new `Endpoint.linuxWorker*` columns), takes its results and moves no liveness. It is not a second heartbeat, and the inventory stays the `sh` agent's. A Windows computer's secret cannot turn it into a Linux worker (400).
+
+The alternative was a root-owned spool that the `sh` agent writes from the heartbeat answer and the worker reads. It was rejected for three reasons: it would make the read-only agent the courier of plans, it would add a directory that both agents must trust, and it would tie delivery to the 3-minute timer. `docs/architecture.md` has the reasoning.
+
+**The worker's unit.** It runs as root, because the package managers it will run in later releases need root. It is hardened only where that cannot break apt, dnf or zypper:
+
+- no `ProtectSystem` and no `ProtectKernelTunables`, because a package script may write `/usr`, `/etc` and `/boot` or run sysctl;
+- no `NoNewPrivileges`, because on SELinux it stops rpm scriptlets changing domain;
+- no `RestrictSUIDSGID`, because packages install setuid programs;
+- `UMask=0022`;
+- a private `StateDirectory` (0700) and `PrivateTmp`;
+- no module loading, raw I/O, ptrace, clock or reboot capability.
+
+**`linux.health.check@1`.** The action is low risk on any computer, takes one computer and has closed, empty parameters. It is read-only, and it is in the portal, signer and Go catalogs. It is not offered to ClientSt0r. It reads:
+
+- boot id, kernel and uptime;
+- free bytes and inodes on `/` and `/var`;
+- package-manager lock state, from `/proc/locks` and the dnf and zypper pid files. A lock is never taken, deleted or broken, and no process is signalled;
+- `dpkg --audit` or `rpmdb --verifydb`, skipped while a lock is held;
+- competing automatic updaters: unattended-upgrades (with APT::Periodic), dnf-automatic, dnf5-automatic, PackageKit, transactional-update and YaST online update.
+
+The worker has one exec site (`internal/linuxhost`). It runs a program from a compiled-in list of absolute paths with fixed arguments: `--audit`, `--verifydb`, or `is-enabled` / `is-active` on a listed unit. There is no shell. Anything the worker cannot read is reported as null, never as fine, and a computer where nothing can be read fails the check. The console's job view shows the facts.
+
+**Signed release.** `rem0te-signed-publish` builds the worker for amd64 and arm64 with the root built in. It refuses a binary that does not carry the root, and signs both builds as `linux/amd64/rem0te-linux-worker` and `linux/arm64/rem0te-linux-worker` with `{version, commit}`. `lib.sh`'s `gobuild` takes an optional architecture (amd64 by default). The installer downloads the worker from the server's mirror into a private directory over https, and installs it only if its SHA-256 is the signed one. That digest is written in by the server for the plain installer, or for the verified command, passed by the verifying bootstrap after it has read it from the signed targets (`--worker`). A release without the worker is refused. **This release changes `deploy/release/` (`rem0te-signed-publish` and `lib.sh`): before the next publish, re-install the signing commands with `sudo ./deploy/release/rem0te-signed-setup.sh --no-publish` (it keeps every key and the repository). From 0.223, publish refuses until you do (§218).**
+
+**Disclosed changes to existing checks and pinned lists.** §14's and §89's catalog lists gained `linux.health.check` (fifteen). §14's count of actions not offered to ClientSt0r went from twelve to thirteen. The Go tests that pin the catalog changed: the rollback fixture `testdata/rollback-repeat.json` gained the entry, and `TestOnlyTheSpoolerStartIsLowRisk` now applies its Windows rule to Windows actions and allows only the health check among Linux ones. The unit tests that pin the catalog (`unit-update-uninstall`, `unit-service-process`, `unit-script-run`, `unit-action-rollback`, and `unit-action-retry`, whose eligible count went from eleven to twelve) were updated. So were the e2e suites that compare `GET /actions/catalog` (`agent-removal-console`, `service-process`, `update-uninstall`, `software-deploy`, `script-run`, `software-catalog` and `maintenance-actions`): each expects the fourteen Windows actions and then `linux.health.check@1`.
+
+`.scan-exceptions.json` gains one entry: the worker's single `exec.CommandContext` site (`internal/linuxhost`, Semgrep `dangerous-exec-command`), with its reason, evidence, owner and a review date of 2027-06-21 (§219, §220). No invariant check was rewritten. Three existing checks pin exact text, and the new code was shaped to keep that text:
+
+- `ActionsService.endpointFor` keeps its exact `rustdeskNode` select (§210) and reads the management ID in a second query;
+- `peerRegisteredWithHbbs` is unchanged (its callers skip a headless computer);
+- the *Connect view-only* item keeps its `perms.technician` form inside a headless guard.
+
+**Tests.**
+
+- Go: `internal/action/worker_test.go`, `internal/linuxhost` and `internal/linuxworker` (9 tests with 5 negative-control subtests for the binding, and 14 in `internal/linuxhost` and `internal/linuxworker`, all passing; `go test ./...` over the whole module passes; `go vet` is clean; and the module builds for windows, darwin and linux/arm64).
+- `unit-linux-worker.mjs` (CI, new): 41 passed, 0 failed.
+- `e2e-linux-worker.mjs` (`run-e2e.sh`, new; a scratch database, ports 3761-3763): 50 passed, 0 failed.
+- `e2e-linux-agent.mjs` gained a headless section that runs the generated agent with no RustDesk and with everything staged, and shows it acts on nothing: 136 passed, 0 failed (the base 0.255.1 passes 128 on the same helper; the new section adds 8).
+- Regressions: each on a fresh scratch database with simulators built from this branch: `macos-agent` 140/0, `device-secret-rotation` 116/0, `approved-action` 91/0, `revocation` 44/0, `add-device` 87/0, `enrol-stepup` 69/0, `adoption` 178/0, `route-access` 34/0, `agent-removal-console` 54/0, `update-uninstall` 50/0, `posix-verified-install` 46/0, `service-process` 96/0, `script-run` 90/0, `software-deploy` 157/0, `maintenance-actions` 73/0 and `software-catalog` 84/0. `e2e-signed-release` passes 95/0: the real publish, run against a test prefix and building from the committed HEAD, signs 11 targets, and both worker targets carry `{version, commit}` and the root. This suite's two pinned target counts went from 9 to 11. The unit suites that pin the catalog, and `unit-posix-verify`, `unit-signed-installer`, `unit-approval-signer`, `unit-security-posix`, `unit-macos-agent` and `unit-remote-health`, all pass. One ordering effect is not a regression: `e2e-macos-agent` and `e2e-linux-agent` fail one check (*the heartbeat response does carry the staged rotation*) when they run on a database that an `UPDATE_REPO_DIR` suite such as `e2e-linux-worker` has just used, because that API records the trust mode as `signed_only`. Each passes on a fresh database. `run-e2e.sh` runs the `RELEASE_BIN` suites after them.
+
+**Not done.**
+
+- Add device and the public API do not offer the two options yet; they are appended by hand (`linux.headless-add-device-option`).
+- The worker does not update itself (`linux.worker-self-update`).
+- A POSIX device-secret rotation changes the worker's enrolment identity, so a plan signed before the rotation is refused (`linux.worker-identity-across-rotation`).
+- No real server has run any of this (`linux.worker-real-server-lab`).
+
+Roadmap: `linux.headless-enrolment` (new, substantial, automated), `linux.management-worker` (new, substantial, automated), `linux.health-check` (new, complete, automated), `linux.headless-add-device-option` (new, not started), `linux.worker-self-update` (new, not started), `linux.worker-identity-across-rotation` (new, not started), `linux.worker-real-server-lab` (new, not started)
+
+---
+
 ## [0.255.1] — 2026-12-21 · *Bulwark*
 
 **Tests of 0.253.0's notices and deferral, and one accessibility fix they found. Nothing an endpoint runs changes. The policy sweep is now driven end to end with notices on, through the approval signer and the simulated agent (`pm.user-deferral-sweep-e2e`), and the console's notice fields, the policy page's notice card and the device's *Notices and deferrals* run in a real browser with axe (`pm.user-deferral-browser-test`). Neither found a fault in 0.253.0's sweep, its deferral rules or its cards. axe found the patch policy form's class and severity checkboxes below WCAG 2.2's target size (`ux.policy-form-target-size`), fixed here.**

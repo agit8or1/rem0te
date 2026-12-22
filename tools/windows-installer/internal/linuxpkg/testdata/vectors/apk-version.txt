@@ -1,0 +1,223 @@
+# Alpine (apk) version ordering: Rem0te's own cases (0.257), for CompareAPK,
+# APKVersionMatch and ValidAPKVersion. Not taken from apk-tools' test data.
+#
+# Rules, as Alpine documents them: the APKBUILD reference (wiki.alpinelinux.org,
+# "APKBUILD Reference", pkgver and pkgrel) and apk-tools' apk-package(5) and
+# apk-version(8): numbers separated by dots, then at most one letter, then any
+# number of suffixes (_alpha, _beta, _pre and _rc before the release; _cvs,
+# _svn, _git, _hg and _p after it), each with an optional number, then an
+# optional ~hash (apk-tools 3), then -rN. A dotted number with a leading zero
+# compares as a string (apk-tools 3).
+#
+# Format: A OP B  # rule. OP is <, =, >, ~ (fuzzy) or !~; "valid X" and
+# "invalid X" check the grammar.
+
+1 < 1.0	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 1.0.0	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 1.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 1.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 1.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 1.0.0	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 1.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 1.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 1.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 1.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 1.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 1.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.0.0 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 1.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 1.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.1 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 1.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 < 2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 > 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.10 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 < 2.0.1	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 > 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2.0.1 < 10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2.0.1 > 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2.0.1 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2.0.1 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2.0.1 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+2.0.1 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+10 > 1.9.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+10 > 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+10 > 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+10 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+10 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.9.9 < 3.14	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.9.9 < 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.9.9 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.9.9 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+3.14 > 3.2	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+3.14 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+3.14 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+3.2 > 0.9	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+3.2 > 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+0.9 < 0.10	# dot-separated numbers compare as numbers; an equal prefix with more numbers is newer
+1.2_alpha < 1.2_beta	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_pre	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_rc	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_cvs	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_svn	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_alpha < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_pre	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_rc	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_cvs	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_svn	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_beta < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2_rc	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2_cvs	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2_svn	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_pre < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_rc < 1.2	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_rc < 1.2_cvs	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_rc < 1.2_svn	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_rc < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_rc < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_rc < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2 < 1.2_cvs	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2 < 1.2_svn	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2 < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2 < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2 < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_cvs < 1.2_svn	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_cvs < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_cvs < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_cvs < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_svn < 1.2_git	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_svn < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_svn < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_git < 1.2_hg	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_git < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+1.2_hg < 1.2_p	# suffix order: _alpha < _beta < _pre < _rc < none < _cvs < _svn < _git < _hg < _p
+2.0_alpha1 < 2.0_alpha2	# a suffix number compares as a number
+2.0_alpha9 < 2.0_alpha10	# a suffix number compares as a number
+2.0_beta1 < 2.0_beta2	# a suffix number compares as a number
+2.0_beta9 < 2.0_beta10	# a suffix number compares as a number
+2.0_pre1 < 2.0_pre2	# a suffix number compares as a number
+2.0_pre9 < 2.0_pre10	# a suffix number compares as a number
+2.0_rc1 < 2.0_rc2	# a suffix number compares as a number
+2.0_rc9 < 2.0_rc10	# a suffix number compares as a number
+2.0_cvs1 < 2.0_cvs2	# a suffix number compares as a number
+2.0_cvs9 < 2.0_cvs10	# a suffix number compares as a number
+2.0_svn1 < 2.0_svn2	# a suffix number compares as a number
+2.0_svn9 < 2.0_svn10	# a suffix number compares as a number
+2.0_git1 < 2.0_git2	# a suffix number compares as a number
+2.0_git9 < 2.0_git10	# a suffix number compares as a number
+2.0_hg1 < 2.0_hg2	# a suffix number compares as a number
+2.0_hg9 < 2.0_hg10	# a suffix number compares as a number
+2.0_p1 < 2.0_p2	# a suffix number compares as a number
+2.0_p9 < 2.0_p10	# a suffix number compares as a number
+1.0a > 1.0	# one letter may follow the numbers
+1.0a < 1.0b	# one letter may follow the numbers
+1.0z < 1.1	# one letter may follow the numbers
+2.3c > 2.3_p1	# one letter may follow the numbers
+1.0a < 1.0.1	# one letter may follow the numbers
+4.1b_rc1 < 4.1b	# one letter may follow the numbers
+1.0-r0 < 1.0-r1	# the -rN revision is compared last, as a number
+1.0-r9 < 1.0-r10	# the -rN revision is compared last, as a number
+1.0-r5 < 1.0.1-r0	# the -rN revision is compared last, as a number
+1.0 < 1.0-r1	# the -rN revision is compared last, as a number
+1.0-r0 > 1.0	# the -rN revision is compared last, as a number
+2.4_rc1-r3 < 2.4-r0	# the -rN revision is compared last, as a number
+2.4_p1-r0 > 2.4-r9	# the -rN revision is compared last, as a number
+1.36.1-r29 < 1.36.1-r31	# the -rN revision is compared last, as a number
+1.0~abc < 1.0~abd	# a ~hash compares as a string
+1.0~1234-r1 > 1.0~1234-r0	# a ~hash compares as a string
+1.0~1234 < 1.0~2345	# a ~hash compares as a string
+1.0_git20250101~aa < 1.0_git20250101~ab	# a ~hash compares as a string
+1.05 < 1.5	# a dotted number with a leading zero compares as a string; the first number always as a number
+1.010 < 1.10	# a dotted number with a leading zero compares as a string; the first number always as a number
+2.0.01 < 2.0.1	# a dotted number with a leading zero compares as a string; the first number always as a number
+01.2 = 1.2	# a dotted number with a leading zero compares as a string; the first number always as a number
+1.0_p1_rc1 < 1.0_p1	# a trailing pre-release suffix is older than nothing
+1.0_alpha < 1.0	# a trailing pre-release suffix is older than nothing
+1.0_rc9 < 1.0	# a trailing pre-release suffix is older than nothing
+1.0.0_pre < 1.0.0	# a trailing pre-release suffix is older than nothing
+1.0_p1 > 1.0	# a trailing post-release suffix is newer than nothing
+1.0_git1 > 1.0	# a trailing post-release suffix is newer than nothing
+1.0_cvs > 1.0	# a trailing post-release suffix is newer than nothing
+1.0_hg2 > 1.0	# a trailing post-release suffix is newer than nothing
+3.6.0 ~ 3.6	# fuzzy match: the left starts with the right
+3.6.9 ~ 3.6	# fuzzy match: the left starts with the right
+3.6_rc1 ~ 3.6	# fuzzy match: the left starts with the right
+3.6 ~ 3.6	# fuzzy match: the left starts with the right
+3.7 !~ 3.6	# fuzzy match fails when the right is not a prefix
+3.8 !~ 3.8.1	# fuzzy match fails when the right is not a prefix
+3.60 !~ 3.6	# fuzzy match fails when the right is not a prefix
+valid 1	# the version grammar
+valid 1.0	# the version grammar
+valid 1.0a	# the version grammar
+valid 1.0_rc1	# the version grammar
+valid 1.0_p1_rc2	# the version grammar
+valid 1.0-r0	# the version grammar
+valid 1.0_git20250101~0af1-r2	# the version grammar
+valid 25.1.0	# the version grammar
+invalid a1.0	# outside the version grammar
+invalid 1.0-1	# outside the version grammar
+invalid 1..0	# outside the version grammar
+invalid 1.0bc	# outside the version grammar
+invalid 1.0_foo	# outside the version grammar
+invalid 1.0-r	# outside the version grammar
+invalid 1.0~	# outside the version grammar
+invalid 1.0~xyz	# outside the version grammar
+invalid _p1	# outside the version grammar
+invalid 1.0-r1a	# outside the version grammar

@@ -2486,10 +2486,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: dm.enrolment (linux)"
+    "roadmap: dm.enrolment (linux)",
+    "roadmap: linux.headless-enrolment (0.256, automated/none)",
+    "apps/api/scripts/e2e-linux-worker.mjs"
    ],
-   "notes": "Never enrolled a real host.",
-   "blocker": "A real Ubuntu LTS host under systemd as root"
+   "notes": "Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only.",
+   "blocker": "No real Linux server enrolled yet"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-inventory",
@@ -2532,10 +2534,15 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: pm.scan (linux automated), pm.install (linux future)"
+    "roadmap: pm.scan (linux automated), pm.install (linux future)",
+    "roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest",
+    "tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run)",
+    "roadmap: pm.linux-scan-ingest, pm.linux-update-inventory, pm.linux-compliance-unknown, pm.linux-approval-rules, pm.linux-package-approvals (complete/automated/none, 0.258)",
+    "apps/api/src/linux-updates/linux-updates.ts, linux-updates.service.ts",
+    "apps/api/scripts/unit-linux-updates.mjs, e2e-linux-updates.mjs"
    ],
-   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent).",
-   "blocker": "A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future)"
+   "notes": "Read-only pending list from the package cache. From 0.258 a per-device update inventory (installed/available version, repository, size, security and severity or unknown, CVEs as possible matches, advisories, kernel/held/protected), compliance that never counts unknown as compliant, approval rules from editable templates and approvals bound to the exact version; fed by the Linux management worker's signed scan (synthetic statements only) or the read-only agent with security unknown. Installing arrives with the worker's signed plans. From 0.257 the Linux management worker has a package library (APT): security from the distribution's own metadata (unknown kept null), holds, simulation that refuses removals, and the transaction manifest an approval binds to. No action uses it yet; its real-distro CI job has not run, and its fixtures are transcribed.",
+   "blocker": "A real Ubuntu LTS host under systemd as root reporting a signed scan (pm.linux-scan-real-machine); installing through the management worker's signed plans (batch 11); the real-distro CI job running (pm.linux-pkg-real-distros)"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-remote-access",
@@ -2573,16 +2580,17 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Ubuntu LTS: admin operations",
-   "status": "planned",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sc.run, au.* (linux future: 'read-only by design')",
-    "docs/implementation-status.md:199 (POSIX execution, Design A)"
+    "roadmap: linux.management-worker, linux.health-check (0.256, automated/none)",
+    "tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost",
+    "apps/api/scripts/e2e-linux-worker.mjs, unit-linux-worker.mjs"
    ],
-   "notes": "Read-only agent acts on nothing; future scope.",
-   "blocker": "Signed Go agent port to Linux"
+   "notes": "0.256: the opt-in signed Linux management worker (install.sh --worker) runs approved, signed catalog actions through the Windows agent's own verifier; its one action is the read-only health check (lock state, package database check, free space and inodes, competing automatic updaters). Package installs, scripts and restarts are not built yet; the read-only agent still acts on nothing.",
+   "blocker": "No real Linux server enrolled yet; package operations not built"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-agent-updates",
@@ -2642,10 +2650,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: dm.enrolment (linux)"
+    "roadmap: dm.enrolment (linux)",
+    "roadmap: linux.headless-enrolment (0.256, automated/none)",
+    "apps/api/scripts/e2e-linux-worker.mjs"
    ],
-   "notes": "Never enrolled a real host.",
-   "blocker": "A real Debian host under systemd as root"
+   "notes": "Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only.",
+   "blocker": "No real Linux server enrolled yet"
   },
   {
    "id": "P4-cross-platform-debian-inventory",
@@ -2688,10 +2698,15 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: pm.scan (linux automated), pm.install (linux future)"
+    "roadmap: pm.scan (linux automated), pm.install (linux future)",
+    "roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest",
+    "tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run)",
+    "roadmap: pm.linux-scan-ingest, pm.linux-update-inventory, pm.linux-compliance-unknown, pm.linux-approval-rules, pm.linux-package-approvals (complete/automated/none, 0.258)",
+    "apps/api/src/linux-updates/linux-updates.ts, linux-updates.service.ts",
+    "apps/api/scripts/unit-linux-updates.mjs, e2e-linux-updates.mjs"
    ],
-   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent).",
-   "blocker": "A real Debian host under systemd as root; the signed POSIX agent (future)"
+   "notes": "Read-only pending list from the package cache. From 0.258 a per-device update inventory (installed/available version, repository, size, security and severity or unknown, CVEs as possible matches, advisories, kernel/held/protected), compliance that never counts unknown as compliant, approval rules from editable templates and approvals bound to the exact version; fed by the Linux management worker's signed scan (synthetic statements only) or the read-only agent with security unknown. Installing arrives with the worker's signed plans. From 0.257 the Linux management worker has a package library (APT): security from the distribution's own metadata (unknown kept null), holds, simulation that refuses removals, and the transaction manifest an approval binds to. No action uses it yet; its real-distro CI job has not run, and its fixtures are transcribed.",
+   "blocker": "A real Debian host under systemd as root reporting a signed scan (pm.linux-scan-real-machine); installing through the management worker's signed plans (batch 11); the real-distro CI job running (pm.linux-pkg-real-distros)"
   },
   {
    "id": "P4-cross-platform-debian-remote-access",
@@ -2729,16 +2744,17 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Debian: admin operations",
-   "status": "planned",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sc.run, au.* (linux future: 'read-only by design')",
-    "docs/implementation-status.md:199 (POSIX execution, Design A)"
+    "roadmap: linux.management-worker, linux.health-check (0.256, automated/none)",
+    "tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost",
+    "apps/api/scripts/e2e-linux-worker.mjs, unit-linux-worker.mjs"
    ],
-   "notes": "Read-only agent acts on nothing; future scope.",
-   "blocker": "Signed Go agent port to Linux"
+   "notes": "0.256: the opt-in signed Linux management worker (install.sh --worker) runs approved, signed catalog actions through the Windows agent's own verifier; its one action is the read-only health check (lock state, package database check, free space and inodes, competing automatic updaters). Package installs, scripts and restarts are not built yet; the read-only agent still acts on nothing.",
+   "blocker": "No real Linux server enrolled yet; package operations not built"
   },
   {
    "id": "P4-cross-platform-debian-agent-updates",
@@ -2798,10 +2814,12 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: dm.enrolment (linux)"
+    "roadmap: dm.enrolment (linux)",
+    "roadmap: linux.headless-enrolment (0.256, automated/none)",
+    "apps/api/scripts/e2e-linux-worker.mjs"
    ],
-   "notes": "Never enrolled a real host.",
-   "blocker": "A real RHEL-compatible host under systemd as root"
+   "notes": "Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only.",
+   "blocker": "No real Linux server enrolled yet"
   },
   {
    "id": "P4-cross-platform-rhel-compatible-inventory",
@@ -2844,10 +2862,15 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: pm.scan (linux automated), pm.install (linux future)"
+    "roadmap: pm.scan (linux automated), pm.install (linux future)",
+    "roadmap: pm.linux-pkg-library (substantial/automated/none), pm.linux-detection, pm.linux-txn-manifest",
+    "tools/windows-installer/internal/linuxpkg (0.257, §259); .github/workflows/linux-packages.yml (not yet run)",
+    "roadmap: pm.linux-scan-ingest, pm.linux-update-inventory, pm.linux-compliance-unknown, pm.linux-approval-rules, pm.linux-package-approvals (complete/automated/none, 0.258)",
+    "apps/api/src/linux-updates/linux-updates.ts, linux-updates.service.ts",
+    "apps/api/scripts/unit-linux-updates.mjs, e2e-linux-updates.mjs"
    ],
-   "notes": "Read-only pending list from the package cache; installing is future scope (read-only agent).",
-   "blocker": "A real RHEL-compatible host under systemd as root; the signed POSIX agent (future)"
+   "notes": "Read-only pending list from the package cache. From 0.258 a per-device update inventory (installed/available version, repository, size, security and severity or unknown, CVEs as possible matches, advisories, kernel/held/protected), compliance that never counts unknown as compliant, approval rules from editable templates and approvals bound to the exact version; fed by the Linux management worker's signed scan (synthetic statements only) or the read-only agent with security unknown. Installing arrives with the worker's signed plans. From 0.257 the Linux management worker has a package library (DNF 4/5): security from the distribution's own metadata (unknown kept null), holds, simulation that refuses removals, and the transaction manifest an approval binds to. No action uses it yet; its real-distro CI job has not run, and its fixtures are transcribed.",
+   "blocker": "A real RHEL-compatible host under systemd as root reporting a signed scan (pm.linux-scan-real-machine); installing through the management worker's signed plans (batch 11); the real-distro CI job running (pm.linux-pkg-real-distros)"
   },
   {
    "id": "P4-cross-platform-rhel-compatible-remote-access",
@@ -2885,16 +2908,17 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "RHEL-compatible: admin operations",
-   "status": "planned",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sc.run, au.* (linux future: 'read-only by design')",
-    "docs/implementation-status.md:199 (POSIX execution, Design A)"
+    "roadmap: linux.management-worker, linux.health-check (0.256, automated/none)",
+    "tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost",
+    "apps/api/scripts/e2e-linux-worker.mjs, unit-linux-worker.mjs"
    ],
-   "notes": "Read-only agent acts on nothing; future scope.",
-   "blocker": "Signed Go agent port to Linux"
+   "notes": "0.256: the opt-in signed Linux management worker (install.sh --worker) runs approved, signed catalog actions through the Windows agent's own verifier; its one action is the read-only health check (lock state, package database check, free space and inodes, competing automatic updaters). Package installs, scripts and restarts are not built yet; the read-only agent still acts on nothing.",
+   "blocker": "No real Linux server enrolled yet; package operations not built"
   },
   {
    "id": "P4-cross-platform-rhel-compatible-agent-updates",

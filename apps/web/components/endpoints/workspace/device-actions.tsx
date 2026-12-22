@@ -101,7 +101,10 @@ export function DeviceActions({
   const conn = connectivityFrom(ep);
   const name = (ep.name as string) ?? 'This device';
   const archived = ep.status === 'ARCHIVED';
-  const rustdeskId = (ep.rustdeskNode as { rustdeskId?: string } | null)?.rustdeskId;
+  const rustdeskId = (ep.rustdeskNode as { rustdeskId?: string | null } | null)?.rustdeskId;
+  // 0.256 (§258): enrolled headless — named by a management ID, with no
+  // RustDesk at all. Nothing can connect, so no Connect button is drawn.
+  const headless = !rustdeskId && !!(ep.rustdeskNode as { managementId?: string | null } | null)?.managementId;
   const connectReason = archived
     ? 'This device is archived. Restore it from More first.'
     : !rustdeskId ? 'This device has not finished enrolment, so it has no RustDesk ID to connect to.' : null;
@@ -139,7 +142,7 @@ export function DeviceActions({
   const busy = archive.isPending || restore.isPending || reinstall.isPending;
 
   const reasons: { label: string; why: string; extra?: React.ReactNode; testId?: string }[] = [];
-  if (connectReason) reasons.push({ label: 'Connect', why: connectReason });
+  if (connectReason && !headless) reasons.push({ label: 'Connect', why: connectReason });
   // Owner decision 5 (0.87): "Run action unavailable: no approval signer"
   // was a line under every device header. The reason is now the disabled
   // button's own description (title, and aria-describedby for a screen
@@ -162,9 +165,13 @@ export function DeviceActions({
   return (
     <div className="space-y-1.5 max-w-full" data-testid="device-actions">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={onConnect} disabled={connecting || !!connectReason} data-testid="action-connect" title="Remote control through RustDesk">
-          <PlayCircle className="h-4 w-4 mr-1.5" />Connect
-        </Button>
+        {headless ? (
+          <span className="text-sm text-muted-foreground" data-testid="action-no-remote-control">No remote control installed</span>
+        ) : (
+          <Button size="sm" onClick={onConnect} disabled={connecting || !!connectReason} data-testid="action-connect" title="Remote control through RustDesk">
+            <PlayCircle className="h-4 w-4 mr-1.5" />Connect
+          </Button>
+        )}
         {onTerminal && (
           <Button size="sm" variant="outline" onClick={onTerminal} data-testid="action-terminal" title="A command prompt on this device, in the background" aria-label="Terminal">
             {/* 0.88: the icon alone on a phone, so the header's buttons are one row. */}
@@ -236,11 +243,14 @@ export function DeviceActions({
                 anyone else the server has never applied it, so it is not
                 offered rather than implying a restriction that does not exist
                 (0.25.0). */}
-            {perms.technician && (
-              <DropdownMenuItem disabled={connecting || !!connectReason} onSelect={onViewOnly}>
-                <Eye className="h-4 w-4 mr-2" />Connect view-only
-              </DropdownMenuItem>
-            )}
+            {/* 0.256 (§258): nothing to connect to on a headless computer, so not drawn. */}
+            {!headless && (<>
+              {perms.technician && (
+                <DropdownMenuItem disabled={connecting || !!connectReason} onSelect={onViewOnly}>
+                  <Eye className="h-4 w-4 mr-2" />Connect view-only
+                </DropdownMenuItem>
+              )}
+            </>)}
             {perms.view && (
               <DropdownMenuItem asChild>
                 <a href={diagnosticsApi.reportUrl(endpointId)}><FileDown className="h-4 w-4 mr-2" />Download diagnostics report</a>

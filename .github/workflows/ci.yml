@@ -407,6 +407,13 @@ jobs:
       # API's decision on each deferral (count, length, deadline).
       - name: User deferral tests
         run: node apps/api/scripts/unit-user-deferral.mjs
+      # Linux update inventory, approval rules and approvals (0.258, §260):
+      # the signed scan (genuine, forged, another key or prefix, another
+      # device), unknown never compliant, the rules with time travel (24 h,
+      # 72 h, 7 days, an exclusion's date, kernel always a person), and an
+      # approval bound to its exact version and never the requester's own.
+      - name: Linux update tests
+        run: node apps/api/scripts/unit-linux-updates.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -1262,6 +1269,15 @@ jobs:
       - name: Update uninstall tests
         run: node apps/api/scripts/unit-update-uninstall.mjs
 
+      # Headless Linux enrolment and the Linux management worker (0.256,
+      # §258): the management ID's pattern and the one-name rule, the plan
+      # target and artifact for a Linux action, the health check's catalog
+      # entry and result bounds, readiness, and the installer's and the
+      # read-only agent's text (headless needs a token, the worker is
+      # installed only with its signed digest, the agent still never acts).
+      - name: Linux worker tests
+        run: node apps/api/scripts/unit-linux-worker.mjs
+
       # Settings → Confirm it is you (0.49, replaces 0.47's routine confirm):
       # the catalog, a key set 'off' skips the step-up and nothing else ever
       # does (always-ask, unknown and unread all ask), and the policy
@@ -2002,6 +2018,21 @@ jobs:
       # installed, ambiguous, not an update, direct) running nothing, and
       # "succeeded" only when DISM's fresh list no longer shows the package
       # (internal/action/updateuninstall_test.go).
+      # And the Linux package library (0.257, §259; batch 11 wires it into
+      # the Linux management worker's actions): dpkg, rpm and apk version
+      # comparison against Rem0te's own rule-derived vectors
+      # (internal/linuxpkg/version_test.go); detection of the distribution,
+      # virtualization, LXC privilege, Proxmox VE and package manager
+      # (detect_test.go, proxmox_test.go); the APT, DNF 4, DNF 5, Zypper and
+      # APK adapters over recorded and transcribed output: security-only
+      # filtering, holds, a failed refresh, a lock held, too little disk, a
+      # simulated removal refused, a dependency change between simulations,
+      # a minimal container without systemd and Alpine's unknown security
+      # (apt_test.go, dnf_test.go, zypper_test.go, apk_test.go,
+      # locks_test.go); the manifest's canonical form, hash and diff
+      # (txn_test.go); and no shell, the absolute-path allowlist, token
+      # validation and the forced environment (runner_test.go). The real
+      # package managers run in .github/workflows/linux-packages.yml.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

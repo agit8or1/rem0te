@@ -98,6 +98,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Integrations (0.113) | New | `/settings/integrations` | Administration → Integrations (a tab of Settings; Platform Admin) |
 | Effective permissions (0.172) | New | `/admin/effective-permissions` | Administration → Effective permissions (Advanced; Platform Admin, and a Business Owner for their own customer) |
 | Feature upgrades (0.247) | New | `/patching/feature-upgrades` | Patching → Feature upgrades (Advanced; a tab of Patch management; with View devices) |
+| Linux patching (0.258) | New | `/patching/linux` | Patching → Linux patching (Advanced; a tab of Patch management; with View devices) |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
 | Remote access (0.162) | New | `/settings/security/remote-access` | Security → Remote access (Advanced; a tab of Containment; linked from Settings → Security and a device's Remote access readiness card) |

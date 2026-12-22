@@ -1,0 +1,445 @@
+#!/usr/bin/env node
+/**
+ * End-to-end proof of 0.256 (§258): headless Linux enrolment (no RustDesk),
+ * the Linux management worker, and its first action, linux.health.check@1.
+ *
+ * Self-contained, like e2e-update-uninstall.mjs: a signed update repository
+ * from the offline release tool (the Windows agent, the approval keys and a
+ * stand-in Linux worker build as linux/amd64/rem0te-linux-worker), the
+ * approval signer as its own process, the compiled API on its own port
+ * (3761, signer 3762/3763) against a scratch database. The worker is
+ * `rem0te-action-sim linux-worker`: the worker's own poll loop
+ * (internal/linuxworker) and verifier (internal/action, with the worker's
+ * target binding), polling the real API with the device secret; only the
+ * approval keys (from the signed repository here, by file), "this build"'s
+ * digest and the health it reads (a fixture) are supplied.
+ *
+ *   cd apps/api && npx nest build
+ *   (cd ../../tools/windows-installer && go build -o /tmp/b/rem0te-release ./cmd/rem0te-release \
+ *      && go build -o /tmp/b/rem0te-action-sim ./cmd/rem0te-action-sim)
+ *   RELEASE_BIN=/tmp/b/rem0te-release ACTION_SIM=/tmp/b/rem0te-action-sim \
+ *   DATABASE_URL=postgresql://…/reboot_remote_lw_scratch node scripts/e2e-linux-worker.mjs
+ *
+ * It proves:
+ *   - a headless claim names the computer by a management ID and no RustDesk
+ *     ID (never a made-up one); the database refuses a node with neither,
+ *     and a management ID of another shape;
+ *   - every refusal of enrolment holds for a management ID: both names or
+ *     neither, a token already used, another business's token or deployment
+ *     key for a computer already enrolled (cross-customer adoption), a wrong
+ *     secret, and an unknown management ID never lands in the pool;
+ *   - the heartbeat authenticates by management ID and secret, and the
+ *     console shows "No remote control installed" (the list and the device);
+ *   - the worker's poll is not a heartbeat (it moves no liveness), refuses a
+ *     wrong secret and a computer that is not Linux, and is handed Linux
+ *     actions only, only for its own computer;
+ *   - a health check requested by the owner, approved once on the signer,
+ *     is delivered to the worker's poll, verified and run by the worker's
+ *     own code, and its signed result recorded; the read-only agent's
+ *     heartbeat is never handed the plan, signed channel or not;
+ *   - cross-customer: another business's owner cannot request it, and
+ *     another business's worker is never handed it.
+ *
+ * What it proves is SIMULATED behaviour: the worker runs as the simulator,
+ * as this user, with a fixture for the health it reads; no real Linux server
+ * has enrolled headless or run the worker.
+ */
+import { PrismaClient } from '@prisma/client';
+import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import argon2 from 'argon2';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(here, '..', 'dist');
+
+const DB = process.env.DATABASE_URL ?? '';
+const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
+if (!/scratch|test/.test(dbName)) {
+  console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`);
+  process.exit(2);
+}
+const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
+if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
+const PORT = Number(process.env.LW_API_PORT ?? 3761);
+const SIGNER_PUBLIC = Number(process.env.LW_SIGNER_PUBLIC_PORT ?? 3762);
+const SIGNER_INTERNAL = Number(process.env.LW_SIGNER_INTERNAL_PORT ?? 3763);
+if ([PORT, SIGNER_PUBLIC, SIGNER_INTERNAL].some((p) => [3000, 3001, 443, 3201, 3202, 4000, 4001].includes(p))) { console.error('refusing a production port'); process.exit(2); }
+const API = `http://127.0.0.1:${PORT}/api/v1`;
+const ORIGIN = `http://127.0.0.1:${SIGNER_PUBLIC}`;
+const prisma = new PrismaClient();
+await confirmEverythingAsks(prisma);
+const sfx = randomBytes(3).toString('hex');
+const PW = 'linux-worker-e2e-password-123';
+
+let pass = 0, fail = 0; const failures = [];
+const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
+const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const mgmtId = () => `rm-${randomBytes(16).toString('hex')}`;
+const work = mkdtempSync(path.join(tmpdir(), 'rem0te-lw-'));
+
+// ── The release machine ─────────────────────────────────────────────────────
+const keys = path.join(work, 'keys'); mkdirSync(keys);
+const repo = path.join(work, 'repo');
+const files = path.join(work, 'files'); mkdirSync(files);
+const signerDir = path.join(work, 'signer'); mkdirSync(signerDir, { mode: 0o700 });
+const rel = (...a) => execFileSync(BIN, a, { encoding: 'utf8' });
+const signerCli = (args) => spawnSync(process.execPath, [path.join(dist, 'approval-signer', 'main.js'), ...args], { encoding: 'utf8', env: { ...process.env, APPROVAL_SIGNER_DIR: signerDir } });
+for (const k of ['r1', 'r2', 'r3', 'targets', 'snapshot', 'timestamp']) rel('keygen', '-out', path.join(keys, `${k}.pem`));
+rel('init', '-repo', repo, '-root-key', path.join(keys, 'r1.pem'), '-root-key', path.join(keys, 'r2.pem'), '-root-key', path.join(keys, 'r3.pem'),
+  '-root-threshold', '2', '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'));
+const slot = Buffer.concat([Buffer.from('REM0TE_INST_URL:'), Buffer.alloc(240)]);
+const agentBin = Buffer.concat([Buffer.from('MZ stand-in signed agent 0.256 '), randomBytes(64), slot]);
+writeFileSync(path.join(files, 'agent.exe'), agentBin);
+const AGENT_SHA = sha(agentBin);
+// A stand-in Linux worker build: what the signed targets name, and what the simulator says it is.
+const workerBin = Buffer.concat([Buffer.from('\x7fELF stand-in rem0te-linux-worker 0.256 '), randomBytes(64)]);
+writeFileSync(path.join(files, 'worker-amd64'), workerBin);
+const WORKER_SHA = sha(workerBin);
+const kg = signerCli(['keygen']);
+if (kg.status !== 0) throw new Error(`signer keygen: ${kg.stderr}`);
+writeFileSync(path.join(files, 'approval-keys.json'), kg.stdout);
+rel('release', '-repo', repo, '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'),
+  '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${path.join(files, 'approval-keys.json')}`,
+  '-add', `linux/amd64/rem0te-linux-worker=${path.join(files, 'worker-amd64')}`);
+
+// ── Processes ───────────────────────────────────────────────────────────────
+const kids = {};
+function start(name, script, env) {
+  const p = spawn(process.execPath, [script, ...(name === 'signer' ? ['serve'] : [])], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  p.log = ''; p.stdout.on('data', (d) => { p.log += d; }); p.stderr.on('data', (d) => { p.log += d; });
+  kids[name] = p; return p;
+}
+async function stop(name) { const p = kids[name]; if (!p || p.exitCode !== null) return; await new Promise((r) => { p.once('exit', r); p.kill('SIGTERM'); }); }
+const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORIGIN: ORIGIN, APPROVAL_RP_ID: '127.0.0.1', APPROVAL_PUBLIC_PORT: String(SIGNER_PUBLIC), APPROVAL_INTERNAL_PORT: String(SIGNER_INTERNAL) };
+delete signerEnv.DATABASE_URL;
+const apiEnv = {
+  ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
+  MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
+  JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
+  ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
+  VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
+};
+async function waitUp(url, name) {
+  for (let i = 0; i < 120; i++) { try { const r = await fetch(url); if (r.status < 500) return; } catch { /* not yet */ } await sleep(300); }
+  throw new Error(`${name} did not come up:\n${kids[name]?.log.slice(-3000)}`);
+}
+
+// ── HTTP helpers ────────────────────────────────────────────────────────────
+async function req(method, p, { s, body, business } = {}) {
+  await sleep(40);
+  const h = { 'content-type': 'application/json', 'x-forwarded-for': ip() };
+  if (s) h.cookie = s.cookie + (s.stepUp ? `; step_up=${s.stepUp}` : '');
+  if (business) h['x-rem0te-business'] = business;
+  const r = await fetch(`${API}${p}`, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text(); let j; try { j = JSON.parse(text); } catch { j = text; }
+  return { status: r.status, body: j, setCookie: r.headers.get('set-cookie') ?? '' };
+}
+async function login(email) {
+  const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip() }, body: JSON.stringify({ email, password: PW }) });
+  const m = (r.headers.get('set-cookie') ?? '').match(/access_token=([^;]+)/);
+  if (r.status !== 200 || !m) throw new Error(`login ${email}: ${r.status} ${await r.text()}`);
+  return { cookie: `access_token=${m[1]}` };
+}
+async function stepUp(s) {
+  const r = await req('POST', '/auth/step-up', { s, body: { password: PW } });
+  const m = r.setCookie.match(/step_up=([^;]+)/);
+  if (r.status !== 200 || !m) throw new Error(`step-up: ${r.status} ${JSON.stringify(r.body)}`);
+  return { ...s, stepUp: m[1] };
+}
+const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code;
+// Never log a device secret: the bodies below carry one, the answers never do.
+const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 400).replace(/[A-Za-z0-9_-]{40,}/g, '…')}`;
+const sj = async (url, init = {}) => { const r = await fetch(url, init); let b = null; try { b = await r.json(); } catch { /* html */ } return { status: r.status, body: b }; };
+const signerPost = (id, p, body) => sj(`${ORIGIN}/approve/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+async function approve(jobId, who) {
+  const c = await signerPost(jobId, '/challenge', { decision: 'approve', role: 'approver' });
+  if (c.status !== 200) return c;
+  return signerPost(jobId, '/decide', { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) });
+}
+
+// ── A simulated headless Linux computer ─────────────────────────────────────
+let keysFile;
+const HEALTH = {
+  bootId: '0d6d3f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6', kernel: '6.8.0-90-generic', uptimeSec: 86400,
+  root: { path: '/', freeBytes: 21474836480, inodesFree: 1200000, inodesTotal: 1310720 },
+  var: { path: '/var', freeBytes: 21474836480, inodesFree: 1200000, inodesTotal: 1310720 },
+  pm: 'dpkg', pmLock: 'free', pmLocksHeld: [], pmDbOk: true, pmDbDetail: 'dpkg --audit: no problems reported',
+  autoUpdaters: [{ name: 'unattended-upgrades', enabled: true, active: true }], errors: [], checkedAt: '',
+};
+function computer(name, { managementId = mgmtId(), secret = randomBytes(32).toString('base64url') } = {}) {
+  const dir = path.join(work, `pc-${name}`);
+  mkdirSync(path.join(dir, 'state'), { recursive: true });
+  const conf = path.join(dir, 'rem0te-agent.conf');
+  writeFileSync(conf, `API_BASE=${API}\nMANAGEMENT_ID=${managementId}\n`);
+  const secretFile = path.join(dir, 'rem0te-agent.secret');
+  writeFileSync(secretFile, secret); chmodSync(secretFile, 0o600);
+  const health = path.join(dir, 'health.json');
+  writeFileSync(health, JSON.stringify(HEALTH));
+  return { name, dir, conf, secretFile, health, state: path.join(dir, 'state'), managementId, secret };
+}
+/** One poll of the worker's own code (rem0te-action-sim linux-worker). */
+function workerPoll(pc, extra = []) {
+  const p = spawnSync(SIM, ['linux-worker', '-conf', pc.conf, '-secret-file', pc.secretFile, '-rot-dir', path.join(pc.dir, 'rot'), '-state', pc.state,
+    '-keys', keysFile, '-self-sha', WORKER_SHA, '-arch', 'amd64', '-health', pc.health, ...extra], { encoding: 'utf8' });
+  try { return JSON.parse(p.stdout.trim()); } catch { return { crashed: p.status, err: (p.stderr ?? '').slice(-600) }; }
+}
+const claim = (body) => req('POST', '/enrollment/claim', { body });
+const heartbeat = (pc, extra = {}) => req('POST', '/enrollment/heartbeat', { body: { managementId: pc.managementId, agentSecret: pc.secret, hostname: pc.name, platform: 'linux', agentVersion: '0.256.0', ...extra } });
+const poll = (pc, extra = {}) => req('POST', '/enrollment/worker/poll', { body: { managementId: pc.managementId, agentSecret: pc.secret, workerVersion: '0.256.0', workerSha256: WORKER_SHA, arch: 'amd64', actions: ['linux.health.check@1'], actionResults: [], ...extra } });
+
+const created = { businesses: [], users: [] };
+
+async function all() {
+  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
+  if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
+  const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
+
+  section('Fixtures (synthetic): Acme and Globex, one owner each, two approvers on the signer');
+  const acme = await prisma.customer.create({ data: { tenantId: tenant.id, name: `LW Acme ${sfx}` } });
+  const globex = await prisma.customer.create({ data: { tenantId: tenant.id, name: `LW Globex ${sfx}` } });
+  created.businesses.push(acme.id, globex.id);
+  const hash = await argon2.hash(PW, { type: argon2.argon2id });
+  const mkUser = async (tag, extra = {}) => { const u = await prisma.user.create({ data: { email: `lw-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'LW', lastName: tag, status: 'ACTIVE', ...extra } }); created.users.push(u.id); return u; };
+  const owen = await mkUser('owen-acme-owner'), bob = await mkUser('bob-globex-owner');
+  const olivia = await mkUser('olivia-approver', { platformPermissions: ['technicians:manage'] });
+  await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id, capabilities: [] } });
+  await prisma.membership.create({ data: { userId: bob.id, tenantId: tenant.id, customerId: globex.id, roleId: roleOwner.id, capabilities: [] } });
+  const pk = { olivia: syntheticPasskey({ userId: olivia.id, name: 'LW olivia' }) };
+  await prisma.userMfaMethod.create({ data: { userId: olivia.id, type: 'WEBAUTHN', isActive: true, credentialId: pk.olivia.credentialId, publicKey: Buffer.from(pk.olivia.publicKey, 'base64url'), signCount: 0, name: 'Test key' } });
+  // A Windows computer of Acme's, with RustDesk, for the regressions below.
+  const winEp = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: acme.id, name: 'LW-WIN', hostname: 'LW-WIN', platform: 'Windows', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date() } });
+  const win = { id: winEp.id, rid: String(100000000 + ((Math.random() * 899999999) | 0)), secret: randomBytes(24).toString('hex') };
+  await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: win.id, rustdeskId: win.rid, agentSecretHash: sha(win.secret) } });
+  check(true, `two customers, three people, one Windows computer; temp ${work}`);
+
+  start('signer', path.join(dist, 'approval-signer', 'main.js'), signerEnv);
+  start('api', path.join(dist, 'main.js'), apiEnv);
+  await waitUp(`http://127.0.0.1:${SIGNER_INTERNAL}/internal/v1/keys`, 'signer');
+  await waitUp(`${API}/health`, 'api');
+  const S = { owen: await login(owen.email), bob: await login(bob.email), olivia: await login(olivia.email) };
+  {
+    const list = await req('GET', '/auth/passkeys', { s: S.olivia });
+    const mine = (list.body?.data ?? list.body ?? [])[0];
+    const add = signerCli(['roster', 'add', '--export', mine.approvalExport, '--approve', '*', '--confirm-fingerprint', mine.approvalFingerprint]);
+    if (add.status !== 0) throw new Error(`roster add: ${add.stderr}`);
+    const metas = readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
+    const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
+    const t = targets.signed.targets['approval/keys.json'];
+    keysFile = path.join(work, 'keys.json');
+    writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+    const w = targets.signed.targets['linux/amd64/rem0te-linux-worker'];
+    const served = Buffer.from(await (await fetch(`${API}/public/updates/targets/linux/amd64/${w.hashes.sha256}.rem0te-linux-worker`)).arrayBuffer());
+    check(w?.hashes?.sha256 === WORKER_SHA && sha(served) === WORKER_SHA, 'the signed repository names linux/amd64/rem0te-linux-worker and the portal serves it by its digest (what the installer downloads and checks)');
+  }
+  S.owenF = await stepUp(S.owen); S.bobF = await stepUp(S.bob);
+  const mint = async (s, businessId) => {
+    const r = await req('POST', '/enrollment/tokens', { s, body: { businessId } });
+    if (r.status !== 201 && r.status !== 200) throw new Error(`token: ${msg(r)}`);
+    return r.body.data.token;
+  };
+
+  // ── Headless enrolment ────────────────────────────────────────────────────
+  section('Headless enrolment: a management ID, no RustDesk ID, the same claim and refusals');
+  const A = computer('lw-acme-pve01');
+  {
+    const tok = await mint(S.owenF, acme.id);
+    let r = await claim({ token: tok, managementId: A.managementId, rustdeskId: '123456789', hostname: A.name, platform: 'linux', agentSecret: A.secret });
+    check(r.status === 400, 'a claim naming both a RustDesk ID and a management ID is refused', msg(r));
+    r = await claim({ token: tok, hostname: A.name, platform: 'linux', agentSecret: A.secret });
+    check(r.status === 400, 'a claim naming neither is refused', msg(r));
+    r = await claim({ token: tok, managementId: '1234567890', hostname: A.name, platform: 'linux', agentSecret: A.secret });
+    check(r.status === 400, 'a management ID of another shape (a number, as a RustDesk ID would be) is refused by validation', msg(r));
+    r = await claim({ token: tok, managementId: A.managementId, hostname: A.name, platform: 'linux', password: 'never-stored-1', agentSecret: A.secret });
+    check(r.status === 200, 'the headless claim is accepted with the business\'s token', msg(r));
+    A.id = r.body?.data?.endpoint?.id;
+    const n = await prisma.rustdeskNode.findUnique({ where: { managementId: A.managementId } });
+    const e = await prisma.endpoint.findUnique({ where: { id: A.id } });
+    check(!!n && n.rustdeskId === null && n.managementId === A.managementId && n.agentSecretHash === sha(A.secret) && n.endpointId === A.id,
+      'the node is named by its management ID, has NO RustDesk ID, and holds the secret\'s digest', JSON.stringify({ rid: n?.rustdeskId, mid: n?.managementId }));
+    check(n?.permanentPassword === null, 'no RustDesk password is kept for a computer with no RustDesk');
+    check(e?.customerId === acme.id && e.status === 'ACTIVE' && e.name === A.name, 'it lands ACTIVE in the token\'s business, named by its host name');
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'ENDPOINT_CLAIMED', resourceId: A.id } });
+    check(audit?.metadata?.managementId === A.managementId && !('rustdeskId' in (audit?.metadata ?? {})), 'the claim\'s audit row names the management ID', JSON.stringify(audit?.metadata));
+    r = await claim({ token: tok, managementId: mgmtId(), hostname: 'again', platform: 'linux', agentSecret: randomBytes(32).toString('base64url') });
+    check(r.status === 400, 'the token is single-use, for a headless claim too', msg(r));
+  }
+  section('The database holds the rule: one name at least, and a management ID of exactly one shape');
+  {
+    const ep = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: acme.id, name: 'LW-NONAME', status: 'ACTIVE' } });
+    let refused = false;
+    try { await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: ep.id, agentSecretHash: sha('x') } }); } catch { refused = true; }
+    check(refused, 'a node with neither a RustDesk ID nor a management ID is refused (CHECK RustdeskNode_identity_present)');
+    refused = false;
+    try { await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: ep.id, managementId: 'rm-NOT-HEX', agentSecretHash: sha('x') } }); } catch { refused = true; }
+    check(refused, 'a management ID of another shape is refused (CHECK RustdeskNode_managementId_format)');
+    await prisma.endpoint.delete({ where: { id: ep.id } });
+  }
+  section('Cross-customer: another business\'s token or deployment key cannot adopt the headless computer');
+  {
+    const tokG = await mint(S.bobF, globex.id);
+    let r = await claim({ token: tokG, managementId: A.managementId, hostname: 'stolen', platform: 'linux', agentSecret: A.secret });
+    check(r.status === 400 && /management ID/.test(JSON.stringify(r.body)), 'Globex\'s token with Acme\'s management ID and even the right secret: refused', msg(r));
+    const keyRaw = randomBytes(24).toString('hex');
+    await prisma.deploymentKey.create({ data: { tenantId: tenant.id, customerId: globex.id, name: `LW key ${sfx}`, keyHash: sha(keyRaw), keyHint: keyRaw.slice(-4), mode: 'active', maxUses: 5, expiresAt: new Date(Date.now() + 3600_000), createdById: bob.id } });
+    r = await claim({ token: keyRaw, managementId: A.managementId, hostname: 'stolen', platform: 'linux', agentSecret: A.secret });
+    check(r.status === 400, 'Globex\'s deployment key with Acme\'s management ID: refused', msg(r));
+    const e = await prisma.endpoint.findUnique({ where: { id: A.id } });
+    check(e?.customerId === acme.id && e.name === A.name, 'the computer is still Acme\'s, unchanged');
+  }
+
+  section('The read-only agent\'s heartbeat, by management ID');
+  {
+    let r = await heartbeat(A);
+    check(r.status === 200 && r.body?.data?.authenticated === true && r.body.data.endpointId === A.id, 'authenticated by management ID and secret', msg(r));
+    check(r.body?.data?.rustdeskRegistered === null, 'no hbbs answer is asked for a computer with no RustDesk');
+    r = await heartbeat({ ...A, secret: randomBytes(32).toString('base64url') });
+    check(r.status === 401, 'a wrong secret: 401', msg(r));
+    const stranger = mgmtId();
+    r = await heartbeat({ ...A, managementId: stranger });
+    const pooled = await prisma.rustdeskNode.findUnique({ where: { managementId: stranger } });
+    check(r.status === 401 && !pooled, 'an unknown management ID: 401, and no unassigned row is made for it', msg(r));
+    r = await req('POST', '/enrollment/heartbeat', { body: { managementId: A.managementId, rustdeskId: '123456789', agentSecret: A.secret } });
+    check(r.status === 400, 'a heartbeat naming both: refused', msg(r));
+  }
+  section('The console says "No remote control installed"; nothing pretends to connect');
+  {
+    const d = await req('GET', `/endpoints/${A.id}`, { s: S.owen, business: acme.id });
+    const node = d.body?.data?.rustdeskNode ?? d.body?.rustdeskNode;
+    check(d.status === 200 && node?.managementId === A.managementId && node.rustdeskId === null, 'the device page reads a management ID and no RustDesk ID', msg(d));
+    const l = await req('GET', '/endpoints/list?pageSize=100', { s: S.owen, business: acme.id });
+    const rows = l.body?.data?.rows ?? [];
+    check(rows.find((x) => x.id === A.id)?.remoteControl === 'none' && rows.find((x) => x.id === win.id)?.remoteControl === 'rustdesk', 'the list marks it remoteControl "none", and the Windows computer "rustdesk"', JSON.stringify(rows.map((x) => [x.name, x.remoteControl])));
+  }
+
+  // ── The worker ────────────────────────────────────────────────────────────
+  section('Before the worker: the health check is not offered');
+  {
+    const r = await req('POST', `/endpoints/${A.id}/actions`, { s: S.owenF, business: acme.id, body: { actionId: 'linux.health.check', version: 1, params: {}, reason: 'health before patching' } });
+    check(r.status === 409 && code(r) === 'ENDPOINT_NOT_READY' && /management worker/.test(JSON.stringify(r.body)), 'refused: the Linux worker has not checked in', msg(r));
+    const w = await req('POST', `/endpoints/${win.id}/actions`, { s: S.owenF, business: acme.id, body: { actionId: 'linux.health.check', version: 1, params: {}, reason: 'wrong platform' } });
+    check(w.status === 409 && /Linux computers only/.test(JSON.stringify(w.body)), 'on a Windows computer: refused, Linux only', msg(w));
+  }
+  section('The worker\'s poll: device secret, Linux only, not a heartbeat');
+  {
+    const before = await prisma.endpoint.findUnique({ where: { id: A.id }, select: { lastSeenAt: true } });
+    await sleep(1100);
+    let r = await poll(A);
+    const after = await prisma.endpoint.findUnique({ where: { id: A.id }, select: { lastSeenAt: true, linuxWorkerSha256: true, linuxWorkerArch: true, linuxWorkerActions: true, linuxWorkerSeenAt: true } });
+    check(r.status === 200 && r.body?.data?.endpointId === A.id && r.body.data.actions.length === 0, 'authenticated; nothing due', msg(r));
+    check(after.linuxWorkerSha256 === WORKER_SHA && after.linuxWorkerArch === 'amd64' && JSON.stringify(after.linuxWorkerActions) === '["linux.health.check@1"]' && !!after.linuxWorkerSeenAt,
+      'it records only what the worker says about itself', JSON.stringify(after));
+    check(after.lastSeenAt?.getTime() === before.lastSeenAt?.getTime(), 'it moves no liveness: a poll is not a heartbeat');
+    await poll(A, { actions: ['linux.health.check@1', 'windows.service.start@1', 'linux.anything@9'] });
+    const acts = (await prisma.endpoint.findUnique({ where: { id: A.id }, select: { linuxWorkerActions: true } })).linuxWorkerActions;
+    check(!acts.includes('windows.service.start@1'), 'a Windows action the worker claims is not recorded as the worker\'s', JSON.stringify(acts));
+    await poll(A);
+    r = await poll({ ...A, secret: randomBytes(32).toString('base64url') });
+    check(r.status === 401, 'a wrong secret: 401', msg(r));
+    r = await req('POST', '/enrollment/worker/poll', { body: { rustdeskId: win.rid, agentSecret: win.secret, workerVersion: '0.256.0', workerSha256: WORKER_SHA, arch: 'amd64', actions: ['linux.health.check@1'], actionResults: [] } });
+    check(r.status === 400 && /Linux computers only/.test(JSON.stringify(r.body)), 'a Windows computer\'s secret cannot make it a Linux worker', msg(r));
+    const wfx = await prisma.endpoint.findUnique({ where: { id: win.id }, select: { linuxWorkerSeenAt: true } });
+    check(wfx.linuxWorkerSeenAt === null, 'and nothing was recorded for it');
+  }
+
+  section('A health check: requested, approved once, run by the worker, its signed result recorded');
+  let jobId;
+  {
+    const r = await req('POST', `/endpoints/${A.id}/actions`, { s: S.owenF, business: acme.id, body: { actionId: 'linux.health.check', version: 1, params: {}, reason: 'health before patching' } });
+    jobId = r.body?.data?.id;
+    check(r.status === 201 && !!jobId && r.body.data.status === 'AWAITING_APPROVAL', 'requested; awaiting approval on the signer', msg(r));
+    const job = await prisma.actionJob.findUnique({ where: { id: jobId } });
+    const t = job?.plan?.targets?.[0];
+    check(job?.risk === 'low' && job.approvalsRequired === 1, 'low risk: one approver', JSON.stringify({ risk: job?.risk, need: job?.approvalsRequired }));
+    check(job?.plan?.artifact?.target === 'linux/amd64/rem0te-linux-worker' && job.plan.artifact.sha256 === WORKER_SHA, 'the plan names the signed worker build, not the Windows agent', JSON.stringify(job?.plan?.artifact));
+    check(t?.endpointId === A.id && t.rustdeskId === '' && t.managementId === A.managementId && t.deviceSecretSha256 === sha(A.secret),
+      'its target binds the endpoint, the enrolment identity and the management ID, with no RustDesk ID', JSON.stringify(t));
+    const g = await req('POST', `/endpoints/${A.id}/actions`, { s: S.bobF, business: globex.id, body: { actionId: 'linux.health.check', version: 1, params: {}, reason: 'cross-customer' } });
+    check(g.status === 404 || g.status === 403, 'Globex\'s owner cannot request it on Acme\'s computer', msg(g));
+    const p = await req('POST', `/endpoints/${A.id}/actions`, { s: S.owenF, business: acme.id, body: { actionId: 'linux.health.check', version: 1, params: { command: 'id' }, reason: 'open params' } });
+    check(p.status === 400 && code(p) === 'PARAMS_NOT_ALLOWED', 'closed parameters: anything in params is refused', msg(p));
+    const a = await approve(jobId, pk.olivia);
+    check(a.status === 200, 'approved once on the signer', JSON.stringify(a.body).slice(0, 200));
+  }
+  {
+    // The read-only agent's heartbeat is never handed it, even claiming the signed channel.
+    const h1 = await heartbeat(A);
+    const h2 = await heartbeat(A, { updateChannel: 'signed', agentActions: ['linux.health.check@1'], agentSha256: WORKER_SHA });
+    check(!(h1.body?.data?.actions ?? []).length && !(h2.body?.data?.actions ?? []).some((x) => x.jobId === jobId), 'the heartbeat is never handed a Linux plan (standard or signed channel)', JSON.stringify([h1.body?.data?.actions, h2.body?.data?.actions]));
+    // Put it back to the standard agent (the signed heartbeat above recorded a channel).
+    await prisma.endpoint.update({ where: { id: A.id }, data: { updateChannel: 'legacy', signedSeenAt: null, agentActions: [], agentSha256: null } });
+    // Another business's worker is never handed it.
+    const tokG = await mint(S.bobF, globex.id);
+    const G = computer('lw-globex-web');
+    const c = await claim({ token: tokG, managementId: G.managementId, hostname: G.name, platform: 'linux', agentSecret: G.secret });
+    G.id = c.body?.data?.endpoint?.id;
+    const gp = workerPoll(G);
+    check(c.status === 200 && gp.endpointId === G.id && gp.ran.length === 0, 'Globex\'s worker polls and is handed nothing of Acme\'s', JSON.stringify(gp).slice(0, 300));
+  }
+  {
+    const out = workerPoll(A);
+    const r = out.ran?.[0];
+    check(out.endpointId === A.id && r?.jobId === jobId && r.outcome === 'succeeded', 'the worker took it, verified it (signature, catalog, target, window, artifact, approvals, revocations) and ran it', JSON.stringify(out).slice(0, 500));
+    check(r?.linuxHealth?.pm === 'dpkg' && r.linuxHealth.pmLock === 'free' && r.linuxHealth.pmDbOk === true && !!r.signed, 'its result carries what it read, signed by the computer', JSON.stringify(r?.linuxHealth).slice(0, 200));
+    check(out.reported === 1 && out.acked === 1, 'and reported it on the same run (a second poll), acknowledged', JSON.stringify({ reported: out.reported, acked: out.acked }));
+    const t = await prisma.actionTarget.findFirst({ where: { jobId } });
+    const job = await prisma.actionJob.findUnique({ where: { id: jobId } });
+    check(t?.status === 'SUCCEEDED' && t.result?.linuxHealth?.kernel === HEALTH.kernel && job?.status === 'SUCCEEDED', 'recorded SUCCEEDED, with the health facts', JSON.stringify({ t: t?.status, j: job?.status }));
+    const again = workerPoll(A);
+    check(again.ran.length === 0, 'it is not handed again once its result is in');
+    const v = await req('GET', `/actions/${jobId}`, { s: S.owen, business: acme.id });
+    check(v.status === 200 && JSON.stringify(v.body).includes('linuxHealth'), 'the job view carries the facts for the console');
+  }
+  section('A worker that is not the published build is not offered a plan');
+  {
+    await poll(A, { workerSha256: 'f'.repeat(64) });
+    const r = await req('POST', `/endpoints/${A.id}/actions`, { s: S.owenF, business: acme.id, body: { actionId: 'linux.health.check', version: 1, params: {}, reason: 'stale build' } });
+    check(r.status === 409 && /currently published/.test(JSON.stringify(r.body)), 'refused: it would refuse the plan itself', msg(r));
+  }
+  section('Windows is unchanged');
+  {
+    const cat = (await req('GET', `/actions/catalog?endpointId=${win.id}`, { s: S.owen, business: acme.id })).body?.data;
+    const ids = (cat?.actions ?? []).map((x) => `${x.id}@${x.version}`);
+    check(ids.length === 15 && ids[14] === 'linux.health.check@1' && cat.actions[14].platform === 'linux' && cat.actions.slice(0, 14).every((x) => x.platform === 'windows'), 'the catalog: the fourteen Windows actions, then the Linux health check, each with its platform', JSON.stringify(ids));
+    const h = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: win.rid, agentSecret: win.secret, platform: 'Windows' } });
+    check(h.status === 200 && h.body?.data?.authenticated === true, 'a Windows heartbeat by RustDesk ID authenticates as before', msg(h));
+  }
+}
+
+async function cleanup() {
+  await stop('api'); await stop('signer');
+  try {
+    if (created.businesses.length) {
+      await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.deploymentKey.deleteMany({ where: { customerId: { in: created.businesses } } });
+      const eps = await prisma.endpoint.findMany({ where: { customerId: { in: created.businesses } }, select: { id: true } });
+      const ids = eps.map((e) => e.id);
+      await prisma.deviceClaimToken.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.endpointInventory.deleteMany({ where: { endpointId: { in: ids } } });
+      await prisma.endpointCommand.deleteMany({ where: { endpointId: { in: ids } } });
+      await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: ids } } });
+      await prisma.endpoint.deleteMany({ where: { id: { in: ids } } });
+      await prisma.membership.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.customer.deleteMany({ where: { id: { in: created.businesses } } });
+    }
+    if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } });
+  } catch (e) { console.error('cleanup:', e.message); }
+  await prisma.$disconnect();
+  rmSync(work, { recursive: true, force: true });
+}
+
+all().catch((e) => { fail++; failures.push(`crashed: ${e.stack ?? e}`); console.error(e); if (kids.api) console.error(kids.api.log.slice(-2500)); if (kids.signer) console.error(kids.signer.log.slice(-1500)); })
+  .finally(async () => {
+    await cleanup();
+    console.log(`\n${fail ? '\x1b[31m' : '\x1b[32m'}${pass} passed, ${fail} failed\x1b[0m`);
+    if (failures.length) { for (const f of failures) console.log(`  - ${f}`); process.exit(1); }
+  });

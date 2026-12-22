@@ -1,0 +1,25 @@
+{
+ "source": "Command output transcribed by hand from apk-tools output formats (apk list --upgradable, apk policy, apk upgrade --simulate, apk update), NOT recorded. os-release, world and repositories under root/ are recorded from the alpine:3.25 image (library/alpine:3.25, amd64 manifest sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1). Overlay: a simulation that purges a package.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/sbin/apk",
+    "upgrade",
+    "--simulate"
+   ],
+   "exit": 0,
+   "out": "out/sim.txt"
+  },
+  {
+   "argv": [
+    "/sbin/apk",
+    "--no-network",
+    "policy",
+    "libcrypto3"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  }
+ ]
+}

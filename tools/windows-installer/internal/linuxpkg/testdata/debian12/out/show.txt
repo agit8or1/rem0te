@@ -1,0 +1,40 @@
+Package: libc6
+Version: 2.36-9+deb12u7
+Architecture: amd64
+Size: 2757936
+
+Package: libc-bin
+Version: 2.36-9+deb12u7
+Architecture: amd64
+Size: 609748
+
+Package: tzdata
+Version: 2025b-0+deb12u1
+Architecture: all
+Size: 257716
+
+Package: openssh-client
+Version: 1:9.2p1-2+deb12u4
+Architecture: amd64
+Size: 991820
+
+Package: linux-image-6.1.0-21-amd64
+Version: 6.1.90-1
+Architecture: amd64
+Size: 69041260
+
+Package: linux-image-amd64
+Version: 6.1.90-1
+Architecture: amd64
+Size: 1484
+
+Package: docker-ce-cli
+Version: 5:26.1.4-1~debian.12~bookworm
+Architecture: amd64
+Size: 14646724
+
+Package: nginx
+Version: 1.22.1-9+deb12u1
+Architecture: amd64
+Size: 527700
+

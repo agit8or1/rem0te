@@ -482,6 +482,16 @@
       "review": "2027-06-16"
     },
     {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/linuxpkg/runner.go",
+      "count": 1,
+      "reason": "Absolute or fixed program, argument array, no shell: the Linux package library's one process start (ExecRunner.Run), an executable from the compiled-in absolute-path allowlist that must be a root-owned file nobody else can write, with arguments that are literals or validated package, version and architecture tokens, re-checked by buildCmd before it runs (§259).",
+      "evidence": "Added with the site in 0.257 (2026-12-21). §259 (check-security-invariants.mjs) holds the package to this one exec.CommandContext, after buildCmd, with CommandEnv, and to no sh, bash, -c or PATH lookup; runner_test.go (CI installer job) proves an argument full of shell syntax reaches the program as one literal argument and that a path outside the allowlist is refused. Inline: an absolute path from the compiled-in allowlist with validated arguments and no shell, re-checked by buildCmd above; held by §259 (0.257)",
+      "owner": "agit8or1",
+      "review": "2027-06-21"
+    },
+    {
       "tool": "trivy",
       "kind": "secrets",
       "rule": "gcp-service-account",
@@ -764,6 +774,16 @@
       "evidence": "Semgrep 1.189 with security-scans.yml's configuration, --verbose (2026-12-19): paths.skipped listed it as exceeded_size_limit; with --max-target-bytes 8000000 three JSON rules timed out on it. scripts/gen-basemap.mjs, which writes it, is scanned.",
       "owner": "agit8or1",
       "review": "2027-06-19"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/linuxhost/linuxhost.go",
+      "count": 1,
+      "reason": "The Linux management worker's one exec site (0.256, §258): a program from the compiled-in Programs list of absolute paths (/usr/bin/dpkg, /usr/bin/rpmdb, /usr/bin/systemctl or /bin/systemctl) with a fixed argument list (--audit, --verifydb, or is-enabled / is-active on a listed unit name), no shell, a fixed environment and a timeout.",
+      "evidence": "Reviewed when written in 0.256: §258's check in scripts/check-security-invariants.mjs holds that this is the only exec site in the worker and pins the program list and argument lists; internal/linuxhost/linuxhost_test.go records every argv a run makes and fails on any other. Not yet seen by the registry Semgrep run in CI (NOT RUN locally: the registry packs do not load in Semgrep 1.56).",
+      "owner": "agit8or1",
+      "review": "2027-06-21"
     }
   ]
 }

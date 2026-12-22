@@ -216,6 +216,37 @@ printable ASCII without `"` or `\`, host names to `A-Za-z0-9._-`, and the
 server strips control characters again from every device-reported name
 (`enrollment/device-text.ts`) on heartbeat and claim, for Windows too.
 
+### Headless and the Linux management worker (0.256)
+
+A Linux computer can be enrolled with **no RustDesk** (`--headless`): it is
+named by a management ID kept in `/etc/rem0te-agent.conf` (`MANAGEMENT_ID=`,
+`rm-` and 32 lower-case hex), which the agent reads with `sed` and sends in
+place of a RustDesk ID. Everything else above is the same: the same secret,
+the same three commands, the same read-only rules.
+
+<a id="the-linux-management-worker-0256"></a>
+**The Linux management worker** (`--worker`) is a separate, signed Go binary,
+`/usr/local/lib/rem0te/rem0te-linux-worker`, run by
+`rem0te-linux-worker.service`. The agent above stays read-only and keeps the
+heartbeat and the inventory; the worker only polls
+`POST /enrollment/worker/poll` with the device secret, is handed approved
+Linux plans for this computer and nothing else, verifies each one itself
+(the approval signature against keys from the signed release, the catalog,
+this computer's endpoint, enrolment identity and management ID or RustDesk
+ID, the window, its own build, the approvals, the signed pause and
+revocations), runs it once, and reports a signed result. Its state is in
+`/var/lib/rem0te-worker` (0700). Its one action in 0.256, **Check Linux
+health** (`linux.health.check@1`, low risk, read only), reports the boot id,
+kernel and uptime, free space and inodes on `/` and `/var`, whether a package
+manager holds its lock (from `/proc/locks` and the package manager's pid
+files; a lock is never taken, deleted or broken and no process is
+signalled), the package database's own read-only check (`dpkg --audit` or
+`rpmdb --verifydb`, skipped while a lock is held) and the automatic updaters
+that would compete with patching (unattended-upgrades, dnf-automatic,
+dnf5-automatic, PackageKit, transactional-update, YaST online update).
+Anything it cannot read is reported as unknown. Logs:
+`journalctl -u rem0te-linux-worker`.
+
 ### Removing the Linux agent
 
 ```bash
@@ -231,7 +262,9 @@ sudo rm -f /etc/systemd/system/rem0te-agent.timer /etc/systemd/system/rem0te-age
 sudo systemctl daemon-reload
 ```
 
-This removes the timer, the script, its config and the device secret; RustDesk
+The installer's `--uninstall` also stops and removes the Linux management
+worker (`rem0te-linux-worker.service`, its binary and `/var/lib/rem0te-worker`)
+when it was installed. This removes the timer, the script, its config and the device secret; RustDesk
 stays (`apt remove rustdesk`). Archive the device in Rem0te as well:
 re-installing later needs a new enrolment link, because the server still holds
 the old secret's hash. Logs while it is installed: `journalctl -u rem0te-agent`.

@@ -1,0 +1,11 @@
+<?xml version='1.0'?>
+<stream>
+<install-summary download-size="5242880" space-usage-diff="-1024" packages-to-change="2">
+<to-upgrade>
+<solvable type="package" name="libopenssl3" edition="3.1.4-150600.5.21.1" arch="x86_64" edition-old="3.1.4-150600.5.15.1" summary="" repository="repo-sle-update"/>
+</to-upgrade>
+<to-remove>
+<solvable type="package" name="openssl-1_1" edition="1.1.1w-150600.5.3.1" arch="x86_64" summary="" repository="@System"/>
+</to-remove>
+</install-summary>
+</stream>

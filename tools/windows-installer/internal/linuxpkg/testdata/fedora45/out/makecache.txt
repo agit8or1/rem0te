@@ -1,0 +1,3 @@
+Updating and loading repositories:
+Repositories loaded.
+Metadata cache created.

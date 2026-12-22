@@ -82,6 +82,14 @@ export interface CatalogAction {
   neverDirect?: true;
   /** 0.250: one sentence the approval page shows above everything else, as a destructive warning. */
   destructive?: string;
+  /**
+   * 0.256 (§258): 'linux' for an action of the Linux management worker
+   * (tools/windows-installer/cmd/rem0te-linux-worker). Its plans name the
+   * worker build as their artifact and are handed only to the worker's own
+   * poll; the Windows agent's catalog never contains one, and the worker's
+   * contains nothing else (Action.Linux in catalog.go).
+   */
+  platform?: 'linux';
   /** 0.79 (§89): how this action is undone, the same kind and action as the agent's catalog. */
   rollback: Rollback;
   /** 0.79 (§89): whether running it again for the same parameters is harmless, the same flag as the agent's Repeatable. */
@@ -867,7 +875,42 @@ export const UPDATE_UNINSTALL: CatalogAction = {
   repeat: { safe: true, why: 'The device reads its package list first: once the update is gone, a second run is refused as not found and runs nothing.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL];
+// ── The Linux management worker's health check (0.256, §258) ────────────────
+// Keep in step with tools/windows-installer/internal/action/linuxhealth.go
+// and catalog.go. The first and only action of the Linux worker in 0.256: it
+// reads and changes nothing, so it is low risk on any computer.
+
+/** Said wherever the action is offered or described. */
+export const LINUX_HEALTH_UNPROVEN = 'The Linux health check has been tested against a simulated Linux computer and recorded fixtures only; it has not yet run on a real Linux server.';
+/** The TUF targets the Linux worker is published as, by architecture. */
+export const LINUX_WORKER_TARGETS = { amd64: 'linux/amd64/rem0te-linux-worker', arm64: 'linux/arm64/rem0te-linux-worker' } as const;
+export type LinuxWorkerArch = keyof typeof LINUX_WORKER_TARGETS;
+
+export const LINUX_HEALTH_CHECK: CatalogAction = {
+  id: 'linux.health.check',
+  version: 1,
+  title: 'Check Linux health',
+  description: 'Reads this Linux computer\'s health before anything is changed on it: its boot id, kernel and uptime, free space and inodes on / and /var, whether a package manager holds its lock, the package database\'s own read-only check (dpkg --audit or rpmdb --verifydb), and the automatic updaters that could compete with patching (unattended-upgrades, dnf-automatic, PackageKit, transactional-update, YaST online update). Nothing is changed: no lock is taken, deleted or broken, and no process is signalled.',
+  params: z.object({}).strict(),
+  warnings: [
+    'This needs the Linux management worker on the computer (installed with the installer\'s --worker option). The read-only Rem0te agent cannot run it.',
+    'A fact the computer cannot read is reported as unknown, never as fine.',
+    LINUX_HEALTH_UNPROVEN,
+  ],
+  verification: 'The worker reports what it read and when; a lock is "held" only when /proc/locks or the package manager\'s pid file says so, and the database check reports its own exit status.',
+  doesNotProve: ['that updates would install cleanly', 'that the repositories are reachable', 'anything about the computer after the moment it was read'],
+  risk: () => 'low',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: true,
+  integration: false,
+  acknowledge: 'I understand that this reads the computer\'s health and changes nothing.',
+  rollback: { kind: 'read_only', how: 'Nothing to undo: the health check only reads.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'It only reads, so a second run changes nothing the first did not.' },
+};
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, LINUX_HEALTH_CHECK];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;
@@ -913,10 +956,13 @@ export const Target = z.object({
   businessName: z.string().max(120),
   hostname: z.string().max(64),
   deviceClass: z.string().max(32),
-  rustdeskId: z.string().regex(/^[0-9]{6,15}$/),
+  /** 0.256 (§258): empty for a headless Linux computer, which has no RustDesk; it is named by managementId instead. */
+  rustdeskId: z.union([z.string().regex(/^[0-9]{6,15}$/), z.literal('')]),
+  /** 0.256 (§258): a headless computer's management identity (common/management-id.ts), only on a Linux worker plan. */
+  managementId: z.string().regex(/^rm-[0-9a-f]{32}$/).optional(),
   /** sha256(device secret) — the agent recomputes it from its own state. */
   deviceSecretSha256: Hex64,
-}).strict();
+}).strict().refine((t) => (t.rustdeskId === '') !== (t.managementId === undefined), { message: 'a target is named by its RustDesk ID or its management ID, exactly one' });
 
 export const Approver = z.object({
   userId: Id,
@@ -931,8 +977,11 @@ export const Plan = z.object({
   schema: z.literal(PLAN_SCHEMA),
   jobId: z.string().regex(/^[a-f0-9]{32}$/),
   action: z.object({ id: z.string(), version: z.number().int().positive() }).strict(),
-  /** The signed agent build that may execute it (TUF target windows/rem0te-agent.exe). */
-  artifact: z.object({ target: z.literal('windows/rem0te-agent.exe'), sha256: Hex64 }).strict(),
+  /**
+   * The signed agent build that may execute it (TUF target windows/rem0te-agent.exe),
+   * or (0.256, §258) for a Linux action the Linux worker build for its architecture.
+   */
+  artifact: z.object({ target: z.enum(['windows/rem0te-agent.exe', LINUX_WORKER_TARGETS.amd64, LINUX_WORKER_TARGETS.arm64]), sha256: Hex64 }).strict(),
   params: z.record(z.string(), z.unknown()),
   targets: z.array(Target).min(1).max(MAX_TARGETS),
   requestedBy: z.object({ userId: Id, name: z.string().max(120), via: z.enum(['portal', 'clientst0r']) }).strict(),
@@ -997,7 +1046,13 @@ export function validatePlanAction(p: Plan): { ok: true; action: CatalogAction }
   const sp = scriptPlanProblem(p);
   if (sp) return { ok: false, reason: sp };
   if (p.targets.length > a.maxTargets) return { ok: false, reason: 'too_many_targets' };
-  const eps = new Set(p.targets.map((t) => t.endpointId)), rids = new Set(p.targets.map((t) => t.rustdeskId));
+  // 0.256 (§258): a Linux action names the Linux worker build and only a
+  // Windows action names the Windows agent; a Windows plan names every
+  // computer by its RustDesk ID, as before.
+  const linux = a.platform === 'linux';
+  if (linux !== p.artifact.target.startsWith('linux/')) return { ok: false, reason: 'artifact_mismatch' };
+  if (!linux && p.targets.some((t) => t.rustdeskId === '' || t.managementId !== undefined)) return { ok: false, reason: 'bad_targets' };
+  const eps = new Set(p.targets.map((t) => t.endpointId)), rids = new Set(p.targets.map((t) => `${t.rustdeskId}|${t.managementId ?? ''}`));
   if (eps.size !== p.targets.length || rids.size !== p.targets.length) return { ok: false, reason: 'duplicate_target' };
   const risk = a.risk(p.targets);
   if (p.policy.risk !== risk) return { ok: false, reason: 'risk_mismatch' };

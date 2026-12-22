@@ -29,9 +29,18 @@ export class CreateClaimTokenDto {
 }
 
 export class HeartbeatDto {
+  @IsOptional()
   @IsString()
   @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
-  rustdeskId!: string;
+  rustdeskId?: string;
+
+  // 0.256 (§258): a headless Linux computer is named by its management ID
+  // (`rm-` and 32 hex), never a made-up RustDesk ID. Exactly one of the two
+  // (common/management-id.ts deviceKeyOf); the service refuses both or neither.
+  @IsOptional()
+  @IsString()
+  @Matches(/^rm-[0-9a-f]{32}$/, { message: 'managementId must be rm- and 32 lower-case hex characters' })
+  managementId?: string;
 
   @IsOptional()
   @IsString()
@@ -179,9 +188,18 @@ export class HeartbeatDto {
  * EndpointInventoryService's sanitisers, which is where the real bounds live.
  */
 export class CommandResultDto {
+  @IsOptional()
   @IsString()
   @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
-  rustdeskId!: string;
+  rustdeskId?: string;
+
+  // 0.256 (§258): a headless Linux computer is named by its management ID
+  // (`rm-` and 32 hex), never a made-up RustDesk ID. Exactly one of the two
+  // (common/management-id.ts deviceKeyOf); the service refuses both or neither.
+  @IsOptional()
+  @IsString()
+  @Matches(/^rm-[0-9a-f]{32}$/, { message: 'managementId must be rm- and 32 lower-case hex characters' })
+  managementId?: string;
 
   @IsString()
   @Length(16, 128)
@@ -232,9 +250,18 @@ export class ClaimEndpointDto {
   // Same bounds as HeartbeatDto. This DTO had none, so a claim could register
   // any string as a RustDesk ID — and that string is later interpolated into
   // the Connect script a technician runs.
+  @IsOptional()
   @IsString()
   @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
-  rustdeskId!: string;
+  rustdeskId?: string;
+
+  // 0.256 (§258): a headless Linux computer is named by its management ID
+  // (`rm-` and 32 hex), never a made-up RustDesk ID. Exactly one of the two
+  // (common/management-id.ts deviceKeyOf); the service refuses both or neither.
+  @IsOptional()
+  @IsString()
+  @Matches(/^rm-[0-9a-f]{32}$/, { message: 'managementId must be rm- and 32 lower-case hex characters' })
+  managementId?: string;
 
   @IsOptional()
   @IsString()
@@ -332,9 +359,18 @@ export class AgentRemovedDto {
 
 /** Step 3: the CURRENT secret authenticates; only the new one's digest is sent. */
 export class RotateSecretProposeDto {
+  @IsOptional()
   @IsString()
   @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
-  rustdeskId!: string;
+  rustdeskId?: string;
+
+  // 0.256 (§258): a headless Linux computer is named by its management ID
+  // (`rm-` and 32 hex), never a made-up RustDesk ID. Exactly one of the two
+  // (common/management-id.ts deviceKeyOf); the service refuses both or neither.
+  @IsOptional()
+  @IsString()
+  @Matches(/^rm-[0-9a-f]{32}$/, { message: 'managementId must be rm- and 32 lower-case hex characters' })
+  managementId?: string;
 
   @IsString()
   @Length(16, 128)
@@ -348,9 +384,18 @@ export class RotateSecretProposeDto {
 
 /** Step 4: the NEW secret authenticates; at least 32 characters, as both agents make 43. */
 export class RotateSecretConfirmDto {
+  @IsOptional()
   @IsString()
   @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
-  rustdeskId!: string;
+  rustdeskId?: string;
+
+  // 0.256 (§258): a headless Linux computer is named by its management ID
+  // (`rm-` and 32 hex), never a made-up RustDesk ID. Exactly one of the two
+  // (common/management-id.ts deviceKeyOf); the service refuses both or neither.
+  @IsOptional()
+  @IsString()
+  @Matches(/^rm-[0-9a-f]{32}$/, { message: 'managementId must be rm- and 32 lower-case hex characters' })
+  managementId?: string;
 
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{32,128}$/, { message: 'agentSecret must be 32 to 128 URL-safe base64 characters' })
@@ -393,4 +438,53 @@ export class ChatReplyDto extends ChatDeviceAuthDto {
   @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) clientId!: string;
   // Generous here; chatText() applies the 2,000-character rule after CRLF and controls are normalised.
   @IsString() @Length(1, 8000) text!: string;
+}
+
+// ── The Linux management worker (0.256, §258) ──────────────────────────────
+
+/**
+ * POST /enrollment/worker/poll: the signed Linux worker asking for what is
+ * due, with the same device secret and name the sh agent uses. It reports
+ * itself (version, digest, architecture, the actions it implements) and the
+ * results of plans it ran. Not a heartbeat: liveness and inventory stay the
+ * sh agent's.
+ */
+export class WorkerPollDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
+  rustdeskId?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^rm-[0-9a-f]{32}$/, { message: 'managementId must be rm- and 32 lower-case hex characters' })
+  managementId?: string;
+
+  @IsString()
+  @Length(16, 128)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'agentSecret must be URL-safe base64' })
+  agentSecret!: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9._+-]{1,32}$/, { message: 'workerVersion must be a version' })
+  workerVersion!: string;
+
+  @IsString()
+  @Matches(/^[0-9a-f]{64}$/, { message: 'workerSha256 must be a lowercase hex SHA-256 digest' })
+  workerSha256!: string;
+
+  @IsIn(['amd64', 'arm64'])
+  arch!: 'amd64' | 'arm64';
+
+  @IsArray()
+  @ArrayMaxSize(32)
+  @IsString({ each: true })
+  @Matches(/^[a-z0-9.]{3,80}@[0-9]{1,3}$/, { each: true, message: 'actions must be id@version' })
+  actions!: string[];
+
+  // @Type(() => Object): see actionResults on HeartbeatDto.
+  @IsArray()
+  @ArrayMaxSize(20)
+  @Type(() => Object)
+  actionResults!: unknown[];
 }

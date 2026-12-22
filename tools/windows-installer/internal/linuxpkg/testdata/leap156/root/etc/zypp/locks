@@ -1,0 +1,9 @@
+type: package
+match_type: glob
+case_sensitive: on
+solvable_name: postgresql16
+
+type: package
+match_type: exact
+case_sensitive: on
+solvable_name: vlc

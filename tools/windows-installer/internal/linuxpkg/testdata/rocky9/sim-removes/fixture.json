@@ -1,0 +1,16 @@
+{
+ "source": "Command output transcribed by hand from DNF 4.14 / rpm 4.16 output formats (dnf repoquery --qf, dnf updateinfo list, dnf --assumeno, needs-restarting), NOT recorded. os-release, dnf.conf, protected.d and yum.repos.d under root/ are recorded from the rockylinux/rockylinux:9 image (amd64 manifest sha256:7b2eba7b6bf1c5c93f343c5f03a582e4e32ffd7c19187010c6aa2a848bce295a). Overlay: an upgrade that obsoletes one package and removes another.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/dnf",
+    "--assumeno",
+    "upgrade",
+    "openssl-libs-1:3.2.2-6.el9_5.x86_64"
+   ],
+   "exit": 1,
+   "out": "out/sim.txt"
+  }
+ ]
+}

@@ -1,0 +1,2 @@
+Name           Type     Severity Package                            Issued
+CVE-2026-10001 security Moderate openssl-libs-1:3.2.4-3.fc45.x86_64 2026-12-01 01:12:44

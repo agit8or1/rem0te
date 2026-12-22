@@ -424,8 +424,9 @@ check(
   // review.
   // 0.41 adds windows.software.remove (§ 59); 0.45 windows.service.control
   // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
-  // 0.252 windows.update.uninstall (§253).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
+  // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
+  // worker's linux.health.check (§258), the one Linux action.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -504,8 +505,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 12 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 13 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -8067,7 +8068,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 }
 
 // ── §89 (0.79): every catalog action declares rollback and repeatability ──────
-//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252) says how it is undone (a
+//     Roadmap 2.1. Each of §14's actions (thirteen from 0.250, fourteen from 0.252, fifteen from 0.256) says how it is undone (a
 //     closed kind: none, inverse with the action that undoes it, or
 //     read_only) and whether a second run with the same parameters is
 //     harmless. Both are data in the closed catalog on both sides, and the
@@ -8084,7 +8085,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -13464,7 +13465,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.152 (§144): a scheduled third-party export reaches VulnAppsService.export, the view's own read.
       // 0.156 (§148): the Security & Compliance PDF reaches VulnAppsService.reportSection, the same read, for its third-party section.
       // 0.157 (§149): vuln-distro.ts (pure) imports vuln-apps for the product key and the device type.
-      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`].includes(f))
+      // 0.258.1 (owner decision 2026-12-21): the Linux update inventory reaches VulnAppsService.forDevice, the device view's own scoped read, for the distribution's fixed-in-installed verdicts.
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`, `${SRC}/linux-updates/linux-updates.service.ts`].includes(f))
       && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
     `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
   const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
@@ -20896,6 +20898,261 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.slice(md.indexOf('§257 (0.255)'), md.indexOf('§257 (0.255)') + 5000).includes('**No curated application has been installed on a real Windows computer, and the Authenticode check has never run on Windows.**'),
     'ci.yml / docs');
   console.log('\n§257 Curated applications: publisher verified on the device, a closed request, untested in words (0.255)');
+}
+
+{
+  // §258 (0.256): headless Linux enrolment and the Linux management worker (linux.headless-enrolment,
+  // linux.management-worker, linux.health-check). The read-only sh agent still never acts; the signed Go
+  // worker runs catalog actions only, through internal/action, and no shell; a headless computer is named
+  // by a management ID (never a made-up RustDesk ID), and a Linux plan's target binds its endpoint, its
+  // enrolment identity and that name.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer';
+  const goFilesIn = (d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).map((f) => `${d}/${f}`);
+  // 1. The sh agent still never acts.
+  const shCode = shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts');
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const asvc = strip(read('apps/api/src/actions/actions.service.ts'));
+  const fh = asvc.slice(asvc.indexOf('  async forHeartbeat('), asvc.indexOf('  async forWorker('));
+  check('§258: the read-only Linux agent still never acts: one curl, no envelope, action, worker or poll in its text, the same three command names',
+    (shCode.match(/\bcurl -/g) ?? []).length === 1 && !/envelope|actions|worker|\/poll\b|rem0te-linux-worker/i.test(shCode) && posixResponseReadsOk(shCode)
+      && /grep -oE '\\\{"id":"\[A-Za-z0-9_-\]\{1,64\}","type":"\(INVENTORY_REFRESH\|UPDATE_SCAN\|EVENT_LOG_QUERY\)"'/.test(shCode),
+    'linux-agent.ts / posix-agent.ts');
+  check('§258: a heartbeat is never handed a Linux plan; only the worker\'s own poll is, through the one delivery path',
+    /const kind = channel === 'linux_worker' \? \{ startsWith: 'linux\.' \} : \{ not: \{ startsWith: 'linux\.' \} \};/.test(fh) && /job: \{ status: \{ in: LIVE_JOB \}, actionId: kind \}/.test(fh)
+      && /async forWorker\(endpointId: string, now = new Date\(\)\) \{\s*return this\.forHeartbeat\(endpointId, now, 'linux_worker'\);/.test(asvc)
+      && /if \(dto\.updateChannel === 'signed'\) actions = await this\.actions\.forHeartbeat\(node\.endpointId\);/.test(enr)
+      && (enr.match(/this\.actions\.forWorker\(/g) ?? []).length === 1 && !/forHeartbeat\([^)]*'linux_worker'/.test(enr),
+    'actions.service.ts forHeartbeat / forWorker; enrollment.service.ts');
+  const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
+  check('§258: the worker\'s poll authenticates by the device secret first, is Linux only, records only what the worker says about itself, and moves no liveness',
+    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'isLinuxPlatform(ep.platform)', 'linuxWorkerSeenAt: new Date()', 'isUnassigned(ep)', 'this.actions.forWorker(ep.id)')
+      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp),
+    'EnrollmentService.workerPoll');
+  // 2. The worker runs only catalog actions, through internal/action.
+  const goCat = read(`${W}/internal/action/catalog.go`);
+  const goAct = read(`${W}/internal/action/action.go`);
+  const lwk = strip(read(`${W}/internal/linuxworker/worker.go`));
+  const linuxEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).filter((e) => /\bLinux: true\b/.test(e));
+  check('§258: the worker\'s catalog is exactly linux.health.check@1, closed, low risk, read only; the Windows agent and the worker refuse each other\'s actions',
+    linuxEntries.length === 1 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+      && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
+      && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
+      && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
+    'internal/action/catalog.go / action.go');
+  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else',
+    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art\}/.test(lwk)
+      && /if !jobRE\.MatchString\(a\.JobID\) \|\| len\(a\.Envelope\) == 0 \|\| len\(a\.Envelope\) > maxEnvelope \{/.test(lwk),
+    'internal/linuxworker/worker.go');
+  // 3. No shell in the worker.
+  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`];
+  const execSites = workerGo.flatMap((f) => [...strip(read(f)).matchAll(/exec\.Command(?:Context)?\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`));
+  const lh = strip(read(`${W}/internal/linuxhost/linuxhost.go`));
+  const progs = (lh.match(/var Programs = map\[string\]\[\]string\{([\s\S]*?)\n\}/) ?? [])[1] ?? '';
+  check('§258: no shell anywhere in the worker: one exec site, of a program from a compiled-in list of absolute paths, with fixed arguments',
+    workerGo.length >= 5 && JSON.stringify(execSites) === JSON.stringify([`${W}/internal/linuxhost/linuxhost.go: ctx, exe, args...`])
+      && !workerGo.some((f) => /"\/bin\/(?:ba|da|z)?sh"|"(?:ba|da|z)?sh"|"-c"|os\.StartProcess|syscall\.Exec/.test(strip(read(f))))
+      && JSON.stringify([...progs.matchAll(/"([a-z]+)":\s*\{([^}]*)\}/g)].map((m) => [m[1], [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])]))
+        === JSON.stringify([['dpkg', ['/usr/bin/dpkg']], ['rpmdb', ['/usr/bin/rpmdb']], ['systemctl', ['/usr/bin/systemctl', '/bin/systemctl']]])
+      && /argsDpkgAudit\s+= \[\]string\{"--audit"\}/.test(lh) && /argsRpmVerifyDB = \[\]string\{"--verifydb"\}/.test(lh)
+      && /if \(verb != "is-enabled" && verb != "is-active"\) \|\| !unitRE\.MatchString\(unit\) \{/.test(lh)
+      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)),
+    `exec sites: ${JSON.stringify(execSites)}`);
+  check('§258: the health check never takes, deletes or breaks a lock and signals nothing: locks are read from /proc/locks and pid files',
+    !/os\.Remove|unix\.Flock|syscall\.Flock|F_SETLK|F_OFD_SETLK|\.Kill\(|unix\.Kill|syscall\.Kill|os\.WriteFile|os\.Create\(/.test(lh) && /h\.read\("\/proc\/locks", 1<<20\)/.test(lh),
+    'internal/linuxhost/linuxhost.go');
+  // 4. The headless target binding.
+  const ww = strip(read(`${W}/internal/action/worker.go`));
+  check('§258: a Linux plan\'s target binds the endpoint id, the enrolment identity and exactly one name (RustDesk ID or management ID); Windows is unchanged',
+    /if t\.EndpointID == w\.EndpointID && t\.RustdeskID == rid && t\.ManagementID == w\.ManagementID && strings\.EqualFold\(t\.DeviceSecretSHA256, sec\) \{\s*return nil/.test(ww)
+      && /if \(rid == ""\) == \(w\.ManagementID == ""\) \|\| \(w\.ManagementID != "" && !ManagementIDRE\.MatchString\(w\.ManagementID\)\) \{/.test(ww)
+      && /if !endpointIDRE\.MatchString\(w\.EndpointID\) \{/.test(ww)
+      && inOrder(goAct, 'if o.Worker != nil {', 'o.Worker.targetRefusal(p.Targets, rid, sec, err)', '} else {', 'if err != nil || rid == "" || sec == "" {', 'if t.RustdeskID == rid && strings.EqualFold(t.DeviceSecretSHA256, sec) {')
+      && /artifact := "windows\/rem0te-agent\.exe"\s*if o\.Worker != nil \{\s*artifact = o\.Worker\.ArtifactTarget\s*\}/.test(goAct),
+    'internal/action/worker.go / action.go');
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  check('§258: the portal and the signer: a headless target has an empty RustDesk ID and a management ID, never both or neither; a Linux action names the worker build, a Windows one the Windows agent',
+    /rustdeskId: z\.union\(\[z\.string\(\)\.regex\(\/\^\[0-9\]\{6,15\}\$\/\), z\.literal\(''\)\]\),/.test(tsCat) && /managementId: z\.string\(\)\.regex\(\/\^rm-\[0-9a-f\]\{32\}\$\/\)\.optional\(\),/.test(tsCat)
+      && /\.refine\(\(t\) => \(t\.rustdeskId === ''\) !== \(t\.managementId === undefined\)/.test(tsCat)
+      && /if \(linux !== p\.artifact\.target\.startsWith\('linux\/'\)\) return \{ ok: false, reason: 'artifact_mismatch' \};/.test(tsCat)
+      && /if \(!linux && p\.targets\.some\(\(t\) => t\.rustdeskId === '' \|\| t\.managementId !== undefined\)\) return \{ ok: false, reason: 'bad_targets' \};/.test(tsCat),
+    'apps/api/src/actions/catalog.ts');
+  // 5. Never a made-up RustDesk ID.
+  const mig = read('apps/api/prisma/migrations/0202_headless_identity_linux_worker/migration.sql');
+  check('§258: the management ID is its own column, of its own shape, and every node has a name; an unknown management ID never lands in the pool',
+    /CHECK \("rustdeskId" IS NOT NULL OR "managementId" IS NOT NULL\)/.test(mig) && /CHECK \("managementId" IS NULL OR "managementId" ~ '\^rm-\[0-9a-f\]\{32\}\$'\)/.test(mig)
+      && /if \(key\.managementId !== undefined\) \{\s*await this\.auditRejected\(null, null, label, 'management_id_unknown'\);\s*throw new UnauthorizedException/.test(enr)
+      && (enr.match(/deviceKeyOf\(dto\)/g) ?? []).length >= 6,
+    'migration 0202 / enrollment.service.ts');
+  // 6. The release and the installer.
+  const pub = read('deploy/release/rem0te-signed-publish');
+  const pi = read('apps/api/src/public/posix-installers.ts');
+  const boot = read('tools/posix-installer/rem0te-install-verified.sh');
+  check('§258: the worker is published as signed targets for amd64 and arm64 with the owner\'s root built in, and installed only with its signed digest',
+    /-add "linux\/amd64\/rem0te-linux-worker=\$BUILD\/out\/rem0te-linux-worker-amd64" -custom "linux\/amd64\/rem0te-linux-worker=\$custom"/.test(pub)
+      && /-add "linux\/arm64\/rem0te-linux-worker=\$BUILD\/out\/rem0te-linux-worker-arm64" -custom "linux\/arm64\/rem0te-linux-worker=\$custom"/.test(pub)
+      && /grep -Fq "\$ROOT_B64" "\$BUILD\/out\/rem0te-linux-worker-\$warch" \|\| die/.test(pub)
+      && /if \[ "\\\$\{W_GOT\}" != "\\\$\{W_SHA\}" \]; then/.test(pi) && pi.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') < pi.indexOf('install -m 0755 -o root -g root "\\${W_DIR}/rem0te-linux-worker"')
+      && /WK_SHA=\$\(jget "\$WORK\/targets\.flat" "signed\|targets\|\$WK_NAME\|hashes\|sha256"\)/.test(boot) && /only "\$WK_SHA" "\$HEX" 64 64 \|\| die/.test(boot),
+    'rem0te-signed-publish / posix-installers.ts / rem0te-install-verified.sh');
+  const md = read('docs/security-invariants.md');
+  check('§258: CI runs unit-linux-worker and the Go tests, run-e2e.sh runs e2e-linux-worker; the paragraph says no real Linux server has run it',
+    /run: node apps\/api\/scripts\/unit-linux-worker\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && /func TestWorkerRefusesAPlanForAnotherComputer\(/.test(read(`${W}/internal/action/worker_test.go`))
+      && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 6000).includes('**No real Linux server has enrolled headless or run the worker.**'),
+    'ci.yml / run-e2e.sh / worker_test.go / docs');
+  console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
+}
+
+{
+  // §259 (0.257): the Linux package library (pm.linux-pkg-library). No shell, an absolute-path allowlist, the programme's token
+  // rules, simulated removals refused, unknown kept null, and a real-distro job that is honest about having run.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const dir = 'tools/windows-installer/internal/linuxpkg';
+  const srcFiles = readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'));
+  const src = Object.fromEntries(srcFiles.map((f) => [f, strip(read(`${dir}/${f}`))]));
+  const all = Object.values(src).join('\n');
+  const shellHits = srcFiles.filter((f) => /"\/bin\/(ba|da|a)?sh"|"(ba|da|a)?sh"|"-c"|exec\.LookPath|exec\.Command\(|syscall\.Exec|os\.StartProcess|syscall\.ForkExec/.test(src[f]));
+  check('§259: no shell in linuxpkg: no sh/bash, no -c, no PATH lookup, and exec.CommandContext only once, in ExecRunner.Run, after the argv is re-checked',
+    srcFiles.length >= 10 && shellHits.length === 0 && (all.match(/exec\.CommandContext\(/g) ?? []).length === 1
+      && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?exec\.CommandContext\(ctx, c\.Path, c\.Args\.\.\.\)/.test(src['runner.go'] ?? '')
+      && /cmd\.Env = CommandEnv\(r\.Sys, c\.Install\)/.test(src['runner.go'] ?? ''),
+    `${dir} (${shellHits.join(', ')})`);
+  const tools = src['tools.go'] ?? '';
+  const pathMap = tools.slice(tools.indexOf('var ToolPaths = map[Tool][]string{'), tools.indexOf('\n}', tools.indexOf('var ToolPaths')));
+  const paths = [...pathMap.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const badPaths = paths.filter((p) => !p.startsWith('/') || p.includes('..') || /\/(sh|bash|dash|ash|zsh|busybox|env|sudo|su|pct|lxc-attach|nsenter|chroot|xargs|doas|pkexec)$/.test(p));
+  check('§259: every tool is an absolute path from the compiled-in allowlist, none a shell or a command runner, resolved only as a root-owned file nobody else can write',
+    paths.length >= 18 && badPaths.length === 0
+      && /if fi\.UID > 0 \|\| fi\.Mode&\(fs\.FileMode\(0o022\)\) != 0 \{\s*continue/.test(tools)
+      && /for _, a := range ToolPaths\[t\] \{\s*if a == p \{\s*allowed = true/.test(src['runner.go'] ?? '')
+      && /if a == "" \|\| len\(a\) > 512 \|\| strings\.ContainsAny\(a, "\\x00\\n\\r"\) \{/.test(src['runner.go'] ?? ''),
+    `${dir}/tools.go (${badPaths.join(', ')})`);
+  const tok = src['tokens.go'] ?? '';
+  const argvBuilders = ['apt.go', 'dnf.go', 'zypper.go', 'apk.go'].map((f) => [f, src[f] ?? '']);
+  check('§259: the programme\'s token rules, and a plan\'s value reaches an install or download argv only through NewPkgSpec',
+    tok.includes('pkgNameRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$`)')
+      && tok.includes('versionRE  = regexp.MustCompile(`^[A-Za-z0-9.+:~_-]{1,128}$`)')
+      && tok.includes('ctidRE     = regexp.MustCompile(`^[1-9][0-9]{2,8}$`)')
+      && /if !ValidPackageName\(name\) \{\s*return PkgSpec\{\}, &TokenError/.test(tok)
+      && argvBuilders.every(([, t]) => {
+        const i = t.indexOf(') InstallArgv(');
+        const body = t.slice(i, t.indexOf('\n}\n', i));
+        return i > 0 && (/NewPkgSpec\(/.test(body) || /OpSpecs\(ops\)|OpArgs\(ops\)/.test(body));
+      })
+      && (all.match(/PkgSpec\{name:/g) ?? []).length === 1,
+    `${dir}/tokens.go and the argv builders`);
+  const sims = argvBuilders.map(([f, t]) => [f, t.slice(t.indexOf(') Simulate('), t.indexOf('\n}\n', t.indexOf(') Simulate(')))]);
+  const adapter = src['adapter.go'] ?? '';
+  const txn = src['txn.go'] ?? '';
+  check('§259: a simulated removal is refused: every adapter\'s Simulate ends in checkSim, which refuses removals and any op but upgrade or install; NewManifest and Verify refuse removals again',
+    sims.every(([, b]) => /return checkSim\(sim, unexpected\)\s*$/.test(b.trim()))
+      && /if len\(s\.Removals\) > 0 \{\s*return s, &SimError\{Code: ErrSimulationRemoves/.test(adapter)
+      && /if len\(unexpected\) > 0 \{[\s\S]*?Code: ErrSimulationOp/.test(adapter)
+      && /if len\(sim\.Removals\) > 0 \{\s*return Manifest\{\}, &SimError\{Code: ErrSimulationRemoves/.test(txn)
+      && /if len\(m\.Removals\) > 0 \{\s*return &SimError\{Code: ErrSimulationRemoves/.test(txn)
+      && /case "install":\s*default:\s*return nil, fmt\.Errorf\("%s: operation %q", ErrSimulationOp/.test(adapter)
+      && (all.match(/force-confold/g) ?? []).length === 1 && /"--no-remove", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade"/.test(src['apt.go'] ?? ''),
+    `${dir} Simulate / checkSim / NewManifest`);
+  const types = src['types.go'] ?? '';
+  check('§259: unknown is null: security, severity, reboot and restart are nullable; APK never claims security; SecurityOnly counts unknown; an unreadable lock or disk is refused',
+    /Security\s+\*bool\s+`json:"security"`/.test(types) && /Severity\s+\*string\s+`json:"severity"`/.test(types)
+      && /Required\s+\*bool\s+`json:"required"`/.test(types) && /RestartServices \[\]string\s+`json:"restartServices"`/.test(types)
+      && !/Security = ptr\(/.test(src['apk.go'] ?? '') && /Security: "none"/.test(src['apk.go'] ?? '')
+      && /case u\.Security == nil:\s*unknown\+\+/.test(adapter)
+      && /unknown = "\/proc\/locks"/.test(src['locks.go'] ?? '') && !/os\.Remove|syscall\.Kill|\.Kill\(|Flock\(|FcntlFlock|O_WRONLY|O_RDWR/.test(src['locks.go'] ?? '')
+      && /default:\s*out = append\(out, ScanError\{ErrLockUnknown/.test(src['health.go'] ?? '') && /ScanError\{ErrDiskUnknown/.test(src['health.go'] ?? ''),
+    `${dir} types / apk / locks / health`);
+  const wf = read('.github/workflows/linux-packages.yml');
+  const images = [...wf.matchAll(/^\s+image: (\S+)$/gm)].map((m) => m[1]);
+  const ci = read('.github/workflows/ci.yml');
+  const real = read(`${dir}/real_test.go`);
+  const md = read('docs/security-invariants.md');
+  check('§259: CI runs the unit tests (installer job, named); linux-packages.yml runs the linuxpkg_real tests in eight official images pinned by digest, guarded to containers, through check-result; the docs say it has not run on GitHub',
+    /internal\/linuxpkg\/version_test\.go/.test(ci) && /apt_test\.go, dnf_test\.go, zypper_test\.go, apk_test\.go/.test(ci)
+      && images.length === 8 && images.every((i) => /@sha256:[0-9a-f]{64}$/.test(i))
+      && ['debian:12@', 'ubuntu:24.04@', 'ubuntu:22.04@', 'rockylinux/rockylinux:9@', 'almalinux:9@', 'fedora:45@', 'opensuse/leap:15.6@', 'alpine:3.25@'].every((p) => images.some((i) => i.startsWith(p)))
+      && /go test -c -tags linuxpkg_real/.test(wf) && /node scripts\/check-result\.mjs --check "linuxpkg-real-\$NAME"/.test(wf) && /-e LINUXPKG_REAL_CONTAINER=1/.test(wf)
+      && /^\/\/go:build linuxpkg_real && linux$/m.test(real) && /os\.Getenv\("LINUXPKG_REAL_CONTAINER"\) != "1" \|\| os\.Getuid\(\) != 0/.test(real) && /"\/\.dockerenv"/.test(real)
+      && md.includes('§259 (0.257)') && md.slice(md.indexOf('§259 (0.257)'), md.indexOf('§259 (0.257)') + 6000).includes('**The real-distro job has not run on GitHub yet.**'),
+    'ci.yml / linux-packages.yml / real_test.go / docs');
+  console.log('\n§259 Linux package library: no shell, allowlisted paths, validated tokens, removals refused, unknown kept null (0.257)');
+}
+
+{
+  // §260 (0.258): the Linux update inventory, approval rules and package approvals (pm.linux-scan-ingest,
+  // pm.linux-update-inventory, pm.linux-approval-rules, pm.linux-package-approvals). The worker's scan is
+  // verified under the key pinned for the computer's enrolment identity, in the one file that holds the
+  // device statement prefixes; unknown is never compliant; an approval binds its exact version and is never
+  // the requester's own; kernel, protected and essential packages and unknown security are never approved
+  // by a rule; the read-only agent's scan never claims security and never replaces a signed inventory; and
+  // the console draws no install, scan or restart control.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const dr = read('apps/api/src/actions/device-result.ts');
+  const lu = strip(read('apps/api/src/linux-updates/linux-updates.ts'));
+  const svc = strip(read('apps/api/src/linux-updates/linux-updates.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0203_linux_update_inventory/migration.sql');
+  const ui = read('apps/web/components/patching/linux-updates.tsx');
+  const others = walk('apps/api/src').concat(walk('apps/web')).filter((f) => !f.endsWith('actions/device-result.ts') && !f.endsWith('lib/docs-content.generated.ts') && read(f).includes('rem0te-device-linux-scan-v1'));
+  const open = dr.slice(dr.indexOf('export function openLinuxScan('), dr.indexOf('export function linuxScanClaimedKey('));
+  check('§260: the Linux scan prefix is only in device-result.ts, and a scan is verified under the pinned key, never the key it names',
+    /const LINUX_SCAN_PREFIX = 'rem0te-device-linux-scan-v1\\n';/.test(dr) && others.length === 0
+      && /if \(env\.data\.key !== trustedKey\) return \{ ok: false, code: 'scan_wrong_device'/.test(open) && /const pub = publicKey\(trustedKey\);/.test(open) && !/publicKey\(env\.data\.key\)/.test(open)
+      && /Buffer\.from\(LINUX_SCAN_PREFIX, 'utf8'\)/.test(open),
+    others.length ? `the prefix appears in ${others.join(', ')}` : 'device-result.ts openLinuxScan');
+  const ing = svc.slice(svc.indexOf('  async ingest('), svc.indexOf('  private async replacePackages('));
+  check('§260: ingest authenticates the device secret first, then checks the pin, verifies, and binds the statement to the device and its enrolment identity; a new pin is audited in the same transaction',
+    inOrder(ing, 'IngestBody.safeParse(raw)', 'this.secretMatches(node.agentSecretHash, b.data.agentSecret)', 'identityDigest(node.agentSecretHash, node.enrolmentSecretSha256)', 'linuxScanClaimedKey(b.data.signed)',
+      "if (pinned && claimed !== pinned) return refuse(409, 'scan_key_changed'", 'openLinuxScan(b.data.signed, pinned ?? claimed)', 'parseLinuxScan(opened.bytes, { endpointId, identity }, now)',
+      "return refuse(409, 'scan_not_newer'", 'this.prisma.$transaction(', "action: 'LINUX_SCAN_KEY_PINNED'")
+      && /if \(s\.endpointId !== expect\.endpointId \|\| s\.identity !== expect\.identity\) return \{ ok: false, code: 'scan_wrong_device'/.test(lu),
+    'linux-updates.service.ts ingest / linux-updates.ts parseLinuxScan');
+  const comp = lu.slice(lu.indexOf('export function linuxCompliance('), lu.indexOf('// ── Approval rules'));
+  check('§260: unknown is never compliant: no scan, a failed or stale scan, a failed or unknown refresh, unknown security (and the read-only agent) and an unknown restart each make the state unknown',
+    /if \(!inv\) add\('no_scan', true\);/.test(comp) && /if \(!inv\.scanOk\) add\('scan_failed', true\);/.test(comp) && /add\('scan_stale', true\)/.test(comp)
+      && /if \(inv\.refreshOk === false\) add\('refresh_failed', true\);\s*else if \(inv\.refreshOk === null\) add\('refresh_unknown', true\);/.test(comp)
+      && /if \(inv\.source !== 'worker_signed' \|\| inv\.securityCoverage !== 'full' \|\| updates\.some\(\(u\) => u\.security === null\)\) add\('security_unknown', true\);/.test(comp)
+      && /if \(inv\.rebootRequired === null\) add\('reboot_unknown', true\);/.test(comp)
+      && /const state: LinuxCompliance\['state'\] = reasons\.length === 0 \? 'compliant' : unknown \? 'unknown' : 'not_compliant';/.test(comp) && /compliant: state === 'compliant'/.test(comp),
+    'linux-updates.ts linuxCompliance');
+  const dec = lu.slice(lu.indexOf('export function inForce('), lu.indexOf('// ── Requests and decisions by people'));
+  const ref = lu.slice(lu.indexOf('export function itemRefusal('));
+  const dcd = svc.slice(svc.indexOf('  async decide('), svc.indexOf('  async revoke('));
+  check('§260: an approval binds the exact version and repository; a request or decision naming another version is refused; every write names the current candidate',
+    /if \(a\.version !== version \|\| a\.repo !== repo\) return false;/.test(dec) && /records\.find\(\(a\) => inForce\(a, u\.candidate, u\.repo, now\)\)/.test(dec)
+      && /if \(item\.version !== cur\.candidate\) return \{ code: 'version_changed'/.test(ref)
+      && /version: w\.pkg\.candidate, repo: w\.pkg\.repo/.test(dcd) && /where: \{ id: w\.record\.id, status: 'requested', version: w\.pkg\.candidate \}/.test(dcd),
+    'linux-updates.ts inForce / itemRefusal; linux-updates.service.ts decide');
+  check('§260: no self-approval: an approval answers a request by someone else (the API and a database CHECK); approving and requesting are separate permissions',
+    /if \(!cur\.record \|\| cur\.record\.status !== 'requested'\) return \{ code: 'not_requested'/.test(ref) && /if \(cur\.record\.requestedById === who\.userId\) return \{ code: 'self_approval'/.test(ref)
+      && /CONSTRAINT "LinuxPackageApproval_no_self_approval" CHECK \("status" <> 'approved' OR \("requestedById" IS NOT NULL AND "decidedById" IS NOT NULL AND "requestedById" <> "decidedById"/.test(sql)
+      && inOrder(dcd, "if (v.action === 'request') {", 'this.requestRefusal(actor, e.id)', '} else {', 'this.approverRefusal(actor, customerId, rs.rules)')
+      && /return this\.acl\.canOnEndpoint\(a, endpointId, \[CAP\.COMPUTERS_VIEW, CAP\.ACTIONS_REQUEST\]\)/.test(svc),
+    'linux-updates.ts itemRefusal / migration 0203 / linux-updates.service.ts');
+  const man = lu.slice(lu.indexOf('export function manualBecause('), lu.indexOf('export function ruleDelayHours('));
+  check('§260: kernel, protected and essential packages and unknown security are never approved by a rule; a kernel approval is separate; no rule set means a person approves everything',
+    inOrder(man, 'if (u.kernel) return', 'if (u.protected) return', 'if (u.essential) return', 'if (!rules) return', 'if (rules.manualOnly) return', "if (u.security === null) return")
+      && /if \(d\.kernel && !who\.kernelAck\) return \{ code: 'kernel_separate'/.test(ref) && /if \(!d\.kernel && who\.kernelAck\) return \{ code: 'kernel_separate'/.test(ref)
+      && /const why = manualBecause\(u, rules\);\s*if \(why\) return/.test(dec),
+    'linux-updates.ts manualBecause / decideUpdate / itemRefusal');
+  const ro = svc.slice(svc.indexOf('  async recordReadonly('), svc.indexOf('  // ── Who'));
+  check('§260: the read-only agent never claims security (security and severity null, its rows not managed, a database CHECK) and never replaces a signed inventory',
+    /name, arch: 'unknown', installed, candidate, repo: 'unknown', origin: null, sizeBytes: null, security: null, severity: null,/.test(lu)
+      && /if \(u\.source !== 'worker_signed'\) return \{ \.\.\.base, state: 'not_managed', decidable: false/.test(lu)
+      && /if \(inv\?\.source === 'worker_signed'\) return;/.test(ro) && /securityCoverage: null/.test(ro)
+      && /CONSTRAINT "LinuxPackageUpdate_readonly_unknown" CHECK \("source" <> 'readonly_agent' OR \("security" IS NULL AND "severity" IS NULL\)\)/.test(sql),
+    'linux-updates.ts packagesFromReadonly / decideUpdate; service recordReadonly; migration 0203');
+  check('§260: the console draws no install, download, scan, refresh or restart control for Linux (they arrive with signed plans)',
+    !/>\s*(Install|Download|Scan now|Refresh|Reboot|Restart services|Restart now)\b/.test(ui) && !/linuxUpdatesApi\.(install|scan|refresh|reboot)/.test(ui),
+    'apps/web/components/patching/linux-updates.tsx');
+  const md = read('docs/security-invariants.md');
+  check('§260: CI runs unit-linux-updates; run-e2e.sh runs linux-updates; the docs say no real Linux machine has sent a signed scan',
+    /run: node apps\/api\/scripts\/unit-linux-updates\.mjs/.test(read('.github/workflows/ci.yml')) && /\slinux-updates\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§260 (0.258)') && md.slice(md.indexOf('§260 (0.258)'), md.indexOf('§260 (0.258)') + 6000).includes('**No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§260 Linux update inventory: verified under the pinned key, unknown never compliant, approvals bound to their version and never one\'s own (0.258)');
 }
 
 if (failures.length > 0) {

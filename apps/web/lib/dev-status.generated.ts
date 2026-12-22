@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.255.1",
+  "version": "0.258.1",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 523,
-    "development": 87,
-    "testing": 47,
-    "readiness": 10
+    "items": 550,
+    "development": 85,
+    "testing": 46,
+    "readiness": 9
   },
-  "futureItems": 55,
-  "grades": 539,
+  "futureItems": 56,
+  "grades": 566,
   "levels": {
     "implementation": {
-      "complete": 468,
-      "substantial": 3,
-      "partial": 4,
+      "complete": 480,
+      "substantial": 6,
+      "partial": 5,
       "early": 0,
-      "not_started": 64
+      "not_started": 75
     },
     "testing": {
       "validated": 67,
-      "automated": 388,
-      "none": 84
+      "automated": 403,
+      "none": 96
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 472
+      "none": 499
     }
   },
   "platforms": [
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 25,
-      "development": 81,
-      "testing": 52,
-      "readiness": 21
+      "items": 27,
+      "development": 78,
+      "testing": 50,
+      "readiness": 19
     },
     {
       "id": "remote-access",
@@ -87,10 +87,10 @@ export const DEV_STATUS = {
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 35,
-      "development": 71,
-      "testing": 40,
-      "readiness": 6
+      "items": 59,
+      "development": 66,
+      "testing": 35,
+      "readiness": 3
     },
     {
       "id": "scripting",
@@ -111,9 +111,9 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 222,
-      "development": 88,
-      "testing": 46,
+      "items": 223,
+      "development": 87,
+      "testing": 45,
       "readiness": 6
     },
     {

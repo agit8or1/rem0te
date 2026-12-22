@@ -1,0 +1,106 @@
+{
+ "source": "Transcribed by hand from APT 2.6 and pveversion output formats, NOT recorded (there is no Proxmox VE lab); the corosync.conf is shaped from Proxmox's documented format. Overlays the debian12 fixture: a bare-metal Proxmox VE 8 node in a cluster.",
+ "base": "../debian12",
+ "tools": [
+  "/usr/bin/pveversion"
+ ],
+ "remove": [
+  "/run/reboot-required",
+  "/run/reboot-required.pkgs",
+  "/sys/class/dmi",
+  "/lib/modules"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--vm"
+   ],
+   "exit": 1,
+   "out": "out/none.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/pveversion"
+   ],
+   "exit": 0,
+   "out": "out/pveversion.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "dist-upgrade"
+   ],
+   "exit": 0,
+   "out": "out/sim.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "out": "out/dpkg-query.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-mark",
+    "showhold"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy"
+   ],
+   "exit": 0,
+   "out": "out/policy.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy",
+    "proxmox-kernel-6.8.12-5-pve-signed",
+    "proxmox-ve",
+    "pve-manager",
+    "libpve-common-perl",
+    "zfsutils-linux",
+    "ceph-common",
+    "grub-pc",
+    "curl"
+   ],
+   "exit": 0,
+   "out": "out/policy-names.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "show",
+    "--no-all-versions",
+    "proxmox-kernel-6.8.12-5-pve-signed=6.8.12-5",
+    "proxmox-ve=8.3.1",
+    "pve-manager=8.3.3",
+    "libpve-common-perl=8.3.0",
+    "zfsutils-linux=2.2.7-pve1",
+    "ceph-common=18.2.4-pve4",
+    "grub-pc=2.06-13+pmx3",
+    "curl=7.88.1-10+deb12u12"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/needrestart",
+    "-b"
+   ],
+   "exit": 0,
+   "out": "out/needrestart.txt"
+  }
+ ]
+}

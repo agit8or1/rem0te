@@ -3927,6 +3927,13 @@ opens the key once too and hands it only to `fetchNvdApps`.
     `assertEndpointInScope`, then `endpointVisibilityWhere` AND the id.
 
   No export in 0.148.
+- **0.258.1 (owner decision 2026-12-21).** The Linux update inventory
+  (`linux-updates.service.ts`, §260) is a fourth reader of the view, through
+  `VulnAppsService.forDevice` only: the caller's own scope, under §149's rules
+  (only while the distribution feed is on and fresh, and only a well-formed
+  "fixed" advisory). A CVE on an update row is shown as fixed in the installed
+  build only when the distribution says exactly the installed version carries
+  the fix. When the view fails or says nothing, every CVE stays possible.
 
 Behavioural proof: `e2e-vuln-apps.mjs` (port 4481, a loopback NVD stand-in on
 4482, 4483 reserved, `VULN_FEED_SWEEP` on every 2 s, in `run-e2e.sh`). Unit:
@@ -9353,5 +9360,160 @@ step-up key or retry count changed; the 0.34 software checks' enumerations of
 the module moved with the two routes (its route count, 21 to 23, and the
 controller's fresh-sign-in pass count, 9 to 10).
 **No curated application has been installed on a real Windows computer, and the Authenticode check has never run on Windows.**
+
+
+§258 (0.256) is headless Linux enrolment and the Linux management worker
+(`linux.headless-enrolment`, `linux.management-worker`,
+`linux.health-check`). **A headless computer is named by a management ID,
+never a made-up RustDesk ID.** Its installer (`install.sh --headless`, or
+the verifying bootstrap's `--headless`) makes `rm-` and 32 lower-case hex
+characters from `/dev/urandom`, keeps it in `/etc/rem0te-agent.conf`, and
+claims with it and the device secret, with an enrolment token or deployment
+key only (no token, no install; an unknown management ID never lands in the
+unassigned pool). `RustdeskNode.rustdeskId` became nullable and
+`managementId` is its own unique column; migration 0202's CHECKs hold that
+every node has at least one name and that a management ID has exactly that
+shape. Every device route that names a computer (`claim`, `heartbeat`,
+`command-result`, `rotate-secret`, `rotate-secret/confirm`, the worker's
+poll) takes exactly one of the two (`common/management-id.ts`
+`deviceKeyOf`); both or neither is refused before anything is looked up, and
+every enrolment refusal holds for either name (single-use token, secret
+proof, another business's token or deployment key for a computer already
+enrolled). The console shows "No remote control installed" where a Connect
+button would be. **The read-only sh agent still never acts.** Its four
+requests name the computer by `$IDJ` (its RustDesk ID or management ID; a
+Mac's bytes on the wire are unchanged), it still reads only command ids and
+three fixed names, and §24's checks are unchanged. **The worker is a separate
+signed Go binary** (`tools/windows-installer/cmd/rem0te-linux-worker`, opt-in
+with `--worker`) that polls `POST /enrollment/worker/poll` with the same
+device secret and name; the portal hands it Linux actions only, through the
+one delivery path (`ActionsService.forHeartbeat`, channel `linux_worker`), and
+never hands a heartbeat a Linux plan. The poll records only what the worker
+says about itself and moves no liveness; nothing passes between the two
+agents. The worker runs every envelope through `internal/action.Run` (the
+Windows agent's verifier, not a fork) with `Options.Worker`, which changes
+three checks only: the artifact is the worker build's TUF target
+(`linux/<arch>/rem0te-linux-worker`); its catalog is exactly the actions
+marked `Linux` (the Windows agent refuses those, and it refuses the Windows
+ones, as `unknown_action`); and the target must name its endpoint id
+(pinned at its first authenticated poll, never moved by a later answer), its
+enrolment identity and exactly one of its RustDesk ID or management ID.
+**No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
+read only, closed empty parameters), reads boot id, kernel, uptime, free
+bytes and inodes on `/` and `/var`, the package manager's lock state from
+`/proc/locks` and its pid files (never taking, deleting or breaking a lock,
+never signalling a process), the package database's own check and the
+competing automatic updaters; the worker's one exec site runs `dpkg --audit`,
+`rpmdb --verifydb` or `systemctl is-enabled|is-active <listed unit>` from a
+compiled-in list of absolute paths with fixed arguments. Unknown is null,
+never fine. It is published by `rem0te-signed-publish` as two signed targets
+with the owner's root built in at link time (`-X main.trustRootB64`;
+§183's embed list is unchanged) and installed only when its SHA-256 is the
+signed one. The pinned catalog lists of §14 and §89 grew by this one action
+(fifteen), and §14's count of actions not offered to ClientSt0r from twelve to
+thirteen; no other check changed. Tested by the Go tests
+(`internal/action/worker_test.go`, `internal/linuxhost`,
+`internal/linuxworker`), `unit-linux-worker.mjs` (CI) and
+`e2e-linux-worker.mjs` (`run-e2e.sh`, the worker's own code as the
+simulator's `linux-worker` mode against the real API and signer, with a
+fixture for the health it reads).
+**No real Linux server has enrolled headless or run the worker.**
+
+§259 (0.257) is the Linux package library (`pm.linux-pkg-library`), the part
+of the Linux management worker that reads and drives APT/dpkg, DNF 4, DNF 5,
+Zypper and APK: `tools/windows-installer/internal/linuxpkg`. It is a library;
+nothing in it installs on its own, and batch 11 wires it into actions. **No
+shell**: every command is a `Cmd` built by `newCmd`/`buildCmd`, an executable
+from the compiled-in absolute-path allowlist `ToolPaths` (no shell, `env`,
+`sudo`, `pct` or `nsenter` in it) that `ResolveTool` accepts only as a
+root-owned file nobody else can write, and arguments that are literals or
+validated tokens; `buildCmd` refuses an empty argument or one with a NUL or a
+newline, and `ExecRunner` re-checks the path and runs it with
+`exec.CommandContext` (argv only, the only process start in the package),
+the forced environment `CommandEnv` (`LC_ALL=C`,
+`DEBIAN_FRONTEND=noninteractive`, a fixed `PATH`, the proxy variables only;
+`NEEDRESTART_SUSPEND=1` only for an install), no stdin and a timeout.
+**Tokens** are the programme's: package names
+`^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$`, versions
+`^[A-Za-z0-9.+:~_-]{1,128}$` (and led by a letter or digit), CTIDs
+`^[1-9][0-9]{2,8}$`; a plan's value reaches an argv only through
+`NewPkgSpec`. **A simulated removal is refused**: every adapter's
+`Simulate` ends in `checkSim`, which refuses any removal
+(`simulation_removes_packages`) and any operation but an upgrade or a new
+dependency, and `NewManifest` and `Manifest.Verify` refuse removals again.
+The install argv builders name only upgrades at their simulated versions
+(`apt-get --no-remove … --only-upgrade`, with `--force-confold` there and
+nowhere else; `dnf upgrade NEVRA`; `zypper install name=edition`; `apk
+upgrade name`, apk having no version selection). **Unknown stays null**:
+security, severity, a reboot's need and the services to restart are
+pointers, nil when the package manager or the repository cannot say (APK
+always; a DNF or Zypper repository with no updateinfo; an APT candidate from
+a repository with no security pocket), `SecurityOnly` counts them as unknown
+rather than dropping them as not security, an unreadable lock is `unknown`
+and `Preflight` refuses it as it refuses unknown disk space. Locks are probed
+from `/proc/locks` and PID files without opening a lock file, deleting one or
+signalling a process. The `rem0te-linux-txn/1` manifest is canonical JSON
+(keys sorted, arrays ordered) with `manifestSha256` over it, and
+`SameTransaction` compares every operation, version, repository and its
+signing, so a dependency that changed between approval and install is
+refused (`transaction_changed`, batch 11). Versions are compared natively
+(dpkg, rpmvercmp, apk) and held to Rem0te's own vectors, constructed from
+each project's documented rules. The unit tests run in CI's `installer` job over fixtures whose
+command output is transcribed, not recorded (`testdata/README.md` says which
+files were recorded from the official images). The real package managers run
+in `.github/workflows/linux-packages.yml`: a static test binary
+(`-tags linuxpkg_real`) inside debian:12, ubuntu:24.04, ubuntu:22.04, Rocky
+9, AlmaLinux 9, Fedora 45 (DNF 5), openSUSE Leap 15.6 and Alpine 3.25, each
+pinned by digest, as root in the throwaway container, refusing to run
+anywhere else; it refreshes, scans, simulates twice, installs a downgraded
+package through the library's own argv and reads the version back from the
+package database. A container in CI is automated testing, never a lab.
+**The real-distro job has not run on GitHub yet.**
+
+
+§260 (0.258) is the Linux update inventory, approval rules and package
+approvals (`pm.linux-scan-ingest`, `pm.linux-update-inventory`,
+`pm.linux-approval-rules`, `pm.linux-package-approvals`;
+`docs/linux-updates.md`). **The scan.** The Linux management worker posts
+its `rem0te-linux-scan/1` statement to `POST /linux-updates/scan` with its
+device secret, signed with its own device key in the `rem0te-device-signed/1`
+envelope under the prefix `rem0te-device-linux-scan-v1\n` (devsig.Sign; the
+prefix is only in `actions/device-result.ts`, beside §38's two, so a Linux
+scan is never read as a Windows scan or a result). The secret is checked
+first; the statement must name the computer's endpoint id and its enrolment
+identity (§210 `identityDigest`); its signature is verified under the key
+pinned for that identity, never the key it names. The first verified
+statement for an identity pins its key (trust on first use, bound to the
+authenticated secret) in the same transaction as its `LINUX_SCAN_KEY_PINNED`
+row; another key is `scan_key_changed` until someone with `computers:edit`
+forgets the pin (`LINUX_SCAN_KEY_FORGOTTEN`, which empties the inventory). A
+scan older than the stored one, dated in the future or over seven days old
+is refused; refusals are audited `LINUX_SCAN_REFUSED`, rate-limited. **Unknown
+is never compliant.** `linuxCompliance` returns `compliant` only when every
+fact is known: no scan, a failed scan or one with errors, a scan over 24
+hours old, a failed or unknown repository refresh, security metadata that is
+missing or partial (and every read-only agent inventory), and an unknown
+restart state each make the state `unknown`. The read-only POSIX agent's
+UPDATE_SCAN on a Linux device is mapped into the same inventory with security
+and severity null (a CHECK holds it), its rows `not_managed`, and it never
+replaces a signed inventory. **Rules** are a customer's own, edited from a
+template and never a default: with none, a person approves every update.
+Kernel, protected and essential packages and updates whose security is not
+known are never approved by a rule, an emergency policy included; package
+age counts from the server's own first sight of the exact candidate.
+**Approvals** bind the exact version and repository: a different candidate is
+not covered (shown with the version the old approval named), and a request or
+decision naming any version but the current candidate is `version_changed`.
+An approval answers a request by someone else (`self_approval`, and a
+database CHECK); requesting needs `actions:request` on the device, deciding
+needs approver reach over the whole customer (from 0.258.1 the
+`patching:approve` permission, held by a Business Owner and the MSP; or its
+Business Owners only, when its rules say so); a kernel package is approved only as a kernel
+approval, on its own. Every request, decision, revocation and rule change is
+audited in the transaction that makes it. The console draws no install,
+download, scan, refresh or restart control for Linux: those arrive with the
+worker's signed plans. Tested by `unit-linux-updates.mjs` (CI) and
+`e2e-linux-updates.mjs` (`run-e2e.sh`, statements signed with a test key).
+**No real Linux machine has sent a signed scan statement to this server; the management worker that signs one arrives in its own release.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -1,0 +1,6 @@
+Hit:1 http://deb.debian.org/debian bookworm InRelease
+Get:2 http://deb.debian.org/debian bookworm-updates InRelease [55.4 kB]
+Get:3 http://deb.debian.org/debian-security bookworm-security InRelease [48.0 kB]
+Hit:4 https://download.docker.com/linux/debian bookworm InRelease
+Fetched 103 kB in 1s (142 kB/s)
+Reading package lists...

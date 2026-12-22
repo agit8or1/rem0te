@@ -167,6 +167,47 @@ asked from the device page, the agent makes a new one itself and keeps it in
 back into `/etc/rem0te-agent.secret`. Run the installer as root; `--uninstall` removes the
 agent. See [inventory.md](inventory.md#linux-devices-032).
 
+**Linux servers without RustDesk: `--headless` (0.256).** A Linux computer can
+be enrolled and managed with no RustDesk at all, for a server nobody needs a
+desktop on. Append the option to the command Add device shows:
+
+```bash
+curl -fsSL '<the installer URL>' | sudo bash -s -- --headless
+# or the verified command (Add device, Command), with --headless at the end:
+sudo sh rem0te-install-verified.sh --portal https://… --root-sha256 … \
+  --relay-host … --relay-key … --token … --headless
+```
+
+Nothing is installed for remote control. The computer is named by a
+*management ID* (`rm-` and 32 hex characters, made from `/dev/urandom` and
+kept in `/etc/rem0te-agent.conf`), never by a made-up RustDesk ID, and it
+enrols only with an enrolment link or deployment key (a headless install with
+no token is refused before anything changes; it never lands in Unassigned on
+its own). The same read-only agent reports heartbeat and inventory by the
+management ID and the device secret. The console says **No remote control
+installed** where the Connect button would be. Re-running the installer keeps
+the management ID; running it again without `--headless` makes the computer a
+RustDesk computer again (named by its RustDesk ID).
+
+**The Linux management worker: `--worker` (0.256).** Approved actions on Linux
+need the signed management worker, installed only when asked for, with or
+without `--headless`:
+
+```bash
+curl -fsSL '<the installer URL>' | sudo bash -s -- --headless --worker
+```
+
+The installer downloads `rem0te-linux-worker` for the computer's architecture
+(amd64 or arm64) from this server's mirror of the signed release and installs
+it only if its SHA-256 is the one the signed release gives (the verified
+command's bootstrap reads it from the signed targets itself). It runs as
+`rem0te-linux-worker.service`, as root, polls for approved plans about once a
+minute with the same device secret, and runs only signed catalog actions; in
+0.256 that is one, **Check Linux health** (read only). The read-only agent is
+unchanged: it still never acts. To update the worker, re-run the installer
+with `--worker`; `--uninstall` removes it too. Nothing here has run on a real
+Linux server yet. See [inventory.md](inventory.md#the-linux-management-worker-0256).
+
 On **macOS** (0.33+), run with `sudo`, the installer adds the same read-only
 agent: a `sh` script in `/Library/Rem0te`, run by the `com.rem0te.agent`
 LaunchDaemon every 3 minutes, with the device secret in

@@ -1,0 +1,22 @@
+{
+ "source": "Transcribed by hand (APT 2.6 output formats), NOT recorded; overlays the debian12 fixture. The second simulation adds a dependency and moves one version, as a repository update between approval and install would.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "--only-upgrade",
+    "openssl=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "outs": [
+    "out/sim1.txt",
+    "out/sim2.txt",
+    "out/sim2.txt"
+   ]
+  }
+ ]
+}

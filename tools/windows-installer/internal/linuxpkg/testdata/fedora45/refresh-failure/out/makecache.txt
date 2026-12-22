@@ -1,0 +1,3 @@
+Updating and loading repositories:
+ RPM Fusion for Fedora 45 - Free - Updates 100% |   0.0   B/s |   0.0   B |  00m03s
+>>> Curl error (6): Could not resolve hostname for https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-45&arch=x86_64 [Could not resolve host: mirrors.rpmfusion.org]

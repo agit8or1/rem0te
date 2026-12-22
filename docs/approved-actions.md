@@ -247,6 +247,7 @@ action, and on every job in the history.
 | `windows.process.stop` | none | An ended process can't be resumed, and what it hadn't saved is lost. Start the program again, or restart its service | Yes | The plan names the process id and start time: once it has ended a second run reports *not running*, and a new process given the same id is refused (`process_changed`) |
 | `windows.agent.remove` | none | Nothing Rem0te sends can undo it. Reinstall the agent at the device from the device page's reinstall link; it enrols with a new device secret | **No** | A second plan can't reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried |
 | `windows.update.uninstall` | none | Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first) | Yes | The device reads its package list first: once the update is gone, a second run is refused as *not found* and runs nothing |
+| `linux.health.check` | read-only | Nothing to undo: the health check only reads (0.256, the Linux management worker) | Yes | It only reads, so a second run changes nothing the first did not |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.
@@ -655,6 +656,24 @@ remove updates installed before it; DISM's refusal is reported as *not uninstall
 
 **Afterwards.** Windows Update offers the update again at the next scan, and a patch policy or deployment may install
 it again: add a [KB hold](staged-patching.md#kb-holds-0169) to keep it off. Uninstalling it removes its security fixes.
+
+## Linux: the health check (0.256)
+
+On Linux, approved actions run on the **Linux management worker**, a signed
+binary installed only with the installer's `--worker` option. The read-only
+agent never runs one (see [inventory.md](inventory.md#the-linux-management-worker-0256)).
+The worker verifies a plan exactly as the Windows agent does (the same code),
+except that the plan must name the worker's own signed build and this
+computer's endpoint, enrolment identity and management ID or RustDesk ID; a
+Windows action is refused there, and a Linux action is refused by the Windows
+agent. Its one action in 0.256 is **Check Linux health**
+(`linux.health.check@1`): low risk on any computer, one computer, no
+parameters, read only. It reports the boot id, kernel and uptime, free space
+and inodes on `/` and `/var`, whether a package manager holds its lock (never
+taking or breaking one), the package database's own check and the automatic
+updaters that would compete with patching. Anything it cannot read is shown
+as unknown. A Linux device's Actions tab offers only the worker's actions; with
+no worker installed it says so. It has not run on a real Linux server.
 
 ## Script runs (0.34)
 

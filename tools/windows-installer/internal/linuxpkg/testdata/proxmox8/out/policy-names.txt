@@ -1,0 +1,14 @@
+proxmox-kernel-6.8.12-5-pve-signed:
+  Installed: (none)
+  Candidate: 6.8.12-5
+  Version table:
+     6.8.12-5 500
+        500 http://download.proxmox.com/debian/pve bookworm/pve-no-subscription amd64 Packages
+curl:
+  Installed: 7.88.1-10+deb12u8
+  Candidate: 7.88.1-10+deb12u12
+  Version table:
+     7.88.1-10+deb12u12 500
+        500 http://security.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 7.88.1-10+deb12u8 100
+        100 /var/lib/dpkg/status

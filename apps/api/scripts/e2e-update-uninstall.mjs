@@ -311,7 +311,7 @@ async function all() {
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${gpc.id}`, { s: S.bob, business: globex.id })).body?.data;
     const a = (cat?.actions ?? []).find((x) => x.id === 'windows.update.uninstall');
-    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists the fourteen, windows.update.uninstall last', JSON.stringify(cat?.actions?.map((x) => x.id)));
+    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1'].join(','), 'GET /actions/catalog lists the fourteen (and 0.256\'s Linux health check last), windows.update.uninstall last', JSON.stringify(cat?.actions?.map((x) => x.id)));
     check(a?.direct === false && a.maxTargets === 1 && a.workstationRisk === 'high' && a.repeat?.safe === true && a.rollback?.kind === 'none' && a.warnings.some((w) => /not yet removed an update on a real Windows computer/.test(w)),
       'high impact on a workstation, one device, not from the Actions tab, and it says it has not run on real Windows', JSON.stringify(a).slice(0, 300));
     const inst = (cat?.actions ?? []).find((x) => x.id === 'windows.update.install');

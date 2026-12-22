@@ -352,7 +352,7 @@ async function all() {
     const cat = await req('GET', '/actions/catalog', { s: S.sam, business: acme.id });
     const acts = cat.body?.data?.actions ?? [];
     const by = Object.fromEntries(acts.map((a) => [a.id, a]));
-    check(acts.map((a) => `${a.id}@${a.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists exactly the fourteen, in order, software after script run, then 0.45\'s service control and ending a process', acts.map((a) => a.id).join(','));
+    check(acts.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1'].join(','), 'GET /actions/catalog lists exactly the fourteen (and 0.256\'s Linux health check last), in order, software after script run, then 0.45\'s service control and ending a process', acts.map((a) => a.id).join(','));
     check(['windows.software.install', 'windows.software.uninstall'].every((id) => by[id]?.workstationRisk === 'high' && by[id]?.direct === false && by[id]?.maxTargets === 25),
       'install and uninstall: high impact on a workstation, at most 25 computers, not requestable from the Actions tab');
     const caps = await call('GET', '/api/integration/v1/capabilities');
