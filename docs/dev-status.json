@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.263.0",
+  "version": "0.264.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 600,
+    "items": 603,
     "development": 84,
     "testing": 45,
     "readiness": 9
   },
-  "tracked": 660,
+  "tracked": 663,
   "futureItems": 60,
-  "grades": 616,
+  "grades": 619,
   "levels": {
     "implementation": {
       "complete": 514,
-      "substantial": 10,
+      "substantial": 11,
       "partial": 5,
       "early": 0,
-      "not_started": 87
+      "not_started": 89
     },
     "testing": {
       "validated": 67,
-      "automated": 437,
-      "none": 112
+      "automated": 438,
+      "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 549
+      "none": 552
     }
   },
   "builtUntested": [
@@ -443,6 +443,7 @@
     "pm.linux-approver-capability",
     "pm.update-rollback",
     "sw.third-party-catalog",
+    "pm.third-party-patching",
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
@@ -550,6 +551,9 @@
     "sw.third-party-catalog-entry-validation",
     "sw.curated-publisher-other-paths-old-agents",
     "sw.third-party-catalog-browser-test",
+    "pm.third-party-patching",
+    "pm.third-party-signed-policy",
+    "pm.third-party-patching-windows-validation",
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "mdm.macos-and-profiles",
@@ -939,8 +943,8 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 93,
-      "development": 68,
+      "items": 96,
+      "development": 66,
       "testing": 34,
       "readiness": 2
     },
@@ -5384,6 +5388,30 @@
     },
     {
       "id": "sw.third-party-catalog-browser-test",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.third-party-patching",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.third-party-signed-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.third-party-patching-windows-validation",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

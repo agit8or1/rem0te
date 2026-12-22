@@ -986,6 +986,21 @@ const SECTIONS: Section[] = [
           verified its installs. Each is a plan people approve; none has run on a real Linux server yet. More in{' '}
           <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
         </p>
+        <p className="font-medium text-foreground">Third-party application updates (0.264)</p>
+        <p>
+          A Windows device&apos;s Patches tab lists the curated applications installed on it (Chrome, Firefox, Acrobat
+          Reader, Zoom and the others in the curated catalog) as <strong className="text-foreground">Update available</strong>,{' '}
+          <strong className="text-foreground">Current</strong> or <strong className="text-foreground">Unknown</strong>,
+          against the newest version in the winget index. Unknown says why and is never counted as current. Third-party
+          patching is off for every customer until it is turned on under{' '}
+          <Link href="/patching/third-party" className="underline text-foreground">Patching → Third-party updates</Link>, where
+          each application is set to manual, requested automatically in a maintenance window after some days, or
+          excluded. An update installs exactly the newest version, hash-pinned and checked against the publisher on
+          the device, as a plan people approve on the approval signer; automatic means only that it is requested
+          automatically, and never in direct mode. It counts as done only when a later inventory shows the new
+          version. Nothing has been updated on a real Windows computer this way yet. More in{' '}
+          <Link href="/docs/third-party-patching" className="underline text-foreground">Third-party application patching</Link>.
+        </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>
           A Platform Admin finds <strong className="text-foreground">Administration → Guided setup</strong> at{' '}

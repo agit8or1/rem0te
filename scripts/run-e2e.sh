@@ -59,6 +59,9 @@ export LEGACY_AGENT_CODE_TEST=on
 # database. Off for every suite but the one that tests it (which turns it on
 # for its own API).
 export PATCH_POLICY_SWEEP=off
+# 0.264: and the third-party patching sweep, which records each curated application's newest version and asks
+# for automatic updates; e2e-third-party-patching turns it on for its own API.
+export THIRD_PARTY_SWEEP=off
 # Likewise the metric roll-up and retention sweep (0.33); the metric-history
 # suite turns it on for its own API.
 export METRIC_SWEEP=off
@@ -269,6 +272,8 @@ export ROTATE_AFTER_USE_SWEEP=off
 # afterwards (§229).
 # 0.255: e2e-curated-catalog (ports 4971–4975: its API, the signer's two, the winget index and winget-pkgs stand-ins)
 # runs with the simulators below: the curated catalog, the closed request and the device's publisher check (§257).
+# 0.264: e2e-third-party-patching (ports 5141–5145, the same five stand-ins) runs with the simulators below:
+# detection, the setting, a person's update verified by a later inventory, deferrals and the automatic sweep (§267).
 # 0.242: e2e-app-lifecycle (port 4981, 4982 reserved) starts its own API with
 # every sweep off, seeds synthetic software inventories in its own businesses and
 # a second tenant, reads the end-of-support views, and removes them (§238).
@@ -367,7 +372,7 @@ echo "── self-starting suites"
 for t in credentials vuln-apps vuln-distro app-lifecycle security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa local-ai email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-device-control security-av-products security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only rotation-queue script-high-risk revocation-rotation msa-revocation msa-policy-narrowing isolation-review standard-agent-undeliverable rotation-alerts disk-forecast route-object-scope linux-updates session-recording linux-maintenance user-deferral support-invitations device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
 # shellcheck disable=SC2043 # one suite on its own line; §194 reads this loop as written
 for t in standard-agent-read-only; do run "$t" node "scripts/e2e-$t.mjs"; done
-for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog curated-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
+for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog curated-catalog third-party-patching signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else skip "$t" 'RELEASE_BIN / ACTION_SIM not set'; fi
 done

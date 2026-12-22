@@ -72,6 +72,7 @@ import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
+import { ThirdPartyPatchingModule } from './third-party-patching/third-party-patching.module';
 import { LinuxMaintenanceModule } from './linux-maintenance/linux-maintenance.module';
 import { SessionRecordingsModule } from './session-recordings/session-recordings.module';
 import { DeviceControlModule } from './device-control/device-control.module';
@@ -193,6 +194,8 @@ import { TrayModule } from './tray/tray.module';
     KbHoldModule,
     // 0.258 (§260): Linux update inventory, approval rules and package approvals.
     LinuxUpdatesModule,
+    // 0.264 (§267): third-party application patching for the curated catalog.
+    ThirdPartyPatchingModule,
     // 0.260 (§262): Linux maintenance schedules, decided in the patch policy sweep.
     LinuxMaintenanceModule,
     SessionRecordingsModule,

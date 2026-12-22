@@ -212,6 +212,56 @@ export const softwareApi = {
   complianceCsv: (params: Record<string, string>) => api.get('/reports/software-compliance/export.csv', { params, responseType: 'blob' }),
 };
 
+// ── Third-party application patching (0.264, §267) ──────────────────────────
+export type TpState = 'update_available' | 'current' | 'unknown' | 'not_installed';
+export type TpRuleMode = 'off' | 'manual' | 'auto' | 'excluded';
+export type TpVerification = 'awaiting_approval' | 'in_progress' | 'verified' | 'awaiting_inventory' | 'not_verified' | 'failed' | 'not_run' | 'unknown';
+export interface TpRun { jobId: string; version: string; status: string; jobStatus: string; verification: TpVerification; words: string; approvalUrl: string | null; requestedAt: string; resultAt: string | null }
+export interface TpCve { possible: number; cves: string[]; label: 'possible' }
+export type TpAppRule = { mode: 'manual' } | { mode: 'excluded' } | { mode: 'auto'; afterDays: number };
+export interface TpSettings { enabled: boolean; defaultMode: 'manual' | 'excluded'; apps: Record<string, TpAppRule>; ringDays: number; window: PolicyWindowInput | null }
+export interface TpSettingView { enabled: boolean; settings: TpSettings | null; revision: number; updatedAt: string | null; updatedById: string | null; invalid: boolean; windowWords: string | null }
+export interface TpCounts { update_available: number; current: number; unknown: number }
+export interface TpDeviceApp {
+  curatedId: string; name: string; publisher: string; wingetId: string; validation: string;
+  state: TpState; stateWords: string; unknown: string | null; unknownWords: string | null; installed: string | null; latest: string | null; firstSeenAt: string | null;
+  rule: TpRuleMode; ruleWords: string; afterDays: number | null; dueAt: string | null;
+  deferral: { id: string; until: string; reason: string; wholeCustomer: boolean } | null;
+  update: { possible: boolean; code: string | null; reason: string | null }; runs: TpRun[]; cve: TpCve | null;
+}
+export type TpDeviceView = { supported: false; reason: string } | {
+  supported: true; businessId: string; inventoryAt: string | null; ring: number; setting: TpSettingView; counts: TpCounts; notInstalled: number; apps: TpDeviceApp[]; mayDefer: boolean;
+  cveFeed: { state: string } | null;
+};
+export interface TpCustomerDevice { endpointId: string; name: string; online: boolean; state: TpState; unknown: string | null; unknownWords: string | null; installed: string | null; deferred: boolean; last: TpRun | null; eligible: boolean; problem: string | null }
+export interface TpCustomerApp {
+  curatedId: string; name: string; publisher: string; wingetId: string; validation: string; latest: string | null; firstSeenAt: string | null;
+  rule: TpRuleMode; ruleWords: string; afterDays: number | null; counts: TpCounts; devices: TpCustomerDevice[];
+  deferral: { id: string; until: string; reason: string } | null; cve: TpCve | null;
+}
+export interface TpCustomerView {
+  business: { id: string; name: string }; approval: 'direct' | 'signed' | null;
+  setting: TpSettingView; mayEdit: boolean; editRefusal: string | null; mayDefer: boolean;
+  index: { refreshedAt: string | null; lastError: string | null }; devices: number; notWindows: number; totals: TpCounts; apps: TpCustomerApp[];
+  auto: { sweep: 'on' | 'off'; blockedBy: string | null; windowOpen: boolean; nextWindow: { start: string; end: string } | null } | null;
+  deferrals: { id: string; curatedId: string; endpointId: string | null; device: string | null; until: string; reason: string; createdAt: string }[];
+  autoRequests: { at: string; curatedId: string; version: string; endpointId: string; device: string | null; attempt: number; jobId: string | null; code: string; message: string }[];
+  cveFeed: { state: string } | null;
+}
+export const thirdPartyApi = {
+  customer: (businessId: string) => api.get('/software/third-party', { params: { businessId } }),
+  device: (endpointId: string) => api.get(`/endpoints/${endpointId}/software/third-party`),
+  /** May answer STEP_UP_REQUIRED (software.catalog). */
+  saveSettings: (body: { businessId: string; settings: TpSettings; revision: number; reason: string }) => api.post('/software/third-party/settings', body),
+  defer: (body: { businessId: string; curatedId: string; endpointId?: string; days: number; reason: string }) => api.post('/software/third-party/deferrals', body),
+  endDeferral: (id: string) => api.post(`/software/third-party/deferrals/${id}/end`, {}),
+  /** One device, to exactly the version shown. May answer STEP_UP_REQUIRED (actions.direct, software.catalog). */
+  update: (endpointId: string, curatedId: string, body: { version: string; reason?: string; windowHours?: number; when?: 'now' | 'next_window' }) =>
+    api.post(`/endpoints/${endpointId}/software/third-party/${curatedId}/update`, body),
+  bulk: (curatedId: string, body: { businessId: string; endpointIds: string[]; version: string; reason?: string; windowHours?: number; when?: 'now' | 'next_window' }) =>
+    api.post(`/software/third-party/${curatedId}/update`, body),
+};
+
 export interface PatchPolicyInput {
   businessId: string; name: string; rings: string[][];
   allow: { classifications: string[]; severities?: string[]; excludeKbs?: string[] };

@@ -1749,11 +1749,11 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only)",
-    "no curated named catalog (grep Google.Chrome only in demo data and tests)"
+    "apps/api/src/software/curated-apps.json (0.255: twelve entries)",
+    "roadmap: sw.third-party-catalog, pm.third-party-patching"
    ],
-   "notes": "Any of these can be added if winget-pkgs has a machine-scope installer with a hash; none is pre-curated or tested. M365 Apps (Click-to-Run) and new Teams (MSIX/msstore) likely do not fit; unverified.",
-   "blocker": "Real Windows installs of each"
+   "notes": "Curated and updated from 0.255/0.264: Chrome, Firefox, Acrobat Reader 64-bit, Zoom, Notepad++, VLC (and VS Code, PuTTY, WinSCP, LibreOffice, KeePassXC, Citrix Workspace). Not curated: Edge, M365 Apps (Click-to-Run), new Teams (MSIX), 7-Zip (unsigned installer), Java, VC++ redistributables. Every entry is untested on a real device.",
+   "blocker": "Real Windows installs of each (sw.third-party-catalog-entry-validation)"
   },
   {
    "id": "P3-third-party-patching-installed-version-detection",
@@ -1776,30 +1776,36 @@
    "phase": "P3",
    "area": "Third-party patching",
    "capability": "Available version identification",
-   "status": "partial",
+   "status": "simulated",
    "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/winget-index.ts:172 (latest_version)"
+    "apps/api/src/software/winget-index.ts:172 (latest_version)",
+    "apps/api/src/software/third-party.ts assessApp (0.264)",
+    "apps/api/scripts/unit-third-party-patching.mjs, e2e-third-party-patching.mjs",
+    "roadmap: pm.third-party-patching (automated/none)"
    ],
-   "notes": "The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version.",
-   "blocker": null
+   "notes": "From 0.264 each curated application on a Windows device is update available, current or unknown against the winget index's newest version (unknown, with its reason, is never counted current), and an update proposes exactly that version. Only the twelve curated applications; the index is the winget community source, not vendor feeds.",
+   "blocker": "Real Windows with winget (pm.third-party-patching-windows-validation)"
   },
   {
    "id": "P3-third-party-patching-publisher-verification",
    "phase": "P3",
    "area": "Third-party patching",
    "capability": "Publisher verification",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "tools/windows-installer/internal/action/software.go (SHA-256 only; no Authenticode check)"
+    "tools/windows-installer/internal/action/publisher.go, curated_publishers.go (0.255)",
+    "tools/windows-installer/internal/action/publisher_test.go",
+    "apps/api/scripts/e2e-curated-catalog.mjs, e2e-third-party-patching.mjs",
+    "roadmap: sw.third-party-catalog (complete/automated/none)"
    ],
-   "notes": "Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap.",
-   "blocker": null
+   "notes": "From 0.255 the agent refuses a curated package's installer unless its Authenticode signature is valid and signed by the catalog's publisher (third-party updates take the same path). The Windows check (WinVerifyTrust) is compiled but has never run on Windows.",
+   "blocker": "Real Windows (sw.third-party-catalog-windows-validation)"
   },
   {
    "id": "P3-third-party-patching-package-integrity",
@@ -1874,7 +1880,8 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/software/definition.ts:530 (exclude with reason)",
-    "software.service.ts:903"
+    "software.service.ts:903",
+    "apps/api/src/software/third-party.ts ThirdPartySettings (0.264: per-application include and exclude per customer, deferrals)"
    ],
    "notes": "Devices can be left out of a ring with a reason (not the canary).",
    "blocker": null
@@ -1890,7 +1897,8 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/software/software.service.ts:1 (scheduledPlanWindow)",
-    "roadmap: pm.blackout (holds software rings)"
+    "roadmap: pm.blackout (holds software rings)",
+    "apps/api/src/third-party-patching/third-party-patching.service.ts sweep (0.264: automatic requests only inside the customer's window, held by blackouts and deferrals)"
    ],
    "notes": "Plans run in a signed window; blackouts hold rings.",
    "blocker": null
@@ -1905,7 +1913,8 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/software.service.ts:32-38 (two approvers, high risk)"
+    "apps/api/src/software/software.service.ts:32-38 (two approvers, high risk)",
+    "roadmap: pm.third-party-patching (0.264: manual or automatic requests, each a signed plan approved on the signer; never automatic in direct mode)"
    ],
    "notes": "Every install/uninstall is a high-risk signed plan with two approvers.",
    "blocker": null
@@ -1920,7 +1929,8 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate"
+    "apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate",
+    "apps/api/src/software/third-party.ts verifyUpdate (0.264: verified only by a later inventory showing the new version)"
    ],
    "notes": "Detection after install gates the next ring; simulation only.",
    "blocker": "Real Windows"
@@ -1946,15 +1956,17 @@
    "phase": "P3",
    "area": "Third-party patching",
    "capability": "Vendor rollback",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/ (uninstall only)"
+    "apps/api/src/software/curated-apps.json vendorRollback (0.255)",
+    "apps/api/scripts/e2e-curated-catalog.mjs (an older Firefox)",
+    "roadmap: sw.third-party-catalog"
    ],
-   "notes": "Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap.",
-   "blocker": null
+   "notes": "From 0.255 an older version of a curated application whose vendor and winget keep older installers can be installed (uninstall the newer first); Chrome says no vendor rollback, and why. Simulated only.",
+   "blocker": "Real Windows (sw.third-party-catalog-entry-validation)"
   },
   {
    "id": "P3-third-party-patching-extensible-admin-catalog-format",

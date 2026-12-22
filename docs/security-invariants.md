@@ -9749,4 +9749,57 @@ loopback Ollama stand-in on 127.0.0.2; refusals of metadata, link-local, a
 public address and a non-listed private one; rebinding through `localhost`
 listed as 127.0.0.2; per-customer refusal with nothing sent).
 **No real Ollama server or self-hosted model has been called from this server; every test uses a loopback stand-in.**
+§267 (0.264) is third-party application patching (`pm.third-party-patching`;
+`docs/third-party-patching.md`). Windows only, over the curated catalog
+(§257). **Off by default.** Migration 0212 writes no row; a customer with no
+`ThirdPartyPatchSetting`, one switched off, or one that no longer validates
+(`readSettings`) is off for every application, and nothing is requested for
+it. Each application is `manual`, `auto` (after N days, 0 to 60) or
+`excluded`; the rest take the default (`manual` or `excluded`, so an include
+list is possible); `auto` needs a maintenance window. **Unknown is never
+current.** `assessApp` decides every unknown first (no inventory, an
+inventory more than 14 days old, a key rule over a keyless inventory, an
+unreadable version, no index or one more than 7 days old, a newest version
+the agent refuses, a rule this cannot compare) and only then compares the
+inventoried version with the winget index's newest; the counts keep unknown
+apart from current, and an unknown device is never updated (`STATE_UNKNOWN`).
+**One path.** A person's update names the version they saw; it must still be
+the index's newest (`LATEST_CHANGED`), and off, excluded, deferred, current
+and unknown are refused before anything is written. It is
+`SoftwareService.curatedUpdate`: the curated install path (scope, assignment,
+an agent of 0.255 or later for the publisher check, availability, the
+direct-mode check, the manifest read and SHA-256 pin, the business entry,
+`single` → `requestRing` → `createPlan`), so the approval signer, the
+actions pause, containment, blackouts, revocations and the agent's hash and
+Authenticode checks apply unchanged. Nothing in third-party patching creates
+a plan, writes an entry or signs. **Verified only by inventory.** An update
+is `verified` only when an inventory collected after the agent's result
+shows the new version; the agent's success alone is `awaiting_inventory`,
+and a later inventory without it is `not_verified`. **The sweep.**
+`THIRD_PARTY_SWEEP` (every `THIRD_PARTY_SWEEP_SECONDS`, default 300;
+`THIRD_PARTY_SWEEP=off` stops it) records when the server first saw each
+newest version, and for an `auto` application asks for an update only
+inside the customer's maintenance window with an hour left, never under a
+blackout, never in direct mode (the signer would sign at admission with no
+person, §58), as the setting's author with their present reach (who must
+still be able to change the customer's software catalog), for an online
+device whose version has been the newest for N days (plus ring days per
+patch policy ring), not deferred, with no plan of any kind at that version.
+Each attempt is claimed first (a unique row), at most three a version, an
+hour apart, and none once a plan exists: a failed automatic update waits for
+a person. It is the only caller that writes the customer's catalog entry
+without a fresh sign-in of its own (`standing`, still after `canEdit`): the
+setting was saved by its author with one (`software.catalog`), and every
+plan it asks for still waits for its approvers on the signer. Saving the
+setting needs Approve updates (`patching:approve`) and whoever may change
+the customer's software catalog, is revision-checked and is audited in the
+same transaction (`THIRD_PARTY_SETTINGS_CHANGED`, before and after); a
+deferral (1 to 90 days, a customer or one device) needs Approve updates and
+is audited when made and ended. Possible CVEs from the third-party feed are
+read through `VulnAppsService`'s own scoped reads (§140's reader list gains
+this service, disclosed) and shown as possible, never confirmed. Tested by
+`unit-third-party-patching.mjs` (CI) and `e2e-third-party-patching.mjs`
+(`run-e2e.sh`, the signer and the agent's executor with a stub winget).
+**No third-party application has been updated on a real Windows computer through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

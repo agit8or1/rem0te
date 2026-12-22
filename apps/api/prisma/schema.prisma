@@ -159,6 +159,13 @@ enum ActivityAction {
   SESSION_RECORDING_SETTING_CHANGED
   SESSION_RECORDING_KEY_PINNED
   SESSION_RECORDING_KEY_FORGOTTEN
+  // 0.264 (§267): third-party application patching (curated catalog updates).
+  THIRD_PARTY_SETTINGS_CHANGED
+  THIRD_PARTY_UPDATE_REQUESTED
+  THIRD_PARTY_UPDATE_DEFERRED
+  THIRD_PARTY_DEFERRAL_ENDED
+  THIRD_PARTY_AUTO_PROPOSED
+  THIRD_PARTY_AUTO_REFUSED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -998,6 +1005,8 @@ model Customer {
   timezone              String?
   /// 0.261 (§263): the customer's Linux reboot policy (none: every reboot is asked for by a person).
   linuxRebootPolicy     LinuxRebootPolicy?
+  /// 0.264 (§267): third-party application patching for this customer (no row: off).
+  thirdPartyPatchSetting ThirdPartyPatchSetting?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -8067,4 +8076,84 @@ model SessionRecordingDeviceKey {
   key         String
   pinnedAt    DateTime @default(now())
   recordingId String
+}
+
+// ─── Third-party application patching (0.264, §267, migration 0212) ─────────
+
+/// 0.264 (§267, pm.third-party-patching): one customer's third-party
+/// application patching setting. No row, or enabled false: off (the
+/// default), and nothing is requested or proposed for its devices. apps maps
+/// a curated catalog id to { mode: 'manual' | 'auto' | 'excluded',
+/// afterDays? } (third-party.ts ThirdPartySettings); an app not listed takes
+/// defaultMode ('manual' or 'excluded'). 'auto' only ever asks for a signed
+/// plan inside window; approving it stays on the approval signer. Written
+/// only by ThirdPartyPatchingService, revision-checked, audited before and
+/// after (THIRD_PARTY_SETTINGS_CHANGED).
+model ThirdPartyPatchSetting {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  enabled     Boolean  @default(false)
+  /// 'manual' | 'excluded' (CHECK).
+  defaultMode String   @default("manual")
+  apps        Json     @default("{}")
+  /// Extra days of waiting per deployment ring (0 to 14).
+  ringDays    Int      @default(0)
+  /// A patch policy maintenance window (actions/patch-policy.ts PolicyWindow); automatic requests only inside it.
+  window      Json?
+  revision    Int      @default(1)
+  updatedById String
+  updatedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+/// 0.264 (§267): when this server first saw a version as the winget index's
+/// latest for a curated application. "Available for N days" counts from
+/// here, never from the vendor's release date, which nothing here knows.
+model ThirdPartyRelease {
+  curatedId   String
+  version     String
+  firstSeenAt DateTime @default(now())
+
+  @@id([curatedId, version])
+}
+
+/// 0.264 (§267): a person holding one curated application's updates for a
+/// whole customer (endpointId null) or one device until a date (at most 90
+/// days). Holds automatic requests and refuses a person's until it ends or
+/// is ended; never deleted, ended with who and when.
+model ThirdPartyDeferral {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  customerId  String
+  endpointId  String?
+  curatedId   String
+  until       DateTime
+  reason      String
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?
+
+  @@index([customerId, curatedId])
+}
+
+/// 0.264 (§267): one automatic request (THIRD_PARTY_SWEEP) for one device,
+/// application and version, and what came of it. The row is claimed
+/// (unique) before the plan is asked for, so two sweeps never ask twice;
+/// at most three attempts a version, and none after a plan exists.
+model ThirdPartyAutoRequest {
+  id         String   @id @default(cuid())
+  customerId String
+  endpointId String
+  curatedId  String
+  version    String
+  attempt    Int
+  jobId      String?
+  code       String
+  message    String
+  createdAt  DateTime @default(now())
+
+  @@unique([endpointId, curatedId, version, attempt])
+  @@index([customerId, createdAt])
 }

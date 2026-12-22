@@ -141,6 +141,8 @@ export const NAV: NavSection[] = [
       // 0.247 (§246): feature upgrade policies and each device's eligibility; nothing installs under one yet.
       { href: '/patching/feature-upgrades', label: 'Feature upgrades', icon: ArrowUpCircle, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'windows 11 upgrade eligibility tpm 24h2 25h2 feature update' },
       // 0.258 (§260): pending Linux approvals and the approval rules; nothing installs from it yet.
+      // 0.264 (§267): the curated catalog's applications on Windows devices, and their updates.
+      { href: '/patching/third-party', label: 'Third-party updates', icon: AppWindow, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'third-party applications chrome firefox adobe acrobat reader zoom 7-zip notepad vlc winget update' },
       { href: '/patching/linux', label: 'Linux patching', icon: PackageCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'linux apt dnf zypper apk approvals rules kernel debian ubuntu' },
       { href: '/settings/client-updates', label: 'Client updates', icon: CalendarClock, show: (c) => c.isBusinessOwner || c.canManageTechnicians || (c.technician && c.can(CAP.COMPUTERS_EDIT)), tier: A, hub: 'patching', keywords: 'rustdesk agent update windows' },
       { href: '/admin/rollouts', label: 'Client rollouts', icon: PackageCheck, show: (c) => c.isPlatformAdmin, tier: A, hub: 'patching', keywords: 'staged rollout rustdesk' },

@@ -152,6 +152,10 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[software-catalog-format.md](software-catalog-format.md)** — the curated application catalog (0.255): its
   schema, how the API and the agent read it and refuse it whole when malformed, how to add an entry, and how the
   twelve shipped entries were checked. Every entry is untested on a real device.
+- **[third-party-patching.md](third-party-patching.md)** — third-party application patching (0.264): the curated
+  applications on each Windows device as update available, current or unknown (never counted current), the
+  customer's setting (off by default; manual, automatic in a maintenance window, or excluded per application),
+  updates through the curated install path verified only by a later inventory, deferrals, and what is not proven.
 - **[script-library.md](script-library.md)**: the script library. PowerShell scripts with immutable, hashed
   versions, static-check warnings, and review by someone other than the author. From 0.34 an approved version
   runs on Windows as the signed action `windows.script.run@1`, only once its hash is on the approval signer's own

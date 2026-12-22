@@ -1278,6 +1278,13 @@ jobs:
       # what scripts/gen-curated-publishers.mjs writes.
       - name: Curated application catalog tests
         run: node apps/api/scripts/unit-curated-catalog.mjs
+      # Third-party application patching (0.264, §267, pm.third-party-patching):
+      # detection (unknown is never current), the setting (off by default,
+      # include and exclude, automatic needs a window), due dates and the
+      # window, verification only from a later inventory, the closed
+      # requests, CVE ties, and migration 0212's CHECKs.
+      - name: Third-party patching tests
+        run: node apps/api/scripts/unit-third-party-patching.mjs
 
       # Printer inventory (0.240, §236, dm.printer-inventory): the sanitiser
       # (seven configuration fields, never a job, document or owner; "not

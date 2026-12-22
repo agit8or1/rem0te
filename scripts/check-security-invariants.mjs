@@ -4842,6 +4842,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'security-controls/security-controls.controller.ts': ['containment.lift', 'security.controls', 'security.trust', 'temporary.access'],
     'security-controls/temporary-access.service.ts': ['temporary.access'],
     'software/software.service.ts': ['software.catalog'],
+    // 0.264 (§267): saving a customer's third-party patching setting (the sweep moves its catalog entries under it).
+    'third-party-patching/third-party-patching.service.ts': ['software.catalog'],
     'sso/sso.controller.ts': ['sso.configure'],
     'sso/sso-identity.controller.ts': ['breakglass.manage', 'sso.configure', 'sso.enforce'],
     'technicians/technicians.controller.ts': ['permissions.change', 'technicians.manage'],
@@ -13475,7 +13477,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.156 (§148): the Security & Compliance PDF reaches VulnAppsService.reportSection, the same read, for its third-party section.
       // 0.157 (§149): vuln-distro.ts (pure) imports vuln-apps for the product key and the device type.
       // 0.258.1 (owner decision 2026-12-21): the Linux update inventory reaches VulnAppsService.forDevice, the device view's own scoped read, for the distribution's fixed-in-installed verdicts.
-      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`, `${SRC}/linux-updates/linux-updates.service.ts`].includes(f))
+      // 0.264 (§267, disclosed): third-party patching reaches VulnAppsService.forDevice and .list, the views' own scoped reads, to tie possible matches to curated applications.
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`, `${SRC}/linux-updates/linux-updates.service.ts`, `${SRC}/third-party-patching/third-party-patching.service.ts`].includes(f))
       && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
     `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
   const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
@@ -21601,6 +21604,70 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§266 (0.263)') && md.slice(md.indexOf('§266 (0.263)'), md.indexOf('§266 (0.263)') + 7000).includes('**No real Ollama server or self-hosted model has been called from this server; every test uses a loopback stand-in.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§266 Local AI: admin-listed endpoints, metadata never, rebinding checked on every call; Ollama; AI per customer (0.263)');
+}
+
+{
+  // §267 (0.264): third-party application patching (pm.third-party-patching). Off by default; unknown is never current;
+  // an update is the curated install path at the index's exact newest version, a signed plan through createPlan, nothing
+  // approved here; success only from a later inventory; the automatic sweep never in direct mode, never under a blackout
+  // or a deferral, never twice, and the only caller of the catalog entry write without a fresh sign-in of its own.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const tp = strip(read('apps/api/src/software/third-party.ts'));
+  const svc = strip(read('apps/api/src/third-party-patching/third-party-patching.service.ts'));
+  const ctl = read('apps/api/src/third-party-patching/third-party-patching.controller.ts');
+  const sw = strip(read('apps/api/src/software/software.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0212_third_party_patching/migration.sql');
+  const fnOf = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  check('§267: off by default: 0212 writes no row and makes enabled false; a missing, switched-off or invalid setting is off for every application',
+    /"enabled" BOOLEAN NOT NULL DEFAULT false/.test(sql) && !/INSERT INTO|UPDATE "|DELETE FROM/.test(sql)
+      && /if \(!row\) return null;[\s\S]*?return r\.success \? r\.data : null;/.test(tp) && /if \(!s \|\| !s\.enabled\) return \{ mode: 'off' \};/.test(tp)
+      && /if \(!s\.window && Object\.values\(s\.apps\)\.some\(\(a\) => a\.mode === 'auto'\)\)/.test(tp),
+    'migration 0212 / third-party.ts readSettings, ruleOf');
+  const as = fnOf(tp, 'export function assessApp(');
+  check('§267: unknown is never current: every unknown reason is decided before the comparison, and the tally keeps unknown apart',
+    inOrder(as, "return out('unknown', 'no_inventory')", "'inventory_without_keys'", "return out('not_installed', null)", "'stale_inventory'", "'version_unreadable'", "'latest_unknown'", "'index_stale'", "'latest_not_installable'", "'compare_not_supported'", "compareVersions(installed, latest.version) >= 0 ? 'current' : 'update_available'")
+      && /const t = \{ update_available: 0, current: 0, unknown: 0 \};/.test(tp),
+    'third-party.ts assessApp, tally');
+  const vu = tp.slice(tp.indexOf('export function verifyUpdate('), tp.indexOf('\n}\n', tp.indexOf('export function verifyUpdate(')));
+  check('§267: success only from a later inventory: the agent\'s SUCCEEDED with no inventory collected after its result is awaiting_inventory, and one without the version is not_verified',
+    inOrder(vu, "case 'SUCCEEDED': break;", 'if (!t.resultAt || !inv?.collectedAt || inv.collectedAt <= t.resultAt) return \'awaiting_inventory\';', "compareVersions(best, version) >= 0 ? 'verified' : 'not_verified'"),
+    'third-party.ts verifyUpdate');
+  const cu = fnOf(sw, '  async curatedUpdate(');
+  check('§267: an update is the curated install path at the exact version: scope, assignment, the publisher-check agent, availability, the direct-mode check, the pinned manifest, the entry, then the one-computer plan; it never calls createPlan itself',
+    inOrder(cu, 'assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)', 'assertAssigned(ep)', 'agentVersionCompare(ep.agentVersion, PUBLISHER_CHECK_MIN_AGENT) < 0', 'this.availability(actor, ep, SOFTWARE_INSTALL)', 'this.actions.assertDirectFresh(ep.customerId, o.freshMethod)', 'this.resolveWinget(cur.wingetId, version, archOf(inv?.osArch), cur)', 'this.wingetEntry(', "this.single(actor, endpointId, w.entry.id, 'install',")
+      && !/createPlan\(/.test(cu) && !/createPlan\(|actionJob\.(create|update)|softwareCatalogEntry\.(create|update)|approv(e|al)Signer|\.sign\(/.test(svc.replace(/thirdParty\w+\.(create|update)/g, '')),
+    'software.service.ts curatedUpdate / third-party-patching.service.ts writes no plan, entry or signature');
+  const we = fnOf(sw, '  private async wingetEntry(');
+  const standingCalls = (sw.match(/this\.wingetEntry\([^;]*\)/g) ?? []).filter((c) => c.split(',').length > 5);
+  const sweep = fnOf(svc, '  async sweep(');
+  check('§267: only the automatic sweep skips the entry write\'s fresh sign-in (standing), after canEdit; a person\'s request always carries its own',
+    inOrder(we, 'if (!this.canEdit(actor, scope))', "if (!standing) assertFresh(freshMethod, { action: 'software.catalog' });", 'this.prisma.softwareCatalogEntry.')
+      && standingCalls.length === 1 && /o\.standing === true\)/.test(standingCalls[0])
+      && (svc.match(/standing: true/g) ?? []).length === 1 && sweep.includes('standing: true') && !/standing/.test(fnOf(svc, '  private async requestOne(')),
+    'software.service.ts wingetEntry, curatedUpdate / third-party-patching.service.ts sweep');
+  check('§267: the sweep asks only in the maintenance window, never under a blackout, never in direct mode, as the setting\'s author with their present reach, for a due, undeferred update with no plan at that version, claiming each attempt first (three at most)',
+    inOrder(sweep, 'const w = autoWindow(s.window, now);', 'if (!w.ok) continue;', 'if (await this.blackouts.activeFor(row.customerId, now)) continue;', "if (pol?.status !== 200 || pol.body.approval === 'direct') continue;", 'this.actors.contextFor(row.updatedById', '!this.software.mayEditBusinessCatalog(actor, row.customerId)', "if (a.state !== 'update_available' || !a.latest) continue;", 'deferralHolds(x, d.id, now)', 'autoDueAt(seen, rule.afterDays', '.some((r) => (r.job.params as { version?: string } | null)?.version === a.latest)) continue;', 'prior.length >= MAX_AUTO_ATTEMPTS', 'this.prisma.thirdPartyAutoRequest.create(', 'this.software.curatedUpdate(actor, d.id, cur, a.latest,')
+      && /CREATE UNIQUE INDEX "ThirdPartyAutoRequest_endpointId_curatedId_version_attempt_key"/.test(sql) && /"attempt" BETWEEN 1 AND 3/.test(sql)
+      && /export const MAX_AUTO_ATTEMPTS = 3;/.test(tp),
+    'third-party-patching.service.ts sweep / migration 0212');
+  check('§267: a person\'s request is closed (a version, a reason, a window and when; never a package id, URL or hash) and must name the index\'s newest; off, excluded, deferred, current and unknown are refused first',
+    /export const UpdateRequestDto = z\.object\(\{[\s\S]*?version: z\.string\(\)\.regex\(SOFTWARE_VERSION_RE\),[\s\S]*?reason: [^\n]*\n\s*windowHours: [^\n]*\n[\s\S]*?when: z\.enum\(\['now', 'next_window'\]\)\.default\('now'\),\s*\}\)\.strict\(\);/.test(tp)
+      && inOrder(fnOf(svc, '  private async requestOne('), 'const r = this.updateRefusal(ctx.settings, cur, a, deferred);', 'if (r) throw new ConflictException(r);', "if (a.latest !== dto.version) throw new ConflictException({ code: 'LATEST_CHANGED'", 'this.software.curatedUpdate(actor, ep.id, cur, dto.version,')
+      && inOrder(fnOf(svc, '  private updateRefusal('), "'THIRD_PARTY_OFF'", "'APP_EXCLUDED'", "'THIRD_PARTY_DEFERRED'", "'NOT_UPDATE_AVAILABLE'", "'NOT_INSTALLED'", "'STATE_UNKNOWN'"),
+    'third-party.ts UpdateRequestDto / third-party-patching.service.ts requestOne, updateRefusal');
+  const route = (name) => { const i = ctl.indexOf(`async ${name}(`); return ctl.slice(ctl.lastIndexOf('\n\n', i), i); };
+  check('§267: the routes: the setting needs Approve updates and a fresh sign-in (software.catalog) and is written revision-checked with its audit row in one transaction; updates need a fresh sign-in (actions.direct, software.catalog), a signed approval and a rate limit',
+    /@StepUp\('software\.catalog'\)[\s\S]*@RequireCapability\(CAP\.PATCHING_APPROVE\)[\s\S]*@RateLimit/.test(route('settings'))
+      && ['update', 'bulk'].every((n) => /@StepUp\('actions\.direct', 'software\.catalog'\)\s*@SignedApproval\('plan'\)[\s\S]*@RequireCapability\(CAP\.COMPUTERS_VIEW\)\s*@RateLimit\(/.test(route(n)))
+      && inOrder(fnOf(svc, '  async saveSettings('), 'this.settingsRefusal(actor, b.id)', "assertFresh(freshMethod, { action: 'software.catalog' });", 'this.prisma.$transaction(', "where: { customerId: b.id, revision: cur.revision }", "action: 'THIRD_PARTY_SETTINGS_CHANGED'"),
+    'third-party-patching.controller.ts / service saveSettings');
+  const md = read('docs/security-invariants.md');
+  check('§267: CI runs unit-third-party-patching; run-e2e.sh runs third-party-patching; the paragraph says no third-party application has been updated on a real Windows computer',
+    /run: node apps\/api\/scripts\/unit-third-party-patching\.mjs/.test(read('.github/workflows/ci.yml')) && /curated-catalog third-party-patching signed-updates/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§267 (0.264)') && md.slice(md.indexOf('§267 (0.264)'), md.indexOf('§267 (0.264)') + 7000).includes('**No third-party application has been updated on a real Windows computer through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§267 Third-party application patching: off by default, unknown never current, verified only by inventory, signed plans only, the sweep never in direct mode (0.264)');
 }
 
 if (failures.length > 0) {

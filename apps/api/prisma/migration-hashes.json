@@ -721,6 +721,10 @@
     {
       "name": "0211_local_ai",
       "sha256": "8d7d81fb37a36f45bfd00d4986c7f3465c5cdc670d34c27feabebcc77f7da79c"
+    },
+    {
+      "name": "0212_third_party_patching",
+      "sha256": "cb9b02545fb16b4d301ccb8bec86ff783e74ce4ad5802d917114013a4227e44e"
     }
   ]
 }

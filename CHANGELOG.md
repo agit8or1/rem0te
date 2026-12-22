@@ -5,6 +5,53 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.264.0] — 2026-12-22 · *Freshet*
+
+**Third-party application patching for Windows (§267, `pm.third-party-patching`).** The twelve applications of the curated catalog (Chrome, Firefox, Acrobat Reader, Zoom, Notepad++, VLC and the rest) are now detected on each Windows device as *Update available*, *Current* or *Unknown*, and updated to the winget index's newest version through the existing curated install path: hash-pinned, publisher-checked on the device, a signed plan approved on the approval signer, and verified only by a later inventory.
+
+**Why.** An external comparison that reads this roadmap listed Rem0te as "Not available" for third-party application patching: only pinned winget installs existed (`pm.software-install`), and the README said "No third-party patch catalogue". 0.255 had built the curated catalog and the device's Authenticode check, but nothing compared what a device has with what is newest, and nothing kept it up to date. This release adds that and nothing parallel: no new action, no agent change, no new source.
+
+**Detection** (`software/third-party.ts`, pure).
+
+- For each curated application, the device's inventoried version against the newest version the server's winget index names (refreshed daily, as before).
+- **Unknown is never current.** No inventory, an inventory more than 14 days old, an uninstall-key rule over an inventory without keys, an unreadable version, no index or one more than 7 days old, a newest version the agent refuses, or a rule that compares the installer's own DisplayVersion: each is *Unknown* with its reason in words, counted apart, and never updated (`STATE_UNKNOWN`).
+- "Available since" is when this server first saw a version as the newest (`ThirdPartyRelease`), not a vendor release date, which nothing here knows.
+- Possible CVEs from the third-party application feed are shown beside each application where the feed is on and the reader may see it, labelled possible, never confirmed. They are read through `VulnAppsService`'s own scoped reads, so §140's reader list gains `third-party-patching.service.ts` (disclosed).
+
+**The setting** (`ThirdPartyPatchSetting`, migration 0212). Off for every customer: the migration writes no row. Per customer: on or off; each application manual, requested automatically after N days (0 to 60), or excluded; a default for the rest (so an include list works); extra days per patch policy ring; and a maintenance window (the patch policy window shapes). Saving it needs Approve updates (`patching:approve`) and the right to change the customer's software catalog (its Business Owner in person, or a Platform Admin), asks *software.catalog* when that is set to ask, is revision-checked, and is audited in the same transaction with before and after (`THIRD_PARTY_SETTINGS_CHANGED`). A stored setting that no longer validates is treated as off.
+
+**Updating.**
+
+- `POST /endpoints/:id/software/third-party/:curatedId/update` names the version the person saw; `POST /software/third-party/:curatedId/update` does up to 25 devices of one customer, one plan each, a result per device. Both need *actions.direct* and *software.catalog* fresh sign-ins where those ask, as a curated install does.
+- Refused before anything is written when the customer is off (`THIRD_PARTY_OFF`), the application is excluded (`APP_EXCLUDED`) or deferred (`THIRD_PARTY_DEFERRED`), the device is current or unknown, or the index has moved since the page was read (`LATEST_CHANGED`).
+- Then `SoftwareService.curatedUpdate`, the curated install path at that exact version: scope, assignment, an agent of 0.255 or later, availability, the direct-mode check, the winget-pkgs manifest and the SHA-256 pin, the customer's catalog entry (audited `via third_party`), and `single` → `requestRing` → `createPlan`. The approval signer, the actions pause, containment, blackouts and revocations apply unchanged. `curatedInstall` is untouched.
+- *Now*, or at the next opening of the customer's maintenance window (the plan's signed notBefore).
+
+**Verified only by inventory.** An update is *Verified* only when an inventory collected after the agent's result shows the new version. The agent's success alone is *Awaiting inventory*; a later inventory still at the old version is *Not verified*. An installer that exits 0 and changes nothing fails on the agent's own detection.
+
+**Deferrals.** One application, for a customer or one device, 1 to 90 days with a reason (Approve updates). A deferral holds automatic requests and refuses a person's; making and ending one are audited (`THIRD_PARTY_UPDATE_DEFERRED`, `THIRD_PARTY_DEFERRAL_ENDED`).
+
+**Automatic requests** (`THIRD_PARTY_SWEEP`, every five minutes; `THIRD_PARTY_SWEEP=off` stops it; `THIRD_PARTY_SWEEP_SECONDS` for test stacks). For an application set to automatic, the sweep **requests** a due update only inside the window with an hour left, never under a blackout, never in direct mode, as the setting's author with their present reach (they must still be able to change the customer's catalog), for an online device whose version has been the newest for the application's N days plus ring days, not deferred, with no plan of any kind at that version. Each attempt is claimed first (a unique row), at most three a version an hour apart, none once a plan exists: a failed automatic update waits for a person. Audited `THIRD_PARTY_AUTO_PROPOSED` / `THIRD_PARTY_AUTO_REFUSED`.
+
+- **Automatic is not auto-approval.** Every plan the sweep asks for waits for its approvers on the signer, like one a person asked for. Windows update policies are approved once on the signer and the signer signs each ring plan; third-party has no such signed document yet (`pm.third-party-signed-policy`, planned). In **direct mode** the signer would sign at admission with no person (§58), so the sweep asks nothing there and the page says so.
+- The sweep is the one caller that writes the customer's catalog entry without a fresh sign-in of its own (`wingetEntry`'s new `standing` flag, still after `canEdit`; audited `via third_party_auto`): the setting's author gave one when saving it.
+
+**Console.** *Patching → Third-party updates* (a tab of the Patching hub, Advanced): totals, each application's newest version, devices by state, rule, deferral and possible CVEs, its devices with *Update selected*, the setting editor, deferrals, the automatic requests and why nothing is being requested. A Windows device's *Patches* tab has a *Third-party applications* card with *Update*, *Update in the window*, *Defer* and *End deferral*, each drawn only when the server says it would work, otherwise the reason in words. Docs: `docs/third-party-patching.md` (new, in the in-app docs), `/help`, `docs/NAVIGATION_MIGRATION.md`. README and COMPARISON now say what is true: twelve curated Windows applications, not a vendor catalogue of hundreds, not run on real Windows.
+
+**Pinned lists changed (disclosed).** §140's reader list gains `third-party-patching/third-party-patching.service.ts`; the step-up key map gains it under `software.catalog`. No check's logic changed. `SoftwareModule` also exports `WingetIndexService`.
+
+**Tests.** `unit-third-party-patching.mjs` (CI) and `e2e-third-party-patching.mjs` (`run-e2e.sh`, ports 5141–5145, the signer and the agent's executor with a stub winget), and a browser section with axe (`thirdPartyUi`). Run for this release on scratch databases: unit 74 passed, 0 failed; end to end 77 passed, 0 failed; the browser section alone (`UI_SECTIONS=third-party`, four combinations) 119 passed, its two failures being the partial-run markers, axe 0 violations on 12 page views; `unit-curated-catalog` 110/0 and `unit-software` 272/0 after the `wingetEntry` change. **Not run:** the full browser suite, the full `run-e2e.sh`, workspace ESLint (only the changed web files were linted, clean), and `gen-api-reference --check` against a runtime route table. The browser run found the device-list table's visually hidden *Actions* header pushing a phone page 31 px sideways (an absolutely positioned `sr-only` outside any positioned scroller); the scroll regions are now `relative`.
+
+**Not proven.** No third-party application has been updated on a real Windows computer through this (`pm.third-party-patching-windows-validation`); the inventories in the tests are written as stored rows. Readiness none.
+
+Owner decisions (2026-12-22, recommendations accepted): §140's reader-list addition (`third-party-patching.service.ts`) is approved, so the possible-CVE column stays; a signed third-party policy approved once on the signer (`pm.third-party-signed-policy`) is to be built as its own later release; automatic requests are never made in direct mode. Integration: built as §266 with migration 0207, renumbered to §267 and `0212_third_party_patching`. No code change.
+
+Also fixed at integration, in `e2e-route-object-scope.mjs` only: the release's three parameterised routes (a deferral's end, and the update for one device or for a customer) were not filled by the suite, which counts every scoped route; it now builds the other customer's deferral, fills `curatedId`, and sends validation-passing bodies.
+
+Roadmap: `pm.third-party-patching` (new, substantial, automated), `pm.third-party-signed-policy` (new, planned), `pm.third-party-patching-windows-validation` (new, not started)
+
+---
+
 ## [0.263.0] — 2026-12-22 · *Hearth*
 
 **Local AI, an Ollama provider, and AI per customer (§266).** Ask AI can now use a model you run yourself, on this server or your own network, instead of a cloud provider. A Platform Admin can also switch AI off for any customer.

@@ -8200,6 +8200,42 @@
       "note": "Found building sw.third-party-catalog (0.255): the CuratedApps component (Automation -> Software catalog, and each device's Software tab with Install and Install an older version) passed lint and the design-token check, and the API it reads is driven end to end by e2e-curated-catalog.mjs, but no e2e-ui.mjs section opens it: the Untested badge and words, the install dialog's note, the older-version form and axe on the section have not run in a browser."
     },
     {
+      "id": "pm.third-party-patching",
+      "area": "patch-management",
+      "title": "Third-party application patching (Windows): curated apps detected, updated by signed plans, verified by inventory",
+      "docs": "docs/third-party-patching.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.264.0",
+      "tests": [
+        "apps/api/scripts/unit-third-party-patching.mjs",
+        "apps/api/scripts/e2e-third-party-patching.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Found missing by an external comparison reading this roadmap (pm.software-install alone: pinned winget installs, no third-party patching). Built in 0.264 (§267, migration 0212) on the curated catalog (sw.third-party-catalog), the winget index and the curated install path, with no parallel system. Detection (software/third-party.ts assessApp): each of the twelve curated applications on a Windows device is update available, current or unknown against the winget index's newest version; unknown (no or stale inventory, a key rule over a keyless inventory, an unreadable version, no or stale index, a version the agent refuses, a rule it cannot compare) has its reason in words and is never counted current or updated; per device (Patches tab) and per customer (Patching -> Third-party updates), with possible CVEs from the third-party feed tied by the rule's name, labelled possible. Updating: SoftwareService.curatedUpdate is the curated install path at the exact newest version (manifest read and SHA-256 pinned, business entry audited via third_party, single -> requestRing -> createPlan, the agent's hash and Authenticode checks), refused first when off, excluded, deferred, current, unknown or not the index's newest (LATEST_CHANGED); now or at the next opening of the maintenance window; a customer-wide update is one plan per device (at most 25). Verification: verified only when an inventory collected after the agent's result shows the version; the agent's success alone is awaiting inventory, an older later inventory not verified. Setting per customer (ThirdPartyPatchSetting): off by default (no row), each application manual, automatic after N days or excluded, a default for the rest (include lists), ring days per patch policy ring, a maintenance window; Approve updates and the customer's catalog right, software.catalog step-up, revision-checked, audited before and after. Deferrals per customer or device, 1 to 90 days, audited. Automatic: THIRD_PARTY_SWEEP requests (never approves) a due update only in the window with an hour left, never under a blackout, never in direct mode (the signer would sign with no person, §58), as the setting's author with present reach, claimed per attempt (unique), at most three a version, none once a plan exists. Substantial, not complete: auto-approval as Windows update policies do it (the signer approving third-party plans under a document approved once) is not built (pm.third-party-signed-policy); every automatic plan waits for its approvers. Tested by unit-third-party-patching.mjs (CI), e2e-third-party-patching.mjs (run-e2e.sh: the signer and the agent's executor with a stub winget; off by default, the setting's refusals and audit, closed requests, a person's update verified only after a later inventory, an exit-0 installer that changed nothing failing, deferrals, a bulk update, the next window, the sweep after N days in signed mode once, held by a deferral, an exclusion and a blackout, nothing in direct mode) and an e2e-ui.mjs section with axe. Readiness none: nothing has run on real Windows (pm.third-party-patching-windows-validation)."
+    },
+    {
+      "id": "pm.third-party-signed-policy",
+      "area": "patch-management",
+      "title": "Third-party update policy approved once on the approval signer, so updates are approved without per-plan approvers",
+      "docs": "docs/third-party-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.third-party-patching (0.264): Windows update policies are approved once on the signer, which then signs ring plans inside the document; third-party automatic requests have no such document, so each plan waits for its approvers (signed mode) and none is made in direct mode. Needs a signed rem0te-third-party-policy document (customer, curated application ids, rings, window, days) that the signer and the agent accept, and a way for the signer to hold a plan's version and hash to the curated catalog without trusting the portal's choice (for example, never older than the device's installed version)."
+    },
+    {
+      "id": "pm.third-party-patching-windows-validation",
+      "area": "patch-management",
+      "title": "Third-party updates run on a real Windows computer and verified from its inventory",
+      "docs": "docs/third-party-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.third-party-patching (0.264): the whole path has run only against a simulated Windows (stub winget, stub Authenticode check, inventories written as stored rows). A lab run needs a Windows computer with an older curated application (for example Firefox), the update requested and approved, the real installer run by winget, and the next real inventory showing the new DisplayVersion equal to the winget package version the rule compares."
+    },
+    {
       "id": "sw.curated-catalog-runtime-extension",
       "area": "patch-management",
       "title": "Extending the curated catalog without a new signed agent release",

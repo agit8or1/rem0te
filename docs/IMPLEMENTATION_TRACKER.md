@@ -100,7 +100,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 3: patch management
 
-39 capabilities. Development 86%, automated 92%, real device 8%, production 8%.
+39 capabilities. Development 92%, automated 97%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -128,20 +128,20 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Windows patching | Rollback workflows | Simulated only | yes | no | apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253); tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards) | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | Windows patching | Compatibility with externally managed policies (WSUS/Intune) | Simulated only | yes | no | roadmap: patch.external-exclusion-proof (automated: 'Not run against a real WSUS, Intune or ConfigMgr device'); apps/api/src/patching/summary.ts:27-28 | A real WSUS or Intune-managed device |
 | Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation) |
-| Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only); no curated named catalog (grep Google.Chrome only in demo data and tests) | Real Windows installs of each |
+| Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/curated-apps.json (0.255: twelve entries); roadmap: sw.third-party-catalog, pm.third-party-patching | Real Windows installs of each (sw.third-party-catalog-entry-validation) |
 | Third-party patching | Installed version detection | Simulated only | yes | no | apps/api/src/software/definition.ts:63 detectFromInventory, :74 detectFromResult; roadmap: dm.inventory | Real Windows |
-| Third-party patching | Available version identification | Partial | yes | no | apps/api/src/software/winget-index.ts:172 (latest_version) |  |
-| Third-party patching | Publisher verification | Missing | no | no | tools/windows-installer/internal/action/software.go (SHA-256 only; no Authenticode check) |  |
+| Third-party patching | Available version identification | Simulated only | yes | no | apps/api/src/software/winget-index.ts:172 (latest_version); apps/api/src/software/third-party.ts assessApp (0.264) | Real Windows with winget (pm.third-party-patching-windows-validation) |
+| Third-party patching | Publisher verification | Simulated only | yes | no | tools/windows-installer/internal/action/publisher.go, curated_publishers.go (0.255); tools/windows-installer/internal/action/publisher_test.go | Real Windows (sw.third-party-catalog-windows-validation) |
 | Third-party patching | Package integrity | Simulated only | yes | no | roadmap: agent.software-verified-bytes (automated); tools/windows-installer/internal/action/software.go:413-417 | Real Windows |
 | Third-party patching | Approved sources | Simulated only | yes | no | software.go:413 (--source winget only); apps/api/src/software/definition.ts:431 (package id allowlist) |  |
 | Third-party patching | Architecture detection | Simulated only | yes | no | apps/api/src/software/definition.ts:316-350 (archOf, ARCH_TIERS) | Real arm64 Windows |
 | Third-party patching | Version pinning | Simulated only | yes | no | apps/api/src/software/definition.ts:395 selectInstaller (version + SHA-256) |  |
 | Third-party patching | Exclusions | Simulated only | yes | no | apps/api/src/software/definition.ts:530 (exclude with reason); software.service.ts:903 |  |
 | Third-party patching | Maintenance windows | Simulated only | yes | no | apps/api/src/software/software.service.ts:1 (scheduledPlanWindow); roadmap: pm.blackout (holds software rings) |  |
-| Third-party patching | Deployment approvals | Simulated only | yes | no | apps/api/src/software/software.service.ts:32-38 (two approvers, high risk) |  |
-| Third-party patching | Outcome verification | Simulated only | yes | no | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate | Real Windows |
+| Third-party patching | Deployment approvals | Simulated only | yes | no | apps/api/src/software/software.service.ts:32-38 (two approvers, high risk); roadmap: pm.third-party-patching (0.264: manual or automatic requests, each a signed plan approved on the signer; never automatic in direct mode) |  |
+| Third-party patching | Outcome verification | Simulated only | yes | no | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate; apps/api/src/software/third-party.ts verifyUpdate (0.264: verified only by a later inventory showing the new version) | Real Windows |
 | Third-party patching | Unsupported version reporting | Partial | yes | no | roadmap: sec.vuln-third-party (automated), sec.vuln-third-party-lab; reports/software-compliance | Real NVD lookups (sec.vuln-third-party-lab) |
-| Third-party patching | Vendor rollback | Missing | no | no | apps/api/src/software/ (uninstall only) |  |
+| Third-party patching | Vendor rollback | Simulated only | yes | no | apps/api/src/software/curated-apps.json vendorRollback (0.255); apps/api/scripts/e2e-curated-catalog.mjs (an older Firefox) | Real Windows (sw.third-party-catalog-entry-validation) |
 | Third-party patching | Extensible admin catalog format | Partial | yes | no | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto); docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed) |  |
 
 ## Phase 4: cross-platform

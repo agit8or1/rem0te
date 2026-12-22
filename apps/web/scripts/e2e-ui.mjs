@@ -59,6 +59,10 @@
  * schedule card, the policy editor with the owner's template, and the
  * maintenance calendar, with axe in every combination.
  *
+ * 0.264: third-party application patching (thirdPartyUi): a Windows device's
+ * Third-party applications card (update available, current, unknown in words,
+ * no Update button without an approval signer) and Patching → Third-party
+ * updates with its devices and setting editor, with axe in every combination.
  * 0.261: Linux reboots, restarts, rings and the reboot policy (linuxRebootsUi;
  * renamed at integration from linuxMaintenanceUi, which 0.260 also named).
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
@@ -318,6 +322,8 @@ function startApi({ standalone = false } = {}) {
     // Nothing in the background acts on this database while the browser looks at it.
     MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', AUDIT_SEALER: 'off',
     RETENTION_SWEEP: 'off', REPORT_SCHEDULE_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', WINGET_INDEX_SWEEP: 'off', WARRANTY_SWEEP: 'off', BACKUP_SYNC_SWEEP: 'off', AUTOMATION_SWEEP: 'off', RESTART_WINDOW_SWEEP: 'off',
+    // 0.264: the third-party patching sweep.
+    THIRD_PARTY_SWEEP: 'off',
     // 0.116: the bounded-retry sweep.
     ACTION_RETRY_SWEEP: 'off',
     INTEGRATION_REQUEST_SWEEP: 'off',
@@ -3171,6 +3177,118 @@ async function userNoticesUi(browser, f, vp, theme, label) {
  * are put back at the start of each combination, so every combination sees
  * the same state.
  */
+/**
+ * 0.264 (§267): third-party application patching. One customer (TP) with
+ * third-party patching on (Firefox manual, Chrome excluded, a weekly
+ * window), a Windows device with Firefox 128.0 and Chrome 131.0.1, and one
+ * whose inventory is 20 days old. The winget index rows (Firefox 130.0,
+ * Chrome 131.0.1) are put in and taken out by each combination. This stack
+ * has no approval signer, so no Update button may be drawn: the device card
+ * must say why in words instead.
+ */
+async function seedThirdParty(f) {
+  const T = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `TP ${sfx} Apps` } });
+  created.businesses.push(T.id);
+  const mk = async (tag, software, at) => {
+    const e = await prisma.endpoint.create({ data: {
+      tenantId: f.tenant.id, customerId: T.id, name: `TP-${sfx}-${tag}`, hostname: `tp-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+      status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', ipAddress: '10.40.0.8', agentVersion: '0.264.0',
+    } });
+    await prisma.endpointInventory.create({ data: { endpointId: e.id, collectedAt: at, osArch: '64-bit', software, softwareCount: software.length } });
+    return e;
+  };
+  const sw = (name, version, key) => ({ name, version, publisher: null, key, view: '64' });
+  const win = await mk('WIN', [sw('Mozilla Firefox (x64 en-US)', '128.0', 'Mozilla Firefox 128.0 (x64 en-US)'), sw('Google Chrome', '131.0.1', 'Google Chrome')], new Date());
+  const stale = await mk('STALE', [sw('Mozilla Firefox (x64 en-US)', '128.0', 'Mozilla Firefox 128.0 (x64 en-US)')], new Date(Date.now() - 20 * 86_400_000));
+  await prisma.thirdPartyPatchSetting.create({ data: {
+    customerId: T.id, tenantId: f.tenant.id, enabled: true, defaultMode: 'manual', apps: { 'google-chrome': { mode: 'excluded' } }, ringDays: 0,
+    window: { days: ['sat'], start: '22:00', end: '04:00', timezone: 'UTC' }, updatedById: f.admin.id,
+  } });
+  return { business: T, win, stale };
+}
+
+async function thirdPartyUi(browser, f, vp, theme, label) {
+  const x = f.tp;
+  const L = `${label} third-party`;
+  const rows = [{ packageId: 'Mozilla.Firefox', name: 'Mozilla Firefox', publisher: 'mozilla', moniker: 'firefox', latestVersion: '130.0' },
+    { packageId: 'Google.Chrome', name: 'Google Chrome', publisher: 'google', moniker: 'chrome', latestVersion: '131.0.1' }];
+  const had = new Set((await prisma.wingetPackage.findMany({ where: { packageId: { in: rows.map((r) => r.packageId) } }, select: { packageId: true } })).map((r) => r.packageId));
+  const seeded = rows.filter((r) => !had.has(r.packageId));
+  await prisma.wingetPackage.createMany({ data: seeded });
+  const stateBefore = await prisma.wingetIndexState.findUnique({ where: { id: 1 } });
+  await prisma.wingetIndexState.upsert({ where: { id: 1 }, create: { id: 1, refreshedAt: new Date(), packages: 2 }, update: { refreshedAt: new Date() } });
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, third-party updates)`, theme);
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    await go(page, `/endpoints/${x.win.id}?tab=patches`);
+    const card = page.getByTestId('third-party-device');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ff = card.locator('[data-testid="tp-device-app"][data-app="mozilla-firefox"]');
+    const ch = card.locator('[data-testid="tp-device-app"][data-app="google-chrome"]');
+    const ft = await text(ff), ct = await text(ch);
+    check(await ff.getAttribute('data-state') === 'update_available' && /128\.0/.test(ft) && /130\.0/.test(ft) && /Update available/.test(ft), `${L}: Firefox 128.0 against 130.0 is "Update available", in words`, ft.slice(0, 300));
+    check(await ch.getAttribute('data-state') === 'current' && /Current/.test(ct) && /Excluded/.test(ct), `${L}: Chrome is current, and its rule says excluded`, ct.slice(0, 300));
+    const buttons = (await card.getByRole('button').allInnerTexts()).map((b) => b.trim());
+    check(!buttons.includes('Update') && !buttons.includes('Update in the window'), `${L}: with no approval signer on this server, no Update button is drawn`, JSON.stringify(buttons));
+    const why = await text(ff.getByTestId('tp-why-not'));
+    check(why.length > 20 && !/undefined|null/.test(why), `${L}: the row says why it cannot be updated, in words`, why);
+    const counts = await text(card.getByTestId('tp-device-counts'));
+    check(/1 update available/.test(counts) && /1 current/.test(counts) && /0 unknown/.test(counts), `${L}: the counts keep unknown apart`, counts);
+    await axe('the device\'s third-party applications');
+    await shot(page, `${label}-third-party-device`);
+    await cleanCheck(page, `${L} device`);
+
+    await go(page, `/endpoints/${x.stale.id}?tab=patches`);
+    const sc = page.getByTestId('third-party-device');
+    await sc.waitFor({ timeout: 20_000 }).catch(() => {});
+    const sf = sc.locator('[data-testid="tp-device-app"][data-app="mozilla-firefox"]');
+    const st = await text(sf);
+    check(await sf.getAttribute('data-state') === 'unknown' && /Unknown/.test(st) && /more than 14 days old/.test(st), `${L}: a 20-day-old inventory is Unknown, and says why`, st.slice(0, 300));
+    check(/0 current/.test(await text(sc.getByTestId('tp-device-counts'))), `${L}: unknown is never counted current`);
+    await axe('an unknown device\'s third-party applications');
+
+    await go(page, '/patching/third-party');
+    await page.locator('#tp-customer-pick').selectOption(x.business.id).catch(() => {});
+    await settled(page);
+    const cust = page.getByTestId('tp-customer');
+    await cust.waitFor({ timeout: 20_000 }).catch(() => {});
+    const state = await text(cust.getByTestId('tp-setting-state'));
+    check(/^On\./.test(state) && /Maintenance window/.test(state), `${L}: Patching → Third-party updates says the customer is on, with its window`, state);
+    const totals = await text(cust.getByTestId('tp-totals'));
+    check(/1 update available/.test(totals) && /1 current/.test(totals) && /1 unknown/.test(totals), `${L}: the customer's totals keep unknown apart`, totals);
+    const app = cust.locator('[data-testid="tp-app"][data-app="mozilla-firefox"]');
+    await app.getByRole('button', { name: 'Devices' }).click().catch(() => {});
+    const devs = cust.getByTestId('tp-app-devices');
+    await devs.waitFor({ timeout: 10_000 }).catch(() => {});
+    const dt = await text(devs);
+    check(/tp-win-/.test(dt) && /tp-stale-/.test(dt) && /Update available/.test(dt) && /Unknown/.test(dt), `${L}: Firefox's devices list each one's state`, dt.slice(0, 400));
+    check(!(await devs.getByTestId('tp-update-selected').isVisible().catch(() => false)) && (await text(devs.getByTestId('tp-device-problem').first())).length > 20, `${L}: no device here can take a plan, so Update selected is not drawn and the device says why`, await text(devs));
+    if (vp === 'phone') await noSideScroll(page, `${L} page before the editor`);
+    await axe('the customer\'s third-party updates');
+    await cust.getByTestId('tp-edit').click().catch(() => {});
+    const form = cust.getByTestId('tp-settings-form');
+    await form.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await form.isVisible().catch(() => false) && await form.getByTestId('tp-enabled').isChecked().catch(() => false) && (await form.getByTestId('tp-rule-google-chrome').inputValue().catch(() => '')) === 'excluded',
+      `${L}: Change opens the setting as stored (on, Chrome excluded)`);
+    check(await form.getByTestId('tp-save').isDisabled().catch(() => false), `${L}: Save needs a reason`);
+    await axe('the third-party setting editor');
+    if (vp === 'phone') await noSideScroll(page, `${L} page`);
+    await shot(page, `${label}-third-party-customer`);
+    await cleanCheck(page, `${L} page`);
+  } finally {
+    await ctx.close();
+    if (seeded.length) await prisma.wingetPackage.deleteMany({ where: { packageId: { in: seeded.map((r) => r.packageId) } } });
+    if (stateBefore) await prisma.wingetIndexState.update({ where: { id: 1 }, data: { refreshedAt: stateBefore.refreshedAt, packages: stateBefore.packages } });
+    else await prisma.wingetIndexState.deleteMany({ where: { id: 1 } });
+  }
+}
+
 async function seedLinuxUpdates(f) {
   const L = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `LX ${sfx} Linux` } });
   created.businesses.push(L.id);
@@ -4512,6 +4630,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'linux-maintenance') { await linuxMaintenanceUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=recordings (debugging, 0.262): only session recording's settings card, list, device section and player; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'recordings') { await sessionRecordingsUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=third-party (debugging, 0.264): only the device's third-party card and Patching → Third-party updates; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'third-party') { await thirdPartyUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -4599,6 +4719,7 @@ async function combo(browser, f, vp, theme) {
     await linuxMaintenanceUi(browser, f, vp, theme, label);
     await linuxRebootsUi(browser, f, vp, theme, label);
     await sessionRecordingsUi(browser, f, vp, theme, label);
+    await thirdPartyUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -9154,6 +9275,7 @@ async function main() {
   f.un = await seedUserNotices(f);
   f.lx = await seedLinuxUpdates(f);
   f.lxp = await seedLinuxPackages(f);
+  f.tp = await seedThirdParty(f);
   if (process.env.UI_HOLD === '1') {
     // Debugging only: leave the stack and fixtures up until interrupted.
     console.log(`  holding: ${WEB}  admin ${f.admin.email} / owner ${f.owner.email}  password in UI_HOLD_PW_FILE`);

@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (27)
+## Missing (25)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -27,8 +27,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Object storage | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). No object-storage client in the API. | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Failure reporting | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Privacy controls | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
-| P3 | Publisher verification | Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap. |  |
-| P3 | Vendor rollback | Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap. |  |
 | P5 | macOS enrollment and administration | Apple MDM covers iOS/iPadOS only; Macs get only the read-only shell agent. No roadmap item for macOS MDM. | Apple MDM prerequisites plus a test Mac |
 | P5 | Configuration profiles | Profiles are listed, never installed; Android policy is fixed to reporting. Not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Managed app deployment | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites'); Apple VPP/Apps and Books, managed Google Play |
@@ -58,7 +56,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (77)
+## Partial (76)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -79,8 +77,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Security, critical, quality, optional and driver updates | Classes selectable per policy and deployment; 'optional' (preview/non-security quality) updates are not distinguished from 'Updates'. Only one real install. | Real pilot |
 | P3 | Feature upgrades as a separate explicit policy | 0.245 (§242): a separate, explicit feature upgrade policy (Windows 11 24H2 or 25H2), approved like any policy, with eligibility from reported facts (TPM 2.0, Secure Boot, memory, storage, processor basics, Windows Update's own offer; unknown never eligible) and out-of-servicing computers highlighted. It installs nothing: the run fails closed (feature_upgrade_unvalidated) because the agent has no feature-update install path and none has run on a real computer (pm.feature-upgrade-agent-install). From 0.247 (§246) Patching → Feature upgrades lists the policies with their status and last window, proposes one for eligible devices, and shows each device's nine checks; it shows the server's own sentence that nothing is installed wherever a policy appears. | Agent feature-update install path, then a real Windows 10 to 11 lab run (pm.feature-upgrade-lab-run) |
 | P3 | Deferral periods | Manual KB holds until a date and soak hours between rings; no 'defer N days after release' setting. Not on the roadmap as such. |  |
-| P3 | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Any of these can be added if winget-pkgs has a machine-scope installer with a hash; none is pre-curated or tested. M365 Apps (Click-to-Run) and new Teams (MSIX/msstore) likely do not fit; unverified. | Real Windows installs of each |
-| P3 | Available version identification | The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version. |  |
+| P3 | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Curated and updated from 0.255/0.264: Chrome, Firefox, Acrobat Reader 64-bit, Zoom, Notepad++, VLC (and VS Code, PuTTY, WinSCP, LibreOffice, KeePassXC, Citrix Workspace). Not curated: Edge, M365 Apps (Click-to-Run), new Teams (MSIX), 7-Zip (unsigned installer), Java, VC++ redistributables. Every entry is untested on a real device. | Real Windows installs of each (sw.third-party-catalog-entry-validation) |
 | P3 | Unsupported version reporting | Outdated-vs-catalog and NVD CVE possible matches; no end-of-life/unsupported-version feed. | Real NVD lookups (sec.vuln-third-party-lab) |
 | P3 | Extensible admin catalog format | Admins add entries by hand or from winget manifests. From 0.255 the curated catalog is a documented, versioned file format (schema 1) validated at load and refused whole when malformed; extending it is a reviewed change to the file and a signed agent release (the expected signer reaches the agent only in its signed build), not a runtime upload. No import/export of the per-business catalog and no non-winget package type. |  |
 | P4 | Windows 10: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. From 0.250 (dm.windows-agent-removal-console, §251) also from the console: the approved action windows.agent.remove@1, two approvers, never direct, run as SYSTEM through a separate entry into the same removal; it reports that it is starting before it removes anything and the outcome in its last report, or is recorded as outcome unknown. From 0.244 (dm.agent-removed-on-device-page, §240) the device page and the device list say the agent was removed, from that audit row, and offer archiving; a re-enrolment clears it. | A passing GitHub Windows lab run and a real Windows computer, for the command and for the console path (lab.windows-agent-removal-console) |
@@ -155,7 +152,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (140)
+## Simulated only (143)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -192,6 +189,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Compatibility with externally managed policies (WSUS/Intune) | Detected from the scan and excluded from every plan (MANAGED_ELSEWHERE); detection runs in production scans, exclusion never met a real WSUS/Intune device. | A real WSUS or Intune-managed device |
 | P3 | A catalog, via supported vendor channels or winget | Admin catalog built from winget-pkgs manifests, hash-pinned; from 0.255 a curated catalog of twelve named business applications, each with the Authenticode signer the agent requires before installing (refused otherwise), a detection rule and vendor rollback where it exists. Agent runs winget and the signature check against stubs in CI; the Windows signature check has never run on Windows and every curated entry is untested. No vendor-channel (non-winget) source. | Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation) |
 | P3 | Installed version detection | Display-name rule over inventory, or registry/file-version on the device; agent decision code runs against a simulator. | Real Windows |
+| P3 | Available version identification | From 0.264 each curated application on a Windows device is update available, current or unknown against the winget index's newest version (unknown, with its reason, is never counted current), and an update proposes exactly that version. Only the twelve curated applications; the index is the winget community source, not vendor feeds. | Real Windows with winget (pm.third-party-patching-windows-validation) |
+| P3 | Publisher verification | From 0.255 the agent refuses a curated package's installer unless its Authenticode signature is valid and signed by the catalog's publisher (third-party updates take the same path). The Windows check (WinVerifyTrust) is compiled but has never run on Windows. | Real Windows (sw.third-party-catalog-windows-validation) |
 | P3 | Package integrity | Agent downloads, verifies the pinned SHA-256 and installs only those bytes from a verified local manifest. | Real Windows |
 | P3 | Approved sources | winget community source only; no msstore, no upload route by design. |  |
 | P3 | Architecture detection | x64/x86/arm64 from inventory; unit and e2e only. | Real arm64 Windows |
@@ -200,6 +199,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Maintenance windows | Plans run in a signed window; blackouts hold rings. |  |
 | P3 | Deployment approvals | Every install/uninstall is a high-risk signed plan with two approvers. |  |
 | P3 | Outcome verification | Detection after install gates the next ring; simulation only. | Real Windows |
+| P3 | Vendor rollback | From 0.255 an older version of a curated application whose vendor and winget keep older installers can be installed (uninstall the newer first); Chrome says no vendor rollback, and why. Simulated only. | Real Windows (sw.third-party-catalog-entry-validation) |
 | P4 | Windows 10: admin operations | Isolated real runs only (signed plans in direct mode, one program removal); terminal, scripts, file transfer and service control proven on Windows Server lab and simulators, never a desktop. | Windows 10/11 desktop with a standard user |
 | P4 | Windows 11: admin operations | Isolated real runs only (signed plans in direct mode, one program removal); terminal, scripts, file transfer and service control proven on Windows Server lab and simulators, never a desktop. | Windows 10/11 desktop with a standard user |
 | P4 | Windows Server: install | Agent code runs in the Server lab, but no Server has been installed and enrolled. | Windows Server VM |
