@@ -1327,6 +1327,15 @@ jobs:
       - name: Removable storage tests
         run: node apps/api/scripts/unit-removable-storage.mjs
 
+      # Local administrator passwords (0.268, §271): the catalog entry (never
+      # direct, two approvers), the closed parameters against the agent's Go
+      # source, the escrow vector the agent sealed opening here and nothing
+      # else opening it, the strict result (no password field), the refusal
+      # words, the confirm keys and the reveal capability (no preset), the
+      # policy's closed values, when a rotation is due, and the LAPS reading.
+      - name: Local administrator password tests
+        run: node apps/api/scripts/unit-local-admin.mjs
+
       # Headless Linux enrolment and the Linux management worker (0.256,
       # §258): the management ID's pattern and the one-name rule, the plan
       # target and artifact for a Linux action, the health check's catalog
@@ -2131,6 +2140,12 @@ jobs:
       # "succeeded" only when every value reads back as written, a failed
       # write put back, and a restore of the recorded values
       # (internal/action/removablestorage_test.go).
+      # And (0.268, §271) windows.localadmin.rotate@1: the closed parameters,
+      # the password drawn with every class, the escrow round trip bound to
+      # job, device, account and key (and the shared vector the portal opens
+      # too), Windows LAPS and unknown refused before anything, the account
+      # rules, the logon check's outcomes, never direct, and an interruption
+      # reporting the kept ciphertext (internal/action/localadmin_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

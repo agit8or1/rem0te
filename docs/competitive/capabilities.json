@@ -4532,16 +4532,16 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "Windows LAPS",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sec.local-admin-passwords (not_started, future: owner decision D4)",
-    "grep: no LAPS read in apps/api/src"
+    "roadmap: sec.local-admin-passwords (complete, automated, 0.268), sec.local-admin-passwords-windows-validation (partial, not run)",
+    "tools/windows-installer/internal/action/localadmin_test.go, apps/api/scripts/unit-local-admin.mjs, apps/api/scripts/e2e-local-admin.mjs"
    ],
-   "notes": "Neither Windows LAPS status reading nor Rem0te-managed rotation exists. The design mentions reading LAPS policy keys, which is not built either.",
-   "blocker": "Owner decision D4."
+   "notes": "0.268: Windows LAPS and legacy LAPS read (security check and the action) and never fought; Rem0te's own rotation (windows.localadmin.rotate@1, two approvers, never direct) with the password drawn on the device and escrowed encrypted; audited reveal; scheduled and after-reveal rotation. Simulated Windows only; just-in-time elevation not built.",
+   "blocker": "A Windows lab computer, and one Windows LAPS manages (sec.local-admin-passwords-windows-validation)."
   },
   {
    "id": "P7-endpoint-security-removable-storage-policies",

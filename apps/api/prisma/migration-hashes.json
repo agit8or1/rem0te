@@ -733,6 +733,10 @@
     {
       "name": "0214_auto_remediation",
       "sha256": "3c781ee8809203df038b02c830888256201bcfcbef2081cdc9edad928092a550"
+    },
+    {
+      "name": "0215_local_admin_passwords",
+      "sha256": "74ca49f624a54533e45188cb852267f46df0eda91164401700dde07ba3a9f76c"
     }
   ]
 }

@@ -316,7 +316,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 7: endpoint security
 
-21 capabilities. Development 76%, automated 95%, real device 26%, production 5%.
+21 capabilities. Development 81%, automated 100%, real device 26%, production 5%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -326,7 +326,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Endpoint security | BitLocker | Partial | yes | yes | apps/api/src/security-center/controls.ts win.bitlocker.os_volume; roadmap: sec.assessment-windows, sec.enforcement (future), sec.local-admin-passwords (future, escrow design) | Real desktops with TPM-protected BitLocker. |
 | Endpoint security | encryption compliance | Simulated only | yes | partly | apps/api/src/security-center/controls.ts win.bitlocker.os_volume, mac.filevault.enabled, linux.disk.root_encrypted; roadmap: sec.policy-engine, sec.posix-lab | Real encrypted Macs/Linux hosts. |
 | Endpoint security | local admin reporting | Validated on real machines | yes | yes | apps/api/src/security-center/controls.ts win.admins.count, mac.admins.count, linux.admins.count; roadmap: sec.posix-admin-group-complete (automated), sec.posix-admin-count-real-hosts (not_started) | Real Mac and Linux hosts. |
-| Endpoint security | Windows LAPS | Planned | no | no | roadmap: sec.local-admin-passwords (not_started, future: owner decision D4); grep: no LAPS read in apps/api/src | Owner decision D4. |
+| Endpoint security | Windows LAPS | Simulated only | yes | no | roadmap: sec.local-admin-passwords (complete, automated, 0.268), sec.local-admin-passwords-windows-validation (partial, not run); tools/windows-installer/internal/action/localadmin_test.go, apps/api/scripts/unit-local-admin.mjs, apps/api/scripts/e2e-local-admin.mjs | A Windows lab computer, and one Windows LAPS manages (sec.local-admin-passwords-windows-validation). |
 | Endpoint security | removable storage policies | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.removable_storage.write_denied | No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation) |
 | Endpoint security | app allow/block | Partial | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.app_control.enforced | Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
 | Endpoint security | OS lifecycle reporting | Partial | yes | no | roadmap: pm.os-servicing-visible (complete/automated/none); apps/api/src/patching/os-servicing.ts; diagnostics-catalog/interpret.ts OS_SUPPORT |  |

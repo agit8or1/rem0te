@@ -195,6 +195,10 @@ type Result struct {
 	// preview, verification, refresh, download or install, package by
 	// package, as the package database shows it.
 	LinuxPackages *LinuxPkgResult `json:"linuxPackages,omitempty"`
+	// LocalAdmin: windows.localadmin.rotate only (0.268, §271,
+	// localadmin.go): the LAPS reading, the account, and the password
+	// encrypted to the portal's escrow key. Never the password.
+	LocalAdmin *LocalAdminResult `json:"localAdmin,omitempty"`
 }
 
 type journal struct {
@@ -297,6 +301,10 @@ type Options struct {
 	// LinuxOps (0.261, §263, linuxreboot.go): what linux.services.restart
 	// and linux.reboot do on the worker's machine; nil where not available.
 	LinuxOps LinuxOps
+	// LocalAdmin (0.268, §271, localadmin.go): the Windows LAPS and legacy
+	// LAPS policy reads, one local account, setting its password and the
+	// logon check; nil where not available.
+	LocalAdmin LocalAdminHost
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)

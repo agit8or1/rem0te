@@ -139,6 +139,9 @@ jobs:
         # 0.267 (§270): TestLabRemovableStorageDryRun runs here: it reads the Removable
         # Storage Access values, the MDM and the local GPO, and on the disposable runner
         # writes, reads back and removes removable disks' Deny_Read and Deny_Write.
+        # 0.268 (§271): TestLabLocalAdminDryRun runs here: it reads the Windows LAPS and
+        # legacy LAPS policy and, on the disposable runner, creates a throwaway local
+        # administrator, checks, rotates and checks its password, and deletes it.
         run: go test -tags labwindows -count=1 -v -timeout 35m -run '^TestLab' . ./internal/action/ ./internal/remote/ -skip '^TestLabAgentUninstall$'
       - name: Keep the part
         if: always()

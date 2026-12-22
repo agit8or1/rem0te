@@ -46,14 +46,14 @@ const ok = (v) => P.safeParse(v).success;
 
 // ── The catalog entry ──────────────────────────────────────────────────────
 const a = cat.REMOVABLE_STORAGE;
-check('it is the fifteenth action, after the update uninstall and before the Linux actions', cat.CATALOG.length === 22 && cat.CATALOG[14] === a && cat.CATALOG[13] === cat.UPDATE_UNINSTALL && cat.CATALOG[15] === cat.LINUX_HEALTH_CHECK && a.id === 'windows.storage.removable' && a.version === 1);
+check('it is the fifteenth action, after the update uninstall and before the local administrator rotation (0.268) and the Linux actions', cat.CATALOG.length === 23 && cat.CATALOG[14] === a && cat.CATALOG[13] === cat.UPDATE_UNINSTALL && cat.CATALOG[15] === cat.LOCAL_ADMIN_ROTATE && cat.CATALOG[16] === cat.LINUX_HEALTH_CHECK && a.id === 'windows.storage.removable' && a.version === 1);
 check('high impact anywhere, one device, not from the Actions tab, not offered to ClientSt0r',
   a.risk([{ deviceClass: 'WORKSTATION' }]) === 'high' && a.maxTargets === 1 && a.direct === false && a.integration === false && /Security tab/.test(a.indirectVia));
 check('undone by itself (restore), and safe to repeat', a.rollback.kind === 'inverse' && a.rollback.via === a.id && a.repeat.safe === true);
 check('the agent declares the same: id, one target, high, its Precheck, inverse rollback via itself, repeatable',
   /ID: "windows\.storage\.removable", Version: 1, MaxTargets: 1,\s*ParamsOK:\s+storageParamsOK,\s*Risk:\s+func\(int, int\) string \{ return "high" \},\s*Precheck:\s+removableStoragePrecheck,[\s\S]{0,200}?Rollback:\s+Rollback\{Kind: RollbackInverse, Via: "windows\.storage\.removable"\},\s*Repeatable:\s+true,/.test(goCat));
-check('never direct (neverDirect, the owner\'s decision of 2026-12-22: validatePlanAction refuses a direct plan at the portal and the signer), not destructive; the portal and the agent refuse direct mode too',
-  a.neverDirect === true && a.destructive === undefined && cat.CATALOG.filter((x) => x.neverDirect).map((x) => x.id).join() === 'windows.agent.remove,windows.storage.removable'
+check('never direct (neverDirect, the owner\'s decision of 2026-12-22, beside 0.268\'s local administrator rotation: validatePlanAction refuses a direct plan at the portal and the signer), not destructive; the portal and the agent refuse direct mode too',
+  a.neverDirect === true && a.destructive === undefined && cat.CATALOG.filter((x) => x.neverDirect).map((x) => x.id).join() === 'windows.agent.remove,windows.storage.removable,windows.localadmin.rotate'
   && cat.validatePlanAction({ action: { id: a.id, version: 1 }, params: { mode: 'block', classes: ['removable_disks'] }, targets: [{ endpointId: 'e', rustdeskId: '123456789', deviceClass: 'WORKSTATION' }], artifact: { target: 'windows/rem0te-agent.exe' }, policy: { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' }, window: { notBefore: '2026-12-22T10:00:00Z', notAfter: '2026-12-22T11:00:00Z' } }).reason === 'direct_not_allowed' && /approval === 'direct'\) return no\(/.test(svcSrc) && /if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed"/.test(goSrc));
 check('the warnings say who is affected, connected drives, Group Policy or MDM replaces it, it never fights another manager, removing the agent leaves it, and it is unproven',
   [/stops everyone/, /already connected/, /next refresh/, /never fights another manager/, /Removing the Rem0te agent/, /not yet blocked a real USB drive/].every((re) => a.warnings.some((w) => re.test(w))), j(a.warnings));

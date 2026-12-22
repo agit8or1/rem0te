@@ -32,7 +32,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
-## Planned (18)
+## Planned (17)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -50,7 +50,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | dynamic baselines | No learned or statistical baseline anywhere in monitoring/; all thresholds are static. Flapping is handled only by fixed hysteresis. |  |
 | P6 | SNMP | No SNMP polling or traps. Planned as mon.snmp-network. | Network devices to test against. |
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network. | Lab network devices. |
-| P7 | Windows LAPS | Neither Windows LAPS status reading nor Rem0te-managed rotation exists. The design mentions reading LAPS policy keys, which is not built either. | Owner decision D4. |
 | P10 | drag-drop widgets | Dashboard panels can be shown or hidden per person (0.101); no dragging. |  |
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
@@ -150,7 +149,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (145)
+## Simulated only (146)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -263,6 +262,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | approved auto-remediation | Remediation rules: a closed catalog action when a monitor fires, approved once on the signer at the action's tier; the signer signs each plan only inside the rule and counts cooldown and limits from its own ledger. Off by default per customer, dry run first; maintenance windows, containment, blackouts and offboarding stop it; success only when the monitor clears, then escalation. Not run on a real Windows computer. | A real Windows computer (au.remediation-real-machine). |
 | P6 | automation can't exceed the operator's scope | Each occurrence goes through ActionsService.createPlan as the author with scope, access level, containment and readiness checks; proven against scratch stacks only. |  |
 | P7 | encryption compliance | Critical, non-exceptable encryption controls on all three OSes feed scores and audit-mode policy compliance. docs/security-center.md states findings have "never run on real Windows", which contradicts sec.baseline-lab. | Real encrypted Macs/Linux hosts. |
+| P7 | Windows LAPS | 0.268: Windows LAPS and legacy LAPS read (security check and the action) and never fought; Rem0te's own rotation (windows.localadmin.rotate@1, two approvers, never direct) with the password drawn on the device and escrowed encrypted; audited reveal; scheduled and after-reveal rotation. Simulated Windows only; just-in-time elevation not built. | A Windows lab computer, and one Windows LAPS manages (sec.local-admin-passwords-windows-validation). |
 | P7 | removable storage policies | 0.243 (sec.device-control, §239): Windows reporting: the security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. 0.267 (sec.removable-storage, §270): the approved action windows.storage.removable@1 blocks, makes read-only, allows or restores removable disks, CD/DVD, WPD and tape on one Windows device (Deny_Read and Deny_Write only, two approvers, never direct); the device refuses where an MDM, the local GPO or anything but Rem0te sets the policy, and succeeds only when every value reads back as written. A security policy can require block, read-only or allow (policy-only controls, never scored), compliance from the reported state, unknown never compliant, applied only by a person's request. Not built: recently connected volumes (sec.removable-storage-volumes), a per-device allow-list (sec.removable-storage-device-allowlist). Defender for Endpoint device control, per-user policy and third-party tools are not read. macOS and Linux are not collected. Tested only against stubs and a simulated registry; no real Windows run. | No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation) |
 | P7 | installed-app lifecycle | 0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage). 0.251 (sec.app-lifecycle-exports): CSV and JSON exports of the fleet view with its filters and scope, schedulable by email, and an Application end of support section in the Security & Compliance PDF; Unknown stays Unknown in every format. Exercised on a scratch database with synthetic inventories only. Lifecycle reporting, not vulnerability management or EDR. | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |
 | P7 | security baselines | Closed control catalog (UAC, SMB1, NTLM, LSA, VBS, logging, Defender ASR and more) and policy templates, audit mode only. The collector is lab-proven; policy evaluation on real data is not. |  |

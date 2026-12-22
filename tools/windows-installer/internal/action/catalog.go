@@ -319,6 +319,24 @@ var catalog = []Action{
 		Repeatable:  true,
 	},
 	{
+		// Rotate one managed local administrator's password, with escrow
+		// (0.268, localadmin.go, §271): refused where Windows LAPS or legacy
+		// LAPS manages it, or where that cannot be read; the password is
+		// drawn here, encrypted to the portal's escrow key named in the plan
+		// before anything changes, set, and checked with a network logon
+		// that opens no session. One computer per plan, high impact
+		// anywhere, never in direct mode (its Precheck). Repeating it draws
+		// a new password: harmless, so repeat-safe.
+		ID: "windows.localadmin.rotate", Version: 1, MaxTargets: 1,
+		ParamsOK:          localAdminParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          localAdminPrecheck,
+		Execute:           rotateLocalAdmin,
+		InterruptedResult: localAdminInterrupted,
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        true,
+	},
+	{
 		// The Linux management worker's first action (0.256, §258,
 		// linux.health-check): read this computer's health before anything
 		// is ever installed on it — boot id, kernel, uptime, free bytes and

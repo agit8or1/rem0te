@@ -248,6 +248,7 @@ action, and on every job in the history.
 | `windows.agent.remove` | none | Nothing Rem0te sends can undo it. Reinstall the agent at the device from the device page's reinstall link; it enrols with a new device secret | **No** | A second plan can't reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried |
 | `windows.update.uninstall` | none | Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first) | Yes | The device reads its package list first: once the update is gone, a second run is refused as *not found* and runs nothing |
 | `windows.storage.removable` | inverse, `windows.storage.removable` | Restore from the device's Security tab puts back the values the device recorded before Rem0te changed them (0.267) | Yes | The device reads the values first: once they are as the mode sets them, a second run writes nothing |
+| `windows.localadmin.rotate` | none | A rotation can't be undone: the old password is not kept once the new one is confirmed. Reveal the new one, or rotate again (0.268) | Yes | A second run draws another password and escrows it the same way; nothing else changes |
 | `linux.health.check` | read-only | Nothing to undo: the health check only reads (0.256, the Linux management worker) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.scan` | read-only | Nothing to undo: a scan, a preview (a simulation) and a verification only read (0.259) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.refresh` | none | Nothing to undo: only the repository metadata changed; no package was installed or removed (0.259) | Yes | Refreshing twice only fetches the same metadata again |
@@ -728,6 +729,26 @@ first if it should not stay.
 **Policy.** A security policy may require one of *Removable storage: block*, *read-only* or *allow* (see
 [Security policies](security-policies.md#removable-storage-0267)). Nothing applies it on its own: the card offers
 the policy's mode as this same request.
+
+## Rotating a local administrator password (0.268)
+
+`windows.localadmin.rotate@1` gives one Windows device's managed local
+administrator account a new password, drawn on the device and escrowed
+encrypted to this server's key. It is requested from the device's Security tab
+(**Local administrator password → Rotate now**) or by the customer's schedule,
+never from the Actions tab. **High risk, one device, two approvers, never in
+direct mode** (the portal, the signer and the agent each refuse a direct plan),
+not offered to ClientSt0r. The plan names the customer policy's account,
+whether a missing one is created, the length and character set (closed values)
+and the escrow public key with its id; never a password. The device refuses
+where Windows LAPS or legacy LAPS manages the password or where it cannot tell
+(`windows_laps_configured`, `legacy_laps_configured`, `laps_unreadable`), a
+missing account the policy does not create (`account_missing`), an account
+that is not an administrator (`not_administrator`) and a domain controller
+(`domain_controller`). It succeeds only when a network logon check accepts the
+new password. The whole flow, the reveal and the escrow are in
+[local-admin-passwords.md](local-admin-passwords.md). Tested against a
+simulated Windows computer only.
 
 ## Linux: the health check (0.256)
 
@@ -1228,7 +1249,7 @@ only to someone who can see every device the task names.
 | `SERVICE_NOT_IN_SNAPSHOT`, `PROCESS_NOT_IN_SNAPSHOT` | 0.45: the device's latest service or process list doesn't show that service (with that display name) or that process (that id, name and start time). Refresh the tab |
 | `SERVICE_CONTROL_NOT_POSSIBLE`, `PROCESS_STOP_NOT_POSSIBLE` | 0.45: the tab's reason: an agent without the action, offline, no signer, a pause, your access, or an earlier request on the device still open |
 | `AGENT_REMOVAL_NOT_POSSIBLE` | 0.250: the Agent card's reason: an agent without the action, offline, no signer, direct mode, a pause, or an earlier removal still open or uncertain |
-| `DIRECT_MODE_NOT_ALLOWED` | 0.250: an action that always needs two approvers (removing the agent) asked for a customer in direct mode |
+| `DIRECT_MODE_NOT_ALLOWED` | 0.250: an action that always needs two approvers (removing the agent; from 0.268 rotating a local administrator password) asked for a customer in direct mode |
 | `CONTAINED` | Actions are paused for this customer, or globally ([Containment](containment.md)). An approved plan is held, not canceled, and is delivered when the pause is lifted |
 
 Agent refusal reasons: `bad_signature`, `unknown_key`, `bad_plan`, `job_mismatch`, `not_signed`, `unknown_action`,

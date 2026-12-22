@@ -201,6 +201,10 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
   control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
   counted as passing, ended by expiry or changed evidence, under `security:configure`.
+- **[local-admin-passwords.md](local-admin-passwords.md)** — local administrator passwords (0.268): a customer
+  policy (off by default), rotation through the approved action `windows.localadmin.rotate@1` (two approvers, never
+  direct), the password drawn on the device and escrowed encrypted to the server's key, the audited reveal and the
+  rotation after it, and Windows LAPS left alone. Simulated only.
 - **[security-policies.md](security-policies.md)** — security policies (0.127): what each device should have, in
   audit mode only; immutable revisions, assignments to a customer, site, group, OS, device type or device, the most
   specific winning, conflicts shown and never resolved, compliance only from a current pass; two templates.

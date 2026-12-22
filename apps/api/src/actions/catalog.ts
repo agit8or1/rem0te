@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
+import { LocalAdminRotateParams } from './local-admin-params';
 import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES, scriptPlanProblem } from './script-run';
 
 /**
@@ -9,7 +10,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Twenty-two actions. Starting the Print Spooler on one computer (0.26); installing
+ * Twenty-three actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -24,7 +25,9 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * closed choice, RustDesk kept or removed; and (0.252) uninstalling one
  * installed Windows update named by its KB number; and (0.267) setting
  * the Removable Storage Access policy's read and write denial for a closed
- * list of device classes; and (0.256) the Linux
+ * list of device classes; and (0.268) rotating one
+ * managed local administrator's password, escrowed encrypted to the portal's
+ * key; and (0.256) the Linux
  * worker's read-only health check, and (0.261) restarting Linux services that
  * need it and rebooting a Linux computer. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
@@ -81,8 +84,9 @@ export interface CatalogAction {
    * 0.250 (§251): never signed in direct mode, so it always carries the
    * approvals its risk needs (two). validatePlanAction refuses a direct plan
    * for it, which the portal and the signer both run; the agent refuses one
-   * too (its Precheck). windows.agent.remove, and (0.267, the owner's decision
-   * of 2026-12-22) windows.storage.removable.
+   * too (its Precheck). windows.agent.remove, (0.267, the owner's decision
+   * of 2026-12-22) windows.storage.removable, and (0.268, §271)
+   * windows.localadmin.rotate.
    */
   neverDirect?: true;
   /** 0.250: one sentence the approval page shows above everything else, as a destructive warning. */
@@ -974,6 +978,74 @@ export const REMOVABLE_STORAGE: CatalogAction = {
   repeat: { safe: true, why: 'The device reads the values first: once they are as the mode sets them, a second run writes nothing.' },
 };
 
+// ── Local administrator passwords (0.268, §271) ─────────────────────────────
+// Keep in step with tools/windows-installer/internal/action/localadmin.go and
+// catalog.go. The plan names the managed account (from the customer's policy,
+// a strict local-account name), whether a missing one is created, the
+// password's length and character set (closed values) and the portal's
+// escrow public key with its id. Never a password: the device draws it,
+// encrypts it to that key before it changes anything, sets it and checks it
+// with a network logon. The result carries only the ciphertext and a
+// commitment; local-admin/ seals and stores it, and nothing else may read it.
+
+// The closed parameters and their values live beside the catalog, as the
+// script run's do (local-admin-params.ts); re-exported here.
+export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams } from './local-admin-params';
+export type { LocalAdminCharset } from './local-admin-params';
+/** Said wherever the action is offered or described. */
+export const LOCAL_ADMIN_UNPROVEN = 'Rotating a local administrator password has been tested against a simulated Windows computer only; its Windows lab step creates, rotates and deletes a throwaway account on a disposable runner. It has not yet rotated a password on a managed Windows computer.';
+/**
+ * Why the device refuses or stops, in the words the console shows beside a
+ * result (the agent's reasons, localadmin.go). Nothing decides on these.
+ */
+export const LOCAL_ADMIN_REFUSALS: Record<string, string> = {
+  windows_laps_configured: 'Windows LAPS manages local administrator passwords on this device (backed up to Microsoft Entra ID or Active Directory). Rem0te does not compete with it: manage the password there, or turn Windows LAPS off for this device first.',
+  legacy_laps_configured: 'Legacy Microsoft LAPS (AdmPwd) manages the local administrator password on this device. Rem0te does not compete with it.',
+  laps_unreadable: 'The device could not tell whether Windows LAPS manages local administrator passwords, so nothing was changed. Unknown is never treated as "not configured".',
+  account_missing: 'The managed account does not exist on this device, and the customer\'s policy does not create a missing one.',
+  not_administrator: 'The account exists but is not a member of the local Administrators group. Rem0te manages only an administrator, and never adds an existing account to the group.',
+  account_unreadable: 'The device could not read the account, so nothing was changed.',
+  account_changed: 'The account changed between the device\'s check and the change; nothing was changed.',
+  domain_controller: 'A domain controller has no local accounts; Rem0te does not manage its passwords.',
+  direct_not_allowed: 'Rotating a local administrator password always needs its approvers; it is never signed in direct mode.',
+  generate_failed: 'The device could not draw a password; nothing was changed.',
+  escrow_failed: 'The device could not encrypt the password to the escrow key; nothing was changed.',
+  escrow_not_kept: 'The device could not keep the encrypted password before changing it, so it changed nothing.',
+  create_failed: 'Creating the account failed (Windows\' words are in the detail); no account was left behind.',
+  set_failed: 'Windows refused the new password (its words are in the detail); the old password is unchanged.',
+  unverified: 'The password was set, but the logon check could not tell whether it works. Its encrypted copy is kept as unconfirmed, beside the previous one.',
+  logon_rejected: 'Windows said the password was set, but a logon check refused it. Its encrypted copy is kept as unconfirmed, beside the previous one.',
+  no_local_admin: 'This agent cannot manage local administrator passwords.',
+};
+
+export const LOCAL_ADMIN_ROTATE: CatalogAction = {
+  id: 'windows.localadmin.rotate',
+  version: 1,
+  title: 'Rotate the local administrator password',
+  description: 'Sets a new, unique password on one Windows device\'s managed local administrator account, named by the customer\'s policy. The device draws the password itself, encrypts it to this server\'s escrow key before it changes anything, sets it, and checks it with a network logon that opens no session. Only the ciphertext comes back; this server keeps it sealed, and the previous password stays escrowed until the new one is confirmed. The device refuses where Windows LAPS or legacy LAPS manages the password, or where it cannot tell.',
+  params: LocalAdminRotateParams as unknown as z.ZodType<Record<string, unknown>>,
+  warnings: [
+    'Anyone signed in to the device with the managed account keeps their session, but its old password stops working at once: a script, scheduled task or service that uses it will fail.',
+    'Where the account is missing and the policy creates it, the device creates a new local administrator.',
+    'The new password is known to nobody until someone with permission reveals it, and every reveal is audited.',
+    'Where Windows LAPS or legacy LAPS manages local administrator passwords, the device refuses and changes nothing: it never fights Windows LAPS.',
+    LOCAL_ADMIN_UNPROVEN,
+  ],
+  verification: 'The device reads the LAPS policy and the account before, and reports "succeeded" only when a network logon check accepted the new password (a logon restriction Windows applies after accepting it, such as a disabled account, counts as accepted). It reports a SHA-256 commitment to the password, signed, beside the ciphertext.',
+  doesNotProve: ['that nobody else knows another way into the device', 'that other local administrator accounts are managed', 'that a cached copy of the old password is gone from tools that stored it'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'The local administrator password is rotated from the device\'s Security tab (Local administrator password), or on the customer\'s schedule.',
+  integration: false,
+  acknowledge: 'I understand that this replaces the managed local administrator\'s password on this device, and that anything using the old one stops working.',
+  // 0.268 (§271): never signed in direct mode, refused by validatePlanAction at the portal and the signer.
+  neverDirect: true,
+  rollback: { kind: 'none', how: 'A rotation cannot be undone: the old password is not kept once the new one is confirmed. Reveal the new one, or rotate again.' },
+  repeat: { safe: true, why: 'A second run draws another password and escrows it the same way; nothing else changes.' },
+};
+
 // ── The Linux management worker's health check (0.256, §258) ────────────────
 // Keep in step with tools/windows-installer/internal/action/linuxhealth.go
 // and catalog.go. The first and only action of the Linux worker in 0.256: it
@@ -1260,7 +1332,7 @@ export const LINUX_REBOOT: CatalogAction = {
   repeat: { safe: false, why: 'A second run reboots the computer again.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

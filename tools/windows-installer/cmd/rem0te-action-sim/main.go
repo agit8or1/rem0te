@@ -11,7 +11,7 @@
 //	    [-sessions N] [-stop-fails] [-events-dir DIR] [-rustdesk-logs DIR]
 //	    [-script FILE -pwsh PATH] [-scm scm.json] [-heartbeat-dat FILE]
 //	    [-removal removal.json [-ack-wait D] [-ack-poll D]]
-//	    [-servicing servicing.json] [-removable removable.json]
+//	    [-servicing servicing.json] [-removable removable.json] [-localadmin localadmin.json]
 //
 //	rem0te-action-sim -scan -wua wua.json [-registry registry.json]     posture, as patch-scan writes it
 //	    [-state DIR -rustdesk-id ID -secret S]                          ...signed with DIR's device key (v0.34)
@@ -91,6 +91,12 @@
 // STATE.json is a simulated Removable Storage Access registry (removable.go):
 // the policy values, an MDM's settings and the local GPO's entries, and what a
 // write does. Every write is appended to its "calls".
+//
+// Local administrator passwords (0.268, windows.localadmin.rotate):
+// -localadmin STATE.json is a simulated computer (localadmin.go): the
+// Windows LAPS and legacy LAPS policy, the local accounts (each password
+// only as its SHA-256) and what a logon check answers. Every change is
+// appended to its "calls".
 //
 // Revocation (v0.36): -portal HOST:PORT fetches the approval signer's signed
 // revocation statement from that portal's relay with the agent's own code
@@ -419,6 +425,7 @@ func main() {
 	ackPoll := flag.Duration("ack-poll", 200*time.Millisecond, "how often it looks")
 	servicingPath := flag.String("servicing", "", "simulated servicing stack (0.252, windows.update.uninstall)")
 	removablePath := flag.String("removable", "", "simulated Removable Storage Access registry (0.267, windows.storage.removable)")
+	localAdminPath := flag.String("localadmin", "", "simulated local accounts and LAPS policy (0.268, windows.localadmin.rotate)")
 	flag.Parse()
 
 	fail := func(err error) {
@@ -615,6 +622,13 @@ func main() {
 		}
 		o.Storage = simRemovable{removable}
 	}
+	var localAdmin *localAdminState
+	if *localAdminPath != "" {
+		if localAdmin, err = loadLocalAdmin(*localAdminPath); err != nil {
+			fail(err)
+		}
+		o.LocalAdmin = simLocalAdmin{localAdmin}
+	}
 	// v0.36: the revocation statement, either fetched through the agent's own
 	// code from the portal's relay or given as a file (a test's forgery).
 	switch {
@@ -642,6 +656,9 @@ func main() {
 	}
 	if removable != nil {
 		saveRemovable(*removablePath, removable)
+	}
+	if localAdmin != nil {
+		saveLocalAdmin(*localAdminPath, localAdmin)
 	}
 	_ = os.WriteFile(sf, []byte(p.state), 0o600)
 	out, _ := json.Marshal(r)

@@ -2648,6 +2648,23 @@ function Get-Rem0tePalDeviceControl {
     catch { \$ci['error'] = Get-Rem0teDiagErrText \$_ }
     return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci }
 }
+# 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
+# Microsoft LAPS manages local administrator passwords here. Each Windows LAPS
+# policy root's BackupDirectory (CSP, Group Policy, local configuration) and
+# legacy LAPS's AdmPwdEnabled, nothing else: no password, account or
+# attribute. A read that fails says so; the server reads it as unknown.
+function Get-Rem0tePalLaps {
+    \$l = @{}
+    foreach (\$s in @(
+    ,@('cspBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Policies\\LAPS', 'BackupDirectory')
+    ,@('gpoBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\LAPS', 'BackupDirectory')
+    ,@('localBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\LAPS\\Config', 'BackupDirectory')
+    ,@('legacyAdmPwdEnabled', 'HKLM:\\SOFTWARE\\Policies\\Microsoft Services\\AdmPwd', 'AdmPwdEnabled')
+    )) {
+        \$l[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+    }
+    return \$l
+}
 # 0.140 (sec.certificates, §132): the computer's own certificates. Only the
 # LocalMachine stores, by fixed path, never a current user's. Personal (My)
 # is reported: per certificate its thumbprint, expiry and issuer, whether a
@@ -2847,7 +2864,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
+    return @{ laps = (Get-Rem0tePalLaps); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's

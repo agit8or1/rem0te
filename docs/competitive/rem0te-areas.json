@@ -115,7 +115,7 @@
   "23": {
    "value": "partial",
    "evidence": "partial",
-   "note": "Defender, firewall and BitLocker health from the agent (lab); removable-storage and app-control policy reported on Windows (0.243, stubs only); removable storage set by an approved action (0.267, simulated only), app control never enforced; third-party antivirus judged from Windows Security Center (0.254, synthesized results only); no EDR vendor integrations (blocked on vendor accounts), no LAPS."
+   "note": "Defender, firewall and BitLocker health from the agent (lab); removable-storage and app-control policy reported on Windows (0.243, stubs only); removable storage set by an approved action (0.267, simulated only), app control never enforced; third-party antivirus judged from Windows Security Center (0.254, synthesized results only); no EDR vendor integrations (blocked on vendor accounts); local administrator password rotation with escrow and Windows LAPS detection (0.268, simulated only)."
   },
   "24": {
    "value": "yes",

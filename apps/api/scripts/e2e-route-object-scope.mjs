@@ -163,6 +163,10 @@ const BODY = {
   // 0.266 (automatic remediation).
   'POST /api/v1/automation/remediation-rules/:id/mode': { mode: 'dry_run' },
   'POST /api/v1/automation/remediation-rules/:id/revoke': { reason: REASON },
+  // 0.268 (§271, local administrator passwords).
+  'POST /api/v1/endpoints/:id/local-admin/rotate': { reason: REASON },
+  'POST /api/v1/endpoints/:id/local-admin/reveal': { reason: REASON },
+  'PUT /api/v1/businesses/:id/local-admin-policy': { enabled: false, accountName: 'rem0te-admin', createIfMissing: false, passwordLength: 20, charset: 'alnum_symbols', rotationDays: 30, rotateAfterReveal: true, revealRotationHours: 24 },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },

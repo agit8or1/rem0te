@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.267.0",
+  "version": "0.268.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 618,
+    "items": 621,
     "development": 83,
-    "testing": 45,
+    "testing": 44,
     "readiness": 8
   },
-  "tracked": 680,
-  "futureItems": 62,
-  "grades": 634,
+  "tracked": 686,
+  "futureItems": 65,
+  "grades": 637,
   "levels": {
     "implementation": {
-      "complete": 520,
+      "complete": 521,
       "substantial": 12,
-      "partial": 6,
+      "partial": 7,
       "early": 0,
-      "not_started": 96
+      "not_started": 97
     },
     "testing": {
       "validated": 67,
-      "automated": 444,
-      "none": 123
+      "automated": 445,
+      "none": 125
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 567
+      "none": 570
     }
   },
   "builtUntested": [
@@ -232,6 +232,7 @@
     "sec.reports-schedule-control-filter",
     "sec.reports-vulnerability-exports-schedule",
     "sec.reports-schedule-tenant-level",
+    "sec.local-admin-passwords",
     "ops.panel-updater-refuses",
     "ops.versions-view",
     "ops.release-evidence",
@@ -516,7 +517,9 @@
     "sec.posix-admin-count-real-hosts",
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
-    "sec.local-admin-passwords",
+    "sec.local-admin-passwords-windows-validation",
+    "sec.local-admin-escrow-key-pinned",
+    "sec.local-admin-offboarding-rotation",
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
@@ -805,6 +808,18 @@
       "reason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
     },
     {
+      "id": "sec.local-admin-jit-elevation",
+      "reason": "Owner decision D4 asked whether just-in-time elevation is wanted; 0.268 built rotation, escrow and reveal only. A timed Administrators membership the agent removes at expiry needs its own design and decision."
+    },
+    {
+      "id": "sec.local-admin-rotation-under-policy",
+      "reason": "Each scheduled rotation now waits for two approvers per device, which is the rule (never rotate outside approval). Signing them under a two-approver automation policy, as patch rings are, is a change to the signer's policy kinds and needs the owner's agreement."
+    },
+    {
+      "id": "sec.local-admin-posix",
+      "reason": "Owner decision D5 keeps macOS changes audit-only; Linux changes run through the management worker and were not part of the 2026-12-22 decision, which was Windows first."
+    },
+    {
       "id": "sec.posix-enforcement",
       "reason": "Owner decision D5: reverses the read-only agents of §24 and §32."
     },
@@ -991,9 +1006,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 229,
-      "development": 86,
-      "testing": 45,
+      "items": 232,
+      "development": 85,
+      "testing": 44,
       "readiness": 5
     },
     {
@@ -3249,9 +3264,48 @@
       "id": "sec.local-admin-passwords",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-jit-elevation",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.local-admin-passwords-windows-validation",
+      "area": "security",
+      "scope": "current",
+      "development": 50,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-escrow-key-pinned",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-offboarding-rotation",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-rotation-under-policy",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.local-admin-posix",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.posix-enforcement",

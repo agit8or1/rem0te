@@ -4345,12 +4345,86 @@
     {
       "id": "sec.local-admin-passwords",
       "area": "security",
-      "title": "LAPS integration and local administrator password rotation, escrow and just-in-time elevation",
+      "title": "LAPS integration and local administrator password rotation and escrow (Windows)",
+      "docs": "docs/local-admin-passwords.md",
+      "release": "0.268.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/localadmin_test.go",
+        "apps/api/scripts/unit-local-admin.mjs",
+        "apps/api/scripts/e2e-local-admin.mjs"
+      ],
+      "blockedBy": "A Windows lab computer, and one that Windows LAPS manages (sec.local-admin-passwords-windows-validation).",
+      "note": "Was future scope under owner decision D4 (a new class of recoverable secret); the owner decided on 2026-12-22 to build it now. Built in 0.268 (§271, migration 0215), Windows only. A customer policy (off by default; Business Owner or Platform Admin; localadmin.manage, off by default): account name (strict local-account pattern), create-if-missing, length 16/20/24/32, letters+digits or with symbols, rotation every 7/14/30/60/90 days, rotation 1/4/8/24/72 h after a reveal. windows.localadmin.rotate@1: high, one device, two approvers, never direct (catalog neverDirect: portal, signer and the agent's precheck), not offered to ClientSt0r. The device refuses where Windows LAPS (CSP, Group Policy or local configuration root with BackupDirectory Entra ID or Active Directory) or legacy LAPS (AdmPwdEnabled) manages passwords, or where it cannot tell (laps_unreadable), and on a domain controller; draws the password with crypto/rand, encrypts it to the portal's X25519 escrow key named in the signed plan (HKDF-SHA256, AES-256-GCM, bound to job, device, account and key id) and keeps that ciphertext before it changes anything; sets it (NetUserSetInfo, or NetUserAdd + Administrators by SID) and checks it with LogonUser LOGON32_LOGON_NETWORK. The result carries the ciphertext and a salted SHA-256 commitment; the signed statement the commitment and the ciphertext hash. The portal opens it once to check the commitment, seals it again (secret-box) and stores it before recording the result; the previous password stays until the new one is confirmed, then is erased. Reveal: computers:local_admin_reveal (no preset), reason, MFA when held, localadmin.reveal (off by default: owner decision), 5/min per address and 20/day per person, logOrFail audit before opening, no-store, shown once with copy and auto-hide; the policy's rotation after a reveal is requested by a 5-minute sweep in the policy author's name and waits for two approvers. The security check (security_baseline) also reads the LAPS roots (report only). Never exported, reported, synced or backed up (rem0te-backup dumps both tables empty). Tested: Go unit tests with a fake host, a cross-language escrow vector, unit-local-admin.mjs (CI) and e2e-local-admin.mjs (run-e2e.sh, the agent's own code over a simulated computer, rotate → escrow → reveal with audit → scheduled rotation, and the refusals). Lab job TestLabLocalAdminDryRun written, not run. No real Windows computer has had a password rotated or revealed through it, so readiness none. Just-in-time elevation is its own item (sec.local-admin-jit-elevation)."
+    },
+    {
+      "id": "sec.local-admin-jit-elevation",
+      "area": "security",
+      "title": "Just-in-time local administrator elevation (timed group membership)",
       "docs": "docs/security-center-design.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Retitled to the comparison's name. Neither Microsoft LAPS status reading nor Rem0te-managed rotation exists (no LAPS read in apps/api/src). Owner decision 2026-12-22 (supersedes D4): current scope, to be built in a later release; not started, so testing and readiness none. The design in docs/security-center-design.md \u00a73.8 is the starting point."
+      "scope": "future",
+      "scopeReason": "Owner decision D4 asked whether just-in-time elevation is wanted; 0.268 built rotation, escrow and reveal only. A timed Administrators membership the agent removes at expiry needs its own design and decision.",
+      "note": "Split out of sec.local-admin-passwords in 0.268. Design notes: docs/security-center-design.md §3.8 (timed membership removed by the agent's own clock and on the next check-in)."
+    },
+    {
+      "id": "sec.local-admin-passwords-windows-validation",
+      "area": "security",
+      "title": "Local administrator rotation proven on real Windows (standalone, Windows LAPS present, hardened)",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "partial",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "No Windows lab on this host; the lab workflow has not run it.",
+      "note": "Found while building sec.local-admin-passwords (0.268). TestLabLocalAdminDryRun (lab-windows.yml) is written, not run: on a disposable runner it reads the LAPS roots, creates a throwaway administrator, checks, rotates and checks its password (the old one rejected), and deletes it. Still unproven: Windows LAPS detection on a computer Entra ID or a domain manages, a computer that denies local accounts a network logon (treated as restricted, i.e. accepted), the built-in Administrator disabled, and the full signed plan through the real agent."
+    },
+    {
+      "id": "sec.local-admin-escrow-key-pinned",
+      "area": "security",
+      "title": "Escrow public key pinned through the signed update chain",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design §3.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key."
+    },
+    {
+      "id": "sec.local-admin-offboarding-rotation",
+      "area": "security",
+      "title": "Rotate local administrator passwords revealed to someone who is offboarded",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.local-admin-passwords (0.268). Offboarding rotates disclosed RustDesk passwords (§201); a revealed local administrator password is rotated only by the policy's after-reveal rotation (if on) or a person. Offboarding should request a rotation for every device whose password the person revealed."
+    },
+    {
+      "id": "sec.local-admin-rotation-under-policy",
+      "area": "security",
+      "title": "Scheduled local administrator rotations signed under an approved automation policy",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Each scheduled rotation now waits for two approvers per device, which is the rule (never rotate outside approval). Signing them under a two-approver automation policy, as patch rings are, is a change to the signer's policy kinds and needs the owner's agreement.",
+      "note": "Found while building sec.local-admin-passwords (0.268): with many devices, interval rotations produce one approval per device."
+    },
+    {
+      "id": "sec.local-admin-posix",
+      "area": "security",
+      "title": "Local administrator (root/admin) password rotation on macOS and Linux",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Owner decision D5 keeps macOS changes audit-only; Linux changes run through the management worker and were not part of the 2026-12-22 decision, which was Windows first.",
+      "note": "0.268 is Windows only; the rotation is not offered on other platforms (nothing is drawn)."
     },
     {
       "id": "sec.posix-enforcement",

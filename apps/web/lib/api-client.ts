@@ -399,6 +399,12 @@ export const endpointsApi = {
   /** 0.46: this computer's own automatic-agent-update setting. Anything but off may answer STEP_UP_REQUIRED. */
   setAgentAutoUpdate: (id: string, mode: 'inherit' | 'on' | 'off') => api.put(`/endpoints/${id}/agent/auto-update`, { mode }),
   cancelAgentMigration: (id: string) => api.post(`/endpoints/${id}/agent/migrate/cancel`, {}),
+  /** 0.268 (§271): the device's managed local administrator password: LAPS state, escrow, schedule and rotations. */
+  localAdmin: (id: string) => api.get(`/endpoints/${id}/local-admin`),
+  /** 0.268 (§271): a rotation now, an approved action two approvers sign. May answer STEP_UP_REQUIRED (localadmin.manage). */
+  rotateLocalAdmin: (id: string, data: { reason: string; windowHours?: number }) => api.post(`/endpoints/${id}/local-admin/rotate`, data),
+  /** 0.268 (§271): the escrowed password, once, with a reason; audited. May answer STEP_UP_REQUIRED (localadmin.reveal) or MFA_REQUIRED. */
+  revealLocalAdmin: (id: string, data: { reason: string }) => api.post(`/endpoints/${id}/local-admin/reveal`, data),
   /** 0.250 (§251): removing the agent from the console, an approved action. The request may answer STEP_UP_REQUIRED (agent.remove). */
   agentRemoval: (id: string) => api.get(`/endpoints/${id}/agent-removal`),
   requestAgentRemoval: (id: string, body: { rustdesk: 'keep' | 'remove'; reason: string }) => api.post(`/endpoints/${id}/agent-removal`, body),
@@ -466,6 +472,9 @@ export const businessesApi = {
   create: (data: Record<string, unknown>) => api.post('/businesses', data),
   update: (id: string, data: Record<string, unknown>) => api.patch(`/businesses/${id}`, data),
   archive: (id: string) => api.patch(`/businesses/${id}/archive`),
+  /** 0.268 (§271): the customer's local administrator password policy (off by default). */
+  localAdminPolicy: (id: string) => api.get(`/businesses/${id}/local-admin-policy`),
+  setLocalAdminPolicy: (id: string, data: Record<string, unknown>) => api.put(`/businesses/${id}/local-admin-policy`, data),
   remove: (id: string) => api.delete(`/businesses/${id}`),
   sites: (id: string) => api.get(`/businesses/${id}/sites`),
 

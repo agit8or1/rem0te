@@ -207,6 +207,8 @@ const { chatDevice } = await import(path.join(API_DIR, 'scripts/lib/chat-device.
 const prisma = new PrismaClient();
 // 0.64: every confirmation defaults to off. This suite proves the step-up
 // dialog, so it asks for them all before its API reads the policy.
+// 0.268: one ENCRYPTION_KEY for the whole suite, so the local administrator escrow it seeds is one its API can open.
+process.env.ENCRYPTION_KEY ??= randomBytes(32).toString('hex');
 const { confirmEverythingAsks } = await import(path.join(API_DIR, 'scripts/lib/confirm-asks.mjs'));
 await confirmEverythingAsks(prisma);
 // 0.162 (§153): the permanent-password fallback is off without a policy; the
@@ -347,6 +349,8 @@ function startApi({ standalone = false } = {}) {
     // 0.35 automatic snapshots: the fixtures' snapshots are the only ones, and
     // snapshotAutoUpdate() below drives its device by hand.
     SNAPSHOT_SWEEP: 'off',
+    // 0.268: the local administrator schedule; the suite's escrow rows are written by hand and no rotation is asked for.
+    LOCAL_ADMIN_SWEEP: 'off',
     SECURITY_SWEEP: 'off',
     // 0.122: the daily score rows; the Security tab computes its scores live.
     SCORE_SWEEP: 'off',
@@ -2852,6 +2856,129 @@ async function reasonPromptsUi(browser, f, vp, theme, label) {
  * nothing on either grouping, the form or the card. Seeded once in main(),
  * before any combination, so no count moves mid-run.
  */
+/**
+ * 0.268 (§271, sec.local-admin-passwords): the device's Local administrator
+ * password card and the customer's policy card, in a business of its own. One
+ * Windows device with a confirmed escrow (sealed here exactly as the agent and
+ * the portal would: X25519, HKDF-SHA256, AES-256-GCM, then secret-box), one a
+ * security check read Windows LAPS on, one Linux device (no card). The suite's
+ * stack has no approval signer, so no rotation form is drawn; the reveal is
+ * driven through the console with its reason and confirmation, and shows the
+ * password once, masked until Show, with Copy.
+ */
+async function seedLocalAdmin(f) {
+  const { createPublicKey, createCipheriv, diffieHellman, generateKeyPairSync: gk, hkdfSync } = await import('node:crypto');
+  const B = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `LAU ${sfx} Local admin` } });
+  created.businesses.push(B.id);
+  await prisma.localAdminPolicy.create({ data: { customerId: B.id, tenantId: f.tenant.id, enabled: true, accountName: 'rem0te-admin', updatedById: f.admin.id } });
+  const ACTIONS = ['windows.update.uninstall@1', 'windows.localadmin.rotate@1'];
+  const mk = (tag, extra = {}) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: B.id, name: `LAU-${sfx}-${tag}`, hostname: `lau-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION',
+    updateChannel: 'signed', signedSeenAt: new Date(), agentActions: ACTIONS, agentVersion: '0.268.0', ...extra,
+  } });
+  const held = await mk('HELD'), laps = await mk('LAPS'), linux = await mk('LNX', { platform: 'Linux', osVersion: 'Ubuntu 24.04', updateChannel: null, agentActions: [] });
+  const box = apiRequire(path.join(API_DIR, 'dist', 'common', 'secret-box.js'));
+  const esc = apiRequire(path.join(API_DIR, 'dist', 'local-admin', 'escrow.js'));
+  const key = esc.newEscrowKey();
+  await prisma.localAdminEscrowKey.deleteMany({ where: { retiredAt: null } });
+  await prisma.localAdminEscrowKey.create({ data: { keyId: key.kid, publicKey: key.publicKey, privateKeyEnc: box.sealSecret(process.env.ENCRYPTION_KEY, 'rem0te-laps-escrow-key-v1', key.privateKey) } });
+  const password = 'Ui#Escrowed-Pass42';
+  const jobId = randomBytes(16).toString('hex');
+  // Sealed as localadmin.go SealToEscrow seals it.
+  const eph = gk('x25519');
+  const epk = eph.publicKey.export({ format: 'jwk' }).x;
+  const shared = diffieHellman({ privateKey: eph.privateKey, publicKey: createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: key.publicKey }, format: 'jwk' }) });
+  const k = Buffer.from(hkdfSync('sha256', shared, Buffer.concat([Buffer.from(epk, 'base64url'), Buffer.from(key.publicKey, 'base64url')]), esc.ESCROW_INFO, 32));
+  const nonce = randomBytes(12), salt = randomBytes(16);
+  const c = createCipheriv('aes-256-gcm', k, nonce); c.setAAD(esc.escrowAad(jobId, held.id, 'rem0te-admin', key.kid));
+  const ct = Buffer.concat([c.update(password, 'utf8'), c.final(), c.getAuthTag()]);
+  const envelope = { schema: esc.ESCROW_SCHEMA, kid: key.kid, epk, nonce: nonce.toString('base64url'), ct: ct.toString('base64url'), commitSalt: salt.toString('hex'), commitment: esc.commitment(salt, Buffer.from(password)) };
+  await prisma.localAdminEscrow.create({ data: {
+    tenantId: f.tenant.id, customerId: B.id, endpointId: held.id, jobId, accountName: 'rem0te-admin', keyId: key.kid,
+    sealed: box.sealSecret(process.env.ENCRYPTION_KEY, 'rem0te-laps-escrow-sealed-v1', JSON.stringify(envelope)),
+    ciphertextSha256: esc.ciphertextSha256(envelope), commitment: envelope.commitment, state: 'current', confirmedAt: new Date(Date.now() - 3 * 86400_000),
+  } });
+  const at = new Date();
+  await prisma.diagnosticRun.create({ data: { endpointId: laps.id, tenantId: f.tenant.id, customerId: B.id, key: 'security_baseline', status: 'COMPLETED', requestedById: null, expiresAt: at, completedAt: at,
+    result: { laps: { reported: true, values: { cspBackupDirectory: { state: 'nokey', value: null }, gpoBackupDirectory: { state: 'set', value: 2 }, localBackupDirectory: { state: 'nokey', value: null }, legacyAdmPwdEnabled: { state: 'nokey', value: null } } } } } });
+  return { business: B, held, laps, linux, password };
+}
+
+async function localAdminUi(browser, f, vp, theme, label) {
+  const r = f.lau;
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} local admin`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, local admin)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url()) && !/\/auth\/step-up/.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    await go(page, `/endpoints/${r.held.id}?tab=security`);
+    const card = page.getByTestId('local-admin');
+    await card.getByTestId('local-admin-escrow').waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    const api = await apiGet(`/endpoints/${r.held.id}/local-admin`);
+    check(await card.getByTestId('local-admin-escrow').getAttribute('data-state').catch(() => null) === 'current' && api?.escrow?.current && api.canReveal === true,
+      `${L}: the card shows the escrowed password's state, and the admin may reveal`, JSON.stringify({ e: api?.escrow, c: api?.canReveal }));
+    const text = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Escrowed/.test(text) && /rem0te-admin/.test(text) && /two approvers/.test(text) && !text.includes(r.password), `${L}: in words, and the password is nowhere on the page before a reveal`, text.slice(0, 300));
+    const blocked = card.getByTestId('local-admin-blocked');
+    check(api?.offered === true && api.possible === false && await blocked.isVisible().catch(() => false) && await card.getByTestId('local-admin-rotate-form').count() === 0,
+      `${L}: no approval signer here: Rotate is not possible, says why, and no form is drawn`, JSON.stringify({ p: api?.possible, r: api?.reason }));
+    await axe('the device\'s Local administrator password card');
+    // The reveal: a reason, the app's confirm dialog, then confirm it is you (localadmin.reveal asks in this suite).
+    await card.getByTestId('local-admin-reveal-reason').fill('browser suite: checking the reveal');
+    await card.getByTestId('local-admin-reveal').click();
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'Reveal the local administrator password?' });
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/shown to you once/.test(await dlg.innerText().catch(() => '')), `${L}: the app's own dialog says it is shown once and audited`);
+    await dlg.getByRole('button', { name: 'Reveal' }).click();
+    await confirmStepUp(page, L, 'revealing a local administrator password');
+    const shown = card.getByTestId('local-admin-revealed');
+    await shown.waitFor({ timeout: 15_000 }).catch(() => {});
+    const masked = await card.getByTestId('local-admin-current-value').innerText().catch(() => '');
+    check(await shown.isVisible().catch(() => false) && !masked.includes(r.password) && /•/.test(masked), `${L}: revealed, masked until Show`, masked);
+    await axe('a revealed (masked) password');
+    await card.getByTestId('local-admin-current-toggle').click();
+    check((await card.getByTestId('local-admin-current-value').innerText().catch(() => '')) === r.password && await card.getByTestId('local-admin-current-copy').isVisible().catch(() => false),
+      `${L}: Show gives exactly the escrowed password, with a Copy button`);
+    check(/hidden again in \d+ s/.test(await shown.innerText().catch(() => '')), `${L}: and says when it is hidden again`);
+    await axe('a shown password');
+    if (vp === 'phone') await noSideScroll(page, `${L} card`);
+    await card.getByTestId('local-admin-hide').click();
+    check(await card.getByTestId('local-admin-revealed').count() === 0 && !(await page.content()).includes(r.password), `${L}: Hide now removes it from the page`);
+    const a = await prisma.activityLog.findFirst({ where: { action: 'LOCAL_ADMIN_PASSWORD_REVEALED', resourceId: r.held.id }, orderBy: { createdAt: 'desc' } });
+    check(a?.metadata?.reason === 'browser suite: checking the reveal' && !JSON.stringify(a.metadata).includes(r.password), `${L}: audited with the reason, without the password`);
+    // The reveal's first POST is answered 403 STEP_UP_REQUIRED on purpose (the step-up flow), then retried.
+    await cleanCheck(page, `${L} card`, stepUp403);
+
+    await go(page, `/endpoints/${r.laps.id}?tab=security`);
+    const lc = page.getByTestId('local-admin-laps');
+    await lc.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await lc.getAttribute('data-state').catch(() => null) === 'windows_laps' && /Active Directory/.test(await lc.innerText().catch(() => '')) && await page.getByTestId('local-admin-reveal-form').count() === 0,
+      `${L}: a device Windows LAPS manages says so, and offers no reveal (nothing escrowed)`);
+    await axe('a Windows LAPS device\'s card');
+
+    await go(page, `/endpoints/${r.linux.id}?tab=security`);
+    await settled(page);
+    check(await page.getByTestId('local-admin').count() === 0, `${L}: a Linux device has no card`);
+
+    await go(page, `/businesses/${r.business.id}`);
+    const pc = page.getByTestId('local-admin-policy-card');
+    await pc.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await pc.getByTestId('local-admin-policy-enabled').isChecked().catch(() => false) && /Off by default/.test(await pc.innerText().catch(() => '')), `${L}: the customer's policy card, on and saying it is off by default`);
+    await axe('the customer\'s Local administrator passwords card');
+    check(writes.length === 2 && writes.every((w) => /\/local-admin\/reveal$/.test(w)), `${L}: the only writes were the reveal (asked, then retried after confirming it is you)`, writes.join(', '));
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function seedAppLifecycle(f) {
   const E = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `EOS ${sfx} Lifecycle` } });
   created.businesses.push(E.id);
@@ -4867,6 +4994,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'end-of-support') { await appLifecycleUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=removable-storage (debugging, 0.267): only the device's Removable storage card; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'removable-storage') { await removableStorageUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=local-admin (debugging, 0.268): only the Local administrator password and policy cards; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'local-admin') { await localAdminUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
@@ -4962,6 +5091,7 @@ async function combo(browser, f, vp, theme) {
     await reasonPromptsUi(browser, f, vp, theme, label);
     await appLifecycleUi(browser, f, vp, theme, label);
     await removableStorageUi(browser, f, vp, theme, label);
+    await localAdminUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);
     await linuxUpdatesUi(browser, f, vp, theme, label);
     await linuxPackagesUi(browser, f, vp, theme, label);
@@ -5727,7 +5857,7 @@ async function seedTools(f) {
   created.businesses.push(D.id);
   const ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1',
     'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1',
-    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1'];
+    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1', 'windows.localadmin.rotate@1'];
   const mk = async (suffix, extra) => {
     const e = await prisma.endpoint.create({ data: {
       tenantId: f.tenant.id, customerId: D.id, name: `TLS-${sfx}-${suffix}`, hostname: `tls-${sfx}-${suffix.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
@@ -9523,6 +9653,7 @@ async function main() {
   f.mdmSetup = await seedMdmSetup(f);
   f.eos = await seedAppLifecycle(f);
   f.rsu = await seedRemovableStorage(f);
+  f.lau = await seedLocalAdmin(f);
   f.un = await seedUserNotices(f);
   f.lx = await seedLinuxUpdates(f);
   f.lxp = await seedLinuxPackages(f);

@@ -74,6 +74,7 @@ import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
 import { ThirdPartyPatchingModule } from './third-party-patching/third-party-patching.module';
+import { LocalAdminModule } from './local-admin/local-admin.module';
 import { LinuxMaintenanceModule } from './linux-maintenance/linux-maintenance.module';
 import { SessionRecordingsModule } from './session-recordings/session-recordings.module';
 import { EventLogSearchModule } from './event-log-search/event-log-search.module';
@@ -200,6 +201,8 @@ import { TrayModule } from './tray/tray.module';
     LinuxUpdatesModule,
     // 0.264 (§267): third-party application patching for the curated catalog.
     ThirdPartyPatchingModule,
+    // 0.268 (§271): local administrator password rotation with escrow.
+    LocalAdminModule,
     // 0.260 (§262): Linux maintenance schedules, decided in the patch policy sweep.
     LinuxMaintenanceModule,
     SessionRecordingsModule,

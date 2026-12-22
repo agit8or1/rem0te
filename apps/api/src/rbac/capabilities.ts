@@ -24,6 +24,11 @@ export const CAP = {
   // dot, and plenty of people who should see the inventory should not see
   // every failed logon on it.
   COMPUTERS_EVENT_LOGS: 'computers:event_logs',
+  // 0.268 (§271): revealing a device's escrowed local administrator
+  // password. Separate from everything else: it is a working administrator
+  // credential for the device. No preset yields it and no default grants it;
+  // a Business Owner holds it as they hold every business capability.
+  COMPUTERS_LOCAL_ADMIN_REVEAL: 'computers:local_admin_reveal',
 
   // Support
   QUICK_CONNECT: 'support:quick_connect',
@@ -221,6 +226,7 @@ export const CAPABILITY_GROUPS: {
       { key: CAP.COMPUTERS_REMOVE, label: 'Remove/revoke devices', description: 'Archive devices and revoke their access.' },
       { key: CAP.COMPUTERS_EDIT, label: 'Rename/edit devices', description: 'Rename, tag and re-organise devices.' },
       { key: CAP.COMPUTERS_EVENT_LOGS, label: 'Read event logs', description: "Fetch Windows event log entries from a device they can see, including the Security log." },
+      { key: CAP.COMPUTERS_LOCAL_ADMIN_REVEAL, label: 'Reveal local administrator passwords', description: "Reveal the escrowed password of a Windows device's managed local administrator account, for a device they can see, with a reason. Every reveal is audited and, when the customer's policy says so, the password is rotated afterwards. Not a default; no technician preset grants it." },
     ],
   },
   {

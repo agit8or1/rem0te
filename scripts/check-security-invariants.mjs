@@ -400,8 +400,9 @@ check(
   // the device-result verifier, and the script-run rules (argument schema,
   // plan block, allowlist proposal), and (0.58) the automation-policy evaluator,
   // and (0.266, §269) the remediation-rule evaluator (which reads automation-policy's shapes).
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts']) {
-    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
+  // 0.268 (§271): the local administrator rotation's closed parameters (local-admin-params.ts, node:crypto and zod only), held to the same rule.
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts']) {
+    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\/local-admin-params$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
   }
   check('approval signer loads no Nest, Prisma or portal module', signerFiles.length >= 4 && bad.length === 0,
@@ -428,8 +429,9 @@ check(
   // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
   // worker's linux.health.check (§258), the one Linux action; 0.259 the
   // worker's four package actions (§261); 0.261 its service restart and reboot (§263);
-  // 0.267 windows.storage.removable (§270), after the update uninstall.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  // 0.267 windows.storage.removable (§270), after the update uninstall;
+  // 0.268 windows.localadmin.rotate (§271), after it.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -463,7 +465,9 @@ check(
     // 0.259: the Linux package scan's three closed modes, and an approved manifest with its bandwidth (§261).
     /ParamsOK:\s+linuxScanParamsOK,/, /ParamsOK:\s+linuxTxnParamsOK\((?:true|false)\),/,
     // 0.261: restartable service units from the scan; the reboot's basis, warning, session rule, kernel and units (§263).
-    /ParamsOK:\s+servicesRestartParamsOK,/, /ParamsOK:\s+linuxRebootParamsOK,/];
+    /ParamsOK:\s+servicesRestartParamsOK,/, /ParamsOK:\s+linuxRebootParamsOK,/,
+    // 0.268: the policy's account, create-if-missing, length, character set and the escrow key with its id (§271).
+    /ParamsOK:\s+localAdminParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -514,8 +518,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 20 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 21 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -4841,6 +4845,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // 0.252 (§253): asking for an installed update to be uninstalled from a device.
     'update-uninstall/update-uninstall.service.ts': ['update.uninstall'],
     'removable-storage/removable-storage.service.ts': ['storage.removable'],
+    // 0.268 (§271): a rotation and a policy change ask localadmin.manage, a reveal localadmin.reveal.
+    'local-admin/local-admin.service.ts': ['localadmin.manage', 'localadmin.reveal'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -8103,7 +8109,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20438,7 +20444,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /\n {2}params: AgentRemoveParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
       && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}destructive: '/.test(entry)
       // 0.267 (§270): the owner decided on 2026-12-22 that windows.storage.removable is never direct either; destructive stays this entry's alone.
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 2 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      // 0.268 (§271): windows.localadmin.rotate is never direct too (count 2 -> 3); still one destructive banner.
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 3 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
       && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
     /func agentRemoveParamsOK\(p map\[string\]any\) bool \{\s*if len\(p\) != 1 \{\s*return false\s*\}\s*s, ok := p\["rustdesk"\]\.\(string\)\s*return ok && \(s == "keep" \|\| s == "remove"\)\s*\}/.test(ar)
@@ -21883,6 +21890,95 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§270 (0.267)') && md.slice(md.indexOf('§270 (0.267)'), md.indexOf('§270 (0.267)') + 6000).includes('**No real Windows computer has blocked a USB drive through this; every test is simulated.**')
       && /## Removable storage \(0\.267\)/.test(read('docs/approved-actions.md')), 'tests / docs');
   console.log('\n§270 Removable storage: closed parameters, another manager refused, read back before "succeeded", never applied by a policy on its own (0.267)');
+}
+
+{
+  // §271 (0.268): local administrator passwords (sec.local-admin-passwords): no plaintext at rest, in logs,
+  // audits or results; escrow-key encryption; the reveal's capability, confirmation, audit and order;
+  // never direct; Windows LAPS is never fought; never exported, synced or backed up.
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer';
+  const go = read(`${W}/internal/action/localadmin.go`);
+  const goWin = read(`${W}/localadmin_windows.go`);
+  const goCat = read(`${W}/internal/action/catalog.go`);
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const svc = read('apps/api/src/local-admin/local-admin.service.ts');
+  const ctl = read('apps/api/src/local-admin/local-admin.controller.ts');
+  const escTs = read('apps/api/src/local-admin/escrow.ts');
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  const sql = read('apps/api/prisma/migrations/0215_local_admin_passwords/migration.sql');
+  const schema = read('apps/api/prisma/schema.prisma');
+  const exe = go.slice(go.indexOf('func rotateLocalAdmin('), go.indexOf('func scrub('));
+  const pre = go.slice(go.indexOf('func localAdminPrecheck('), go.indexOf('func rotateLocalAdmin('));
+  const entry = (tsCat.match(/export const LOCAL_ADMIN_ROTATE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.localadmin.rotate"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.localadmin.rotate"')));
+  check('§271: the device draws the password, encrypts it to the escrow key and keeps only that ciphertext before it changes anything; the plaintext is never in a result, a journal, a file or an error',
+    inOrder(exe, 'GeneratePassword(lp.Length, lp.Charset, cryptoIntn)', 'defer wipe(pw)', 'SealToEscrow(pw, lp.EscrowKey, lp.EscrowKid, EscrowAAD(p.JobID, endpointID, lp.Account, lp.EscrowKid))', 'atomicWrite(pendingEscrowPath(o, p.JobID), pendingEscrow{', 'o.LocalAdmin.Create(lp.Account, string(pw))', 'o.LocalAdmin.SetPassword(lp.Account, string(pw))', 'la.Escrow = &esc', 'o.LocalAdmin.VerifyLogon(lp.Account, string(pw))')
+      && !/json:"password/i.test(go) && !/\b(log|fmt)\.(Print|Printf|Println|Fprint|Fprintf)\b/.test(go) && !/log\.|fmt\.Print/.test(goWin)
+      && (exe.match(/err\.Error\(\)/g) ?? []).length === (exe.match(/scrub\(err\.Error\(\), pw\)/g) ?? []).length && /scrub\(words, pw\)/.test(exe)
+      && /type pendingEscrow struct \{\s*JobID\s+string `json:"jobId"`\s*Account string `json:"account"`\s*Escrow\s+Escrow `json:"escrow"`\s*At\s+string `json:"at"`\s*\}/.test(go)
+      && /func cryptoIntn\(max int\) \(int, error\) \{\s*n, err := rand\.Int\(rand\.Reader, big\.NewInt\(int64\(max\)\)\)/.test(go) && /"crypto\/rand"/.test(go) && !/"math\/rand/.test(go),
+    'internal/action/localadmin.go rotateLocalAdmin / localadmin_windows.go');
+  check('§271: escrow encryption is X25519 + HKDF-SHA256 + AES-256-GCM, bound to the job, device, account and key, with a salted commitment, the same on the device and the portal',
+    /curve\.GenerateKey\(rand\.Reader\)/.test(go) && /hkdf\.Key\(sha256\.New, shared, salt, EscrowInfo, 32\)/.test(go) && /cipher\.NewGCM\(block\)/.test(go)
+      && /return \[\]byte\(EscrowInfo \+ "\\n" \+ jobID \+ "\\n" \+ endpointID \+ "\\n" \+ account \+ "\\n" \+ kid\)/.test(go)
+      && /diffieHellman\(\{ privateKey: sk, publicKey: pk \}\)/.test(escTs) && /hkdfSync\('sha256', shared, Buffer\.concat\(\[epk, Buffer\.from\(key\.publicKey, 'base64url'\)\]\), ESCROW_INFO, 32\)/.test(escTs)
+      && /createDecipheriv\('aes-256-gcm'/.test(escTs) && /Buffer\.from\(`\$\{ESCROW_INFO\}\\n\$\{jobId\}\\n\$\{endpointId\}\\n\$\{account\}\\n\$\{kid\}`, 'utf8'\)/.test(escTs)
+      && /timingSafeEqual\(want, got\)/.test(escTs) && /TestEscrowVectorOpens/.test(read(`${W}/internal/action/localadmin_test.go`)) && /laps-escrow-vector\.json/.test(read('apps/api/scripts/unit-local-admin.mjs')),
+    'localadmin.go SealToEscrow / local-admin/escrow.ts openEscrow / the shared vector');
+  const srcs = walk('apps/api/src').filter((f) => f.endsWith('.ts'));
+  const using = (re) => srcs.filter((f) => re.test(read(f))).map((f) => f.replace('apps/api/src/', '')).sort();
+  check('§271: escrowed passwords and the escrow key are read only in local-admin/: their tables, their two secret-box purposes, and the module exports nothing',
+    JSON.stringify(using(/prisma\.localAdminEscrow\b|tx\.localAdminEscrow\b|prisma\.localAdminEscrowKey\b/)) === JSON.stringify(['local-admin/local-admin.service.ts'])
+      && JSON.stringify(using(/'rem0te-laps-escrow-(key|sealed)-v1'/).filter((f) => f !== 'common/secret-box.ts')) === JSON.stringify(['local-admin/local-admin.service.ts'])
+      && /@Module\(\{\s*controllers: \[LocalAdminController\],\s*providers: \[LocalAdminService\],\s*\}\)/.test(read('apps/api/src/local-admin/local-admin.module.ts'))
+      && JSON.stringify(using(/from '\.\.\/local-admin\/local-admin\.service'|from '\.\/local-admin\.service'/)) === JSON.stringify(['local-admin/local-admin.controller.ts', 'local-admin/local-admin.module.ts']),
+    'apps/api/src (local-admin/ only)');
+  check('§271: no plaintext at rest: the escrow table holds a sealed ciphertext, its hash and commitment, no password column; superseded rows are erased; one current per computer',
+    /model LocalAdminEscrow \{[\s\S]*?sealed\s+String\?[\s\S]*?\n\}/.test(schema) && !/model LocalAdmin(Escrow|EscrowKey|Device|Policy) \{[^}]*password\s/i.test(schema)
+      && /CHECK \("state" <> 'superseded' OR \("sealed" IS NULL AND "erasedAt" IS NOT NULL\)\)/.test(sql) && /CREATE UNIQUE INDEX "LocalAdminEscrow_one_current" ON "LocalAdminEscrow"\("endpointId"\) WHERE "state" = 'current';/.test(sql)
+      && /sealSecret\(this\.encKey, 'rem0te-laps-escrow-sealed-v1', JSON\.stringify\(e\)\)/.test(svc) && /sealSecret\(this\.encKey, 'rem0te-laps-escrow-key-v1', k\.privateKey\)/.test(svc)
+      && /data: \{ state: 'superseded', sealed: null, erasedAt: now \}/.test(svc),
+    'schema.prisma / migration 0215 / local-admin.service.ts');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  check('§271: the stored result and its audit row never carry the ciphertext: it is sealed and stored first (or nothing is acknowledged), and the result keeps only its hash and commitment',
+    inOrder(rr, "if (r.localAdmin && t.job.actionId !== LOCAL_ADMIN_ROTATE.id) r.localAdmin = undefined;", 'escrowRef = this.localAdminHook ? await this.localAdminHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
+      && /if \(r\.localAdmin\) \(stored as \{ localAdmin\?: unknown \}\)\.localAdmin = \{ \.\.\.r\.localAdmin, escrow: escrowRef \?\? undefined \};/.test(rr)
+      && !/localAdmin/.test(rr.slice(rr.indexOf("action: 'ACTION_RESULT'"), rr.indexOf("action: 'ACTION_RESULT'") + 900))
+      && /export const LocalAdminAgentResult = z\.object\(\{[\s\S]*?\}\)\.strict\(\);/.test(read('apps/api/src/local-admin/local-admin.ts')),
+    'actions.service.ts recordResults / local-admin.ts');
+  const rv = svc.slice(svc.indexOf('async reveal('), svc.indexOf('async recordResult('));
+  check('§271: a reveal needs computers:local_admin_reveal, a reason, MFA when the person has it, the confirmation the policy asks for and the daily budget; its audit row is written (or nothing is revealed) before anything is opened, and names no password',
+    inOrder(rv, 'await this.endpoint(actor, endpointId);', '[CAP.COMPUTERS_LOCAL_ADMIN_REVEAL]', "'LOCAL_ADMIN_REVEAL_NOT_GRANTED'", 'RevealDto.safeParse(raw)', "code: 'MFA_REQUIRED'", "assertFresh(freshMethod, { action: 'localadmin.reveal'", 'REVEALS_PER_DAY', 'await this.audit.logOrFail({', "action: 'LOCAL_ADMIN_PASSWORD_REVEALED'", 'openSecret(this.encKey, \'rem0te-laps-escrow-sealed-v1\'', 'openEscrow(env, kp,')
+      && !/password|cur\b|unc\b/.test(rv.slice(rv.indexOf('await this.audit.logOrFail({'), rv.indexOf('revealCount: { increment: 1 }')).replace(/LOCAL_ADMIN_PASSWORD_REVEALED/g, ''))
+      && !/this\.log\.(log|warn|error|debug)\([^)]*\b(pw|password|cur|unc)\b/.test(svc)
+      && /@Post\('endpoints\/:id\/local-admin\/reveal'\)\s*@HttpCode\(HttpStatus\.OK\)\s*@Header\('Cache-Control', 'no-store'\)\s*@RequireCapability\(CAP\.COMPUTERS_LOCAL_ADMIN_REVEAL\)\s*@RateLimit\(5\)/.test(ctl)
+      && !/local_admin_reveal|LOCAL_ADMIN_REVEAL/.test(read('apps/api/src/security-controls/presets.ts')) && !/COMPUTERS_LOCAL_ADMIN_REVEAL/.test(read('apps/api/src/rbac/capabilities.ts').slice(read('apps/api/src/rbac/capabilities.ts').indexOf('export const DEFAULT_BUSINESS_USER_CAPABILITIES'), read('apps/api/src/rbac/capabilities.ts').indexOf('export const DEFAULT_BUSINESS_USER_CAPABILITIES') + 200)),
+    'local-admin.service.ts reveal / local-admin.controller.ts / presets.ts / capabilities.ts');
+  check('§271: never direct: the catalog entry is neverDirect, high anywhere, one device, not direct, not offered to ClientSt0r; the agent refuses a direct plan in its precheck before it reads anything',
+    /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry) && /\n {2}integration: false,\n/.test(entry) && !/destructive/.test(entry)
+      && /MaxTargets: 1,/.test(goEntry) && /Precheck:\s+localAdminPrecheck,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry)
+      && /func localAdminPrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(go),
+    'catalog.ts LOCAL_ADMIN_ROTATE / catalog.go / localadmin.go');
+  check('§271: Windows LAPS is never fought: unknown refuses before configured, the device reads the LAPS roots before the account and again before it draws a password, and the portal and the schedule refuse what a reading shows',
+    inOrder(go.slice(go.indexOf('func (s LapsState) Conflict()'), go.indexOf('func ReadLapsState(')), 'case s.WindowsLaps == "unknown" || s.LegacyLaps == "unknown":', '"laps_unreadable"', 'case s.WindowsLaps == "configured":', '"windows_laps_configured"', 'case s.LegacyLaps == "enabled":', '"legacy_laps_configured"')
+      && inOrder(pre, 'st := ReadLapsState(o.LocalAdmin)', 'st.Conflict()', 'o.LocalAdmin.Account(lp.Account)')
+      && inOrder(exe, 'st.Conflict()', 'GeneratePassword(')
+      && /return LapsState\{WindowsLaps: "unknown", LegacyLaps: "unknown"\}/.test(go)
+      && /if \(laps === 'windows_laps' \|\| laps === 'legacy_laps'\) return no\(/.test(svc) && /if \(\['windows_laps', 'legacy_laps'\]\.includes\(lapsWords\(reading\?\.laps \?\? null\)\.state\)\) continue;/.test(svc),
+    'localadmin.go Conflict, localAdminPrecheck, rotateLocalAdmin / local-admin.service.ts availability, sweepCustomer');
+  const exportish = srcs.filter((f) => /\/(integration|public-api|reports|security-webhooks|psa|ai|backups)\//.test(f) || /export|report/i.test(f.split('/').pop()));
+  const leaks = exportish.filter((f) => /localAdmin(Escrow|Policy|Device)|local-admin\/|LOCAL_ADMIN_PASSWORD|'rem0te-laps/.test(read(f)));
+  check('§271: never exported, reported, synced or backed up: no integration, public API, report, webhook, PSA, AI, backup or export module reads it, and the server backup leaves both tables\' rows out',
+    leaks.length === 0
+      && /--exclude-table-data='"LocalAdminEscrow"' --exclude-table-data='"LocalAdminEscrowKey"'/.test(read('deploy/scripts/rem0te-backup.sh')),
+    `apps/api/src ${leaks.join(', ')} / deploy/scripts/rem0te-backup.sh`);
+  const md = read('docs/security-invariants.md');
+  check('§271: CI runs unit-local-admin; run-e2e.sh runs local-admin; the paragraph says no real Windows computer has rotated a password through it',
+    /run: node apps\/api\/scripts\/unit-local-admin\.mjs/.test(read('.github/workflows/ci.yml')) && /run local-admin node scripts\/e2e-local-admin\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§271 Local administrator passwords: escrowed encrypted, never plaintext, audited reveal, never direct, never fights Windows LAPS, never exported (0.268)');
 }
 
 if (failures.length > 0) {

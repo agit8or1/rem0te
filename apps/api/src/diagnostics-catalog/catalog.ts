@@ -258,6 +258,28 @@ export const APPLOCKER_MODES = ['NotConfigured', 'AuditOnly', 'Enabled'] as cons
 export const DEVICE_CONTROL_MIN_AGENT = '0.243.0';
 
 /**
+ * 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
+ * Microsoft LAPS manages local administrator passwords, read by
+ * security_baseline and **reported only**: each Windows LAPS policy root's
+ * BackupDirectory (CSP, Group Policy, local configuration, in Windows' own
+ * order of precedence; 1 Entra ID, 2 Active Directory, 0 off) and legacy
+ * LAPS's AdmPwdEnabled. One Get-Rem0tePalReg reading each (set, absent,
+ * nokey, unreadable), so unread is never "not configured". No password,
+ * account or attribute is read. The rotation action reads the same roots
+ * on the device before it changes anything, and refuses where either
+ * manages the password (localadmin.go); this read only tells the console
+ * beforehand.
+ */
+export const LAPS_VALUES: readonly { id: string; path: string; name: string }[] = [
+  { id: 'cspBackupDirectory', path: 'HKLM:\\SOFTWARE\\Microsoft\\Policies\\LAPS', name: 'BackupDirectory' },
+  { id: 'gpoBackupDirectory', path: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\LAPS', name: 'BackupDirectory' },
+  { id: 'localBackupDirectory', path: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\LAPS\\Config', name: 'BackupDirectory' },
+  { id: 'legacyAdmPwdEnabled', path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft Services\\AdmPwd', name: 'AdmPwdEnabled' },
+];
+/** The heartbeat release that added the LAPS read: an older one sends none, which reads as unknown. */
+export const LAPS_READ_MIN_AGENT = '0.268.0';
+
+/**
  * The spec lines of the agent's block, rendered from REG_VALUES,
  * DEFENDER_HINTS and (0.128) AUTHORITY_HINTS: id, path, name, policy path,
  * policy name, MDM area or path, MDM name — single-quoted PowerShell
@@ -788,6 +810,14 @@ function certDate(v: unknown): string | null {
  * two enforcement states 0–2 or null. An agent before 0.243 sends none:
  * `reported` is false and every reading is unreadable, never "not set".
  */
+function sanitizeLaps(v: unknown) {
+  const reported = !!v && typeof v === 'object' && !Array.isArray(v);
+  const x = (reported ? v : {}) as Record<string, unknown>;
+  const values: Record<string, unknown> = {};
+  for (const s of LAPS_VALUES) values[s.id] = regReading(reported ? x[s.id] : undefined, false, false);
+  return { reported, values };
+}
+
 function sanitizeDeviceControl(v: unknown) {
   const o = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
   const reported = !!v && typeof v === 'object' && !Array.isArray(v);
@@ -1286,6 +1316,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         certificates: sanitizeCertificates(r.certificates),
         // 0.243 (sec.device-control, §239).
         deviceControl: sanitizeDeviceControl(r.deviceControl),
+        // 0.268 (sec.local-admin-passwords, §271).
+        laps: sanitizeLaps(r.laps),
       };
     }
     default:

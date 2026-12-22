@@ -1075,6 +1075,30 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
       const html = await (await fetch(`${PUB4}/approve/${ok.jobId}`)).text();
       check('§270: and carries no destructive banner (that stays windows.agent.remove\'s)', !html.includes('data-destructive') && html.includes('windows.storage.removable'));
     }
+    // 0.268 (§271): rotating a local administrator password is never signed in
+    // direct mode either, refused by the signer itself at admission, and its
+    // parameters are closed (no password, a real escrow key id).
+    {
+      const xk = generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' }).x;
+      const kid = createHash('sha256').update(Buffer.from(xk, 'base64url')).digest('hex').slice(0, 16);
+      const LA = { action: { id: 'windows.localadmin.rotate', version: 1 }, params: { account: 'rem0te-admin', create: false, length: 20, charset: 'alnum_symbols', escrowKey: xk, escrowKid: kid }, risk: 'high', hours: 8 };
+      const d = directPlan(LA);
+      d.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' };
+      const x = await post4('/internal/v1/plans', { plan: d });
+      check('§271: a direct plan to rotate a local administrator password is refused at admission (direct_not_allowed), for a business in direct mode', x.status === 409 && x.body?.error === 'direct_not_allowed' && !(await j(`${IN4}/internal/v1/plans/${d.jobId}`)).body?.envelope, JSON.stringify(x.body));
+      const one = plan({ biz: 'biz_other_0001', ...LA, approvalsRequired: 1 });
+      const z = await post4('/internal/v1/plans', { plan: one });
+      check('§271: one approver is not enough for it in signed mode', z.status === 409 && z.body?.error === 'too_few_approvals_required', JSON.stringify(z.body));
+      for (const params of [{ ...LA.params, password: 'Chosen#Password1' }, { ...LA.params, account: 'CORP\\admin' }, { ...LA.params, escrowKid: '0'.repeat(16) }, { ...LA.params, length: 12 }]) {
+        const q = await post4('/internal/v1/plans', { plan: plan({ biz: 'biz_other_0001', ...LA, params }) });
+        check(`§271: parameters ${JSON.stringify(Object.keys(params).filter((k) => params[k] !== LA.params[k] || !(k in LA.params)))} are refused`, q.status === 409 && q.body?.error === 'params_not_allowed', JSON.stringify(q.body));
+      }
+      const ok = plan({ biz: 'biz_other_0001', ...LA });
+      const v = await post4('/internal/v1/plans', { plan: ok });
+      check('§271: in signed mode it waits for two approvers', v.status === 201 && v.body.status === 'AWAITING_APPROVAL' && v.body.direct === false, JSON.stringify(v.body));
+      const html = await (await fetch(`${PUB4}/approve/${ok.jobId}`)).text();
+      check('§271: its approval page names the action and the escrow key id, and carries no destructive banner', !html.includes('data-destructive') && html.includes('windows.localadmin.rotate') && html.includes(kid));
+    }
     // Signed mode is untouched beside it.
     {
       const p = plan({ biz: 'biz_other_0001' });

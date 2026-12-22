@@ -33,9 +33,10 @@ import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
-import { LINUX_HEALTH_CHECK, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
+import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
 import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
+import { LocalAdminAgentResult } from '../local-admin/local-admin';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -125,6 +126,11 @@ export const AgentResult = z.object({
   // verification, refresh, download or install); kept only for those jobs.
   // Bounded in linux-updates/linux-packages.ts.
   linuxPackages: LinuxPackagesResult.optional(),
+  // windows.localadmin.rotate (0.268, §271): the LAPS reading, the account,
+  // and the password encrypted to the escrow key. recordResults hands the
+  // ciphertext to local-admin/ to seal and store, and keeps only its hash in
+  // the result: the ciphertext is never stored in a result or an audit row.
+  localAdmin: LocalAdminAgentResult.optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -265,6 +271,15 @@ export class ActionsService {
    */
   private linuxPackagesHook: ((jobId: string, endpointId: string, r: AgentResult) => Promise<void>) | null = null;
   onLinuxPackagesResult(fn: (jobId: string, endpointId: string, r: AgentResult) => Promise<void>) { this.linuxPackagesHook = fn; }
+  /**
+   * 0.268 (§271): local-admin/ seals and stores windows.localadmin.rotate's
+   * escrow before the result is recorded. It returns what the stored result
+   * may keep (the ciphertext's hash and commitment), or throws when it could
+   * not store it: then nothing is recorded or acknowledged, and the device
+   * reports the result again at its next check-in.
+   */
+  private localAdminHook: ((jobId: string, endpointId: string, r: AgentResult) => Promise<{ kid: string; ciphertextSha256: string; commitment: string; stored: 'escrowed' | 'rejected' } | null>) | null = null;
+  onLocalAdminResult(fn: NonNullable<ActionsService['localAdminHook']>) { this.localAdminHook = fn; }
 
   /** 0.116: the signer supports retries (capabilities.retries), read at most once a minute; unknown is no. */
   private retryCaps: { at: number; ok: boolean } | null = null;
@@ -1133,6 +1148,15 @@ export class ActionsService {
       // Never another computer's result — and no ack, so it is not hidden either.
       const t = await this.prisma.actionTarget.findUnique({ where: { jobId_endpointId: { jobId: r.jobId, endpointId } }, include: { job: { select: { actionId: true, plan: true, notAfter: true } } } });
       if (!t) continue;
+      // 0.268 (§271): a local administrator escrow only from its own action;
+      // stored (sealed) before anything else, and the ciphertext never kept
+      // in the result. If it cannot be stored, nothing is acknowledged.
+      let escrowRef: Awaited<ReturnType<NonNullable<ActionsService['localAdminHook']>>> = null;
+      if (r.localAdmin && t.job.actionId !== LOCAL_ADMIN_ROTATE.id) r.localAdmin = undefined;
+      if (r.localAdmin && t.result === null && ['DISPATCHED', 'UNKNOWN'].includes(t.status)) {
+        if (!this.localAdminHook && r.localAdmin.escrow) continue;
+        try { escrowRef = this.localAdminHook ? await this.localAdminHook(r.jobId, endpointId, r) : null; } catch (e) { this.log.warn(`local administrator escrow for ${r.jobId}/${endpointId} not stored, not acknowledged: ${(e as Error).message}`); continue; }
+      }
       acks.push(r.jobId);
       if (t.result !== null || !['DISPATCHED', 'UNKNOWN'].includes(t.status)) continue;
       // Collected text only for the action that collects it, redacted again
@@ -1149,6 +1173,8 @@ export class ActionsService {
       // and stored apart (ScriptRunOutput, 90 days); the result keeps a summary.
       const script = r.script && t.job.actionId === SCRIPT_RUN_ACTION ? r.script : null;
       const stored = { ...r, script: script ? scriptSummary(script) : undefined };
+      // 0.268 (§271): the escrow's hash and commitment only; the ciphertext is stored sealed apart.
+      if (r.localAdmin) (stored as { localAdmin?: unknown }).localAdmin = { ...r.localAdmin, escrow: escrowRef ?? undefined };
       const u = await this.prisma.actionTarget.updateMany({
         where: { id: t.id, status: { in: ['DISPATCHED', 'UNKNOWN'] }, result: { equals: Prisma.DbNull } },
         data: { status: STATUS_FOR[r.outcome], outcome: r.outcome, statusReason: r.reason ?? null, result: stored as unknown as Prisma.InputJsonValue, resultAt: new Date() },

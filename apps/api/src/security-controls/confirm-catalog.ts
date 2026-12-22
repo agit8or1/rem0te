@@ -195,6 +195,17 @@ export const CONFIRM_CATALOG = [
   { key: 'storage.removable', group: 'Devices & enrolment', label: 'Changing removable-storage access', default: 'off',
     prompt: 'ask for removable-storage access to be changed on this device',
     description: 'Requesting the approved action that blocks, makes read-only, allows or restores removable storage (USB drives and the other classes chosen) on a Windows device (0.267). Two approvers still sign it.' },
+  // 0.268 (§271): local administrator passwords. Both off by default (the
+  // owner's 0.64 "just on login"); the owner accepted on 2026-12-22 that
+  // the reveal's prompt stays off by default (0.268 changelog). A reveal always needs computers:local_admin_reveal, a
+  // session that satisfied MFA when the person has MFA, a reason and is
+  // rate-limited and audited, whatever this says.
+  { key: 'localadmin.reveal', group: 'Devices & enrolment', label: 'Revealing a local administrator password', default: 'off',
+    prompt: 'reveal this device\'s local administrator password',
+    description: 'Revealing the escrowed password of a Windows device\'s managed local administrator account (0.268). It needs the Reveal local administrator passwords permission and a reason, is audited, and schedules a rotation when the customer\'s policy says so.' },
+  { key: 'localadmin.manage', group: 'Devices & enrolment', label: 'Local administrator password policy and rotation', default: 'off',
+    prompt: 'change local administrator password management',
+    description: 'Changing a customer\'s local administrator password policy, or asking for a device\'s password to be rotated now (0.268). Two approvers still sign every rotation.' },
 
   // ── Monitoring & notifications ──────────────────────────────────────────
   { key: 'monitoring.notify', group: 'Monitoring & notifications', label: 'Who is notified', default: 'off',

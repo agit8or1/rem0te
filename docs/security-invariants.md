@@ -9946,4 +9946,51 @@ a simulated registry). The Windows lab's `TestLabRemovableStorageDryRun` is
 written and has not run.
 **No real Windows computer has blocked a USB drive through this; every test is simulated.**
 
+
+§271 (0.268) is local administrator password rotation with escrow
+(`sec.local-admin-passwords`; `docs/local-admin-passwords.md`). **No
+plaintext at rest, in logs, audits or results.** `windows.localadmin.rotate@1`
+draws the password on the device from `crypto/rand` (closed lengths and
+character sets, every class present), encrypts it to the portal's escrow
+public key named in the signed plan and writes only that ciphertext to its
+SYSTEM-only state folder, all before it changes anything; then it sets the
+password and checks it with a network logon (`LogonUser`,
+`LOGON32_LOGON_NETWORK`, no session, token closed). The result carries the
+ciphertext and a salted SHA-256 commitment; the signed statement carries the
+commitment and the ciphertext's SHA-256. No Go code in the action logs or
+prints, every Windows error text passes `scrub`, and the result, journal and
+pending file have no password field. The portal seals the ciphertext again
+(`rem0te-laps-escrow-sealed-v1`) before storing it, stores it before the result is
+recorded or acknowledged, and keeps in the result and its audit row only the
+hash and commitment; the device's result schema is strict, so a result with
+a password field is refused. **Escrow-key encryption.** X25519, HKDF-SHA256
+and AES-256-GCM, bound to the job, the device, the account and the key id,
+the same in `localadmin.go` and `local-admin/escrow.ts`; a shared vector
+sealed by the Go code opens in both tests. The escrow key's private half is
+sealed (`rem0te-laps-escrow-key-v1`); both purposes, both tables and the
+service are used only in `local-admin/`, whose module exports nothing. A
+superseded row is erased (a CHECK holds it), one current row per computer.
+**The reveal.** `computers:local_admin_reveal` (no preset yields it; not a
+Business User default), a reason, MFA when the person has it, the
+`localadmin.reveal` confirmation when the policy asks (off by default: the
+owner's decision, not made here), five a minute per address and twenty a day
+per person; its audit row (`logOrFail`, who, why, the account, never the
+password) is written before anything is opened, and the response is
+`no-store`. The policy's rotation after a reveal is requested by the
+schedule as a normal plan. **Never direct.** The catalog entry is
+`neverDirect` (§251's count is now two), so `validatePlanAction` refuses a
+direct plan at the portal and the signer; the agent's precheck refuses one
+before it reads anything. **Windows LAPS is never fought.** The device reads
+the Windows LAPS CSP, Group Policy and local-configuration roots and legacy
+LAPS's `AdmPwdEnabled`, refuses `windows_laps_configured` or
+`legacy_laps_configured`, and refuses `laps_unreadable` when it cannot tell,
+before it reads the account and again before it draws a password; the portal
+and the schedule refuse what a reading shows. **Never exported.** No
+integration, public API, report, webhook, PSA, AI, backup or export module
+reads any of it, and `rem0te-backup` dumps both tables empty. Tested by Go
+unit tests (`internal/action/localadmin_test.go`), `unit-local-admin.mjs`
+(CI) and `e2e-local-admin.mjs` (`run-e2e.sh`, the agent's own code with a
+simulated computer); `TestLabLocalAdminDryRun` is written, not run.
+**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

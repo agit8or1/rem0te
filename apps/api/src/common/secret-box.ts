@@ -31,7 +31,11 @@ export type SecretPurpose = 'rem0te-ai-key-v1' | 'rem0te-psa-webhook-secret-v1' 
   | 'rem0te-security-webhook-secret-v1'
   // 0.147: the NVD's optional API key (§139). Sealed and opened only in
   // security-center/feeds/nvd-key.service.ts.
-  | 'rem0te-nvd-api-key-v1';
+  | 'rem0te-nvd-api-key-v1'
+  // 0.268: the local administrator escrow key's private half, and each
+  // escrowed password's ciphertext (§271). Sealed and opened only in
+  // local-admin/local-admin.service.ts.
+  | 'rem0te-laps-escrow-key-v1' | 'rem0te-laps-escrow-sealed-v1';
 
 /**
  * ENCRYPTION_KEY as 32 bytes, or a throw. 0.186 (§176, R08): exported as the

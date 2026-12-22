@@ -168,6 +168,15 @@ enum ActivityAction {
   THIRD_PARTY_AUTO_REFUSED
   // 0.265 (§268, mon.event-log-search): one search across devices over stored event records; ids, closed filters and counts only.
   EVENT_LOG_SEARCHED
+  // 0.268 (§271): local administrator passwords (policy, rotation, escrow, reveal).
+  LOCAL_ADMIN_POLICY_CHANGED
+  LOCAL_ADMIN_ROTATION_REQUESTED
+  LOCAL_ADMIN_ROTATION_NOT_REQUESTED
+  LOCAL_ADMIN_ESCROWED
+  LOCAL_ADMIN_ESCROW_REJECTED
+  LOCAL_ADMIN_PASSWORD_REVEALED
+  LOCAL_ADMIN_REVEAL_REFUSED
+  LOCAL_ADMIN_ESCROW_KEY_CREATED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1018,6 +1027,7 @@ model Customer {
   linuxRebootPolicy     LinuxRebootPolicy?
   /// 0.264 (§267): third-party application patching for this customer (no row: off).
   thirdPartyPatchSetting ThirdPartyPatchSetting?
+  localAdminPolicy      LocalAdminPolicy?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1232,6 +1242,8 @@ model Endpoint {
   linuxMaintenanceRuns  LinuxMaintenanceRun[]
   /// 0.261 (§263): reboots of this Linux computer through linux.reboot@1.
   linuxReboots          LinuxReboot[]
+  localAdminEscrows     LocalAdminEscrow[]
+  localAdminDevice      LocalAdminDevice?
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -8269,4 +8281,90 @@ model AutoRemediationAttempt {
   @@index([alertId, createdAt])
   @@index([ruleId, endpointId, createdAt])
   @@index([state])
+}
+
+/// 0.268 (§271, sec.local-admin-passwords): a customer's local administrator
+/// password policy. Off unless `enabled`; nothing is managed without it.
+/// The account name, length and character set are closed values the signed
+/// plan carries; `updatedById` is the person whose request a scheduled
+/// rotation is (it still needs two approvers). Written only by
+/// LocalAdminService.
+model LocalAdminPolicy {
+  customerId          String   @id
+  customer            Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId            String?
+  enabled             Boolean  @default(false)
+  accountName         String
+  createIfMissing     Boolean  @default(false)
+  passwordLength      Int      @default(20)
+  charset             String   @default("alnum_symbols")
+  rotationDays        Int      @default(30)
+  rotateAfterReveal   Boolean  @default(true)
+  revealRotationHours Int      @default(24)
+  revision            Int      @default(1)
+  updatedById         String
+  updatedAt           DateTime @default(now())
+  createdAt           DateTime @default(now())
+}
+
+/// 0.268 (§271): the escrow key pair. Devices encrypt each password to the
+/// active key's public half, which the signed plan names; the private half
+/// is sealed (secret-box, rem0te-laps-escrow-key-v1) and opened only in
+/// LocalAdminService. A retired key still opens what was sealed to it.
+model LocalAdminEscrowKey {
+  id            String    @id @default(cuid())
+  /// First 16 hex of SHA-256 of the raw 32-byte public key.
+  keyId         String    @unique
+  /// The raw 32-byte X25519 public key, base64url.
+  publicKey     String
+  privateKeyEnc String
+  createdAt     DateTime  @default(now())
+  retiredAt     DateTime?
+}
+
+/// 0.268 (§271): one escrowed local administrator password, as the device
+/// encrypted it to the escrow key, sealed again at rest
+/// (rem0te-laps-escrow-sealed-v1). `state`: pending (the device may have set it, not
+/// confirmed by its logon check), current (confirmed; one per computer),
+/// superseded (a later one was confirmed: `sealed` erased). Never exported,
+/// reported, synced or backed up (§271); read only by LocalAdminService.
+model LocalAdminEscrow {
+  id               String    @id @default(cuid())
+  tenantId         String?
+  customerId       String
+  endpointId       String
+  endpoint         Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  jobId            String    @unique
+  accountName      String
+  keyId            String
+  sealed           String?
+  ciphertextSha256 String
+  commitment       String
+  state            String
+  createdAt        DateTime  @default(now())
+  confirmedAt      DateTime?
+  erasedAt         DateTime?
+  revealCount      Int       @default(0)
+  lastRevealedAt   DateTime?
+
+  @@index([endpointId, createdAt])
+  @@index([customerId])
+}
+
+/// 0.268 (§271): one computer's rotation state: the latest LAPS reading the
+/// device reported, the rotation a reveal made due, and the schedule's last
+/// attempt. Written only by LocalAdminService.
+model LocalAdminDevice {
+  endpointId          String    @id
+  endpoint            Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  customerId          String
+  tenantId            String?
+  laps                Json?
+  lapsAt              DateTime?
+  revealRotationDueAt DateTime?
+  lastAttemptAt       DateTime?
+  lastAttemptCode     String?
+  lastAttemptMessage  String?
+  lastJobId           String?
+  updatedAt           DateTime  @default(now())
 }
