@@ -887,6 +887,21 @@ const SECTIONS: Section[] = [
           content, and the server keeps no copy. More in{' '}
           <Link href="/docs/file-transfer" className="underline text-foreground">Background file transfer</Link>.
         </p>
+        <p className="font-medium text-foreground">Session recording (0.262)</p>
+        <p data-testid="help-session-recording">
+          Off by default. A customer&apos;s Business Owner or the MSP turns it on in{' '}
+          <strong className="text-foreground">Settings → General → Session recording</strong>: all sessions, or
+          unattended sessions only (every session except one started from a support request the person at the device
+          opened). The person at the device sees &ldquo;This session is being recorded&rdquo; for the whole recording,
+          and if that notice cannot be shown nothing is recorded. A recording is timed JPEG still frames (1–5 a
+          second), not video, with no audio, made on the device by the signed Windows agent only; it has not yet been
+          tested on a real Windows device. Recordings are kept 90 days by default (7 to 400), and turning recording
+          off deletes nothing already recorded. Watching needs <strong className="text-foreground">View session
+          recordings</strong>; every playback and download is in the audit log. They are under{' '}
+          <strong className="text-foreground">Remote support → Session recordings</strong> and on a device&apos;s
+          History tab. More in{' '}
+          <Link href="/docs/session-recording" className="underline text-foreground">Session recording</Link>.
+        </p>
         <p className="font-medium text-foreground">References, deadlines and search (0.93)</p>
         <p>
           The Terminal, Files, Event log and Diagnostics tabs, and a request from the Services and Processes tabs,

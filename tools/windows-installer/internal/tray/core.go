@@ -35,6 +35,9 @@ type Core struct {
 	// read now.
 	SignedPause func(ctx context.Context, businessID string) (string, error)
 	Logf        func(string, ...any)
+	// Rec (0.262, §265, signed host only): the session recording
+	// controller. Nil: nothing is recorded and no tray is asked to.
+	Rec Recorder
 
 	mu        sync.Mutex
 	lastOK    time.Time // last answer from the portal, any user
@@ -44,6 +47,15 @@ type Core struct {
 	pauseMsg  string
 	pending   []RunReport
 	delivered map[string]bool
+	recPolicy string
+}
+
+// RecPolicy is the recording mode the portal last named ("" before it has
+// answered): off, all or unattended.
+func (c *Core) RecPolicy() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recPolicy
 }
 
 // OfflineGrace: how old the last portal answer and the last signed pause may
@@ -116,6 +128,7 @@ func (c *Core) Refresh(ctx context.Context, user string, console bool) (State, t
 		delete(c.delivered, id)
 	}
 	c.lastOK = c.now()
+	c.recPolicy = string(RecordingPolicy(ps.SessionRecording.Mode))
 	if ValidID(ps.BusinessID) {
 		c.business = ps.BusinessID
 	}

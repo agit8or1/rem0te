@@ -50,6 +50,10 @@ const configSchema = z.object({
   // 0.186 (§176): optional operator tokens, checked by secret-rules.ts when set.
   HEALTH_TOKEN: z.string().optional(),
   AUDIT_EXPORT_TOKEN: z.string().optional(),
+  // 0.262 (§265): session recordings are kept only when both are set; the key
+  // is checked by secret-rules.ts, the directory must be an absolute path.
+  SESSION_RECORDING_KEY: z.string().optional(),
+  SESSION_RECORDING_DIR: z.string().regex(/^\//, 'SESSION_RECORDING_DIR must be an absolute path').optional(),
 }).refine(
   // 0.183 (§173): a launcher token signed with the session secret would be
   // one signature away from a session; the two secrets must differ.

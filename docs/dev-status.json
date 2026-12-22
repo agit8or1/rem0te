@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.261.0",
+  "version": "0.262.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 584,
+    "items": 595,
     "development": 84,
-    "testing": 46,
+    "testing": 45,
     "readiness": 9
   },
-  "tracked": 641,
-  "futureItems": 57,
-  "grades": 600,
+  "tracked": 655,
+  "futureItems": 60,
+  "grades": 611,
   "levels": {
     "implementation": {
-      "complete": 502,
-      "substantial": 9,
+      "complete": 511,
+      "substantial": 10,
       "partial": 5,
       "early": 0,
-      "not_started": 84
+      "not_started": 85
     },
     "testing": {
       "validated": 67,
-      "automated": 425,
-      "none": 108
+      "automated": 434,
+      "none": 110
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 533
+      "none": 544
     }
   },
   "builtUntested": [
@@ -408,6 +408,16 @@
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
     "pm.os-servicing-visible",
+    "ra.session-recording",
+    "rec.windows-capture",
+    "rec.recording-notice",
+    "rec.segment-chain-signing",
+    "rec.server-ingest-verification",
+    "rec.encrypted-storage",
+    "rec.retention-sweep",
+    "rec.customer-setting",
+    "rec.audited-playback",
+    "rec.console",
     "ra.support-invitations",
     "ra.support-invitations-offboarding",
     "ra.support-invitations-revoke-reason-shown",
@@ -513,6 +523,8 @@
     "quality.coverage-new-code-90",
     "quality.coverage-web-agent",
     "ra.session-recording",
+    "rec.real-windows-validation",
+    "rec.key-rotation",
     "ra.browser-remote-desktop",
     "ra.session-transfer-collaboration",
     "ra.rustdesk-session-features-real",
@@ -816,6 +828,18 @@
       "reason": "Refactoring legacy functions is not this release's work; the weekly run only stops the counts rising (quality.complexity-baseline)."
     },
     {
+      "id": "rec.h264-media-foundation",
+      "reason": "The owner's brief (2026-12-22) makes H.264 a later item: phase 1 is timed JPEG frames with Go's standard library and no new dependency (no ffmpeg)."
+    },
+    {
+      "id": "rec.macos-capture",
+      "reason": "Windows first (owner, 2026-12-22): the macOS agent has no user-session tray host to show the notice or capture, and screen recording there needs the person's Screen Recording permission."
+    },
+    {
+      "id": "rec.linux-capture",
+      "reason": "Windows first (owner, 2026-12-22): the Linux agent is read-only with no user-session tray to show the notice, and X11 and Wayland capture differ."
+    },
+    {
       "id": "pm.update-uninstall-multi-package",
       "reason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices."
     },
@@ -894,10 +918,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 40,
-      "development": 80,
-      "testing": 46,
-      "readiness": 10
+      "items": 51,
+      "development": 81,
+      "testing": 45,
+      "readiness": 8
     },
     {
       "id": "monitoring",
@@ -4900,9 +4924,112 @@
       "id": "ra.session-recording",
       "area": "remote-access",
       "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.windows-capture",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rec.recording-notice",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.segment-chain-signing",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.server-ingest-verification",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.encrypted-storage",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.retention-sweep",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.customer-setting",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.audited-playback",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.console",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rec.real-windows-validation",
+      "area": "remote-access",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "rec.key-rotation",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rec.h264-media-foundation",
+      "area": "remote-access",
+      "scope": "future"
+    },
+    {
+      "id": "rec.macos-capture",
+      "area": "remote-access",
+      "scope": "future"
+    },
+    {
+      "id": "rec.linux-capture",
+      "area": "remote-access",
+      "scope": "future"
     },
     {
       "id": "ra.browser-remote-desktop",

@@ -9640,4 +9640,61 @@ install request). Tested by Go unit tests (`internal/action/linuxreboot_test.go`
 simulated computer).
 **No real Linux computer has rebooted, restarted a service or run a ring through this; every test is simulated or recorded.**
 
+§265 (0.262) is session recording (`rec.*`; `docs/session-recording.md`; the
+owner's decisions of 2026-12-22; the section number is a placeholder the
+integrator may renumber). **Capture on the device, never the portal.**
+RustDesk is end-to-end encrypted and is not modified; the signed Windows
+agent's SYSTEM tray host decides when to ask (it counts `rustdesk.exe --cm`
+connection managers) and the tray in the console session captures. **No
+notice, no recording.** The host keeps a frame only after the tray said the
+notice window is on the screen (`recnotice` `shown`); the tray checks the
+window is still visible before every capture, and a hidden, lost or never
+shown notice ends the recording (`notice_lost`, `notice_unavailable`); a
+tray disconnecting ends it too. The frame's time is the host's, never the
+tray's, and only the session that showed the notice is kept. The standard
+agent records nothing. **Three statements, three prefixes.** Start, segment
+and end are signed with the device key in the `rem0te-device-signed/1`
+envelope under `rem0te-device-recording-start-v1\n`,
+`rem0te-device-recording-segment-v1\n` and
+`rem0te-device-recording-end-v1\n`, which appear in `apps/api/src` only in
+`actions/device-result.ts` (and in Go only in `internal/devsig`). The start
+must name the computer (RustDesk ID and the sha256 of its device secret,
+authenticated by the secret on the signed channel) and be within ten
+minutes of the server's clock; its key is pinned for the computer on first
+use (`SESSION_RECORDING_KEY_PINNED`), and a start under another key is kept
+but marked and can never be complete. Every segment and the end are verified
+under the key the recording started with, never the key they name.
+**Complete means proven.** A segment must agree with its signed statement
+(size, sha256, frames, span) and chain to the one before (segment 0 to the
+start statement's sha256); a gap, a break, a conflicting repeat, a failed
+verification or a size limit makes the recording `INCOMPLETE` with that
+first reason and is refused (never truncated); a repeat with the same bytes
+is acknowledged. `COMPLETE` needs a verified end statement giving
+`session_ended`, agreeing on the count and the last hash, with nothing
+dropped and the key unchanged; a database CHECK refuses `COMPLETE` without a
+verified end. A recording silent for 15 minutes is `no_end`. **At rest.**
+Segments are encrypted with AES-256-GCM under `SESSION_RECORDING_KEY`
+(64 hex, distinct from every other secret, checked at boot by
+`config/secret-rules.ts`), bound by associated data to recording, position
+and sha256, one file per (position, sha256); without both the key and
+`SESSION_RECORDING_DIR` nothing is asked to record and the setting cannot be
+turned on. **Watching.** `sessions:recordings:view` and `computers:view` on
+the recording's computer (one grant for a technician); another customer's
+recording is a 404. Every playback and download is a one-hour grant written
+in the same transaction as its `SESSION_RECORDING_VIEWED` or
+`SESSION_RECORDING_DOWNLOADED` row, and a segment or bundle is served only
+with a live grant of the reader's own. Early deletion is the Platform
+Admin's alone, with a reason, audited before the files go. **Retention.** The
+sweep (`SESSION_RECORDING_SWEEP`, never `off` in production) expires
+recordings at their own retention (90 days by default, 7–400) with a
+`SESSION_RECORDING_EXPIRED` row in the transaction that marks them; turning
+recording off or removing a customer or computer deletes nothing already
+recorded (no foreign key from a recording to either). **Settings** are off by
+default; a customer's own by its Business Owner or the MSP, the MSP's default
+by a Platform Admin, audited before and after; no step-up key is named.
+Tested by the Go tests (`internal/recording`, `internal/tray`), by
+`unit-session-recording.mjs` (CI; it verifies the Go agent's own vector) and
+`e2e-session-recording.mjs` (`run-e2e.sh`, a simulated agent).
+**No real Windows computer has captured a frame or shown the notice; the lab job that would (`agent-lab-windows-recording`) is written and has not run.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

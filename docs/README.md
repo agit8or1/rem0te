@@ -128,6 +128,9 @@ page and search across all of it (press <kbd>/</kbd>).
   reconciliation, and what is and is not proven. Also the maintenance actions (0.32), direct mode for a single
   operator (0.40), service control and ending a process (0.45), the Spooler's state on the Actions tab (0.47.1), and
   which functions ask you to confirm it is you, set per function since 0.49 and off by default since 0.64 ([sign-in.md](sign-in.md#which-functions-ask-049)).
+- **[session-recording.md](session-recording.md)** — session recording (0.262): the signed Windows agent records the
+  screen during incoming RustDesk sessions (off by default; all or unattended only, 90-day retention), with a notice
+  at the computer, signed hash-chained segments, encrypted storage and audited playback. Capture not yet run on Windows.
 - **[linux-updates.md](linux-updates.md)** — Linux updates (0.258): each device's update inventory, compliance
   (unknown is never compliant), approval rules edited from templates and package approvals bound to an exact version.
 - **[linux-maintenance.md](linux-maintenance.md)** — Linux maintenance schedules (0.260): separate scan, download,

@@ -152,7 +152,7 @@
  */
 import { chromium } from 'playwright';
 import { createRequire } from 'module';
-import { createHash, generateKeyPairSync, randomBytes } from 'crypto';
+import { createCipheriv, createHash, generateKeyPairSync, randomBytes } from 'crypto';
 import { createServer } from 'http';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -348,6 +348,9 @@ function startApi({ standalone = false } = {}) {
     SECURITY_POLICY_SWEEP: 'off',
     // 0.194: rotate after use (stages a rotation hours after a password release).
     ROTATE_AFTER_USE_SWEEP: 'off',
+    // 0.262 (§265): session recordings — no expiry or silence sweep; segments are kept
+    // under this run's own directory, encrypted with a key made for this run.
+    SESSION_RECORDING_SWEEP: 'off', SESSION_RECORDING_DIR: REC_DIR, SESSION_RECORDING_KEY: REC_KEY,
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -426,6 +429,9 @@ function startWeb(copy) {
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 const sfx = randomBytes(3).toString('hex');
+// 0.262 (§265): where this run's API keeps session recording segments, and their key (never a real one).
+const REC_DIR = mkdtempSync(path.join(tmpdir(), 'rem0te-ui-rec-'));
+const REC_KEY = randomBytes(32).toString('hex');
 const TAG = `UI${sfx}`;
 const PW = `ui-e2e-${randomBytes(9).toString('hex')}`;
 const created = { businesses: [], users: [], rollouts: [] };
@@ -549,6 +555,12 @@ async function cleanup() {
       await prisma.endpointGroupMember.deleteMany({ where: { endpointId: { in: eps } } }).catch(() => {});
       await prisma.endpointInventory.deleteMany({ where: { endpointId: { in: eps } } }).catch(() => {});
       return prisma.endpoint.deleteMany({ where: { id: { in: eps } } });
+    }],
+    // 0.262: session recordings (sessionRecordingsUi); segments and grants go with them (cascade).
+    ['session recordings', async () => {
+      await prisma.sessionRecordingDeviceKey.deleteMany({ where: { endpointId: { in: (await prisma.endpoint.findMany({ where: { customerId: { in: ids } }, select: { id: true } })).map((e) => e.id) } } });
+      await prisma.sessionRecordingSetting.deleteMany({ where: { customerId: { in: ids } } });
+      return prisma.sessionRecording.deleteMany({ where: { customerId: { in: ids } } });
     }],
     ['device groups', () => prisma.endpointGroup.deleteMany({ where: { customerId: { in: ids } } })],
     ['backups', () => prisma.backupConnection.deleteMany({ where: { customerId: { in: ids } } })],
@@ -3612,6 +3624,217 @@ async function linuxRebootsUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.262 (§265): session recording in the console (sessionRecordingsUi), in a
+ * customer of its own. Seeded once, on the first combination: a complete
+ * recording of two real segments (JPEG frames this browser draws, wrapped in
+ * the "R0SEG1" container and encrypted under this run's SESSION_RECORDING_KEY
+ * exactly as the API's RecordingStore writes them), an incomplete one whose
+ * segment file is missing on the server, an expired one with nothing kept,
+ * and the device's pinned key. Checks: Settings → General → Session
+ * recording (the format, the notice, nothing deleted when it is turned off;
+ * a customer's own setting saved and cleared, audited), Remote support →
+ * Session recordings (each state a word), the device's History tab
+ * (recordings, the key, Forget key asked and cancelled), the player (an
+ * audited grant, frames decoded and played, the timeline, Download evidence
+ * with its own audit row), the unreadable segment said in words, and an
+ * expired recording offering nothing to play. axe on each.
+ */
+async function seedSessionRecordings(page, f) {
+  const R = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `REC ${sfx} Recordings` } });
+  created.businesses.push(R.id);
+  const ep = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: R.id, name: `REC-${sfx}-WS`, hostname: `rec-ws-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: '0.262.0', ipAddress: '10.40.0.8',
+  } });
+  // Real JPEGs, drawn by the browser: four frames, each a different colour and label.
+  const jpegs = (await page.evaluate(() => ['#1d4ed8', '#15803d', '#b91c1c', '#6d28d9'].map((c, i) => {
+    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 180;
+    const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 320, 180); g.fillStyle = '#fff'; g.font = '32px sans-serif'; g.fillText(`Frame ${i}`, 90, 100);
+    return cv.toDataURL('image/jpeg', 0.8).split(',')[1];
+  }))).map((b) => Buffer.from(b, 'base64'));
+  const container = (frames) => Buffer.concat([Buffer.from('R0SEG1\n', 'latin1'), ...frames.map(([off, j]) => { const h = Buffer.alloc(8); h.writeUInt32BE(off, 0); h.writeUInt32BE(j.length, 4); return Buffer.concat([h, j]); })]);
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const store = (id, seq, body) => {
+    const h = sha(body);
+    const nonce = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', Buffer.from(REC_KEY, 'hex'), nonce);
+    c.setAAD(Buffer.from(`${id}:${seq}:${h}`, 'utf8'));
+    const out = Buffer.concat([Buffer.from('R0ENC1', 'latin1'), nonce, c.update(body), c.final(), c.getAuthTag()]);
+    mkdirSync(path.join(REC_DIR, id), { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(REC_DIR, id, `${seq}-${h.slice(0, 16)}.seg`), out, { mode: 0o600 });
+  };
+  const deviceKey = Buffer.alloc(32, 11).toString('base64');
+  const now = Date.now();
+  const startSha = 'e'.repeat(64);
+  const base = (o) => ({
+    tenantId: f.tenant.id, customerId: R.id, endpointId: ep.id, mode: 'all', attended: false, attribution: 'none', deviceKey, startStatementSha256: randomBytes(32).toString('hex'),
+    startStatement: '{}', fps: 2, retentionDays: 90, lastSha256: startSha, ...o,
+  });
+  const segs = [container([[0, jpegs[0]], [1000, jpegs[1]]]), container([[2000, jpegs[2]], [3500, jpegs[3]]])];
+  const complete = await prisma.sessionRecording.create({ data: base({
+    state: 'COMPLETE', startedAt: new Date(now - 3_600_000), endedAt: new Date(now - 3_600_000 + 4_000), endReason: 'session_ended', endVerified: true, endStatement: '{}',
+    segmentCount: 2, frameCount: 4, bytes: BigInt(segs[0].length + segs[1].length), lastSha256: sha(segs[1]), expiresAt: new Date(now + 89 * 86_400_000), agentVersion: '0.262.0',
+  }) });
+  let prev = startSha;
+  for (const [seq, body] of segs.entries()) {
+    store(complete.id, seq, body);
+    await prisma.sessionRecordingSegment.create({ data: { recordingId: complete.id, seq, sha256: sha(body), prevSha256: prev, bytes: body.length, frames: 2, startMs: seq === 0 ? 0 : 2000, endMs: seq === 0 ? 1000 : 3500, statement: '{}' } });
+    prev = sha(body);
+  }
+  // Its one segment's row says stored, but the file is not on the server: the player must say so.
+  const lost = container([[0, jpegs[0]]]);
+  const broken = await prisma.sessionRecording.create({ data: base({
+    state: 'INCOMPLETE', incompleteReason: 'gap', startedAt: new Date(now - 7_200_000), endedAt: new Date(now - 7_200_000 + 2_000), endReason: 'session_ended', endVerified: true, endStatement: '{}',
+    segmentCount: 1, frameCount: 1, bytes: BigInt(lost.length), lastSha256: sha(lost), expiresAt: new Date(now + 89 * 86_400_000),
+  }) });
+  await prisma.sessionRecordingSegment.create({ data: { recordingId: broken.id, seq: 0, sha256: sha(lost), prevSha256: startSha, bytes: lost.length, frames: 1, startMs: 0, endMs: 0, statement: '{}' } });
+  const expired = await prisma.sessionRecording.create({ data: base({
+    state: 'EXPIRED', startedAt: new Date(now - 100 * 86_400_000), endedAt: new Date(now - 100 * 86_400_000 + 60_000), endReason: 'session_ended', endVerified: true, endStatement: '{}',
+    segmentCount: 0, frameCount: 0, expiresAt: new Date(now - 10 * 86_400_000),
+  }) });
+  await prisma.sessionRecordingDeviceKey.create({ data: { endpointId: ep.id, key: deviceKey, recordingId: complete.id } });
+  const fingerprint = createHash('sha256').update(Buffer.from(deviceKey, 'base64')).digest('hex').slice(0, 16).replace(/(.{4})(?!$)/g, '$1-');
+  return { business: R, ep, complete, broken, expired, fingerprint };
+}
+
+async function sessionRecordingsUi(browser, f, vp, theme, label) {
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} recordings`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, session recordings)`, theme);
+    if (!f.rec) f.rec = await seedSessionRecordings(page, f);
+    const x = f.rec;
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const audits = (action, id) => prisma.activityLog.count({ where: { action, resourceId: id } });
+
+    // ── Settings → General → Session recording ─────────────────────────────
+    await go(page, '/settings');
+    const card = page.getByTestId('session-recording-card');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ct = await text(card);
+    check(/timed JPEG still frames \(1–5 a second\), not video; no audio/.test(ct) && /“This session is being recorded”/.test(ct) && /If the notice cannot be shown, nothing is recorded/.test(ct)
+      && /deletes nothing already recorded/.test(ct), `${L}: the card says the format, the notice, and that turning it off deletes nothing`, ct.slice(0, 600));
+    check(!(await page.getByTestId('session-recording-storage').isVisible().catch(() => false)), `${L}: storage is configured on this API, so no storage notice`);
+    check(await page.getByTestId('session-recording-default-form').isVisible(), `${L}: a Platform Admin is offered the MSP default`);
+    await card.getByLabel('Customer').selectOption(x.business.id);
+    const biz = page.getByTestId('session-recording-business');
+    await biz.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/Sessions are not recorded\. \(The MSP default\.\)/.test(await text(biz)), `${L}: a customer with no setting of its own follows the MSP default (off)`, await text(biz));
+    await axe('the Session recording card');
+    if (vp === 'desktop' && theme === 'light') {
+      const form = page.getByTestId('session-recording-customer-form');
+      await form.getByLabel('Set for this customer').check();
+      await form.getByLabel(/^Unattended sessions only/).check();
+      check(/Every session except one started from a support request the person at the device opened/.test(await text(form)), `${L}: unattended is explained`);
+      await form.getByLabel('Keep recordings for (days)').fill('30');
+      await form.getByLabel('Frames a second').selectOption('2');
+      await axe('the customer form, filled');
+      await form.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('[data-testid="session-recording-business"]')?.getAttribute('data-mode') === 'unattended', null, { timeout: 15_000 }).catch(() => {});
+      const row = await prisma.sessionRecordingSetting.findUnique({ where: { customerId: x.business.id } });
+      check(row?.mode === 'unattended' && row.retentionDays === 30 && row.fps === 2 && await audits('SESSION_RECORDING_SETTING_CHANGED', x.business.id) === 1,
+        `${L}: saved for the customer (unattended, 30 days, 2 a second) and audited`, JSON.stringify(row));
+      await page.getByTestId('session-recording-customer-form').getByLabel('Use the MSP default').check();
+      await page.getByTestId('session-recording-customer-form').getByRole('button', { name: 'Save', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('[data-testid="session-recording-business"]')?.getAttribute('data-mode') === 'off', null, { timeout: 15_000 }).catch(() => {});
+      check(!(await prisma.sessionRecordingSetting.findUnique({ where: { customerId: x.business.id } })) && await audits('SESSION_RECORDING_SETTING_CHANGED', x.business.id) === 2,
+        `${L}: "Use the MSP default" clears the customer's own setting, audited`);
+    }
+    if (vp === 'phone') await noSideScroll(page, `${L} settings`);
+    await cleanCheck(page, `${L} settings`);
+
+    // ── Remote support → Session recordings ─────────────────────────────────
+    await go(page, '/sessions/recordings');
+    await page.locator('#recordings-customer').selectOption(x.business.id);
+    await settled(page);
+    const table = page.getByTestId('recordings-table');
+    await table.waitFor({ timeout: 15_000 }).catch(() => {});
+    const states = await table.getByTestId('recording-state').allInnerTexts();
+    const clean = states.map((s) => s.split('.')[0].trim());
+    check(clean.length === 3 && ['Complete', 'Incomplete — segment missing', 'Expired'].every((w) => clean.includes(w)), `${L}: the list shows each state as a word`, JSON.stringify(clean));
+    check(/REC-.*-WS/.test(await text(table)) && new RegExp(`REC ${sfx} Recordings`).test(await text(table)), `${L}: each row names its device and customer`);
+    await axe('the recordings list');
+    if (vp === 'phone') await noSideScroll(page, `${L} list`);
+    await shot(page, `${label}-recordings-list`);
+    await cleanCheck(page, `${L} list`);
+
+    // ── The device's History tab ─────────────────────────────────────────────
+    await go(page, `/endpoints/${x.ep.id}?tab=history`);
+    const sec = page.getByTestId('device-recordings');
+    await sec.waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    check(await sec.getByTestId('recording-row').count() === 3, `${L}: the device's History tab lists its three recordings`);
+    check((await text(page.getByTestId('device-recording-key-fingerprint'))) === x.fingerprint, `${L}: the pinned recording key's fingerprint is shown`, await text(page.getByTestId('device-recording-key-fingerprint')));
+    await axe('the device\'s recordings section');
+    await page.getByTestId('device-recording-forget-key').click();
+    const ask = page.getByRole('dialog');
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Forget this device’s recording key\?/.test(await text(ask)), `${L}: Forget key asks in the console's dialog`, await text(ask));
+    await axe('the Forget key dialog');
+    await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    check(!!(await prisma.sessionRecordingDeviceKey.findUnique({ where: { endpointId: x.ep.id } })), `${L}: cancelled, the key stays pinned`);
+    if (vp === 'phone') await noSideScroll(page, `${L} device`);
+    await cleanCheck(page, `${L} device`);
+
+    // ── The player ───────────────────────────────────────────────────────────
+    const viewed = await audits('SESSION_RECORDING_VIEWED', x.complete.id);
+    await go(page, `/sessions/recordings/${x.complete.id}`);
+    const img = page.getByTestId('recording-frame');
+    await img.waitFor({ timeout: 20_000 }).catch(() => {});
+    await page.waitForFunction(() => /2 read\./.test(document.querySelector('[data-testid="recording-load-state"]')?.textContent ?? ''), null, { timeout: 20_000 }).catch(() => {});
+    const decoded = await img.evaluate((el) => el.complete && el.naturalWidth === 320).catch(() => false);
+    check(decoded, `${L}: the first frame is decoded from the segment and shown`);
+    check(await audits('SESSION_RECORDING_VIEWED', x.complete.id) === viewed + 1, `${L}: opening the player wrote exactly one audited grant`);
+    const pt = await text(page.getByTestId('session-recording-page'));
+    check(/Frames recorded at 2 per second; not video; no audio/.test(pt) && /Complete: every segment verified/.test(pt) && /The list reads as one unbroken chain/.test(pt) && /Received and verified/.test(pt) && pt.includes(x.fingerprint),
+      `${L}: the player says the format, the state's words and the chain's facts`, pt.slice(0, 800));
+    check(await page.locator('[data-testid="recording-segments-bar"] [data-status="ok"]').count() === 2 && /0:00 \/ 0:04/.test(await text(page.getByTestId('recording-time'))),
+      `${L}: the timeline marks both segments and gives the whole length`, await text(page.getByTestId('recording-time')));
+    await page.getByTestId('recording-play').click();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid="recording-frame"]')?.getAttribute('data-offset')) >= 1000, null, { timeout: 10_000 }).catch(() => {});
+    check(Number(await img.getAttribute('data-offset')) >= 1000, `${L}: Play moves through the frames at their offsets`);
+    await page.getByTestId('recording-scrubber').fill('3600');
+    check(await img.getAttribute('data-offset') === '3500', `${L}: the scrubber shows the frame at that time`, await img.getAttribute('data-offset'));
+    await axe('the player');
+    if (vp === 'desktop' && theme === 'light') {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20_000 }), page.getByTestId('recording-download').click()]);
+      const file = await dl.path().catch(() => null);
+      let bundle = null;
+      try { bundle = JSON.parse(readFileSync(file, 'utf8')); } catch { /* checked below */ }
+      check(bundle?.schema === 'rem0te-recording-bundle/1' && bundle.segments?.length === 2 && await audits('SESSION_RECORDING_DOWNLOADED', x.complete.id) === 1,
+        `${L}: Download evidence fetches the bundle (two segments) with its own audited grant`, JSON.stringify(bundle)?.slice(0, 200));
+    }
+    if (vp === 'phone') await noSideScroll(page, `${L} player`);
+    await shot(page, `${label}-recording-player`);
+    await cleanCheck(page, `${L} player`);
+
+    // A segment the server cannot read: said in words, never half-played.
+    await go(page, `/sessions/recordings/${x.broken.id}`);
+    const errs = page.getByTestId('recording-segment-errors');
+    await errs.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/Segment 0 could not be read\./.test(await text(errs)) && /None of this recording’s segments could be read/.test(await text(page.getByTestId('recording-player'))) && /Incomplete — segment missing/.test(await text(page.getByTestId('session-recording-page'))),
+      `${L}: an unreadable segment is said in words, with the incomplete state`, await text(page.getByTestId('recording-player')));
+    await axe('a recording that cannot be read');
+    await cleanCheck(page, `${L} unreadable segment`, (p) => p.kind === 'http' && p.status === 503 && p.code === 'RECORDING_UNREADABLE' && /\/segments\/0\?/.test(p.url));
+
+    // An expired recording: its state, and nothing to play or download.
+    const grants = await prisma.sessionRecordingAccess.count({ where: { recordingId: x.expired.id } });
+    await go(page, `/sessions/recordings/${x.expired.id}`);
+    await page.getByTestId('recording-not-playable').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await page.getByTestId('recording-not-playable').isVisible() && !(await page.getByTestId('recording-player').count()) && !(await page.getByTestId('recording-download').count())
+      && await prisma.sessionRecordingAccess.count({ where: { recordingId: x.expired.id } }) === grants && /Expired: deleted at the end of its retention/.test(await text(page.getByTestId('session-recording-page'))),
+    `${L}: an expired recording shows its state only: no player, no download, no grant asked`);
+    await axe('an expired recording');
+    await cleanCheck(page, `${L} expired`);
+  } finally { await ctx.close(); }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -4286,6 +4509,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux-maintenance (debugging, 0.260): only the Linux schedule card, the policy editor and the calendar; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'linux-maintenance') { await linuxMaintenanceUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=recordings (debugging, 0.262): only session recording's settings card, list, device section and player; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'recordings') { await sessionRecordingsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -4372,6 +4597,7 @@ async function combo(browser, f, vp, theme) {
     await linuxPackagesUi(browser, f, vp, theme, label);
     await linuxMaintenanceUi(browser, f, vp, theme, label);
     await linuxRebootsUi(browser, f, vp, theme, label);
+    await sessionRecordingsUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -8932,6 +9158,7 @@ main()
     if (copyDir) rmSync(copyDir, { recursive: true, force: true });
     smtp.server.close(); peer.server.close(); rmSync(peer.dir, { recursive: true, force: true });
     rmSync(GEO_DIR, { recursive: true, force: true });
+    rmSync(REC_DIR, { recursive: true, force: true });
     if (SIGNED) rmSync(SIGNED.work, { recursive: true, force: true });
     console.log(`\nScreenshots: ${OUT_DIR}`);
     console.log(`${fail ? '\x1b[31m' : '\x1b[32m'}${pass} passed, ${fail} failed\x1b[0m`);

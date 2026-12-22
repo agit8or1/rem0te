@@ -67,6 +67,11 @@ func Attach(r *Reader, nonce string) error {
 func Serve(ctx context.Context, c *Core, s Session, r *Reader, w io.Writer, kick <-chan struct{}) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// 0.262 (§265): this tray going away takes its recording notice with it,
+	// and a recording without its notice ends.
+	if c.Rec != nil {
+		defer c.Rec.TrayGone(s.ID)
+	}
 	var wmu sync.Mutex
 	send := func(f Frame) error {
 		wmu.Lock()
@@ -97,12 +102,14 @@ func Serve(ctx context.Context, c *Core, s Session, r *Reader, w io.Writer, kick
 	}()
 
 	var last []byte
-	pushState := func() time.Duration {
-		st, poll, err := c.Refresh(ctx, s.User, s.Console)
-		if err != nil {
-			c.logf("tray: status for session %d: %v", s.ID, err)
-		} else {
-			c.FlushPending(ctx)
+	var portalState State
+	// show sends the portal's last state with the host's recording request,
+	// if that changed anything.
+	show := func(st State) {
+		if c.Rec != nil {
+			// The recording request is the host's own, never the portal's:
+			// only the console session's tray is asked to show the notice.
+			st.Recording = cleanRecording(c.Rec.StateFor(s.ID, s.Console))
 		}
 		b, _ := json.Marshal(st)
 		if !bytes.Equal(b, last) {
@@ -111,7 +118,25 @@ func Serve(ctx context.Context, c *Core, s Session, r *Reader, w io.Writer, kick
 			}
 			last = b
 		}
+	}
+	pushState := func() time.Duration {
+		st, poll, err := c.Refresh(ctx, s.User, s.Console)
+		if err != nil {
+			c.logf("tray: status for session %d: %v", s.ID, err)
+		} else {
+			c.FlushPending(ctx)
+		}
+		portalState = st
+		show(st)
 		return poll
+	}
+	// 0.262 (§265): the recording request is checked every two seconds
+	// without asking the portal, so the notice appears and goes promptly.
+	var recTick <-chan time.Time
+	if c.Rec != nil {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		recTick = t.C
 	}
 	timer := time.NewTimer(pushState())
 	defer timer.Stop()
@@ -153,9 +178,34 @@ func Serve(ctx context.Context, c *Core, s Session, r *Reader, w io.Writer, kick
 			timer.Reset(pushState())
 		case <-timer.C:
 			timer.Reset(pushState())
+		case <-recTick:
+			show(portalState)
 		case f := <-frames:
 			if f.T == FrameSeen {
 				c.Seen(f.IDs)
+				continue
+			}
+			if f.T == FrameRecFrame {
+				// A frame is kept only for the recording whose notice this
+				// session's tray said it shows (the controller checks).
+				if c.Rec != nil {
+					if b, err := base64.StdEncoding.DecodeString(f.Shot); err == nil {
+						c.Rec.Frame(s.ID, f.Rec, b)
+					}
+				}
+				continue
+			}
+			if f.T == FrameRecNotice {
+				rep := Frame{T: FrameReply, ID: f.ID}
+				if c.Rec == nil {
+					rep.Reason = "This agent does not record sessions."
+				} else if err := c.Rec.Notice(s.ID, s.Console, f.Rec, f.Answer, f.Reason); err != nil {
+					rep.Reason = CleanLine(err.Error(), 200)
+				} else {
+					rep.OK = true
+				}
+				_ = send(rep)
+				show(portalState)
 				continue
 			}
 			handle(f)

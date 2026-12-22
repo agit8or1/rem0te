@@ -232,6 +232,10 @@ func tooltip(s tray.State) string {
 	if n := len(s.Chat.Unread); n > 0 {
 		suffix += " — " + itoa(n) + " new message(s)"
 	}
+	// 0.262 (§265): while a recording is asked for, the tooltip says so first.
+	if s.Recording != nil {
+		suffix = " — " + tray.RecordingTip + suffix
+	}
 	tip := "Support"
 	if s.Business != "" {
 		tip = "Support for " + s.Business

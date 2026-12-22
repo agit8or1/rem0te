@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/utils';
 import { ShieldAlert } from 'lucide-react';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 // ─── Access review ───────────────────────────────────────────────────────────
 
@@ -57,7 +58,8 @@ export function AccessReviewPanel({ review }: { review: AccessReview }) {
         {review.entries.length === 0 ? (
           <p className="text-muted-foreground">Nobody has access.</p>
         ) : (
-          <div className="rounded-md border overflow-x-auto">
+          // 0.262: a named, focusable scroll box: at phone width the table is wider than the card (axe scrollable-region-focusable).
+          <ScrollRegion label="Who can connect" className="rounded-md border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
@@ -99,7 +101,7 @@ export function AccessReviewPanel({ review }: { review: AccessReview }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
       </CardContent>
     </Card>
