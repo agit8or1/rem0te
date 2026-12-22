@@ -68,7 +68,7 @@ function classifyV4([a, b, c]: number[]): AddressClass {
 }
 
 /** Expand an IPv6 literal into eight 16-bit groups, or null. */
-function v6groups(ip: string): number[] | null {
+export function v6groups(ip: string): number[] | null {
   let s = ip.toLowerCase();
   const pct = s.indexOf('%');
   if (pct >= 0) s = s.slice(0, pct); // zone id: only link-local uses it, judged by the address

@@ -717,6 +717,10 @@
     {
       "name": "0210_session_recording",
       "sha256": "f5f993bf3f13254c5ae0de46cf978b5d373ac7582af283b9b81721657943a6ef"
+    },
+    {
+      "name": "0211_local_ai",
+      "sha256": "8d7d81fb37a36f45bfd00d4986c7f3465c5cdc670d34c27feabebcc77f7da79c"
     }
   ]
 }

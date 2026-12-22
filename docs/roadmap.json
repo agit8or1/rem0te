@@ -1580,6 +1580,74 @@
       "note": "No real provider has been called."
     },
     {
+      "id": "in.ai-local",
+      "area": "integrations",
+      "title": "Local AI (self-hosted model)",
+      "docs": "docs/ai-and-tickets.md",
+      "release": "0.263",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-ai.mjs",
+        "apps/api/scripts/e2e-local-ai.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.263 per the owner's decision of 2026-12-22 (\"Admin-listed local endpoint\"), §266. A Platform Admin lists a private or loopback endpoint (exact scheme, host and port; a name lists the addresses it may resolve to) under Administration → AI; cloud metadata (169.254.169.254, fd00:ec2::/32, 100.100.100.200, IPv4-mapped spellings, metadata names), link-local, 0.0.0.0 and public addresses are refused on listing and on every call. A base URL is local only on an exact match; otherwise §41's public rule applies unchanged. Every call re-reads the listing, resolves, requires every address to be listed and connects to the checked address (common/safe-listed.ts). Adding needs fresh authentication; add and remove are audited in one transaction with the change. Proven by unit-local-ai.mjs (CI) and e2e-local-ai.mjs (run-e2e.sh: metadata, link-local, public and non-listed refusals, rebinding through localhost listed as 127.0.0.2, removal stops the provider) against a loopback stand-in; the settings cards in e2e-ui.mjs with axe. No real self-hosted model has been called (in.ai-local-real-model)."
+    },
+    {
+      "id": "in.ai-ollama",
+      "area": "integrations",
+      "title": "Ollama provider",
+      "docs": "docs/ai-and-tickets.md",
+      "release": "0.263",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-ai.mjs",
+        "apps/api/scripts/e2e-local-ai.mjs"
+      ],
+      "note": "Built in 0.263 (§266): provider `ollama` in ai/providers.ts, Ollama's native POST {base}/api/chat with stream false and options.num_predict, no key unless one is given (then Bearer), model typed (e.g. llama3.1:8b). Native rather than /v1 because openai_compatible already covers Ollama's /v1 (and vLLM, LM Studio) on a listed endpoint; the native API needs no key and reports token counts. Same 60 s bound, 256 KB cap and redaction as every provider. Proven against a loopback stand-in only (e2e-local-ai.mjs, unit-local-ai.mjs); no real Ollama has been called."
+    },
+    {
+      "id": "in.ai-customer-policy",
+      "area": "integrations",
+      "title": "Customer-specific AI policies",
+      "docs": "docs/ai-and-tickets.md",
+      "release": "0.263",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-ai.mjs",
+        "apps/api/scripts/e2e-local-ai.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.263 (§266): AI on, off or the MSP default per customer (AiCustomerPolicy, AiSettings.customerDefault, default on so upgrades behave as before), Platform Admin only, switching on needs fresh authentication, every change audited in one transaction. Enforced server-side before anything is sent on Ask AI explain (403 AI_OFF_FOR_CUSTOMER + AI_REFUSED), preview, a ticket's cached AI answer, the ClientSt0r device summary gate and ClientSt0r ticket-analysis revalidate; the Ask AI button says why. e2e-local-ai.mjs proves Ask AI and preview refusals, inherit, the default and the step-up rules; the ClientSt0r summary and ticket-analysis refusals are checked statically by §266 only (in.ai-customer-policy-clientst0r-e2e)."
+    },
+    {
+      "id": "in.ai-local-real-model",
+      "area": "integrations",
+      "title": "Local AI checked against a real Ollama server on a lab network",
+      "docs": "docs/ai-and-tickets.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "A lab Ollama (or vLLM) server on a private address reachable from a lab Rem0te server; this host runs no models.",
+      "note": "Found in 0.263: Ollama's request and answer shapes follow its documentation and a loopback stand-in; no real Ollama has answered. Needs a lab run: list the server, save Ollama, Test, Ask AI on a real event, and a model too slow for the 60 s bound."
+    },
+    {
+      "id": "in.ai-customer-policy-clientst0r-e2e",
+      "area": "integrations",
+      "title": "Per-customer AI refusal proven end to end on the ClientSt0r summary and ticket analysis",
+      "docs": "docs/ai-and-tickets.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.263: the AI_OFF_FOR_CUSTOMER refusal in integration/timeline.service.ts gate and integration/worker.service.ts revalidate is checked statically by §266; e2e-ai-timeline.mjs and e2e-integration.mjs do not yet switch AI off for a mapped business."
+    },
+    {
       "id": "in.psa",
       "area": "integrations",
       "title": "PSA tickets: manual, from alerts and from the tray",

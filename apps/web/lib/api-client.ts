@@ -1450,13 +1450,19 @@ export const emailApi = {
 // AI providers and Ask AI (0.48). Saving the provider or its key needs fresh
 // authentication (the interceptor prompts and retries). The key is write-only:
 // the settings view says only whether one is set and its last four characters.
-export type AiProvider = 'anthropic' | 'openai' | 'openai_compatible';
+export type AiProvider = 'anthropic' | 'openai' | 'openai_compatible' | 'ollama';
 export type AiAuthStyle = 'bearer' | 'api-key';
 export interface AiSettingsView {
   configured: boolean; enabled: boolean; provider: AiProvider | null; providerLabel?: string; model: string | null; baseUrl: string | null;
   authStyle: AiAuthStyle; keySet: boolean; keyLast4: string | null; updatedAt?: string; lastTestAt?: string | null; lastTestResult?: string | null;
   defaults: Record<AiProvider, string>; keyChange?: string;
+  /** 0.263: Ollama needs no key; where the base URL goes now; the MSP default for customers. */
+  keyless?: boolean; destination?: 'fixed' | 'public' | 'local' | 'not_listed' | null; customerDefault?: boolean;
 }
+/** 0.263 (§266): a private or loopback endpoint a Platform Admin listed for a self-hosted model. */
+export interface AiLocalEndpoint { id: string; origin: string; scheme: 'http' | 'https'; host: string; port: number; addresses: string[]; label: string; createdAt: string; inUse: boolean }
+export interface AiCustomerPolicyView { configured: boolean; customerDefault: boolean; customers: { id: string; name: string; setting: boolean | null; effective: boolean; updatedAt: string | null }[] }
+export interface AiEndpointPolicy { allowed: boolean; source: 'customer' | 'default'; code?: string; message?: string }
 export interface AiStatus { enabled: boolean; provider: AiProvider | null; providerLabel: string | null; model: string | null }
 /** What an Ask AI or Create ticket button names: never the entry's text, which the server reads itself. */
 export type EntrySource = { source: 'event'; commandId: string; index: number } | { source: 'alert'; alertId: string };
@@ -1468,6 +1474,14 @@ export const aiApi = {
   status: () => api.get('/ai/status'),
   explain: (endpointId: string, src: EntrySource) => api.post(`/endpoints/${endpointId}/ai/explain`, src),
   preview: (endpointId: string, src: EntrySource) => api.post(`/endpoints/${endpointId}/ai/preview`, src),
+  // 0.263 (§266): local endpoints and AI per customer.
+  policy: (endpointId: string) => api.get(`/endpoints/${endpointId}/ai/policy`),
+  localEndpoints: () => api.get('/ai/settings/local-endpoints'),
+  addLocalEndpoint: (data: { url: string; addresses?: string[]; label: string }) => api.post('/ai/settings/local-endpoints', data),
+  removeLocalEndpoint: (id: string) => api.delete(`/ai/settings/local-endpoints/${encodeURIComponent(id)}`),
+  customerPolicy: () => api.get('/ai/settings/customer-policy'),
+  setCustomerDefault: (enabled: boolean) => api.put('/ai/settings/customer-policy/default', { enabled }),
+  setCustomerPolicy: (customerId: string, enabled: boolean | null) => api.put(`/ai/settings/customer-policy/customers/${encodeURIComponent(customerId)}`, { enabled }),
 };
 
 // Hardware warranty and support links (0.56).

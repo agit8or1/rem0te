@@ -1423,6 +1423,13 @@ jobs:
       - name: AI provider and PSA ticket tests
         run: node apps/api/scripts/unit-ai-psa.mjs
 
+      # Local AI (0.263, §266): what a Platform Admin may list (never cloud
+      # metadata, link-local or public), exact-origin matching, the DNS
+      # rebinding check, the pinned client against a loopback stand-in, the
+      # Ollama request shape, and per-customer AI policy.
+      - name: Local AI, Ollama and per-customer AI policy (unit)
+        run: node apps/api/scripts/unit-local-ai.mjs
+
       # Hardware warranty (0.56): manufacturer normalisation, virtual-machine
       # detection, every vendor's support links (the serial in a URL only for
       # Dell, checked and encoded), the warranty buckets, the Dell and Lenovo

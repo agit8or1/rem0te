@@ -5,6 +5,85 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.263.0] — 2026-12-22 · *Hearth*
+
+**Local AI, an Ollama provider, and AI per customer (§266).** Ask AI can now use a model you run yourself, on this server or your own network, instead of a cloud provider. A Platform Admin can also switch AI off for any customer.
+
+**Why.** A public comparison of RMM tools that reads `docs/roadmap.json` listed Rem0te as "Not available" for local AI, Ollama and customer-specific AI policies. Until now the only AI path (0.48, §41) refused any base URL that was not `https` on a public DNS name. It also refused every private, loopback, link-local and metadata address. That is deliberate SSRF protection, so a self-hosted model could not be reached at all. The owner chose "Admin-listed local endpoint" on 2026-12-22: a narrow, audited exception that a Platform Admin opts into, not a looser rule.
+
+**Local AI endpoints** (`in.ai-local`, `common/safe-listed.ts`, migration 0211).
+
+- **Listing.** Under **Administration → AI → Local AI endpoints** a Platform Admin lists an exact scheme (`http` or `https`), host and port.
+  - An endpoint given by IP address lists only itself.
+  - An endpoint given by name lists the one to eight addresses it may resolve to.
+  - Every address must be loopback or private.
+- **Always refused, listed or not:**
+  - cloud metadata: `169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `192.0.0.192`, AWS's `fd00:ec2::/32`, and their IPv4-mapped spellings;
+  - metadata names, such as `metadata.google.internal`;
+  - link-local addresses, `0.0.0.0`, `::`, multicast, reserved and public addresses.
+  
+  0211's CHECK refuses the commonest of these by text as well. `100.100.100.200` and `fd00:ec2::254` sit inside ranges that are otherwise private (`100.64/10`, `fc00::/7`), which is why they are named.
+- **Saving a base URL.** It is local only when its scheme, host and port exactly match a listed entry. Anything else falls to §41's public rule, unchanged. A non-listed private URL is still refused with `INVALID_BASE_URL`, and the message now says how to list it.
+- **On every call** the listing is read again, so removing it stops the provider at once, and Settings says the endpoint is no longer listed. The name is resolved, and **every** returned address must be one the entry lists and still pass the rule. The connection goes to that checked address, so DNS rebinding reaches nothing. Redirects are refused, and §41's 60 s timeout and 256 KB cap apply.
+- **Approval and audit.** Adding an endpoint needs fresh authentication (`ai.settings`); removing one never does. Each add and remove is written in one transaction with `AI_LOCAL_ENDPOINT_ADDED` / `_REMOVED`, recording the origin, addresses, label and whether it was in use. If the row cannot be written, nothing changes (503 `AUDIT_UNAVAILABLE`).
+
+**Ollama provider** (`in.ai-ollama`).
+
+- A fourth provider, `ollama`. It uses Ollama's native `POST {address}/api/chat` with `stream: false` and `options.num_predict`.
+- No key is needed. If you give one (for a reverse proxy), it is sent as Bearer.
+- The model is typed, for example `llama3.1:8b`.
+- Why the native API rather than `/v1`: the OpenAI-compatible provider already covers Ollama's `/v1`, vLLM and LM Studio, and it can now use a listed endpoint too. The native API needs no key, answers in one object and reports token counts.
+- Redaction, the fixed prompt, the cache and the audit are exactly those of the cloud providers.
+
+**AI per customer** (`in.ai-customer-policy`).
+
+- **Settings.** **Administration → AI → Customers** offers On, Off or Default for each customer, plus the MSP default. The default is on, so an upgraded server behaves as before.
+- **Not drawn until a provider is configured**, per the standalone rules.
+- **What off means.** Nothing about that customer's devices or tickets is sent to any AI:
+  - **Ask AI** is refused with `403 AI_OFF_FOR_CUSTOMER`, after scope and capability but before the budget, the cache and the provider. It writes an `AI_REFUSED` row (ids only).
+  - **Show what was sent** is refused.
+  - **A ticket** gets no cached AI answer.
+  - **The ClientSt0r device summary** gate says AI is off.
+  - **ClientSt0r ticket analysis** fails `AI_OFF_FOR_CUSTOMER` in `revalidate`, before every paid call.
+- **The button.** Ask AI on such a device is drawn disabled, and its reason comes from the new `GET /endpoints/:id/ai/policy`.
+- **Approval and audit.** Switching AI on needs fresh authentication; switching it off never does. Each change is written with `AI_CUSTOMER_POLICY_CHANGED` or `AI_CUSTOMER_DEFAULT_CHANGED` in one transaction. A Business Owner cannot change their own customer's setting.
+
+**New routes:**
+
+- under `/ai/settings` (PlatformAdminGuard): `local-endpoints` (GET, POST, DELETE `:id`), `customer-policy` (GET), `customer-policy/default` (PUT), `customer-policy/customers/:customerId` (PUT);
+- `GET /endpoints/:id/ai/policy` (in-handler, `service`: scope on the device first).
+
+**Pinned lists changed (disclosed):**
+
+- §41's list of files that may import `common/safe-https` now includes `common/safe-listed.ts`, for `OutboundError` and `SafeResponse` only. It calls none of safe-https's requests.
+- `route-access.ts` adds `AiController.policy: 'service'`.
+- `route-controls.ts` `STATIC_REVIEWED` gains `AiSettingsController.addLocalEndpoint`: the static analysis reads `createdById: a.userId` (attribution of the new listing) as an `owner` object scope; nothing is looked up by the caller's id, and the route stays `platform`.
+- `smtp-host.ts` exports `v6groups`. The function is unchanged; it is used to spot IPv4-mapped metadata addresses.
+
+**Tests:**
+
+- `unit-local-ai.mjs` (new, CI) covers the listing rule, exact matching, the rebinding check, `safeListedPost` against a loopback stand-in, the Ollama request and answer, and the policy order.
+- `e2e-local-ai.mjs` (new, `run-e2e.sh`, ports 4741–4743, a loopback Ollama stand-in on `127.0.0.2`) covers:
+  - fifteen listing refusals, metadata included;
+  - non-listed private base URLs;
+  - Ollama keyless through `/api/chat`, with redaction;
+  - OpenAI-compatible on a listed endpoint;
+  - rebinding via `localhost` listed as `127.0.0.2`, with nothing connected;
+  - removal stopping the provider;
+  - per-customer refusal with nothing sent, inherit, the default, and the step-up rules;
+  - audit rows carrying no key or text.
+- `e2e-ui.mjs` has a Local AI section, with axe on both states.
+
+**Not proven.** No real Ollama server or self-hosted model has been called (`in.ai-local-real-model`). The ClientSt0r summary and ticket-analysis refusals are checked statically by §266, not yet by an end-to-end run (`in.ai-customer-policy-clientst0r-e2e`). Readiness is none for all three items.
+
+Owner decisions and integration (2026-12-22): stacked on 0.262.0 Witness; built as §264 with migration 0207, renumbered at integration to §266 and `0211_local_ai` (session recording took §265 and 0210). No code change.
+
+Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endpoint" in visible text, and the new card used it; the card, the AI settings hints, the help paragraph, the API's refusal and the docs now say "Local AI servers" (the field is "Server address"), and the two suites that read those words follow.
+
+Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
+
+---
+
 ## [0.262.0] — 2026-12-22 · *Witness*
 
 **Session recording (§265). The signed Windows agent can record the screen of a computer while someone is connected to it with RustDesk. It is off by default; a customer's Business Owner or the MSP turns it on for all sessions or unattended ones only, kept 90 days by default. The person at the computer sees "This session is being recorded" for the whole recording, and if that notice cannot be shown nothing is recorded. A recording is timed JPEG still frames (1 to 5 a second), not video and without audio. Segments are hashed, chained and signed with the device key, verified by the server, and encrypted at rest; a recording is complete only when every piece of that evidence agrees. Watching needs the new *View session recordings* permission, and every playback and download is audited. Nothing here has run on a real Windows computer yet.**

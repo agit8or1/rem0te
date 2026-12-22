@@ -312,6 +312,14 @@ enum ActivityAction {
   AI_SETTINGS_TESTED
   AI_ASKED
   AI_ANSWERED
+  // 0.263 (§266): the Platform Admin's list of local AI endpoints, the MSP's
+  // AI default for customers and each customer's own setting, and an Ask AI
+  // refused because AI is off for the device's customer. Ids and settings only.
+  AI_LOCAL_ENDPOINT_ADDED
+  AI_LOCAL_ENDPOINT_REMOVED
+  AI_CUSTOMER_DEFAULT_CHANGED
+  AI_CUSTOMER_POLICY_CHANGED
+  AI_REFUSED
   PSA_CONNECTOR_CHANGED
   // 0.154 (cs.security, PROPOSED P17): a device's security summary sent to
   // ClientSt0r. Ids, counts and closed values only; REQUESTED before it leaves.
@@ -964,6 +972,7 @@ model Customer {
   patchDeployments     PatchDeployment[]
   containmentPauses    ContainmentPause[]
   remoteAccessPolicies RemoteAccessPolicy[]
+  aiPolicy             AiCustomerPolicy?
   monitorRules         MonitorRule[]
   monitorAlerts        MonitorAlert[]
   monitorSuppressions  MonitorSuppression[]
@@ -5294,6 +5303,38 @@ model AiSettings {
   updatedAt      DateTime  @updatedAt
   lastTestAt     DateTime?
   lastTestResult String?
+  /// 0.263 (§266): the MSP default for customers with no AI setting of their
+  /// own. True keeps every customer as it was before 0.263.
+  customerDefault Boolean  @default(true)
+}
+
+/// 0.263 (§266): a private or loopback address a Platform Admin listed for a
+/// self-hosted model (Ollama, vLLM, LM Studio). Exact scheme, host and port;
+/// `addresses` are the only addresses the host may resolve to, checked on
+/// every call and connected to. Metadata, link-local and unspecified
+/// addresses are refused on save and on every call, listed or not.
+model AiLocalEndpoint {
+  id          String   @id @default(cuid())
+  scheme      String
+  host        String
+  port        Int
+  addresses   String[]
+  label       String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([scheme, host, port])
+}
+
+/// 0.263 (§266): one customer's AI setting. No row = the MSP default
+/// (AiSettings.customerDefault). Off means nothing about this customer's
+/// devices or tickets is sent to any AI.
+model AiCustomerPolicy {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  enabled     Boolean
+  updatedById String
+  updatedAt   DateTime @updatedAt
 }
 
 /// An answer the provider gave, kept a day so the same event asked again costs

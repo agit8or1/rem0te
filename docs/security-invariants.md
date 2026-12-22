@@ -278,7 +278,12 @@ The one call site is `ai/client.ts`, through `common/safe-https.ts`'s
 `safePost`: a public DNS name, resolved and judged on every call, connected to
 the checked address with SNI, certificates verified, redirects refused, 60 s
 and a size cap; plain http only to 127.0.0.1 under `NODE_ENV=test`
-(`testLoopbackAllowed`, which is the only way `AI_TEST_BASE_URL` is read). The
+(`testLoopbackAllowed`, which is the only way `AI_TEST_BASE_URL` is read).
+From 0.263 a base URL whose exact scheme, host and port a Platform Admin
+listed as a local AI endpoint goes through `common/safe-listed.ts`'s
+`safeListedPost` instead, under §266's narrower rule (metadata, link-local and
+unspecified never, every resolved address one the entry lists, connected to
+the checked address); one that is not listed obeys this rule unchanged. The
 key is AES-256-GCM (`common/secret-box.ts`, purpose `rem0te-ai-key-v1`), is in
 no response, audit row or log line (nothing in `ai/` logs), and only its last
 four characters are kept in the clear; a changed provider, base URL or auth
@@ -9697,4 +9702,51 @@ Tested by the Go tests (`internal/recording`, `internal/tray`), by
 `e2e-session-recording.mjs` (`run-e2e.sh`, a simulated agent).
 **No real Windows computer has captured a frame or shown the notice; the lab job that would (`agent-lab-windows-recording`) is written and has not run.**
 
+
+§266 (0.263) is local AI, the Ollama provider and AI per customer
+(`in.ai-local`, `in.ai-ollama`, `in.ai-customer-policy`). It adds a second,
+narrower door beside §41's public rule and leaves that rule as it was: a
+custom base URL that is not listed must still be https on a public DNS name,
+every address public. **The list.** Under Administration → AI a Platform
+Admin lists a local endpoint as an exact scheme (http or https), host and
+port (`common/safe-listed.ts` `checkListing`). A host given as an IP address
+lists only itself; a host given as a name lists the one to eight addresses
+it may resolve to. Every address must be loopback (127/8, ::1) or private
+(RFC 1918, 100.64/10, fc00::/7). **Never, listed or not:** cloud metadata
+(169.254.169.254, 169.254.170.2, 100.100.100.200, 192.0.0.192, AWS's
+fd00:ec2::/32, and each in IPv4-mapped spellings), metadata names
+(`metadata.google.internal` and others), link-local, 0.0.0.0, ::, multicast,
+reserved and public addresses; 0211's CHECK refuses the commonest by text as
+well. Adding needs fresh authentication naming `ai.settings`; removing never
+does; each add and remove is written with its `AI_LOCAL_ENDPOINT_*` row in one
+transaction, or not at all (503 `AUDIT_UNAVAILABLE`). **On save** a base URL
+is local only when `matchListed` finds its exact origin; otherwise
+`checkPublicHttpsUrl` decides, as before. **On every call** the listing is
+read again (removing it stops the provider at once), `safeListedPost` checks
+the URL is still the entry's origin, resolves the name, requires every
+returned address to be one the entry lists and still pass
+`checkLocalAddress`, and connects to that checked address with the name kept
+for the Host header and, for https, SNI and certificate verification: DNS
+rebinding gets nothing. Redirects refused, §41's 60 s and 256 KB, no pooling.
+Only `ai/` imports it, and only `ai/client.ts` sends through it. **Ollama** is one more provider in
+`ai/providers.ts`: its native `POST {base}/api/chat` with `stream: false` and
+`options.num_predict`, no key unless one is given (then Bearer). Its prompt
+is §41's: the fixed system prompt and `redactForAi`'s payload, exactly as for
+a cloud provider. **AI per customer.** `AiCustomerPolicy` holds a customer's
+own on or off; with none, `AiSettings.customerDefault` (true, so an upgraded
+server behaves as before). `ai/customer-policy.ts` is asked before anything
+leaves on every AI path: Ask AI's explain (after scope and capability, before
+the budget, the cache and the provider; 403 `AI_OFF_FOR_CUSTOMER` and an
+`AI_REFUSED` row with ids only), its preview, the cached answer a ticket may
+include (none for that customer), the ClientSt0r device summary's gate
+(before the pause and the peer) and ClientSt0r ticket analysis's
+`revalidate` (before every paid call). Changes are Platform Admin only;
+switching AI on needs fresh authentication, switching it off never does; each
+change and its `AI_CUSTOMER_*` row are one transaction. Tested by
+`unit-local-ai.mjs` (CI; the pure checks and `safeListedPost` against a
+loopback stand-in) and `e2e-local-ai.mjs` (`run-e2e.sh`, ports 4741–4743: a
+loopback Ollama stand-in on 127.0.0.2; refusals of metadata, link-local, a
+public address and a non-listed private one; rebinding through `localhost`
+listed as 127.0.0.2; per-customer refusal with nothing sent).
+**No real Ollama server or self-hosted model has been called from this server; every test uses a loopback stand-in.**
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -2404,7 +2404,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //       - the one call site is ai/client.ts, through common/safe-https.ts
 //         (resolved and checked on every call, connected to the checked
 //         address, certificate verified, no redirects; plain http only to
-//         127.0.0.1 under NODE_ENV=test);
+//         127.0.0.1 under NODE_ENV=test) — or, from 0.263, a listed local
+//         endpoint through common/safe-listed.ts under §266's narrower rule;
 //       - the key is AES-256-GCM under ENCRYPTION_KEY and is in no response,
 //         audit row or log line; setting it is a Platform Admin's with
 //         assertFresh, catalog key ai.settings (§ 62);
@@ -2442,6 +2443,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     && f !== 'apps/api/src/security-webhooks/security-webhooks.service.ts' && f !== 'apps/api/src/security-webhooks/security-webhook-sweep.service.ts'
     // 0.183 (§173, L-1): and the alert webhook sender (monitoring notifications, security alerts), held to it by §173.
     && f !== 'apps/api/src/common/alert-webhook.ts'
+    // 0.263 (§266): and common/safe-listed.ts, the local-AI-endpoint client, for OutboundError and SafeResponse
+    //   only (it calls none of safe-https's requests); held to its own, narrower rule by §266.
+    && !(f === 'apps/api/src/common/safe-listed.ts' && !/\bsafe(Get|Post|Patch|Delete|Request)\(/.test(read(f)))
     && !(H2_OK.includes(f) && !/\bsafe(Get|Post|Request)\(/.test(read(f))));
   check('AI/PSA/warranty/MDM/backups/feeds/security webhooks: only ai/, the PSA webhook connector, the warranty client, MDM drivers, the backup drivers, the vulnerability feed client and the security webhook senders use the typed-destination client', outside.length === 0, outside.join(', '));
   const sh = read('apps/api/src/common/safe-https.ts');
@@ -21495,6 +21499,108 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§265 (0.262)') && md.slice(md.indexOf('§265 (0.262)'), md.indexOf('§265 (0.262)') + 7000).includes('**No real Windows computer has captured a frame or shown the notice; the lab job that would (`agent-lab-windows-recording`) is written and has not run.**'),
     'ci.yml / run-e2e.sh / lab-windows.yml / docs');
   console.log('\n§265 Session recording: no notice no recording, signed hash chain, complete only when proven, encrypted, every playback audited (0.262)');
+}
+
+{
+  // §266 (0.263): local AI on endpoints a Platform Admin lists, the Ollama provider, and AI per customer
+  // (in.ai-local, in.ai-ollama, in.ai-customer-policy). The public rule of §41 is unchanged: a base URL
+  // that is not listed still goes through safe-https. What is new is a second, narrower door:
+  //   - only ai/client.ts imports common/safe-listed.ts, and calls safeListedPost with §41's bound and cap;
+  //   - safeListedPost matches the URL to the entry's exact scheme, host and port before anything, resolves,
+  //     judges EVERY address (listed, loopback or private, never metadata), and connects to the checked
+  //     address; redirects refused, size capped, no pooling, certificates verified for https;
+  //   - cloud metadata (169.254.169.254, fd00:ec2::/32, 100.100.100.200 …), link-local and 0.0.0.0 can
+  //     never be listed or connected to, listed or not; the database refuses the commonest by text too;
+  //   - the listing is read again for every call; adding one needs fresh authentication; every add and
+  //     remove, and every customer change, is written with its audit row in one transaction;
+  //   - a customer with AI off is refused before anything is sent on every AI path: Ask AI (explain,
+  //     preview, a ticket's cached answer), the ClientSt0r device summary and ClientSt0r ticket analysis.
+  const SL = 'apps/api/src/common/safe-listed.ts';
+  const sl = read(SL);
+  const files = walk('apps/api/src');
+  const importers = files.filter((f) => /from '[./]*common\/safe-listed'|from '\.\/safe-listed'/.test(read(f)));
+  const callers = files.filter((f) => f !== SL && /\bsafeListedPost\(/.test(read(f)));
+  const client = read('apps/api/src/ai/client.ts');
+  check('§266: only ai/ imports the local-endpoint module, and only ai/client.ts sends through it, with §41\'s 60 s bound and 256 KB cap',
+    importers.length > 0 && importers.every((f) => f.startsWith('apps/api/src/ai/')) && JSON.stringify(callers) === JSON.stringify(['apps/api/src/ai/client.ts'])
+      && /safeListedPost\(req\.url, req\.headers, req\.body, cfg\.local, \{ timeoutMs: AI_TIMEOUT_MS, maxBytes: AI_MAX_RESPONSE \}\)/.test(client)
+      && /: await safePost\(req\.url, req\.headers, req\.body, \{ timeoutMs: AI_TIMEOUT_MS, maxBytes: AI_MAX_RESPONSE \}\)/.test(client),
+    `importers: ${importers.join(', ')}; callers: ${callers.join(', ')}`);
+  const post = sl.slice(sl.indexOf('export async function safeListedPost('));
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  check('§266: safeListedPost matches the exact listed origin, resolves, judges every address against the entry, and connects to the checked address',
+    inOrder(post, 'p.o.scheme !== entry.scheme || p.o.host !== entry.host || p.o.port !== entry.port', "lookup(name, { all: true, verbatim: true })", 'const r = checkListedResolved(addrs, entry);', 'const address = r.address;', 'host: address,')
+      && /agent: false as const/.test(post) && /servername: name \}\), rejectUnauthorized: true, minVersion: 'TLSv1\.2'/.test(post)
+      && /if \(status >= 300 && status < 400\) \{ res\.destroy\(\); return done\(\(\) => reject\(new OutboundError\('REDIRECT_REFUSED'/.test(post) && /if \(total > opts\.maxBytes\)/.test(post)
+      && !/\bfetch\(|axios|undici/.test(sl),
+    'common/safe-listed.ts safeListedPost');
+  const cla = sl.slice(sl.indexOf('export function checkLocalAddress('), sl.indexOf('export type ParsedOrigin'));
+  const clr = sl.slice(sl.indexOf('export function checkListedResolved('), sl.indexOf('export async function safeListedPost('));
+  const cl = sl.slice(sl.indexOf('export function checkListing('), sl.indexOf('export function matchListed'));
+  check('§266: metadata, link-local, unspecified and public addresses can never be listed or connected to; every resolved address must be listed',
+    inOrder(cla, 'if (isMetadataAddress(ip)) return { ok: false', "if (c === 'loopback' || c === 'private') return { ok: true") && !/c === 'public'\) return \{ ok: true|c === 'blocked'\) return \{ ok: true/.test(cla)
+      && ["'169.254.169.254'", "'100.100.100.200'", "'169.254.170.2'"].every((x) => sl.includes(x)) && /const isMetadataV6 = \(g: number\[\]\) => g\[0\] === 0xfd00 && g\[1\] === 0x0ec2;/.test(sl)
+      && /METADATA_NAMES = \/\^\(metadata\|metadata\\\.google\\\.internal/.test(sl)
+      && inOrder(clr, 'for (const a of resolved) {', 'const c = checkLocalAddress(a);', 'if (!c.ok) return', 'if (!listed.has(c.address)) return { ok: false')
+      && inOrder(cl, 'if (literal) {', 'const c = checkLocalAddress(host);', 'if (METADATA_NAMES.test(host)) return { ok: false', 'if (!given.length) return { ok: false', 'const c = checkLocalAddress(a);'),
+    'common/safe-listed.ts checkLocalAddress / checkListedResolved / checkListing');
+  const set = read('apps/api/src/ai/ai-settings.service.ts');
+  const cbu = set.slice(set.indexOf('  private async checkBaseUrl('), set.indexOf('  async status()'));
+  check('§266: a base URL is local only when it matches a listed entry; otherwise the public rule of §41 applies unchanged, and the listing is read again on every call',
+    inOrder(cbu, 'const local = matchListed(raw, await this.listed());', 'if (local && p.ok) return', "const c = checkPublicHttpsUrl(raw, 'The base URL');", "if (!c.ok) throw new BadRequestException({ code: 'INVALID_BASE_URL'")
+      && /const local = matchListed\(baseUrl, await this\.listed\(\)\);/.test(set) && /return checkPublicHttpsUrl\(baseUrl\)\.ok \? \{ ok: true, local: null \} : \{ ok: false \};/.test(set)
+      && /local: dest\.local \}, key \};/.test(set) && /return \(await this\.prisma\.aiLocalEndpoint\.findMany\(\)\)/.test(set),
+    'ai-settings.service.ts checkBaseUrl / destination / resolve');
+  const ctl = read('apps/api/src/ai/ai.controller.ts');
+  const pol = read('apps/api/src/ai/ai-policy.service.ts');
+  check('§266: listing an endpoint and switching AI on for customers need fresh authentication naming ai.settings; removing and switching off never do',
+    /@StepUp\('ai\.settings'\)\s*\n\s*@Post\('local-endpoints'\)\s*\n\s*@RateLimit\(20\)\s*\n\s*async addLocalEndpoint\([^\n]*\{\s*\n\s*this\.fresh\(req,/.test(ctl)
+      && /@Put\('customer-policy\/default'\)[\s\S]{0,200}if \(AiPolicyService\.enables\(body\)\) this\.fresh\(req,/.test(ctl) && /@Put\('customer-policy\/customers\/:customerId'\)[\s\S]{0,260}if \(AiPolicyService\.enables\(body\)\) this\.fresh\(req,/.test(ctl)
+      && /assertFresh\([^\n]*\{ action: 'ai\.settings', message \}\);/.test(ctl) && /static enables\(body: unknown\): boolean \{\s*const v = [^\n]*\n\s*return v !== false;/.test(pol),
+    'ai.controller.ts AiSettingsController / ai-policy.service.ts');
+  const writes = ['AI_LOCAL_ENDPOINT_ADDED', 'AI_LOCAL_ENDPOINT_REMOVED', 'AI_CUSTOMER_DEFAULT_CHANGED', 'AI_CUSTOMER_POLICY_CHANGED'];
+  check('§266: every list and customer change is written with its audit row in one transaction (AUDIT_UNAVAILABLE otherwise)',
+    writes.every((w) => new RegExp(`await this\\.atomically\\(async \\(tx\\) => \\{[\\s\\S]{0,600}await tx\\.activityLog\\.create\\(\\{ data: this\\.audit\\.entry\\(\\{\\s*action: '${w}'`).test(pol))
+      && /return await this\.prisma\.\$transaction\(fn\);/.test(pol) && /code: 'AUDIT_UNAVAILABLE'/.test(pol) && !/this\.audit\.log(OrFail)?\(/.test(pol),
+    'ai-policy.service.ts');
+  const svc = read('apps/api/src/ai/ai.service.ts');
+  const ask = svc.slice(svc.indexOf('  async ask('), svc.indexOf('  async preview('));
+  const prev = svc.slice(svc.indexOf('  async preview('), svc.indexOf('  async policyFor('));
+  const cached = svc.slice(svc.indexOf('  async cachedFor('), svc.indexOf('  async ask('));
+  const tl = read('apps/api/src/integration/timeline.service.ts'), wk = read('apps/api/src/integration/worker.service.ts');
+  const gate = tl.slice(tl.indexOf('async gate('), tl.indexOf('async status('));
+  const reval = wk.slice(wk.indexOf('  private async revalidate('), wk.indexOf('  private async withhold('));
+  check('§266: a customer with AI off is refused before anything is sent: Ask AI (before the budget, the cache and the provider), preview, a ticket\'s cached answer, the ClientSt0r summary and ticket analysis',
+    inOrder(ask, 'const src = await this.resolveSource(', 'const policy = await customerAiPolicy(this.prisma, src.endpoint.customerId);', "action: 'AI_REFUSED'", 'throw aiOffRefusal();', 'this.budget.take(', 'this.settings.active()', 'aiAnswer.findUnique(', 'callProvider(')
+      && inOrder(prev, 'const src = await this.resolveSource(', 'if (!(await customerAiPolicy(this.prisma, src.endpoint.customerId)).allowed) throw aiOffRefusal();', 'return { text:')
+      && inOrder(cached, 'if (!(await customerAiPolicy(this.prisma, src.endpoint.customerId)).allowed) return null;', 'aiAnswer.findUnique(')
+      && inOrder(gate, "code: 'NO_BUSINESS'", 'if (!(await customerAiPolicy(this.prisma, customerId)).allowed) return { ok: false, code: \'AI_OFF_FOR_CUSTOMER\'', "activePause(this.prisma, 'integration'", 'peerCapabilities.get(')
+      && inOrder(reval, "activePause(this.prisma, 'integration', job.customerId)", 'if (!(await customerAiPolicy(this.prisma, job.customerId)).allowed) {', "code: 'AI_OFF_FOR_CUSTOMER'")
+      && /if \(gate\.code === 'AI_OFF_FOR_CUSTOMER'\) await refuse\(gate\.code, new ForbiddenException/.test(tl),
+    'ai.service.ts ask/preview/cachedFor; timeline.service.ts gate; worker.service.ts revalidate');
+  const cp = read('apps/api/src/ai/customer-policy.ts');
+  check('§266: a customer\'s own setting wins, else the MSP default, else on (unchanged from before 0.263); the refusal is 403 AI_OFF_FOR_CUSTOMER',
+    inOrder(cp, 'const own = await prisma.aiCustomerPolicy.findUnique(', "if (own) return { allowed: own.enabled, source: 'customer' };", "return { allowed: s?.customerDefault ?? true, source: 'default' };")
+      && /export const aiOffRefusal = \(\) => new ForbiddenException\(\{ code: AI_OFF_FOR_CUSTOMER, message: AI_OFF_MESSAGE \}\);/.test(cp),
+    'ai/customer-policy.ts');
+  const sql = read('apps/api/prisma/migrations/0211_local_ai/migration.sql');
+  check('§266: 0211 widens the provider CHECK by exactly ollama, keeps a base URL only for the two providers that take one, and refuses metadata endpoints by text',
+    /CHECK \("provider" IN \('anthropic', 'openai', 'openai_compatible', 'ollama'\)\)/.test(sql) && /CHECK \(\("provider" IN \('openai_compatible', 'ollama'\)\) = \("baseUrl" IS NOT NULL\)\)/.test(sql)
+      && /"AiLocalEndpoint_not_metadata" CHECK \(NOT \("host" = ANY \(ARRAY\['169\.254\.169\.254', 'fd00:ec2::254', '0\.0\.0\.0', '::'\]\)/.test(sql) && /"AiLocalEndpoint_scheme" CHECK \("scheme" IN \('http', 'https'\)\)/.test(sql)
+      && !/^\s*UPDATE\b|DELETE FROM/m.test(sql.replace(/^--.*$/gm, '')),
+    'migration 0211');
+  const prov = read('apps/api/src/ai/providers.ts');
+  check('§266: Ollama is one provider in ai/providers.ts: /api/chat, stream false, num_predict, a key header only when a key is given',
+    /if \(cfg\.provider === 'ollama'\) return `\$\{\(cfg\.baseUrl \?\? ''\)\.replace\(\/\\\/\+\$\/, ''\)\}\/api\/chat`;/.test(prov)
+      && /headers: \{ \.\.\.json, \.\.\.\(key \? \{ authorization: `Bearer \$\{key\}` \} : \{\}\) \},\s*\n\s*body: JSON\.stringify\(\{ model: cfg\.model, stream: false, options: \{ num_predict: maxTokens \}/.test(prov)
+      && /export const KEYLESS_PROVIDERS: readonly Provider\[\] = \['ollama'\];/.test(prov),
+    'ai/providers.ts');
+  const md = read('docs/security-invariants.md');
+  check('§266: CI runs unit-local-ai; run-e2e.sh runs local-ai; the paragraph says no real Ollama or local model has been called',
+    /run: node apps\/api\/scripts\/unit-local-ai\.mjs/.test(read('.github/workflows/ci.yml')) && /\blocal-ai\b/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§266 (0.263)') && md.slice(md.indexOf('§266 (0.263)'), md.indexOf('§266 (0.263)') + 7000).includes('**No real Ollama server or self-hosted model has been called from this server; every test uses a loopback stand-in.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§266 Local AI: admin-listed endpoints, metadata never, rebinding checked on every call; Ollama; AI per customer (0.263)');
 }
 
 if (failures.length > 0) {

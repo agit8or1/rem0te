@@ -91,6 +91,10 @@ AI can be wrong. Check its suggestions before acting on them.
 `computers:event_logs` for an event-log entry (the same permission that reads the log) or
 `monitoring:alerts` for an alert.
 
+From 0.263 the device's customer must also have AI on (see [AI per customer](#ai-per-customer-0263)).
+If it is off, the button stays visible but disabled, and hovering it says *AI is switched off for this
+customer*. Asking anyway is refused with `403 AI_OFF_FOR_CUSTOMER` and nothing is sent.
+
 ### Audit
 
 `AI_ASKED` is written **before** the request leaves (if it cannot be written, nothing is sent) and
@@ -103,7 +107,7 @@ never the entry, the prompt or the answer.
 
 1. **Administration → AI** — Platform Admins only. Everyone else sees only whether Ask AI is on.
 2. **What is sent** — the redaction, in short.
-3. **Provider** — Anthropic, OpenAI or an OpenAI-compatible service.
+3. **Provider** — Anthropic, OpenAI, an OpenAI-compatible service or (0.263) your own Ollama server.
 4. **Model** — Anthropic's three, or *Other* to type one.
 5. **API key** — write-only: once saved it shows as *set · …* and its last four characters.
 6. **Save** — reads *Save (re-authenticate)* when *Settings → Confirm it is you* asks for `ai.settings` (off by
@@ -116,6 +120,7 @@ One provider at a time:
 |---|---|---|
 | Anthropic | `POST https://api.anthropic.com/v1/messages` (`anthropic-version: 2023-06-01`) | `x-api-key` |
 | OpenAI | `POST https://api.openai.com/v1/chat/completions` | `Authorization: Bearer` |
+| Ollama (self-hosted, 0.263) | `POST {address}/api/chat` (`stream: false`) | none, or `Authorization: Bearer` for a proxy in front of it |
 | OpenAI-compatible (Azure v1, OpenRouter, Groq, Mistral…) | `POST {base URL}/chat/completions` | `Authorization: Bearer`, or `api-key` for Azure |
 
 Anthropic models: `claude-sonnet-5-5` (default), `claude-opus-5-5`, `claude-haiku-5-5`, or a typed id.
@@ -139,9 +144,78 @@ OpenAI and compatible providers take a typed model id.
 or internal name, no user name, query or fragment). On every call it is resolved and every address
 checked (no private, loopback, link-local or metadata address), the connection is made to the
 checked address with the name used for the certificate check, certificates are verified, and
-redirects are never followed. Anthropic's and OpenAI's own devices go through the same checks.
+redirects are never followed. Anthropic's and OpenAI's own devices go through the same checks. The one
+exception, from 0.263, is an endpoint a Platform Admin listed under **Local AI servers** (below).
 
 When no provider is on, the button says *Not configured — a Platform Admin sets a provider in Administration → AI*.
+
+### Local AI: a self-hosted model (0.263)
+
+You can run the model yourself instead of using a cloud provider: Ollama, or any server with an
+OpenAI-style `/chat/completions` endpoint, such as vLLM or LM Studio. It can run on this server or on
+your own network. The entry is redacted exactly as it is for a cloud provider.
+
+**1. List the endpoint.** Under **Administration → AI → Local AI servers**, a Platform Admin enters:
+
+- **Endpoint**: the scheme, address and port only, such as `http://10.0.0.5:11434` or
+  `http://127.0.0.1:11434`. `http` is allowed here, because the address is private.
+- **Addresses**: needed only when the endpoint is a name (`http://ollama.lan:11434`). List the one to
+  eight addresses the name may resolve to. A server given by IP address lists only that address.
+- **Name**: what it is, such as *GPU server*.
+
+Listing needs a fresh sign-in (unless `ai.settings` is set to *Don't ask*). Removing never does.
+Both are audited: `AI_LOCAL_ENDPOINT_ADDED` and `AI_LOCAL_ENDPOINT_REMOVED` record who did it, the
+address and its name.
+
+An address must be **loopback** (`127.0.0.0/8`, `::1`) or **private** (`10/8`, `172.16/12`, `192.168/16`,
+`100.64/10`, `fc00::/7`). These are refused, and also refused on every call:
+
+- cloud metadata addresses: `169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `fd00:ec2::/32`,
+  also when written as IPv4-mapped IPv6;
+- metadata names such as `metadata.google.internal`;
+- link-local addresses (`169.254/16`, `fe80::/10`), `0.0.0.0`, `::`, multicast and reserved ranges;
+- public addresses. A model on the internet is reached by `https` on its DNS name, as before.
+
+**2. Choose the provider.** Pick **Ollama (self-hosted)** and enter its address (Rem0te adds `/api/chat`)
+and the model, such as `llama3.1:8b`. No key is needed. For vLLM, LM Studio or Ollama's own `/v1`, pick
+**OpenAI-compatible** and enter the base URL, such as `http://10.0.0.5:8000/v1`.
+
+**Exact match.** The base URL is accepted as local only when its scheme, address and port match a
+listed endpoint exactly. A private or loopback base URL that is not listed is refused, as it always
+was. The message says to list it first.
+
+**On every call.** The listing is read again, so removing an endpoint stops Ask AI at once.
+**Settings** then says the address is no longer listed. The name is resolved, and the call is made only
+if **every** address it resolves to is one the endpoint lists. The connection goes to the address
+that was checked, so a name that changes its answer (DNS rebinding) reaches nothing. Redirects are
+not followed. The timeout and size limit are the same as for a cloud provider: 60 seconds and 256 KB. A
+large model on a slow machine may need a smaller model to answer within the timeout.
+
+**Why Ollama's own API.** The OpenAI-compatible provider already covers Ollama's `/v1`. Ollama's own
+`/api/chat` is its main, stable interface. It needs no key, answers in one response with
+`stream: false`, takes the answer length as `num_predict`, and reports token counts.
+
+### AI per customer (0.263)
+
+Under **Administration → AI → Customers** (shown once a provider is configured), a Platform Admin
+chooses, for each customer, **On**, **Off** or **Default**. The default is set at the top of the card
+and is **On** until you change it, so a server upgraded to 0.263 behaves as before. A device that
+belongs to no customer follows the default.
+
+With AI off for a customer, nothing about its devices or tickets is sent to any AI:
+
+- **Ask AI** on its devices is refused with `403 AI_OFF_FOR_CUSTOMER`, before the cache or the
+  provider is used. The refusal is recorded as `AI_REFUSED`, with ids only.
+- **Show what was sent** is refused too.
+- **Create ticket** offers no *Include AI explanation*.
+- The **ClientSt0r device AI summary** says AI is off for this customer.
+- **ClientSt0r ticket analysis** jobs for the customer fail with `AI_OFF_FOR_CUSTOMER` before anything is
+  sent.
+
+Switching AI **on**, for a customer or as the default, asks you to confirm it is you (`ai.settings`).
+Switching it **off** never does. Each change is saved together with its audit row, or not at all:
+`AI_CUSTOMER_POLICY_CHANGED` records the customer, before and after, and `AI_CUSTOMER_DEFAULT_CHANGED`
+records the default. A Business Owner cannot change their own customer's setting.
 
 ## Create ticket
 
@@ -313,7 +387,9 @@ Its HTTP must go through `common/safe-https.ts` and its secrets through `common/
 
 ## What has not been tested
 
-The automated suites use loopback stand-ins for Anthropic-shaped and OpenAI-shaped APIs, a webhook
-receiver and an SMTP server. **No real AI provider or PSA has been called**: the request shapes
-follow each provider's documentation, and a provider that changes its API will show up as a failed
-**Test**.
+The automated suites use loopback stand-ins for Anthropic-shaped, OpenAI-shaped and Ollama-shaped APIs
+(the Ollama one on `127.0.0.2`), a webhook receiver and an SMTP server. **No real AI provider, Ollama
+server, self-hosted model or PSA has been called**: the request shapes follow each one's
+documentation, and a server that changes its API will show up as a failed **Test**. The
+per-customer refusal on the ClientSt0r summary and ticket-analysis paths is checked statically
+(§266), not yet by an end-to-end run.

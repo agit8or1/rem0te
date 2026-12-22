@@ -4478,6 +4478,7 @@ async function combo(browser, f, vp, theme) {
       const page = await signIn(c, f.admin.email, label, theme);
       await effectivePermissionsUi(page, f, vp, theme, label);
       await installDetectUi(page, f, vp, theme, label);
+      await localAiUi(page, f, vp, theme, label);
     } finally { await c.close(); }
     return;
   }
@@ -4618,6 +4619,7 @@ async function combo(browser, f, vp, theme) {
     await remoteAccessUi(page, f, vp, theme, label);
     await effectivePermissionsUi(page, f, vp, theme, label);
     await installDetectUi(page, f, vp, theme, label);
+    await localAiUi(page, f, vp, theme, label);
     await updatesPageUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
     if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
@@ -8487,6 +8489,56 @@ async function installDetectUi(page, f, vp, theme, label) {
   await go(page, `/endpoints/${f.main.id}?tab=software`);
   await page.getByTestId('mon-software').waitFor({ timeout: 15_000 }).catch(() => {});
   check(await page.getByTestId('install-observations').count() === 0, `${label}: switched off, a device draws no install observations`);
+}
+
+/**
+ * 0.263 (§266): Administration → AI's Local AI servers card, always there
+ * for a Platform Admin; the Customers card drawn only once a provider is
+ * configured (nothing that cannot work is drawn); axe on both states. The
+ * configured state is written straight to the database for this section
+ * (Ollama on a listed 127.0.0.2 endpoint, switched off, so no other section
+ * sees an Ask AI button) and removed afterwards. Nothing is sent to a model.
+ */
+async function localAiUi(page, f, vp, theme, label) {
+  await go(page, '/settings/ai');
+  await page.getByTestId('ai-local-endpoints').waitFor({ timeout: 15_000 }).catch(() => {});
+  const card = await page.getByTestId('ai-local-endpoints').innerText().catch(() => '');
+  check(/Local AI servers/.test(card) && /No local AI servers are listed/.test(card) && /metadata/.test(card), `${label}: Local AI servers is offered, empty, and says metadata addresses are always refused`, card.slice(0, 300));
+  check(await page.getByLabel('Server address').count() === 1 && await page.getByLabel('Name').count() >= 1, `${label}: its fields are labelled`);
+  check(await page.getByTestId('ai-customer-policy').count() === 0, `${label}: with no provider configured, no Customers card is drawn`);
+  const port = 4799;
+  const ep = await prisma.aiLocalEndpoint.create({ data: { scheme: 'http', host: '127.0.0.2', port, addresses: ['127.0.0.2'], label: `${TAG} GPU box`, createdById: f.admin.id } });
+  await prisma.aiSettings.create({ data: { id: 'singleton', enabled: false, provider: 'ollama', model: 'llama3.1:8b', baseUrl: `http://127.0.0.2:${port}`, authStyle: 'bearer', updatedById: f.admin.id } });
+  await prisma.aiCustomerPolicy.create({ data: { customerId: f.B.id, enabled: false, updatedById: f.admin.id } });
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await hydrated(page); await settled(page);
+    await page.getByTestId('ai-customer-policy').waitFor({ timeout: 15_000 }).catch(() => {});
+    const list = await page.getByTestId('ai-local-endpoints').innerText().catch(() => '');
+    check(list.includes(`http://127.0.0.2:${port}`) && /in use/.test(list) && /resolves only to 127\.0\.0\.2/.test(list), `${label}: the listed endpoint shows its origin, its addresses and that the provider uses it`, list.slice(0, 300));
+    const pol = await page.getByTestId('ai-customer-policy').innerText().catch(() => '');
+    check(pol.includes(f.A.name) && pol.includes(f.B.name) && /AI off/.test(pol) && /AI on/.test(pol), `${label}: Customers lists each customer with AI on or off in words`, pol.slice(0, 300));
+    check(await page.getByLabel(`AI setting for ${f.B.name}`).inputValue().catch(() => '') === 'off' && await page.getByLabel(`AI setting for ${f.A.name}`).inputValue().catch(() => '') === 'inherit',
+      `${label}: Birch is set off, Acme inherits the default`);
+    check(await page.getByLabel('Ollama address').inputValue().catch(() => '') === `http://127.0.0.2:${port}`, `${label}: the provider form shows the Ollama address`);
+    // axe on the configured state, a different page state from the one go() scanned.
+    const key = `${page.context().a11yCombo ?? 'other'} /settings/ai#configured`;
+    if (!A11Y_OFF && page.context().a11yCombo !== null && !(key in a11yObserved)) {
+      a11yObserved[key] = {};
+      const found = await scanPage(page).catch((e) => { check(false, `axe: ${key} could be scanned`, e.message); return null; });
+      if (found) {
+        a11yScans++;
+        for (const v of found) a11yObserved[key][v.id] = v.nodes;
+        if (!A11Y_WRITE) { const { problems } = compare(key, found, a11yBase); check(problems.length === 0, `axe: ${key} has no violation beyond the baseline`, problems.join('\n      ')); }
+      }
+    }
+    await noSideScroll(page, `${label} AI settings (configured)`);
+    await cleanCheck(page, `${label} AI settings (configured)`);
+  } finally {
+    await prisma.aiCustomerPolicy.deleteMany({ where: { customerId: f.B.id } });
+    await prisma.aiSettings.deleteMany({ where: { id: 'singleton' } });
+    await prisma.aiLocalEndpoint.deleteMany({ where: { id: ep.id } });
+  }
 }
 
 /**

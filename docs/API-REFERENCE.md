@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **969** of them across
+integration, under `/api/integration/v1`). There are **976** of them across
 **167** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -129,6 +129,7 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/ai/status` | signed in | — |
 | `POST` | `/api/v1/endpoints/:id/ai/explain` | signed in, throttled | — |
+| `GET` | `/api/v1/endpoints/:id/ai/policy` | signed in, throttled | — |
 | `POST` | `/api/v1/endpoints/:id/ai/preview` | signed in, throttled | — |
 
 ## Ai aisettings
@@ -139,6 +140,12 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/ai/settings` | Platform Admin | — |
 | `PUT` | `/api/v1/ai/settings` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/ai/settings/customer-policy` | Platform Admin | — |
+| `PUT` | `/api/v1/ai/settings/customer-policy/customers/:customerId` | Platform Admin, throttled | — |
+| `PUT` | `/api/v1/ai/settings/customer-policy/default` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/ai/settings/local-endpoints` | Platform Admin | — |
+| `POST` | `/api/v1/ai/settings/local-endpoints` | Platform Admin, throttled | — |
+| `DELETE` | `/api/v1/ai/settings/local-endpoints/:id` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/ai/settings/test` | Platform Admin, throttled | — |
 
 ## Alert quality

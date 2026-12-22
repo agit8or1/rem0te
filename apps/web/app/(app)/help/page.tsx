@@ -2208,6 +2208,16 @@ const SECTIONS: Section[] = [
           <Link href="/docs/ai-and-tickets" className="underline text-foreground">AI and tickets</Link>.
         </p>
         <p>
+          From 0.263 Ask AI can use <strong className="text-foreground">your own model</strong> instead of a cloud provider:
+          Ollama, or a vLLM or LM Studio server with an OpenAI-style API, on this server or your own network. A Platform
+          Admin first lists its address under{' '}
+          <Link href="/settings/ai" className="underline text-foreground">Administration → AI → Local AI servers</Link>. Only
+          private or loopback addresses can be listed, and cloud metadata and link-local addresses never can. Every call goes only
+          to an address listed for it. The same page sets <strong className="text-foreground">AI per customer</strong>: on, off,
+          or the default. With AI off for a customer, nothing about its devices is sent to any AI, and the Ask AI button says why.
+          See <Link href="/docs/ai-and-tickets" className="underline text-foreground">AI and tickets</Link>.
+        </p>
+        <p>
           From 0.28, writes can be <strong className="text-foreground">paused</strong> while an incident is looked at:
           approved actions, remote connections, agent updates and integrations — and, from 0.34, outbound email — for every customer or for one. A red
           strip at the top of the page says what is stopped and why; a refused click says <em>CONTAINED</em>. A Customer

@@ -212,11 +212,13 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
     },
   },
   AiController: {
-    why: 'status says only whether AI is configured; explain and preview check scope and the entry\'s capability before reading it (§41).',
+    why: 'status says only whether AI is configured; explain and preview check scope and the entry\'s capability before reading it (§41); policy checks scope on the device before naming its customer\'s AI setting (§266).',
     routes: {
       status: 'signed-in',
       explain: 'service',
       preview: 'service',
+      // 0.263 (§266): scope on the device, then its customer's AI setting.
+      policy: 'service',
     },
   },
   AlertQualityController: {
