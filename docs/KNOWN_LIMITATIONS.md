@@ -32,7 +32,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
-## Planned (19)
+## Planned (18)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -50,7 +50,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | dynamic baselines | No learned or statistical baseline anywhere in monitoring/; all thresholds are static. Flapping is handled only by fixed hysteresis. |  |
 | P6 | SNMP | No SNMP polling or traps. Planned as mon.snmp-network. | Network devices to test against. |
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network. | Lab network devices. |
-| P6 | approved auto-remediation | Alert-triggered remediation is designed (signer-approved remediation policy) but not built. | Scheduled runs proven on real devices first (owner's gate). |
 | P7 | Windows LAPS | Neither Windows LAPS status reading nor Rem0te-managed rotation exists. The design mentions reading LAPS policy keys, which is not built either. | Owner decision D4. |
 | P10 | drag-drop widgets | Dashboard panels can be shown or hidden per person (0.101); no dragging. |  |
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
@@ -152,7 +151,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (143)
+## Simulated only (144)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -252,7 +251,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | maintenance suppression | Maintenance windows hold notification (alerts still recorded) and restart the escalation clock at window end; kept separate from containment (§17). No roadmap item grades monitoring suppression on its own. |  |
 | P6 | duplicate suppression | One open alert per rule+device key, event fingerprints, require_count/require_repeats quality rules, and a "duplicate" false-positive reason. |  |
 | P6 | escalation | Multi-level notification policies with severity-based delays, claimed by compare-and-set so two sweepers never double-send. Email/webhook delivery only proven to loopback SMTP. | A real SMTP relay and on-call recipients. |
-| P6 | recovery | Alerts auto-resolve when the monitor reads normal (with hysteresis) and notify the levels already reached. No recovery action (that is au.remediation, future). |  |
+| P6 | recovery | Alerts auto-resolve when the monitor reads normal (with hysteresis) and notify the levels already reached. Recovery actions are remediation rules (au.remediation, 0.266), off by default per customer. |  |
 | P6 | grouping | Two grouping kinds: site outage and mass security-policy drift. No general correlation/grouping rules across other monitor kinds. |  |
 | P6 | customer-specific policies | Monitors at customer (business), site, group and device scope with deterministic precedence; quality rules also scoped per customer. |  |
 | P6 | templates | Workstation/Server/Critical-infrastructure profiles, backup-agent templates and a recommended set, each applied after preview and confirmation. |  |
@@ -262,6 +261,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | policy inheritance | Device > group (priority) > site > customer > global precedence for monitors, client updates and KB holds; security policies add device type and OS; Linux maintenance adds tag. Effective-policy views name the winning source. Windows patch policies are company-wide or named per device, not inherited by group or site (pm.patch-policy-group-assignment). Corrected in 0.265, which earlier listed patch policies here. |  |
 | P6 | customer overrides | Customer/site/group/device-scope rules and KB holds override wider ones; effective view shows the winning override. |  |
 | P6 | output redaction | Agent caps and redacts each stream, and the server decodes, re-redacts and re-caps (control chars, profile paths, long opaque tokens). Pattern-based, not secret-aware. |  |
+| P6 | approved auto-remediation | Remediation rules: a closed catalog action when a monitor fires, approved once on the signer at the action's tier; the signer signs each plan only inside the rule and counts cooldown and limits from its own ledger. Off by default per customer, dry run first; maintenance windows, containment, blackouts and offboarding stop it; success only when the monitor clears, then escalation. Not run on a real Windows computer. | A real Windows computer (au.remediation-real-machine). |
 | P6 | automation can't exceed the operator's scope | Each occurrence goes through ActionsService.createPlan as the author with scope, access level, containment and readiness checks; proven against scratch stacks only. |  |
 | P7 | encryption compliance | Critical, non-exceptable encryption controls on all three OSes feed scores and audit-mode policy compliance. docs/security-center.md states findings have "never run on real Windows", which contradicts sec.baseline-lab. | Real encrypted Macs/Linux hosts. |
 | P7 | installed-app lifecycle | 0.242: vendor end-of-support dates for Office 2010-2024/LTSC, SQL Server 2012-2025, .NET (Core) runtimes, Python, Node.js and PHP on Windows, matched against the stored software inventory by name and version; ended, ending within 90 days, supported (vendor date) or unknown, per device (Security tab) and across the fleet (Vulnerabilities, End of support). An unrecognised program is never called supported; Linux and macOS are not assessed. Tested on synthetic inventories only; the name patterns were never read from a managed fleet. No Adobe, Java or Microsoft 365 Apps dates (sec.app-lifecycle-coverage). 0.251 (sec.app-lifecycle-exports): CSV and JSON exports of the fleet view with its filters and scope, schedulable by email, and an Application end of support section in the Security & Compliance PDF; Unknown stays Unknown in every format. Exercised on a scratch database with synthetic inventories only. Lifecycle reporting, not vulnerability management or EDR. | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |

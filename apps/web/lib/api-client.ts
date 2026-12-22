@@ -1718,6 +1718,28 @@ export const automationApi = {
   runPreview: (id: string) => api.get(`/automation/schedules/${id}/preview`),
 };
 
+// 0.266 (§269): automatic remediation. Rules are approved on the approval
+// signer; nothing here approves or runs anything. Creating a rule, going live
+// and turning a customer on may answer STEP_UP_REQUIRED (automation.policy).
+export interface RemediationCreateInput {
+  businessId: string; name: string; reason: string;
+  trigger: { monitorKey: string | null; kinds: string[]; minSeverity: 'INFO' | 'WARNING' | 'CRITICAL' };
+  scope: { kind: 'business' } | { kind: 'site'; siteId: string } | { kind: 'group'; groupId: string } | { kind: 'computers'; endpointIds: string[] };
+  workstationsOnly: boolean;
+  task: { kind: 'spooler_start' } | { kind: 'service'; service: string; displayName: string; op: 'start' | 'restart' } | { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number };
+  limits: { cooldownMinutes: number; maxAttemptsPerAlert: number; maxPerHour: number; maxPerDevicePerDay: number };
+  verifyMinutes: number; expiresInDays: number;
+}
+export const remediationApi = {
+  list: (businessId?: string | null) => api.get('/automation/remediation-rules', bq(businessId)),
+  get: (id: string) => api.get(`/automation/remediation-rules/${encodeURIComponent(id)}`),
+  create: (body: RemediationCreateInput) => api.post('/automation/remediation-rules', body),
+  mode: (id: string, mode: 'dry_run' | 'live') => api.post(`/automation/remediation-rules/${encodeURIComponent(id)}/mode`, { mode }),
+  revoke: (id: string, reason: string) => api.post(`/automation/remediation-rules/${encodeURIComponent(id)}/revoke`, { reason }),
+  setEnabled: (businessId: string, enabled: boolean) => api.post('/automation/remediation-settings', { businessId, enabled }),
+  forAlert: (alertId: string) => api.get(`/automation/remediation-attempts/alert/${encodeURIComponent(alertId)}`),
+};
+
 // 0.172 (§162): previews of an approved template (a catalog action) before
 // anyone requests it. A preview creates no plan, asks the signer to sign
 // nothing and writes nothing.

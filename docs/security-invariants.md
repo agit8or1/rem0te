@@ -9837,4 +9837,61 @@ collected. Tested by `unit-event-log-search.mjs` (CI),
 not given a computer, a technician whose grant lacks the capability) and the
 browser suite's `eventLogSearchUi` (axe).
 
+§269 (0.266) is automatic remediation (`au.remediation`;
+`docs/auto-remediation.md`). **A rule is a closed catalog action, never a
+command.** `actions/remediation-rule.ts` `RemediationTask` is a closed union
+of three: `windows.service.start@1` with `{service:"Spooler"}`,
+`windows.service.control@1` with a named service, its display name and `op`
+`start` or `restart` only (never stop, never a start type; the catalog's
+`serviceRefusal` refuses protected, Rem0te's own and RustDesk-stop services
+in the portal and in `validateRemediationDoc`), or `windows.script.run@1`
+of one allowlisted library version with fixed arguments. **Approved once, at
+the action's tier, on the signer.** The document goes to the approval signer
+(`POST /internal/v1/remediations`), which admits it with
+`admitRemediation` and approves it with passkeys on its own origin
+(`/approve/remediation/:id`). `remediationQuorum` needs
+`APPROVALS_REQUIRED[ruleRisk(doc)]` approvers who are not the author (and,
+for a script, did not write it): the catalog's own risk for the worst device
+the rule may name, so one for the Print Spooler on workstations only and two
+for anything else; customer sign-off where the signer requires it; none in
+direct mode, which stops counting when the business leaves it. There is no
+approve, edit or un-revoke route, and revocation is a write-once file. **The
+signer admits a remediation plan only inside the rule.**
+`signUnderRemediation` runs the ordinary `admitPlan` (catalog, mode,
+sign-off, allowlist) and then `evaluateRemediationPlan`: not revoked or
+expired, the stored approval verifies and still meets the quorum, exactly the
+action id, version and canonical parameters (and script block), the plan
+names this rule and digest and nothing else, requested on the author's
+behalf through the portal as a technician, one computer of the rule's
+business (a named computer by its enrolled identity; a workstation-only
+rule only a workstation), the plan's risk the catalog's for that computer
+and no higher than the rule's, the alert the portal names matches the
+trigger, valid from now for at most an hour; and, **from the signer's own
+ledger, never the portal's**: no open plan for that computer, the cooldown,
+the rule's hourly limit, the computer's daily limit and the attempts per
+alert. Its pauses refuse every plan. What it cannot know it says on the
+approval page: whether the alert is real, and site or group membership.
+**The portal's safety rules come first.** `AutoRemediationService` acts
+only for a customer whose `AutoRemediationSetting` is on (no row is off,
+nothing runs, not even a dry run); a new rule is a dry run that asks for
+nothing; live needs the rule ACTIVE and a fresh sign-in. Before asking it
+skips a device being offboarded (not ACTIVE, or a live agent removal), a
+maintenance window, the `actions` containment pause, a blackout, a site
+outage, an offline device, the cooldown and the limits, each recorded once
+per alert, rule and reason; then it asks through `ActionsService.createPlan`
+as the author, so scope, access level, containment and one-at-a-time apply
+again. At delivery `policyNotInForce` refuses the plan unless the rule is
+still ACTIVE and live, so a revoked rule, or one put back to a dry run,
+reaches no device even with a plan already signed. **Success is the monitor clearing.** An attempt is `cleared` only when
+the monitor resolved the alert (`resolvedById` null) after the action's
+result and within the rule's verification window; otherwise "remediation
+did not clear the alert". After the rule's attempts it escalates: the alert
+stays open with the attempts listed on it. Migration 0214's checks keep a
+note at attempt 0 and a run carrying its plan, with one run per attempt
+number. Tested by `unit-auto-remediation.mjs` (CI; the evaluator's refusals
+one by one and the signer in-process) and `e2e-auto-remediation.mjs`
+(`run-e2e.sh`: the monitoring sweep, the signer and the agent's real
+verifier and executor over a simulated service manager).
+**No real Windows computer has been remediated through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

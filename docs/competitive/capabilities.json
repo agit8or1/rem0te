@@ -4106,7 +4106,7 @@
     "engine.ts clear hysteresis",
     "e2e-monitoring.mjs (CI)"
    ],
-   "notes": "Alerts auto-resolve when the monitor reads normal (with hysteresis) and notify the levels already reached. No recovery action (that is au.remediation, future).",
+   "notes": "Alerts auto-resolve when the monitor reads normal (with hysteresis) and notify the levels already reached. Recovery actions are remediation rules (au.remediation, 0.266), off by default per customer.",
    "blocker": null
   },
   {
@@ -4381,16 +4381,17 @@
    "phase": "P6",
    "area": "Automation",
    "capability": "approved auto-remediation",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: au.remediation (not_started, future: \"deferred in 0.95 until scheduled runs are proven on real devices\")",
-    "docs/rmm-expansion-audit.md rows 7-8"
+    "roadmap: au.remediation (complete, automated, readiness none; 0.266, \u00a7269)",
+    "apps/api/src/actions/remediation-rule.ts; approval-signer/remediation.ts; auto-remediation/auto-remediation.service.ts",
+    "unit-auto-remediation.mjs (CI); e2e-auto-remediation.mjs (run-e2e.sh, simulated service manager)"
    ],
-   "notes": "Alert-triggered remediation is designed (signer-approved remediation policy) but not built.",
-   "blocker": "Scheduled runs proven on real devices first (owner's gate)."
+   "notes": "Remediation rules: a closed catalog action when a monitor fires, approved once on the signer at the action's tier; the signer signs each plan only inside the rule and counts cooldown and limits from its own ledger. Off by default per customer, dry run first; maintenance windows, containment, blackouts and offboarding stop it; success only when the monitor clears, then escalation. Not run on a real Windows computer.",
+   "blocker": "A real Windows computer (au.remediation-real-machine)."
   },
   {
    "id": "P6-automation-human-approval-for-sensitive-changes",

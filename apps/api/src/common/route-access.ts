@@ -274,6 +274,18 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       revoke: 'service',
     },
   },
+  AutoRemediationController: {
+    why: '0.266 (§269): AutoRemediationService checks scope and capability on every call: rules through scoped() (View devices, the customer, every named computer), the switch and new rules a Business Owner of that customer or a Platform Admin, an alert\'s attempts through the alert\'s own alertWhere.',
+    routes: {
+      list: 'service',
+      create: 'service',
+      setting: 'service',
+      forAlert: 'service',
+      detail: 'service',
+      mode: 'service',
+      revoke: 'service',
+    },
+  },
   BackupsController: {
     why: 'BackupsService.assetWhere scopes every read and the target writes check monitoring:configure (§91).',
     routes: {

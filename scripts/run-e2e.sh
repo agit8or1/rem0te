@@ -376,6 +376,9 @@ for t in blackouts kb-holds containment approved-action staged-patching maintena
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else skip "$t" 'RELEASE_BIN / ACTION_SIM not set'; fi
 done
+# Automatic remediation (0.266, §269): the monitoring sweep drives a failing monitor through a remediation rule, the signer and the agent's real verifier and executor (simulated service manager) until the monitor clears.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run auto-remediation node scripts/e2e-auto-remediation.mjs
+else skip auto-remediation 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Removing the agent from the console (0.250, §251): the simulator's removal over real directories, with its last report.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run agent-removal-console node scripts/e2e-agent-removal-console.mjs
 else skip agent-removal-console 'RELEASE_BIN / ACTION_SIM not set'; fi

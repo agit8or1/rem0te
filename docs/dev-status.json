@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.265.0",
+  "version": "0.266.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 614,
+    "items": 615,
     "development": 83,
     "testing": 45,
     "readiness": 8
   },
-  "tracked": 674,
-  "futureItems": 60,
-  "grades": 630,
+  "tracked": 676,
+  "futureItems": 61,
+  "grades": 631,
   "levels": {
     "implementation": {
-      "complete": 517,
+      "complete": 518,
       "substantial": 12,
       "partial": 5,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 441,
+      "automated": 442,
       "none": 122
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 563
+      "none": 564
     }
   },
   "builtUntested": [
@@ -97,6 +97,7 @@
     "au.schedules (windows)",
     "au.maintenance (windows)",
     "au.retry",
+    "au.remediation",
     "au.dynamic-policies",
     "sec.containment",
     "auth.login-prehydration-submit",
@@ -689,8 +690,12 @@
       "reason": "Deferred from 0.111: the starter set is added once per name and never changed, so a later release that improves a starter script does not reach an install that already has it. Shipping one as a new version in review needs its own design (who is its author, and what if the MSP edited it)."
     },
     {
-      "id": "au.remediation",
-      "reason": "Roadmap 2b, deferred in 0.95 until scheduled runs are proven on real devices."
+      "id": "au.remediation-script-picker",
+      "reason": "Found in 0.266: a script rule is made through the API (POST /automation/remediation-rules, task kind script); the console's form offers the service and Print Spooler actions only. The signer and portal rules are the same either way."
+    },
+    {
+      "id": "au.remediation-real-machine",
+      "reason": "Found in 0.266: this host has no Windows machine; the service restart and the monitor clearing ran only against the agent's real code over a simulated service manager. Needs a lab run."
     },
     {
       "id": "sec.review",
@@ -971,9 +976,9 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 9,
-      "development": 75,
-      "testing": 44,
+      "items": 10,
+      "development": 77,
+      "testing": 45,
       "readiness": 5
     },
     {
@@ -1679,6 +1684,19 @@
     },
     {
       "id": "au.remediation",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "au.remediation-script-picker",
+      "area": "automation",
+      "scope": "future"
+    },
+    {
+      "id": "au.remediation-real-machine",
       "area": "automation",
       "scope": "future"
     },

@@ -13,6 +13,7 @@ import { apiError } from '@/components/security-controls/shared';
 import { ReportFalsePositiveButton } from '@/components/monitoring/false-positive-dialog';
 import { EntryActions } from '@/components/endpoints/ai-ticket-actions';
 import { StatusBadge } from '@/components/common/status-badge';
+import { AlertRemediationAttempts } from '@/components/automation/remediation-ui';
 
 /** Alert rows, badges and the expandable detail — shared by /alerts and the computer page (0.29). */
 
@@ -89,6 +90,8 @@ const EVENT_LABEL: Record<string, string> = {
   ticketed: 'Ticket opened in the PSA', ticket_failed: 'PSA ticket not sent',
   reclassified: 'Reclassified',
   false_positive_reported: 'Reported as a false positive',
+  // 0.266 (§269): automatic remediation.
+  remediation_attempt: 'Automatic remediation started', remediation_outcome: 'Automatic remediation finished', remediation_escalated: 'Automatic remediation gave up: left for a person',
 };
 
 /**
@@ -269,6 +272,7 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
           <pre className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify(data.rule.params, null, 2)}</pre>
         </div>
       )}
+      <AlertRemediationAttempts alertId={id} />
       {data.children.length > 0 && (
         <div>
           <div className="mb-1 text-xs font-medium text-muted-foreground">{data.kind === 'SECURITY_POLICY_DRIFT_GROUP' ? 'Devices grouped under this alert, each with its own alert' : 'Devices in this outage'} ({data.children.length})</div>
@@ -286,6 +290,7 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
               {e.type === 'ticketed' && typeof e.detail?.ref === 'string' && <>: {e.detail.ref}</>}
               {e.type === 'ticket_failed' && typeof e.detail?.status === 'string' && <>: {e.detail.status}{typeof e.detail?.retryAt === 'string' ? `, retry at ${fmt(e.detail.retryAt)}` : ', not retried'}</>}
               {e.type === 'false_positive_reported' && typeof e.detail?.reason === 'string' && <>: {String(e.detail.reason).replace(/_/g, ' ')}{e.detail.recommendPrevent ? ', recommending prevention' : ''}</>}
+              {e.type === 'remediation_outcome' && typeof e.detail?.outcome === 'string' && <>: attempt {String(e.detail.attempt)}, {String(e.detail.outcome).replace(/_/g, ' ')}</>}
               {e.type === 'reclassified' && typeof e.detail?.from === 'string' && <>: {String(e.detail.from).toLowerCase()} → {e.detail.to ? String(e.detail.to).toLowerCase() : 'closed (harmless)'}{typeof e.detail.class === 'string' ? ` (${CLASS_LABEL[e.detail.class as AlertClass] ?? e.detail.class})` : ''}</>}
               {Array.isArray(e.detail?.results) && <> → {(e.detail.results as { label: string; ok: boolean; status: string }[]).map((r) => `${r.label} ${r.ok ? '✓' : `✗ ${r.status}`}`).join(', ') || 'no destination for this severity'}</>}
             </li>

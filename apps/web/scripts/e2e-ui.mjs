@@ -65,6 +65,10 @@
  * updates with its devices and setting editor, with axe in every combination.
  * 0.261: Linux reboots, restarts, rings and the reboot policy (linuxRebootsUi;
  * renamed at integration from linuxMaintenanceUi, which 0.260 also named).
+ * 0.266 (§269): remediation rules (autoRemediationUi): Automation → Remediation
+ * rules with the customer's switch and a rule, no New rule while the approval
+ * signer cannot take one, the rule's page with its attempts in words, and the
+ * alert detail's Automatic remediation section; axe on each.
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -4012,6 +4016,101 @@ async function sessionRecordingsUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.266 (§269): remediation rules. A rule and an alert with its attempts are
+ * written directly (this suite's API has no approval signer, so nothing can be
+ * proposed or approved here; e2e-auto-remediation proves that path). The list
+ * shows the customer's switch and the rule; New rule is not drawn while the
+ * signer cannot take one, and the page says why; the rule's page lists every
+ * attempt in words; the alert's detail shows its attempts. Nothing is asked of
+ * the server that changes anything. axe on each.
+ */
+async function autoRemediationUi(browser, f, vp, theme, label) {
+  const ruleId = randomBytes(16).toString('hex');
+  const now = Date.now();
+  await prisma.autoRemediationRule.deleteMany({ where: { customerId: f.A.id } });
+  await prisma.monitorAlert.deleteMany({ where: { endpointId: f.main.id, ruleKey: 'svc-spooler-ui' } });
+  const doc = {
+    schema: 'rem0te-remediation-rule/1', ruleId, name: `${TAG} Restart the spooler`, businessId: f.A.id, businessName: f.A.name,
+    trigger: { monitorKey: 'svc-spooler-ui', kinds: [], minSeverity: 'WARNING' }, scope: { kind: 'business' }, workstationsOnly: false,
+    task: { kind: 'service', params: { service: 'Spooler', displayName: 'Print Spooler', op: 'restart' } },
+    limits: { cooldownMinutes: 30, maxAttemptsPerAlert: 2, maxPerHour: 5, maxPerDevicePerDay: 4 }, verifyMinutes: 10,
+    createdAt: new Date(now - 3_600_000).toISOString(), expiresAt: new Date(now + 29 * 86_400_000).toISOString(),
+    createdBy: { userId: f.owner.id, name: 'UI owner' }, reason: 'The spooler stops after driver updates',
+  };
+  await prisma.autoRemediationRule.create({ data: {
+    id: ruleId, tenantId: f.tenant.id, customerId: f.A.id, name: doc.name, taskKind: 'service', monitorKey: 'svc-spooler-ui', document: doc, digest: 'd'.repeat(64),
+    status: 'ACTIVE', mode: 'live', approvalUrl: 'http://127.0.0.1:9/approve/remediation/none', approvals: [{ name: 'Olivia', role: 'approver', at: new Date(now - 3_000_000).toISOString() }, { name: 'Quinn', role: 'approver', at: new Date(now - 2_900_000).toISOString() }],
+    expiresAt: new Date(doc.expiresAt), createdById: f.owner.id,
+  } });
+  const alert = await prisma.monitorAlert.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, endpointId: f.main.id, ruleKey: 'svc-spooler-ui', kind: 'SERVICE_STOPPED', dedupKey: `svc-spooler-ui|${f.main.id}|${sfx}`, severity: 'WARNING',
+    state: 'OPEN', title: `${f.main.name}: service Spooler is stopped`, detail: { service: 'Spooler', status: 'Stopped' }, firstSeenAt: new Date(now - 1_800_000), lastSeenAt: new Date(now - 60_000),
+  } });
+  const jobA = randomBytes(16).toString('hex'), jobB = randomBytes(16).toString('hex');
+  await prisma.autoRemediationAttempt.createMany({ data: [
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 0, state: 'dry_run', code: 'would_run', message: `Dry run: would restart the Windows service Spooler ("Print Spooler") on ${f.main.name} (attempt 1 of 2). Nothing was run.`, createdAt: new Date(now - 1_700_000) },
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 1, state: 'not_cleared', code: 'still_open', message: 'Remediation did not clear the alert: the monitor still reported the problem 10 minute(s) after the action.', jobId: jobA, resultAt: new Date(now - 1_500_000), verifyBy: new Date(now - 900_000), finishedAt: new Date(now - 890_000), createdAt: new Date(now - 1_600_000) },
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 2, state: 'not_cleared', code: 'still_open', message: 'Remediation did not clear the alert: the monitor still reported the problem 10 minute(s) after the action.', jobId: jobB, resultAt: new Date(now - 600_000), verifyBy: new Date(now - 60_000), finishedAt: new Date(now - 50_000), createdAt: new Date(now - 700_000) },
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 0, state: 'escalated', code: 'escalated', message: `Automatic remediation tried 2 time(s) on ${f.main.name} and did not clear the alert. It is left for a person.`, createdAt: new Date(now - 40_000) },
+  ] });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} remediation`;
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, remediation)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() === 'POST' && /\/api\/v1\/automation\/remediation/.test(q.url())) writes.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    await go(page, '/automation/remediation');
+    const list = page.getByTestId('remediation-list');
+    await list.waitFor({ timeout: 20_000 }).catch(() => {});
+    const lt = await text(list);
+    check(lt.includes(`${TAG} Restart the spooler`) && /Approved/.test(lt) && /Live/.test(lt) && /0 cleared · 2 did not · 1 dry run/.test(lt), `${L}: the rule is listed with its standing, its mode and its attempts in words`, lt.slice(0, 400));
+    const sw = page.getByTestId('remediation-switch');
+    check(await sw.isVisible() && await sw.getAttribute('data-enabled') === '0' && /Off by default/.test(await text(sw)) && await page.getByTestId('remediation-turn-on').isVisible(), `${L}: the customer's switch says Off, off by default, and the owner may turn it on`, await text(sw));
+    check(await page.getByTestId('remediation-not-ready').isVisible() && (await page.getByTestId('remediation-new').count()) === 0, `${L}: with no approval signer, New rule is not drawn and the page says why`, await text(page.getByTestId('remediation-not-ready')));
+    await axe('the remediation rules list');
+    if (vp === 'phone') await noSideScroll(page, `${L} list`);
+    await cleanCheck(page, `${L} list`);
+
+    await go(page, `/automation/remediation/${ruleId}`);
+    const det = page.getByTestId('remediation-rule');
+    await det.waitFor({ timeout: 20_000 }).catch(() => {});
+    const dt = await text(det);
+    check(/Restart the Windows service Spooler/.test(dt) && /When the monitor "svc-spooler-ui" is open at warning severity or above/.test(dt) && /approved by Olivia, Quinn/.test(dt), `${L}: the rule's page says when, what and who approved it`, dt.slice(0, 500));
+    check(/remediation is off for/.test(await text(page.getByTestId('remediation-business-off'))), `${L}: it says the customer has automatic remediation off, so the rule does nothing`);
+    const at = await text(page.getByTestId('remediation-attempts'));
+    check(/Dry run: would have run/.test(at) && (at.match(/Did not clear the alert/g) ?? []).length === 2 && /Left for a person/.test(at) && /#1/.test(at) && /#2/.test(at), `${L}: every attempt is listed, each state a word`, at.slice(0, 600));
+    check(await page.getByTestId('remediation-dry-run').isVisible() && await page.getByTestId('remediation-revoke').isVisible(), `${L}: the owner may switch it back to a dry run or revoke it`);
+    await axe('a remediation rule');
+    await page.getByTestId('remediation-revoke').click();
+    check(await page.getByTestId('remediation-revoke-confirm').isDisabled(), `${L}: revoking needs a reason first`);
+    await axe('the revoke prompt');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    if (vp === 'phone') await noSideScroll(page, `${L} rule`);
+    await cleanCheck(page, `${L} rule`);
+
+    await go(page, `/alerts?alert=${alert.id}`);
+    const sect = page.getByTestId('alert-remediation');
+    await sect.waitFor({ timeout: 20_000 }).catch(() => {});
+    const st = await text(sect);
+    check(/Automatic remediation/.test(st) && /Left for a person/.test(st) && /never because the action finished/.test(st) && st.includes(`${TAG} Restart the spooler`), `${L}: the alert's detail lists its attempts and the rule`, st.slice(0, 400));
+    await axe('the alert\'s automatic remediation');
+    check(writes.length === 0, `${L}: nothing was asked of the server`, writes.join(', '));
+    await shot(page, `${label}-remediation`);
+    await cleanCheck(page, `${L} alert`);
+  } finally {
+    await ctx.close();
+    await prisma.autoRemediationRule.deleteMany({ where: { id: ruleId } });
+    await prisma.monitorAlert.deleteMany({ where: { id: alert.id } });
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -4693,6 +4792,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'recordings') { await sessionRecordingsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=third-party (debugging, 0.264): only the device's third-party card and Patching → Third-party updates; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'third-party') { await thirdPartyUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -4782,6 +4883,7 @@ async function combo(browser, f, vp, theme) {
     await linuxRebootsUi(browser, f, vp, theme, label);
     await sessionRecordingsUi(browser, f, vp, theme, label);
     await thirdPartyUi(browser, f, vp, theme, label);
+    await autoRemediationUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

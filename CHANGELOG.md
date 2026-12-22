@@ -5,6 +5,60 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.266.0] — 2026-12-22 · *Salve*
+
+**Automatic remediation: fix a known problem automatically when a monitor fires (§269, `au.remediation`).** A comparison page that reads `docs/roadmap.json` listed Rem0te as "Planned" for automatic remediation: `au.remediation` had been future scope since 0.95. A remediation rule now says *when this monitor (or an alert of these kinds, at least this severity) is open on a device in this scope, run this catalog action with these exact parameters*. Find it under **Automation → Remediation rules**; an alert's detail lists every attempt made on it. `docs/auto-remediation.md` is the new page.
+
+**Why it is built this way.** Everything that changes a device already goes through the signed-plan path, and automation schedules (0.58) already let the approval signer sign plans on its own under a document people approved once. A remediation rule is a third such document (`rem0te-remediation-rule/1`, `actions/remediation-rule.ts`, on the signer's allowed file list). Nothing here is a second way to run anything: each remediation is an ordinary signed plan, and the agent verifies it like any other. The agent needed no change.
+
+**A rule** (`AutoRemediationRule`, migration 0214).
+
+- **Trigger:** a monitor key, up to five alert kinds, or both, at a minimum severity. A site outage is never a trigger: it has no device.
+- **Scope:** the whole customer, a site, a device group, or up to 25 named devices bound to their enrolled identity; *workstations only* narrows any of them.
+- **Action: closed, never a command.** One of `windows.service.start@1` (the Print Spooler), `windows.service.control@1` start or restart of one named service (never stop, never a startup type; the catalog's protected, own and RustDesk rules refuse the same services as the Services tab), or `windows.script.run@1` of one allowlisted library version with fixed arguments. The console's form offers the two service actions; a script rule is made through the API until the picker exists (`au.remediation-script-picker`). There is no "clear a temp folder" action in the catalog, so no rule can do it.
+- **Limits:** cooldown per device (5–1,440 minutes), attempts per alert (1–5), per hour for the rule (1–20), per device per day (1–12), a verification window (2–120 minutes) and an expiry of at most 90 days. There is no "never" for a rule that acts on its own.
+
+**Approval, without weakening the signer.** The signer gains `POST /internal/v1/remediations`, `GET …/:id`, `POST …/:id/revoke` and `POST …/:id/plans`, the passkey pages at `/approve/remediation/:id`, `capabilities.remediations: 1`, and `remediation list|revoke` on its CLI. There is no approve, edit or un-revoke route; a revocation is a write-once file.
+
+- **Tiers.** A rule needs `APPROVALS_REQUIRED[ruleRisk]` approvers: the catalog's own risk for the worst device the rule may name. That is one approver for the Print Spooler on workstations only and two for anything else. The author and anyone who wrote the script never count; customer sign-off and direct mode (§58) apply as for any plan.
+- **What the signer checks for each plan** (`signUnderRemediation`): the ordinary `admitPlan` first, then `evaluateRemediationPlan`.
+  - The rule's standing: not revoked or expired, its approval signature verifies, the quorum still holds.
+  - Exactly the rule's action, version, canonical parameters and script block; the plan names this rule and nothing else; requested on the author's behalf through the portal.
+  - One device of the rule's customer (a named device by identity; a workstation-only rule only a workstation), at the catalog's risk for it and no higher than the rule's.
+  - The alert the portal names matches the trigger; the plan starts now and lasts at most an hour.
+  - **From its own ledger, never the portal's word:** no open plan for that device, the cooldown, the hourly, daily and per-alert limits.
+- **What the signer cannot know, it says** on the approval page: whether the alert is real, and site or group membership. A compromised portal can at most ask for the approved action, with its parameters, on a device of that customer, at that rate.
+
+**Safety in the portal** (`AutoRemediationService`, one step of the monitoring sweep, so `MONITOR_SWEEP=off` stops it).
+
+- **Off by default per customer** (`AutoRemediationSetting`): with no row nothing happens, not even a dry run. Turning it on asks for a fresh sign-in (`automation.policy`); off does not.
+- **A dry run first.** A new rule records "Dry run: would restart …" and asks for nothing. Going live needs the rule ACTIVE on the signer and a fresh sign-in; back to a dry run does not. Revoked, rejected or expired rules fall back to a dry run.
+- **Before asking**, in order, each recorded once per alert, rule and reason (a repeat is counted, not added): a device being offboarded (not active, or an agent removal waiting, running, done or uncertain), a maintenance window, the `actions` containment pause, a blackout, a site outage, a device not online, the cooldown, the daily and hourly limits. Acknowledged alerts are left to the person who has them.
+- **Then** it asks through `ActionsService.createPlan` as the author, so scope, access level, containment, readiness and one-at-a-time all apply again.
+- **At delivery** the dispatch check (`policyNotInForce`) now knows remediation rules: a plan reaches a device only while its rule is ACTIVE and live. Before this line the check refused every plan naming a policy it did not know, which is how the first e2e run found it.
+
+**Success means the monitor cleared.** An action that exits 0 is not success. After the device's result the attempt waits for the monitor to resolve the alert itself within the verification window (`cleared`); otherwise it is "remediation did not clear the alert" (`not_cleared`), and an action that failed, was refused or expired is `failed`. After the rule's attempts it escalates: the alert stays open with the attempts listed in a `remediation_escalated` event, and its notification is looked at again at once.
+
+**Audit.** Eight new actions: `AUTO_REMEDIATION_SETTING_CHANGED`, `…_RULE_CREATED`, `…_RULE_UPDATED`, `…_RULE_REVOKED`, `…_TRIGGERED` (dry and live), `…_SKIPPED`, `…_OUTCOME`, `…_ESCALATED`. A signed plan is also an ordinary `ACTION_REQUESTED`, marked `remediation: true`.
+
+**Console.** *Automation → Remediation rules* (`/automation/remediation`): the customer's switch, the rules with their standing, mode and attempts, a form for a new rule, and each rule's page with the approval link, Go live, Back to a dry run, Revoke and every attempt. *New rule* is not drawn while the approval signer cannot take one; the page says why. The alert detail gains an *Automatic remediation* section, drawn only when a rule has looked at that alert. Every state is a `StatusBadge` with a word.
+
+**Tests.** `unit-auto-remediation.mjs` (CI) covers the closed document, the tiers, the trigger, every `evaluateRemediationPlan` refusal and the signer in-process: approval at both tiers, signing with the rule's approvers, the ledger, a pause, revocation, direct mode and the CLI. `e2e-auto-remediation.mjs` (`run-e2e.sh`, ports 5231–5233) has the monitoring sweep drive a failing `SERVICE_STOPPED` monitor through the rule, the signer and the agent's real verifier and executor (simulated service manager) until the monitor clears. It also covers off by default, the dry run, the cooldown (the portal and the signer's ledger), out of scope, escalation, a maintenance window, containment, a blackout, offboarding, a revoked rule, the alert's attempts and the audit. The browser suite gains `autoRemediationUi` with axe on each view.
+
+**Pinned lists changed (disclosed).** `build-approval-signer.mjs`'s allowed files gain `actions/remediation-rule.js`. The signer's capabilities gain `remediations: 1`. No catalog action, step-up key or route-access rule list changed beyond the new routes' own decorators.
+
+**Not proven.** No real Windows computer has been remediated through this: readiness none (`au.remediation-real-machine`).
+
+Owner decisions (2026-12-22, recommendations accepted): making rules and switching a customer on stay with Business Owners and Platform Admins; every rule expires within 90 days, with no never-expires option. Integration: built as §268 with migration 0207, renumbered to §269 and `0214_auto_remediation`; `au.remediation` keeps this release's title and grades over 0.265's rename ("Automatic remediation: alert-triggered fixes"), and `/automation/remediation` sits beside 0.264's `/patching/third-party` in the workspace mode routes. Fixed at integration: the release never added its new page to `docs/NAVIGATION_MIGRATION.md`, so `unit-nav-model.mjs` (CI) failed with "/automation/remediation is in the table"; the row is added. No code change.
+
+Also fixed at integration, in `e2e-route-object-scope.mjs` only: the release's four parameterised routes (a rule, its mode and revoke, and an alert's attempts) were not filled; the suite now builds the other customer's rule (awaiting approval, dry run) and a dry-run attempt on its alert, and sends validation-passing bodies. 1,131 passed, 0 failed.
+
+Also fixed at integration (per-commit CI): `check-terminology.mjs` refused "computer" in the rules page's explanation; it says "device".
+
+Roadmap: `au.remediation` (complete, automated; was future scope), `au.remediation-script-picker` (new, future), `au.remediation-real-machine` (new, future)
+
+---
+
 ## [0.265.0] — 2026-12-22 · *Cairn*
 
 **Comparison gaps reconciled in the roadmap, and one search across devices for the event records the server stores (§268).**

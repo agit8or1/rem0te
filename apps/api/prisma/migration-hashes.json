@@ -729,6 +729,10 @@
     {
       "name": "0213_event_log_search_audit",
       "sha256": "dcdf7ee03d253e2a957862215a42dfc4a90dcea227d42bf1cf84429de5fcf001"
+    },
+    {
+      "name": "0214_auto_remediation",
+      "sha256": "3c781ee8809203df038b02c830888256201bcfcbef2081cdc9edad928092a550"
     }
   ]
 }

@@ -1513,13 +1513,40 @@
     {
       "id": "au.remediation",
       "area": "automation",
-      "title": "Automatic remediation: alert-triggered fixes",
-      "docs": "docs/automation.md",
+      "title": "Automatic remediation: an approved catalog action when a monitor fires",
+      "docs": "docs/auto-remediation.md",
+      "release": "0.266.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-auto-remediation.mjs",
+        "apps/api/scripts/e2e-auto-remediation.mjs"
+      ],
+      "blockedBy": "A real Windows computer (au.remediation-real-machine).",
+      "note": "Built in 0.266 (§269, migration 0214); was future scope since 0.95 (Roadmap 2b). Remediation rules (Automation → Remediation rules): when a monitor key (or alert kinds) at a minimum severity is open on a device in scope (customer, site, device group, named devices; workstations only optional), run one closed catalog action: windows.service.start@1 (Spooler), windows.service.control@1 start|restart of a named service (never stop or start type; protected services refused) or windows.script.run@1 of one allowlisted version with fixed arguments (API only in the console for now: au.remediation-script-picker). Never a command. The document (actions/remediation-rule.ts) is approved once on the approval signer at the action's catalog tier (one approver for the Spooler on workstations only, two otherwise; direct mode as §58); the signer signs each remediation plan only inside the rule (action, params, one computer of the business or a named identity, risk, trigger, now, at most an hour) and counts the cooldown, per-hour, per-device-per-day and per-alert limits from its own ledger. Portal: off by default per customer (AutoRemediationSetting), dry run first (records what would run, asks nothing), live only once ACTIVE with a fresh sign-in; skips offboarding devices, maintenance windows, the actions containment pause, blackouts, site outages, offline devices, cooldown and limits, each recorded once per alert, rule and reason; asks through ActionsService.createPlan as the author. Success only when the monitor clears within the verification window after the action's result; otherwise 'remediation did not clear the alert'; after the attempts the alert stays open, escalated with them listed. Everything audited (8 actions). Evidence: unit-auto-remediation.mjs (CI) and e2e-auto-remediation.mjs (run-e2e.sh): the monitoring sweep drives a failing SERVICE_STOPPED monitor through the rule, the signer and the agent's real verifier and executor over a simulated service manager until the monitor clears; cooldown (portal and the signer's ledger), out of scope, escalation, maintenance window, containment, blackout, offboarding, revoked rule; plus the browser suite's section with axe. Nothing has run on a real Windows computer: readiness none."
+    },
+    {
+      "id": "au.remediation-script-picker",
+      "area": "automation",
+      "title": "Remediation rules: choose an approved library script in the console",
+      "docs": "docs/auto-remediation.md",
       "scope": "future",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "scopeReason": "Roadmap 2b, deferred in 0.95 until scheduled runs are proven on real devices."
+      "scopeReason": "Found in 0.266: a script rule is made through the API (POST /automation/remediation-rules, task kind script); the console's form offers the service and Print Spooler actions only. The signer and portal rules are the same either way."
+    },
+    {
+      "id": "au.remediation-real-machine",
+      "area": "automation",
+      "title": "Automatic remediation validated on a real Windows computer",
+      "docs": "docs/auto-remediation.md",
+      "scope": "future",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scopeReason": "Found in 0.266: this host has no Windows machine; the service restart and the monitor clearing ran only against the agent's real code over a simulated service manager. Needs a lab run."
     },
     {
       "id": "au.dynamic-policies",

@@ -178,7 +178,7 @@ statement until it has been.
 | 7 Daily digest (daily frequency on ReportSchedule), quiet hours, per-site notify policy | | planned | 0.55 |
 | 6 Customer health dashboard + P10 health contract (feature-flagged until ClientSt0r advertises it) | | planned | 1c |
 | 2a Scheduling for scripts/software (calendar one-time, recurring via signer-side pre-approved automation policies, modelled on patch policies) | 0.58 | shipped (§65, §71) | — |
-| 2b Alert-triggered automation (proposes plans; executes unattended only under a signer-approved automation policy with cooldown, dedup, max-runs, retry, escalation) | 0.81, 0.82 | planned ([audit](rmm-expansion-audit.md#roadmap) #7–#8) | 2a, 1a |
+| 2b Alert-triggered automation (proposes plans; executes unattended only under a signer-approved automation policy with cooldown, dedup, max-runs, retry, escalation) | 0.266 | built as remediation rules (§269, [auto-remediation.md](auto-remediation.md)); automated tests, simulated agent only | 2a, 1a |
 | 2c Built-in reviewed template library | 0.77, 0.78 | planned (audit #3–#4: read-only checks in the diagnostics catalog, writes through §39) | 2a |
 | 2d PowerShell 7 + interpreter reporting on Windows; Linux/macOS execution via the Go agent ported to those platforms (signed, verified), POSIX shell agent stays read-only | 0.75 (A1), 0.80 (A2), then A3–A5 | planned; Design A decided 2026-11-16 (shell agents stay read-only, §24/§32 unchanged) | 2a |
 | 3 File manager (signed, time-boxed, path-scoped file-session grant; chunked hashed transfers; `computers:files`) | | planned, design review first | 2d for Linux/macOS |

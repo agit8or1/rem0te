@@ -659,6 +659,15 @@ enum ActivityAction {
   POLICY_REVIEWED
   /// 0.188: an expiry or review reminder claimed for a signed policy.
   POLICY_EXPIRY_REMINDED
+  /// 0.266 (§269): automatic remediation — a customer's switch, a rule's life, each attempt and its outcome.
+  AUTO_REMEDIATION_SETTING_CHANGED
+  AUTO_REMEDIATION_RULE_CREATED
+  AUTO_REMEDIATION_RULE_UPDATED
+  AUTO_REMEDIATION_RULE_REVOKED
+  AUTO_REMEDIATION_TRIGGERED
+  AUTO_REMEDIATION_SKIPPED
+  AUTO_REMEDIATION_OUTCOME
+  AUTO_REMEDIATION_ESCALATED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -1059,6 +1068,10 @@ model Customer {
   backupJobs           BackupJob[]
   backupRecoveryPoints BackupRecoveryPoint[]
   restoreDrills        RestoreDrill[]
+
+  /// 0.266 (§269): automatic remediation — the customer's switch (off by default) and its rules.
+  autoRemediationSetting AutoRemediationSetting?
+  autoRemediationRules   AutoRemediationRule[]
 }
 
 model Site {
@@ -4059,6 +4072,8 @@ model MonitorAlert {
   falsePositiveReports AlertFalsePositiveReport[]
   /// 0.55: the automatic PSA ticket, at most one per alert (alertId is unique).
   autoTicket       MonitorAlertTicket?
+  /// 0.266 (§269): automatic remediation attempts for this alert (dry runs, skips, runs and their outcome).
+  remediationAttempts AutoRemediationAttempt[]
   /// 0.66: the classifier's decision (monitoring/classify.ts Classification)
   /// and the version that made it. Null on an alert raised before 0.66 until
   /// AlertQualityService reclassifies it (event alerts) or for ever (the
@@ -8158,4 +8173,100 @@ model ThirdPartyAutoRequest {
 
   @@unique([endpointId, curatedId, version, attempt])
   @@index([customerId, createdAt])
+}
+
+// ─── Automatic remediation (0.266, §269, au.remediation) ─────────────────────
+
+/// Whether automatic remediation acts for a customer. Off by default: a
+/// customer with no row is off, and nothing is evaluated for it — not even a
+/// dry run.
+model AutoRemediationSetting {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  enabled     Boolean  @default(false)
+  updatedById String
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+enum AutoRemediationRuleStatus {
+  AWAITING_APPROVAL
+  ACTIVE
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+/// One rule: its signed document (actions/remediation-rule.ts RemediationDoc),
+/// as proposed to the approval signer, and the portal's mirror of its status.
+/// `mode` is the portal's own narrowing switch: `dry_run` (the default) never
+/// asks the signer for anything and records what would have run; `live` asks,
+/// and only while the rule is ACTIVE on the signer.
+model AutoRemediationRule {
+  /// 32 hex: the document's ruleId.
+  id              String                    @id
+  tenantId        String?
+  customerId      String
+  customer        Customer                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name            String
+  taskKind        String
+  monitorKey      String?
+  document        Json
+  digest          String
+  status          AutoRemediationRuleStatus @default(AWAITING_APPROVAL)
+  mode            String                    @default("dry_run")
+  direct          Boolean                   @default(false)
+  approvalUrl     String
+  approvals       Json?
+  expiresAt       DateTime
+  createdById     String
+  revokedAt       DateTime?
+  revokedById     String?
+  revokeReason    String?
+  signerRevokedAt DateTime?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  attempts        AutoRemediationAttempt[]
+
+  @@index([customerId, status])
+  @@index([status])
+}
+
+/// What a rule did, or would have done, about one alert. `attempt` is 0 for
+/// a note — a dry run, a skip, a refusal or the escalation (one row per
+/// alert, rule and reason, counted in `seen`) — and 1, 2, … for each plan the
+/// signer signed (migration 0214's checks). `state`:
+///   dry_run      recorded what would have run; nothing was asked
+///   skipped      a safety check stopped it (code says which)
+///   refused      the signer, or the portal's own plan checks, refused the plan
+///   running      signed; waiting for the computer's result
+///   verifying    the action finished; waiting for the monitor to clear
+///   cleared      the monitor cleared within the verification window
+///   not_cleared  "remediation did not clear the alert"
+///   failed       the action did not succeed (failed, refused, not run, unknown, expired)
+///   escalated    attempts exhausted: left for a person, the alert stays open
+model AutoRemediationAttempt {
+  id         String              @id @default(cuid())
+  ruleId     String
+  rule       AutoRemediationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  customerId String
+  endpointId String
+  alertId    String
+  alert      MonitorAlert        @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  attempt    Int
+  state      String
+  code       String
+  message    String
+  jobId      String?             @unique
+  resultAt   DateTime?
+  verifyBy   DateTime?
+  finishedAt DateTime?
+  seen       Int                 @default(1)
+  lastSeenAt DateTime            @default(now())
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@index([alertId, createdAt])
+  @@index([ruleId, endpointId, createdAt])
+  @@index([state])
 }

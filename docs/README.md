@@ -167,6 +167,9 @@ page and search across all of it (press <kbd>/</kbd>).
   every few hours, daily, weekly or monthly on named devices or a device group. Two passkey approvers approve the
   schedule once on the approval signer, which signs each run under it and holds it to the same task, devices,
   window and offline rule, one run at a time. Pause, revoke, revisions, history, and one-time scheduling of a run.
+- **[auto-remediation.md](auto-remediation.md)** — automatic remediation (0.266, §269): a remediation rule runs one
+  approved catalog action when a monitor fires, off by default per customer, a dry run first, within a cooldown and
+  limits the approval signer counts itself, and counted as working only when the monitor clears.
 - **[restart-windows.md](restart-windows.md)** — restart windows (0.60): "restart if Windows needs it, nightly
   02:00–04:00" on a customer, a device group or one device (or *No automatic restarts*), device > group >
   customer. Approved once on the approval signer; each restart a signed plan with the 15-minute warning, deferred

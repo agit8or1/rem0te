@@ -392,15 +392,16 @@ check(
 {
   const signerDir = 'apps/api/src/approval-signer';
   const signerFiles = readdirSync(join(ROOT, signerDir)).filter((f) => f.endsWith('.ts')).map((f) => `${signerDir}/${f}`);
-  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
+  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/remediation-rule$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
   const importsOf = (src) => [...src.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   const bad = [];
   // 0.32: the patch-policy evaluator (and the posture module it judges with)
   // run inside the signer, so they are held to the same rule; so (0.34) is
   // the device-result verifier, and the script-run rules (argument schema,
-  // plan block, allowlist proposal), and (0.58) the automation-policy evaluator.
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/retry.ts']) {
-    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
+  // plan block, allowlist proposal), and (0.58) the automation-policy evaluator,
+  // and (0.266, §269) the remediation-rule evaluator (which reads automation-policy's shapes).
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts']) {
+    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
   }
   check('approval signer loads no Nest, Prisma or portal module', signerFiles.length >= 4 && bad.length === 0,
@@ -4808,6 +4809,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'apikeys/apikeys.service.ts': ['apikey.create'],
     'automation/automation.controller.ts': ['automation.policy'],
     'automation/automation.service.ts': ['actions.direct'],
+    // 0.266 (§269): creating a rule (automation.policy; actions.direct in direct mode), going live and turning a customer on (automation.policy).
+    'auto-remediation/auto-remediation.service.ts': ['actions.direct', 'automation.policy'],
     'restart-windows/restart-windows.service.ts': ['restart.window'],
     'blackouts/blackout.service.ts': ['patching.blackout'],
     'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
@@ -21734,6 +21737,73 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§268 (0.265)') && existsSync(join(ROOT, 'docs/event-log-search.md')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§268 Central event-log search: only stored records, the event-log capability, the device list\'s scope, exports capped and audited (0.265)');
+}
+
+{
+  // §269 (0.266): automatic remediation (au.remediation). A rule is a closed catalog action, approved once at the
+  // action's tier on the signer; the signer signs a remediation plan only inside the rule, counting the limits from its
+  // own ledger; the portal's safety rules come first; success is the monitor clearing.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const rr = strip(read('apps/api/src/actions/remediation-rule.ts'));
+  const sg = strip(read('apps/api/src/approval-signer/remediation.ts'));
+  const srv = strip(read('apps/api/src/approval-signer/server.ts'));
+  const st = strip(read('apps/api/src/approval-signer/store.ts'));
+  const svc = strip(read('apps/api/src/auto-remediation/auto-remediation.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0214_auto_remediation/migration.sql');
+  check('§269: a rule\'s action is a closed union of three catalog actions with fixed parameters; a service rule only starts or restarts, and protected services are refused in the document and the portal',
+    /export const RemediationTask = z\.discriminatedUnion\('kind', \[SpoolerTask, ServiceTask, ScriptTask\]\);/.test(rr)
+      && /export const SERVICE_TASK_OPS = \['start', 'restart'\] as const;/.test(rr)
+      && /params: z\.object\(\{ service: z\.literal\('Spooler'\) \}\)\.strict\(\)/.test(rr)
+      && /const r = serviceRefusal\(task\.params\.service, task\.params\.op\);\s*if \(r\) return bad\(`service_\$\{r\.code\}`, r\.reason\);/.test(rr)
+      && /const refusal = serviceRefusal\(dto\.task\.service, dto\.task\.op\);/.test(svc)
+      && /task: RemediationTask,/.test(rr) && /\}\)\.strict\(\);\s*export type RemediationDoc/.test(rr),
+    'actions/remediation-rule.ts RemediationTask / validateRemediationDoc; auto-remediation.service.ts create');
+  check('§269: approved once at the catalog\'s tier for the worst device (APPROVALS_REQUIRED[ruleRisk]), never by its author or a script\'s writer; no approve, edit or un-revoke route; revocation write-once',
+    /if \(approvers\.size < APPROVALS_REQUIRED\[ruleRisk\(doc\)\]\) return false;/.test(rr)
+      && /return entry\.risk\(\[\{ deviceClass: doc\.workstationsOnly \? 'WORKSTATION' : 'SERVER' \}\]\);/.test(rr)
+      && /if \(m\.userId === r\.doc\.createdBy\.userId\) throw new Refused\('requester_cannot_approve'/.test(sg)
+      && /contributors\.includes\(m\.userId\)\) throw new Refused\('contributor_cannot_approve'/.test(sg)
+      && /if \(rest\.length === 2 && \(rest\[1\] === 'revoke' \|\| rest\[1\] === 'plans'\)\) return \[rest\[0\], rest\[1\]\];/.test(srv.slice(srv.indexOf('function remediationRoute(')))
+      && /'remediation-revocations', `\$\{id\}\.json`\), JSON\.stringify\(rev, null, 2\), \{ mode: 0o600, flag: 'wx' \}/.test(st),
+    'remediation-rule.ts remediationQuorum / approval-signer/remediation.ts / server.ts remediationRoute / store.ts');
+  const ev = rr.slice(rr.indexOf('export function evaluateRemediationPlan('), rr.indexOf('export function remediationLedgerEntry('));
+  check('§269: the signer admits a remediation plan only inside the rule: ordinary admission first, then the rule\'s standing, action, parameters, one computer of its business, the trigger, now, and the limits from its own ledger',
+    inOrder(sg.slice(sg.indexOf('export function signUnderRemediation(')), 'admitPlan(raw.plan, business, now, scripts)', 'evaluateRemediationPlan(', 'signJob(job, k, now)')
+      && inOrder(ev, "no('rule_revoked'", "no('rule_digest_mismatch'", "no('rule_expired'", "no('rule_not_active'", "no('rule_signature_invalid'", "no('rule_not_approved'",
+        "no('action_not_in_rule'", "no('params_not_in_rule'", "no('bad_display'", "no('requester_mismatch'", "no('one_computer'", "no('computer_not_in_rule'",
+        "no('risk_mismatch'", "no('risk_above_rule'", "no('alert_invalid'", "no('trigger_mismatch'", "no('window_not_now'", "no('window_too_long'",
+        "no('previous_run_open'", "no('cooldown'", "no('rule_rate_limit'", "no('device_rate_limit'", "no('attempts_exhausted'")
+      && !/portal|prisma/i.test(ev.replace(/through the portal|The portal names|via !== 'portal'/g, '')) && (ev.match(/s\.ledger/g) ?? []).length >= 3
+      && /if \(sub !== 'plans'\) return send\(res, 404/.test(srv) && /assertNotPaused\(r\.doc\.businessId\);\s*const existing = jobId !== '-' \? store\.job\(jobId\) : null;[\s\S]{0,600}signUnderRemediation\(r, b, k, store\.policy\(\), now\(\)/.test(srv),
+    'approval-signer/remediation.ts signUnderRemediation / remediation-rule.ts evaluateRemediationPlan / server.ts internalRemediation');
+  const cons = svc.slice(svc.indexOf('private async consider('), svc.indexOf('private async note('));
+  check('§269: the portal acts only for a customer that turned it on; a dry run asks nothing; every safety rule comes before the plan, which goes through createPlan as the author under the rule',
+    /onModuleInit\(\) \{ this\.monitoring\.addSweepStep\('auto-remediation', \(now\) => this\.pass\(now\)\); \}/.test(svc)
+      && /prisma\.autoRemediationSetting\.findMany\(\{ where: \{ enabled: true,/.test(svc) && /const acting = live\.filter\(\(r\) => on\.has\(r\.customerId\)\);/.test(svc)
+      && inOrder(cons, "skip('offboarding'", 'actionId: AGENT_REMOVE.id', "skip('offboarding'", 'suppressionFor(', "skip('maintenance'", "this.containment.blocking('actions'", "skip('contained'",
+        'this.blackouts.activeFor(', "skip('blackout'", "skip('grouped_outage'", "skip('offline'", "skip('cooldown'", "skip('device_rate_limit'", "skip('rule_rate_limit'",
+        "if (r.mode !== 'live') {", "'dry_run', 'would_run'", 'return fresh;', "if (r.status !== 'ACTIVE') return skip('rule_not_active'", 'this.actors.contextFor(r.createdById', 'this.actions.createPlan(actor, {', "kind: 'remediation'")
+      && cons.indexOf('this.actions.createPlan(') > cons.lastIndexOf("skip('") - 400 && cons.split('this.actions.createPlan(').length === 2
+      && /if \(mode === 'live'\) \{\s*if \(r\.status !== 'ACTIVE'\) throw new ConflictException\(\{ code: 'RULE_NOT_ACTIVE'[\s\S]{0,300}assertFresh\(freshMethod, \{ action: 'automation\.policy'/.test(svc),
+    'auto-remediation.service.ts pass / consider / setMode');
+  check('§269: success is the monitor clearing within the window after the action\'s result, never the exit code; after the attempts the alert stays open, escalated with them listed',
+    /if \(t\.alert\.state === 'RESOLVED' && t\.alert\.resolvedById === null\) \{\s*await this\.finish\(t, 'cleared', 'monitor_cleared'/.test(svc)
+      && /if \(tg\.status === 'SUCCEEDED'\) \{[\s\S]{0,200}state: 'verifying'[\s\S]{0,300}verifyBy: new Date\(resultAt\.getTime\(\) \+ doc\.verifyMinutes \* 60_000\)/.test(svc)
+      && /`Remediation did not clear the alert: the monitor still reported the problem \$\{doc\.verifyMinutes\} minute\(s\) after the action\.`/.test(svc)
+      && /type: 'remediation_escalated', detail: \{ ruleId: r\.id, rule: r\.doc\.name, attempts: list \}/.test(svc) && !/monitorAlert\.update(Many)?\(\{ where: \{ id: a\.id[^}]*\}, data: \{ state:/.test(svc)
+      && /CHECK \(\("attempt" = 0\) = \("state" IN \('dry_run', 'skipped', 'refused', 'escalated'\)\)\)/.test(sql) && /CHECK \("attempt" = 0 OR "jobId" IS NOT NULL\)/.test(sql)
+      && /CREATE UNIQUE INDEX "AutoRemediationAttempt_one_run" ON "AutoRemediationAttempt"\("ruleId", "alertId", "attempt"\) WHERE "attempt" > 0;/.test(sql),
+    'auto-remediation.service.ts progress / escalate; migration 0214');
+  check('§269: at delivery a remediation plan reaches a device only while its rule is ACTIVE and live',
+    /const rr = await this\.prisma\.autoRemediationRule\.findUnique\(\{ where: \{ id \}, select: \{ status: true, mode: true \} \}\);\s*if \(rr\) return rr\.status === 'REVOKED' \? 'policy_revoked' : rr\.status !== 'ACTIVE' \|\| rr\.mode !== 'live' \? 'policy_not_in_force' : null;/.test(strip(read('apps/api/src/actions/actions.service.ts'))),
+    'actions.service.ts policyNotInForce');
+  const md = read('docs/security-invariants.md');
+  check('§269: CI runs unit-auto-remediation; run-e2e.sh runs auto-remediation; the paragraph says no real Windows computer has been remediated through it',
+    /run: node apps\/api\/scripts\/unit-auto-remediation\.mjs/.test(read('.github/workflows/ci.yml')) && /auto-remediation/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§269 (0.266)') && md.slice(md.indexOf('§269 (0.266)'), md.indexOf('§269 (0.266)') + 6000).includes('**No real Windows computer has been remediated through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§269 Automatic remediation: closed actions, approved once at its tier, signed only inside the rule and its ledger limits, verified by the monitor (0.266)');
 }
 
 if (failures.length > 0) {

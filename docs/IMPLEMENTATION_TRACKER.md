@@ -268,7 +268,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 6: monitoring and automation
 
-41 capabilities. Development 77%, automated 90%, real device 28%, production 22%.
+41 capabilities. Development 79%, automated 93%, real device 28%, production 22%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -310,7 +310,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Automation | rollback | Partial | yes | no | apps/api/src/actions/catalog.ts ROLLBACK_KINDS none\|inverse\|read_only; roadmap: sec.policy-rollout (audit-mode rollback) |  |
 | Automation | execution history | Validated on real machines | yes | yes | roadmap: auto.per-device-outcomes (automated); apps/api/src/actions/logs.ts, tasks/ |  |
 | Automation | output redaction | Simulated only | yes | no | apps/api/src/actions/script-output.ts; logs.ts redactLog; e2e-script-run.mjs (CI) |  |
-| Automation | approved auto-remediation | Planned | no | no | roadmap: au.remediation (not_started, future: "deferred in 0.95 until scheduled runs are proven on real devices"); docs/rmm-expansion-audit.md rows 7-8 | Scheduled runs proven on real devices first (owner's gate). |
+| Automation | approved auto-remediation | Simulated only | yes | no | roadmap: au.remediation (complete, automated, readiness none; 0.266, §269); apps/api/src/actions/remediation-rule.ts; approval-signer/remediation.ts; auto-remediation/auto-remediation.service.ts | A real Windows computer (au.remediation-real-machine). |
 | Automation | human approval for sensitive changes | Validated on real machines | yes | yes | roadmap: sec.signer (complete/validated/production); apps/api/src/actions/signer.client.ts; approval-signer/ |  |
 | Automation | automation can't exceed the operator's scope | Simulated only | yes | no | apps/api/src/automation/automation.service.ts (createPlan on the author's behalf with the same scope); roadmap: rbac.effective-permissions, security.audit-1210-r01-cross-grant |  |
 

@@ -157,6 +157,7 @@ export const NAV: NavSection[] = [
       { href: '/automation/software', label: 'Software catalog', icon: Package, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'winget install deploy' },
       { href: '/automation/tasks', label: 'Tasks', icon: ListChecks, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'jobs queue progress history' },
       { href: '/automation/schedules', label: 'Schedules', icon: CalendarRange, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'automation policies recurring' },
+      { href: '/automation/remediation', label: 'Remediation rules', icon: Wrench, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'automatic remediation self-healing fix alert monitor' },
     ],
   },
   {
