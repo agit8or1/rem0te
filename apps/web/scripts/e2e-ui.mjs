@@ -2520,6 +2520,65 @@ async function seedFeatureUpgrades(f) {
   return f.fu;
 }
 
+/**
+ * 0.265 (mon.event-log-search, §268): Monitoring → Event log search as the
+ * owner of business A. Stored records only: two events a monitor received on
+ * A's main device and one on a B device (never shown to A's owner). Proves
+ * the server's statement is drawn as sent, the rows, a filter by event id,
+ * the level drawn as a StatusBadge word, the device link, and axe on the page
+ * with results. Reads only; the export buttons are not pressed here (the API
+ * suite proves the export and its audit).
+ */
+async function seedEventLogSearch(f) {
+  if (f.els) return f.els;
+  const now = Date.now();
+  const bDev = await prisma.endpoint.findFirst({ where: { customerId: f.B.id }, select: { id: true } });
+  const mk = (endpointId, customerId, o) => prisma.monitorEventFingerprint.create({ data: {
+    endpointId, customerId, tenantId: f.tenant.id, ruleKey: 'event-log-errors', fingerprint: createHash('md5').update(`${TAG}-els-${o.eventId}-${endpointId}`).digest('hex'),
+    log: o.log, provider: o.provider, eventId: o.eventId, level: o.level, class: 'UNKNOWN', basis: 'level', classifierVersion: 1,
+    sample: { eventId: o.eventId, level: o.level, provider: o.provider, message: o.message, at: new Date(now - 3600_000).toISOString() },
+    firstSeenAt: new Date(now - 86_400_000), lastSeenAt: new Date(now - 3600_000), seen: o.seen ?? 1,
+  } });
+  await mk(f.main.id, f.A.id, { log: 'System', provider: 'disk', eventId: 7, level: 2, message: `${TAG} The device has a bad block`, seen: 4 });
+  await mk(f.main.id, f.A.id, { log: 'Application', provider: 'Application Error', eventId: 1000, level: 3, message: `${TAG} Faulting application name: app.exe` });
+  if (bDev) await mk(bDev.id, f.B.id, { log: 'System', provider: 'birch-only', eventId: 6008, level: 2, message: `${TAG} Birch only event` });
+  f.els = { bDev };
+  return f.els;
+}
+
+async function eventLogSearchUi(browser, f, vp, theme, label) {
+  await seedEventLogSearch(f);
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, event log search)`, theme);
+    await go(page, '/event-logs');
+    const st = page.getByTestId('els-statement');
+    await st.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/does not collect whole event logs/.test(await st.innerText().catch(() => '')), `${label}: the page draws the server's statement of what is (and is not) searched`, await st.innerText().catch(() => '(missing)'));
+    const rows = page.getByTestId('els-row');
+    await rows.first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const seen = await rows.evaluateAll((els) => els.map((el) => ({ ep: el.dataset.endpoint, id: el.dataset.eventId, src: el.dataset.source, text: el.textContent })));
+    const mine = seen.filter((r) => r.text.includes(TAG));
+    check(mine.length === 2 && mine.every((r) => r.ep === f.main.id && r.src === 'monitored') && !seen.some((r) => /Birch only event/.test(r.text)),
+      `${label}: the owner sees A's two stored events and never B's`, JSON.stringify(mine.map((r) => [r.ep === f.main.id, r.id, r.src])));
+    const bad = page.locator(`[data-testid="els-row"][data-event-id="7"]`).filter({ hasText: TAG });
+    check(/Error/.test(await bad.innerText().catch(() => '')) && /Seen 4 times/.test(await bad.innerText().catch(() => '')) && await bad.getByRole('link').count() === 1,
+      `${label}: a row says its level in a word, how often the monitor saw it, and links its device`, (await bad.innerText().catch(() => '')).slice(0, 300));
+    await page.getByLabel('Event ID').fill('1000');
+    await page.getByTestId('els-run').click();
+    await page.waitForFunction((t) => { const r = [...document.querySelectorAll('[data-testid="els-row"]')].filter((x) => x.textContent.includes(t)); return r.length === 1 && r[0].dataset.eventId === '1000'; }, TAG, { timeout: 15_000 }).catch(() => {});
+    const after = await rows.evaluateAll((els, t) => els.filter((el) => el.textContent.includes(t)).map((el) => el.dataset.eventId), TAG);
+    check(JSON.stringify(after) === JSON.stringify(['1000']), `${label}: filtering by event id 1000 leaves that event alone`, JSON.stringify(after));
+    check(await page.getByTestId('els-export').getByRole('button').count() === 2, `${label}: CSV and JSON export are offered`);
+    await page.mouse.move(0, 0).catch(() => {});
+    const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the event log search with results`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${label} event log search`);
+    await shot(page, `${label}-event-log-search`);
+    await cleanCheck(page, `${label} event log search`);
+  } finally { await ctx.close(); }
+}
+
 async function featureUpgradesUi(browser, f, vp, theme, label) {
   const { ready, onTarget, active } = await seedFeatureUpgrades(f);
   const ctx = await newContext(browser, vp, theme);
@@ -4618,6 +4677,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'event-logs') { await eventLogSearchUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=reason-prompts (debugging, 0.249): only the patching reason dialogs; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'reason-prompts') { await reasonPromptsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=end-of-support (debugging, 0.253.1): only the End of support view, its exports, the schedule form and the device card; the run counts as partial and fails.
@@ -4711,6 +4772,7 @@ async function combo(browser, f, vp, theme) {
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
+    await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
     await appLifecycleUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);

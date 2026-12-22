@@ -1,40 +1,41 @@
 {
   "schema": 2,
-  "version": "0.264.0",
+  "version": "0.265.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 603,
-    "development": 84,
+    "items": 614,
+    "development": 83,
     "testing": 45,
-    "readiness": 9
+    "readiness": 8
   },
-  "tracked": 663,
+  "tracked": 674,
   "futureItems": 60,
-  "grades": 619,
+  "grades": 630,
   "levels": {
     "implementation": {
-      "complete": 514,
-      "substantial": 11,
+      "complete": 517,
+      "substantial": 12,
       "partial": 5,
       "early": 0,
-      "not_started": 89
+      "not_started": 96
     },
     "testing": {
       "validated": 67,
-      "automated": 438,
-      "none": 114
+      "automated": 441,
+      "none": 122
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 552
+      "none": 563
     }
   },
   "builtUntested": [
     "dm.enrolment (linux)",
     "dm.enrolment (macos)",
+    "dm.device-groups",
     "dm.msi (windows)",
     "dm.heartbeat (linux)",
     "dm.heartbeat (macos)",
@@ -67,6 +68,7 @@
     "ra.launcher-transport-report",
     "mon.basic (linux)",
     "mon.basic (macos)",
+    "mon.event-log-search",
     "mon.notifications",
     "mon.quality",
     "pm.scan (linux)",
@@ -95,6 +97,7 @@
     "au.schedules (windows)",
     "au.maintenance (windows)",
     "au.retry",
+    "au.dynamic-policies",
     "sec.containment",
     "auth.login-prehydration-submit",
     "sec.sso",
@@ -421,6 +424,7 @@
     "rec.customer-setting",
     "rec.audited-playback",
     "rec.console",
+    "ra.multi-monitor",
     "ra.support-invitations",
     "ra.support-invitations-offboarding",
     "ra.support-invitations-revoke-reason-shown",
@@ -496,14 +500,20 @@
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
+    "mon.event-log-collection",
+    "pm.patch-policy-group-assignment",
     "patch.pilot-real-windows",
+    "au.dynamic-policies",
+    "au.policy-device-type-scope",
     "in.ai-local-real-model",
     "in.ai-customer-policy-clientst0r-e2e",
+    "in.psa-ticket-sync",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
     "sec.posix-admin-count-real-hosts",
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
+    "sec.local-admin-passwords",
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
@@ -531,8 +541,8 @@
     "ra.session-recording",
     "rec.real-windows-validation",
     "rec.key-rotation",
-    "ra.browser-remote-desktop",
     "ra.session-transfer-collaboration",
+    "ra.technician-collaboration",
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -566,6 +576,8 @@
     "sec.third-party-av-server",
     "sec.device-control-windows-validation",
     "sec.device-control-sources",
+    "sec.removable-storage",
+    "sec.application-control",
     "sec.app-lifecycle-coverage",
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
@@ -785,10 +797,6 @@
       "reason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
     },
     {
-      "id": "sec.local-admin-passwords",
-      "reason": "Owner decision D4: a new class of recoverable secret; design in docs/security-center-design.md §3.8 awaits agreement."
-    },
-    {
       "id": "sec.posix-enforcement",
       "reason": "Owner decision D5: reverses the read-only agents of §24 and §32."
     },
@@ -847,6 +855,10 @@
     {
       "id": "rec.linux-capture",
       "reason": "Windows first (owner, 2026-12-22): the Linux agent is read-only with no user-session tray to show the notice, and X11 and Wayland capture differ."
+    },
+    {
+      "id": "ra.browser-remote-desktop",
+      "reason": "Owner decision 2026-12-22: RustDesk's web client is AGPL, which the owner's licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect keeps opening the native RustDesk client."
     },
     {
       "id": "pm.update-uninstall-multi-package",
@@ -919,7 +931,7 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 27,
+      "items": 28,
       "development": 78,
       "testing": 50,
       "readiness": 19
@@ -927,25 +939,25 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 51,
-      "development": 81,
-      "testing": 45,
+      "items": 52,
+      "development": 82,
+      "testing": 44,
       "readiness": 8
     },
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 14,
-      "development": 71,
-      "testing": 44,
-      "readiness": 16
+      "items": 16,
+      "development": 68,
+      "testing": 41,
+      "readiness": 14
     },
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 96,
-      "development": 66,
-      "testing": 34,
+      "items": 97,
+      "development": 65,
+      "testing": 33,
       "readiness": 2
     },
     {
@@ -959,25 +971,25 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 7,
-      "development": 85,
-      "testing": 50,
-      "readiness": 7
+      "items": 9,
+      "development": 75,
+      "testing": 44,
+      "readiness": 5
     },
     {
       "id": "security",
       "title": "Security",
-      "items": 223,
-      "development": 87,
+      "items": 226,
+      "development": 86,
       "testing": 45,
-      "readiness": 6
+      "readiness": 5
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 26,
-      "development": 88,
-      "testing": 42,
+      "items": 27,
+      "development": 85,
+      "testing": 40,
       "readiness": 0
     },
     {
@@ -1013,6 +1025,14 @@
       "development": 100,
       "testing": 66.7,
       "readiness": 33.3
+    },
+    {
+      "id": "dm.device-groups",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "dm.msi",
@@ -1350,6 +1370,22 @@
       "readiness": 100
     },
     {
+      "id": "mon.event-log-search",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.event-log-collection",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "mon.updates",
       "area": "monitoring",
       "scope": "current",
@@ -1393,6 +1429,14 @@
       "development": 100,
       "testing": 100,
       "readiness": 100
+    },
+    {
+      "id": "pm.patch-policy-group-assignment",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     },
     {
       "id": "pm.restart",
@@ -1639,6 +1683,22 @@
       "scope": "future"
     },
     {
+      "id": "au.dynamic-policies",
+      "area": "automation",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "au.policy-device-type-scope",
+      "area": "automation",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "sec.signer",
       "area": "security",
       "scope": "current",
@@ -1753,6 +1813,14 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.psa-ticket-sync",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {
@@ -3155,7 +3223,10 @@
     {
       "id": "sec.local-admin-passwords",
       "area": "security",
-      "scope": "future"
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     },
     {
       "id": "sec.posix-enforcement",
@@ -5083,8 +5154,13 @@
     {
       "id": "ra.browser-remote-desktop",
       "area": "remote-access",
+      "scope": "future"
+    },
+    {
+      "id": "ra.multi-monitor",
+      "area": "remote-access",
       "scope": "current",
-      "development": 0,
+      "development": 100,
       "testing": 0,
       "readiness": 0
     },
@@ -5114,6 +5190,14 @@
     },
     {
       "id": "ra.session-transfer-collaboration",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.technician-collaboration",
       "area": "remote-access",
       "scope": "current",
       "development": 0,
@@ -5581,6 +5665,22 @@
     },
     {
       "id": "sec.device-control-sources",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.application-control",
       "area": "security",
       "scope": "current",
       "development": 0,

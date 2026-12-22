@@ -1074,6 +1074,12 @@ const SECTIONS: Section[] = [
           request is recorded in the audit log with the log name, the window and who
           asked.
         </p>
+        <p>
+          To look across devices, <Link href="/event-logs" className="underline text-foreground">Monitoring → Event log search</Link>{' '}
+          searches the event records the server already keeps: the events your event-log monitors received
+          and the pages fetched on this tab. Whole logs are not collected, so an event no monitor matched and
+          nobody fetched is not there. Exports are recorded in the audit log.
+        </p>
         <p className="font-medium text-foreground">One-click diagnostics</p>
         <p>
           A Windows device&apos;s <strong className="text-foreground">Diagnostics</strong> list

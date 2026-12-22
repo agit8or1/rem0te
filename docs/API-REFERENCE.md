@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **983** of them across
-**168** controllers.
+integration, under `/api/integration/v1`). There are **985** of them across
+**169** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -642,6 +642,15 @@ Admins and Business Owners are not confined by it; see
 | `DELETE` | `/api/v1/enrollment/tokens/:id` | signed in | `COMPUTERS_REMOVE` |
 | `GET` | `/api/v1/enrollment/tokens/:id/status` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/enrollment/worker/poll` | public, throttled | — |
+
+## Event log search
+
+`apps/api/src/event-log-search/event-log-search.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/event-logs/search` | signed in, throttled | `COMPUTERS_EVENT_LOGS` |
+| `GET` | `/api/v1/event-logs/search/export` | signed in, throttled | `COMPUTERS_EVENT_LOGS` |
 
 ## File transfer
 

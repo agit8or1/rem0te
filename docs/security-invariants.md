@@ -9802,4 +9802,39 @@ this service, disclosed) and shown as possible, never confirmed. Tested by
 (`run-e2e.sh`, the signer and the agent's executor with a stub winget).
 **No third-party application has been updated on a real Windows computer through this; every test is simulated.**
 
+§268 (0.265) is central event-log search (`mon.event-log-search`;
+`docs/event-log-search.md`). **Only what is stored, and never more than the
+device's own tab would show.** `GET /event-logs/search` and its `/export`
+read two stores the server already keeps, the events event-log monitors
+received (`MonitorEventFingerprint`) and the pages technicians fetched
+(`EndpointCommand` `EVENT_LOG_QUERY` results); nothing asks a device for
+anything and nothing is collected. Both routes need `computers:event_logs`,
+the capability that gates every per-device event-log read. The devices are
+`endpointVisibilityWhere` for the customer asked about (a customer id goes
+through `assertBusinessInScope` first, so another business's id is refused) AND `endpointRestrictionWhere` for
+`computers:event_logs` (a technician sees only the computers of grants that
+carry it) AND not archived; a group filter names a group of a customer the
+caller can address, its members computed by `GroupMembershipService` and
+intersected with the rest. Above 10,000 devices the search is refused, never
+cut. The stored rows are read in one parameterised query for exactly those
+device ids: every value a bound parameter, the text and provider filters
+escaped with `likeEscape` before `ILIKE`, and a JSON value cast only after a
+type and shape test, so a device-written sample cannot fail or widen the
+query. **Exports.** Rate-limited (10 a minute; the search 60), refused above
+`EXPORT_MAX_ROWS` (never cut), every CSV cell through `csvCell` (event text
+is device-written), and audited as `REPORT_EXPORTED` with `logOrFail` before
+the body leaves; the audit records ids, closed filters and counts, and free
+text (text, provider, tag) only as present or not. **Searches too** (owner
+decision 2026-12-22): every search request writes one `EVENT_LOG_SEARCHED`
+row (migration 0213 adds only the action) with `logOrFail` after the read and
+before the results leave, so a search whose record cannot be written is
+refused (503 `AUDIT_UNAVAILABLE`). Its meta is the row, total and device
+counts, the page and `auditFilters`: the same privacy rule as the export.
+Each page is its own request and its own row: one insert, nothing more. The page and the API say,
+in the server's one sentence (`STORED_STATEMENT`), that whole logs are not
+collected. Tested by `unit-event-log-search.mjs` (CI),
+`e2e-event-log-search.mjs` (`run-e2e.sh`: another customer, a Business User
+not given a computer, a technician whose grant lacks the capability) and the
+browser suite's `eventLogSearchUi` (axe).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

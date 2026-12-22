@@ -5,13 +5,12 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (25)
+## Missing (22)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
-| P1 | Browser-based remote desktop | Not built and not in docs/roadmap.json (only the possibly stale gap analysis lists it). RustDesk's web client is not served by Rem0te. | Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint |
+| P1 | Browser-based remote desktop | Not built. Future scope by the owner's decision of 2026-12-22 (ra.browser-remote-desktop): RustDesk's web client is AGPL, which the licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect opens the native RustDesk client. | Owner decision 2026-12-22: future scope (AGPL web client refused; an own viewer is a very large build) |
 | P1 | Session transfer between technicians | A support request can be handed off to another technician, but a live remote session cannot; not on the roadmap. | Needs design; RustDesk OSS has no session handover |
-| P1 | Technician collaboration | No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic). | Design; real endpoint with two technicians |
 | P1 | Policy-controlled recording | No session recording and no recording policy; not on the roadmap. | Recording architecture decision |
 | P1 | Org policies | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Participant notification | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
@@ -31,14 +30,13 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | Configuration profiles | Profiles are listed, never installed; Android policy is fixed to reporting. Not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Managed app deployment | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites'); Apple VPP/Apps and Books, managed Google Play |
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
-| P6 | SNMP | No SNMP polling or traps, and no roadmap item. | Network devices to test against. |
-| P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap. | Lab network devices. |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
-## Planned (16)
+## Planned (19)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
+| P1 | Technician collaboration | No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic). | Design; real endpoint with two technicians |
 | P4 | Ubuntu LTS: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P4 | Debian: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P4 | RHEL-compatible: agent updates | Re-run the installer by hand. | Signed POSIX agent |
@@ -50,6 +48,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P4 | Intel Mac: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P5 | Retirement/wipe, with explicit authorization | EraseDevice, RemoveProfile, Android WIPE with second-person approval designed (M5), not built. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P6 | dynamic baselines | No learned or statistical baseline anywhere in monitoring/; all thresholds are static. Flapping is handled only by fixed hysteresis. |  |
+| P6 | SNMP | No SNMP polling or traps. Planned as mon.snmp-network. | Network devices to test against. |
+| P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network. | Lab network devices. |
 | P6 | approved auto-remediation | Alert-triggered remediation is designed (signer-approved remediation policy) but not built. | Scheduled runs proven on real devices first (owner's gate). |
 | P7 | Windows LAPS | Neither Windows LAPS status reading nor Rem0te-managed rotation exists. The design mentions reading LAPS policy keys, which is not built either. | Owner decision D4. |
 | P10 | drag-drop widgets | Dashboard panels can be shown or hidden per person (0.101); no dragging. |  |
@@ -141,8 +141,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
-| P1 | Multiple monitor selection | Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk's client has a display switcher. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
-| P1 | Simultaneous monitor viewing | Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk 1.2+ can show all displays; Rem0te neither sets nor reports it. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
+| P1 | Multiple monitor selection | Provided by the RustDesk client itself, not by Rem0te code; graded as ra.multi-monitor (0.265); no Rem0te test or recorded evidence that this specific function was exercised. RustDesk's client has a display switcher. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
+| P1 | Simultaneous monitor viewing | Provided by the RustDesk client itself, not by Rem0te code; graded as ra.multi-monitor (0.265); no Rem0te test or recorded evidence that this specific function was exercised. RustDesk 1.2+ can show all displays; Rem0te neither sets nor reports it. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | P1 | Resolution/quality selection | Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. Image quality, codec and resolution are RustDesk client toggles; Rem0te sets no policy for them. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | P1 | Adaptive bandwidth | Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk's auto quality adapts; nothing in Rem0te measures or reports bandwidth. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) with a throttled network |
 | P1 | Reconnection after authorized reboot | RustDesk's remote restart and its reconnect are engine behaviour; Rem0te writes the permission and offers a signed reboot action, but what the session record shows across a reboot or resume has never been tested. | Real endpoints on each platform and a way to drop the network mid-session |
@@ -259,7 +259,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | approved library | Library with review states, static checks and the signer's allowlist. Since 0.197 (owner decision "auto approve all") saving a version approves it automatically, so "approved" no longer implies a second human reviewer. | Real Windows fleet runs. |
 | P6 | version-controlled scripts | Each edit is a new immutable version and runs reference a version id; no git-backed history, diff UI only between versions in the console. |  |
 | P6 | scheduled maintenance | Hourly/daily/weekly/monthly signer-approved schedules of a script version or software task, plus maintenance actions and restart windows. Proven against the action simulator. | Real Windows endpoints; an installed approval signer with a roster (auto.template-preview-signer). |
-| P6 | policy inheritance | Global > customer > site > group (priority) > device precedence for monitors, patch policies and security policies, with an effective-policy view naming the winning source. |  |
+| P6 | policy inheritance | Device > group (priority) > site > customer > global precedence for monitors, client updates and KB holds; security policies add device type and OS; Linux maintenance adds tag. Effective-policy views name the winning source. Windows patch policies are company-wide or named per device, not inherited by group or site (pm.patch-policy-group-assignment). Corrected in 0.265, which earlier listed patch policies here. |  |
 | P6 | customer overrides | Customer/site/group/device-scope rules and KB holds override wider ones; effective view shows the winning override. |  |
 | P6 | output redaction | Agent caps and redacts each stream, and the server decodes, re-redacts and re-caps (control chars, profile paths, long opaque tokens). Pattern-based, not secret-aware. |  |
 | P6 | automation can't exceed the operator's scope | Each occurrence goes through ActionsService.createPlan as the author with scope, access level, containment and readiness checks; proven against scratch stacks only. |  |
@@ -291,10 +291,10 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | a sizing calculator | 0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it. | Heartbeat load measured above 5,000 (ops.capacity-large-runs); the calculator recalibrated from the 0.248 capacity matrix, which disagrees on API memory (ops.sizing-recalibrate); a real fleet compared with its estimate |
 | P10 | global search | Command palette searching devices, customers and pages within the reader's scope. No roadmap item grades it. |  |
 | P10 | saved filters | Saved device-list views and saved report filters, personal or shared with the customer. Device views have no roadmap item. |  |
-| P10 | device groups | Static device groups with priority used by monitors, patch and security policies and automation. No roadmap item grades device groups. |  |
-| P10 | dynamic groups | Rule-based groups with membership snapshots. No roadmap item grades them. |  |
+| P10 | device groups | Static device groups (0.33) managed from the device list, used with a priority by monitors, client-update policies, restart windows, alert quality rules, KB holds, security policies, automation targets and Linux maintenance. Windows patch policies are not group-scoped (pm.patch-policy-group-assignment). Graded as dm.device-groups from 0.265. |  |
+| P10 | dynamic groups | Rule-based groups whose members are computed on every read from the device list's closed filters (tag, platform, OS, Windows role, site and others). Graded with device groups as dm.device-groups from 0.265. |  |
 | P10 | bulk actions | Seven bulk device actions with a privileged-activity budget. No bulk script run or bulk patch-now from the list. |  |
-| P10 | policy assignment | Patch, monitoring, security and automation policies assigned at customer/site/group/device with effective-policy views. |  |
+| P10 | policy assignment | Monitoring, client-update, restart-window, security and automation policies assigned at customer/site/group/device (security also by OS and device type; Linux maintenance also by tag), with effective-policy views. Windows patch policies are customer-wide or per device (pm.patch-policy-group-assignment). Corrected in 0.265. |  |
 | P10 | Quick Connect workflow | One-off support sessions without enrolment; the device Connect button is the production-proven path. | A real one-off support session to an unenrolled machine. |
 | P10 | report scheduling | Scheduled device and security reports with delivery history and failure codes; email only to loopback SMTP in tests. | A real SMTP relay and recipients. |
 | P10 | customer-facing reports | Branded per-customer Security & Compliance PDF; device reports are CSV/JSON exports and console pages. No customer portal login. |  |

@@ -5,6 +5,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.265.0] — 2026-12-22 · *Cairn*
+
+**Comparison gaps reconciled in the roadmap, and one search across devices for the event records the server stores (§268).**
+
+**Why.** The page mspzero.com/compare/rem0te reads Rem0te's statuses from `docs/roadmap.json` by title. Several of its rows said "Not in Rem0te or on its roadmap yet" for things that exist under another name (device groups, dynamic group policies) or are planned under a title the page could not match (network monitoring, LAPS, technician collaboration). Its *Event logs* row was "Limited": a per-device Event logs tab and no search across devices. This release fixes the roadmap side honestly and builds the search. Nothing is graded up without evidence in code and tests.
+
+**Roadmap reconciliation** (grades on evidence only):
+
+- **Device groups** (`dm.device-groups`, new): static groups (0.33) and rule (dynamic) groups (0.34) were complete and tested by five suites but graded only inside `ux.groups-search-views`. They are now their own item: complete, automated tests, readiness none (no evidence of use on the production fleet). `ux.groups-search-views` is retitled *Saved device views and global search*, grades unchanged, and its group suites moved with the groups.
+- **Dynamic policies** (`au.dynamic-policies`, new): **substantially built**, not complete. Audited in `group-policy/` and each consumer. Monitors, automatic client updates, restart windows, alert quality rules, KB holds, security policies (audit mode), automation group targets and Linux maintenance all follow group membership computed at each decision. Tags, platform, OS and Windows role reach them through a rule group. Two gaps are their own items: Windows patch policies cannot be assigned by group, tag or site (`pm.patch-policy-group-assignment`), and only security policies take a device type (`au.policy-device-type-scope`). `docs/group-policies.md` gains a table of where groups, tags and device types apply.
+- **Multi-monitor support** (`ra.multi-monitor`, new): complete *as provided by the RustDesk client* that Connect launches; Rem0te has no code for it and no test of it, so testing and readiness are none.
+- **Browser-based remote desktop** (`ra.browser-remote-desktop`): retitled and moved to **future scope** by the owner's decision of 2026-12-22. RustDesk's web client is AGPL, which the licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build.
+- **Technician collaboration** (`ra.technician-collaboration`, new, not started), split from `ra.session-transfer-collaboration`, which is now *Session transfer between technicians*.
+- **Removable storage management** and **Application control** (`sec.removable-storage`, `sec.application-control`, new, not started). 0.243's `sec.device-control` *reports* both and stays as it is. Setting and enforcing them is what these track.
+- **LAPS integration** (`sec.local-admin-passwords`): retitled, and moved out of future scope into current scope by the owner's decision of 2026-12-22, which supersedes D4. Not started; to be built in a later release.
+- **Network monitoring** (`mon.snmp-network`) and **Automatic remediation** (`au.remediation`, future, unchanged): retitled to the comparison's names. Grades are unchanged.
+- **Ticket synchronization (two-way)** (`in.psa-ticket-sync`, new, not started). Tickets are created one way today (`in.psa`, `cs.alerts-tickets`).
+- `docs/competitive/capabilities.json` follows: the multi-monitor, browser, collaboration, SNMP, network-device, removable-storage, application-control, device-group, dynamic-group and event-viewer rows name their items. Two rows claimed patch policies inherit by group and site; they do not, and the rows now say so. The six competitive documents are regenerated.
+
+**Event log search** (`mon.event-log-search`; Monitoring → Event log search, `/event-logs`; `GET /event-logs/search` and `/export`).
+
+- **What it searches.** Only what the server already stores, and it says so on the page, in the API response and in the docs (one sentence, `STORED_STATEMENT`). Two stores:
+  - the events event-log monitors received (`MonitorEventFingerprint`): each distinct event per device and monitor, its newest sample, how often and when it was first and last seen, including events judged harmless;
+  - the pages technicians fetched on a device's Event logs tab (`EVENT_LOG_QUERY` results, within the command retention window). Two fetches of the same hours show each event once.
+
+  **Whole logs are not collected.** An event that no monitor matched and nobody fetched cannot be found. A collection pipeline is a new item, `mon.event-log-collection` (not started).
+- **Filters.** Customer, site, device, group (static or rule, members computed now; a rule group that reads alerts is refused in words, `GROUP_NOT_SEARCHABLE`), tag, log, level, provider, event id, time range and text.
+  - Levels: Information means Windows levels 4 and 0.
+  - Time range: 7 days by default, at most 400. A monitor event counts when its first-to-last-seen span overlaps the window.
+  - Text: 2 to 200 characters, escaped before `ILIKE`.
+  - Any unknown value is a 400 (`BAD_FILTER`).
+  - Paged: 50 a page, 200 at most.
+- **Scope.** Exactly the device list's, narrowed to the event-log permission:
+  - `computers:event_logs`, the permission every per-device event-log read needs;
+  - `assertBusinessInScope` for a customer;
+  - `endpointVisibilityWhere` AND `endpointRestrictionWhere(computers:event_logs)` AND not archived;
+  - more than 10,000 devices is refused (`TOO_MANY_DEVICES`), never cut.
+- **Reading the stored rows.** One parameterised query for exactly those device ids. A device-written sample is cast only after a type and shape test, so a text event id or a non-ISO time shows blank and never fails the search.
+- **Export.** CSV or JSON of every matching row:
+  - refused above `EXPORT_MAX_ROWS` (`EXPORT_TOO_LARGE`), never cut;
+  - each CSV cell goes through `csvCell`;
+  - audited as `REPORT_EXPORTED` with `logOrFail` before it leaves. Text, provider and tag filters are recorded only as used or not.
+- **Every search is audited** (owner decision 2026-12-22). A new action, `EVENT_LOG_SEARCHED` (migration `0213_event_log_search_audit`, the enum value only): no existing action fitted honestly, since `REPORT_EXPORTED` means a file left and `ENDPOINT_EVENT_LOG_REQUESTED` means a device was asked. Written with `logOrFail`, as the export is, after the read and before the results leave, so a search whose record cannot be written is refused (503 `AUDIT_UNAVAILABLE`). Same privacy rule as the export: row, total and device counts, the page, ids and closed filters; text, provider and tag only as present. Each page is its own request and writes its own row (one insert).
+- **Rate limits.** 60 searches and 10 exports a minute.
+- The console page is under Monitoring (standard tier, shown with *Read event logs*, and in the L2 workspace). It reuses the Security Center's export buttons and pager. Its results table is a `ScrollRegion` with a `StatusBadge` word for the level.
+- New: `apps/api/src/event-log-search/` (query, service, controller, module), `apps/web/app/(app)/event-logs/page.tsx`, `components/monitoring/event-log-search.tsx`, `lib/event-log-search.ts`, `docs/event-log-search.md` (in the in-app docs). `docs/inventory.md`, `docs/monitoring.md`, `docs/README.md`, `docs/NAVIGATION_MIGRATION.md` and the README link to it.
+
+**Security.** §268 in `docs/security-invariants.md` and `scripts/check-security-invariants.mjs` covers: the two GETs under `computers:event_logs`; the scope order; bound parameters only; the export's cap, `csvCell` and audit before the body; the closed lists; CI wiring. No new capability, step-up key or catalog action; one migration adds the audit action. The route inventory and API reference gain the two routes.
+
+**Tests.**
+- `unit-event-log-search.mjs` (CI): parsing, bounds, levels, audit filters with no free text, row shape, CSV.
+- `e2e-event-log-search.mjs` (`run-e2e.sh`, scratch API and database): a page fetched through the real event-log path, monitor rows, every filter, paging, malformed samples, another customer's id (refused) and group (404), a Business User granted one computer, a Business User and a technician without the permission, a technician limited to one computer, archived computers, one `EVENT_LOG_SEARCHED` row per search with no filter words, a search refused when its audit row cannot be written (a scratch-only trigger), CSV/JSON with the audit, and the over-cap refusal with no audit.
+- `e2e-ui.mjs` `eventLogSearchUi` (axe, all four combinations; `UI_SECTIONS=event-logs`).
+
+Readiness stays none: no production use yet.
+
+Owner decisions (2026-12-22, recommendations accepted): plain event-log searches are audited (`EVENT_LOG_SEARCHED`), not only exports; LAPS (`sec.local-admin-passwords`) comes out of future scope, to be built in a later release. Integration: built as §266 with migration 0207, renumbered to §268 and `0213_event_log_search_audit`; its new removable-storage item, first `sec.removable-storage-management`, takes the id `sec.removable-storage`, which 0.267 then builds (one item, not two with one title).
+
+Roadmap: `mon.event-log-search` (new, complete), `mon.event-log-collection` (new, planned), `dm.device-groups` (new, complete), `ux.groups-search-views` (retitled), `au.dynamic-policies` (new, substantial), `au.policy-device-type-scope` (new, planned), `pm.patch-policy-group-assignment` (new, planned), `ra.multi-monitor` (new, complete via the RustDesk client, untested), `ra.browser-remote-desktop` (future, owner decision 2026-12-22), `ra.session-transfer-collaboration` (retitled), `ra.technician-collaboration` (new, planned), `sec.removable-storage` (new, planned), `sec.application-control` (new, planned), `sec.local-admin-passwords` (retitled; current scope, not started, owner decision 2026-12-22), `mon.snmp-network` (retitled), `au.remediation` (retitled), `in.psa-ticket-sync` (new, planned)
+
+---
+
 ## [0.264.0] — 2026-12-22 · *Freshet*
 
 **Third-party application patching for Windows (§267, `pm.third-party-patching`).** The twelve applications of the curated catalog (Chrome, Firefox, Acrobat Reader, Zoom, Notepad++, VLC and the rest) are now detected on each Windows device as *Update available*, *Current* or *Unknown*, and updated to the winget index's newest version through the existing curated install path: hash-pinned, publisher-checked on the device, a signed plan approved on the approval signer, and verified only by a later inventory.

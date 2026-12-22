@@ -117,10 +117,11 @@
    "evidence": [
     "README.md:595 ('No in-browser remote control')",
     "docs/rmm-gap-analysis.md:124 (listed as a gap)",
-    "docs/connecting.md:584 (hbbs/hbbr WebSocket ports only)"
+    "docs/connecting.md:584 (hbbs/hbbr WebSocket ports only)",
+    "roadmap: ra.browser-remote-desktop (future scope, owner decision 2026-12-22)"
    ],
-   "notes": "Not built and not in docs/roadmap.json (only the possibly stale gap analysis lists it). RustDesk's web client is not served by Rem0te.",
-   "blocker": "Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint"
+   "notes": "Not built. Future scope by the owner's decision of 2026-12-22 (ra.browser-remote-desktop): RustDesk's web client is AGPL, which the licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect opens the native RustDesk client.",
+   "blocker": "Owner decision 2026-12-22: future scope (AGPL web client refused; an own viewer is a very large build)"
   },
   {
    "id": "P1-remote-desktop-native-desktop-remote-access",
@@ -150,9 +151,10 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/rmm-gap-analysis.md:118 ('multi-monitor selection' listed as a gap)",
-    "no Rem0te code (grep of apps/api/src, apps/web)"
+    "no Rem0te code (grep of apps/api/src, apps/web)",
+    "roadmap: ra.multi-monitor (complete, provided by the RustDesk client; testing none), ra.rustdesk-session-features-real (not started)"
    ],
-   "notes": "Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk's client has a display switcher.",
+   "notes": "Provided by the RustDesk client itself, not by Rem0te code; graded as ra.multi-monitor (0.265); no Rem0te test or recorded evidence that this specific function was exercised. RustDesk's client has a display switcher.",
    "blocker": "real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs)"
   },
   {
@@ -165,9 +167,9 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Rem0te code or roadmap item"
+    "roadmap: ra.multi-monitor (complete, provided by the RustDesk client; testing none), ra.rustdesk-session-features-real (not started)"
    ],
-   "notes": "Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk 1.2+ can show all displays; Rem0te neither sets nor reports it.",
+   "notes": "Provided by the RustDesk client itself, not by Rem0te code; graded as ra.multi-monitor (0.265); no Rem0te test or recorded evidence that this specific function was exercised. RustDesk 1.2+ can show all displays; Rem0te neither sets nor reports it.",
    "blocker": "real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs)"
   },
   {
@@ -403,12 +405,13 @@
    "phase": "P1",
    "area": "Remote desktop",
    "capability": "Technician collaboration",
-   "status": "missing",
+   "status": "planned",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Rem0te code or roadmap item"
+    "no Rem0te code",
+    "roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265)"
    ],
    "notes": "No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic).",
    "blocker": "Design; real endpoint with two technicians"
@@ -1025,9 +1028,10 @@
    "evidence": [
     "docs/readiness.md fleet table ('Event log query 2 succeeded')",
     "roadmap: mon.events-services (validated/production)",
-    "catalog.ts:336 recent_system_errors"
+    "catalog.ts:336 recent_system_errors",
+    "apps/api/src/event-log-search/ (0.265, §268: central search over stored records); roadmap mon.event-log-search (automated)"
    ],
-   "notes": "Event-log queries and monitors on Windows; refused on Linux/macOS. Production evidence is two queries plus a real alert.",
+   "notes": "Event-log queries and monitors on Windows; refused on Linux/macOS. Production evidence is two queries plus a real alert. From 0.265 one search across devices (Monitoring → Event log search) over what the server stores: monitor-received events and fetched pages; whole logs are not collected (mon.event-log-collection).",
    "blocker": null
   },
   {
@@ -3977,14 +3981,15 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "SNMP",
-   "status": "missing",
+   "status": "planned",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no SNMP in apps/api/src, tools/, docs/roadmap.json"
+    "grep: no SNMP in apps/api/src, tools/",
+    "roadmap: mon.snmp-network (not started; \"Network monitoring\" from 0.265)"
    ],
-   "notes": "No SNMP polling or traps, and no roadmap item.",
+   "notes": "No SNMP polling or traps. Planned as mon.snmp-network.",
    "blocker": "Network devices to test against."
   },
   {
@@ -3992,15 +3997,15 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "network device availability",
-   "status": "missing",
+   "status": "planned",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
     "grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring",
-    "roadmap: none"
+    "roadmap: mon.snmp-network (not started)"
    ],
-   "notes": "Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap.",
+   "notes": "Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network.",
    "blocker": "Lab network devices."
   },
   {
@@ -4232,9 +4237,10 @@
    "evidence": [
     "apps/api/src/group-policy/precedence.ts",
     "roadmap: patch.effective-policy (automated)",
-    "unit-group-policy.mjs, e2e-group-policies.mjs, e2e-kb-holds.mjs (CI)"
+    "unit-group-policy.mjs, e2e-group-policies.mjs, e2e-kb-holds.mjs (CI)",
+    "roadmap: au.dynamic-policies (substantial, automated; 0.265)"
    ],
-   "notes": "Global > customer > site > group (priority) > device precedence for monitors, patch policies and security policies, with an effective-policy view naming the winning source.",
+   "notes": "Device > group (priority) > site > customer > global precedence for monitors, client updates and KB holds; security policies add device type and OS; Linux maintenance adds tag. Effective-policy views name the winning source. Windows patch policies are company-wide or named per device, not inherited by group or site (pm.patch-policy-group-assignment). Corrected in 0.265, which earlier listed patch policies here.",
    "blocker": null
   },
   {
@@ -4549,7 +4555,8 @@
     "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
     "apps/api/src/security-center/controls.ts win.removable_storage.write_denied",
     "apps/api/scripts/unit-security-device-control.mjs",
-    "apps/api/scripts/e2e-security-device-control.mjs"
+    "apps/api/scripts/e2e-security-device-control.mjs",
+    "roadmap: sec.removable-storage (not started; setting and enforcing, 0.265)"
    ],
    "notes": "0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs.",
    "blocker": "Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
@@ -4567,7 +4574,8 @@
     "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
     "apps/api/src/security-center/controls.ts win.app_control.enforced",
     "apps/api/scripts/unit-security-device-control.mjs",
-    "apps/api/scripts/e2e-security-device-control.mjs"
+    "apps/api/scripts/e2e-security-device-control.mjs",
+    "roadmap: sec.application-control (not started; setting and enforcing, 0.265)"
    ],
    "notes": "0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs.",
    "blocker": "Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
@@ -5257,9 +5265,11 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/group-policy/",
-    "e2e-group-policies.mjs, unit-group-policy.mjs (CI)"
+    "e2e-group-policies.mjs, unit-group-policy.mjs (CI)",
+    "roadmap: dm.device-groups (complete, automated; 0.265)",
+    "apps/api/src/device-views/device-groups.service.ts"
    ],
-   "notes": "Static device groups with priority used by monitors, patch and security policies and automation. No roadmap item grades device groups.",
+   "notes": "Static device groups (0.33) managed from the device list, used with a priority by monitors, client-update policies, restart windows, alert quality rules, KB holds, security policies, automation targets and Linux maintenance. Windows patch policies are not group-scoped (pm.patch-policy-group-assignment). Graded as dm.device-groups from 0.265.",
    "blocker": null
   },
   {
@@ -5273,9 +5283,10 @@
    "realDeviceNote": null,
    "evidence": [
     "e2e-dynamic-groups.mjs, unit-dynamic-groups.mjs (CI)",
-    "docs/security-invariants.md:180 (rule groups; a group's kind never changes)"
+    "docs/security-invariants.md:180 (rule groups; a group's kind never changes)",
+    "roadmap: dm.device-groups (complete, automated; 0.265)"
    ],
-   "notes": "Rule-based groups with membership snapshots. No roadmap item grades them.",
+   "notes": "Rule-based groups whose members are computed on every read from the device list's closed filters (tag, platform, OS, Windows role, site and others). Graded with device groups as dm.device-groups from 0.265.",
    "blocker": null
   },
   {
@@ -5305,9 +5316,10 @@
    "realDeviceNote": "partial: one production patch install via policy in direct mode (pm.install)",
    "evidence": [
     "roadmap: pm.install (windows validated/production), sec.policy-engine, sec.policy-schedule",
-    "apps/api/src/patching/assignment.ts"
+    "apps/api/src/patching/assignment.ts",
+    "roadmap: au.dynamic-policies (0.265)"
    ],
-   "notes": "Patch, monitoring, security and automation policies assigned at customer/site/group/device with effective-policy views.",
+   "notes": "Monitoring, client-update, restart-window, security and automation policies assigned at customer/site/group/device (security also by OS and device type; Linux maintenance also by tag), with effective-policy views. Windows patch policies are customer-wide or per device (pm.patch-policy-group-assignment). Corrected in 0.265.",
    "blocker": null
   },
   {

@@ -78,7 +78,7 @@
 | P9 | graceful degradation | production per roadmap (ux.p0-5 validated/production, no evidence note) | roadmap: ux.p0-5; docs/ux/STANDALONE_REQUIREMENTS.md; docs/incident-recovery.md "The portal is down" |
 | P9 | single-server option | yes: production runs on one host | docs/architecture.md; CLAUDE.md Deploying (one host, /opt/reboot-remote) |
 | P10 | unified endpoint dashboard | production per roadmap (ux.p0-6, ux.p1-2, ux.p1-3 validated/production; no evidence notes) | roadmap: ux.p0-6, ux.p1-2, ux.p1-3, ux.dashboard-work-queue; apps/web/app/(app)/dashboard/page.tsx; components/endpoints/workspace/; e2e-ui.mjs, e2e-dashboard.mjs, e2e-work-queue.mjs (CI) |
-| P10 | policy assignment | *partly:* partial: one production patch install via policy in direct mode (pm.install) | roadmap: pm.install (windows validated/production), sec.policy-engine, sec.policy-schedule; apps/api/src/patching/assignment.ts |
+| P10 | policy assignment | *partly:* partial: one production patch install via policy in direct mode (pm.install) | roadmap: pm.install (windows validated/production), sec.policy-engine, sec.policy-schedule; apps/api/src/patching/assignment.ts; roadmap: au.dynamic-policies (0.265) |
 | P10 | Quick Connect workflow | *partly:* partial: Connect through RustDesk validated in production (ra.rustdesk); Quick Connect itself readiness none | roadmap: ra.quick-connect (complete/automated/none), ra.rustdesk (windows validated/production); apps/web/app/(app)/quick-connect/page.tsx; apps/api/src/quick-connect/ |
 | P10 | alert triage | yes: real alerts on the fleet (readiness.md); ux.p1-6 validated/production | roadmap: ux.p1-6, mon.quality, ux.alert-ticket-links; apps/api/src/monitoring/alert-questions.ts (eight questions); unit-alert-questions.mjs (CI) |
 | P10 | themes | production per roadmap (ux.p0-2 validated/production) | apps/web/lib/theme-provider.tsx (light, dark, system); roadmap: ux.p0-2, ux.button-hover-contrast; unit-a11y.mjs (CI) |
@@ -282,10 +282,10 @@ Proven against a scratch API and database, the agent simulators or loopback stan
 | P10 | customer health dashboard | Partial | apps/web/app/(app)/businesses/[id]/page.tsx (no health/score content); roadmap: sec.score-rollups, ux.p1-15, ux.home-views |
 | P10 | global search | Simulated only | apps/web/components/search/command-palette.tsx; apps/api/src/search/; unit-search.mjs, e2e-search.mjs (CI) |
 | P10 | saved filters | Simulated only | roadmap: rep.saved-filters (automated); apps/api/src/device-views/; e2e-device-views.mjs, e2e-report-workflows.mjs (CI) |
-| P10 | device groups | Simulated only | apps/api/src/group-policy/; e2e-group-policies.mjs, unit-group-policy.mjs (CI) |
-| P10 | dynamic groups | Simulated only | e2e-dynamic-groups.mjs, unit-dynamic-groups.mjs (CI); docs/security-invariants.md:180 (rule groups; a group's kind never changes) |
+| P10 | device groups | Simulated only | apps/api/src/group-policy/; e2e-group-policies.mjs, unit-group-policy.mjs (CI); roadmap: dm.device-groups (complete, automated; 0.265) |
+| P10 | dynamic groups | Simulated only | e2e-dynamic-groups.mjs, unit-dynamic-groups.mjs (CI); docs/security-invariants.md:180 (rule groups; a group's kind never changes); roadmap: dm.device-groups (complete, automated; 0.265) |
 | P10 | bulk actions | Simulated only | apps/web/components/endpoints/list/types.ts:171 BulkAction (group add/remove, inventory refresh, client/agent update, agent migrate, restart schedule); apps/web/components/endpoints/list/bulk.tsx; apps/api/src/actions/restart-bulk.ts |
-| P10 | policy assignment | Simulated only | roadmap: pm.install (windows validated/production), sec.policy-engine, sec.policy-schedule; apps/api/src/patching/assignment.ts |
+| P10 | policy assignment | Simulated only | roadmap: pm.install (windows validated/production), sec.policy-engine, sec.policy-schedule; apps/api/src/patching/assignment.ts; roadmap: au.dynamic-policies (0.265) |
 | P10 | Quick Connect workflow | Simulated only | roadmap: ra.quick-connect (complete/automated/none), ra.rustdesk (windows validated/production); apps/web/app/(app)/quick-connect/page.tsx; apps/api/src/quick-connect/ |
 | P10 | notification center | Partial | apps/web/components/layout/header-menus.tsx AlertsBell (count linking to /alerts); docs/ux/CLIENTST0R_HANDOFF.md:46 "no general notification centre" |
 | P10 | report scheduling | Simulated only | roadmap: rep.delivery-diagnostics, sec.reports-scheduled-exports (automated); apps/web/app/(app)/reports/schedules/; e2e-report-workflows.mjs, e2e-email.mjs (CI) |

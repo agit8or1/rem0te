@@ -725,6 +725,10 @@
     {
       "name": "0212_third_party_patching",
       "sha256": "cb9b02545fb16b4d301ccb8bec86ff783e74ce4ad5802d917114013a4227e44e"
+    },
+    {
+      "name": "0213_event_log_search_audit",
+      "sha256": "dcdf7ee03d253e2a957862215a42dfc4a90dcea227d42bf1cf84429de5fcf001"
     }
   ]
 }

@@ -166,6 +166,8 @@ enum ActivityAction {
   THIRD_PARTY_DEFERRAL_ENDED
   THIRD_PARTY_AUTO_PROPOSED
   THIRD_PARTY_AUTO_REFUSED
+  // 0.265 (§268, mon.event-log-search): one search across devices over stored event records; ids, closed filters and counts only.
+  EVENT_LOG_SEARCHED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED

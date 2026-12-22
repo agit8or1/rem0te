@@ -40,8 +40,8 @@ Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIEN
 | Partial | 76 |
 | Frontend only | 0 |
 | Backend only | 0 |
-| Planned | 16 |
-| Missing | 25 |
+| Planned | 19 |
+| Missing | 22 |
 
 ## The roadmap's own indicators
 

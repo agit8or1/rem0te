@@ -41,7 +41,7 @@ const L1_PAGES = [
 /** L2 adds the work that changes a device: patching, software, scripts. */
 const L2_PAGES = [
   ...L1_PAGES,
-  '/patching',
+  '/patching', '/event-logs',
   '/automation/software', '/automation/scripts',
   '/reports/endpoint-health', '/reports/patch-compliance', '/reports/software-compliance',
 ] as const;

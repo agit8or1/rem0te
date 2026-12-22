@@ -446,6 +446,11 @@ jobs:
       # the capability's defaults.
       - name: Session recording tests
         run: node apps/api/scripts/unit-session-recording.mjs
+      # Central event-log search (0.265, §268): the query string parsed and
+      # bounded (an unknown value is a 400), level names to Windows' numbers,
+      # the export's audit filters with no free text, the row shape and the CSV.
+      - name: Event log search tests
+        run: node apps/api/scripts/unit-event-log-search.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry

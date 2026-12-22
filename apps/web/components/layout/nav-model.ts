@@ -129,6 +129,8 @@ export const NAV: NavSection[] = [
     items: [
       { href: '/alerts', label: 'Alerts', icon: Siren, show: (c) => c.can(CAP.ALERTS_VIEW), tier: S, hub: 'alerts', keywords: 'alarms issues critical warnings' },
       { href: '/alerts/quality', label: 'False positives & rules', icon: ClipboardCheck, show: (c) => c.can(CAP.ALERTS_VIEW), tier: A, hub: 'alerts', keywords: 'alert quality noise suppress' },
+      // 0.265 (§268): one search across the event records the server stores (monitor-received and fetched pages), with Read event logs.
+      { href: '/event-logs', label: 'Event log search', icon: ScrollText, show: (c) => c.can(CAP.COMPUTERS_EVENT_LOGS), tier: S, keywords: 'windows event viewer logs security log event id search across devices' },
       // Was reached only from a Settings tab before 0.87.
       { href: '/settings/monitoring', label: 'Monitoring policies', icon: SlidersHorizontal, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, keywords: 'monitors notifications escalation maintenance windows thresholds' },
       { href: '/backups', label: 'Backups', icon: Archive, show: (c) => c.can(CAP.BACKUPS_VIEW), tier: S, keywords: 'backup rpo rto restore drills' },

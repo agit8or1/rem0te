@@ -486,6 +486,12 @@ export const businessesApi = {
 };
 
 // ─── Sites ───────────────────────────────────────────────────────────────────
+// ─── 0.265 (§268): central event-log search over what the server stores ─────
+// computers:event_logs; list filters are comma-joined (lib/event-log-search.ts).
+export const eventLogSearchApi = {
+  search: (params: Record<string, string>) => api.get('/event-logs/search', { params }),
+};
+
 export const sitesApi = {
   list: (businessId?: string) =>
     api.get('/sites', { params: businessId ? { businessId } : {} }),

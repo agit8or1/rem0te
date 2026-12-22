@@ -431,6 +431,13 @@ so the agent distinguishes the two on the error id (`NoMatchingEventsFound`),
 not the message — that message is localised, and keying on its English text
 would make every non-English machine report an empty log as broken.
 
+### Searching across devices (0.265)
+
+A fetched page is kept (for the agent-command retention window), and
+**Monitoring → Event log search** searches it together with the events
+event-log monitors received, across every device you can read event logs on.
+Nothing else is collected: see [event-log-search.md](event-log-search.md).
+
 ---
 
 ## Why there is no "run a command" button

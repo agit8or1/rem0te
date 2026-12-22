@@ -21670,6 +21670,72 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§267 Third-party application patching: off by default, unknown never current, verified only by inventory, signed plans only, the sweep never in direct mode (0.264)');
 }
 
+{
+  // §268 (0.265): central event-log search over what the server stores (mon.event-log-search).
+  // Only stored records, the event-log capability, the device list's scope narrowed to it, bound parameters, exports capped and audited.
+  const J = JSON.stringify;
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/event-log-search';
+  const ctl = strip(read(`${D}/event-log-search.controller.ts`));
+  const svc = strip(read(`${D}/event-log-search.service.ts`));
+  const q = read(`${D}/query.ts`);
+  const fn = (name) => (svc.match(new RegExp(`\\n {2}(?:private )?async ${name}\\([\\s\\S]*?\\n {2}\\}\\n`)) ?? [''])[0];
+  const scope = fn('deviceIds'), grp = fn('groupMembers'), ex = fn('export'), se = fn('search');
+  const sql = (svc.match(/\n {2}private rowsSql\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§268: two GETs under computers:event_logs, rate-limited (60 and 10), through parseEventSearchQuery and parseFormat, sent no-store; no write route; customer and filtered scope declared',
+    J([...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)) === J(['Get()', "Get('export')"])
+      && /@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(60\)\s*async search\(/.test(ctl) && /@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)\s*async export\(/.test(ctl)
+      && /@ObjectScope\('customer', 'filtered'\)\n@Controller\('event-logs\/search'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && ctl.includes('this.svc.search(actor, parseEventSearchQuery(q))') && ctl.includes('this.svc.export(actor, parseEventSearchQuery(q), parseFormat(q.format))')
+      && ctl.includes("res.setHeader('Cache-Control', 'no-store');"),
+    'event-log-search.controller.ts');
+  check('§268: the devices are the capability, then assertBusinessInScope for a customer, then endpointVisibilityWhere AND endpointRestrictionWhere(computers:event_logs) AND not archived, refused above SEARCH_MAX_DEVICES (never cut)',
+    inOrder(scope, 'this.acl.assertCapability(actor, CAP.COMPUTERS_EVENT_LOGS);', 'await this.acl.assertBusinessInScope(actor, q.customerId);', 'this.acl.endpointVisibilityWhere(actor, q.customerId),',
+      'this.acl.endpointRestrictionWhere(actor, CAP.COMPUTERS_EVENT_LOGS),', "{ status: { not: 'ARCHIVED' } },", 'take: SEARCH_MAX_DEVICES + 1', 'if (rows.length > SEARCH_MAX_DEVICES) {', "code: 'TOO_MANY_DEVICES'")
+      && /if \(q\.groupId\) and\.push\(\{ id: \{ in: await this\.groupMembers\(actor, q\) \} \}\);/.test(scope)
+      && (se.match(/await this\.deviceIds\(actor, q\)/g) ?? []).length === 1 && (ex.match(/await this\.deviceIds\(actor, q\)/g) ?? []).length === 1,
+    'event-log-search.service.ts deviceIds');
+  check('§268: a group is one of a customer the caller can address (businessWhere), else 404; a rule group that reads alerts or cannot be read is refused, never an empty result',
+    inOrder(grp, 'const scope = this.acl.businessWhere(actor, q.customerId);', 'where: { id: q.groupId!, ...scope, NOT: { customerId: null } }', "throw new NotFoundException('Group not found');", 'this.membership.snapshot([g.id])', "if (use === 'reads_alerts' || use === 'unreadable') {", "code: 'GROUP_NOT_SEARCHABLE'", 'return snap.members(g.id);'),
+    'event-log-search.service.ts groupMembers');
+  check('§268: the stored rows are read only for those device ids, with bound parameters: no $queryRawUnsafe or Prisma.raw, text and provider escaped with likeEscape, JSON cast only after a type or shape test',
+    !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw\(/.test(svc) && (sql.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 2
+      && /const text = q\.text !== null \? `%\$\{likeEscape\(q\.text\)\}%` : null;/.test(sql) && /const provider = q\.provider !== null \? `%\$\{likeEscape\(q\.provider\)\}%` : null;/.test(sql)
+      && /CASE WHEN \(f\."sample"->>'at'\) ~ \$\{ISO_RE\} THEN/.test(sql) && /CASE WHEN \(e\.ev->>'timeCreated'\) ~ \$\{ISO_RE\} THEN/.test(sql)
+      && /jsonb_typeof\(e\.ev->'eventId'\) = 'number' AND \(e\.ev->>'eventId'\) ~ '\^\[0-9\]\{1,10\}\$'/.test(sql)
+      && /c\."type" = 'EVENT_LOG_QUERY' AND c\."status" = 'SUCCEEDED'/.test(sql) && !/\.(create|update|upsert|delete)\w*\(/.test(svc.replace(/this\.audit\.logOrFail/, '')),
+    'event-log-search.service.ts rowsSql');
+  const meta = (ex.match(/meta: \{[^\n]*\},/) ?? ['x'])[0];
+  check('§268: an export refuses above EXPORT_MAX_ROWS (never cut, never the page), neutralises every CSV cell, and is REPORT_EXPORTED with logOrFail before the body; the audit records free text only as present',
+    inOrder(ex, 'const rows = await this.read(ids, q, EXPORT_MAX_ROWS + 1, 0);', 'if (rows.length > EXPORT_MAX_ROWS) {', "code: 'EXPORT_TOO_LARGE'", 'await this.audit.logOrFail({', "action: 'REPORT_EXPORTED'", 'JSON.stringify(', 'cells.map(csvCell)')
+      && !/q\.page/.test(ex) && (svc.match(/this\.audit\./g) ?? []).length === 2 && /filters: auditFilters\(q\)/.test(meta) && !/q\.text|q\.provider|q\.tag/.test(meta)
+      && /tag: q\.tag !== null,/.test(q) && /provider: q\.provider !== null,/.test(q) && /text: q\.text !== null,/.test(q),
+    'event-log-search.service.ts export / query.ts auditFilters');
+  const smeta = (se.match(/meta: \{[^\n]*\},/) ?? ['x'])[0];
+  const mig = read('apps/api/prisma/migrations/0213_event_log_search_audit/migration.sql');
+  check('§268: every search is EVENT_LOG_SEARCHED with logOrFail after the read and before the results leave (one row per request); its meta is counts and auditFilters only, never the words; 0213 only adds the action',
+    inOrder(se, 'await this.deviceIds(actor, q)', 'rows = await this.read(', 'await this.audit.logOrFail({', "action: 'EVENT_LOG_SEARCHED'", 'return {')
+      && /rows: rows\.length, total, devices: ids\.length, page: q\.page, pageSize: q\.pageSize, filters: auditFilters\(q\)/.test(smeta) && !/q\.text|q\.provider|q\.tag/.test(smeta)
+      && /\n  EVENT_LOG_SEARCHED\n/.test(read('apps/api/prisma/schema.prisma'))
+      && mig.replace(/--.*$/gm, '').trim() === `ALTER TYPE "ActivityAction" ADD VALUE 'EVENT_LOG_SEARCHED';`,
+    'event-log-search.service.ts search / migration 0213');
+  check('§268: closed lists and bounds: five logs, five levels (Information is 4 and 0), two sources, 400 days at most, 200 a page, text 2-200, an unknown value a 400',
+    /export const LOGS = \['Application', 'System', 'Security', 'Setup', 'Windows PowerShell'\] as const;/.test(q) && /information: \[4, 0\]/.test(q)
+      && /export const SOURCES = \['monitored', 'fetched'\] as const;/.test(q) && /export const MAX_RANGE_DAYS = 400;/.test(q) && /export const PAGE_SIZE_MAX = 200;/.test(q)
+      && /export const SEARCH_MAX_DEVICES = 10_000;/.test(q) && /export const TEXT_MIN = 2;/.test(q) && /export const TEXT_MAX = 200;/.test(q)
+      && /export const STORED_STATEMENT =\s*'Rem0te does not collect whole event logs\./.test(q),
+    'query.ts');
+  const md = read('docs/security-invariants.md');
+  const web = read('apps/web/components/monitoring/event-log-search.tsx');
+  check('§268: CI runs unit-event-log-search; run-e2e.sh runs event-log-search; the browser suite runs its section with axe; the page draws the server\'s statement and holds no copy; the paragraph is on the page',
+    /run: node apps\/api\/scripts\/unit-event-log-search\.mjs/.test(read('.github/workflows/ci.yml')) && /\bevent-log-search\b/.test(read('scripts/run-e2e.sh'))
+      && /async function eventLogSearchUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')) && /data\.statement/.test(web) && !web.includes('does not collect whole event logs')
+      && md.includes('§268 (0.265)') && existsSync(join(ROOT, 'docs/event-log-search.md')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§268 Central event-log search: only stored records, the event-log capability, the device list\'s scope, exports capped and audited (0.265)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
