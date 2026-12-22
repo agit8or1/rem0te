@@ -302,6 +302,23 @@ var catalog = []Action{
 		Repeatable:  true,
 	},
 	{
+		// Removable storage (0.267, removablestorage.go, §270): the Removable
+		// Storage Access policy's Deny_Read and Deny_Write for a closed list
+		// of classes, block, read-only, allow, or a restore of recorded
+		// values. Refused where an MDM or the local Group Policy object sets
+		// it, or a value was set by anything but Rem0te; "succeeded" only
+		// when every value reads back as written. One computer per plan,
+		// high impact anywhere, never in direct mode (its Precheck).
+		ID: "windows.storage.removable", Version: 1, MaxTargets: 1,
+		ParamsOK:    storageParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    removableStoragePrecheck,
+		Execute:     applyRemovableStorage,
+		Interrupted: removableStorageInterrupted,
+		Rollback:    Rollback{Kind: RollbackInverse, Via: "windows.storage.removable"},
+		Repeatable:  true,
+	},
+	{
 		// The Linux management worker's first action (0.256, §258,
 		// linux.health-check): read this computer's health before anything
 		// is ever installed on it — boot id, kernel, uptime, free bytes and

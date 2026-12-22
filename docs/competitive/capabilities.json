@@ -4548,7 +4548,7 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "removable storage policies",
-   "status": "partial",
+   "status": "simulated",
    "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
@@ -4557,10 +4557,14 @@
     "apps/api/src/security-center/controls.ts win.removable_storage.write_denied",
     "apps/api/scripts/unit-security-device-control.mjs",
     "apps/api/scripts/e2e-security-device-control.mjs",
-    "roadmap: sec.removable-storage (not started; setting and enforcing, 0.265)"
+    "apps/api/src/actions/catalog.ts REMOVABLE_STORAGE (windows.storage.removable@1, 0.267)",
+    "tools/windows-installer/internal/action/removablestorage.go",
+    "apps/api/scripts/unit-removable-storage.mjs",
+    "apps/api/scripts/e2e-removable-storage.mjs",
+    "roadmap: sec.removable-storage (0.267; setting and enforcing)"
    ],
-   "notes": "0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs.",
-   "blocker": "Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
+   "notes": "0.243 (sec.device-control, §239): Windows reporting: the security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. 0.267 (sec.removable-storage, §270): the approved action windows.storage.removable@1 blocks, makes read-only, allows or restores removable disks, CD/DVD, WPD and tape on one Windows device (Deny_Read and Deny_Write only, two approvers, never direct); the device refuses where an MDM, the local GPO or anything but Rem0te sets the policy, and succeeds only when every value reads back as written. A security policy can require block, read-only or allow (policy-only controls, never scored), compliance from the reported state, unknown never compliant, applied only by a person's request. Not built: recently connected volumes (sec.removable-storage-volumes), a per-device allow-list (sec.removable-storage-device-allowlist). Defender for Endpoint device control, per-user policy and third-party tools are not read. macOS and Linux are not collected. Tested only against stubs and a simulated registry; no real Windows run.",
+   "blocker": "No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-app-allow-block",

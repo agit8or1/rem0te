@@ -3064,6 +3064,89 @@ async function appLifecycleUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.267 (§270, sec.removable-storage): the device's Removable storage card,
+ * in a business of its own so no other section's counts move. One Windows
+ * device whose newest security check read Deny_Write set by something other
+ * than Rem0te (read-only) under a policy requiring block (not compliant); one
+ * Windows device never read (unknown, never "allowed"); one Linux device (no
+ * card). The suite's stack has no approval signer, so the card says why it
+ * cannot be asked for and draws no request form; nothing is written.
+ */
+async function seedRemovableStorage(f) {
+  const B = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `RSU ${sfx} Removable` } });
+  created.businesses.push(B.id);
+  const ACTIONS = ['windows.update.uninstall@1', 'windows.storage.removable@1'];
+  const mk = (tag, extra = {}) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: B.id, name: `RSU-${sfx}-${tag}`, hostname: `rsu-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION',
+    updateChannel: 'signed', signedSeenAt: new Date(), agentActions: ACTIONS, agentVersion: '0.267.0', ...extra,
+  } });
+  const read = await mk('READ'), unread = await mk('UNREAD'), linux = await mk('LNX', { platform: 'Linux', osVersion: 'Ubuntu 24.04', updateChannel: null, agentActions: [] });
+  const set = (value) => ({ state: 'set', value });
+  const ids = ['denyAll', 'removableDisksRead', 'removableDisksWrite', 'removableDisksExecute', 'cdDvdRead', 'cdDvdWrite', 'cdDvdExecute', 'wpdRead', 'wpdWrite', 'tapeRead', 'tapeWrite', 'tapeExecute', 'floppyRead', 'floppyWrite', 'floppyExecute', 'mdmRemovableDiskDenyWrite', 'usbstorStart'];
+  const rs = { ...Object.fromEntries(ids.map((id) => [id, { state: 'nokey' }])), usbstorStart: set(3), removableDisksWrite: set(1) };
+  await prisma.diagnosticRun.create({ data: { endpointId: read.id, tenantId: f.tenant.id, customerId: B.id, key: 'security_baseline', status: 'COMPLETED', requestedById: null, expiresAt: new Date(), completedAt: new Date(),
+    result: { deviceControl: { reported: true, removableStorage: rs, appLocker: { read: false, collections: [], error: null }, appIdService: { read: false, status: null, startType: null, error: null }, codeIntegrity: { read: false, kernel: null, usermode: null, error: null } } } } });
+  const P = apiRequire(path.join(API_DIR, 'dist', 'security-center', 'policies.js'));
+  const doc = P.parseRevision({ schema: 1, settings: [{ control: 'win.removable_storage.blocked', value: 'required' }] }).doc;
+  const pol = await prisma.securityPolicy.create({ data: { id: randomBytes(12).toString('hex'), tenantId: f.tenant.id, customerId: B.id, name: `RSU block ${sfx}`, createdById: f.admin.id } });
+  await prisma.securityPolicyRevision.create({ data: { id: randomBytes(12).toString('hex'), policyId: pol.id, number: 1, document: doc, digest: P.digestOf(doc), reason: 'no USB drives here', createdById: f.admin.id } });
+  await prisma.securityPolicyAssignment.create({ data: { id: randomBytes(12).toString('hex'), policyId: pol.id, tenantId: f.tenant.id, customerId: B.id, scopeKind: 'customer', startedAt: new Date(), createdById: f.admin.id } });
+  return { business: B, read, unread, linux, policy: pol };
+}
+
+async function removableStorageUi(browser, f, vp, theme, label) {
+  const r = f.rsu;
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} removable storage`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, removable storage)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    await go(page, `/endpoints/${r.read.id}?tab=security`);
+    const card = page.getByTestId('removable-storage');
+    await card.getByTestId('removable-storage-state').waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    const api = await apiGet(`/endpoints/${r.read.id}/removable-storage`);
+    const state = card.getByTestId('removable-storage-state');
+    check(await state.getAttribute('data-mode').catch(() => null) === 'read_only' && await state.getAttribute('data-managed').catch(() => null) === 'other' && api?.report?.mode === 'read_only',
+      `${L}: the card shows what the API read: read-only, set by something other than Rem0te`, JSON.stringify(api?.report));
+    const text = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Now: Read-only/.test(text) && /Set by something other than Rem0te/.test(text) && /Removable disks \(USB drives, memory cards\): read Not set, write Denied/.test(text), `${L}: in words: the mode, who set it and each class`, text.slice(0, 400));
+    const pol = card.getByTestId('removable-storage-policy');
+    check(await pol.getAttribute('data-compliance').catch(() => null) === 'not_compliant' && /requires Block/.test(await pol.innerText().catch(() => '')) && /never applied on its own/.test(await pol.innerText().catch(() => '')),
+      `${L}: the policy's requirement and Not compliant, and that a policy is never applied on its own`, await pol.innerText().catch(() => ''));
+    const blocked = card.getByTestId('removable-storage-blocked');
+    check(api?.offered === true && api.possible === false && await blocked.isVisible().catch(() => false) && (await blocked.innerText().catch(() => '')).includes(api.reason ?? '\u0000'),
+      `${L}: offered but not possible here, with the server's own reason`, JSON.stringify({ possible: api?.possible, reason: api?.reason }));
+    check(await card.getByTestId('removable-storage-form').count() === 0 && await card.getByTestId('removable-storage-apply-policy').count() === 0 && await card.getByTestId('removable-storage-restore').count() === 0,
+      `${L}: nothing is drawn that cannot work: no form, no apply, no restore`);
+    await axe('the device\'s Removable storage card');
+    if (vp === 'phone') await noSideScroll(page, `${L} card`);
+    await shot(page, `${label}-removable-storage`);
+    await cleanCheck(page, `${L} card`);
+
+    await go(page, `/endpoints/${r.unread.id}?tab=security`);
+    await page.getByTestId('removable-storage-unread').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/never assumed allowed/.test(await page.getByTestId('removable-storage-unread').innerText().catch(() => '')) && await page.getByTestId('removable-storage-state').count() === 0,
+      `${L}: a device never read says unknown, never allowed`);
+    await axe('an unread device\'s Removable storage card');
+
+    await go(page, `/endpoints/${r.linux.id}?tab=security`);
+    await settled(page);
+    check(await page.getByTestId('removable-storage').count() === 0, `${L}: a Linux device has no card`);
+    check(writes.length === 0, `${L}: looking writes nothing`, writes.join(', '));
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
  * 0.255.1 (pm.user-deferral-browser-test): notices to the person at the
  * device and their deferrals (0.253, §254), in a business of its own so no
  * other section's counts move. One device with three notices from one
@@ -4782,6 +4865,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'reason-prompts') { await reasonPromptsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=end-of-support (debugging, 0.253.1): only the End of support view, its exports, the schedule form and the device card; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'end-of-support') { await appLifecycleUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=removable-storage (debugging, 0.267): only the device's Removable storage card; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'removable-storage') { await removableStorageUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
@@ -4876,6 +4961,7 @@ async function combo(browser, f, vp, theme) {
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
     await appLifecycleUi(browser, f, vp, theme, label);
+    await removableStorageUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);
     await linuxUpdatesUi(browser, f, vp, theme, label);
     await linuxPackagesUi(browser, f, vp, theme, label);
@@ -5641,7 +5727,7 @@ async function seedTools(f) {
   created.businesses.push(D.id);
   const ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1',
     'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1',
-    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1'];
+    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1'];
   const mk = async (suffix, extra) => {
     const e = await prisma.endpoint.create({ data: {
       tenantId: f.tenant.id, customerId: D.id, name: `TLS-${sfx}-${suffix}`, hostname: `tls-${sfx}-${suffix.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
@@ -9436,6 +9522,7 @@ async function main() {
   f.backups = await seedBackups(f);
   f.mdmSetup = await seedMdmSetup(f);
   f.eos = await seedAppLifecycle(f);
+  f.rsu = await seedRemovableStorage(f);
   f.un = await seedUserNotices(f);
   f.lx = await seedLinuxUpdates(f);
   f.lxp = await seedLinuxPackages(f);

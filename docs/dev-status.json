@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.266.0",
+  "version": "0.267.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 615,
+    "items": 618,
     "development": 83,
     "testing": 45,
     "readiness": 8
   },
-  "tracked": 676,
-  "futureItems": 61,
-  "grades": 631,
+  "tracked": 680,
+  "futureItems": 62,
+  "grades": 634,
   "levels": {
     "implementation": {
-      "complete": 518,
+      "complete": 520,
       "substantial": 12,
-      "partial": 5,
+      "partial": 6,
       "early": 0,
       "not_started": 96
     },
     "testing": {
       "validated": 67,
-      "automated": 442,
-      "none": 122
+      "automated": 444,
+      "none": 123
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 564
+      "none": 567
     }
   },
   "builtUntested": [
@@ -455,6 +455,8 @@
     "mon.disk-forecast",
     "mon.disk-forecast-posix-volumes",
     "sec.device-control",
+    "sec.removable-storage",
+    "sec.removable-storage-never-direct-signer",
     "sec.app-lifecycle",
     "sec.app-lifecycle-exports",
     "sec.app-lifecycle-browser-test",
@@ -577,8 +579,9 @@
     "sec.third-party-av-server",
     "sec.device-control-windows-validation",
     "sec.device-control-sources",
-    "sec.removable-storage",
     "sec.application-control",
+    "sec.removable-storage-windows-validation",
+    "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
@@ -898,6 +901,10 @@
       "reason": "Windows first, as the 2026-12-20 build of sec.device-control was directed. macOS and Linux need different sources: configuration profiles and MDM for macOS, and udev, USBGuard or fapolicyd for Linux."
     },
     {
+      "id": "sec.removable-storage-device-allowlist",
+      "reason": "The 0.267 directive preferred leaving it as a roadmap item: Windows' only built-in per-device exception is Device Installation Restrictions by instance ID, which blocks installing devices rather than storage access and is more invasive."
+    },
+    {
       "id": "pm.linux-apk-version-select",
       "reason": "apk selects a version only by pinning it in /etc/apk/world, which would leave a hold behind; 0.257 relies on re-simulating immediately before apk upgrade instead."
     },
@@ -984,7 +991,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 226,
+      "items": 229,
       "development": 86,
       "testing": 45,
       "readiness": 5
@@ -5690,14 +5697,6 @@
       "readiness": 0
     },
     {
-      "id": "sec.removable-storage",
-      "area": "security",
-      "scope": "current",
-      "development": 0,
-      "testing": 0,
-      "readiness": 0
-    },
-    {
       "id": "sec.application-control",
       "area": "security",
       "scope": "current",
@@ -5709,6 +5708,43 @@
       "id": "sec.device-control-posix",
       "area": "security",
       "scope": "future"
+    },
+    {
+      "id": "sec.removable-storage",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage-windows-validation",
+      "area": "security",
+      "scope": "current",
+      "development": 50,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage-volumes",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage-device-allowlist",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.removable-storage-never-direct-signer",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.app-lifecycle",

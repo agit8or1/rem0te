@@ -8629,7 +8629,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20). Built in 0.243 (\u00a7239), Windows reporting only: Rem0te never sets or enforces either policy. security_baseline's new Get-Rem0tePalDeviceControl (inside \u00a786's guarded read-only palette, no new catalog key, no migration) reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute for removable disks, CD/DVD, WPD, tape and floppy by their ADMX GUIDs), the MDM Storage RemovableDiskDenyWriteAccess value and USBSTOR Start; AppLocker's effective policy per rule collection (type, enforcement mode and rule count, never a rule) with the Application Identity service; and App Control (WDAC) kernel and user-mode code integrity from Win32_DeviceGuard. Two report-only controls a policy can require in audit mode (win.removable_storage.write_denied, hardening; win.app_control.enforced, applications; both low, no authority claimed), and a Device control card on the device's Security tab (also in GET /endpoints/:id/security-findings as deviceControl). Unknown (an unread value, an unread policy, a mode outside the list, an agent before 0.243) is never mapped to allowed or blocked; a denial or enforcement that was read decides. macOS and Linux say not collected (sec.device-control-posix). Tested by unit-security-device-control.mjs (CI; the Parser API over the shipped scripts and the agent's function under pwsh against stubs in four worlds, the palette guard refusing writes) and e2e-security-device-control.mjs (run-e2e.sh; storage, sanitising, the report, tenant scoping, unknown, Linux). No real-device evidence: never run on a real Windows computer (sec.device-control-windows-validation), so readiness none. Sources not read: sec.device-control-sources.",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20). Built in 0.243 (§239), Windows reporting only: Rem0te never sets or enforces either policy. security_baseline's new Get-Rem0tePalDeviceControl (inside §86's guarded read-only palette, no new catalog key, no migration) reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute for removable disks, CD/DVD, WPD, tape and floppy by their ADMX GUIDs), the MDM Storage RemovableDiskDenyWriteAccess value and USBSTOR Start; AppLocker's effective policy per rule collection (type, enforcement mode and rule count, never a rule) with the Application Identity service; and App Control (WDAC) kernel and user-mode code integrity from Win32_DeviceGuard. Two report-only controls a policy can require in audit mode (win.removable_storage.write_denied, hardening; win.app_control.enforced, applications; both low, no authority claimed), and a Device control card on the device's Security tab (also in GET /endpoints/:id/security-findings as deviceControl). Unknown (an unread value, an unread policy, a mode outside the list, an agent before 0.243) is never mapped to allowed or blocked; a denial or enforcement that was read decides. macOS and Linux say not collected (sec.device-control-posix). Tested by unit-security-device-control.mjs (CI; the Parser API over the shipped scripts and the agent's function under pwsh against stubs in four worlds, the palette guard refusing writes) and e2e-security-device-control.mjs (run-e2e.sh; storage, sanitising, the report, tenant scoping, unknown, Linux). No real-device evidence: never run on a real Windows computer (sec.device-control-windows-validation), so readiness none. Sources not read: sec.device-control-sources. 0.267 builds removable-storage management on this report (sec.removable-storage): the windows.storage.removable@1 action and three policy-only controls; application control is still reported only.",
       "release": "0.243",
       "tests": [
         "apps/api/scripts/unit-security-device-control.mjs",
@@ -8657,16 +8657,6 @@
       "note": "Found while building sec.device-control (0.243). Not read: Defender for Endpoint device control, the per-user (HKCU) Removable Storage Access policy, the Custom Classes lists, the second WPD class key {F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}, third-party device-control tools, and CiTool's list of App Control policies (base or supplemental, signed, audit or enforced). Reading CiTool needs a palette change, because the guarded read-only palette runs no tool but w32tm (\u00a786). Until these are read, a device restricted by one of them can show Not set, and the control fails. The evidence says so."
     },
     {
-      "id": "sec.removable-storage",
-      "area": "security",
-      "title": "Removable storage management",
-      "docs": "docs/security-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. What exists is reporting only: sec.device-control (0.243) reads the Windows Removable Storage Access policy, the MDM deny-write value and the USB storage driver's start type, and an audit-mode control can require write denied. Nothing sets, changes or enforces a removable-storage policy (or allows or blocks a device); that is the management this item tracks, governed by sec.enforcement's per-family rule (owner decision D3). Planned for a later release."
-    },
-    {
       "id": "sec.application-control",
       "area": "security",
       "title": "Application control",
@@ -8687,6 +8677,69 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found while building sec.device-control (0.243). macOS and Linux devices say Not collected on the Security tab. Nothing is simulated or assumed there."
+    },
+    {
+      "id": "sec.removable-storage",
+      "area": "security",
+      "title": "Removable storage management",
+      "docs": "docs/security-policies.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.267",
+      "note": "Listed Not available by the external comparison page; built in 0.267 (§270) on 0.243's report (sec.device-control), Windows first. Report: the device's Security tab card reads the newest security baseline's deviceControl section (controls.ts storageMode): block, read-only, allow, custom or unknown for removable disks, the four classes the action sets, Deny_All, the MDM's deny-write and the USB driver, and who set the values (Rem0te, changed since, something else, nobody, not read since, unknown); an MDM deny-write is reported as a conflict, never overwritten. Enforce: windows.storage.removable@1 in the portal and signer catalog (actions/catalog.ts) and the agent's (internal/action/removablestorage.go): closed parameters (mode block/read_only/allow/restore, one to four classes of removable_disks, cd_dvd, wpd, tape in order; a restore's recorded values absent/0/1 per class, built by the portal only from the newest recorded run); only Deny_Read and Deny_Write under HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{GUID} are written. The agent refuses, writing nothing, where an MDM (Storage/RemovableDiskDenyWriteAccess or any ADMX_RemovableStorage value) or the local GPO's Registry.pol sets it, a value was set by anything but Rem0te or changed since (its own record in the SYSTEM-only state folder), Deny_All is set for a mode other than block, or a value is unexpected; succeeded only when every value reads back as written (unreadable: uncertain; different: failed; a failed write is put back). High impact, one device, two approvers, never in direct mode (portal, signer via neverDirect by the owner's decision of 2026-12-22, and agent), containment and the actions pause respected; confirm key storage.removable off by default; the bounded retry may repeat it (owner, 2026-12-22); rollback inverse via itself (restore). Policy: three policy-only controls (win.removable_storage.blocked/read_only/allowed), judged from the newest baseline when a policy names one, never stored or scored; a revision requires at most one (conflicting_choice) and two on one device are a conflict; unknown is never compliant; applied only by a person's request through the action. Tests: removablestorage_test.go (Go, CI), unit-removable-storage.mjs (CI), e2e-removable-storage.mjs (run-e2e.sh; the real API and signer with the agent's decision code in rem0te-action-sim over a simulated registry and stored baselines). Readiness none: no real Windows computer (sec.removable-storage-windows-validation). Not built: recently connected volumes (sec.removable-storage-volumes), a device allow-list (sec.removable-storage-device-allowlist, future). Integration (2026-12-22): 0.265 added this same item, not started, while reconciling the comparison gaps; 0.267 builds it, so the two are one item. 0.265 said: Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. What exists is reporting only: sec.device-control (0.243) reads the Windows Removable Storage Access policy, the MDM deny-write value and the USB storage driver's start type, and an audit-mode control can require write denied. Nothing sets, changes or enforces a removable-storage policy (or allows or blocks a device); that is the management this item tracks, governed by sec.enforcement's per-family rule (owner decision D3). Planned for a later release.",
+      "tests": [
+        "tools/windows-installer/internal/action/removablestorage_test.go",
+        "apps/api/scripts/unit-removable-storage.mjs",
+        "apps/api/scripts/e2e-removable-storage.mjs"
+      ]
+    },
+    {
+      "id": "sec.removable-storage-windows-validation",
+      "area": "security",
+      "title": "Removable storage management validated on a real Windows computer",
+      "docs": "docs/security-policies.md",
+      "implementation": "partial",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.removable-storage (0.267). Built: TestLabRemovableStorageDryRun (lab_removable_storage_windows_test.go), run by the agent-lab-windows-go job (lab-windows.yml, not a required check): it reads the real MDM keys and the local GPO's Registry.pol, decides without writing, and on the disposable runner writes, reads back and removes removable disks' Deny_Read and Deny_Write through the agent's own registry code. Not run yet. Not built or proven: a USB drive actually refused reading or writing (and whether it needs reconnecting), a domain Group Policy refresh and an Intune Storage or ADMX_RemovableStorage policy on a real computer, the action run as SYSTEM from a real heartbeat. Needs a lab computer with a real drive (the host cannot run VMs)."
+    },
+    {
+      "id": "sec.removable-storage-volumes",
+      "area": "security",
+      "title": "Removable storage: report recently connected removable volumes",
+      "docs": "docs/security-policies.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.removable-storage (0.267): the directive asked for recently connected removable volumes if cheaply available. Not built: the security baseline's read-only palette (§86) reads registry values one by one and enumerating USBSTOR device instances with their last arrival time needs a palette change and a privacy decision (instance IDs carry serial numbers). Until then the card reports the policy only."
+    },
+    {
+      "id": "sec.removable-storage-device-allowlist",
+      "area": "security",
+      "title": "Removable storage: an allow-list of approved devices (Device Installation Restrictions)",
+      "docs": "docs/security-policies.md",
+      "scope": "future",
+      "scopeReason": "The 0.267 directive preferred leaving it as a roadmap item: Windows' only built-in per-device exception is Device Installation Restrictions by instance ID, which blocks installing devices rather than storage access and is more invasive.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "From sec.removable-storage (0.267). Rem0te sets Removable Storage Access per class only; there is no per-device exception. Windows' built-in mechanism is Device Installation Restrictions (allow or prevent installation of devices matching instance IDs), which acts at device installation and can stop keyboards or other devices when misapplied; Defender for Endpoint device control has per-device rules but is not built in."
+    },
+    {
+      "id": "sec.removable-storage-never-direct-signer",
+      "area": "security",
+      "title": "Refuse windows.storage.removable in direct mode at the approval signer too (neverDirect)",
+      "docs": "docs/approved-actions.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "From sec.removable-storage (0.267). The owner decided on 2026-12-22 that the approval signer itself refuses a direct plan for windows.storage.removable@1. Built in 0.267: REMOVABLE_STORAGE carries neverDirect, so validatePlanAction (run by the portal and the signer) refuses a direct plan with direct_not_allowed and createPlan refuses one before the signer is asked (DIRECT_MODE_NOT_ALLOWED); not destructive (the banner stays windows.agent.remove's). §251's neverDirect count is two. Tested by unit-approval-signer.mjs (CI: a direct block and a direct restore refused at admission, one approver refused, the two-approver plan admitted with no destructive banner) and unit-removable-storage.mjs. windows.update.uninstall's question (pm.update-uninstall-never-direct-signer) is unchanged. Not run against a deployed signer.",
+      "release": "0.267",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/unit-removable-storage.mjs"
+      ]
     },
     {
       "id": "sec.app-lifecycle",

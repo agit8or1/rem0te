@@ -316,7 +316,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 7: endpoint security
 
-21 capabilities. Development 74%, automated 95%, real device 26%, production 5%.
+21 capabilities. Development 76%, automated 95%, real device 26%, production 5%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -327,7 +327,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Endpoint security | encryption compliance | Simulated only | yes | partly | apps/api/src/security-center/controls.ts win.bitlocker.os_volume, mac.filevault.enabled, linux.disk.root_encrypted; roadmap: sec.policy-engine, sec.posix-lab | Real encrypted Macs/Linux hosts. |
 | Endpoint security | local admin reporting | Validated on real machines | yes | yes | apps/api/src/security-center/controls.ts win.admins.count, mac.admins.count, linux.admins.count; roadmap: sec.posix-admin-group-complete (automated), sec.posix-admin-count-real-hosts (not_started) | Real Mac and Linux hosts. |
 | Endpoint security | Windows LAPS | Planned | no | no | roadmap: sec.local-admin-passwords (not_started, future: owner decision D4); grep: no LAPS read in apps/api/src | Owner decision D4. |
-| Endpoint security | removable storage policies | Partial | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.removable_storage.write_denied | Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
+| Endpoint security | removable storage policies | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.removable_storage.write_denied | No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation) |
 | Endpoint security | app allow/block | Partial | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.app_control.enforced | Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
 | Endpoint security | OS lifecycle reporting | Partial | yes | no | roadmap: pm.os-servicing-visible (complete/automated/none); apps/api/src/patching/os-servicing.ts; diagnostics-catalog/interpret.ts OS_SUPPORT |  |
 | Endpoint security | installed-app lifecycle | Simulated only | yes | no | roadmap: sec.app-lifecycle (complete/automated/none, 0.242); apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238) | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |

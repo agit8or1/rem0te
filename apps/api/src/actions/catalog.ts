@@ -9,7 +9,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Seventeen actions. Starting the Print Spooler on one computer (0.26); installing
+ * Twenty-two actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -22,7 +22,9 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * startup type and nothing else) and ending one process named by its id,
  * name and creation time; and (0.250) removing the agent itself, with one
  * closed choice, RustDesk kept or removed; and (0.252) uninstalling one
- * installed Windows update named by its KB number; and (0.256) the Linux
+ * installed Windows update named by its KB number; and (0.267) setting
+ * the Removable Storage Access policy's read and write denial for a closed
+ * list of device classes; and (0.256) the Linux
  * worker's read-only health check, and (0.261) restarting Linux services that
  * need it and rebooting a Linux computer. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
@@ -79,7 +81,8 @@ export interface CatalogAction {
    * 0.250 (§251): never signed in direct mode, so it always carries the
    * approvals its risk needs (two). validatePlanAction refuses a direct plan
    * for it, which the portal and the signer both run; the agent refuses one
-   * too (Action.NeverDirect). Only windows.agent.remove.
+   * too (its Precheck). windows.agent.remove, and (0.267, the owner's decision
+   * of 2026-12-22) windows.storage.removable.
    */
   neverDirect?: true;
   /** 0.250: one sentence the approval page shows above everything else, as a destructive warning. */
@@ -877,6 +880,100 @@ export const UPDATE_UNINSTALL: CatalogAction = {
   repeat: { safe: true, why: 'The device reads its package list first: once the update is gone, a second run is refused as not found and runs nothing.' },
 };
 
+// ── Removable storage (0.267, §270) ─────────────────────────────────────────
+// Keep in step with tools/windows-installer/internal/action/removablestorage.go
+// and catalog.go. The plan names a mode and a closed list of device classes
+// (and, to restore, the recorded values) and nothing else: never a key, a
+// value name, a GUID, a device or a path. The device writes only Deny_Read
+// and Deny_Write of the Removable Storage Access policy for those classes,
+// refuses where an MDM, the local Group Policy object or anything but Rem0te
+// set them, and reports "succeeded" only when every value reads back as
+// written.
+
+/** The device classes, in the order a plan names them (the agent's StorageClasses). */
+export const STORAGE_CLASSES = ['removable_disks', 'cd_dvd', 'wpd', 'tape'] as const;
+export type StorageClass = (typeof STORAGE_CLASSES)[number];
+/** Each class's Removable Storage Access ADMX GUID, and its words. */
+export const STORAGE_CLASS_INFO: Readonly<Record<StorageClass, { guid: string; label: string }>> = {
+  removable_disks: { guid: '{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', label: 'Removable disks (USB drives, memory cards)' },
+  cd_dvd: { guid: '{53f56308-b6bf-11d0-94f2-00a0c91efb8b}', label: 'CD and DVD' },
+  wpd: { guid: '{6AC27878-A6FA-4155-BA85-F98F491D4F33}', label: 'Phones, cameras and media players (WPD)' },
+  tape: { guid: '{53f5630b-b6bf-11d0-94f2-00a0c91efb8b}', label: 'Tape drives' },
+};
+/** The modes a person may ask for; restore is only ever built from a recorded run. */
+export const STORAGE_MODES = ['block', 'read_only', 'allow'] as const;
+export type StorageMode = (typeof STORAGE_MODES)[number];
+/** One value as read, written or restored: no value, or a REG_DWORD of 0 or 1. */
+export const STORAGE_TOKENS = ['absent', '0', '1'] as const;
+export type StorageToken = (typeof STORAGE_TOKENS)[number];
+/** What each mode sets, per class (the agent's StorageTarget). */
+export const STORAGE_TARGET: Readonly<Record<StorageMode, { read: StorageToken; write: StorageToken }>> = {
+  block: { read: '1', write: '1' },
+  read_only: { read: 'absent', write: '1' },
+  allow: { read: 'absent', write: 'absent' },
+};
+/** Classes: one to four, each once, in STORAGE_CLASSES' order. */
+const StorageClassList = z.array(z.enum(STORAGE_CLASSES)).min(1).max(STORAGE_CLASSES.length)
+  .refine((a) => a.every((c, i) => i === 0 || STORAGE_CLASSES.indexOf(c) > STORAGE_CLASSES.indexOf(a[i - 1])), 'each class once, in the catalog\'s order');
+const StoragePair = z.object({ read: z.enum(STORAGE_TOKENS), write: z.enum(STORAGE_TOKENS) }).strict();
+/** The closed parameters windows.storage.removable signs. */
+export const RemovableStorageParams = z.union([
+  z.object({ mode: z.enum(STORAGE_MODES), classes: StorageClassList }).strict(),
+  z.object({ mode: z.literal('restore'), classes: StorageClassList, previous: z.partialRecord(z.enum(STORAGE_CLASSES), StoragePair) }).strict()
+    .refine((p) => Object.keys(p.previous).length === p.classes.length && p.classes.every((c) => p.previous[c] !== undefined), 'previous names exactly the classes'),
+]);
+export type RemovableStorageParams = z.infer<typeof RemovableStorageParams>;
+/** Said wherever the action is offered or described. */
+export const REMOVABLE_STORAGE_UNPROVEN = 'Changing removable-storage policy has been tested against a simulated Windows registry only; its Windows lab step writes and removes the values on a disposable runner with no drive attached. It has not yet blocked a real USB drive on a real Windows computer.';
+/**
+ * Why the device refuses or stops, in the words the console shows beside a
+ * result (the agent's reasons, removablestorage.go). Nothing decides on these.
+ */
+export const REMOVABLE_STORAGE_REFUSALS: Record<string, string> = {
+  mdm_managed: 'An MDM (such as Intune) sets removable-storage policy on this device. Change it in the MDM; Rem0te does not overwrite another manager\'s policy.',
+  gpo_managed: 'The device\'s local Group Policy sets removable-storage policy. Change it there; Rem0te does not overwrite Group Policy.',
+  set_elsewhere: 'A value is already set, and Rem0te did not set it: a domain Group Policy, an MDM, a script or a person did. Change it where it is managed, or remove it at the device first.',
+  changed_elsewhere: 'Something other than Rem0te has changed a value since Rem0te set it (a Group Policy refresh, an MDM, a script or a person). Find out what, before asking again.',
+  deny_all_set: 'All Removable Storage classes: Deny all access is set on this device, so every class stays denied whatever Rem0te writes. Rem0te does not change that setting.',
+  unexpected_value: 'A value is of a type or number Windows\' policy does not use (not a DWORD of 0 or 1). Nothing was written; look at the device.',
+  registry_unreadable: 'The device could not read its removable-storage policy, so nothing was written.',
+  mdm_unreadable: 'The device could not read whether an MDM sets removable-storage policy, so nothing was written.',
+  gpo_unreadable: 'The device could not read its local Group Policy, so whether it sets removable-storage policy is unknown; nothing was written.',
+  direct_not_allowed: 'Changing removable-storage policy always needs its approvers; it is never signed in direct mode.',
+  write_failed: 'Writing a value failed. The values already written were put back where the result says so.',
+  not_effective: 'The values read back are not the ones written. Nothing more was written.',
+  unverified: 'The values were written but could not be read back, so whether the policy is in place is unknown.',
+};
+
+export const REMOVABLE_STORAGE: CatalogAction = {
+  id: 'windows.storage.removable',
+  version: 1,
+  title: 'Set removable-storage access',
+  description: 'Blocks, makes read-only or allows removable storage on one Windows device, through Windows\' own Removable Storage Access policy (Deny_Read and Deny_Write for the chosen device classes). The device refuses where an MDM or Group Policy sets it, or a value was set by anything but Rem0te; it reads every value back and reports success only when each is as written. Its earlier values are recorded, and the same action puts them back.',
+  params: RemovableStorageParams,
+  warnings: [
+    'Blocking removable storage stops everyone on the device from reading or writing USB drives and memory cards (and the other classes chosen), including people who rely on them for their work, until it is allowed again.',
+    'Drives already connected may keep the access they had until they are reconnected or the device restarts. The device is not restarted.',
+    'This writes local policy values. A domain Group Policy or an MDM that sets the same policy later replaces them at its next refresh; the device page then says the values changed since Rem0te set them.',
+    'Where an MDM or Group Policy already sets removable-storage policy, or a value was set by something other than Rem0te, the device refuses and writes nothing: it never fights another manager.',
+    'Removing the Rem0te agent leaves the policy as it is. Allow removable storage first if it should not stay.',
+    REMOVABLE_STORAGE_UNPROVEN,
+  ],
+  verification: 'The device reports each value before and after for every class named, and "succeeded" only when every value reads back exactly as the mode sets it.',
+  doesNotProve: ['that a particular drive is now refused or allowed (Windows applies the policy when the drive is next connected)', 'that a Group Policy or MDM refresh will leave the values alone', 'that Defender for Endpoint device control or a third-party tool agrees'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Removable storage is set from the device\'s Security tab (Removable storage).',
+  integration: false,
+  acknowledge: 'I understand that this changes who can use removable storage on this device until it is changed again.',
+  // 0.267 (§270, owner decision 2026-12-22): never signed in direct mode, refused by validatePlanAction at the portal and the signer.
+  neverDirect: true,
+  rollback: { kind: 'inverse', via: 'windows.storage.removable', how: 'Restore from the device\'s Security tab puts back the values the device recorded before Rem0te changed them, through this same action and the same approvals.' },
+  repeat: { safe: true, why: 'The device reads the values first: once they are as the mode sets them, a second run writes nothing.' },
+};
+
 // ── The Linux management worker's health check (0.256, §258) ────────────────
 // Keep in step with tools/windows-installer/internal/action/linuxhealth.go
 // and catalog.go. The first and only action of the Linux worker in 0.256: it
@@ -1163,7 +1260,7 @@ export const LINUX_REBOOT: CatalogAction = {
   repeat: { safe: false, why: 'A second run reboots the computer again.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

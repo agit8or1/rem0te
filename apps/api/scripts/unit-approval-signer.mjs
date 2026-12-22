@@ -1050,6 +1050,31 @@ check('keygen refuses to overwrite a signing key', out.status !== 0 && /refusing
       const other = await (await fetch(`${PUB4}/approve/${(await (async () => { const p2 = plan({ biz: 'biz_other_0001' }); await post4('/internal/v1/plans', { plan: p2 }); return p2.jobId; })())}`)).text();
       check('§251: no other action carries the destructive banner', !other.includes('data-destructive'));
     }
+    // 0.267 (§270, owner decision 2026-12-22): changing removable storage is never
+    // signed in direct mode either, refused by the signer itself at admission.
+    {
+      const RS = { action: { id: 'windows.storage.removable', version: 1 }, params: { mode: 'block', classes: ['removable_disks'] }, risk: 'high', hours: 2 };
+      const d = directPlan(RS);
+      d.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' };
+      const x = await post4('/internal/v1/plans', { plan: d });
+      check('§270: a direct plan to change removable storage is refused at admission (direct_not_allowed), for a business in direct mode', x.status === 409 && x.body?.error === 'direct_not_allowed' && !(await j(`${IN4}/internal/v1/plans/${d.jobId}`)).body?.envelope, JSON.stringify(x.body));
+      const restore = directPlan({ ...RS, params: { mode: 'restore', classes: ['removable_disks'], previous: { removable_disks: { read: 'absent', write: 'absent' } } } });
+      restore.policy = { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' };
+      const r = await post4('/internal/v1/plans', { plan: restore });
+      check('§270: nor a direct restore', r.status === 409 && r.body?.error === 'direct_not_allowed', JSON.stringify(r.body));
+      const one = plan({ biz: 'biz_other_0001', ...RS, approvalsRequired: 1 });
+      const z = await post4('/internal/v1/plans', { plan: one });
+      check('§270: one approver is not enough for it in signed mode', z.status === 409 && z.body?.error === 'too_few_approvals_required', JSON.stringify(z.body));
+      for (const params of [{ mode: 'block', classes: ['floppy'] }, { mode: 'block', classes: ['removable_disks'], key: 'HKLM\\SOFTWARE\\Run' }, { mode: 'restore', classes: ['removable_disks'] }]) {
+        const q = await post4('/internal/v1/plans', { plan: plan({ biz: 'biz_other_0001', ...RS, params }) });
+        check(`§270: parameters ${JSON.stringify(params)} are refused`, q.status === 409 && q.body?.error === 'params_not_allowed', JSON.stringify(q.body));
+      }
+      const ok = plan({ biz: 'biz_other_0001', ...RS });
+      const v = await post4('/internal/v1/plans', { plan: ok });
+      check('§270: in signed mode it waits for two approvers', v.status === 201 && v.body.status === 'AWAITING_APPROVAL' && v.body.direct === false, JSON.stringify(v.body));
+      const html = await (await fetch(`${PUB4}/approve/${ok.jobId}`)).text();
+      check('§270: and carries no destructive banner (that stays windows.agent.remove\'s)', !html.includes('data-destructive') && html.includes('windows.storage.removable'));
+    }
     // Signed mode is untouched beside it.
     {
       const p = plan({ biz: 'biz_other_0001' });

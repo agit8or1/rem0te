@@ -405,6 +405,10 @@ export const endpointsApi = {
   /** 0.252 (§253): uninstalling an installed Windows update, an approved action. The request may answer STEP_UP_REQUIRED (update.uninstall). */
   updateUninstall: (id: string) => api.get(`/endpoints/${id}/update-uninstall`),
   requestUpdateUninstall: (id: string, body: { kb: string; reason: string }) => api.post(`/endpoints/${id}/update-uninstall`, body),
+  // 0.267 (§270): removable storage, windows.storage.removable@1.
+  removableStorage: (id: string) => api.get(`/endpoints/${id}/removable-storage`),
+  requestRemovableStorage: (id: string, body: { mode: 'block' | 'read_only' | 'allow'; classes: string[]; reason: string }) => api.post(`/endpoints/${id}/removable-storage`, body),
+  restoreRemovableStorage: (id: string, body: { jobId: string; reason: string }) => api.post(`/endpoints/${id}/removable-storage/restore`, body),
   agentMigrations: (params?: { state?: string; businessId?: string }) => api.get('/agent-migrations', { params }),
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).

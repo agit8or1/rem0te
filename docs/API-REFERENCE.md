@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **992** of them across
-**170** controllers.
+integration, under `/api/integration/v1`). There are **995** of them across
+**171** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1300,6 +1300,16 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/endpoints/:id/remote-health` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/remote-health/relay` | signed in | `COMPUTERS_VIEW` |
+
+## Removable storage
+
+`apps/api/src/removable-storage/removable-storage.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/removable-storage` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/removable-storage` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/removable-storage/restore` | signed in, throttled | `COMPUTERS_VIEW` |
 
 ## Report branding
 

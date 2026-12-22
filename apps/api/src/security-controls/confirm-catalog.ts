@@ -188,6 +188,13 @@ export const CONFIRM_CATALOG = [
   { key: 'files.transfer', group: 'Devices & enrolment', label: 'Transferring a file', default: 'off',
     prompt: 'transfer a file to or from this device',
     description: 'Sending a file to a Windows device, or fetching one from it. The agent reads and writes as SYSTEM (0.78).' },
+  // 0.267 (§270): setting removable-storage access (block, read-only, allow,
+  // or a restore) through the approved action. Off by default (the owner's
+  // 0.64 "just on login"); two approvers sign it on the signer either way, and
+  // it is never requested in direct mode.
+  { key: 'storage.removable', group: 'Devices & enrolment', label: 'Changing removable-storage access', default: 'off',
+    prompt: 'ask for removable-storage access to be changed on this device',
+    description: 'Requesting the approved action that blocks, makes read-only, allows or restores removable storage (USB drives and the other classes chosen) on a Windows device (0.267). Two approvers still sign it.' },
 
   // ── Monitoring & notifications ──────────────────────────────────────────
   { key: 'monitoring.notify', group: 'Monitoring & notifications', label: 'Who is notified', default: 'off',

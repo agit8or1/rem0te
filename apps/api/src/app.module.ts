@@ -80,6 +80,7 @@ import { EventLogSearchModule } from './event-log-search/event-log-search.module
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
+import { RemovableStorageModule } from './removable-storage/removable-storage.module';
 import { DeviceViewsModule } from './device-views/device-views.module';
 import { AdoptionModule } from './adoption/adoption.module';
 import { AgentUpgradeModule } from './agent-upgrade/agent-upgrade.module';
@@ -207,6 +208,7 @@ import { TrayModule } from './tray/tray.module';
     DeviceControlModule,
     AgentRemovalModule,
     UpdateUninstallModule,
+    RemovableStorageModule,
     AgentUpgradeModule,
     AgentAutoUpdateModule,
     AgentAutoMigrationModule,

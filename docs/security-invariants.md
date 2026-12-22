@@ -9894,4 +9894,56 @@ one by one and the signer in-process) and `e2e-auto-remediation.mjs`
 verifier and executor over a simulated service manager).
 **No real Windows computer has been remediated through this; every test is simulated.**
 
+§270 (0.267) is removable storage set through the approved action
+`windows.storage.removable@1` (`sec.removable-storage`;
+`docs/security-policies.md`, `docs/approved-actions.md`). **Closed
+parameters.** The plan names a mode (`block`, `read_only`, `allow`, or
+`restore`) and one to four classes from a fixed list (removable disks, CD
+and DVD, WPD, tape), each once and in order; a restore adds, per class, the
+two values to put back, each `absent`, `0` or `1`, and the portal builds those
+only from the newest recorded run of the action on that device, never from the
+request body. No key, value name, GUID, device or path is a parameter: the
+agent's `StoragePolicyPath` maps the class to its ADMX GUID under
+`HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices` and
+allows `Deny_Read` and `Deny_Write` there and nothing else (`Deny_All` is only
+read), and the Windows side writes through it alone. The portal's zod schema
+and the agent's parser take the same values and refuse the same hostile ones.
+**Conflict refusal, never fought.** Before anything is written the device
+refuses where an MDM holds removable-storage settings (the PolicyManager's
+Storage deny-write value or any `ADMX_RemovableStorage` value: `mdm_managed`),
+where the local Group Policy object's `Registry.pol` has an entry for the key
+(`gpo_managed`; a file it cannot parse is `gpo_unreadable`, nothing written),
+where a value is set and Rem0te did not write it (`set_elsewhere`: a domain
+GPO, an MDM, a script or a person) or wrote something else that has since
+changed (`changed_elsewhere`), where `Deny_All` is set and the mode is not
+block (`deny_all_set`), and where a value is of another type or number
+(`unexpected_value`). What Rem0te wrote is kept in its own record in the
+agent's SYSTEM-only state folder; a missing or unreadable record counts every
+set value as someone else's. The portal also refuses before any plan where the
+newest report shows the MDM deny-write value (`STORAGE_MANAGED_ELSEWHERE`).
+**Read-back verification.** After writing, the device reads every value of
+every class named back; "succeeded" only when each is exactly what the mode
+sets. A value it cannot read back is `uncertain`/`unverified` (UNKNOWN, never
+applied), one that differs is `failed`/`not_effective`, and a write that fails
+part way puts back the values already written and says whether that held.
+**Approval.** High impact on any device, one device per plan, two approvers on
+the signer; the portal refuses direct mode, the signer refuses a direct plan at
+admission (`neverDirect`, which `validatePlanAction` enforces at the portal and
+the signer: the owner's decision of 2026-12-22, so §251's count of `neverDirect`
+entries is two; `destructive` stays `windows.agent.remove`'s alone), and the
+agent refuses a direct plan before reading anything (`direct_not_allowed`);
+`createPlan` applies
+containment and the actions pause, and the fresh confirmation
+`storage.removable` is off by default. **Policy without enforcement.** The
+three security-policy controls (`win.removable_storage.blocked`, `.read_only`,
+`.allowed`) are policy-only: judged when a policy names one, from the newest
+security baseline, never stored as findings or scored; unknown is never
+compliant, a revision requires at most one, and two required on one device are
+a conflict. Nothing applies a policy: a person asks for the mode as a plan.
+Tested by `internal/action/removablestorage_test.go` (CI), `unit-removable-storage.mjs`
+(CI) and `e2e-removable-storage.mjs` (`run-e2e.sh`, the agent's own code with
+a simulated registry). The Windows lab's `TestLabRemovableStorageDryRun` is
+written and has not run.
+**No real Windows computer has blocked a USB drive through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

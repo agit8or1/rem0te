@@ -385,6 +385,9 @@ else skip agent-removal-console 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Uninstalling an installed update (0.252, §253): the agent's decision code over a simulated servicing stack.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run update-uninstall node scripts/e2e-update-uninstall.mjs
 else skip update-uninstall 'RELEASE_BIN / ACTION_SIM not set'; fi
+# 0.267 (§270): removable storage through the approved action, the agent's decision code in rem0te-action-sim.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run removable-storage node scripts/e2e-removable-storage.mjs
+else skip removable-storage 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Headless Linux enrolment and the Linux management worker (0.256, §258): the worker's own poll loop and verifier (the simulator's linux-worker mode) against the real API and signer.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-worker node scripts/e2e-linux-worker.mjs
 else skip linux-worker 'RELEASE_BIN / ACTION_SIM not set'; fi

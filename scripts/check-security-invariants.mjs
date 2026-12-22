@@ -427,8 +427,9 @@ check(
   // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
   // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
   // worker's linux.health.check (§258), the one Linux action; 0.259 the
-  // worker's four package actions (§261); 0.261 its service restart and reboot (§263).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  // worker's four package actions (§261); 0.261 its service restart and reboot (§263);
+  // 0.267 windows.storage.removable (§270), after the update uninstall.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -457,6 +458,8 @@ check(
     /ParamsOK:\s+agentRemoveParamsOK,/,
     // 0.252: one KB number, nothing else (§253).
     /ParamsOK:\s+updateUninstallParamsOK,/,
+    // 0.267: a mode and a closed list of classes, and for a restore their recorded values (§270).
+    /ParamsOK:\s+storageParamsOK,/,
     // 0.259: the Linux package scan's three closed modes, and an approved manifest with its bandwidth (§261).
     /ParamsOK:\s+linuxScanParamsOK,/, /ParamsOK:\s+linuxTxnParamsOK\((?:true|false)\),/,
     // 0.261: restartable service units from the scan; the reboot's basis, warning, session rule, kernel and units (§263).
@@ -511,8 +514,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 19 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 20 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -4837,6 +4840,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'agent-removal/agent-removal.service.ts': ['agent.remove'],
     // 0.252 (§253): asking for an installed update to be uninstalled from a device.
     'update-uninstall/update-uninstall.service.ts': ['update.uninstall'],
+    'removable-storage/removable-storage.service.ts': ['storage.removable'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -8099,7 +8103,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -10189,7 +10193,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
       // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
       // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -20033,7 +20038,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // The web's generated documentation bundle quotes the docs page, which names the keys; it is text, not code.
   const writers = [...walk('apps/api/src'), ...walk('apps/web').filter((f) => !f.endsWith('.generated.ts')), ...goFiles].filter((f) => /Set-AppLockerPolicy|New-AppLockerPolicy|CiTool(\.exe)?['"\s]+(-up|--update-policy|-rp|--remove-policy)|RemovableStorageDevices|RemovableDiskDenyWriteAccess|USBSTOR/.test(read(f).replace(/^\s*(\*|\/\/|#).*$/gm, '')));
   check('§239: nothing sets either policy: the removable-storage keys are named only by the catalog, the read-only collector and the judges\' words, and no code sets an AppLocker or App Control policy',
-    JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts'])
+    // 0.267 (§270): removable storage is set by one approved action, windows.storage.removable@1, in the agent's
+    // removablestorage.go (its test) and removable_storage_windows.go only; §270 holds what it may write. Nothing sets
+    // an AppLocker or App Control policy.
+    JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts',
+      'tools/windows-installer/internal/action/removablestorage.go', 'tools/windows-installer/internal/action/removablestorage_test.go', 'tools/windows-installer/removable_storage_windows.go'])
       && ['win.removable_storage.write_denied', 'win.app_control.enforced'].every((id) => new RegExp(`id: '${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'[\\s\\S]{0,1200}?Rem0te reports this setting and does not change it\\.`).test(ctl)), writers.join(', '));
   check('§239: CI runs the unit suite, run-e2e.sh the e2e suite, and the docs describe it',
     /run: node apps\/api\/scripts\/unit-security-device-control\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-device-control\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh'))
@@ -20428,7 +20437,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /export const AgentRemoveParams = z\.object\(\{ rustdesk: z\.enum\(\['keep', 'remove'\]\) \}\)\.strict\(\);/.test(tsCat)
       && /\n {2}params: AgentRemoveParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
       && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}destructive: '/.test(entry)
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 1 && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
+      // 0.267 (§270): the owner decided on 2026-12-22 that windows.storage.removable is never direct either; destructive stays this entry's alone.
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 2 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
     /func agentRemoveParamsOK\(p map\[string\]any\) bool \{\s*if len\(p\) != 1 \{\s*return false\s*\}\s*s, ok := p\["rustdesk"\]\.\(string\)\s*return ok && \(s == "keep" \|\| s == "remove"\)\s*\}/.test(ar)
       && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+agentRemovePrecheck,/.test(goEntry) && /Repeatable:\s+false,/.test(goEntry)
@@ -21804,6 +21815,74 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§269 (0.266)') && md.slice(md.indexOf('§269 (0.266)'), md.indexOf('§269 (0.266)') + 6000).includes('**No real Windows computer has been remediated through this; every test is simulated.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§269 Automatic remediation: closed actions, approved once at its tier, signed only inside the rule and its ledger limits, verified by the monitor (0.266)');
+}
+
+{
+  // §270 (0.267): removable storage through the approved action windows.storage.removable@1 (sec.removable-storage).
+  // Closed parameters, conflict refusal before any write, "succeeded" only on read-back, two approvers, never direct,
+  // and three policy-only controls that are never stored, scored or applied on their own.
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const GO = 'tools/windows-installer';
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read(`${GO}/internal/action/catalog.go`);
+  const rs = read(`${GO}/internal/action/removablestorage.go`);
+  const rsWin = read(`${GO}/removable_storage_windows.go`);
+  const entry = (tsCat.match(/export const REMOVABLE_STORAGE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.storage.removable"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.storage.removable"')));
+  check('§270: the portal\'s entry: closed parameters, high impact anywhere, one device, not direct, not offered to ClientSt0r, undone by itself, safe to repeat, never direct (neverDirect, the owner\'s decision of 2026-12-22, so the signer refuses a direct plan too), not destructive',
+    /\n {2}params: RemovableStorageParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: true, /.test(entry) && /\n {2}rollback: \{ kind: 'inverse', via: 'windows\.storage\.removable', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && !/destructive/.test(entry)
+      && /export const STORAGE_CLASSES = \['removable_disks', 'cd_dvd', 'wpd', 'tape'\] as const;/.test(tsCat) && /export const STORAGE_MODES = \['block', 'read_only', 'allow'\] as const;/.test(tsCat)
+      && /export const STORAGE_TOKENS = \['absent', '0', '1'\] as const;/.test(tsCat)
+      && /z\.object\(\{ mode: z\.enum\(STORAGE_MODES\), classes: StorageClassList \}\)\.strict\(\),\s*z\.object\(\{ mode: z\.literal\('restore'\), classes: StorageClassList, previous: z\.partialRecord\(z\.enum\(STORAGE_CLASSES\), StoragePair\) \}\)\.strict\(\)/.test(tsCat),
+    'actions/catalog.ts REMOVABLE_STORAGE');
+  check('§270: the agent\'s entry: its closed parser, high impact, one device, its precheck refusing a direct plan first; only Deny_Read and Deny_Write under the one key are writable',
+    /MaxTargets: 1,/.test(goEntry) && /ParamsOK:\s+storageParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+removableStoragePrecheck,/.test(goEntry)
+      && /Rollback:\s+Rollback\{Kind: RollbackInverse, Via: "windows\.storage\.removable"\},/.test(goEntry) && /Repeatable:\s+true,/.test(goEntry)
+      && /func removableStoragePrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(rs)
+      && /case "block", "read_only", "allow":\s*if !exactKeys\(p, "mode", "classes"\) \{/.test(rs) && /case "restore":\s*if !exactKeys\(p, "mode", "classes", "previous"\) \{/.test(rs)
+      && /if !ok \|\| i < 0 \|\| i <= last \{/.test(rs) && /if !ok1 \|\| !ok2 \|\| !tokenOK\(r\) \|\| !tokenOK\(w\) \{/.test(rs)
+      && /if sub == "" \{\s*if name != ValueDenyAll \{[\s\S]{0,200}if name != ValueDenyRead && name != ValueDenyWrite \{/.test(rs)
+      && (rs.match(/o\.Storage\.(Set|Delete)\(/g) ?? []).length === 3 && (rs.slice(rs.indexOf('func writeToken('), rs.indexOf('func applyRemovableStorage(')).match(/o\.Storage\.(Set|Delete)\(/g) ?? []).length === 3 && /func writeToken\(o Options, c storageChange, tok string\) error \{\s*sub := classGUID\(c\.Class\)\s*if _, err := StoragePolicyPath\(sub, c\.Name\); err != nil \{/.test(rs)
+      && !/"os\/exec"|exec\.Command/.test(rs + rsWin), 'removablestorage.go / catalog.go');
+  const dec = rs.slice(rs.indexOf('func decideStorage('), rs.indexOf('func removableStoragePrecheck('));
+  check('§270: another manager is refused before anything is written: an MDM, the local GPO, a value Rem0te did not set or that changed since, Deny_All, an unexpected value; unreadable is not executed',
+    ['"mdm_managed"', '"gpo_managed"', '"gpo_unreadable"', '"mdm_unreadable"', '"set_elsewhere"', '"changed_elsewhere"', '"deny_all_set"', '"unexpected_value"', '"registry_unreadable"'].every((r) => dec.includes(`Reason: ${r}`))
+      && !/o\.Storage\.(Set|Delete)\(|writeToken\(/.test(dec)
+      && inOrder(dec, 'o.Storage.MDMSettings()', 'o.Storage.LocalGPO()', 'readToken(o, "", ValueDenyAll)', 'rec := loadStorageRecord(o)', 'changes = append(changes,')
+      && /if cur != "absent" \{\s*mine, ok := rec\.Applied\[c\]\[f\.field\]/.test(dec), 'removablestorage.go decideStorage');
+  const exe = rs.slice(rs.indexOf('func applyRemovableStorage('), rs.indexOf('func removableStorageInterrupted('));
+  check('§270: "succeeded" only after every value reads back as written; an unread value is uncertain, a different one failed; a failed write puts back what it wrote; the record is written after the read-back',
+    inOrder(exe, 'decideStorage(o, sp, r.Observed)', 'writeToken(o, c, c.To)', 'journalStep(o, p, "verifying")', '"uncertain", "unverified"', '"failed", "not_effective"', 'atomicWrite(storageRecordPath(o), rec)', 'r.Outcome, r.Detail = "succeeded"')
+      && /for _, d := range changes\[:i\] \{\s*if writeToken\(o, d, d\.From\) != nil \{/.test(exe), 'removablestorage.go applyRemovableStorage');
+  check('§270: the Windows side writes only through StoragePolicyPath, the 64-bit view, never the policy key itself, and runs no process',
+    (rsWin.match(/action\.StoragePolicyPath\(sub, name\)/g) ?? []).length === 3 && (rsWin.match(/if err != nil \|\| sub == "" \{/g) ?? []).length === 2
+      && /registry\.CreateKey\(registry\.LOCAL_MACHINE, path, registry\.SET_VALUE\|registry\.WOW64_64KEY\)/.test(rsWin) && /o\.Storage = winRemovableStorage\{\}/.test(read(`${GO}/action_windows.go`)), 'removable_storage_windows.go / action_windows.go');
+  const svc = read('apps/api/src/removable-storage/removable-storage.service.ts');
+  const ctl = read('apps/api/src/removable-storage/removable-storage.controller.ts');
+  check('§270: the request needs a fresh confirmation when storage.removable asks (off by default), is refused in direct mode and where the report shows an MDM, a restore names only the newest recorded run\'s values, and everything goes through createPlan',
+    /@StepUp\('storage\.removable', 'actions\.direct'\)\n@SignedApproval\('plan'\)/.test(ctl) && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)\n {2}@RateLimit\(5\)/g) ?? []).length === 2
+      && /if \(approval === 'direct'\) return no\(/.test(svc)
+      && inOrder(svc, "assertFresh(freshMethod, { action: 'storage.removable'", "code: 'STORAGE_MANAGED_ELSEWHERE'", 'async request(', 'this.actions.createPlan(', 'async restore(', 'const params = last && last.jobId === p.data.jobId ? restoreParams(last) : null;', 'this.actions.createPlan(')
+      && !/actionJob\.(create|update)|signer\.submit/.test(svc)
+      && /\{ key: 'storage\.removable', group: 'Devices & enrolment', label: '[^']+', default: 'off',/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'removable-storage.service.ts / controller / confirm-catalog.ts');
+  const controls = read('apps/api/src/security-center/controls.ts');
+  const policies = read('apps/api/src/security-center/policies.ts');
+  check('§270: the three removable-storage controls are policy-only (never stored, listed or scored), a policy requires at most one, two on one device are a conflict, and unknown is never a pass',
+    ['blocked', 'read_only', 'allowed'].every((m) => new RegExp(`id: 'win\\.removable_storage\\.${m}', category: 'hardening', severity: 'low', critical: false, desired: 'state', policyOnly: true,`).test(controls))
+      && /export function controlsForKey\(key: string\): Control\[\] \{ return CONTROLS\.filter\(\(c\) => c\.platform === 'windows' && c\.key === key && !c\.policyOnly\); \}/.test(controls)
+      && /export function controlsForPlatform\(platform: ControlPlatform\): Control\[\] \{ return CONTROLS\.filter\(\(c\) => c\.platform === platform && !c\.policyOnly\); \}/.test(controls)
+      && /const posture: PostureInput\[\] = FINDING_CONTROLS\.map\(/.test(read('apps/api/src/security-center/security-scores.service.ts'))
+      && /if \(m\.mode === 'unknown'\) return judged\('unknown', /.test(controls)
+      && /if \(chosen\.length > 1\) return \{ ok: false, problem: 'conflicting_choice'/.test(policies) && /x\.state = 'conflict'; x\.value = null; x\.authority = null;/.test(policies)
+      && !/createPlan|ActionsService/.test(read('apps/api/src/security-center/security-policies.service.ts')), 'controls.ts / policies.ts / security-scores.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§270: CI runs the Go and unit tests, run-e2e.sh the suite, and the paragraph says no real Windows computer has blocked a USB drive through it',
+    existsSync(join(ROOT, `${GO}/internal/action/removablestorage_test.go`)) && /internal\/action\/removablestorage_test\.go/.test(read('.github/workflows/ci.yml')) && /run: node apps\/api\/scripts\/unit-removable-storage\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /run removable-storage node scripts\/e2e-removable-storage\.mjs/.test(read('scripts/run-e2e.sh')) && /§270: a direct plan to change removable storage is refused at admission \(direct_not_allowed\)/.test(read('apps/api/scripts/unit-approval-signer.mjs'))
+      && md.includes('§270 (0.267)') && md.slice(md.indexOf('§270 (0.267)'), md.indexOf('§270 (0.267)') + 6000).includes('**No real Windows computer has blocked a USB drive through this; every test is simulated.**')
+      && /## Removable storage \(0\.267\)/.test(read('docs/approved-actions.md')), 'tests / docs');
+  console.log('\n§270 Removable storage: closed parameters, another manager refused, read back before "succeeded", never applied by a policy on its own (0.267)');
 }
 
 if (failures.length > 0) {

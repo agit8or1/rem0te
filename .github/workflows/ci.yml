@@ -1319,6 +1319,14 @@ jobs:
       - name: Update uninstall tests
         run: node apps/api/scripts/unit-update-uninstall.mjs
 
+      # Removable storage (0.267, §270): the catalog entry and its closed
+      # parameters against the agent's, the refusal words against the agent's,
+      # the confirm key, the three policy-only controls (never stored or
+      # scored, unknown never a pass), one mode per policy and device, who set
+      # the values and the restore a recorded run offers.
+      - name: Removable storage tests
+        run: node apps/api/scripts/unit-removable-storage.mjs
+
       # Headless Linux enrolment and the Linux management worker (0.256,
       # §258): the management ID's pattern and the one-name rule, the plan
       # target and artifact for a Linux action, the health check's catalog
@@ -2117,6 +2125,12 @@ jobs:
       # frames, the notice's words, the frame filter and the round trip
       # through the host (internal/tray/recording_test.go). The capture and
       # the notice window are Windows-only and run in lab-windows.yml.
+      # And removable storage (0.267, §270): the closed parameters and their
+      # hostile values, an MDM, the local GPO's Registry.pol, a value set by
+      # anything but Rem0te and Deny_All each refused writing nothing,
+      # "succeeded" only when every value reads back as written, a failed
+      # write put back, and a restore of the recorded values
+      # (internal/action/removablestorage_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...
