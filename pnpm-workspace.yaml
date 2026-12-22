@@ -218,6 +218,8 @@ overrides:
   # pnpm land on the same line (an open-ended override cost 0.195.1 its start,
   # §185); the lint plugins run on 7.x, whose API they use unchanged.
   'semver': '>=7.8.6 <8.0.0'
+  # GHSA-rwwr-mcmf-whxp: patched plist parser for Guidepup screen-reader tests.
+  'plist': '5.0.1'
 
 # Packages allowed to run install scripts. Also only here now: pnpm <=10 read
 # `onlyBuiltDependencies` from package.json, pnpm >=11 reads `allowBuilds` from
