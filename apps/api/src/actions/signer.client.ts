@@ -81,6 +81,20 @@ export class SignerClient {
     return this.call<{ jobId?: string; digest?: string; status?: string; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/automations/${id}/plans`, body);
   }
 
+  // ── Automatic remediation rules (0.266, §269) ─────────────────────────────
+  // The same shape again: propose, mirror, revoke one-way, and ask for a
+  // remediation plan, which the signer decides within the rule and its
+  // limits (from its own ledger). No approve, edit or un-revoke.
+  submitRemediation(rule: unknown) { return this.call<{ ruleId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/remediations', { rule }); }
+  remediationStatus(id: string) {
+    return this.call<{ status?: string; digest?: string; direct?: boolean; approvals?: { name: string; role: string; at: string }[]; revokedAt?: string | null; signedPlans?: number; refusals?: { at: string; jobId: string; code: string; message: string }[]; error?: string }>('GET', `/internal/v1/remediations/${id}`);
+  }
+  revokeRemediation(id: string, reason: string) { return this.call<{ status?: string; revokedAt?: string; error?: string }>('POST', `/internal/v1/remediations/${id}/revoke`, { reason }); }
+  /** Ask the signer to sign a remediation plan under a rule, for the alert named. It decides; a refusal is 409 with the code. */
+  submitUnderRemediation(id: string, body: { plan: unknown; ruleDigest: string; alert: unknown }) {
+    return this.call<{ jobId?: string; digest?: string; status?: string; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/remediations/${id}/plans`, body);
+  }
+
   // ── The script allowlist (v0.34) ──────────────────────────────────────────
   // The portal proposes an entry (the content and what the library says about
   // it) and may revoke one. It cannot approve or edit one: approvers add it

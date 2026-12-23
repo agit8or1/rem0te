@@ -19,6 +19,7 @@ import { LinuxUpdatesCard } from '@/components/patching/linux-updates';
 import { LinuxPackageActions } from '@/components/patching/linux-package-actions';
 import { LinuxDeviceSchedule } from '@/components/patching/linux-maintenance';
 import { LinuxRebootCard } from '@/components/patching/linux-reboots';
+import { ThirdPartyDeviceCard } from '@/components/patching/third-party-updates';
 import { osName, updateSourceLabel } from '@/lib/platform-wording';
 import { connectivityLabel, connectivityOf } from '@/lib/connectivity';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
@@ -456,6 +457,8 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
         {/* 0.253 (§254): drawn only once a policy has notified the person at this device. */}
         {os !== 'Linux' && os !== 'macOS' && <DeviceUserNoticesCard endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <ComputerRestartWindowCard endpointId={endpointId} />}
+        {/* 0.264 (§267): the curated catalog's applications and their updates. */}
+        {os !== 'Linux' && os !== 'macOS' && <ThirdPartyDeviceCard endpointId={endpointId} />}
         {/* 0.258 (§260): the Linux update inventory, its approvals and compliance. */}
         {os === 'Linux' && <LinuxUpdatesCard endpointId={endpointId} />}
         {os === 'Linux' && <LinuxPackageActions endpointId={endpointId} />}
@@ -524,6 +527,8 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
       <PatchPolicySetting endpointId={endpointId} />
       <EffectivePatchPolicyCard endpointId={endpointId} />
       <ComputerRestartWindowCard endpointId={endpointId} />
+      {/* 0.264 (§267): the curated catalog's applications and their updates. */}
+      <ThirdPartyDeviceCard endpointId={endpointId} />
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
           <CardTitle className="text-sm flex items-center gap-2"><ShieldCheck className="h-4 w-4" />Windows Update</CardTitle>

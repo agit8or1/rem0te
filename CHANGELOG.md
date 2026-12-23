@@ -5,6 +5,279 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.267.0] — 2026-12-22 · *Hasp*
+
+**Removable storage can now be managed on a Windows device: blocked, made read-only, allowed, or put back as it was, through the approved action `windows.storage.removable@1`, from the device's Security tab. The device refuses where an MDM, Group Policy or anything but Rem0te already sets the policy, and says "applied" only after it reads every value back. A security policy can require one mode, judged from what the device reported, and is never applied on its own (§270, `sec.removable-storage`). Not yet run on a real Windows computer.**
+
+**What was missing.** An external comparison page, which reads `docs/roadmap.json`, listed Rem0te *Not available* for removable storage management. 0.243 (`sec.device-control`) only reported the Removable Storage Access policy; nothing in Rem0te could change it, so a customer who wanted USB drives blocked on reception PCs needed a Group Policy, an MDM, or a technician in a remote session editing the registry by hand, with nothing recorded and no way back.
+
+**What it does now.**
+- **The action.** `windows.storage.removable@1` is the fifteenth catalog action, in the portal's and signer's `actions/catalog.ts` and the agent's compiled `internal/action/catalog.go` (`removablestorage.go`), placed after `windows.update.uninstall` and before the Linux worker's actions. Its parameters are closed: a mode (`block`, `read_only`, `allow`, or `restore`) and one to four classes (`removable_disks`, `cd_dvd`, `wpd`, `tape`), each once, in that order; a restore adds the two values per class to put back (`absent`, `0` or `1`). No key, value name, GUID, device or path is a parameter. It writes only `Deny_Read` and `Deny_Write` under `HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices\{class GUID}`, the values the Group Policy settings *Removable Disks: Deny read access / Deny write access* write: block 1/1, read-only removed/1, allow removed/removed. `Deny_All` is read, never written; `Deny_Execute` is never touched. High impact on any device, one device per plan, two distinct approvers, not requested in direct mode (the portal says why; the agent refuses a direct plan, `direct_not_allowed`), never from the Actions tab, not offered to ClientSt0r. Containment and the actions pause stop it like every action (`createPlan`). Its rollback is itself (`inverse`, a restore); it is safe to repeat.
+- **Another manager is never fought.** Before it writes anything the agent refuses, with the reason, where an MDM holds removable-storage settings (the PolicyManager's `Storage/RemovableDiskDenyWriteAccess` or any `ADMX_RemovableStorage` value: `mdm_managed`), where the local Group Policy object's machine `Registry.pol` has an entry for the key (`gpo_managed`; parsed by Microsoft's documented *Registry Policy File Format*, a file it cannot parse is `gpo_unreadable` and nothing is written), where a value is set and Rem0te did not set it (`set_elsewhere`: a domain GPO, an MDM, a script or a person) or Rem0te set something else that has changed since (`changed_elsewhere`), where `Deny_All` is set and the mode is not block (`deny_all_set`), and where a value has another type or number (`unexpected_value`). What Rem0te wrote is kept in its own record (`actions/removable-storage.json` in the agent's SYSTEM-only state folder); a missing record counts every set value as someone else's. The portal also refuses before any plan where the newest security check shows the MDM's deny-write value (`STORAGE_MANAGED_ELSEWHERE`).
+- **Verified, never assumed.** After writing, the device reads every value of every class back: **succeeded** only when each is exactly what the mode sets. A value it cannot read back is `uncertain` (`unverified`, UNKNOWN until someone reconciles it); a different one is `failed` (`not_effective`); a write that fails part way puts back the values it already wrote and says whether that held. A request for what is already in place writes nothing and says so. The values found before writing are in the result (`before.<class>.read/write`), and the portal builds a restore only from the newest such run on that device, never from the request body.
+- **Where.** The device's **Security** tab has a *Removable storage* card, drawn on a Windows device for someone who may request higher-risk actions there (or who has a request to follow): the mode the newest security check read (block, read-only, allow, custom or unknown), each class, who set the values (*Set by Rem0te*, *Changed since Rem0te set it*, *Set by something other than Rem0te*, *Not set*, *Not read since Rem0te's last change*, *Not known*), an MDM's deny-write as a conflict, the policy's requirement and compliance, the request (mode, classes, reason; `useConfirm`) and *Restore as before …*. A device never read says so; it is never shown as allowed. `GET /endpoints/:id/removable-storage`, `POST /endpoints/:id/removable-storage`, `POST /endpoints/:id/removable-storage/restore` (all `computers:view`, then `evaluateAction` at high risk). A fresh confirmation when the new key `storage.removable` asks; **off by default** (the owner's rule).
+- **Policy.** Three new settable controls, *Removable storage: block*, *read-only* and *allow* (`win.removable_storage.blocked`, `.read_only`, `.allowed`), are **policy-only**: judged only where a security policy names one, from the device's newest security baseline, when compliance is asked, and never stored as findings, listed with a device's findings or scored, because one of the three always fails whatever the device is meant to be. No policy names them until someone adds one. A revision requires at most one (`conflicting_choice`), and two required on one device from different assignments are a **conflict**, never judged. Unknown (an unread value, an agent before 0.243, no security check) is never compliant. Policies stay in audit mode (owner decision D3): where a device does not comply, the card offers the policy's mode as this same request, made by a person and signed by two approvers. Nothing applies a policy on its own.
+
+**Owner decisions (2026-12-22, both recommendations accepted).**
+- **Never direct, at the approval signer too.** `REMOVABLE_STORAGE` carries the catalog's `neverDirect` flag, so `validatePlanAction`, which the portal and the signer both run, refuses a direct plan (`direct_not_allowed`), and `createPlan` refuses one before the signer is asked (`DIRECT_MODE_NOT_ALLOWED`); the portal's own refusal (`REMOVABLE_STORAGE_NOT_POSSIBLE`) and the agent's (`direct_not_allowed`) stay. It does not carry `destructive`: the approval page's destructive banner stays `windows.agent.remove`'s alone. §251's count of `neverDirect` entries moves from one to two with this decision; `windows.update.uninstall`'s open question (`pm.update-uninstall-never-direct-signer`) is untouched (`sec.removable-storage-never-direct-signer`, complete).
+- **The bounded retry stays on.** It is repeat-safe (a second run reads the values first and writes nothing once they are in place), so §110's retry (two within 24 hours, the same approved plan) may repeat it, as it does `windows.update.uninstall`.
+
+**Limits.** Windows only, per class only: there is no per-device allow-list (`sec.removable-storage-device-allowlist`, future: Windows' built-in mechanism, Device Installation Restrictions, is more invasive). Recently connected removable volumes are not reported (`sec.removable-storage-volumes`). Drives already connected may keep their access until reconnected; the device is not restarted. A domain Group Policy that sets the same values later replaces Rem0te's at its next refresh (the card then says *changed since*); one that is not yet applied is not seen. Defender for Endpoint device control, per-user policy and third-party tools are not read. Removing the agent leaves the policy as it is. The MDM key paths and the local GPO path are Microsoft's documented locations but have not been read on a real computer (`sec.removable-storage-windows-validation`); the Windows lab's `TestLabRemovableStorageDryRun` is written (`lab-windows.yml`, not a required check) and has not run. **Readiness none.**
+
+**Checks changed only in their lists.** §14's catalog list (`windows.storage.removable` after `windows.update.uninstall`), closed-parameter list (`storageParamsOK`) and count of actions not offered to ClientSt0r (19 → 20); §89's catalog list; §62's step-up file list (`removable-storage/removable-storage.service.ts`: `storage.removable`). No check was rewritten. Test fixtures that pin the catalog moved with it: the e2e suites' action lists (`e2e-agent-removal-console`, `-automation-schedule`, `-curated-catalog`, `-maintenance-actions`, `-revocation`, `-script-run`, `-service-process`, `-software-catalog`, `-software-deploy`, `-update-uninstall`, and `e2e-linux-worker`'s count and indices 21 → 22, 14 → 15), the unit suites' counts and lists (`unit-action-rollback` 21 → 22, `unit-action-retry` eligible 16 → 17, `unit-linux-worker` 21 → 22 and index 14 → 15, `unit-script-run`, `unit-service-process` 21 → 22, `unit-software` 21 → 22, `unit-update-uninstall` 21 → 22), the Go catalog test (`TestCatalogIsExactlyTheFifteenWindowsActions`, renamed from …Fourteen…) and `testdata/rollback-repeat.json`, the web's `unit-device-tools` and `e2e-ui` agent action lists, `unit-security-policies`'s count of revision problems (11 → 12, `conflicting_choice`), `unit-security-authority`'s count of settable Windows controls (30 → 33), the Go `TestParseKeys` supported count (14 → 15), and `docs/approved-actions.md`'s rollback table (a row for the action). §251's count of `neverDirect` entries moves from one to two (the owner's decision above; `destructive` stays at one). Two existing invariants change only in their lists, because this release is the first to set removable-storage policy: §239's list of files that may name the removable-storage keys gains the agent's `removablestorage.go`, its test and `removable_storage_windows.go` (AppLocker and App Control are still never set), and §116's list of files that may name `security:view` gains `removable-storage/removable-storage.service.ts` (it shows a policy's requirement only to someone holding `security:view` on the device). The security controls' catalog gains three policy-only controls, which the findings, score and coverage paths leave out (`FINDING_CONTROLS`, `controlsForPlatform`, `controlsForKey`).
+
+**Tests.** `removablestorage_test.go` (Go, CI: block, read-only and restore round trip; a restore of recorded numbers; already in place writes nothing; thirteen refusals each writing nothing (MDM, MDM unreadable, local GPO setting and deleting, GPO unparsable or unreadable, `set_elsewhere`, `Deny_All`, unexpected types and numbers, unreadable registry); `changed_elsewhere`; a failed write put back; read-back unreadable is uncertain and a write that does not hold is failed; a direct plan refused; twenty-one hostile parameter sets; `StoragePolicyPath` closed; `Registry.pol` parsing; the interrupted and dry-run paths only read). `unit-removable-storage.mjs` (new, CI, 78 checks). `e2e-removable-storage.mjs` (new, `run-e2e.sh`): the real API and signer with the agent's decision code in `rem0te-action-sim` over a simulated registry (`-removable`) and stored baselines, on a scratch database, **71 passed, 0 failed**. The browser suite's new *removable storage* section (`e2e-ui.mjs`, with axe) was run alone (`UI_SECTIONS=removable-storage`) in all four combinations on a scratch stack: its 64 checks passed and axe found nothing on the card; that run reports the two failures every partial run reports by design (*a partial run*, and too few page views scanned). **The full browser suite was NOT RUN.** Also run here: Go `go test ./...` of the module (pass) and `GOOS=windows go vet` (pass); `unit-approval-signer` 484 (seven new §270 checks: a direct block and a direct restore refused at admission, one approver refused, three hostile parameter sets, the two-approver plan admitted with no destructive banner), `unit-update-uninstall` 37, `unit-action-rollback` 224, `unit-action-retry` 63, `unit-script-run` 143, `unit-service-process` 109, `unit-software` 272, `unit-linux-worker` 41, `unit-linux-packages` 51, `unit-security-policies` 80, `unit-security-device-control` 68, `unit-security-findings` 420, `unit-security-authority` 88, `unit-confirm-policy` 49, `unit-route-access` 67, web `unit-device-tools`, all passing (pwsh is not installed here, so the PowerShell parts of three of them are skipped, as they say); `e2e-update-uninstall` 50 passed and `e2e-agent-removal-console` 54 passed, 0 failed; `check-security-invariants`, `gen-route-inventory --check`, `dev-status --check`, `roadmap-reconcile`, `check-versions`, `check-markdown-links`, `check-design-tokens`, `gen-competitive-docs --check`, eslint on the changed API and web files and `next build`, all passing. NOT RUN: the other e2e suites whose catalog lists moved (their edit is the same one-line list change, not run here), the Windows lab, PSScriptAnalyzer and Semgrep, and `gen-api-reference.mjs --check` against a runtime route table.
+
+Owner decisions (2026-12-22, recommendations accepted): the approval signer also refuses a direct plan for `windows.storage.removable@1` (`neverDirect`); the bounded automatic retry stays on. Integration: built as §264, renumbered to §270; 0.265 had added `sec.removable-storage` not started, so this release regrades that one item (its 0.265 note kept inside this one) instead of adding a second with the same title. Built on the 21-action catalog of 0.261, so its catalog pins (22 actions) needed no merge. No code change.
+
+Also fixed at integration (per-commit CI): API lint's `no-useless-assignment` in `e2e-removable-storage.mjs` (an unused destructured value) is removed.
+
+Roadmap: `sec.removable-storage` (complete, automated; added not started by 0.265), `sec.removable-storage-windows-validation` (new, partial), `sec.removable-storage-volumes` (new, not started), `sec.removable-storage-device-allowlist` (new, future), `sec.removable-storage-never-direct-signer` (new, complete, automated), `sec.device-control` (note only)
+
+---
+
+## [0.266.0] — 2026-12-22 · *Salve*
+
+**Automatic remediation: fix a known problem automatically when a monitor fires (§269, `au.remediation`).** A comparison page that reads `docs/roadmap.json` listed Rem0te as "Planned" for automatic remediation: `au.remediation` had been future scope since 0.95. A remediation rule now says *when this monitor (or an alert of these kinds, at least this severity) is open on a device in this scope, run this catalog action with these exact parameters*. Find it under **Automation → Remediation rules**; an alert's detail lists every attempt made on it. `docs/auto-remediation.md` is the new page.
+
+**Why it is built this way.** Everything that changes a device already goes through the signed-plan path, and automation schedules (0.58) already let the approval signer sign plans on its own under a document people approved once. A remediation rule is a third such document (`rem0te-remediation-rule/1`, `actions/remediation-rule.ts`, on the signer's allowed file list). Nothing here is a second way to run anything: each remediation is an ordinary signed plan, and the agent verifies it like any other. The agent needed no change.
+
+**A rule** (`AutoRemediationRule`, migration 0214).
+
+- **Trigger:** a monitor key, up to five alert kinds, or both, at a minimum severity. A site outage is never a trigger: it has no device.
+- **Scope:** the whole customer, a site, a device group, or up to 25 named devices bound to their enrolled identity; *workstations only* narrows any of them.
+- **Action: closed, never a command.** One of `windows.service.start@1` (the Print Spooler), `windows.service.control@1` start or restart of one named service (never stop, never a startup type; the catalog's protected, own and RustDesk rules refuse the same services as the Services tab), or `windows.script.run@1` of one allowlisted library version with fixed arguments. The console's form offers the two service actions; a script rule is made through the API until the picker exists (`au.remediation-script-picker`). There is no "clear a temp folder" action in the catalog, so no rule can do it.
+- **Limits:** cooldown per device (5–1,440 minutes), attempts per alert (1–5), per hour for the rule (1–20), per device per day (1–12), a verification window (2–120 minutes) and an expiry of at most 90 days. There is no "never" for a rule that acts on its own.
+
+**Approval, without weakening the signer.** The signer gains `POST /internal/v1/remediations`, `GET …/:id`, `POST …/:id/revoke` and `POST …/:id/plans`, the passkey pages at `/approve/remediation/:id`, `capabilities.remediations: 1`, and `remediation list|revoke` on its CLI. There is no approve, edit or un-revoke route; a revocation is a write-once file.
+
+- **Tiers.** A rule needs `APPROVALS_REQUIRED[ruleRisk]` approvers: the catalog's own risk for the worst device the rule may name. That is one approver for the Print Spooler on workstations only and two for anything else. The author and anyone who wrote the script never count; customer sign-off and direct mode (§58) apply as for any plan.
+- **What the signer checks for each plan** (`signUnderRemediation`): the ordinary `admitPlan` first, then `evaluateRemediationPlan`.
+  - The rule's standing: not revoked or expired, its approval signature verifies, the quorum still holds.
+  - Exactly the rule's action, version, canonical parameters and script block; the plan names this rule and nothing else; requested on the author's behalf through the portal.
+  - One device of the rule's customer (a named device by identity; a workstation-only rule only a workstation), at the catalog's risk for it and no higher than the rule's.
+  - The alert the portal names matches the trigger; the plan starts now and lasts at most an hour.
+  - **From its own ledger, never the portal's word:** no open plan for that device, the cooldown, the hourly, daily and per-alert limits.
+- **What the signer cannot know, it says** on the approval page: whether the alert is real, and site or group membership. A compromised portal can at most ask for the approved action, with its parameters, on a device of that customer, at that rate.
+
+**Safety in the portal** (`AutoRemediationService`, one step of the monitoring sweep, so `MONITOR_SWEEP=off` stops it).
+
+- **Off by default per customer** (`AutoRemediationSetting`): with no row nothing happens, not even a dry run. Turning it on asks for a fresh sign-in (`automation.policy`); off does not.
+- **A dry run first.** A new rule records "Dry run: would restart …" and asks for nothing. Going live needs the rule ACTIVE on the signer and a fresh sign-in; back to a dry run does not. Revoked, rejected or expired rules fall back to a dry run.
+- **Before asking**, in order, each recorded once per alert, rule and reason (a repeat is counted, not added): a device being offboarded (not active, or an agent removal waiting, running, done or uncertain), a maintenance window, the `actions` containment pause, a blackout, a site outage, a device not online, the cooldown, the daily and hourly limits. Acknowledged alerts are left to the person who has them.
+- **Then** it asks through `ActionsService.createPlan` as the author, so scope, access level, containment, readiness and one-at-a-time all apply again.
+- **At delivery** the dispatch check (`policyNotInForce`) now knows remediation rules: a plan reaches a device only while its rule is ACTIVE and live. Before this line the check refused every plan naming a policy it did not know, which is how the first e2e run found it.
+
+**Success means the monitor cleared.** An action that exits 0 is not success. After the device's result the attempt waits for the monitor to resolve the alert itself within the verification window (`cleared`); otherwise it is "remediation did not clear the alert" (`not_cleared`), and an action that failed, was refused or expired is `failed`. After the rule's attempts it escalates: the alert stays open with the attempts listed in a `remediation_escalated` event, and its notification is looked at again at once.
+
+**Audit.** Eight new actions: `AUTO_REMEDIATION_SETTING_CHANGED`, `…_RULE_CREATED`, `…_RULE_UPDATED`, `…_RULE_REVOKED`, `…_TRIGGERED` (dry and live), `…_SKIPPED`, `…_OUTCOME`, `…_ESCALATED`. A signed plan is also an ordinary `ACTION_REQUESTED`, marked `remediation: true`.
+
+**Console.** *Automation → Remediation rules* (`/automation/remediation`): the customer's switch, the rules with their standing, mode and attempts, a form for a new rule, and each rule's page with the approval link, Go live, Back to a dry run, Revoke and every attempt. *New rule* is not drawn while the approval signer cannot take one; the page says why. The alert detail gains an *Automatic remediation* section, drawn only when a rule has looked at that alert. Every state is a `StatusBadge` with a word.
+
+**Tests.** `unit-auto-remediation.mjs` (CI) covers the closed document, the tiers, the trigger, every `evaluateRemediationPlan` refusal and the signer in-process: approval at both tiers, signing with the rule's approvers, the ledger, a pause, revocation, direct mode and the CLI. `e2e-auto-remediation.mjs` (`run-e2e.sh`, ports 5231–5233) has the monitoring sweep drive a failing `SERVICE_STOPPED` monitor through the rule, the signer and the agent's real verifier and executor (simulated service manager) until the monitor clears. It also covers off by default, the dry run, the cooldown (the portal and the signer's ledger), out of scope, escalation, a maintenance window, containment, a blackout, offboarding, a revoked rule, the alert's attempts and the audit. The browser suite gains `autoRemediationUi` with axe on each view.
+
+**Pinned lists changed (disclosed).** `build-approval-signer.mjs`'s allowed files gain `actions/remediation-rule.js`. The signer's capabilities gain `remediations: 1`. No catalog action, step-up key or route-access rule list changed beyond the new routes' own decorators.
+
+**Not proven.** No real Windows computer has been remediated through this: readiness none (`au.remediation-real-machine`).
+
+Owner decisions (2026-12-22, recommendations accepted): making rules and switching a customer on stay with Business Owners and Platform Admins; every rule expires within 90 days, with no never-expires option. Integration: built as §268 with migration 0207, renumbered to §269 and `0214_auto_remediation`; `au.remediation` keeps this release's title and grades over 0.265's rename ("Automatic remediation: alert-triggered fixes"), and `/automation/remediation` sits beside 0.264's `/patching/third-party` in the workspace mode routes. Fixed at integration: the release never added its new page to `docs/NAVIGATION_MIGRATION.md`, so `unit-nav-model.mjs` (CI) failed with "/automation/remediation is in the table"; the row is added. No code change.
+
+Also fixed at integration, in `e2e-route-object-scope.mjs` only: the release's four parameterised routes (a rule, its mode and revoke, and an alert's attempts) were not filled; the suite now builds the other customer's rule (awaiting approval, dry run) and a dry-run attempt on its alert, and sends validation-passing bodies. 1,131 passed, 0 failed.
+
+Also fixed at integration (per-commit CI): `check-terminology.mjs` refused "computer" in the rules page's explanation; it says "device".
+
+Roadmap: `au.remediation` (complete, automated; was future scope), `au.remediation-script-picker` (new, future), `au.remediation-real-machine` (new, future)
+
+---
+
+## [0.265.0] — 2026-12-22 · *Cairn*
+
+**Comparison gaps reconciled in the roadmap, and one search across devices for the event records the server stores (§268).**
+
+**Why.** The page mspzero.com/compare/rem0te reads Rem0te's statuses from `docs/roadmap.json` by title. Several of its rows said "Not in Rem0te or on its roadmap yet" for things that exist under another name (device groups, dynamic group policies) or are planned under a title the page could not match (network monitoring, LAPS, technician collaboration). Its *Event logs* row was "Limited": a per-device Event logs tab and no search across devices. This release fixes the roadmap side honestly and builds the search. Nothing is graded up without evidence in code and tests.
+
+**Roadmap reconciliation** (grades on evidence only):
+
+- **Device groups** (`dm.device-groups`, new): static groups (0.33) and rule (dynamic) groups (0.34) were complete and tested by five suites but graded only inside `ux.groups-search-views`. They are now their own item: complete, automated tests, readiness none (no evidence of use on the production fleet). `ux.groups-search-views` is retitled *Saved device views and global search*, grades unchanged, and its group suites moved with the groups.
+- **Dynamic policies** (`au.dynamic-policies`, new): **substantially built**, not complete. Audited in `group-policy/` and each consumer. Monitors, automatic client updates, restart windows, alert quality rules, KB holds, security policies (audit mode), automation group targets and Linux maintenance all follow group membership computed at each decision. Tags, platform, OS and Windows role reach them through a rule group. Two gaps are their own items: Windows patch policies cannot be assigned by group, tag or site (`pm.patch-policy-group-assignment`), and only security policies take a device type (`au.policy-device-type-scope`). `docs/group-policies.md` gains a table of where groups, tags and device types apply.
+- **Multi-monitor support** (`ra.multi-monitor`, new): complete *as provided by the RustDesk client* that Connect launches; Rem0te has no code for it and no test of it, so testing and readiness are none.
+- **Browser-based remote desktop** (`ra.browser-remote-desktop`): retitled and moved to **future scope** by the owner's decision of 2026-12-22. RustDesk's web client is AGPL, which the licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build.
+- **Technician collaboration** (`ra.technician-collaboration`, new, not started), split from `ra.session-transfer-collaboration`, which is now *Session transfer between technicians*.
+- **Removable storage management** and **Application control** (`sec.removable-storage`, `sec.application-control`, new, not started). 0.243's `sec.device-control` *reports* both and stays as it is. Setting and enforcing them is what these track.
+- **LAPS integration** (`sec.local-admin-passwords`): retitled, and moved out of future scope into current scope by the owner's decision of 2026-12-22, which supersedes D4. Not started; to be built in a later release.
+- **Network monitoring** (`mon.snmp-network`) and **Automatic remediation** (`au.remediation`, future, unchanged): retitled to the comparison's names. Grades are unchanged.
+- **Ticket synchronization (two-way)** (`in.psa-ticket-sync`, new, not started). Tickets are created one way today (`in.psa`, `cs.alerts-tickets`).
+- `docs/competitive/capabilities.json` follows: the multi-monitor, browser, collaboration, SNMP, network-device, removable-storage, application-control, device-group, dynamic-group and event-viewer rows name their items. Two rows claimed patch policies inherit by group and site; they do not, and the rows now say so. The six competitive documents are regenerated.
+
+**Event log search** (`mon.event-log-search`; Monitoring → Event log search, `/event-logs`; `GET /event-logs/search` and `/export`).
+
+- **What it searches.** Only what the server already stores, and it says so on the page, in the API response and in the docs (one sentence, `STORED_STATEMENT`). Two stores:
+  - the events event-log monitors received (`MonitorEventFingerprint`): each distinct event per device and monitor, its newest sample, how often and when it was first and last seen, including events judged harmless;
+  - the pages technicians fetched on a device's Event logs tab (`EVENT_LOG_QUERY` results, within the command retention window). Two fetches of the same hours show each event once.
+
+  **Whole logs are not collected.** An event that no monitor matched and nobody fetched cannot be found. A collection pipeline is a new item, `mon.event-log-collection` (not started).
+- **Filters.** Customer, site, device, group (static or rule, members computed now; a rule group that reads alerts is refused in words, `GROUP_NOT_SEARCHABLE`), tag, log, level, provider, event id, time range and text.
+  - Levels: Information means Windows levels 4 and 0.
+  - Time range: 7 days by default, at most 400. A monitor event counts when its first-to-last-seen span overlaps the window.
+  - Text: 2 to 200 characters, escaped before `ILIKE`.
+  - Any unknown value is a 400 (`BAD_FILTER`).
+  - Paged: 50 a page, 200 at most.
+- **Scope.** Exactly the device list's, narrowed to the event-log permission:
+  - `computers:event_logs`, the permission every per-device event-log read needs;
+  - `assertBusinessInScope` for a customer;
+  - `endpointVisibilityWhere` AND `endpointRestrictionWhere(computers:event_logs)` AND not archived;
+  - more than 10,000 devices is refused (`TOO_MANY_DEVICES`), never cut.
+- **Reading the stored rows.** One parameterised query for exactly those device ids. A device-written sample is cast only after a type and shape test, so a text event id or a non-ISO time shows blank and never fails the search.
+- **Export.** CSV or JSON of every matching row:
+  - refused above `EXPORT_MAX_ROWS` (`EXPORT_TOO_LARGE`), never cut;
+  - each CSV cell goes through `csvCell`;
+  - audited as `REPORT_EXPORTED` with `logOrFail` before it leaves. Text, provider and tag filters are recorded only as used or not.
+- **Every search is audited** (owner decision 2026-12-22). A new action, `EVENT_LOG_SEARCHED` (migration `0213_event_log_search_audit`, the enum value only): no existing action fitted honestly, since `REPORT_EXPORTED` means a file left and `ENDPOINT_EVENT_LOG_REQUESTED` means a device was asked. Written with `logOrFail`, as the export is, after the read and before the results leave, so a search whose record cannot be written is refused (503 `AUDIT_UNAVAILABLE`). Same privacy rule as the export: row, total and device counts, the page, ids and closed filters; text, provider and tag only as present. Each page is its own request and writes its own row (one insert).
+- **Rate limits.** 60 searches and 10 exports a minute.
+- The console page is under Monitoring (standard tier, shown with *Read event logs*, and in the L2 workspace). It reuses the Security Center's export buttons and pager. Its results table is a `ScrollRegion` with a `StatusBadge` word for the level.
+- New: `apps/api/src/event-log-search/` (query, service, controller, module), `apps/web/app/(app)/event-logs/page.tsx`, `components/monitoring/event-log-search.tsx`, `lib/event-log-search.ts`, `docs/event-log-search.md` (in the in-app docs). `docs/inventory.md`, `docs/monitoring.md`, `docs/README.md`, `docs/NAVIGATION_MIGRATION.md` and the README link to it.
+
+**Security.** §268 in `docs/security-invariants.md` and `scripts/check-security-invariants.mjs` covers: the two GETs under `computers:event_logs`; the scope order; bound parameters only; the export's cap, `csvCell` and audit before the body; the closed lists; CI wiring. No new capability, step-up key or catalog action; one migration adds the audit action. The route inventory and API reference gain the two routes.
+
+**Tests.**
+- `unit-event-log-search.mjs` (CI): parsing, bounds, levels, audit filters with no free text, row shape, CSV.
+- `e2e-event-log-search.mjs` (`run-e2e.sh`, scratch API and database): a page fetched through the real event-log path, monitor rows, every filter, paging, malformed samples, another customer's id (refused) and group (404), a Business User granted one computer, a Business User and a technician without the permission, a technician limited to one computer, archived computers, one `EVENT_LOG_SEARCHED` row per search with no filter words, a search refused when its audit row cannot be written (a scratch-only trigger), CSV/JSON with the audit, and the over-cap refusal with no audit.
+- `e2e-ui.mjs` `eventLogSearchUi` (axe, all four combinations; `UI_SECTIONS=event-logs`).
+
+Readiness stays none: no production use yet.
+
+Owner decisions (2026-12-22, recommendations accepted): plain event-log searches are audited (`EVENT_LOG_SEARCHED`), not only exports; LAPS (`sec.local-admin-passwords`) comes out of future scope, to be built in a later release. Integration: built as §266 with migration 0207, renumbered to §268 and `0213_event_log_search_audit`; its new removable-storage item, first `sec.removable-storage-management`, takes the id `sec.removable-storage`, which 0.267 then builds (one item, not two with one title).
+
+Roadmap: `mon.event-log-search` (new, complete), `mon.event-log-collection` (new, planned), `dm.device-groups` (new, complete), `ux.groups-search-views` (retitled), `au.dynamic-policies` (new, substantial), `au.policy-device-type-scope` (new, planned), `pm.patch-policy-group-assignment` (new, planned), `ra.multi-monitor` (new, complete via the RustDesk client, untested), `ra.browser-remote-desktop` (future, owner decision 2026-12-22), `ra.session-transfer-collaboration` (retitled), `ra.technician-collaboration` (new, planned), `sec.removable-storage` (new, planned), `sec.application-control` (new, planned), `sec.local-admin-passwords` (retitled; current scope, not started, owner decision 2026-12-22), `mon.snmp-network` (retitled), `au.remediation` (retitled), `in.psa-ticket-sync` (new, planned)
+
+---
+
+## [0.264.0] — 2026-12-22 · *Freshet*
+
+**Third-party application patching for Windows (§267, `pm.third-party-patching`).** The twelve applications of the curated catalog (Chrome, Firefox, Acrobat Reader, Zoom, Notepad++, VLC and the rest) are now detected on each Windows device as *Update available*, *Current* or *Unknown*, and updated to the winget index's newest version through the existing curated install path: hash-pinned, publisher-checked on the device, a signed plan approved on the approval signer, and verified only by a later inventory.
+
+**Why.** An external comparison that reads this roadmap listed Rem0te as "Not available" for third-party application patching: only pinned winget installs existed (`pm.software-install`), and the README said "No third-party patch catalogue". 0.255 had built the curated catalog and the device's Authenticode check, but nothing compared what a device has with what is newest, and nothing kept it up to date. This release adds that and nothing parallel: no new action, no agent change, no new source.
+
+**Detection** (`software/third-party.ts`, pure).
+
+- For each curated application, the device's inventoried version against the newest version the server's winget index names (refreshed daily, as before).
+- **Unknown is never current.** No inventory, an inventory more than 14 days old, an uninstall-key rule over an inventory without keys, an unreadable version, no index or one more than 7 days old, a newest version the agent refuses, or a rule that compares the installer's own DisplayVersion: each is *Unknown* with its reason in words, counted apart, and never updated (`STATE_UNKNOWN`).
+- "Available since" is when this server first saw a version as the newest (`ThirdPartyRelease`), not a vendor release date, which nothing here knows.
+- Possible CVEs from the third-party application feed are shown beside each application where the feed is on and the reader may see it, labelled possible, never confirmed. They are read through `VulnAppsService`'s own scoped reads, so §140's reader list gains `third-party-patching.service.ts` (disclosed).
+
+**The setting** (`ThirdPartyPatchSetting`, migration 0212). Off for every customer: the migration writes no row. Per customer: on or off; each application manual, requested automatically after N days (0 to 60), or excluded; a default for the rest (so an include list works); extra days per patch policy ring; and a maintenance window (the patch policy window shapes). Saving it needs Approve updates (`patching:approve`) and the right to change the customer's software catalog (its Business Owner in person, or a Platform Admin), asks *software.catalog* when that is set to ask, is revision-checked, and is audited in the same transaction with before and after (`THIRD_PARTY_SETTINGS_CHANGED`). A stored setting that no longer validates is treated as off.
+
+**Updating.**
+
+- `POST /endpoints/:id/software/third-party/:curatedId/update` names the version the person saw; `POST /software/third-party/:curatedId/update` does up to 25 devices of one customer, one plan each, a result per device. Both need *actions.direct* and *software.catalog* fresh sign-ins where those ask, as a curated install does.
+- Refused before anything is written when the customer is off (`THIRD_PARTY_OFF`), the application is excluded (`APP_EXCLUDED`) or deferred (`THIRD_PARTY_DEFERRED`), the device is current or unknown, or the index has moved since the page was read (`LATEST_CHANGED`).
+- Then `SoftwareService.curatedUpdate`, the curated install path at that exact version: scope, assignment, an agent of 0.255 or later, availability, the direct-mode check, the winget-pkgs manifest and the SHA-256 pin, the customer's catalog entry (audited `via third_party`), and `single` → `requestRing` → `createPlan`. The approval signer, the actions pause, containment, blackouts and revocations apply unchanged. `curatedInstall` is untouched.
+- *Now*, or at the next opening of the customer's maintenance window (the plan's signed notBefore).
+
+**Verified only by inventory.** An update is *Verified* only when an inventory collected after the agent's result shows the new version. The agent's success alone is *Awaiting inventory*; a later inventory still at the old version is *Not verified*. An installer that exits 0 and changes nothing fails on the agent's own detection.
+
+**Deferrals.** One application, for a customer or one device, 1 to 90 days with a reason (Approve updates). A deferral holds automatic requests and refuses a person's; making and ending one are audited (`THIRD_PARTY_UPDATE_DEFERRED`, `THIRD_PARTY_DEFERRAL_ENDED`).
+
+**Automatic requests** (`THIRD_PARTY_SWEEP`, every five minutes; `THIRD_PARTY_SWEEP=off` stops it; `THIRD_PARTY_SWEEP_SECONDS` for test stacks). For an application set to automatic, the sweep **requests** a due update only inside the window with an hour left, never under a blackout, never in direct mode, as the setting's author with their present reach (they must still be able to change the customer's catalog), for an online device whose version has been the newest for the application's N days plus ring days, not deferred, with no plan of any kind at that version. Each attempt is claimed first (a unique row), at most three a version an hour apart, none once a plan exists: a failed automatic update waits for a person. Audited `THIRD_PARTY_AUTO_PROPOSED` / `THIRD_PARTY_AUTO_REFUSED`.
+
+- **Automatic is not auto-approval.** Every plan the sweep asks for waits for its approvers on the signer, like one a person asked for. Windows update policies are approved once on the signer and the signer signs each ring plan; third-party has no such signed document yet (`pm.third-party-signed-policy`, planned). In **direct mode** the signer would sign at admission with no person (§58), so the sweep asks nothing there and the page says so.
+- The sweep is the one caller that writes the customer's catalog entry without a fresh sign-in of its own (`wingetEntry`'s new `standing` flag, still after `canEdit`; audited `via third_party_auto`): the setting's author gave one when saving it.
+
+**Console.** *Patching → Third-party updates* (a tab of the Patching hub, Advanced): totals, each application's newest version, devices by state, rule, deferral and possible CVEs, its devices with *Update selected*, the setting editor, deferrals, the automatic requests and why nothing is being requested. A Windows device's *Patches* tab has a *Third-party applications* card with *Update*, *Update in the window*, *Defer* and *End deferral*, each drawn only when the server says it would work, otherwise the reason in words. Docs: `docs/third-party-patching.md` (new, in the in-app docs), `/help`, `docs/NAVIGATION_MIGRATION.md`. README and COMPARISON now say what is true: twelve curated Windows applications, not a vendor catalogue of hundreds, not run on real Windows.
+
+**Pinned lists changed (disclosed).** §140's reader list gains `third-party-patching/third-party-patching.service.ts`; the step-up key map gains it under `software.catalog`. No check's logic changed. `SoftwareModule` also exports `WingetIndexService`.
+
+**Tests.** `unit-third-party-patching.mjs` (CI) and `e2e-third-party-patching.mjs` (`run-e2e.sh`, ports 5141–5145, the signer and the agent's executor with a stub winget), and a browser section with axe (`thirdPartyUi`). Run for this release on scratch databases: unit 74 passed, 0 failed; end to end 77 passed, 0 failed; the browser section alone (`UI_SECTIONS=third-party`, four combinations) 119 passed, its two failures being the partial-run markers, axe 0 violations on 12 page views; `unit-curated-catalog` 110/0 and `unit-software` 272/0 after the `wingetEntry` change. **Not run:** the full browser suite, the full `run-e2e.sh`, workspace ESLint (only the changed web files were linted, clean), and `gen-api-reference --check` against a runtime route table. The browser run found the device-list table's visually hidden *Actions* header pushing a phone page 31 px sideways (an absolutely positioned `sr-only` outside any positioned scroller); the scroll regions are now `relative`.
+
+**Not proven.** No third-party application has been updated on a real Windows computer through this (`pm.third-party-patching-windows-validation`); the inventories in the tests are written as stored rows. Readiness none.
+
+Owner decisions (2026-12-22, recommendations accepted): §140's reader-list addition (`third-party-patching.service.ts`) is approved, so the possible-CVE column stays; a signed third-party policy approved once on the signer (`pm.third-party-signed-policy`) is to be built as its own later release; automatic requests are never made in direct mode. Integration: built as §266 with migration 0207, renumbered to §267 and `0212_third_party_patching`. No code change.
+
+Also fixed at integration, in `e2e-route-object-scope.mjs` only: the release's three parameterised routes (a deferral's end, and the update for one device or for a customer) were not filled by the suite, which counts every scoped route; it now builds the other customer's deferral, fills `curatedId`, and sends validation-passing bodies.
+
+Roadmap: `pm.third-party-patching` (new, substantial, automated), `pm.third-party-signed-policy` (new, planned), `pm.third-party-patching-windows-validation` (new, not started)
+
+---
+
+## [0.263.0] — 2026-12-22 · *Hearth*
+
+**Local AI, an Ollama provider, and AI per customer (§266).** Ask AI can now use a model you run yourself, on this server or your own network, instead of a cloud provider. A Platform Admin can also switch AI off for any customer.
+
+**Why.** A public comparison of RMM tools that reads `docs/roadmap.json` listed Rem0te as "Not available" for local AI, Ollama and customer-specific AI policies. Until now the only AI path (0.48, §41) refused any base URL that was not `https` on a public DNS name. It also refused every private, loopback, link-local and metadata address. That is deliberate SSRF protection, so a self-hosted model could not be reached at all. The owner chose "Admin-listed local endpoint" on 2026-12-22: a narrow, audited exception that a Platform Admin opts into, not a looser rule.
+
+**Local AI endpoints** (`in.ai-local`, `common/safe-listed.ts`, migration 0211).
+
+- **Listing.** Under **Administration → AI → Local AI endpoints** a Platform Admin lists an exact scheme (`http` or `https`), host and port.
+  - An endpoint given by IP address lists only itself.
+  - An endpoint given by name lists the one to eight addresses it may resolve to.
+  - Every address must be loopback or private.
+- **Always refused, listed or not:**
+  - cloud metadata: `169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `192.0.0.192`, AWS's `fd00:ec2::/32`, and their IPv4-mapped spellings;
+  - metadata names, such as `metadata.google.internal`;
+  - link-local addresses, `0.0.0.0`, `::`, multicast, reserved and public addresses.
+  
+  0211's CHECK refuses the commonest of these by text as well. `100.100.100.200` and `fd00:ec2::254` sit inside ranges that are otherwise private (`100.64/10`, `fc00::/7`), which is why they are named.
+- **Saving a base URL.** It is local only when its scheme, host and port exactly match a listed entry. Anything else falls to §41's public rule, unchanged. A non-listed private URL is still refused with `INVALID_BASE_URL`, and the message now says how to list it.
+- **On every call** the listing is read again, so removing it stops the provider at once, and Settings says the endpoint is no longer listed. The name is resolved, and **every** returned address must be one the entry lists and still pass the rule. The connection goes to that checked address, so DNS rebinding reaches nothing. Redirects are refused, and §41's 60 s timeout and 256 KB cap apply.
+- **Approval and audit.** Adding an endpoint needs fresh authentication (`ai.settings`); removing one never does. Each add and remove is written in one transaction with `AI_LOCAL_ENDPOINT_ADDED` / `_REMOVED`, recording the origin, addresses, label and whether it was in use. If the row cannot be written, nothing changes (503 `AUDIT_UNAVAILABLE`).
+
+**Ollama provider** (`in.ai-ollama`).
+
+- A fourth provider, `ollama`. It uses Ollama's native `POST {address}/api/chat` with `stream: false` and `options.num_predict`.
+- No key is needed. If you give one (for a reverse proxy), it is sent as Bearer.
+- The model is typed, for example `llama3.1:8b`.
+- Why the native API rather than `/v1`: the OpenAI-compatible provider already covers Ollama's `/v1`, vLLM and LM Studio, and it can now use a listed endpoint too. The native API needs no key, answers in one object and reports token counts.
+- Redaction, the fixed prompt, the cache and the audit are exactly those of the cloud providers.
+
+**AI per customer** (`in.ai-customer-policy`).
+
+- **Settings.** **Administration → AI → Customers** offers On, Off or Default for each customer, plus the MSP default. The default is on, so an upgraded server behaves as before.
+- **Not drawn until a provider is configured**, per the standalone rules.
+- **What off means.** Nothing about that customer's devices or tickets is sent to any AI:
+  - **Ask AI** is refused with `403 AI_OFF_FOR_CUSTOMER`, after scope and capability but before the budget, the cache and the provider. It writes an `AI_REFUSED` row (ids only).
+  - **Show what was sent** is refused.
+  - **A ticket** gets no cached AI answer.
+  - **The ClientSt0r device summary** gate says AI is off.
+  - **ClientSt0r ticket analysis** fails `AI_OFF_FOR_CUSTOMER` in `revalidate`, before every paid call.
+- **The button.** Ask AI on such a device is drawn disabled, and its reason comes from the new `GET /endpoints/:id/ai/policy`.
+- **Approval and audit.** Switching AI on needs fresh authentication; switching it off never does. Each change is written with `AI_CUSTOMER_POLICY_CHANGED` or `AI_CUSTOMER_DEFAULT_CHANGED` in one transaction. A Business Owner cannot change their own customer's setting.
+
+**New routes:**
+
+- under `/ai/settings` (PlatformAdminGuard): `local-endpoints` (GET, POST, DELETE `:id`), `customer-policy` (GET), `customer-policy/default` (PUT), `customer-policy/customers/:customerId` (PUT);
+- `GET /endpoints/:id/ai/policy` (in-handler, `service`: scope on the device first).
+
+**Pinned lists changed (disclosed):**
+
+- §41's list of files that may import `common/safe-https` now includes `common/safe-listed.ts`, for `OutboundError` and `SafeResponse` only. It calls none of safe-https's requests.
+- `route-access.ts` adds `AiController.policy: 'service'`.
+- `route-controls.ts` `STATIC_REVIEWED` gains `AiSettingsController.addLocalEndpoint`: the static analysis reads `createdById: a.userId` (attribution of the new listing) as an `owner` object scope; nothing is looked up by the caller's id, and the route stays `platform`.
+- `smtp-host.ts` exports `v6groups`. The function is unchanged; it is used to spot IPv4-mapped metadata addresses.
+
+**Tests:**
+
+- `unit-local-ai.mjs` (new, CI) covers the listing rule, exact matching, the rebinding check, `safeListedPost` against a loopback stand-in, the Ollama request and answer, and the policy order.
+- `e2e-local-ai.mjs` (new, `run-e2e.sh`, ports 4741–4743, a loopback Ollama stand-in on `127.0.0.2`) covers:
+  - fifteen listing refusals, metadata included;
+  - non-listed private base URLs;
+  - Ollama keyless through `/api/chat`, with redaction;
+  - OpenAI-compatible on a listed endpoint;
+  - rebinding via `localhost` listed as `127.0.0.2`, with nothing connected;
+  - removal stopping the provider;
+  - per-customer refusal with nothing sent, inherit, the default, and the step-up rules;
+  - audit rows carrying no key or text.
+- `e2e-ui.mjs` has a Local AI section, with axe on both states.
+
+**Not proven.** No real Ollama server or self-hosted model has been called (`in.ai-local-real-model`). The ClientSt0r summary and ticket-analysis refusals are checked statically by §266, not yet by an end-to-end run (`in.ai-customer-policy-clientst0r-e2e`). Readiness is none for all three items.
+
+Owner decisions and integration (2026-12-22): stacked on 0.262.0 Witness; built as §264 with migration 0207, renumbered at integration to §266 and `0211_local_ai` (session recording took §265 and 0210). No code change.
+
+Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endpoint" in visible text, and the new card used it; the card, the AI settings hints, the help paragraph, the API's refusal and the docs now say "Local AI servers" (the field is "Server address"), and the two suites that read those words follow.
+
+Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
+
+---
+
 ## [0.262.0] — 2026-12-22 · *Witness*
 
 **Session recording (§265). The signed Windows agent can record the screen of a computer while someone is connected to it with RustDesk. It is off by default; a customer's Business Owner or the MSP turns it on for all sessions or unattended ones only, kept 90 days by default. The person at the computer sees "This session is being recorded" for the whole recording, and if that notice cannot be shown nothing is recorded. A recording is timed JPEG still frames (1 to 5 a second), not video and without audio. Segments are hashed, chained and signed with the device key, verified by the server, and encrypted at rest; a recording is complete only when every piece of that evidence agrees. Watching needs the new *View session recordings* permission, and every playback and download is audited. Nothing here has run on a real Windows computer yet.**

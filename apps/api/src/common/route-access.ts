@@ -212,11 +212,13 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
     },
   },
   AiController: {
-    why: 'status says only whether AI is configured; explain and preview check scope and the entry\'s capability before reading it (§41).',
+    why: 'status says only whether AI is configured; explain and preview check scope and the entry\'s capability before reading it (§41); policy checks scope on the device before naming its customer\'s AI setting (§266).',
     routes: {
       status: 'signed-in',
       explain: 'service',
       preview: 'service',
+      // 0.263 (§266): scope on the device, then its customer's AI setting.
+      policy: 'service',
     },
   },
   AlertQualityController: {
@@ -269,6 +271,18 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       detail: 'service',
       pause: 'service',
       resume: 'service',
+      revoke: 'service',
+    },
+  },
+  AutoRemediationController: {
+    why: '0.266 (§269): AutoRemediationService checks scope and capability on every call: rules through scoped() (View devices, the customer, every named computer), the switch and new rules a Business Owner of that customer or a Platform Admin, an alert\'s attempts through the alert\'s own alertWhere.',
+    routes: {
+      list: 'service',
+      create: 'service',
+      setting: 'service',
+      forAlert: 'service',
+      detail: 'service',
+      mode: 'service',
       revoke: 'service',
     },
   },

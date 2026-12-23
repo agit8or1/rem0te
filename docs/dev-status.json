@@ -1,40 +1,41 @@
 {
   "schema": 2,
-  "version": "0.262.0",
+  "version": "0.267.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 595,
-    "development": 84,
+    "items": 618,
+    "development": 83,
     "testing": 45,
-    "readiness": 9
+    "readiness": 8
   },
-  "tracked": 655,
-  "futureItems": 60,
-  "grades": 611,
+  "tracked": 680,
+  "futureItems": 62,
+  "grades": 634,
   "levels": {
     "implementation": {
-      "complete": 511,
-      "substantial": 10,
-      "partial": 5,
+      "complete": 520,
+      "substantial": 12,
+      "partial": 6,
       "early": 0,
-      "not_started": 85
+      "not_started": 96
     },
     "testing": {
       "validated": 67,
-      "automated": 434,
-      "none": 110
+      "automated": 444,
+      "none": 123
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 544
+      "none": 567
     }
   },
   "builtUntested": [
     "dm.enrolment (linux)",
     "dm.enrolment (macos)",
+    "dm.device-groups",
     "dm.msi (windows)",
     "dm.heartbeat (linux)",
     "dm.heartbeat (macos)",
@@ -67,6 +68,7 @@
     "ra.launcher-transport-report",
     "mon.basic (linux)",
     "mon.basic (macos)",
+    "mon.event-log-search",
     "mon.notifications",
     "mon.quality",
     "pm.scan (linux)",
@@ -95,10 +97,15 @@
     "au.schedules (windows)",
     "au.maintenance (windows)",
     "au.retry",
+    "au.remediation",
+    "au.dynamic-policies",
     "sec.containment",
     "auth.login-prehydration-submit",
     "sec.sso",
     "in.ai",
+    "in.ai-local",
+    "in.ai-ollama",
+    "in.ai-customer-policy",
     "in.psa",
     "in.warranty",
     "in.backups",
@@ -418,6 +425,7 @@
     "rec.customer-setting",
     "rec.audited-playback",
     "rec.console",
+    "ra.multi-monitor",
     "ra.support-invitations",
     "ra.support-invitations-offboarding",
     "ra.support-invitations-revoke-reason-shown",
@@ -440,12 +448,15 @@
     "pm.linux-approver-capability",
     "pm.update-rollback",
     "sw.third-party-catalog",
+    "pm.third-party-patching",
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
     "mon.disk-forecast",
     "mon.disk-forecast-posix-volumes",
     "sec.device-control",
+    "sec.removable-storage",
+    "sec.removable-storage-never-direct-signer",
     "sec.app-lifecycle",
     "sec.app-lifecycle-exports",
     "sec.app-lifecycle-browser-test",
@@ -492,12 +503,20 @@
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
+    "mon.event-log-collection",
+    "pm.patch-policy-group-assignment",
     "patch.pilot-real-windows",
+    "au.dynamic-policies",
+    "au.policy-device-type-scope",
+    "in.ai-local-real-model",
+    "in.ai-customer-policy-clientst0r-e2e",
+    "in.psa-ticket-sync",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
     "sec.posix-admin-count-real-hosts",
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
+    "sec.local-admin-passwords",
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
@@ -525,8 +544,8 @@
     "ra.session-recording",
     "rec.real-windows-validation",
     "rec.key-rotation",
-    "ra.browser-remote-desktop",
     "ra.session-transfer-collaboration",
+    "ra.technician-collaboration",
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -545,6 +564,9 @@
     "sw.third-party-catalog-entry-validation",
     "sw.curated-publisher-other-paths-old-agents",
     "sw.third-party-catalog-browser-test",
+    "pm.third-party-patching",
+    "pm.third-party-signed-policy",
+    "pm.third-party-patching-windows-validation",
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "mdm.macos-and-profiles",
@@ -557,6 +579,9 @@
     "sec.third-party-av-server",
     "sec.device-control-windows-validation",
     "sec.device-control-sources",
+    "sec.application-control",
+    "sec.removable-storage-windows-validation",
+    "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
@@ -668,8 +693,12 @@
       "reason": "Deferred from 0.111: the starter set is added once per name and never changed, so a later release that improves a starter script does not reach an install that already has it. Shipping one as a new version in review needs its own design (who is its author, and what if the MSP edited it)."
     },
     {
-      "id": "au.remediation",
-      "reason": "Roadmap 2b, deferred in 0.95 until scheduled runs are proven on real devices."
+      "id": "au.remediation-script-picker",
+      "reason": "Found in 0.266: a script rule is made through the API (POST /automation/remediation-rules, task kind script); the console's form offers the service and Print Spooler actions only. The signer and portal rules are the same either way."
+    },
+    {
+      "id": "au.remediation-real-machine",
+      "reason": "Found in 0.266: this host has no Windows machine; the service restart and the monitor clearing ran only against the agent's real code over a simulated service manager. Needs a lab run."
     },
     {
       "id": "sec.review",
@@ -776,10 +805,6 @@
       "reason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
     },
     {
-      "id": "sec.local-admin-passwords",
-      "reason": "Owner decision D4: a new class of recoverable secret; design in docs/security-center-design.md §3.8 awaits agreement."
-    },
-    {
       "id": "sec.posix-enforcement",
       "reason": "Owner decision D5: reverses the read-only agents of §24 and §32."
     },
@@ -840,6 +865,10 @@
       "reason": "Windows first (owner, 2026-12-22): the Linux agent is read-only with no user-session tray to show the notice, and X11 and Wayland capture differ."
     },
     {
+      "id": "ra.browser-remote-desktop",
+      "reason": "Owner decision 2026-12-22: RustDesk's web client is AGPL, which the owner's licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect keeps opening the native RustDesk client."
+    },
+    {
       "id": "pm.update-uninstall-multi-package",
       "reason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices."
     },
@@ -870,6 +899,10 @@
     {
       "id": "sec.device-control-posix",
       "reason": "Windows first, as the 2026-12-20 build of sec.device-control was directed. macOS and Linux need different sources: configuration profiles and MDM for macOS, and udev, USBGuard or fapolicyd for Linux."
+    },
+    {
+      "id": "sec.removable-storage-device-allowlist",
+      "reason": "The 0.267 directive preferred leaving it as a roadmap item: Windows' only built-in per-device exception is Device Installation Restrictions by instance ID, which blocks installing devices rather than storage access and is more invasive."
     },
     {
       "id": "pm.linux-apk-version-select",
@@ -910,7 +943,7 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 27,
+      "items": 28,
       "development": 78,
       "testing": 50,
       "readiness": 19
@@ -918,25 +951,25 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 51,
-      "development": 81,
-      "testing": 45,
+      "items": 52,
+      "development": 82,
+      "testing": 44,
       "readiness": 8
     },
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 14,
-      "development": 71,
-      "testing": 44,
-      "readiness": 16
+      "items": 16,
+      "development": 68,
+      "testing": 41,
+      "readiness": 14
     },
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 93,
-      "development": 68,
-      "testing": 34,
+      "items": 97,
+      "development": 65,
+      "testing": 33,
       "readiness": 2
     },
     {
@@ -950,25 +983,25 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 7,
-      "development": 85,
-      "testing": 50,
-      "readiness": 7
+      "items": 10,
+      "development": 77,
+      "testing": 45,
+      "readiness": 5
     },
     {
       "id": "security",
       "title": "Security",
-      "items": 223,
-      "development": 87,
+      "items": 229,
+      "development": 86,
       "testing": 45,
-      "readiness": 6
+      "readiness": 5
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 21,
-      "development": 95,
-      "testing": 45,
+      "items": 27,
+      "development": 85,
+      "testing": 40,
       "readiness": 0
     },
     {
@@ -1004,6 +1037,14 @@
       "development": 100,
       "testing": 66.7,
       "readiness": 33.3
+    },
+    {
+      "id": "dm.device-groups",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "dm.msi",
@@ -1341,6 +1382,22 @@
       "readiness": 100
     },
     {
+      "id": "mon.event-log-search",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.event-log-collection",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "mon.updates",
       "area": "monitoring",
       "scope": "current",
@@ -1384,6 +1441,14 @@
       "development": 100,
       "testing": 100,
       "readiness": 100
+    },
+    {
+      "id": "pm.patch-policy-group-assignment",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     },
     {
       "id": "pm.restart",
@@ -1627,7 +1692,36 @@
     {
       "id": "au.remediation",
       "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "au.remediation-script-picker",
+      "area": "automation",
       "scope": "future"
+    },
+    {
+      "id": "au.remediation-real-machine",
+      "area": "automation",
+      "scope": "future"
+    },
+    {
+      "id": "au.dynamic-policies",
+      "area": "automation",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "au.policy-device-type-scope",
+      "area": "automation",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     },
     {
       "id": "sec.signer",
@@ -1699,11 +1793,59 @@
       "readiness": 0
     },
     {
+      "id": "in.ai-local",
+      "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.ai-ollama",
+      "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.ai-customer-policy",
+      "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.ai-local-real-model",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "in.ai-customer-policy-clientst0r-e2e",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "in.psa",
       "area": "integrations",
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.psa-ticket-sync",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {
@@ -3106,7 +3248,10 @@
     {
       "id": "sec.local-admin-passwords",
       "area": "security",
-      "scope": "future"
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     },
     {
       "id": "sec.posix-enforcement",
@@ -5034,8 +5179,13 @@
     {
       "id": "ra.browser-remote-desktop",
       "area": "remote-access",
+      "scope": "future"
+    },
+    {
+      "id": "ra.multi-monitor",
+      "area": "remote-access",
       "scope": "current",
-      "development": 0,
+      "development": 100,
       "testing": 0,
       "readiness": 0
     },
@@ -5065,6 +5215,14 @@
     },
     {
       "id": "ra.session-transfer-collaboration",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.technician-collaboration",
       "area": "remote-access",
       "scope": "current",
       "development": 0,
@@ -5346,6 +5504,30 @@
       "readiness": 0
     },
     {
+      "id": "pm.third-party-patching",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.third-party-signed-policy",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.third-party-patching-windows-validation",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "sw.curated-catalog-runtime-extension",
       "area": "patch-management",
       "scope": "future"
@@ -5515,9 +5697,54 @@
       "readiness": 0
     },
     {
+      "id": "sec.application-control",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "sec.device-control-posix",
       "area": "security",
       "scope": "future"
+    },
+    {
+      "id": "sec.removable-storage",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage-windows-validation",
+      "area": "security",
+      "scope": "current",
+      "development": 50,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage-volumes",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.removable-storage-device-allowlist",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.removable-storage-never-direct-signer",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.app-lifecycle",

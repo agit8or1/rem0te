@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **969** of them across
-**167** controllers.
+integration, under `/api/integration/v1`). There are **995** of them across
+**171** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -129,6 +129,7 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/ai/status` | signed in | — |
 | `POST` | `/api/v1/endpoints/:id/ai/explain` | signed in, throttled | — |
+| `GET` | `/api/v1/endpoints/:id/ai/policy` | signed in, throttled | — |
 | `POST` | `/api/v1/endpoints/:id/ai/preview` | signed in, throttled | — |
 
 ## Ai aisettings
@@ -139,6 +140,12 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/ai/settings` | Platform Admin | — |
 | `PUT` | `/api/v1/ai/settings` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/ai/settings/customer-policy` | Platform Admin | — |
+| `PUT` | `/api/v1/ai/settings/customer-policy/customers/:customerId` | Platform Admin, throttled | — |
+| `PUT` | `/api/v1/ai/settings/customer-policy/default` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/ai/settings/local-endpoints` | Platform Admin | — |
+| `POST` | `/api/v1/ai/settings/local-endpoints` | Platform Admin, throttled | — |
+| `DELETE` | `/api/v1/ai/settings/local-endpoints/:id` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/ai/settings/test` | Platform Admin, throttled | — |
 
 ## Alert quality
@@ -276,6 +283,20 @@ Admins and Business Owners are not confined by it; see
 | `PATCH` | `/api/v1/auth/profile` | signed in | — |
 | `POST` | `/api/v1/auth/step-up` | signed in, throttled | — |
 | `GET` | `/api/v1/auth/step-up` | signed in | — |
+
+## Auto remediation
+
+`apps/api/src/auto-remediation/auto-remediation.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/automation/remediation-attempts/alert/:alertId` | signed in | — |
+| `GET` | `/api/v1/automation/remediation-rules` | signed in | — |
+| `POST` | `/api/v1/automation/remediation-rules` | signed in, throttled | — |
+| `GET` | `/api/v1/automation/remediation-rules/:id` | signed in | — |
+| `POST` | `/api/v1/automation/remediation-rules/:id/mode` | signed in | — |
+| `POST` | `/api/v1/automation/remediation-rules/:id/revoke` | signed in | — |
+| `POST` | `/api/v1/automation/remediation-settings` | signed in, throttled | — |
 
 ## Automation
 
@@ -635,6 +656,15 @@ Admins and Business Owners are not confined by it; see
 | `DELETE` | `/api/v1/enrollment/tokens/:id` | signed in | `COMPUTERS_REMOVE` |
 | `GET` | `/api/v1/enrollment/tokens/:id/status` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/enrollment/worker/poll` | public, throttled | — |
+
+## Event log search
+
+`apps/api/src/event-log-search/event-log-search.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/event-logs/search` | signed in, throttled | `COMPUTERS_EVENT_LOGS` |
+| `GET` | `/api/v1/event-logs/search/export` | signed in, throttled | `COMPUTERS_EVENT_LOGS` |
 
 ## File transfer
 
@@ -1270,6 +1300,16 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/endpoints/:id/remote-health` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/remote-health/relay` | signed in | `COMPUTERS_VIEW` |
+
+## Removable storage
+
+`apps/api/src/removable-storage/removable-storage.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/removable-storage` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/removable-storage` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/removable-storage/restore` | signed in, throttled | `COMPUTERS_VIEW` |
 
 ## Report branding
 
@@ -1987,6 +2027,20 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/remote-ops/settings/:businessId` | signed in | — |
 | `PUT` | `/api/v1/remote-ops/settings/:businessId` | signed in, throttled | — |
+
+## Third party patching
+
+`apps/api/src/third-party-patching/third-party-patching.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/software/third-party` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/software/third-party/:curatedId/update` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/software/third-party` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/software/third-party/:curatedId/update` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/software/third-party/deferrals` | signed in, throttled | `PATCHING_APPROVE` |
+| `POST` | `/api/v1/software/third-party/deferrals/:id/end` | signed in, throttled | `PATCHING_APPROVE` |
+| `POST` | `/api/v1/software/third-party/settings` | signed in, throttled | `PATCHING_APPROVE` |
 
 ## Timeline
 

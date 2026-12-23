@@ -121,10 +121,22 @@ export interface PolicySetting { control: string; value: SettingValue; authority
 export interface RevisionDoc { schema: typeof REVISION_SCHEMA; settings: PolicySetting[] }
 export type RevisionProblem =
   | 'not_an_object' | 'unknown_field' | 'bad_schema' | 'no_settings' | 'too_many_settings' | 'bad_setting'
-  | 'unknown_control' | 'not_a_setting' | 'bad_value' | 'duplicate_control' | 'bad_authority';
+  | 'unknown_control' | 'not_a_setting' | 'bad_value' | 'duplicate_control' | 'bad_authority' | 'conflicting_choice';
 export type ParsedRevision = { ok: true; doc: RevisionDoc } | { ok: false; problem: RevisionProblem; control?: string };
 
 const ORDER = new Map(CONTROLS.map((c, i) => [c.id, i]));
+/**
+ * 0.267 (sec.removable-storage, §270): the removable-storage modes, one
+ * control each. A revision requires at most one of them, and where a
+ * device's effective policy would require two (from different assignments),
+ * those settings are a conflict, never judged.
+ */
+export const STORAGE_CHOICE = ['win.removable_storage.blocked', 'win.removable_storage.read_only', 'win.removable_storage.allowed'] as const;
+/** The mode each choice control asks for (windows.storage.removable's mode). */
+export const STORAGE_CHOICE_MODE: Readonly<Record<(typeof STORAGE_CHOICE)[number], 'block' | 'read_only' | 'allow'>> = {
+  'win.removable_storage.blocked': 'block', 'win.removable_storage.read_only': 'read_only', 'win.removable_storage.allowed': 'allow',
+};
+const isChoice = (id: string) => (STORAGE_CHOICE as readonly string[]).includes(id);
 /** Whether a control may appear in a policy: it is in the catalog and declares a desired value. */
 export const settable = (c: Control | undefined): boolean => !!c && c.desired === 'state';
 /** The controls a policy may name, in catalog order. */
@@ -161,6 +173,9 @@ export function parseRevision(raw: unknown): ParsedRevision {
     const authority = s.authority === undefined || s.authority === DEFAULT_AUTHORITY ? null : (s.authority as Exclude<AuthoritySetting, 'external_audit'>);
     out.push(authority ? { control: c.id, value: s.value as SettingValue, authority } : { control: c.id, value: s.value as SettingValue });
   }
+  // 0.267: a device is in one removable-storage mode, so a revision requires at most one.
+  const chosen = out.filter((x) => isChoice(x.control) && x.value === 'required');
+  if (chosen.length > 1) return { ok: false, problem: 'conflicting_choice', control: chosen[1].control };
   out.sort((a, b) => ORDER.get(a.control)! - ORDER.get(b.control)!);
   return { ok: true, doc: { schema: REVISION_SCHEMA, settings: out } };
 }
@@ -178,6 +193,7 @@ export const REVISION_PROBLEM_TEXT: Readonly<Record<RevisionProblem, string>> = 
   bad_value: 'A setting\'s value must be "required" or "not_required".',
   duplicate_control: 'A setting names the same control twice.',
   bad_authority: 'A setting\'s authority must be "rem0te", "external_audit" or "external_ignore".',
+  conflicting_choice: 'A revision requires at most one removable-storage mode (block, read-only or allow).',
 };
 
 /** A setting's authority, with the default filled in. */
@@ -339,6 +355,16 @@ export function effectivePolicy(device: DeviceFacts, policies: readonly PolicyFa
     }
     const candidates = list.map((x, i): Candidate => ({ ...x, outcome: i === 0 ? 'won' : WIDE_SCOPE_RANK[SCOPE_AS[x.scopeKind]] === top ? 'agrees' : 'more_specific' }));
     settings.push({ controlId: c.id, state: 'set', value: list[0].value, authority: list[0].authority, candidates, reason: setReason(candidates) });
+  }
+  // 0.267 (§270): two removable-storage modes required here, from different assignments: a conflict on each, never a winner.
+  const choices = settings.filter((x) => isChoice(x.controlId) && x.state === 'set' && x.value === 'required');
+  if (choices.length > 1) {
+    const says = choices.map((x) => `${x.candidates[0].policyName} requires ${controlById(x.controlId)!.title.replace(/^Removable storage: /, '')}`);
+    for (const x of choices) {
+      x.state = 'conflict'; x.value = null; x.authority = null;
+      x.candidates = x.candidates.map((c) => (c.outcome === 'won' || c.outcome === 'agrees' ? { ...c, outcome: 'conflict' } : c));
+      x.reason = `Conflict: ${says.join(' but ')} for removable storage; a device is in one mode. It is not judged until one of these assignments changes.`;
+    }
   }
   return {
     settings,

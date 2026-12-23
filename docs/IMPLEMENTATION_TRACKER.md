@@ -15,10 +15,10 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Remote desktop | Attended Quick Connect with user approval | Simulated only | yes | no | roadmap: ra.quick-connect (complete/automated/none); apps/api/src/quick-connect/quick-connect.service.ts:37-45 ('reading out the password IS the consent') | A real unmanaged PC running the Quick Connect client and a technician machine |
 | Remote desktop | Temporary support sessions | Simulated only | yes | no | roadmap: ra.quick-connect; apps/api/src/security-controls/temporary-access.service.ts (request/decide/activate, expiry) | Real endpoint to show expiry ends nothing on Legacy and ends an MSA session |
 | Remote desktop | Single-use expiring support invitations | Simulated only | yes | no | roadmap: ra.support-invitations (complete/automated/none, 0.241); apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237) | A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting |
-| Remote desktop | Browser-based remote desktop | Missing | no | no | README.md:595 ('No in-browser remote control'); docs/rmm-gap-analysis.md:124 (listed as a gap) | Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint |
+| Remote desktop | Browser-based remote desktop | Missing | no | no | README.md:595 ('No in-browser remote control'); docs/rmm-gap-analysis.md:124 (listed as a gap) | Owner decision 2026-12-22: future scope (AGPL web client refused; an own viewer is a very large build) |
 | Remote desktop | Native desktop remote access | Validated on real machines | yes | yes | roadmap: ra.rustdesk; docs/connecting.md §2 launcher, Connect script | Linux/macOS technician clients untested on real machines |
 | Remote desktop | Multiple monitor selection | Implemented, not tested | no | no | docs/rmm-gap-analysis.md:118 ('multi-monitor selection' listed as a gap); no Rem0te code (grep of apps/api/src, apps/web) | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
-| Remote desktop | Simultaneous monitor viewing | Implemented, not tested | no | no | no Rem0te code or roadmap item | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
+| Remote desktop | Simultaneous monitor viewing | Implemented, not tested | no | no | roadmap: ra.multi-monitor (complete, provided by the RustDesk client; testing none), ra.rustdesk-session-features-real (not started) | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | Remote desktop | Resolution/quality selection | Implemented, not tested | no | no | no Rem0te code or roadmap item | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | Remote desktop | Adaptive bandwidth | Implemented, not tested | no | no | no Rem0te code or roadmap item; docs/rustdesk-security.md 'Relay only' (direct vs relay is RustDesk's) | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) with a throttled network |
 | Remote desktop | Reconnection after authorized reboot | Implemented, not tested | no | no | roadmap: ra.dropped-resumed-connections (not_started; blockedBy real clients); apps/api/src/public/windows-script.ts:40 (enable-remote-restart written Y) | Real endpoints on each platform and a way to drop the network mid-session |
@@ -33,7 +33,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Remote desktop | Central admin session termination | Partial | yes | no | docs/rustdesk-security.md 'No per-session end on Legacy'; roadmap: ra.unlock-privacy-session (automated/none), sec.verify-session-termination (not_started), ra.msa-sessions | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | Remote desktop | Concurrent session management | Partial | yes | no | apps/api/src/security-controls/abuse-guard.service.ts (fleet launch limits); apps/api/src/security-controls/security-features.ts:246 ('two simultaneous launches confirm neither') | Host-buildable policy; real endpoint to prove detection |
 | Remote desktop | Session transfer between technicians | Missing | no | no | apps/api/src/support-requests/support-requests.service.ts:560 (support-request handoff only) | Needs design; RustDesk OSS has no session handover |
-| Remote desktop | Technician collaboration | Missing | no | no | no Rem0te code or roadmap item | Design; real endpoint with two technicians |
+| Remote desktop | Technician collaboration | Planned | no | no | no Rem0te code; roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265) | Design; real endpoint with two technicians |
 | Remote desktop | Remote session history | Validated on real machines | yes | yes | roadmap: ra.rustdesk (109 sessions), ra.session-status-truth; apps/api/src/sessions/sessions.service.ts |  |
 | Remote desktop | Customer self-service remote access to assigned devices | Simulated only | yes | no | apps/web/app/(app)/my-computers/page.tsx ('Devices you are authorized to connect to'); apps/api/src/security-controls/security-features.ts:71 (computer-scope) | A real customer user and endpoint |
 | Governance | Customer-specific permissions | Simulated only | yes | no | roadmap: sec.isolation-review-1215 (automated/none), sec.audit-0183-scoped-reads; apps/api/src/rbac/access-control.service.ts |  |
@@ -100,7 +100,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 3: patch management
 
-39 capabilities. Development 86%, automated 92%, real device 8%, production 8%.
+39 capabilities. Development 92%, automated 97%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -128,20 +128,20 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Windows patching | Rollback workflows | Simulated only | yes | no | apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253); tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards) | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | Windows patching | Compatibility with externally managed policies (WSUS/Intune) | Simulated only | yes | no | roadmap: patch.external-exclusion-proof (automated: 'Not run against a real WSUS, Intune or ConfigMgr device'); apps/api/src/patching/summary.ts:27-28 | A real WSUS or Intune-managed device |
 | Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation) |
-| Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only); no curated named catalog (grep Google.Chrome only in demo data and tests) | Real Windows installs of each |
+| Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/curated-apps.json (0.255: twelve entries); roadmap: sw.third-party-catalog, pm.third-party-patching | Real Windows installs of each (sw.third-party-catalog-entry-validation) |
 | Third-party patching | Installed version detection | Simulated only | yes | no | apps/api/src/software/definition.ts:63 detectFromInventory, :74 detectFromResult; roadmap: dm.inventory | Real Windows |
-| Third-party patching | Available version identification | Partial | yes | no | apps/api/src/software/winget-index.ts:172 (latest_version) |  |
-| Third-party patching | Publisher verification | Missing | no | no | tools/windows-installer/internal/action/software.go (SHA-256 only; no Authenticode check) |  |
+| Third-party patching | Available version identification | Simulated only | yes | no | apps/api/src/software/winget-index.ts:172 (latest_version); apps/api/src/software/third-party.ts assessApp (0.264) | Real Windows with winget (pm.third-party-patching-windows-validation) |
+| Third-party patching | Publisher verification | Simulated only | yes | no | tools/windows-installer/internal/action/publisher.go, curated_publishers.go (0.255); tools/windows-installer/internal/action/publisher_test.go | Real Windows (sw.third-party-catalog-windows-validation) |
 | Third-party patching | Package integrity | Simulated only | yes | no | roadmap: agent.software-verified-bytes (automated); tools/windows-installer/internal/action/software.go:413-417 | Real Windows |
 | Third-party patching | Approved sources | Simulated only | yes | no | software.go:413 (--source winget only); apps/api/src/software/definition.ts:431 (package id allowlist) |  |
 | Third-party patching | Architecture detection | Simulated only | yes | no | apps/api/src/software/definition.ts:316-350 (archOf, ARCH_TIERS) | Real arm64 Windows |
 | Third-party patching | Version pinning | Simulated only | yes | no | apps/api/src/software/definition.ts:395 selectInstaller (version + SHA-256) |  |
 | Third-party patching | Exclusions | Simulated only | yes | no | apps/api/src/software/definition.ts:530 (exclude with reason); software.service.ts:903 |  |
 | Third-party patching | Maintenance windows | Simulated only | yes | no | apps/api/src/software/software.service.ts:1 (scheduledPlanWindow); roadmap: pm.blackout (holds software rings) |  |
-| Third-party patching | Deployment approvals | Simulated only | yes | no | apps/api/src/software/software.service.ts:32-38 (two approvers, high risk) |  |
-| Third-party patching | Outcome verification | Simulated only | yes | no | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate | Real Windows |
+| Third-party patching | Deployment approvals | Simulated only | yes | no | apps/api/src/software/software.service.ts:32-38 (two approvers, high risk); roadmap: pm.third-party-patching (0.264: manual or automatic requests, each a signed plan approved on the signer; never automatic in direct mode) |  |
+| Third-party patching | Outcome verification | Simulated only | yes | no | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate; apps/api/src/software/third-party.ts verifyUpdate (0.264: verified only by a later inventory showing the new version) | Real Windows |
 | Third-party patching | Unsupported version reporting | Partial | yes | no | roadmap: sec.vuln-third-party (automated), sec.vuln-third-party-lab; reports/software-compliance | Real NVD lookups (sec.vuln-third-party-lab) |
-| Third-party patching | Vendor rollback | Missing | no | no | apps/api/src/software/ (uninstall only) |  |
+| Third-party patching | Vendor rollback | Simulated only | yes | no | apps/api/src/software/curated-apps.json vendorRollback (0.255); apps/api/scripts/e2e-curated-catalog.mjs (an older Firefox) | Real Windows (sw.third-party-catalog-entry-validation) |
 | Third-party patching | Extensible admin catalog format | Partial | yes | no | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto); docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed) |  |
 
 ## Phase 4: cross-platform
@@ -268,7 +268,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 6: monitoring and automation
 
-41 capabilities. Development 77%, automated 90%, real device 28%, production 22%.
+41 capabilities. Development 79%, automated 93%, real device 28%, production 22%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -286,8 +286,8 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Monitoring | update compliance | Validated on real machines | yes | yes | roadmap: mon.updates (windows validated/production), pm.scan, pm.os-servicing-visible; apps/api/src/monitoring/engine.ts UPDATES_MISSING, UPDATE_FAILED |  |
 | Monitoring | application health | Partial | yes | no | roadmap: mon.events-services; apps/api/src/monitoring/engine.ts MONITOR_KINDS (no PROCESS, HTTP or port-check kind) |  |
 | Monitoring | hardware health | Partial | yes | no | roadmap: mon.posture (future: SMART, battery), in.warranty (automated); apps/api/src/monitoring/classify.ts disk-52-smart-predicted-failure | Real hardware with failing components; vendor warranty accounts. |
-| Monitoring | SNMP | Missing | no | no | grep: no SNMP in apps/api/src, tools/, docs/roadmap.json | Network devices to test against. |
-| Monitoring | network device availability | Missing | no | no | grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring; roadmap: none | Lab network devices. |
+| Monitoring | SNMP | Planned | no | no | grep: no SNMP in apps/api/src, tools/; roadmap: mon.snmp-network (not started; "Network monitoring" from 0.265) | Network devices to test against. |
+| Monitoring | network device availability | Planned | no | no | grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring; roadmap: mon.snmp-network (not started) | Lab network devices. |
 | Monitoring | internet connectivity | Partial | yes | no | roadmap: dm.diagnostics-palette; apps/api/src/public/windows-script.ts palette dns_lookup, tcp_port, route_table |  |
 | Monitoring | alert dependencies | Partial | yes | no | apps/api/src/monitoring/monitoring.service.ts ~921-955 SITE_OUTAGE parentId adoption; roadmap: none dedicated (perf.alert-delete-cost mentions parentId) |  |
 | Monitoring | maintenance suppression | Simulated only | yes | no | apps/api/src/monitoring/monitoring.service.ts MonitorSuppression ~985-1006; roadmap: pm.blackout (automated) covers patching; no dedicated monitoring item |  |
@@ -310,13 +310,13 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Automation | rollback | Partial | yes | no | apps/api/src/actions/catalog.ts ROLLBACK_KINDS none\|inverse\|read_only; roadmap: sec.policy-rollout (audit-mode rollback) |  |
 | Automation | execution history | Validated on real machines | yes | yes | roadmap: auto.per-device-outcomes (automated); apps/api/src/actions/logs.ts, tasks/ |  |
 | Automation | output redaction | Simulated only | yes | no | apps/api/src/actions/script-output.ts; logs.ts redactLog; e2e-script-run.mjs (CI) |  |
-| Automation | approved auto-remediation | Planned | no | no | roadmap: au.remediation (not_started, future: "deferred in 0.95 until scheduled runs are proven on real devices"); docs/rmm-expansion-audit.md rows 7-8 | Scheduled runs proven on real devices first (owner's gate). |
+| Automation | approved auto-remediation | Simulated only | yes | no | roadmap: au.remediation (complete, automated, readiness none; 0.266, §269); apps/api/src/actions/remediation-rule.ts; approval-signer/remediation.ts; auto-remediation/auto-remediation.service.ts | A real Windows computer (au.remediation-real-machine). |
 | Automation | human approval for sensitive changes | Validated on real machines | yes | yes | roadmap: sec.signer (complete/validated/production); apps/api/src/actions/signer.client.ts; approval-signer/ |  |
 | Automation | automation can't exceed the operator's scope | Simulated only | yes | no | apps/api/src/automation/automation.service.ts (createPlan on the author's behalf with the same scope); roadmap: rbac.effective-permissions, security.audit-1210-r01-cross-grant |  |
 
 ## Phase 7: endpoint security
 
-21 capabilities. Development 74%, automated 95%, real device 26%, production 5%.
+21 capabilities. Development 76%, automated 95%, real device 26%, production 5%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -327,7 +327,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Endpoint security | encryption compliance | Simulated only | yes | partly | apps/api/src/security-center/controls.ts win.bitlocker.os_volume, mac.filevault.enabled, linux.disk.root_encrypted; roadmap: sec.policy-engine, sec.posix-lab | Real encrypted Macs/Linux hosts. |
 | Endpoint security | local admin reporting | Validated on real machines | yes | yes | apps/api/src/security-center/controls.ts win.admins.count, mac.admins.count, linux.admins.count; roadmap: sec.posix-admin-group-complete (automated), sec.posix-admin-count-real-hosts (not_started) | Real Mac and Linux hosts. |
 | Endpoint security | Windows LAPS | Planned | no | no | roadmap: sec.local-admin-passwords (not_started, future: owner decision D4); grep: no LAPS read in apps/api/src | Owner decision D4. |
-| Endpoint security | removable storage policies | Partial | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.removable_storage.write_denied | Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
+| Endpoint security | removable storage policies | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.removable_storage.write_denied | No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation) |
 | Endpoint security | app allow/block | Partial | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.app_control.enforced | Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
 | Endpoint security | OS lifecycle reporting | Partial | yes | no | roadmap: pm.os-servicing-visible (complete/automated/none); apps/api/src/patching/os-servicing.ts; diagnostics-catalog/interpret.ts OS_SUPPORT |  |
 | Endpoint security | installed-app lifecycle | Simulated only | yes | no | roadmap: sec.app-lifecycle (complete/automated/none, 0.242); apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238) | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |

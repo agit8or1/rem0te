@@ -446,6 +446,11 @@ jobs:
       # the capability's defaults.
       - name: Session recording tests
         run: node apps/api/scripts/unit-session-recording.mjs
+      # Central event-log search (0.265, §268): the query string parsed and
+      # bounded (an unknown value is a 400), level names to Windows' numbers,
+      # the export's audit filters with no free text, the row shape and the CSV.
+      - name: Event log search tests
+        run: node apps/api/scripts/unit-event-log-search.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -478,6 +483,12 @@ jobs:
       # pause, direct mode and the CLI.
       - name: Automation schedule tests
         run: node apps/api/scripts/unit-automation-schedule.mjs
+      # 0.266 (§269): automatic remediation rules — the closed document, the
+      # approval tiers, the trigger, every evaluateRemediationPlan refusal
+      # (the limits from the signer's own ledger), and the signer in-process:
+      # approval at both tiers, signing, revocation, a pause, direct mode, the CLI.
+      - name: Automatic remediation tests
+        run: node apps/api/scripts/unit-auto-remediation.mjs
       # 0.60: restart windows — the restart task in the automation document,
       # every evaluateAutomationRestart refusal and the per-computer ledger,
       # precedence (computer > group > business), when a restart is asked
@@ -1278,6 +1289,13 @@ jobs:
       # what scripts/gen-curated-publishers.mjs writes.
       - name: Curated application catalog tests
         run: node apps/api/scripts/unit-curated-catalog.mjs
+      # Third-party application patching (0.264, §267, pm.third-party-patching):
+      # detection (unknown is never current), the setting (off by default,
+      # include and exclude, automatic needs a window), due dates and the
+      # window, verification only from a later inventory, the closed
+      # requests, CVE ties, and migration 0212's CHECKs.
+      - name: Third-party patching tests
+        run: node apps/api/scripts/unit-third-party-patching.mjs
 
       # Printer inventory (0.240, §236, dm.printer-inventory): the sanitiser
       # (seven configuration fields, never a job, document or owner; "not
@@ -1300,6 +1318,14 @@ jobs:
       # Windows Update history, and the refusal words against the agent's.
       - name: Update uninstall tests
         run: node apps/api/scripts/unit-update-uninstall.mjs
+
+      # Removable storage (0.267, §270): the catalog entry and its closed
+      # parameters against the agent's, the refusal words against the agent's,
+      # the confirm key, the three policy-only controls (never stored or
+      # scored, unknown never a pass), one mode per policy and device, who set
+      # the values and the restore a recorded run offers.
+      - name: Removable storage tests
+        run: node apps/api/scripts/unit-removable-storage.mjs
 
       # Headless Linux enrolment and the Linux management worker (0.256,
       # §258): the management ID's pattern and the one-name rule, the plan
@@ -1422,6 +1448,13 @@ jobs:
       # encryption, the ticket draft and the webhook HMAC.
       - name: AI provider and PSA ticket tests
         run: node apps/api/scripts/unit-ai-psa.mjs
+
+      # Local AI (0.263, §266): what a Platform Admin may list (never cloud
+      # metadata, link-local or public), exact-origin matching, the DNS
+      # rebinding check, the pinned client against a loopback stand-in, the
+      # Ollama request shape, and per-customer AI policy.
+      - name: Local AI, Ollama and per-customer AI policy (unit)
+        run: node apps/api/scripts/unit-local-ai.mjs
 
       # Hardware warranty (0.56): manufacturer normalisation, virtual-machine
       # detection, every vendor's support links (the serial in a URL only for
@@ -2092,6 +2125,12 @@ jobs:
       # frames, the notice's words, the frame filter and the round trip
       # through the host (internal/tray/recording_test.go). The capture and
       # the notice window are Windows-only and run in lab-windows.yml.
+      # And removable storage (0.267, §270): the closed parameters and their
+      # hostile values, an MDM, the local GPO's Registry.pol, a value set by
+      # anything but Rem0te and Deny_All each refused writing nothing,
+      # "succeeded" only when every value reads back as written, a failed
+      # write put back, and a restore of the recorded values
+      # (internal/action/removablestorage_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

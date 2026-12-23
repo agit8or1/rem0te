@@ -41,7 +41,7 @@ const L1_PAGES = [
 /** L2 adds the work that changes a device: patching, software, scripts. */
 const L2_PAGES = [
   ...L1_PAGES,
-  '/patching',
+  '/patching', '/event-logs',
   '/automation/software', '/automation/scripts',
   '/reports/endpoint-health', '/reports/patch-compliance', '/reports/software-compliance',
 ] as const;
@@ -49,8 +49,8 @@ const L2_PAGES = [
 /** L3 adds the fleet: automation, rings and policies, agents, security configuration. */
 const L3_PAGES = [
   ...L2_PAGES,
-  '/automation/schedules',
-  '/settings/client-updates', '/admin/rollouts', '/patching/feature-upgrades', '/patching/linux',
+  '/automation/schedules', '/automation/remediation',
+  '/settings/client-updates', '/admin/rollouts', '/patching/feature-upgrades', '/patching/linux', '/patching/third-party',
   '/settings/monitoring', '/alerts/quality', '/backups',
   '/admin/unassigned', '/admin/deploy', '/endpoints/full-agent', '/endpoints/agent-migrations', '/mobile-devices',
   '/endpoints/managed-sessions', '/endpoints/remote-readiness',

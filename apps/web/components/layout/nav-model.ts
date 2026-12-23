@@ -129,6 +129,8 @@ export const NAV: NavSection[] = [
     items: [
       { href: '/alerts', label: 'Alerts', icon: Siren, show: (c) => c.can(CAP.ALERTS_VIEW), tier: S, hub: 'alerts', keywords: 'alarms issues critical warnings' },
       { href: '/alerts/quality', label: 'False positives & rules', icon: ClipboardCheck, show: (c) => c.can(CAP.ALERTS_VIEW), tier: A, hub: 'alerts', keywords: 'alert quality noise suppress' },
+      // 0.265 (§268): one search across the event records the server stores (monitor-received and fetched pages), with Read event logs.
+      { href: '/event-logs', label: 'Event log search', icon: ScrollText, show: (c) => c.can(CAP.COMPUTERS_EVENT_LOGS), tier: S, keywords: 'windows event viewer logs security log event id search across devices' },
       // Was reached only from a Settings tab before 0.87.
       { href: '/settings/monitoring', label: 'Monitoring policies', icon: SlidersHorizontal, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, keywords: 'monitors notifications escalation maintenance windows thresholds' },
       { href: '/backups', label: 'Backups', icon: Archive, show: (c) => c.can(CAP.BACKUPS_VIEW), tier: S, keywords: 'backup rpo rto restore drills' },
@@ -141,6 +143,8 @@ export const NAV: NavSection[] = [
       // 0.247 (§246): feature upgrade policies and each device's eligibility; nothing installs under one yet.
       { href: '/patching/feature-upgrades', label: 'Feature upgrades', icon: ArrowUpCircle, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'windows 11 upgrade eligibility tpm 24h2 25h2 feature update' },
       // 0.258 (§260): pending Linux approvals and the approval rules; nothing installs from it yet.
+      // 0.264 (§267): the curated catalog's applications on Windows devices, and their updates.
+      { href: '/patching/third-party', label: 'Third-party updates', icon: AppWindow, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'third-party applications chrome firefox adobe acrobat reader zoom 7-zip notepad vlc winget update' },
       { href: '/patching/linux', label: 'Linux patching', icon: PackageCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'linux apt dnf zypper apk approvals rules kernel debian ubuntu' },
       { href: '/settings/client-updates', label: 'Client updates', icon: CalendarClock, show: (c) => c.isBusinessOwner || c.canManageTechnicians || (c.technician && c.can(CAP.COMPUTERS_EDIT)), tier: A, hub: 'patching', keywords: 'rustdesk agent update windows' },
       { href: '/admin/rollouts', label: 'Client rollouts', icon: PackageCheck, show: (c) => c.isPlatformAdmin, tier: A, hub: 'patching', keywords: 'staged rollout rustdesk' },
@@ -153,6 +157,7 @@ export const NAV: NavSection[] = [
       { href: '/automation/software', label: 'Software catalog', icon: Package, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'winget install deploy' },
       { href: '/automation/tasks', label: 'Tasks', icon: ListChecks, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'jobs queue progress history' },
       { href: '/automation/schedules', label: 'Schedules', icon: CalendarRange, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'automation policies recurring' },
+      { href: '/automation/remediation', label: 'Remediation rules', icon: Wrench, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'automation', keywords: 'automatic remediation self-healing fix alert monitor' },
     ],
   },
   {

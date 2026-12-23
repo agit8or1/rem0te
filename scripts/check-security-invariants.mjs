@@ -392,15 +392,16 @@ check(
 {
   const signerDir = 'apps/api/src/approval-signer';
   const signerFiles = readdirSync(join(ROOT, signerDir)).filter((f) => f.endsWith('.ts')).map((f) => `${signerDir}/${f}`);
-  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
+  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/remediation-rule$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
   const importsOf = (src) => [...src.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   const bad = [];
   // 0.32: the patch-policy evaluator (and the posture module it judges with)
   // run inside the signer, so they are held to the same rule; so (0.34) is
   // the device-result verifier, and the script-run rules (argument schema,
-  // plan block, allowlist proposal), and (0.58) the automation-policy evaluator.
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/retry.ts']) {
-    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
+  // plan block, allowlist proposal), and (0.58) the automation-policy evaluator,
+  // and (0.266, §269) the remediation-rule evaluator (which reads automation-policy's shapes).
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts']) {
+    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
   }
   check('approval signer loads no Nest, Prisma or portal module', signerFiles.length >= 4 && bad.length === 0,
@@ -426,8 +427,9 @@ check(
   // and windows.process.stop (§ 60); 0.250 windows.agent.remove (§251);
   // 0.252 windows.update.uninstall (§253); 0.256 the Linux management
   // worker's linux.health.check (§258), the one Linux action; 0.259 the
-  // worker's four package actions (§261); 0.261 its service restart and reboot (§263).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  // worker's four package actions (§261); 0.261 its service restart and reboot (§263);
+  // 0.267 windows.storage.removable (§270), after the update uninstall.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -456,6 +458,8 @@ check(
     /ParamsOK:\s+agentRemoveParamsOK,/,
     // 0.252: one KB number, nothing else (§253).
     /ParamsOK:\s+updateUninstallParamsOK,/,
+    // 0.267: a mode and a closed list of classes, and for a restore their recorded values (§270).
+    /ParamsOK:\s+storageParamsOK,/,
     // 0.259: the Linux package scan's three closed modes, and an approved manifest with its bandwidth (§261).
     /ParamsOK:\s+linuxScanParamsOK,/, /ParamsOK:\s+linuxTxnParamsOK\((?:true|false)\),/,
     // 0.261: restartable service units from the scan; the reboot's basis, warning, session rule, kernel and units (§263).
@@ -510,8 +514,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 19 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 20 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -2404,7 +2408,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //       - the one call site is ai/client.ts, through common/safe-https.ts
 //         (resolved and checked on every call, connected to the checked
 //         address, certificate verified, no redirects; plain http only to
-//         127.0.0.1 under NODE_ENV=test);
+//         127.0.0.1 under NODE_ENV=test) — or, from 0.263, a listed local
+//         endpoint through common/safe-listed.ts under §266's narrower rule;
 //       - the key is AES-256-GCM under ENCRYPTION_KEY and is in no response,
 //         audit row or log line; setting it is a Platform Admin's with
 //         assertFresh, catalog key ai.settings (§ 62);
@@ -2442,6 +2447,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     && f !== 'apps/api/src/security-webhooks/security-webhooks.service.ts' && f !== 'apps/api/src/security-webhooks/security-webhook-sweep.service.ts'
     // 0.183 (§173, L-1): and the alert webhook sender (monitoring notifications, security alerts), held to it by §173.
     && f !== 'apps/api/src/common/alert-webhook.ts'
+    // 0.263 (§266): and common/safe-listed.ts, the local-AI-endpoint client, for OutboundError and SafeResponse
+    //   only (it calls none of safe-https's requests); held to its own, narrower rule by §266.
+    && !(f === 'apps/api/src/common/safe-listed.ts' && !/\bsafe(Get|Post|Patch|Delete|Request)\(/.test(read(f)))
     && !(H2_OK.includes(f) && !/\bsafe(Get|Post|Request)\(/.test(read(f))));
   check('AI/PSA/warranty/MDM/backups/feeds/security webhooks: only ai/, the PSA webhook connector, the warranty client, MDM drivers, the backup drivers, the vulnerability feed client and the security webhook senders use the typed-destination client', outside.length === 0, outside.join(', '));
   const sh = read('apps/api/src/common/safe-https.ts');
@@ -4804,6 +4812,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'apikeys/apikeys.service.ts': ['apikey.create'],
     'automation/automation.controller.ts': ['automation.policy'],
     'automation/automation.service.ts': ['actions.direct'],
+    // 0.266 (§269): creating a rule (automation.policy; actions.direct in direct mode), going live and turning a customer on (automation.policy).
+    'auto-remediation/auto-remediation.service.ts': ['actions.direct', 'automation.policy'],
     'restart-windows/restart-windows.service.ts': ['restart.window'],
     'blackouts/blackout.service.ts': ['patching.blackout'],
     'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
@@ -4830,6 +4840,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'agent-removal/agent-removal.service.ts': ['agent.remove'],
     // 0.252 (§253): asking for an installed update to be uninstalled from a device.
     'update-uninstall/update-uninstall.service.ts': ['update.uninstall'],
+    'removable-storage/removable-storage.service.ts': ['storage.removable'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
     'script-library/script-library.service.ts': ['scripts.review'],
@@ -4838,6 +4849,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'security-controls/security-controls.controller.ts': ['containment.lift', 'security.controls', 'security.trust', 'temporary.access'],
     'security-controls/temporary-access.service.ts': ['temporary.access'],
     'software/software.service.ts': ['software.catalog'],
+    // 0.264 (§267): saving a customer's third-party patching setting (the sweep moves its catalog entries under it).
+    'third-party-patching/third-party-patching.service.ts': ['software.catalog'],
     'sso/sso.controller.ts': ['sso.configure'],
     'sso/sso-identity.controller.ts': ['breakglass.manage', 'sso.configure', 'sso.enforce'],
     'technicians/technicians.controller.ts': ['permissions.change', 'technicians.manage'],
@@ -8090,7 +8103,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -10180,7 +10193,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
       // 0.242 (§238): the application end-of-support view reads under security:view, as the third-party view beside it.
       // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -13471,7 +13485,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.156 (§148): the Security & Compliance PDF reaches VulnAppsService.reportSection, the same read, for its third-party section.
       // 0.157 (§149): vuln-distro.ts (pure) imports vuln-apps for the product key and the device type.
       // 0.258.1 (owner decision 2026-12-21): the Linux update inventory reaches VulnAppsService.forDevice, the device view's own scoped read, for the distribution's fixed-in-installed verdicts.
-      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`, `${SRC}/linux-updates/linux-updates.service.ts`].includes(f))
+      // 0.264 (§267, disclosed): third-party patching reaches VulnAppsService.forDevice and .list, the views' own scoped reads, to tie possible matches to curated applications.
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`, `${SRC}/linux-updates/linux-updates.service.ts`, `${SRC}/third-party-patching/third-party-patching.service.ts`].includes(f))
       && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
     `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
   const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
@@ -20023,7 +20038,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // The web's generated documentation bundle quotes the docs page, which names the keys; it is text, not code.
   const writers = [...walk('apps/api/src'), ...walk('apps/web').filter((f) => !f.endsWith('.generated.ts')), ...goFiles].filter((f) => /Set-AppLockerPolicy|New-AppLockerPolicy|CiTool(\.exe)?['"\s]+(-up|--update-policy|-rp|--remove-policy)|RemovableStorageDevices|RemovableDiskDenyWriteAccess|USBSTOR/.test(read(f).replace(/^\s*(\*|\/\/|#).*$/gm, '')));
   check('§239: nothing sets either policy: the removable-storage keys are named only by the catalog, the read-only collector and the judges\' words, and no code sets an AppLocker or App Control policy',
-    JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts'])
+    // 0.267 (§270): removable storage is set by one approved action, windows.storage.removable@1, in the agent's
+    // removablestorage.go (its test) and removable_storage_windows.go only; §270 holds what it may write. Nothing sets
+    // an AppLocker or App Control policy.
+    JSON.stringify(writers.sort()) === JSON.stringify(['apps/api/src/diagnostics-catalog/catalog.ts', 'apps/api/src/public/windows-script.ts', 'apps/api/src/security-center/controls.ts',
+      'tools/windows-installer/internal/action/removablestorage.go', 'tools/windows-installer/internal/action/removablestorage_test.go', 'tools/windows-installer/removable_storage_windows.go'])
       && ['win.removable_storage.write_denied', 'win.app_control.enforced'].every((id) => new RegExp(`id: '${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'[\\s\\S]{0,1200}?Rem0te reports this setting and does not change it\\.`).test(ctl)), writers.join(', '));
   check('§239: CI runs the unit suite, run-e2e.sh the e2e suite, and the docs describe it',
     /run: node apps\/api\/scripts\/unit-security-device-control\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-device-control\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh'))
@@ -20418,7 +20437,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /export const AgentRemoveParams = z\.object\(\{ rustdesk: z\.enum\(\['keep', 'remove'\]\) \}\)\.strict\(\);/.test(tsCat)
       && /\n {2}params: AgentRemoveParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
       && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}destructive: '/.test(entry)
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 1 && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
+      // 0.267 (§270): the owner decided on 2026-12-22 that windows.storage.removable is never direct either; destructive stays this entry's alone.
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 2 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1, 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
     /func agentRemoveParamsOK\(p map\[string\]any\) bool \{\s*if len\(p\) != 1 \{\s*return false\s*\}\s*s, ok := p\["rustdesk"\]\.\(string\)\s*return ok && \(s == "keep" \|\| s == "remove"\)\s*\}/.test(ar)
       && /MaxTargets: 1,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+agentRemovePrecheck,/.test(goEntry) && /Repeatable:\s+false,/.test(goEntry)
@@ -21495,6 +21516,373 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§265 (0.262)') && md.slice(md.indexOf('§265 (0.262)'), md.indexOf('§265 (0.262)') + 7000).includes('**No real Windows computer has captured a frame or shown the notice; the lab job that would (`agent-lab-windows-recording`) is written and has not run.**'),
     'ci.yml / run-e2e.sh / lab-windows.yml / docs');
   console.log('\n§265 Session recording: no notice no recording, signed hash chain, complete only when proven, encrypted, every playback audited (0.262)');
+}
+
+{
+  // §266 (0.263): local AI on endpoints a Platform Admin lists, the Ollama provider, and AI per customer
+  // (in.ai-local, in.ai-ollama, in.ai-customer-policy). The public rule of §41 is unchanged: a base URL
+  // that is not listed still goes through safe-https. What is new is a second, narrower door:
+  //   - only ai/client.ts imports common/safe-listed.ts, and calls safeListedPost with §41's bound and cap;
+  //   - safeListedPost matches the URL to the entry's exact scheme, host and port before anything, resolves,
+  //     judges EVERY address (listed, loopback or private, never metadata), and connects to the checked
+  //     address; redirects refused, size capped, no pooling, certificates verified for https;
+  //   - cloud metadata (169.254.169.254, fd00:ec2::/32, 100.100.100.200 …), link-local and 0.0.0.0 can
+  //     never be listed or connected to, listed or not; the database refuses the commonest by text too;
+  //   - the listing is read again for every call; adding one needs fresh authentication; every add and
+  //     remove, and every customer change, is written with its audit row in one transaction;
+  //   - a customer with AI off is refused before anything is sent on every AI path: Ask AI (explain,
+  //     preview, a ticket's cached answer), the ClientSt0r device summary and ClientSt0r ticket analysis.
+  const SL = 'apps/api/src/common/safe-listed.ts';
+  const sl = read(SL);
+  const files = walk('apps/api/src');
+  const importers = files.filter((f) => /from '[./]*common\/safe-listed'|from '\.\/safe-listed'/.test(read(f)));
+  const callers = files.filter((f) => f !== SL && /\bsafeListedPost\(/.test(read(f)));
+  const client = read('apps/api/src/ai/client.ts');
+  check('§266: only ai/ imports the local-endpoint module, and only ai/client.ts sends through it, with §41\'s 60 s bound and 256 KB cap',
+    importers.length > 0 && importers.every((f) => f.startsWith('apps/api/src/ai/')) && JSON.stringify(callers) === JSON.stringify(['apps/api/src/ai/client.ts'])
+      && /safeListedPost\(req\.url, req\.headers, req\.body, cfg\.local, \{ timeoutMs: AI_TIMEOUT_MS, maxBytes: AI_MAX_RESPONSE \}\)/.test(client)
+      && /: await safePost\(req\.url, req\.headers, req\.body, \{ timeoutMs: AI_TIMEOUT_MS, maxBytes: AI_MAX_RESPONSE \}\)/.test(client),
+    `importers: ${importers.join(', ')}; callers: ${callers.join(', ')}`);
+  const post = sl.slice(sl.indexOf('export async function safeListedPost('));
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  check('§266: safeListedPost matches the exact listed origin, resolves, judges every address against the entry, and connects to the checked address',
+    inOrder(post, 'p.o.scheme !== entry.scheme || p.o.host !== entry.host || p.o.port !== entry.port', "lookup(name, { all: true, verbatim: true })", 'const r = checkListedResolved(addrs, entry);', 'const address = r.address;', 'host: address,')
+      && /agent: false as const/.test(post) && /servername: name \}\), rejectUnauthorized: true, minVersion: 'TLSv1\.2'/.test(post)
+      && /if \(status >= 300 && status < 400\) \{ res\.destroy\(\); return done\(\(\) => reject\(new OutboundError\('REDIRECT_REFUSED'/.test(post) && /if \(total > opts\.maxBytes\)/.test(post)
+      && !/\bfetch\(|axios|undici/.test(sl),
+    'common/safe-listed.ts safeListedPost');
+  const cla = sl.slice(sl.indexOf('export function checkLocalAddress('), sl.indexOf('export type ParsedOrigin'));
+  const clr = sl.slice(sl.indexOf('export function checkListedResolved('), sl.indexOf('export async function safeListedPost('));
+  const cl = sl.slice(sl.indexOf('export function checkListing('), sl.indexOf('export function matchListed'));
+  check('§266: metadata, link-local, unspecified and public addresses can never be listed or connected to; every resolved address must be listed',
+    inOrder(cla, 'if (isMetadataAddress(ip)) return { ok: false', "if (c === 'loopback' || c === 'private') return { ok: true") && !/c === 'public'\) return \{ ok: true|c === 'blocked'\) return \{ ok: true/.test(cla)
+      && ["'169.254.169.254'", "'100.100.100.200'", "'169.254.170.2'"].every((x) => sl.includes(x)) && /const isMetadataV6 = \(g: number\[\]\) => g\[0\] === 0xfd00 && g\[1\] === 0x0ec2;/.test(sl)
+      && /METADATA_NAMES = \/\^\(metadata\|metadata\\\.google\\\.internal/.test(sl)
+      && inOrder(clr, 'for (const a of resolved) {', 'const c = checkLocalAddress(a);', 'if (!c.ok) return', 'if (!listed.has(c.address)) return { ok: false')
+      && inOrder(cl, 'if (literal) {', 'const c = checkLocalAddress(host);', 'if (METADATA_NAMES.test(host)) return { ok: false', 'if (!given.length) return { ok: false', 'const c = checkLocalAddress(a);'),
+    'common/safe-listed.ts checkLocalAddress / checkListedResolved / checkListing');
+  const set = read('apps/api/src/ai/ai-settings.service.ts');
+  const cbu = set.slice(set.indexOf('  private async checkBaseUrl('), set.indexOf('  async status()'));
+  check('§266: a base URL is local only when it matches a listed entry; otherwise the public rule of §41 applies unchanged, and the listing is read again on every call',
+    inOrder(cbu, 'const local = matchListed(raw, await this.listed());', 'if (local && p.ok) return', "const c = checkPublicHttpsUrl(raw, 'The base URL');", "if (!c.ok) throw new BadRequestException({ code: 'INVALID_BASE_URL'")
+      && /const local = matchListed\(baseUrl, await this\.listed\(\)\);/.test(set) && /return checkPublicHttpsUrl\(baseUrl\)\.ok \? \{ ok: true, local: null \} : \{ ok: false \};/.test(set)
+      && /local: dest\.local \}, key \};/.test(set) && /return \(await this\.prisma\.aiLocalEndpoint\.findMany\(\)\)/.test(set),
+    'ai-settings.service.ts checkBaseUrl / destination / resolve');
+  const ctl = read('apps/api/src/ai/ai.controller.ts');
+  const pol = read('apps/api/src/ai/ai-policy.service.ts');
+  check('§266: listing an endpoint and switching AI on for customers need fresh authentication naming ai.settings; removing and switching off never do',
+    /@StepUp\('ai\.settings'\)\s*\n\s*@Post\('local-endpoints'\)\s*\n\s*@RateLimit\(20\)\s*\n\s*async addLocalEndpoint\([^\n]*\{\s*\n\s*this\.fresh\(req,/.test(ctl)
+      && /@Put\('customer-policy\/default'\)[\s\S]{0,200}if \(AiPolicyService\.enables\(body\)\) this\.fresh\(req,/.test(ctl) && /@Put\('customer-policy\/customers\/:customerId'\)[\s\S]{0,260}if \(AiPolicyService\.enables\(body\)\) this\.fresh\(req,/.test(ctl)
+      && /assertFresh\([^\n]*\{ action: 'ai\.settings', message \}\);/.test(ctl) && /static enables\(body: unknown\): boolean \{\s*const v = [^\n]*\n\s*return v !== false;/.test(pol),
+    'ai.controller.ts AiSettingsController / ai-policy.service.ts');
+  const writes = ['AI_LOCAL_ENDPOINT_ADDED', 'AI_LOCAL_ENDPOINT_REMOVED', 'AI_CUSTOMER_DEFAULT_CHANGED', 'AI_CUSTOMER_POLICY_CHANGED'];
+  check('§266: every list and customer change is written with its audit row in one transaction (AUDIT_UNAVAILABLE otherwise)',
+    writes.every((w) => new RegExp(`await this\\.atomically\\(async \\(tx\\) => \\{[\\s\\S]{0,600}await tx\\.activityLog\\.create\\(\\{ data: this\\.audit\\.entry\\(\\{\\s*action: '${w}'`).test(pol))
+      && /return await this\.prisma\.\$transaction\(fn\);/.test(pol) && /code: 'AUDIT_UNAVAILABLE'/.test(pol) && !/this\.audit\.log(OrFail)?\(/.test(pol),
+    'ai-policy.service.ts');
+  const svc = read('apps/api/src/ai/ai.service.ts');
+  const ask = svc.slice(svc.indexOf('  async ask('), svc.indexOf('  async preview('));
+  const prev = svc.slice(svc.indexOf('  async preview('), svc.indexOf('  async policyFor('));
+  const cached = svc.slice(svc.indexOf('  async cachedFor('), svc.indexOf('  async ask('));
+  const tl = read('apps/api/src/integration/timeline.service.ts'), wk = read('apps/api/src/integration/worker.service.ts');
+  const gate = tl.slice(tl.indexOf('async gate('), tl.indexOf('async status('));
+  const reval = wk.slice(wk.indexOf('  private async revalidate('), wk.indexOf('  private async withhold('));
+  check('§266: a customer with AI off is refused before anything is sent: Ask AI (before the budget, the cache and the provider), preview, a ticket\'s cached answer, the ClientSt0r summary and ticket analysis',
+    inOrder(ask, 'const src = await this.resolveSource(', 'const policy = await customerAiPolicy(this.prisma, src.endpoint.customerId);', "action: 'AI_REFUSED'", 'throw aiOffRefusal();', 'this.budget.take(', 'this.settings.active()', 'aiAnswer.findUnique(', 'callProvider(')
+      && inOrder(prev, 'const src = await this.resolveSource(', 'if (!(await customerAiPolicy(this.prisma, src.endpoint.customerId)).allowed) throw aiOffRefusal();', 'return { text:')
+      && inOrder(cached, 'if (!(await customerAiPolicy(this.prisma, src.endpoint.customerId)).allowed) return null;', 'aiAnswer.findUnique(')
+      && inOrder(gate, "code: 'NO_BUSINESS'", 'if (!(await customerAiPolicy(this.prisma, customerId)).allowed) return { ok: false, code: \'AI_OFF_FOR_CUSTOMER\'', "activePause(this.prisma, 'integration'", 'peerCapabilities.get(')
+      && inOrder(reval, "activePause(this.prisma, 'integration', job.customerId)", 'if (!(await customerAiPolicy(this.prisma, job.customerId)).allowed) {', "code: 'AI_OFF_FOR_CUSTOMER'")
+      && /if \(gate\.code === 'AI_OFF_FOR_CUSTOMER'\) await refuse\(gate\.code, new ForbiddenException/.test(tl),
+    'ai.service.ts ask/preview/cachedFor; timeline.service.ts gate; worker.service.ts revalidate');
+  const cp = read('apps/api/src/ai/customer-policy.ts');
+  check('§266: a customer\'s own setting wins, else the MSP default, else on (unchanged from before 0.263); the refusal is 403 AI_OFF_FOR_CUSTOMER',
+    inOrder(cp, 'const own = await prisma.aiCustomerPolicy.findUnique(', "if (own) return { allowed: own.enabled, source: 'customer' };", "return { allowed: s?.customerDefault ?? true, source: 'default' };")
+      && /export const aiOffRefusal = \(\) => new ForbiddenException\(\{ code: AI_OFF_FOR_CUSTOMER, message: AI_OFF_MESSAGE \}\);/.test(cp),
+    'ai/customer-policy.ts');
+  const sql = read('apps/api/prisma/migrations/0211_local_ai/migration.sql');
+  check('§266: 0211 widens the provider CHECK by exactly ollama, keeps a base URL only for the two providers that take one, and refuses metadata endpoints by text',
+    /CHECK \("provider" IN \('anthropic', 'openai', 'openai_compatible', 'ollama'\)\)/.test(sql) && /CHECK \(\("provider" IN \('openai_compatible', 'ollama'\)\) = \("baseUrl" IS NOT NULL\)\)/.test(sql)
+      && /"AiLocalEndpoint_not_metadata" CHECK \(NOT \("host" = ANY \(ARRAY\['169\.254\.169\.254', 'fd00:ec2::254', '0\.0\.0\.0', '::'\]\)/.test(sql) && /"AiLocalEndpoint_scheme" CHECK \("scheme" IN \('http', 'https'\)\)/.test(sql)
+      && !/^\s*UPDATE\b|DELETE FROM/m.test(sql.replace(/^--.*$/gm, '')),
+    'migration 0211');
+  const prov = read('apps/api/src/ai/providers.ts');
+  check('§266: Ollama is one provider in ai/providers.ts: /api/chat, stream false, num_predict, a key header only when a key is given',
+    /if \(cfg\.provider === 'ollama'\) return `\$\{\(cfg\.baseUrl \?\? ''\)\.replace\(\/\\\/\+\$\/, ''\)\}\/api\/chat`;/.test(prov)
+      && /headers: \{ \.\.\.json, \.\.\.\(key \? \{ authorization: `Bearer \$\{key\}` \} : \{\}\) \},\s*\n\s*body: JSON\.stringify\(\{ model: cfg\.model, stream: false, options: \{ num_predict: maxTokens \}/.test(prov)
+      && /export const KEYLESS_PROVIDERS: readonly Provider\[\] = \['ollama'\];/.test(prov),
+    'ai/providers.ts');
+  const md = read('docs/security-invariants.md');
+  check('§266: CI runs unit-local-ai; run-e2e.sh runs local-ai; the paragraph says no real Ollama or local model has been called',
+    /run: node apps\/api\/scripts\/unit-local-ai\.mjs/.test(read('.github/workflows/ci.yml')) && /\blocal-ai\b/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§266 (0.263)') && md.slice(md.indexOf('§266 (0.263)'), md.indexOf('§266 (0.263)') + 7000).includes('**No real Ollama server or self-hosted model has been called from this server; every test uses a loopback stand-in.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§266 Local AI: admin-listed endpoints, metadata never, rebinding checked on every call; Ollama; AI per customer (0.263)');
+}
+
+{
+  // §267 (0.264): third-party application patching (pm.third-party-patching). Off by default; unknown is never current;
+  // an update is the curated install path at the index's exact newest version, a signed plan through createPlan, nothing
+  // approved here; success only from a later inventory; the automatic sweep never in direct mode, never under a blackout
+  // or a deferral, never twice, and the only caller of the catalog entry write without a fresh sign-in of its own.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const tp = strip(read('apps/api/src/software/third-party.ts'));
+  const svc = strip(read('apps/api/src/third-party-patching/third-party-patching.service.ts'));
+  const ctl = read('apps/api/src/third-party-patching/third-party-patching.controller.ts');
+  const sw = strip(read('apps/api/src/software/software.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0212_third_party_patching/migration.sql');
+  const fnOf = (src, head) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  check('§267: off by default: 0212 writes no row and makes enabled false; a missing, switched-off or invalid setting is off for every application',
+    /"enabled" BOOLEAN NOT NULL DEFAULT false/.test(sql) && !/INSERT INTO|UPDATE "|DELETE FROM/.test(sql)
+      && /if \(!row\) return null;[\s\S]*?return r\.success \? r\.data : null;/.test(tp) && /if \(!s \|\| !s\.enabled\) return \{ mode: 'off' \};/.test(tp)
+      && /if \(!s\.window && Object\.values\(s\.apps\)\.some\(\(a\) => a\.mode === 'auto'\)\)/.test(tp),
+    'migration 0212 / third-party.ts readSettings, ruleOf');
+  const as = fnOf(tp, 'export function assessApp(');
+  check('§267: unknown is never current: every unknown reason is decided before the comparison, and the tally keeps unknown apart',
+    inOrder(as, "return out('unknown', 'no_inventory')", "'inventory_without_keys'", "return out('not_installed', null)", "'stale_inventory'", "'version_unreadable'", "'latest_unknown'", "'index_stale'", "'latest_not_installable'", "'compare_not_supported'", "compareVersions(installed, latest.version) >= 0 ? 'current' : 'update_available'")
+      && /const t = \{ update_available: 0, current: 0, unknown: 0 \};/.test(tp),
+    'third-party.ts assessApp, tally');
+  const vu = tp.slice(tp.indexOf('export function verifyUpdate('), tp.indexOf('\n}\n', tp.indexOf('export function verifyUpdate(')));
+  check('§267: success only from a later inventory: the agent\'s SUCCEEDED with no inventory collected after its result is awaiting_inventory, and one without the version is not_verified',
+    inOrder(vu, "case 'SUCCEEDED': break;", 'if (!t.resultAt || !inv?.collectedAt || inv.collectedAt <= t.resultAt) return \'awaiting_inventory\';', "compareVersions(best, version) >= 0 ? 'verified' : 'not_verified'"),
+    'third-party.ts verifyUpdate');
+  const cu = fnOf(sw, '  async curatedUpdate(');
+  check('§267: an update is the curated install path at the exact version: scope, assignment, the publisher-check agent, availability, the direct-mode check, the pinned manifest, the entry, then the one-computer plan; it never calls createPlan itself',
+    inOrder(cu, 'assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)', 'assertAssigned(ep)', 'agentVersionCompare(ep.agentVersion, PUBLISHER_CHECK_MIN_AGENT) < 0', 'this.availability(actor, ep, SOFTWARE_INSTALL)', 'this.actions.assertDirectFresh(ep.customerId, o.freshMethod)', 'this.resolveWinget(cur.wingetId, version, archOf(inv?.osArch), cur)', 'this.wingetEntry(', "this.single(actor, endpointId, w.entry.id, 'install',")
+      && !/createPlan\(/.test(cu) && !/createPlan\(|actionJob\.(create|update)|softwareCatalogEntry\.(create|update)|approv(e|al)Signer|\.sign\(/.test(svc.replace(/thirdParty\w+\.(create|update)/g, '')),
+    'software.service.ts curatedUpdate / third-party-patching.service.ts writes no plan, entry or signature');
+  const we = fnOf(sw, '  private async wingetEntry(');
+  const standingCalls = (sw.match(/this\.wingetEntry\([^;]*\)/g) ?? []).filter((c) => c.split(',').length > 5);
+  const sweep = fnOf(svc, '  async sweep(');
+  check('§267: only the automatic sweep skips the entry write\'s fresh sign-in (standing), after canEdit; a person\'s request always carries its own',
+    inOrder(we, 'if (!this.canEdit(actor, scope))', "if (!standing) assertFresh(freshMethod, { action: 'software.catalog' });", 'this.prisma.softwareCatalogEntry.')
+      && standingCalls.length === 1 && /o\.standing === true\)/.test(standingCalls[0])
+      && (svc.match(/standing: true/g) ?? []).length === 1 && sweep.includes('standing: true') && !/standing/.test(fnOf(svc, '  private async requestOne(')),
+    'software.service.ts wingetEntry, curatedUpdate / third-party-patching.service.ts sweep');
+  check('§267: the sweep asks only in the maintenance window, never under a blackout, never in direct mode, as the setting\'s author with their present reach, for a due, undeferred update with no plan at that version, claiming each attempt first (three at most)',
+    inOrder(sweep, 'const w = autoWindow(s.window, now);', 'if (!w.ok) continue;', 'if (await this.blackouts.activeFor(row.customerId, now)) continue;', "if (pol?.status !== 200 || pol.body.approval === 'direct') continue;", 'this.actors.contextFor(row.updatedById', '!this.software.mayEditBusinessCatalog(actor, row.customerId)', "if (a.state !== 'update_available' || !a.latest) continue;", 'deferralHolds(x, d.id, now)', 'autoDueAt(seen, rule.afterDays', '.some((r) => (r.job.params as { version?: string } | null)?.version === a.latest)) continue;', 'prior.length >= MAX_AUTO_ATTEMPTS', 'this.prisma.thirdPartyAutoRequest.create(', 'this.software.curatedUpdate(actor, d.id, cur, a.latest,')
+      && /CREATE UNIQUE INDEX "ThirdPartyAutoRequest_endpointId_curatedId_version_attempt_key"/.test(sql) && /"attempt" BETWEEN 1 AND 3/.test(sql)
+      && /export const MAX_AUTO_ATTEMPTS = 3;/.test(tp),
+    'third-party-patching.service.ts sweep / migration 0212');
+  check('§267: a person\'s request is closed (a version, a reason, a window and when; never a package id, URL or hash) and must name the index\'s newest; off, excluded, deferred, current and unknown are refused first',
+    /export const UpdateRequestDto = z\.object\(\{[\s\S]*?version: z\.string\(\)\.regex\(SOFTWARE_VERSION_RE\),[\s\S]*?reason: [^\n]*\n\s*windowHours: [^\n]*\n[\s\S]*?when: z\.enum\(\['now', 'next_window'\]\)\.default\('now'\),\s*\}\)\.strict\(\);/.test(tp)
+      && inOrder(fnOf(svc, '  private async requestOne('), 'const r = this.updateRefusal(ctx.settings, cur, a, deferred);', 'if (r) throw new ConflictException(r);', "if (a.latest !== dto.version) throw new ConflictException({ code: 'LATEST_CHANGED'", 'this.software.curatedUpdate(actor, ep.id, cur, dto.version,')
+      && inOrder(fnOf(svc, '  private updateRefusal('), "'THIRD_PARTY_OFF'", "'APP_EXCLUDED'", "'THIRD_PARTY_DEFERRED'", "'NOT_UPDATE_AVAILABLE'", "'NOT_INSTALLED'", "'STATE_UNKNOWN'"),
+    'third-party.ts UpdateRequestDto / third-party-patching.service.ts requestOne, updateRefusal');
+  const route = (name) => { const i = ctl.indexOf(`async ${name}(`); return ctl.slice(ctl.lastIndexOf('\n\n', i), i); };
+  check('§267: the routes: the setting needs Approve updates and a fresh sign-in (software.catalog) and is written revision-checked with its audit row in one transaction; updates need a fresh sign-in (actions.direct, software.catalog), a signed approval and a rate limit',
+    /@StepUp\('software\.catalog'\)[\s\S]*@RequireCapability\(CAP\.PATCHING_APPROVE\)[\s\S]*@RateLimit/.test(route('settings'))
+      && ['update', 'bulk'].every((n) => /@StepUp\('actions\.direct', 'software\.catalog'\)\s*@SignedApproval\('plan'\)[\s\S]*@RequireCapability\(CAP\.COMPUTERS_VIEW\)\s*@RateLimit\(/.test(route(n)))
+      && inOrder(fnOf(svc, '  async saveSettings('), 'this.settingsRefusal(actor, b.id)', "assertFresh(freshMethod, { action: 'software.catalog' });", 'this.prisma.$transaction(', "where: { customerId: b.id, revision: cur.revision }", "action: 'THIRD_PARTY_SETTINGS_CHANGED'"),
+    'third-party-patching.controller.ts / service saveSettings');
+  const md = read('docs/security-invariants.md');
+  check('§267: CI runs unit-third-party-patching; run-e2e.sh runs third-party-patching; the paragraph says no third-party application has been updated on a real Windows computer',
+    /run: node apps\/api\/scripts\/unit-third-party-patching\.mjs/.test(read('.github/workflows/ci.yml')) && /curated-catalog third-party-patching signed-updates/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§267 (0.264)') && md.slice(md.indexOf('§267 (0.264)'), md.indexOf('§267 (0.264)') + 7000).includes('**No third-party application has been updated on a real Windows computer through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§267 Third-party application patching: off by default, unknown never current, verified only by inventory, signed plans only, the sweep never in direct mode (0.264)');
+}
+
+{
+  // §268 (0.265): central event-log search over what the server stores (mon.event-log-search).
+  // Only stored records, the event-log capability, the device list's scope narrowed to it, bound parameters, exports capped and audited.
+  const J = JSON.stringify;
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/event-log-search';
+  const ctl = strip(read(`${D}/event-log-search.controller.ts`));
+  const svc = strip(read(`${D}/event-log-search.service.ts`));
+  const q = read(`${D}/query.ts`);
+  const fn = (name) => (svc.match(new RegExp(`\\n {2}(?:private )?async ${name}\\([\\s\\S]*?\\n {2}\\}\\n`)) ?? [''])[0];
+  const scope = fn('deviceIds'), grp = fn('groupMembers'), ex = fn('export'), se = fn('search');
+  const sql = (svc.match(/\n {2}private rowsSql\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§268: two GETs under computers:event_logs, rate-limited (60 and 10), through parseEventSearchQuery and parseFormat, sent no-store; no write route; customer and filtered scope declared',
+    J([...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)) === J(['Get()', "Get('export')"])
+      && /@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(60\)\s*async search\(/.test(ctl) && /@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)\s*async export\(/.test(ctl)
+      && /@ObjectScope\('customer', 'filtered'\)\n@Controller\('event-logs\/search'\)\n@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && ctl.includes('this.svc.search(actor, parseEventSearchQuery(q))') && ctl.includes('this.svc.export(actor, parseEventSearchQuery(q), parseFormat(q.format))')
+      && ctl.includes("res.setHeader('Cache-Control', 'no-store');"),
+    'event-log-search.controller.ts');
+  check('§268: the devices are the capability, then assertBusinessInScope for a customer, then endpointVisibilityWhere AND endpointRestrictionWhere(computers:event_logs) AND not archived, refused above SEARCH_MAX_DEVICES (never cut)',
+    inOrder(scope, 'this.acl.assertCapability(actor, CAP.COMPUTERS_EVENT_LOGS);', 'await this.acl.assertBusinessInScope(actor, q.customerId);', 'this.acl.endpointVisibilityWhere(actor, q.customerId),',
+      'this.acl.endpointRestrictionWhere(actor, CAP.COMPUTERS_EVENT_LOGS),', "{ status: { not: 'ARCHIVED' } },", 'take: SEARCH_MAX_DEVICES + 1', 'if (rows.length > SEARCH_MAX_DEVICES) {', "code: 'TOO_MANY_DEVICES'")
+      && /if \(q\.groupId\) and\.push\(\{ id: \{ in: await this\.groupMembers\(actor, q\) \} \}\);/.test(scope)
+      && (se.match(/await this\.deviceIds\(actor, q\)/g) ?? []).length === 1 && (ex.match(/await this\.deviceIds\(actor, q\)/g) ?? []).length === 1,
+    'event-log-search.service.ts deviceIds');
+  check('§268: a group is one of a customer the caller can address (businessWhere), else 404; a rule group that reads alerts or cannot be read is refused, never an empty result',
+    inOrder(grp, 'const scope = this.acl.businessWhere(actor, q.customerId);', 'where: { id: q.groupId!, ...scope, NOT: { customerId: null } }', "throw new NotFoundException('Group not found');", 'this.membership.snapshot([g.id])', "if (use === 'reads_alerts' || use === 'unreadable') {", "code: 'GROUP_NOT_SEARCHABLE'", 'return snap.members(g.id);'),
+    'event-log-search.service.ts groupMembers');
+  check('§268: the stored rows are read only for those device ids, with bound parameters: no $queryRawUnsafe or Prisma.raw, text and provider escaped with likeEscape, JSON cast only after a type or shape test',
+    !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw\(/.test(svc) && (sql.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 2
+      && /const text = q\.text !== null \? `%\$\{likeEscape\(q\.text\)\}%` : null;/.test(sql) && /const provider = q\.provider !== null \? `%\$\{likeEscape\(q\.provider\)\}%` : null;/.test(sql)
+      && /CASE WHEN \(f\."sample"->>'at'\) ~ \$\{ISO_RE\} THEN/.test(sql) && /CASE WHEN \(e\.ev->>'timeCreated'\) ~ \$\{ISO_RE\} THEN/.test(sql)
+      && /jsonb_typeof\(e\.ev->'eventId'\) = 'number' AND \(e\.ev->>'eventId'\) ~ '\^\[0-9\]\{1,10\}\$'/.test(sql)
+      && /c\."type" = 'EVENT_LOG_QUERY' AND c\."status" = 'SUCCEEDED'/.test(sql) && !/\.(create|update|upsert|delete)\w*\(/.test(svc.replace(/this\.audit\.logOrFail/, '')),
+    'event-log-search.service.ts rowsSql');
+  const meta = (ex.match(/meta: \{[^\n]*\},/) ?? ['x'])[0];
+  check('§268: an export refuses above EXPORT_MAX_ROWS (never cut, never the page), neutralises every CSV cell, and is REPORT_EXPORTED with logOrFail before the body; the audit records free text only as present',
+    inOrder(ex, 'const rows = await this.read(ids, q, EXPORT_MAX_ROWS + 1, 0);', 'if (rows.length > EXPORT_MAX_ROWS) {', "code: 'EXPORT_TOO_LARGE'", 'await this.audit.logOrFail({', "action: 'REPORT_EXPORTED'", 'JSON.stringify(', 'cells.map(csvCell)')
+      && !/q\.page/.test(ex) && (svc.match(/this\.audit\./g) ?? []).length === 2 && /filters: auditFilters\(q\)/.test(meta) && !/q\.text|q\.provider|q\.tag/.test(meta)
+      && /tag: q\.tag !== null,/.test(q) && /provider: q\.provider !== null,/.test(q) && /text: q\.text !== null,/.test(q),
+    'event-log-search.service.ts export / query.ts auditFilters');
+  const smeta = (se.match(/meta: \{[^\n]*\},/) ?? ['x'])[0];
+  const mig = read('apps/api/prisma/migrations/0213_event_log_search_audit/migration.sql');
+  check('§268: every search is EVENT_LOG_SEARCHED with logOrFail after the read and before the results leave (one row per request); its meta is counts and auditFilters only, never the words; 0213 only adds the action',
+    inOrder(se, 'await this.deviceIds(actor, q)', 'rows = await this.read(', 'await this.audit.logOrFail({', "action: 'EVENT_LOG_SEARCHED'", 'return {')
+      && /rows: rows\.length, total, devices: ids\.length, page: q\.page, pageSize: q\.pageSize, filters: auditFilters\(q\)/.test(smeta) && !/q\.text|q\.provider|q\.tag/.test(smeta)
+      && /\n  EVENT_LOG_SEARCHED\n/.test(read('apps/api/prisma/schema.prisma'))
+      && mig.replace(/--.*$/gm, '').trim() === `ALTER TYPE "ActivityAction" ADD VALUE 'EVENT_LOG_SEARCHED';`,
+    'event-log-search.service.ts search / migration 0213');
+  check('§268: closed lists and bounds: five logs, five levels (Information is 4 and 0), two sources, 400 days at most, 200 a page, text 2-200, an unknown value a 400',
+    /export const LOGS = \['Application', 'System', 'Security', 'Setup', 'Windows PowerShell'\] as const;/.test(q) && /information: \[4, 0\]/.test(q)
+      && /export const SOURCES = \['monitored', 'fetched'\] as const;/.test(q) && /export const MAX_RANGE_DAYS = 400;/.test(q) && /export const PAGE_SIZE_MAX = 200;/.test(q)
+      && /export const SEARCH_MAX_DEVICES = 10_000;/.test(q) && /export const TEXT_MIN = 2;/.test(q) && /export const TEXT_MAX = 200;/.test(q)
+      && /export const STORED_STATEMENT =\s*'Rem0te does not collect whole event logs\./.test(q),
+    'query.ts');
+  const md = read('docs/security-invariants.md');
+  const web = read('apps/web/components/monitoring/event-log-search.tsx');
+  check('§268: CI runs unit-event-log-search; run-e2e.sh runs event-log-search; the browser suite runs its section with axe; the page draws the server\'s statement and holds no copy; the paragraph is on the page',
+    /run: node apps\/api\/scripts\/unit-event-log-search\.mjs/.test(read('.github/workflows/ci.yml')) && /\bevent-log-search\b/.test(read('scripts/run-e2e.sh'))
+      && /async function eventLogSearchUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')) && /data\.statement/.test(web) && !web.includes('does not collect whole event logs')
+      && md.includes('§268 (0.265)') && existsSync(join(ROOT, 'docs/event-log-search.md')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§268 Central event-log search: only stored records, the event-log capability, the device list\'s scope, exports capped and audited (0.265)');
+}
+
+{
+  // §269 (0.266): automatic remediation (au.remediation). A rule is a closed catalog action, approved once at the
+  // action's tier on the signer; the signer signs a remediation plan only inside the rule, counting the limits from its
+  // own ledger; the portal's safety rules come first; success is the monitor clearing.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const rr = strip(read('apps/api/src/actions/remediation-rule.ts'));
+  const sg = strip(read('apps/api/src/approval-signer/remediation.ts'));
+  const srv = strip(read('apps/api/src/approval-signer/server.ts'));
+  const st = strip(read('apps/api/src/approval-signer/store.ts'));
+  const svc = strip(read('apps/api/src/auto-remediation/auto-remediation.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0214_auto_remediation/migration.sql');
+  check('§269: a rule\'s action is a closed union of three catalog actions with fixed parameters; a service rule only starts or restarts, and protected services are refused in the document and the portal',
+    /export const RemediationTask = z\.discriminatedUnion\('kind', \[SpoolerTask, ServiceTask, ScriptTask\]\);/.test(rr)
+      && /export const SERVICE_TASK_OPS = \['start', 'restart'\] as const;/.test(rr)
+      && /params: z\.object\(\{ service: z\.literal\('Spooler'\) \}\)\.strict\(\)/.test(rr)
+      && /const r = serviceRefusal\(task\.params\.service, task\.params\.op\);\s*if \(r\) return bad\(`service_\$\{r\.code\}`, r\.reason\);/.test(rr)
+      && /const refusal = serviceRefusal\(dto\.task\.service, dto\.task\.op\);/.test(svc)
+      && /task: RemediationTask,/.test(rr) && /\}\)\.strict\(\);\s*export type RemediationDoc/.test(rr),
+    'actions/remediation-rule.ts RemediationTask / validateRemediationDoc; auto-remediation.service.ts create');
+  check('§269: approved once at the catalog\'s tier for the worst device (APPROVALS_REQUIRED[ruleRisk]), never by its author or a script\'s writer; no approve, edit or un-revoke route; revocation write-once',
+    /if \(approvers\.size < APPROVALS_REQUIRED\[ruleRisk\(doc\)\]\) return false;/.test(rr)
+      && /return entry\.risk\(\[\{ deviceClass: doc\.workstationsOnly \? 'WORKSTATION' : 'SERVER' \}\]\);/.test(rr)
+      && /if \(m\.userId === r\.doc\.createdBy\.userId\) throw new Refused\('requester_cannot_approve'/.test(sg)
+      && /contributors\.includes\(m\.userId\)\) throw new Refused\('contributor_cannot_approve'/.test(sg)
+      && /if \(rest\.length === 2 && \(rest\[1\] === 'revoke' \|\| rest\[1\] === 'plans'\)\) return \[rest\[0\], rest\[1\]\];/.test(srv.slice(srv.indexOf('function remediationRoute(')))
+      && /'remediation-revocations', `\$\{id\}\.json`\), JSON\.stringify\(rev, null, 2\), \{ mode: 0o600, flag: 'wx' \}/.test(st),
+    'remediation-rule.ts remediationQuorum / approval-signer/remediation.ts / server.ts remediationRoute / store.ts');
+  const ev = rr.slice(rr.indexOf('export function evaluateRemediationPlan('), rr.indexOf('export function remediationLedgerEntry('));
+  check('§269: the signer admits a remediation plan only inside the rule: ordinary admission first, then the rule\'s standing, action, parameters, one computer of its business, the trigger, now, and the limits from its own ledger',
+    inOrder(sg.slice(sg.indexOf('export function signUnderRemediation(')), 'admitPlan(raw.plan, business, now, scripts)', 'evaluateRemediationPlan(', 'signJob(job, k, now)')
+      && inOrder(ev, "no('rule_revoked'", "no('rule_digest_mismatch'", "no('rule_expired'", "no('rule_not_active'", "no('rule_signature_invalid'", "no('rule_not_approved'",
+        "no('action_not_in_rule'", "no('params_not_in_rule'", "no('bad_display'", "no('requester_mismatch'", "no('one_computer'", "no('computer_not_in_rule'",
+        "no('risk_mismatch'", "no('risk_above_rule'", "no('alert_invalid'", "no('trigger_mismatch'", "no('window_not_now'", "no('window_too_long'",
+        "no('previous_run_open'", "no('cooldown'", "no('rule_rate_limit'", "no('device_rate_limit'", "no('attempts_exhausted'")
+      && !/portal|prisma/i.test(ev.replace(/through the portal|The portal names|via !== 'portal'/g, '')) && (ev.match(/s\.ledger/g) ?? []).length >= 3
+      && /if \(sub !== 'plans'\) return send\(res, 404/.test(srv) && /assertNotPaused\(r\.doc\.businessId\);\s*const existing = jobId !== '-' \? store\.job\(jobId\) : null;[\s\S]{0,600}signUnderRemediation\(r, b, k, store\.policy\(\), now\(\)/.test(srv),
+    'approval-signer/remediation.ts signUnderRemediation / remediation-rule.ts evaluateRemediationPlan / server.ts internalRemediation');
+  const cons = svc.slice(svc.indexOf('private async consider('), svc.indexOf('private async note('));
+  check('§269: the portal acts only for a customer that turned it on; a dry run asks nothing; every safety rule comes before the plan, which goes through createPlan as the author under the rule',
+    /onModuleInit\(\) \{ this\.monitoring\.addSweepStep\('auto-remediation', \(now\) => this\.pass\(now\)\); \}/.test(svc)
+      && /prisma\.autoRemediationSetting\.findMany\(\{ where: \{ enabled: true,/.test(svc) && /const acting = live\.filter\(\(r\) => on\.has\(r\.customerId\)\);/.test(svc)
+      && inOrder(cons, "skip('offboarding'", 'actionId: AGENT_REMOVE.id', "skip('offboarding'", 'suppressionFor(', "skip('maintenance'", "this.containment.blocking('actions'", "skip('contained'",
+        'this.blackouts.activeFor(', "skip('blackout'", "skip('grouped_outage'", "skip('offline'", "skip('cooldown'", "skip('device_rate_limit'", "skip('rule_rate_limit'",
+        "if (r.mode !== 'live') {", "'dry_run', 'would_run'", 'return fresh;', "if (r.status !== 'ACTIVE') return skip('rule_not_active'", 'this.actors.contextFor(r.createdById', 'this.actions.createPlan(actor, {', "kind: 'remediation'")
+      && cons.indexOf('this.actions.createPlan(') > cons.lastIndexOf("skip('") - 400 && cons.split('this.actions.createPlan(').length === 2
+      && /if \(mode === 'live'\) \{\s*if \(r\.status !== 'ACTIVE'\) throw new ConflictException\(\{ code: 'RULE_NOT_ACTIVE'[\s\S]{0,300}assertFresh\(freshMethod, \{ action: 'automation\.policy'/.test(svc),
+    'auto-remediation.service.ts pass / consider / setMode');
+  check('§269: success is the monitor clearing within the window after the action\'s result, never the exit code; after the attempts the alert stays open, escalated with them listed',
+    /if \(t\.alert\.state === 'RESOLVED' && t\.alert\.resolvedById === null\) \{\s*await this\.finish\(t, 'cleared', 'monitor_cleared'/.test(svc)
+      && /if \(tg\.status === 'SUCCEEDED'\) \{[\s\S]{0,200}state: 'verifying'[\s\S]{0,300}verifyBy: new Date\(resultAt\.getTime\(\) \+ doc\.verifyMinutes \* 60_000\)/.test(svc)
+      && /`Remediation did not clear the alert: the monitor still reported the problem \$\{doc\.verifyMinutes\} minute\(s\) after the action\.`/.test(svc)
+      && /type: 'remediation_escalated', detail: \{ ruleId: r\.id, rule: r\.doc\.name, attempts: list \}/.test(svc) && !/monitorAlert\.update(Many)?\(\{ where: \{ id: a\.id[^}]*\}, data: \{ state:/.test(svc)
+      && /CHECK \(\("attempt" = 0\) = \("state" IN \('dry_run', 'skipped', 'refused', 'escalated'\)\)\)/.test(sql) && /CHECK \("attempt" = 0 OR "jobId" IS NOT NULL\)/.test(sql)
+      && /CREATE UNIQUE INDEX "AutoRemediationAttempt_one_run" ON "AutoRemediationAttempt"\("ruleId", "alertId", "attempt"\) WHERE "attempt" > 0;/.test(sql),
+    'auto-remediation.service.ts progress / escalate; migration 0214');
+  check('§269: at delivery a remediation plan reaches a device only while its rule is ACTIVE and live',
+    /const rr = await this\.prisma\.autoRemediationRule\.findUnique\(\{ where: \{ id \}, select: \{ status: true, mode: true \} \}\);\s*if \(rr\) return rr\.status === 'REVOKED' \? 'policy_revoked' : rr\.status !== 'ACTIVE' \|\| rr\.mode !== 'live' \? 'policy_not_in_force' : null;/.test(strip(read('apps/api/src/actions/actions.service.ts'))),
+    'actions.service.ts policyNotInForce');
+  const md = read('docs/security-invariants.md');
+  check('§269: CI runs unit-auto-remediation; run-e2e.sh runs auto-remediation; the paragraph says no real Windows computer has been remediated through it',
+    /run: node apps\/api\/scripts\/unit-auto-remediation\.mjs/.test(read('.github/workflows/ci.yml')) && /auto-remediation/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§269 (0.266)') && md.slice(md.indexOf('§269 (0.266)'), md.indexOf('§269 (0.266)') + 6000).includes('**No real Windows computer has been remediated through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§269 Automatic remediation: closed actions, approved once at its tier, signed only inside the rule and its ledger limits, verified by the monitor (0.266)');
+}
+
+{
+  // §270 (0.267): removable storage through the approved action windows.storage.removable@1 (sec.removable-storage).
+  // Closed parameters, conflict refusal before any write, "succeeded" only on read-back, two approvers, never direct,
+  // and three policy-only controls that are never stored, scored or applied on their own.
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const GO = 'tools/windows-installer';
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read(`${GO}/internal/action/catalog.go`);
+  const rs = read(`${GO}/internal/action/removablestorage.go`);
+  const rsWin = read(`${GO}/removable_storage_windows.go`);
+  const entry = (tsCat.match(/export const REMOVABLE_STORAGE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.storage.removable"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.storage.removable"')));
+  check('§270: the portal\'s entry: closed parameters, high impact anywhere, one device, not direct, not offered to ClientSt0r, undone by itself, safe to repeat, never direct (neverDirect, the owner\'s decision of 2026-12-22, so the signer refuses a direct plan too), not destructive',
+    /\n {2}params: RemovableStorageParams,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: true, /.test(entry) && /\n {2}rollback: \{ kind: 'inverse', via: 'windows\.storage\.removable', /.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && !/destructive/.test(entry)
+      && /export const STORAGE_CLASSES = \['removable_disks', 'cd_dvd', 'wpd', 'tape'\] as const;/.test(tsCat) && /export const STORAGE_MODES = \['block', 'read_only', 'allow'\] as const;/.test(tsCat)
+      && /export const STORAGE_TOKENS = \['absent', '0', '1'\] as const;/.test(tsCat)
+      && /z\.object\(\{ mode: z\.enum\(STORAGE_MODES\), classes: StorageClassList \}\)\.strict\(\),\s*z\.object\(\{ mode: z\.literal\('restore'\), classes: StorageClassList, previous: z\.partialRecord\(z\.enum\(STORAGE_CLASSES\), StoragePair\) \}\)\.strict\(\)/.test(tsCat),
+    'actions/catalog.ts REMOVABLE_STORAGE');
+  check('§270: the agent\'s entry: its closed parser, high impact, one device, its precheck refusing a direct plan first; only Deny_Read and Deny_Write under the one key are writable',
+    /MaxTargets: 1,/.test(goEntry) && /ParamsOK:\s+storageParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+removableStoragePrecheck,/.test(goEntry)
+      && /Rollback:\s+Rollback\{Kind: RollbackInverse, Via: "windows\.storage\.removable"\},/.test(goEntry) && /Repeatable:\s+true,/.test(goEntry)
+      && /func removableStoragePrecheck\(p \*Plan, o Options\) \*Result \{\s*if p\.Policy\.Approval != "" \{\s*return refuse\("direct_not_allowed",/.test(rs)
+      && /case "block", "read_only", "allow":\s*if !exactKeys\(p, "mode", "classes"\) \{/.test(rs) && /case "restore":\s*if !exactKeys\(p, "mode", "classes", "previous"\) \{/.test(rs)
+      && /if !ok \|\| i < 0 \|\| i <= last \{/.test(rs) && /if !ok1 \|\| !ok2 \|\| !tokenOK\(r\) \|\| !tokenOK\(w\) \{/.test(rs)
+      && /if sub == "" \{\s*if name != ValueDenyAll \{[\s\S]{0,200}if name != ValueDenyRead && name != ValueDenyWrite \{/.test(rs)
+      && (rs.match(/o\.Storage\.(Set|Delete)\(/g) ?? []).length === 3 && (rs.slice(rs.indexOf('func writeToken('), rs.indexOf('func applyRemovableStorage(')).match(/o\.Storage\.(Set|Delete)\(/g) ?? []).length === 3 && /func writeToken\(o Options, c storageChange, tok string\) error \{\s*sub := classGUID\(c\.Class\)\s*if _, err := StoragePolicyPath\(sub, c\.Name\); err != nil \{/.test(rs)
+      && !/"os\/exec"|exec\.Command/.test(rs + rsWin), 'removablestorage.go / catalog.go');
+  const dec = rs.slice(rs.indexOf('func decideStorage('), rs.indexOf('func removableStoragePrecheck('));
+  check('§270: another manager is refused before anything is written: an MDM, the local GPO, a value Rem0te did not set or that changed since, Deny_All, an unexpected value; unreadable is not executed',
+    ['"mdm_managed"', '"gpo_managed"', '"gpo_unreadable"', '"mdm_unreadable"', '"set_elsewhere"', '"changed_elsewhere"', '"deny_all_set"', '"unexpected_value"', '"registry_unreadable"'].every((r) => dec.includes(`Reason: ${r}`))
+      && !/o\.Storage\.(Set|Delete)\(|writeToken\(/.test(dec)
+      && inOrder(dec, 'o.Storage.MDMSettings()', 'o.Storage.LocalGPO()', 'readToken(o, "", ValueDenyAll)', 'rec := loadStorageRecord(o)', 'changes = append(changes,')
+      && /if cur != "absent" \{\s*mine, ok := rec\.Applied\[c\]\[f\.field\]/.test(dec), 'removablestorage.go decideStorage');
+  const exe = rs.slice(rs.indexOf('func applyRemovableStorage('), rs.indexOf('func removableStorageInterrupted('));
+  check('§270: "succeeded" only after every value reads back as written; an unread value is uncertain, a different one failed; a failed write puts back what it wrote; the record is written after the read-back',
+    inOrder(exe, 'decideStorage(o, sp, r.Observed)', 'writeToken(o, c, c.To)', 'journalStep(o, p, "verifying")', '"uncertain", "unverified"', '"failed", "not_effective"', 'atomicWrite(storageRecordPath(o), rec)', 'r.Outcome, r.Detail = "succeeded"')
+      && /for _, d := range changes\[:i\] \{\s*if writeToken\(o, d, d\.From\) != nil \{/.test(exe), 'removablestorage.go applyRemovableStorage');
+  check('§270: the Windows side writes only through StoragePolicyPath, the 64-bit view, never the policy key itself, and runs no process',
+    (rsWin.match(/action\.StoragePolicyPath\(sub, name\)/g) ?? []).length === 3 && (rsWin.match(/if err != nil \|\| sub == "" \{/g) ?? []).length === 2
+      && /registry\.CreateKey\(registry\.LOCAL_MACHINE, path, registry\.SET_VALUE\|registry\.WOW64_64KEY\)/.test(rsWin) && /o\.Storage = winRemovableStorage\{\}/.test(read(`${GO}/action_windows.go`)), 'removable_storage_windows.go / action_windows.go');
+  const svc = read('apps/api/src/removable-storage/removable-storage.service.ts');
+  const ctl = read('apps/api/src/removable-storage/removable-storage.controller.ts');
+  check('§270: the request needs a fresh confirmation when storage.removable asks (off by default), is refused in direct mode and where the report shows an MDM, a restore names only the newest recorded run\'s values, and everything goes through createPlan',
+    /@StepUp\('storage\.removable', 'actions\.direct'\)\n@SignedApproval\('plan'\)/.test(ctl) && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)\n {2}@RateLimit\(5\)/g) ?? []).length === 2
+      && /if \(approval === 'direct'\) return no\(/.test(svc)
+      && inOrder(svc, "assertFresh(freshMethod, { action: 'storage.removable'", "code: 'STORAGE_MANAGED_ELSEWHERE'", 'async request(', 'this.actions.createPlan(', 'async restore(', 'const params = last && last.jobId === p.data.jobId ? restoreParams(last) : null;', 'this.actions.createPlan(')
+      && !/actionJob\.(create|update)|signer\.submit/.test(svc)
+      && /\{ key: 'storage\.removable', group: 'Devices & enrolment', label: '[^']+', default: 'off',/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'removable-storage.service.ts / controller / confirm-catalog.ts');
+  const controls = read('apps/api/src/security-center/controls.ts');
+  const policies = read('apps/api/src/security-center/policies.ts');
+  check('§270: the three removable-storage controls are policy-only (never stored, listed or scored), a policy requires at most one, two on one device are a conflict, and unknown is never a pass',
+    ['blocked', 'read_only', 'allowed'].every((m) => new RegExp(`id: 'win\\.removable_storage\\.${m}', category: 'hardening', severity: 'low', critical: false, desired: 'state', policyOnly: true,`).test(controls))
+      && /export function controlsForKey\(key: string\): Control\[\] \{ return CONTROLS\.filter\(\(c\) => c\.platform === 'windows' && c\.key === key && !c\.policyOnly\); \}/.test(controls)
+      && /export function controlsForPlatform\(platform: ControlPlatform\): Control\[\] \{ return CONTROLS\.filter\(\(c\) => c\.platform === platform && !c\.policyOnly\); \}/.test(controls)
+      && /const posture: PostureInput\[\] = FINDING_CONTROLS\.map\(/.test(read('apps/api/src/security-center/security-scores.service.ts'))
+      && /if \(m\.mode === 'unknown'\) return judged\('unknown', /.test(controls)
+      && /if \(chosen\.length > 1\) return \{ ok: false, problem: 'conflicting_choice'/.test(policies) && /x\.state = 'conflict'; x\.value = null; x\.authority = null;/.test(policies)
+      && !/createPlan|ActionsService/.test(read('apps/api/src/security-center/security-policies.service.ts')), 'controls.ts / policies.ts / security-scores.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§270: CI runs the Go and unit tests, run-e2e.sh the suite, and the paragraph says no real Windows computer has blocked a USB drive through it',
+    existsSync(join(ROOT, `${GO}/internal/action/removablestorage_test.go`)) && /internal\/action\/removablestorage_test\.go/.test(read('.github/workflows/ci.yml')) && /run: node apps\/api\/scripts\/unit-removable-storage\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /run removable-storage node scripts\/e2e-removable-storage\.mjs/.test(read('scripts/run-e2e.sh')) && /§270: a direct plan to change removable storage is refused at admission \(direct_not_allowed\)/.test(read('apps/api/scripts/unit-approval-signer.mjs'))
+      && md.includes('§270 (0.267)') && md.slice(md.indexOf('§270 (0.267)'), md.indexOf('§270 (0.267)') + 6000).includes('**No real Windows computer has blocked a USB drive through this; every test is simulated.**')
+      && /## Removable storage \(0\.267\)/.test(read('docs/approved-actions.md')), 'tests / docs');
+  console.log('\n§270 Removable storage: closed parameters, another manager refused, read back before "succeeded", never applied by a policy on its own (0.267)');
 }
 
 if (failures.length > 0) {

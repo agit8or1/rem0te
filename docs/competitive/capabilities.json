@@ -117,10 +117,11 @@
    "evidence": [
     "README.md:595 ('No in-browser remote control')",
     "docs/rmm-gap-analysis.md:124 (listed as a gap)",
-    "docs/connecting.md:584 (hbbs/hbbr WebSocket ports only)"
+    "docs/connecting.md:584 (hbbs/hbbr WebSocket ports only)",
+    "roadmap: ra.browser-remote-desktop (future scope, owner decision 2026-12-22)"
    ],
-   "notes": "Not built and not in docs/roadmap.json (only the possibly stale gap analysis lists it). RustDesk's web client is not served by Rem0te.",
-   "blocker": "Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint"
+   "notes": "Not built. Future scope by the owner's decision of 2026-12-22 (ra.browser-remote-desktop): RustDesk's web client is AGPL, which the licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect opens the native RustDesk client.",
+   "blocker": "Owner decision 2026-12-22: future scope (AGPL web client refused; an own viewer is a very large build)"
   },
   {
    "id": "P1-remote-desktop-native-desktop-remote-access",
@@ -150,9 +151,10 @@
    "realDeviceNote": null,
    "evidence": [
     "docs/rmm-gap-analysis.md:118 ('multi-monitor selection' listed as a gap)",
-    "no Rem0te code (grep of apps/api/src, apps/web)"
+    "no Rem0te code (grep of apps/api/src, apps/web)",
+    "roadmap: ra.multi-monitor (complete, provided by the RustDesk client; testing none), ra.rustdesk-session-features-real (not started)"
    ],
-   "notes": "Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk's client has a display switcher.",
+   "notes": "Provided by the RustDesk client itself, not by Rem0te code; graded as ra.multi-monitor (0.265); no Rem0te test or recorded evidence that this specific function was exercised. RustDesk's client has a display switcher.",
    "blocker": "real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs)"
   },
   {
@@ -165,9 +167,9 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Rem0te code or roadmap item"
+    "roadmap: ra.multi-monitor (complete, provided by the RustDesk client; testing none), ra.rustdesk-session-features-real (not started)"
    ],
-   "notes": "Provided by the RustDesk client itself, not by Rem0te code; no roadmap item, Rem0te test or recorded evidence that this specific function was exercised. RustDesk 1.2+ can show all displays; Rem0te neither sets nor reports it.",
+   "notes": "Provided by the RustDesk client itself, not by Rem0te code; graded as ra.multi-monitor (0.265); no Rem0te test or recorded evidence that this specific function was exercised. RustDesk 1.2+ can show all displays; Rem0te neither sets nor reports it.",
    "blocker": "real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs)"
   },
   {
@@ -403,12 +405,13 @@
    "phase": "P1",
    "area": "Remote desktop",
    "capability": "Technician collaboration",
-   "status": "missing",
+   "status": "planned",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Rem0te code or roadmap item"
+    "no Rem0te code",
+    "roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265)"
    ],
    "notes": "No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic).",
    "blocker": "Design; real endpoint with two technicians"
@@ -1025,9 +1028,10 @@
    "evidence": [
     "docs/readiness.md fleet table ('Event log query 2 succeeded')",
     "roadmap: mon.events-services (validated/production)",
-    "catalog.ts:336 recent_system_errors"
+    "catalog.ts:336 recent_system_errors",
+    "apps/api/src/event-log-search/ (0.265, §268: central search over stored records); roadmap mon.event-log-search (automated)"
    ],
-   "notes": "Event-log queries and monitors on Windows; refused on Linux/macOS. Production evidence is two queries plus a real alert.",
+   "notes": "Event-log queries and monitors on Windows; refused on Linux/macOS. Production evidence is two queries plus a real alert. From 0.265 one search across devices (Monitoring → Event log search) over what the server stores: monitor-received events and fetched pages; whole logs are not collected (mon.event-log-collection).",
    "blocker": null
   },
   {
@@ -1749,11 +1753,11 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only)",
-    "no curated named catalog (grep Google.Chrome only in demo data and tests)"
+    "apps/api/src/software/curated-apps.json (0.255: twelve entries)",
+    "roadmap: sw.third-party-catalog, pm.third-party-patching"
    ],
-   "notes": "Any of these can be added if winget-pkgs has a machine-scope installer with a hash; none is pre-curated or tested. M365 Apps (Click-to-Run) and new Teams (MSIX/msstore) likely do not fit; unverified.",
-   "blocker": "Real Windows installs of each"
+   "notes": "Curated and updated from 0.255/0.264: Chrome, Firefox, Acrobat Reader 64-bit, Zoom, Notepad++, VLC (and VS Code, PuTTY, WinSCP, LibreOffice, KeePassXC, Citrix Workspace). Not curated: Edge, M365 Apps (Click-to-Run), new Teams (MSIX), 7-Zip (unsigned installer), Java, VC++ redistributables. Every entry is untested on a real device.",
+   "blocker": "Real Windows installs of each (sw.third-party-catalog-entry-validation)"
   },
   {
    "id": "P3-third-party-patching-installed-version-detection",
@@ -1776,30 +1780,36 @@
    "phase": "P3",
    "area": "Third-party patching",
    "capability": "Available version identification",
-   "status": "partial",
+   "status": "simulated",
    "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/winget-index.ts:172 (latest_version)"
+    "apps/api/src/software/winget-index.ts:172 (latest_version)",
+    "apps/api/src/software/third-party.ts assessApp (0.264)",
+    "apps/api/scripts/unit-third-party-patching.mjs, e2e-third-party-patching.mjs",
+    "roadmap: pm.third-party-patching (automated/none)"
    ],
-   "notes": "The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version.",
-   "blocker": null
+   "notes": "From 0.264 each curated application on a Windows device is update available, current or unknown against the winget index's newest version (unknown, with its reason, is never counted current), and an update proposes exactly that version. Only the twelve curated applications; the index is the winget community source, not vendor feeds.",
+   "blocker": "Real Windows with winget (pm.third-party-patching-windows-validation)"
   },
   {
    "id": "P3-third-party-patching-publisher-verification",
    "phase": "P3",
    "area": "Third-party patching",
    "capability": "Publisher verification",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "tools/windows-installer/internal/action/software.go (SHA-256 only; no Authenticode check)"
+    "tools/windows-installer/internal/action/publisher.go, curated_publishers.go (0.255)",
+    "tools/windows-installer/internal/action/publisher_test.go",
+    "apps/api/scripts/e2e-curated-catalog.mjs, e2e-third-party-patching.mjs",
+    "roadmap: sw.third-party-catalog (complete/automated/none)"
    ],
-   "notes": "Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap.",
-   "blocker": null
+   "notes": "From 0.255 the agent refuses a curated package's installer unless its Authenticode signature is valid and signed by the catalog's publisher (third-party updates take the same path). The Windows check (WinVerifyTrust) is compiled but has never run on Windows.",
+   "blocker": "Real Windows (sw.third-party-catalog-windows-validation)"
   },
   {
    "id": "P3-third-party-patching-package-integrity",
@@ -1874,7 +1884,8 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/software/definition.ts:530 (exclude with reason)",
-    "software.service.ts:903"
+    "software.service.ts:903",
+    "apps/api/src/software/third-party.ts ThirdPartySettings (0.264: per-application include and exclude per customer, deferrals)"
    ],
    "notes": "Devices can be left out of a ring with a reason (not the canary).",
    "blocker": null
@@ -1890,7 +1901,8 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/software/software.service.ts:1 (scheduledPlanWindow)",
-    "roadmap: pm.blackout (holds software rings)"
+    "roadmap: pm.blackout (holds software rings)",
+    "apps/api/src/third-party-patching/third-party-patching.service.ts sweep (0.264: automatic requests only inside the customer's window, held by blackouts and deferrals)"
    ],
    "notes": "Plans run in a signed window; blackouts hold rings.",
    "blocker": null
@@ -1905,7 +1917,8 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/software.service.ts:32-38 (two approvers, high risk)"
+    "apps/api/src/software/software.service.ts:32-38 (two approvers, high risk)",
+    "roadmap: pm.third-party-patching (0.264: manual or automatic requests, each a signed plan approved on the signer; never automatic in direct mode)"
    ],
    "notes": "Every install/uninstall is a high-risk signed plan with two approvers.",
    "blocker": null
@@ -1920,7 +1933,8 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate"
+    "apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate",
+    "apps/api/src/software/third-party.ts verifyUpdate (0.264: verified only by a later inventory showing the new version)"
    ],
    "notes": "Detection after install gates the next ring; simulation only.",
    "blocker": "Real Windows"
@@ -1946,15 +1960,17 @@
    "phase": "P3",
    "area": "Third-party patching",
    "capability": "Vendor rollback",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/ (uninstall only)"
+    "apps/api/src/software/curated-apps.json vendorRollback (0.255)",
+    "apps/api/scripts/e2e-curated-catalog.mjs (an older Firefox)",
+    "roadmap: sw.third-party-catalog"
    ],
-   "notes": "Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap.",
-   "blocker": null
+   "notes": "From 0.255 an older version of a curated application whose vendor and winget keep older installers can be installed (uninstall the newer first); Chrome says no vendor rollback, and why. Simulated only.",
+   "blocker": "Real Windows (sw.third-party-catalog-entry-validation)"
   },
   {
    "id": "P3-third-party-patching-extensible-admin-catalog-format",
@@ -3965,14 +3981,15 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "SNMP",
-   "status": "missing",
+   "status": "planned",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no SNMP in apps/api/src, tools/, docs/roadmap.json"
+    "grep: no SNMP in apps/api/src, tools/",
+    "roadmap: mon.snmp-network (not started; \"Network monitoring\" from 0.265)"
    ],
-   "notes": "No SNMP polling or traps, and no roadmap item.",
+   "notes": "No SNMP polling or traps. Planned as mon.snmp-network.",
    "blocker": "Network devices to test against."
   },
   {
@@ -3980,15 +3997,15 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "network device availability",
-   "status": "missing",
+   "status": "planned",
    "automated": false,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
     "grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring",
-    "roadmap: none"
+    "roadmap: mon.snmp-network (not started)"
    ],
-   "notes": "Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap.",
+   "notes": "Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network.",
    "blocker": "Lab network devices."
   },
   {
@@ -4089,7 +4106,7 @@
     "engine.ts clear hysteresis",
     "e2e-monitoring.mjs (CI)"
    ],
-   "notes": "Alerts auto-resolve when the monitor reads normal (with hysteresis) and notify the levels already reached. No recovery action (that is au.remediation, future).",
+   "notes": "Alerts auto-resolve when the monitor reads normal (with hysteresis) and notify the levels already reached. Recovery actions are remediation rules (au.remediation, 0.266), off by default per customer.",
    "blocker": null
   },
   {
@@ -4220,9 +4237,10 @@
    "evidence": [
     "apps/api/src/group-policy/precedence.ts",
     "roadmap: patch.effective-policy (automated)",
-    "unit-group-policy.mjs, e2e-group-policies.mjs, e2e-kb-holds.mjs (CI)"
+    "unit-group-policy.mjs, e2e-group-policies.mjs, e2e-kb-holds.mjs (CI)",
+    "roadmap: au.dynamic-policies (substantial, automated; 0.265)"
    ],
-   "notes": "Global > customer > site > group (priority) > device precedence for monitors, patch policies and security policies, with an effective-policy view naming the winning source.",
+   "notes": "Device > group (priority) > site > customer > global precedence for monitors, client updates and KB holds; security policies add device type and OS; Linux maintenance adds tag. Effective-policy views name the winning source. Windows patch policies are company-wide or named per device, not inherited by group or site (pm.patch-policy-group-assignment). Corrected in 0.265, which earlier listed patch policies here.",
    "blocker": null
   },
   {
@@ -4363,16 +4381,17 @@
    "phase": "P6",
    "area": "Automation",
    "capability": "approved auto-remediation",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: au.remediation (not_started, future: \"deferred in 0.95 until scheduled runs are proven on real devices\")",
-    "docs/rmm-expansion-audit.md rows 7-8"
+    "roadmap: au.remediation (complete, automated, readiness none; 0.266, \u00a7269)",
+    "apps/api/src/actions/remediation-rule.ts; approval-signer/remediation.ts; auto-remediation/auto-remediation.service.ts",
+    "unit-auto-remediation.mjs (CI); e2e-auto-remediation.mjs (run-e2e.sh, simulated service manager)"
    ],
-   "notes": "Alert-triggered remediation is designed (signer-approved remediation policy) but not built.",
-   "blocker": "Scheduled runs proven on real devices first (owner's gate)."
+   "notes": "Remediation rules: a closed catalog action when a monitor fires, approved once on the signer at the action's tier; the signer signs each plan only inside the rule and counts cooldown and limits from its own ledger. Off by default per customer, dry run first; maintenance windows, containment, blackouts and offboarding stop it; success only when the monitor clears, then escalation. Not run on a real Windows computer.",
+   "blocker": "A real Windows computer (au.remediation-real-machine)."
   },
   {
    "id": "P6-automation-human-approval-for-sensitive-changes",
@@ -4529,7 +4548,7 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "removable storage policies",
-   "status": "partial",
+   "status": "simulated",
    "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
@@ -4537,10 +4556,15 @@
     "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
     "apps/api/src/security-center/controls.ts win.removable_storage.write_denied",
     "apps/api/scripts/unit-security-device-control.mjs",
-    "apps/api/scripts/e2e-security-device-control.mjs"
+    "apps/api/scripts/e2e-security-device-control.mjs",
+    "apps/api/src/actions/catalog.ts REMOVABLE_STORAGE (windows.storage.removable@1, 0.267)",
+    "tools/windows-installer/internal/action/removablestorage.go",
+    "apps/api/scripts/unit-removable-storage.mjs",
+    "apps/api/scripts/e2e-removable-storage.mjs",
+    "roadmap: sec.removable-storage (0.267; setting and enforcing)"
    ],
-   "notes": "0.243 (sec.device-control, §239): Windows reporting only. The security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. A report-only control a policy can require in audit mode, with a per-class card on the device's Security tab. Unknown is never allowed or blocked. Rem0te never sets or enforces a removable-storage policy. Defender for Endpoint device control, per-user policy and third-party tools are not read (sec.device-control-sources). macOS and Linux are not collected. The collector has run only against stubs.",
-   "blocker": "Enforcement is not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
+   "notes": "0.243 (sec.device-control, §239): Windows reporting: the security baseline reads the Removable Storage Access policy (Deny_All and each class's Deny_Read/Write/Execute), the MDM Storage deny-write value and the USBSTOR driver's start type. 0.267 (sec.removable-storage, §270): the approved action windows.storage.removable@1 blocks, makes read-only, allows or restores removable disks, CD/DVD, WPD and tape on one Windows device (Deny_Read and Deny_Write only, two approvers, never direct); the device refuses where an MDM, the local GPO or anything but Rem0te sets the policy, and succeeds only when every value reads back as written. A security policy can require block, read-only or allow (policy-only controls, never scored), compliance from the reported state, unknown never compliant, applied only by a person's request. Not built: recently connected volumes (sec.removable-storage-volumes), a per-device allow-list (sec.removable-storage-device-allowlist). Defender for Endpoint device control, per-user policy and third-party tools are not read. macOS and Linux are not collected. Tested only against stubs and a simulated registry; no real Windows run.",
+   "blocker": "No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-app-allow-block",
@@ -4555,7 +4579,8 @@
     "apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243)",
     "apps/api/src/security-center/controls.ts win.app_control.enforced",
     "apps/api/scripts/unit-security-device-control.mjs",
-    "apps/api/scripts/e2e-security-device-control.mjs"
+    "apps/api/scripts/e2e-security-device-control.mjs",
+    "roadmap: sec.application-control (not started; setting and enforcing, 0.265)"
    ],
    "notes": "0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs.",
    "blocker": "Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
@@ -5245,9 +5270,11 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/group-policy/",
-    "e2e-group-policies.mjs, unit-group-policy.mjs (CI)"
+    "e2e-group-policies.mjs, unit-group-policy.mjs (CI)",
+    "roadmap: dm.device-groups (complete, automated; 0.265)",
+    "apps/api/src/device-views/device-groups.service.ts"
    ],
-   "notes": "Static device groups with priority used by monitors, patch and security policies and automation. No roadmap item grades device groups.",
+   "notes": "Static device groups (0.33) managed from the device list, used with a priority by monitors, client-update policies, restart windows, alert quality rules, KB holds, security policies, automation targets and Linux maintenance. Windows patch policies are not group-scoped (pm.patch-policy-group-assignment). Graded as dm.device-groups from 0.265.",
    "blocker": null
   },
   {
@@ -5261,9 +5288,10 @@
    "realDeviceNote": null,
    "evidence": [
     "e2e-dynamic-groups.mjs, unit-dynamic-groups.mjs (CI)",
-    "docs/security-invariants.md:180 (rule groups; a group's kind never changes)"
+    "docs/security-invariants.md:180 (rule groups; a group's kind never changes)",
+    "roadmap: dm.device-groups (complete, automated; 0.265)"
    ],
-   "notes": "Rule-based groups with membership snapshots. No roadmap item grades them.",
+   "notes": "Rule-based groups whose members are computed on every read from the device list's closed filters (tag, platform, OS, Windows role, site and others). Graded with device groups as dm.device-groups from 0.265.",
    "blocker": null
   },
   {
@@ -5293,9 +5321,10 @@
    "realDeviceNote": "partial: one production patch install via policy in direct mode (pm.install)",
    "evidence": [
     "roadmap: pm.install (windows validated/production), sec.policy-engine, sec.policy-schedule",
-    "apps/api/src/patching/assignment.ts"
+    "apps/api/src/patching/assignment.ts",
+    "roadmap: au.dynamic-policies (0.265)"
    ],
-   "notes": "Patch, monitoring, security and automation policies assigned at customer/site/group/device with effective-policy views.",
+   "notes": "Monitoring, client-update, restart-window, security and automation policies assigned at customer/site/group/device (security also by OS and device type; Linux maintenance also by tag), with effective-policy views. Windows patch policies are customer-wide or per device (pm.patch-policy-group-assignment). Corrected in 0.265.",
    "blocker": null
   },
   {

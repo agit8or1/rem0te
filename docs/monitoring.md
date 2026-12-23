@@ -57,6 +57,8 @@ critical) and parameters.
 | Update install failed (0.55; recommended) | an update failed to install in the last *days* (default 7, 1 – 90) | it installs, or the failure is older than the window |
 | Disk forecast to fill (0.239; opt-in) | a fixed drive's or (0.246) a mount point's stored history says it will be full within *days* (default 14, 1 – 180), drawn from the last *windowDays* (7, 14 or 30; default 14) — **one alert per drive or mount** | space was freed, the drive stopped filling, or the forecast is a quarter beyond the line (at least two days) |
 
+Every event an event-log monitor receives is stored (each distinct event once per device and monitor) and can be searched across devices in **Monitoring → Event log search** ([event-log-search.md](event-log-search.md), 0.265).
+
 An event-log monitor must name at least one of IDs, levels or provider — a
 monitor on every event in a log is a flood, not a monitor. The agent asks
 for at most 100 events per query and sends the count and the newest event

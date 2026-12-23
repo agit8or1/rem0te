@@ -107,7 +107,7 @@ const S = (r) => c.sanitizeResult('security_baseline', r);
 // ── Declarations ────────────────────────────────────────────────────────────
 {
   const settable = K.CONTROLS.filter((x) => x.platform === 'windows' && x.desired);
-  check('every settable Windows control declares how another authority is detected', settable.length === 30 && settable.every((x) => x.authority), j(settable.filter((x) => !x.authority).map((x) => x.id)));
+  check('every settable Windows control declares how another authority is detected', settable.length === 33 && settable.every((x) => x.authority), j(settable.filter((x) => !x.authority).map((x) => x.id)));
   // 0.145 (sec.posix-authority, §137): every settable macOS and Linux control declares one too, from the agents' presence facts.
   const posixSettable = K.CONTROLS.filter((x) => x.platform !== 'windows' && x.desired);
   check('every settable macOS and Linux control declares one (0.145), and no other control does', posixSettable.length === 11 && posixSettable.every((x) => x.authority)

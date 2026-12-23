@@ -11,14 +11,33 @@
  *                      OpenRouter, Groq, Mistral and others; Bearer, or an
  *                      `api-key` header for Azure. The base URL is a public
  *                      HTTPS name, checked on save and on every call
- *                      (common/safe-https.ts).
+ *                      (common/safe-https.ts), or (0.263) a local endpoint
+ *                      a Platform Admin listed (common/safe-listed.ts, §266).
+ *   ollama             POST {baseUrl}/api/chat (0.263) — Ollama's native API,
+ *                      stream false, num_predict bounding the answer. No key
+ *                      unless one is given (a reverse proxy in front of it),
+ *                      then Bearer. The base URL is a listed local endpoint
+ *                      or a public HTTPS name, as for openai_compatible.
+ *
+ * Why Ollama's native /api/chat and not its OpenAI-compatible /v1: the
+ * OpenAI-compatible shape is already served by `openai_compatible`, which can
+ * point at a listed local endpoint too (Ollama's /v1, vLLM, LM Studio). The
+ * native API is Ollama's primary, stable interface, needs no key, answers in
+ * one JSON object with stream false, takes the output bound as
+ * options.num_predict and reports token counts, so "Ollama" is one choice
+ * with no key header and no /v1 to remember.
  *
  * AI_TEST_BASE_URL replaces the two fixed hosts only when NODE_ENV is `test`
  * and it is http://127.0.0.1:<port>: that is the e2e suite's stub.
  */
 import { testLoopbackAllowed } from '../common/safe-https';
+import type { ListedEndpoint } from '../common/safe-listed';
 
-export const PROVIDERS = ['anthropic', 'openai', 'openai_compatible'] as const;
+export const PROVIDERS = ['anthropic', 'openai', 'openai_compatible', 'ollama'] as const;
+/** Providers that take a base URL (and so may use a listed local endpoint). */
+export const BASE_URL_PROVIDERS: readonly Provider[] = ['openai_compatible', 'ollama'];
+/** Providers that work with no key (a local model). */
+export const KEYLESS_PROVIDERS: readonly Provider[] = ['ollama'];
 export type Provider = (typeof PROVIDERS)[number];
 export const AUTH_STYLES = ['bearer', 'api-key'] as const;
 export type AuthStyle = (typeof AUTH_STYLES)[number];
@@ -27,13 +46,14 @@ export const ANTHROPIC_BASE = 'https://api.anthropic.com';
 export const OPENAI_BASE = 'https://api.openai.com/v1';
 export const ANTHROPIC_VERSION = '2023-06-01';
 export const ANTHROPIC_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'] as const;
-export const DEFAULT_MODEL: Record<Provider, string> = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.1-mini', openai_compatible: '' };
-export const PROVIDER_LABEL: Record<Provider, string> = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', openai_compatible: 'OpenAI-compatible' };
+export const DEFAULT_MODEL: Record<Provider, string> = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.1-mini', openai_compatible: '', ollama: '' };
+export const PROVIDER_LABEL: Record<Provider, string> = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', openai_compatible: 'OpenAI-compatible', ollama: 'Ollama (self-hosted)' };
 
 export const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
 export const MAX_OUTPUT_TOKENS = 1024;
 
-export interface ProviderConfig { provider: Provider; model: string; baseUrl: string | null; authStyle: AuthStyle }
+/** `local`: the listed endpoint the base URL belongs to (0.263, §266), read from the database for this call; null = the public rule. */
+export interface ProviderConfig { provider: Provider; model: string; baseUrl: string | null; authStyle: AuthStyle; local?: ListedEndpoint | null }
 export interface ProviderRequest { url: string; headers: Record<string, string>; body: string }
 export interface ProviderAnswer { text: string; inputTokens: number; outputTokens: number; model: string | null }
 
@@ -46,6 +66,7 @@ function testBase(): string | null {
 export function endpointUrl(cfg: ProviderConfig): string {
   if (cfg.provider === 'anthropic') return `${testBase() ?? ANTHROPIC_BASE}/v1/messages`;
   if (cfg.provider === 'openai') return `${testBase() ? `${testBase()}/v1` : OPENAI_BASE}/chat/completions`;
+  if (cfg.provider === 'ollama') return `${(cfg.baseUrl ?? '').replace(/\/+$/, '')}/api/chat`;
   return `${(cfg.baseUrl ?? '').replace(/\/+$/, '')}/chat/completions`;
 }
 
@@ -58,6 +79,13 @@ export function buildRequest(cfg: ProviderConfig, key: string, system: string, u
       url,
       headers: { ...json, 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION },
       body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
+    };
+  }
+  if (cfg.provider === 'ollama') {
+    return {
+      url,
+      headers: { ...json, ...(key ? { authorization: `Bearer ${key}` } : {}) },
+      body: JSON.stringify({ model: cfg.model, stream: false, options: { num_predict: maxTokens }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
     };
   }
   const auth: Record<string, string> = cfg.provider === 'openai_compatible' && cfg.authStyle === 'api-key' ? { 'api-key': key } : { authorization: `Bearer ${key}` };
@@ -84,6 +112,11 @@ export function parseAnswer(provider: Provider, json: unknown): ProviderAnswer |
     const parts = Array.isArray(j.content) ? j.content.filter((c: Loose) => c?.type === 'text' && typeof c.text === 'string').map((c: Loose) => c.text as string) : [];
     if (!parts.length) return null;
     return { text: parts.join('\n'), inputTokens: int(j.usage?.input_tokens), outputTokens: int(j.usage?.output_tokens), model: str(j.model, 128) };
+  }
+  if (provider === 'ollama') {
+    const t = j.message?.content;
+    if (typeof t !== 'string' || !t) return null;
+    return { text: t, inputTokens: int(j.prompt_eval_count), outputTokens: int(j.eval_count), model: str(j.model, 128) };
   }
   const c = Array.isArray(j.choices) ? j.choices[0]?.message?.content : null;
   if (typeof c !== 'string' || !c) return null;

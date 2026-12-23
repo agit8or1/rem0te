@@ -6,6 +6,31 @@ device. A group can be static (members added by hand or by a bulk action)
 or rule-based (members are the devices matching the group's rule right now).
 Patch policies are not group-scoped; see [the end of this page](#patch-policies-are-not-group-scoped).
 
+## Where groups, tags and device types apply (0.265)
+
+A policy set for a group follows the group's members automatically: membership
+is computed at each decision, so a device that joins or leaves a rule group
+gains or loses the policy at the next sweep or heartbeat. A tag, platform, OS
+or Windows role reaches these policies through a rule group's filters.
+
+| Policy | Device | Group | Tag | Device type | Site | Customer |
+|---|---|---|---|---|---|---|
+| Monitors | yes | yes | through a rule group | — | yes | yes |
+| Automatic client updates | — | yes | through a rule group | — | yes | yes |
+| Restart windows | yes | yes | through a rule group | — | — | yes |
+| Alert quality rules | yes | yes | through a rule group | OS (not device type) | — | yes |
+| KB holds | yes | yes | through a rule group | — | yes | yes |
+| Security policies (audit mode) | yes | yes | through a rule group | yes (and OS) | yes | yes |
+| Automation schedules | named devices | yes (resolved at each run) | through a rule group | — | — | yes |
+| Linux maintenance policies (0.260) | yes | yes | yes | — | yes | yes |
+| Windows patch policies | named devices | **no** | **no** | **no** | **no** | company-wide |
+| Notification policies | — | **no** (deliberately, see Security) | — | — | — | yes |
+
+Not built: Windows patch policies by group, tag or site (roadmap
+`pm.patch-policy-group-assignment`; [why](#patch-policies-are-not-group-scoped)),
+and a device type as a scope for anything but security policies
+(`au.policy-device-type-scope`). Roadmap: `au.dynamic-policies`, `dm.device-groups`.
+
 ## Which policy wins
 
 Most specific first:

@@ -11,7 +11,7 @@
 //	    [-sessions N] [-stop-fails] [-events-dir DIR] [-rustdesk-logs DIR]
 //	    [-script FILE -pwsh PATH] [-scm scm.json] [-heartbeat-dat FILE]
 //	    [-removal removal.json [-ack-wait D] [-ack-poll D]]
-//	    [-servicing servicing.json]
+//	    [-servicing servicing.json] [-removable removable.json]
 //
 //	rem0te-action-sim -scan -wua wua.json [-registry registry.json]     posture, as patch-scan writes it
 //	    [-state DIR -rustdesk-id ID -secret S]                          ...signed with DIR's device key (v0.34)
@@ -86,6 +86,11 @@
 // STATE.json is a simulated servicing stack (servicing.go): the packages
 // DISM would list and what their manifests say, and what a removal does.
 // Every removal asked for is appended to its "calls".
+//
+// Removable storage (0.267, windows.storage.removable): -removable
+// STATE.json is a simulated Removable Storage Access registry (removable.go):
+// the policy values, an MDM's settings and the local GPO's entries, and what a
+// write does. Every write is appended to its "calls".
 //
 // Revocation (v0.36): -portal HOST:PORT fetches the approval signer's signed
 // revocation statement from that portal's relay with the agent's own code
@@ -413,6 +418,7 @@ func main() {
 	ackWait := flag.Duration("ack-wait", 30*time.Second, "how long windows.agent.remove waits for the starting report to be acknowledged")
 	ackPoll := flag.Duration("ack-poll", 200*time.Millisecond, "how often it looks")
 	servicingPath := flag.String("servicing", "", "simulated servicing stack (0.252, windows.update.uninstall)")
+	removablePath := flag.String("removable", "", "simulated Removable Storage Access registry (0.267, windows.storage.removable)")
 	flag.Parse()
 
 	fail := func(err error) {
@@ -602,6 +608,13 @@ func main() {
 		}
 		o.Servicing = simServicing{servicing}
 	}
+	var removable *removableState
+	if *removablePath != "" {
+		if removable, err = loadRemovable(*removablePath); err != nil {
+			fail(err)
+		}
+		o.Storage = simRemovable{removable}
+	}
 	// v0.36: the revocation statement, either fetched through the agent's own
 	// code from the portal's relay or given as a file (a test's forgery).
 	switch {
@@ -626,6 +639,9 @@ func main() {
 	}
 	if servicing != nil {
 		saveServicing(*servicingPath, servicing)
+	}
+	if removable != nil {
+		saveRemovable(*removablePath, removable)
 	}
 	_ = os.WriteFile(sf, []byte(p.state), 0o600)
 	out, _ := json.Marshal(r)

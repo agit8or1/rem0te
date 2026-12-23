@@ -59,8 +59,16 @@
  * schedule card, the policy editor with the owner's template, and the
  * maintenance calendar, with axe in every combination.
  *
+ * 0.264: third-party application patching (thirdPartyUi): a Windows device's
+ * Third-party applications card (update available, current, unknown in words,
+ * no Update button without an approval signer) and Patching → Third-party
+ * updates with its devices and setting editor, with axe in every combination.
  * 0.261: Linux reboots, restarts, rings and the reboot policy (linuxRebootsUi;
  * renamed at integration from linuxMaintenanceUi, which 0.260 also named).
+ * 0.266 (§269): remediation rules (autoRemediationUi): Automation → Remediation
+ * rules with the customer's switch and a rule, no New rule while the approval
+ * signer cannot take one, the rule's page with its attempts in words, and the
+ * alert detail's Automatic remediation section; axe on each.
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -318,6 +326,8 @@ function startApi({ standalone = false } = {}) {
     // Nothing in the background acts on this database while the browser looks at it.
     MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', AUDIT_SEALER: 'off',
     RETENTION_SWEEP: 'off', REPORT_SCHEDULE_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', WINGET_INDEX_SWEEP: 'off', WARRANTY_SWEEP: 'off', BACKUP_SYNC_SWEEP: 'off', AUTOMATION_SWEEP: 'off', RESTART_WINDOW_SWEEP: 'off',
+    // 0.264: the third-party patching sweep.
+    THIRD_PARTY_SWEEP: 'off',
     // 0.116: the bounded-retry sweep.
     ACTION_RETRY_SWEEP: 'off',
     INTEGRATION_REQUEST_SWEEP: 'off',
@@ -2514,6 +2524,65 @@ async function seedFeatureUpgrades(f) {
   return f.fu;
 }
 
+/**
+ * 0.265 (mon.event-log-search, §268): Monitoring → Event log search as the
+ * owner of business A. Stored records only: two events a monitor received on
+ * A's main device and one on a B device (never shown to A's owner). Proves
+ * the server's statement is drawn as sent, the rows, a filter by event id,
+ * the level drawn as a StatusBadge word, the device link, and axe on the page
+ * with results. Reads only; the export buttons are not pressed here (the API
+ * suite proves the export and its audit).
+ */
+async function seedEventLogSearch(f) {
+  if (f.els) return f.els;
+  const now = Date.now();
+  const bDev = await prisma.endpoint.findFirst({ where: { customerId: f.B.id }, select: { id: true } });
+  const mk = (endpointId, customerId, o) => prisma.monitorEventFingerprint.create({ data: {
+    endpointId, customerId, tenantId: f.tenant.id, ruleKey: 'event-log-errors', fingerprint: createHash('md5').update(`${TAG}-els-${o.eventId}-${endpointId}`).digest('hex'),
+    log: o.log, provider: o.provider, eventId: o.eventId, level: o.level, class: 'UNKNOWN', basis: 'level', classifierVersion: 1,
+    sample: { eventId: o.eventId, level: o.level, provider: o.provider, message: o.message, at: new Date(now - 3600_000).toISOString() },
+    firstSeenAt: new Date(now - 86_400_000), lastSeenAt: new Date(now - 3600_000), seen: o.seen ?? 1,
+  } });
+  await mk(f.main.id, f.A.id, { log: 'System', provider: 'disk', eventId: 7, level: 2, message: `${TAG} The device has a bad block`, seen: 4 });
+  await mk(f.main.id, f.A.id, { log: 'Application', provider: 'Application Error', eventId: 1000, level: 3, message: `${TAG} Faulting application name: app.exe` });
+  if (bDev) await mk(bDev.id, f.B.id, { log: 'System', provider: 'birch-only', eventId: 6008, level: 2, message: `${TAG} Birch only event` });
+  f.els = { bDev };
+  return f.els;
+}
+
+async function eventLogSearchUi(browser, f, vp, theme, label) {
+  await seedEventLogSearch(f);
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, event log search)`, theme);
+    await go(page, '/event-logs');
+    const st = page.getByTestId('els-statement');
+    await st.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/does not collect whole event logs/.test(await st.innerText().catch(() => '')), `${label}: the page draws the server's statement of what is (and is not) searched`, await st.innerText().catch(() => '(missing)'));
+    const rows = page.getByTestId('els-row');
+    await rows.first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const seen = await rows.evaluateAll((els) => els.map((el) => ({ ep: el.dataset.endpoint, id: el.dataset.eventId, src: el.dataset.source, text: el.textContent })));
+    const mine = seen.filter((r) => r.text.includes(TAG));
+    check(mine.length === 2 && mine.every((r) => r.ep === f.main.id && r.src === 'monitored') && !seen.some((r) => /Birch only event/.test(r.text)),
+      `${label}: the owner sees A's two stored events and never B's`, JSON.stringify(mine.map((r) => [r.ep === f.main.id, r.id, r.src])));
+    const bad = page.locator(`[data-testid="els-row"][data-event-id="7"]`).filter({ hasText: TAG });
+    check(/Error/.test(await bad.innerText().catch(() => '')) && /Seen 4 times/.test(await bad.innerText().catch(() => '')) && await bad.getByRole('link').count() === 1,
+      `${label}: a row says its level in a word, how often the monitor saw it, and links its device`, (await bad.innerText().catch(() => '')).slice(0, 300));
+    await page.getByLabel('Event ID').fill('1000');
+    await page.getByTestId('els-run').click();
+    await page.waitForFunction((t) => { const r = [...document.querySelectorAll('[data-testid="els-row"]')].filter((x) => x.textContent.includes(t)); return r.length === 1 && r[0].dataset.eventId === '1000'; }, TAG, { timeout: 15_000 }).catch(() => {});
+    const after = await rows.evaluateAll((els, t) => els.filter((el) => el.textContent.includes(t)).map((el) => el.dataset.eventId), TAG);
+    check(JSON.stringify(after) === JSON.stringify(['1000']), `${label}: filtering by event id 1000 leaves that event alone`, JSON.stringify(after));
+    check(await page.getByTestId('els-export').getByRole('button').count() === 2, `${label}: CSV and JSON export are offered`);
+    await page.mouse.move(0, 0).catch(() => {});
+    const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the event log search with results`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${label} event log search`);
+    await shot(page, `${label}-event-log-search`);
+    await cleanCheck(page, `${label} event log search`);
+  } finally { await ctx.close(); }
+}
+
 async function featureUpgradesUi(browser, f, vp, theme, label) {
   const { ready, onTarget, active } = await seedFeatureUpgrades(f);
   const ctx = await newContext(browser, vp, theme);
@@ -2995,6 +3064,89 @@ async function appLifecycleUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.267 (§270, sec.removable-storage): the device's Removable storage card,
+ * in a business of its own so no other section's counts move. One Windows
+ * device whose newest security check read Deny_Write set by something other
+ * than Rem0te (read-only) under a policy requiring block (not compliant); one
+ * Windows device never read (unknown, never "allowed"); one Linux device (no
+ * card). The suite's stack has no approval signer, so the card says why it
+ * cannot be asked for and draws no request form; nothing is written.
+ */
+async function seedRemovableStorage(f) {
+  const B = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `RSU ${sfx} Removable` } });
+  created.businesses.push(B.id);
+  const ACTIONS = ['windows.update.uninstall@1', 'windows.storage.removable@1'];
+  const mk = (tag, extra = {}) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: B.id, name: `RSU-${sfx}-${tag}`, hostname: `rsu-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION',
+    updateChannel: 'signed', signedSeenAt: new Date(), agentActions: ACTIONS, agentVersion: '0.267.0', ...extra,
+  } });
+  const read = await mk('READ'), unread = await mk('UNREAD'), linux = await mk('LNX', { platform: 'Linux', osVersion: 'Ubuntu 24.04', updateChannel: null, agentActions: [] });
+  const set = (value) => ({ state: 'set', value });
+  const ids = ['denyAll', 'removableDisksRead', 'removableDisksWrite', 'removableDisksExecute', 'cdDvdRead', 'cdDvdWrite', 'cdDvdExecute', 'wpdRead', 'wpdWrite', 'tapeRead', 'tapeWrite', 'tapeExecute', 'floppyRead', 'floppyWrite', 'floppyExecute', 'mdmRemovableDiskDenyWrite', 'usbstorStart'];
+  const rs = { ...Object.fromEntries(ids.map((id) => [id, { state: 'nokey' }])), usbstorStart: set(3), removableDisksWrite: set(1) };
+  await prisma.diagnosticRun.create({ data: { endpointId: read.id, tenantId: f.tenant.id, customerId: B.id, key: 'security_baseline', status: 'COMPLETED', requestedById: null, expiresAt: new Date(), completedAt: new Date(),
+    result: { deviceControl: { reported: true, removableStorage: rs, appLocker: { read: false, collections: [], error: null }, appIdService: { read: false, status: null, startType: null, error: null }, codeIntegrity: { read: false, kernel: null, usermode: null, error: null } } } } });
+  const P = apiRequire(path.join(API_DIR, 'dist', 'security-center', 'policies.js'));
+  const doc = P.parseRevision({ schema: 1, settings: [{ control: 'win.removable_storage.blocked', value: 'required' }] }).doc;
+  const pol = await prisma.securityPolicy.create({ data: { id: randomBytes(12).toString('hex'), tenantId: f.tenant.id, customerId: B.id, name: `RSU block ${sfx}`, createdById: f.admin.id } });
+  await prisma.securityPolicyRevision.create({ data: { id: randomBytes(12).toString('hex'), policyId: pol.id, number: 1, document: doc, digest: P.digestOf(doc), reason: 'no USB drives here', createdById: f.admin.id } });
+  await prisma.securityPolicyAssignment.create({ data: { id: randomBytes(12).toString('hex'), policyId: pol.id, tenantId: f.tenant.id, customerId: B.id, scopeKind: 'customer', startedAt: new Date(), createdById: f.admin.id } });
+  return { business: B, read, unread, linux, policy: pol };
+}
+
+async function removableStorageUi(browser, f, vp, theme, label) {
+  const r = f.rsu;
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} removable storage`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, removable storage)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    await go(page, `/endpoints/${r.read.id}?tab=security`);
+    const card = page.getByTestId('removable-storage');
+    await card.getByTestId('removable-storage-state').waitFor({ timeout: 20_000 }).catch(() => {});
+    await settled(page);
+    const api = await apiGet(`/endpoints/${r.read.id}/removable-storage`);
+    const state = card.getByTestId('removable-storage-state');
+    check(await state.getAttribute('data-mode').catch(() => null) === 'read_only' && await state.getAttribute('data-managed').catch(() => null) === 'other' && api?.report?.mode === 'read_only',
+      `${L}: the card shows what the API read: read-only, set by something other than Rem0te`, JSON.stringify(api?.report));
+    const text = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Now: Read-only/.test(text) && /Set by something other than Rem0te/.test(text) && /Removable disks \(USB drives, memory cards\): read Not set, write Denied/.test(text), `${L}: in words: the mode, who set it and each class`, text.slice(0, 400));
+    const pol = card.getByTestId('removable-storage-policy');
+    check(await pol.getAttribute('data-compliance').catch(() => null) === 'not_compliant' && /requires Block/.test(await pol.innerText().catch(() => '')) && /never applied on its own/.test(await pol.innerText().catch(() => '')),
+      `${L}: the policy's requirement and Not compliant, and that a policy is never applied on its own`, await pol.innerText().catch(() => ''));
+    const blocked = card.getByTestId('removable-storage-blocked');
+    check(api?.offered === true && api.possible === false && await blocked.isVisible().catch(() => false) && (await blocked.innerText().catch(() => '')).includes(api.reason ?? '\u0000'),
+      `${L}: offered but not possible here, with the server's own reason`, JSON.stringify({ possible: api?.possible, reason: api?.reason }));
+    check(await card.getByTestId('removable-storage-form').count() === 0 && await card.getByTestId('removable-storage-apply-policy').count() === 0 && await card.getByTestId('removable-storage-restore').count() === 0,
+      `${L}: nothing is drawn that cannot work: no form, no apply, no restore`);
+    await axe('the device\'s Removable storage card');
+    if (vp === 'phone') await noSideScroll(page, `${L} card`);
+    await shot(page, `${label}-removable-storage`);
+    await cleanCheck(page, `${L} card`);
+
+    await go(page, `/endpoints/${r.unread.id}?tab=security`);
+    await page.getByTestId('removable-storage-unread').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/never assumed allowed/.test(await page.getByTestId('removable-storage-unread').innerText().catch(() => '')) && await page.getByTestId('removable-storage-state').count() === 0,
+      `${L}: a device never read says unknown, never allowed`);
+    await axe('an unread device\'s Removable storage card');
+
+    await go(page, `/endpoints/${r.linux.id}?tab=security`);
+    await settled(page);
+    check(await page.getByTestId('removable-storage').count() === 0, `${L}: a Linux device has no card`);
+    check(writes.length === 0, `${L}: looking writes nothing`, writes.join(', '));
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
  * 0.255.1 (pm.user-deferral-browser-test): notices to the person at the
  * device and their deferrals (0.253, §254), in a business of its own so no
  * other section's counts move. One device with three notices from one
@@ -3171,6 +3323,118 @@ async function userNoticesUi(browser, f, vp, theme, label) {
  * are put back at the start of each combination, so every combination sees
  * the same state.
  */
+/**
+ * 0.264 (§267): third-party application patching. One customer (TP) with
+ * third-party patching on (Firefox manual, Chrome excluded, a weekly
+ * window), a Windows device with Firefox 128.0 and Chrome 131.0.1, and one
+ * whose inventory is 20 days old. The winget index rows (Firefox 130.0,
+ * Chrome 131.0.1) are put in and taken out by each combination. This stack
+ * has no approval signer, so no Update button may be drawn: the device card
+ * must say why in words instead.
+ */
+async function seedThirdParty(f) {
+  const T = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `TP ${sfx} Apps` } });
+  created.businesses.push(T.id);
+  const mk = async (tag, software, at) => {
+    const e = await prisma.endpoint.create({ data: {
+      tenantId: f.tenant.id, customerId: T.id, name: `TP-${sfx}-${tag}`, hostname: `tp-${tag.toLowerCase()}-${sfx}`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+      status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', ipAddress: '10.40.0.8', agentVersion: '0.264.0',
+    } });
+    await prisma.endpointInventory.create({ data: { endpointId: e.id, collectedAt: at, osArch: '64-bit', software, softwareCount: software.length } });
+    return e;
+  };
+  const sw = (name, version, key) => ({ name, version, publisher: null, key, view: '64' });
+  const win = await mk('WIN', [sw('Mozilla Firefox (x64 en-US)', '128.0', 'Mozilla Firefox 128.0 (x64 en-US)'), sw('Google Chrome', '131.0.1', 'Google Chrome')], new Date());
+  const stale = await mk('STALE', [sw('Mozilla Firefox (x64 en-US)', '128.0', 'Mozilla Firefox 128.0 (x64 en-US)')], new Date(Date.now() - 20 * 86_400_000));
+  await prisma.thirdPartyPatchSetting.create({ data: {
+    customerId: T.id, tenantId: f.tenant.id, enabled: true, defaultMode: 'manual', apps: { 'google-chrome': { mode: 'excluded' } }, ringDays: 0,
+    window: { days: ['sat'], start: '22:00', end: '04:00', timezone: 'UTC' }, updatedById: f.admin.id,
+  } });
+  return { business: T, win, stale };
+}
+
+async function thirdPartyUi(browser, f, vp, theme, label) {
+  const x = f.tp;
+  const L = `${label} third-party`;
+  const rows = [{ packageId: 'Mozilla.Firefox', name: 'Mozilla Firefox', publisher: 'mozilla', moniker: 'firefox', latestVersion: '130.0' },
+    { packageId: 'Google.Chrome', name: 'Google Chrome', publisher: 'google', moniker: 'chrome', latestVersion: '131.0.1' }];
+  const had = new Set((await prisma.wingetPackage.findMany({ where: { packageId: { in: rows.map((r) => r.packageId) } }, select: { packageId: true } })).map((r) => r.packageId));
+  const seeded = rows.filter((r) => !had.has(r.packageId));
+  await prisma.wingetPackage.createMany({ data: seeded });
+  const stateBefore = await prisma.wingetIndexState.findUnique({ where: { id: 1 } });
+  await prisma.wingetIndexState.upsert({ where: { id: 1 }, create: { id: 1, refreshedAt: new Date(), packages: 2 }, update: { refreshedAt: new Date() } });
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, third-party updates)`, theme);
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    await go(page, `/endpoints/${x.win.id}?tab=patches`);
+    const card = page.getByTestId('third-party-device');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ff = card.locator('[data-testid="tp-device-app"][data-app="mozilla-firefox"]');
+    const ch = card.locator('[data-testid="tp-device-app"][data-app="google-chrome"]');
+    const ft = await text(ff), ct = await text(ch);
+    check(await ff.getAttribute('data-state') === 'update_available' && /128\.0/.test(ft) && /130\.0/.test(ft) && /Update available/.test(ft), `${L}: Firefox 128.0 against 130.0 is "Update available", in words`, ft.slice(0, 300));
+    check(await ch.getAttribute('data-state') === 'current' && /Current/.test(ct) && /Excluded/.test(ct), `${L}: Chrome is current, and its rule says excluded`, ct.slice(0, 300));
+    const buttons = (await card.getByRole('button').allInnerTexts()).map((b) => b.trim());
+    check(!buttons.includes('Update') && !buttons.includes('Update in the window'), `${L}: with no approval signer on this server, no Update button is drawn`, JSON.stringify(buttons));
+    const why = await text(ff.getByTestId('tp-why-not'));
+    check(why.length > 20 && !/undefined|null/.test(why), `${L}: the row says why it cannot be updated, in words`, why);
+    const counts = await text(card.getByTestId('tp-device-counts'));
+    check(/1 update available/.test(counts) && /1 current/.test(counts) && /0 unknown/.test(counts), `${L}: the counts keep unknown apart`, counts);
+    await axe('the device\'s third-party applications');
+    await shot(page, `${label}-third-party-device`);
+    await cleanCheck(page, `${L} device`);
+
+    await go(page, `/endpoints/${x.stale.id}?tab=patches`);
+    const sc = page.getByTestId('third-party-device');
+    await sc.waitFor({ timeout: 20_000 }).catch(() => {});
+    const sf = sc.locator('[data-testid="tp-device-app"][data-app="mozilla-firefox"]');
+    const st = await text(sf);
+    check(await sf.getAttribute('data-state') === 'unknown' && /Unknown/.test(st) && /more than 14 days old/.test(st), `${L}: a 20-day-old inventory is Unknown, and says why`, st.slice(0, 300));
+    check(/0 current/.test(await text(sc.getByTestId('tp-device-counts'))), `${L}: unknown is never counted current`);
+    await axe('an unknown device\'s third-party applications');
+
+    await go(page, '/patching/third-party');
+    await page.locator('#tp-customer-pick').selectOption(x.business.id).catch(() => {});
+    await settled(page);
+    const cust = page.getByTestId('tp-customer');
+    await cust.waitFor({ timeout: 20_000 }).catch(() => {});
+    const state = await text(cust.getByTestId('tp-setting-state'));
+    check(/^On\./.test(state) && /Maintenance window/.test(state), `${L}: Patching → Third-party updates says the customer is on, with its window`, state);
+    const totals = await text(cust.getByTestId('tp-totals'));
+    check(/1 update available/.test(totals) && /1 current/.test(totals) && /1 unknown/.test(totals), `${L}: the customer's totals keep unknown apart`, totals);
+    const app = cust.locator('[data-testid="tp-app"][data-app="mozilla-firefox"]');
+    await app.getByRole('button', { name: 'Devices' }).click().catch(() => {});
+    const devs = cust.getByTestId('tp-app-devices');
+    await devs.waitFor({ timeout: 10_000 }).catch(() => {});
+    const dt = await text(devs);
+    check(/tp-win-/.test(dt) && /tp-stale-/.test(dt) && /Update available/.test(dt) && /Unknown/.test(dt), `${L}: Firefox's devices list each one's state`, dt.slice(0, 400));
+    check(!(await devs.getByTestId('tp-update-selected').isVisible().catch(() => false)) && (await text(devs.getByTestId('tp-device-problem').first())).length > 20, `${L}: no device here can take a plan, so Update selected is not drawn and the device says why`, await text(devs));
+    if (vp === 'phone') await noSideScroll(page, `${L} page before the editor`);
+    await axe('the customer\'s third-party updates');
+    await cust.getByTestId('tp-edit').click().catch(() => {});
+    const form = cust.getByTestId('tp-settings-form');
+    await form.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await form.isVisible().catch(() => false) && await form.getByTestId('tp-enabled').isChecked().catch(() => false) && (await form.getByTestId('tp-rule-google-chrome').inputValue().catch(() => '')) === 'excluded',
+      `${L}: Change opens the setting as stored (on, Chrome excluded)`);
+    check(await form.getByTestId('tp-save').isDisabled().catch(() => false), `${L}: Save needs a reason`);
+    await axe('the third-party setting editor');
+    if (vp === 'phone') await noSideScroll(page, `${L} page`);
+    await shot(page, `${label}-third-party-customer`);
+    await cleanCheck(page, `${L} page`);
+  } finally {
+    await ctx.close();
+    if (seeded.length) await prisma.wingetPackage.deleteMany({ where: { packageId: { in: seeded.map((r) => r.packageId) } } });
+    if (stateBefore) await prisma.wingetIndexState.update({ where: { id: 1 }, data: { refreshedAt: stateBefore.refreshedAt, packages: stateBefore.packages } });
+    else await prisma.wingetIndexState.deleteMany({ where: { id: 1 } });
+  }
+}
+
 async function seedLinuxUpdates(f) {
   const L = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `LX ${sfx} Linux` } });
   created.businesses.push(L.id);
@@ -3835,6 +4099,101 @@ async function sessionRecordingsUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.266 (§269): remediation rules. A rule and an alert with its attempts are
+ * written directly (this suite's API has no approval signer, so nothing can be
+ * proposed or approved here; e2e-auto-remediation proves that path). The list
+ * shows the customer's switch and the rule; New rule is not drawn while the
+ * signer cannot take one, and the page says why; the rule's page lists every
+ * attempt in words; the alert's detail shows its attempts. Nothing is asked of
+ * the server that changes anything. axe on each.
+ */
+async function autoRemediationUi(browser, f, vp, theme, label) {
+  const ruleId = randomBytes(16).toString('hex');
+  const now = Date.now();
+  await prisma.autoRemediationRule.deleteMany({ where: { customerId: f.A.id } });
+  await prisma.monitorAlert.deleteMany({ where: { endpointId: f.main.id, ruleKey: 'svc-spooler-ui' } });
+  const doc = {
+    schema: 'rem0te-remediation-rule/1', ruleId, name: `${TAG} Restart the spooler`, businessId: f.A.id, businessName: f.A.name,
+    trigger: { monitorKey: 'svc-spooler-ui', kinds: [], minSeverity: 'WARNING' }, scope: { kind: 'business' }, workstationsOnly: false,
+    task: { kind: 'service', params: { service: 'Spooler', displayName: 'Print Spooler', op: 'restart' } },
+    limits: { cooldownMinutes: 30, maxAttemptsPerAlert: 2, maxPerHour: 5, maxPerDevicePerDay: 4 }, verifyMinutes: 10,
+    createdAt: new Date(now - 3_600_000).toISOString(), expiresAt: new Date(now + 29 * 86_400_000).toISOString(),
+    createdBy: { userId: f.owner.id, name: 'UI owner' }, reason: 'The spooler stops after driver updates',
+  };
+  await prisma.autoRemediationRule.create({ data: {
+    id: ruleId, tenantId: f.tenant.id, customerId: f.A.id, name: doc.name, taskKind: 'service', monitorKey: 'svc-spooler-ui', document: doc, digest: 'd'.repeat(64),
+    status: 'ACTIVE', mode: 'live', approvalUrl: 'http://127.0.0.1:9/approve/remediation/none', approvals: [{ name: 'Olivia', role: 'approver', at: new Date(now - 3_000_000).toISOString() }, { name: 'Quinn', role: 'approver', at: new Date(now - 2_900_000).toISOString() }],
+    expiresAt: new Date(doc.expiresAt), createdById: f.owner.id,
+  } });
+  const alert = await prisma.monitorAlert.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, endpointId: f.main.id, ruleKey: 'svc-spooler-ui', kind: 'SERVICE_STOPPED', dedupKey: `svc-spooler-ui|${f.main.id}|${sfx}`, severity: 'WARNING',
+    state: 'OPEN', title: `${f.main.name}: service Spooler is stopped`, detail: { service: 'Spooler', status: 'Stopped' }, firstSeenAt: new Date(now - 1_800_000), lastSeenAt: new Date(now - 60_000),
+  } });
+  const jobA = randomBytes(16).toString('hex'), jobB = randomBytes(16).toString('hex');
+  await prisma.autoRemediationAttempt.createMany({ data: [
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 0, state: 'dry_run', code: 'would_run', message: `Dry run: would restart the Windows service Spooler ("Print Spooler") on ${f.main.name} (attempt 1 of 2). Nothing was run.`, createdAt: new Date(now - 1_700_000) },
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 1, state: 'not_cleared', code: 'still_open', message: 'Remediation did not clear the alert: the monitor still reported the problem 10 minute(s) after the action.', jobId: jobA, resultAt: new Date(now - 1_500_000), verifyBy: new Date(now - 900_000), finishedAt: new Date(now - 890_000), createdAt: new Date(now - 1_600_000) },
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 2, state: 'not_cleared', code: 'still_open', message: 'Remediation did not clear the alert: the monitor still reported the problem 10 minute(s) after the action.', jobId: jobB, resultAt: new Date(now - 600_000), verifyBy: new Date(now - 60_000), finishedAt: new Date(now - 50_000), createdAt: new Date(now - 700_000) },
+    { ruleId, customerId: f.A.id, endpointId: f.main.id, alertId: alert.id, attempt: 0, state: 'escalated', code: 'escalated', message: `Automatic remediation tried 2 time(s) on ${f.main.name} and did not clear the alert. It is left for a person.`, createdAt: new Date(now - 40_000) },
+  ] });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} remediation`;
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, remediation)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() === 'POST' && /\/api\/v1\/automation\/remediation/.test(q.url())) writes.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    await go(page, '/automation/remediation');
+    const list = page.getByTestId('remediation-list');
+    await list.waitFor({ timeout: 20_000 }).catch(() => {});
+    const lt = await text(list);
+    check(lt.includes(`${TAG} Restart the spooler`) && /Approved/.test(lt) && /Live/.test(lt) && /0 cleared · 2 did not · 1 dry run/.test(lt), `${L}: the rule is listed with its standing, its mode and its attempts in words`, lt.slice(0, 400));
+    const sw = page.getByTestId('remediation-switch');
+    check(await sw.isVisible() && await sw.getAttribute('data-enabled') === '0' && /Off by default/.test(await text(sw)) && await page.getByTestId('remediation-turn-on').isVisible(), `${L}: the customer's switch says Off, off by default, and the owner may turn it on`, await text(sw));
+    check(await page.getByTestId('remediation-not-ready').isVisible() && (await page.getByTestId('remediation-new').count()) === 0, `${L}: with no approval signer, New rule is not drawn and the page says why`, await text(page.getByTestId('remediation-not-ready')));
+    await axe('the remediation rules list');
+    if (vp === 'phone') await noSideScroll(page, `${L} list`);
+    await cleanCheck(page, `${L} list`);
+
+    await go(page, `/automation/remediation/${ruleId}`);
+    const det = page.getByTestId('remediation-rule');
+    await det.waitFor({ timeout: 20_000 }).catch(() => {});
+    const dt = await text(det);
+    check(/Restart the Windows service Spooler/.test(dt) && /When the monitor "svc-spooler-ui" is open at warning severity or above/.test(dt) && /approved by Olivia, Quinn/.test(dt), `${L}: the rule's page says when, what and who approved it`, dt.slice(0, 500));
+    check(/remediation is off for/.test(await text(page.getByTestId('remediation-business-off'))), `${L}: it says the customer has automatic remediation off, so the rule does nothing`);
+    const at = await text(page.getByTestId('remediation-attempts'));
+    check(/Dry run: would have run/.test(at) && (at.match(/Did not clear the alert/g) ?? []).length === 2 && /Left for a person/.test(at) && /#1/.test(at) && /#2/.test(at), `${L}: every attempt is listed, each state a word`, at.slice(0, 600));
+    check(await page.getByTestId('remediation-dry-run').isVisible() && await page.getByTestId('remediation-revoke').isVisible(), `${L}: the owner may switch it back to a dry run or revoke it`);
+    await axe('a remediation rule');
+    await page.getByTestId('remediation-revoke').click();
+    check(await page.getByTestId('remediation-revoke-confirm').isDisabled(), `${L}: revoking needs a reason first`);
+    await axe('the revoke prompt');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    if (vp === 'phone') await noSideScroll(page, `${L} rule`);
+    await cleanCheck(page, `${L} rule`);
+
+    await go(page, `/alerts?alert=${alert.id}`);
+    const sect = page.getByTestId('alert-remediation');
+    await sect.waitFor({ timeout: 20_000 }).catch(() => {});
+    const st = await text(sect);
+    check(/Automatic remediation/.test(st) && /Left for a person/.test(st) && /never because the action finished/.test(st) && st.includes(`${TAG} Restart the spooler`), `${L}: the alert's detail lists its attempts and the rule`, st.slice(0, 400));
+    await axe('the alert\'s automatic remediation');
+    check(writes.length === 0, `${L}: nothing was asked of the server`, writes.join(', '));
+    await shot(page, `${label}-remediation`);
+    await cleanCheck(page, `${L} alert`);
+  } finally {
+    await ctx.close();
+    await prisma.autoRemediationRule.deleteMany({ where: { id: ruleId } });
+    await prisma.monitorAlert.deleteMany({ where: { id: alert.id } });
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -4478,6 +4837,7 @@ async function combo(browser, f, vp, theme) {
       const page = await signIn(c, f.admin.email, label, theme);
       await effectivePermissionsUi(page, f, vp, theme, label);
       await installDetectUi(page, f, vp, theme, label);
+      await localAiUi(page, f, vp, theme, label);
     } finally { await c.close(); }
     return;
   }
@@ -4499,10 +4859,14 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'event-logs') { await eventLogSearchUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=reason-prompts (debugging, 0.249): only the patching reason dialogs; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'reason-prompts') { await reasonPromptsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=end-of-support (debugging, 0.253.1): only the End of support view, its exports, the schedule form and the device card; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'end-of-support') { await appLifecycleUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=removable-storage (debugging, 0.267): only the device's Removable storage card; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'removable-storage') { await removableStorageUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
@@ -4511,6 +4875,10 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'linux-maintenance') { await linuxMaintenanceUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=recordings (debugging, 0.262): only session recording's settings card, list, device section and player; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'recordings') { await sessionRecordingsUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=third-party (debugging, 0.264): only the device's third-party card and Patching → Third-party updates; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'third-party') { await thirdPartyUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -4590,14 +4958,18 @@ async function combo(browser, f, vp, theme) {
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
+    await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
     await appLifecycleUi(browser, f, vp, theme, label);
+    await removableStorageUi(browser, f, vp, theme, label);
     await userNoticesUi(browser, f, vp, theme, label);
     await linuxUpdatesUi(browser, f, vp, theme, label);
     await linuxPackagesUi(browser, f, vp, theme, label);
     await linuxMaintenanceUi(browser, f, vp, theme, label);
     await linuxRebootsUi(browser, f, vp, theme, label);
     await sessionRecordingsUi(browser, f, vp, theme, label);
+    await thirdPartyUi(browser, f, vp, theme, label);
+    await autoRemediationUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
@@ -4618,6 +4990,7 @@ async function combo(browser, f, vp, theme) {
     await remoteAccessUi(page, f, vp, theme, label);
     await effectivePermissionsUi(page, f, vp, theme, label);
     await installDetectUi(page, f, vp, theme, label);
+    await localAiUi(page, f, vp, theme, label);
     await updatesPageUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
     if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
@@ -5354,7 +5727,7 @@ async function seedTools(f) {
   created.businesses.push(D.id);
   const ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1',
     'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1',
-    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1'];
+    'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1'];
   const mk = async (suffix, extra) => {
     const e = await prisma.endpoint.create({ data: {
       tenantId: f.tenant.id, customerId: D.id, name: `TLS-${sfx}-${suffix}`, hostname: `tls-${sfx}-${suffix.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
@@ -8490,6 +8863,56 @@ async function installDetectUi(page, f, vp, theme, label) {
 }
 
 /**
+ * 0.263 (§266): Administration → AI's Local AI servers card, always there
+ * for a Platform Admin; the Customers card drawn only once a provider is
+ * configured (nothing that cannot work is drawn); axe on both states. The
+ * configured state is written straight to the database for this section
+ * (Ollama on a listed 127.0.0.2 endpoint, switched off, so no other section
+ * sees an Ask AI button) and removed afterwards. Nothing is sent to a model.
+ */
+async function localAiUi(page, f, vp, theme, label) {
+  await go(page, '/settings/ai');
+  await page.getByTestId('ai-local-endpoints').waitFor({ timeout: 15_000 }).catch(() => {});
+  const card = await page.getByTestId('ai-local-endpoints').innerText().catch(() => '');
+  check(/Local AI servers/.test(card) && /No local AI servers are listed/.test(card) && /metadata/.test(card), `${label}: Local AI servers is offered, empty, and says metadata addresses are always refused`, card.slice(0, 300));
+  check(await page.getByLabel('Server address').count() === 1 && await page.getByLabel('Name').count() >= 1, `${label}: its fields are labelled`);
+  check(await page.getByTestId('ai-customer-policy').count() === 0, `${label}: with no provider configured, no Customers card is drawn`);
+  const port = 4799;
+  const ep = await prisma.aiLocalEndpoint.create({ data: { scheme: 'http', host: '127.0.0.2', port, addresses: ['127.0.0.2'], label: `${TAG} GPU box`, createdById: f.admin.id } });
+  await prisma.aiSettings.create({ data: { id: 'singleton', enabled: false, provider: 'ollama', model: 'llama3.1:8b', baseUrl: `http://127.0.0.2:${port}`, authStyle: 'bearer', updatedById: f.admin.id } });
+  await prisma.aiCustomerPolicy.create({ data: { customerId: f.B.id, enabled: false, updatedById: f.admin.id } });
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await hydrated(page); await settled(page);
+    await page.getByTestId('ai-customer-policy').waitFor({ timeout: 15_000 }).catch(() => {});
+    const list = await page.getByTestId('ai-local-endpoints').innerText().catch(() => '');
+    check(list.includes(`http://127.0.0.2:${port}`) && /in use/.test(list) && /resolves only to 127\.0\.0\.2/.test(list), `${label}: the listed endpoint shows its origin, its addresses and that the provider uses it`, list.slice(0, 300));
+    const pol = await page.getByTestId('ai-customer-policy').innerText().catch(() => '');
+    check(pol.includes(f.A.name) && pol.includes(f.B.name) && /AI off/.test(pol) && /AI on/.test(pol), `${label}: Customers lists each customer with AI on or off in words`, pol.slice(0, 300));
+    check(await page.getByLabel(`AI setting for ${f.B.name}`).inputValue().catch(() => '') === 'off' && await page.getByLabel(`AI setting for ${f.A.name}`).inputValue().catch(() => '') === 'inherit',
+      `${label}: Birch is set off, Acme inherits the default`);
+    check(await page.getByLabel('Ollama address').inputValue().catch(() => '') === `http://127.0.0.2:${port}`, `${label}: the provider form shows the Ollama address`);
+    // axe on the configured state, a different page state from the one go() scanned.
+    const key = `${page.context().a11yCombo ?? 'other'} /settings/ai#configured`;
+    if (!A11Y_OFF && page.context().a11yCombo !== null && !(key in a11yObserved)) {
+      a11yObserved[key] = {};
+      const found = await scanPage(page).catch((e) => { check(false, `axe: ${key} could be scanned`, e.message); return null; });
+      if (found) {
+        a11yScans++;
+        for (const v of found) a11yObserved[key][v.id] = v.nodes;
+        if (!A11Y_WRITE) { const { problems } = compare(key, found, a11yBase); check(problems.length === 0, `axe: ${key} has no violation beyond the baseline`, problems.join('\n      ')); }
+      }
+    }
+    await noSideScroll(page, `${label} AI settings (configured)`);
+    await cleanCheck(page, `${label} AI settings (configured)`);
+  } finally {
+    await prisma.aiCustomerPolicy.deleteMany({ where: { customerId: f.B.id } });
+    await prisma.aiSettings.deleteMany({ where: { id: 'singleton' } });
+    await prisma.aiLocalEndpoint.deleteMany({ where: { id: ep.id } });
+  }
+}
+
+/**
  * 0.162 (§153): Settings → Security → Remote access. The server-wide policy
  * this suite allowed (lib/password-fallback.mjs), Managed Secure Access said
  * to be off, and the per-mode table: Legacy ends no session, MSA only once
@@ -9099,9 +9522,11 @@ async function main() {
   f.backups = await seedBackups(f);
   f.mdmSetup = await seedMdmSetup(f);
   f.eos = await seedAppLifecycle(f);
+  f.rsu = await seedRemovableStorage(f);
   f.un = await seedUserNotices(f);
   f.lx = await seedLinuxUpdates(f);
   f.lxp = await seedLinuxPackages(f);
+  f.tp = await seedThirdParty(f);
   if (process.env.UI_HOLD === '1') {
     // Debugging only: leave the stack and fixtures up until interrupted.
     console.log(`  holding: ${WEB}  admin ${f.admin.email} / owner ${f.owner.email}  password in UI_HOLD_PW_FILE`);

@@ -19,6 +19,7 @@ import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DelegationService } from './delegation.service';
+import { customerAiPolicy } from '../ai/customer-policy';
 import { loadTrust, type Peer } from './peers';
 import { aggregate, endpointEvidence, injectionFlags, ticketSegments, type EvidenceItem, type ParsedRun, type Segment } from './analysis';
 import { infer, GatewayError } from './gateway.client';
@@ -235,6 +236,10 @@ export class IntegrationWorkerService implements OnModuleDestroy {
     if (access.customerId !== job.customerId) return { ok: false, code: 'ACTOR_REVOKED', message: 'Mapping now points at a different business' };
     if (await activePause(this.prisma, 'integration', job.customerId)) {
       return { ok: false, code: 'CONTAINED', message: 'Integration jobs are paused for this business; submit again once the pause is lifted.' };
+    }
+    // 0.263 (§266): AI off for this business sends nothing to any model, ClientSt0r's included.
+    if (!(await customerAiPolicy(this.prisma, job.customerId)).allowed) {
+      return { ok: false, code: 'AI_OFF_FOR_CUSTOMER', message: 'AI is switched off for this business in Rem0te; nothing was sent for analysis.' };
     }
     if (job.endpointId) {
       try { await this.delegation.assertEndpoint(access.actor, job.endpointId); } catch {

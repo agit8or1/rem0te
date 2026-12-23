@@ -7,10 +7,10 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
 import { GroupMembershipService } from '../group-policy/membership.service';
-import { controlById, effectiveAuthority, effectiveStatus } from './controls';
+import { controlById, detectAuthority, effectiveAuthority, effectiveStatus } from './controls';
 import { assessedPlatform } from './posix-facts';
 import {
-  ASSIGNMENT_SCOPES, AUTHORITY_SETTINGS, DEFAULT_AUTHORITY, DEVICE_COMPLIANCE, DEVICE_TYPES, OS_VALUES, POLICY_MODES, REVISION_PROBLEM_TEXT, REVISION_SCHEMA, SCOPE_WORDS, SETTING_VALUES,
+  ASSIGNMENT_SCOPES, AUTHORITY_SETTINGS, STORAGE_CHOICE, STORAGE_CHOICE_MODE, DEFAULT_AUTHORITY, DEVICE_COMPLIANCE, DEVICE_TYPES, OS_VALUES, POLICY_MODES, REVISION_PROBLEM_TEXT, REVISION_SCHEMA, SCOPE_WORDS, SETTING_VALUES,
   assignmentApplies, authorityCompliance, cleanName, cleanReason, controlCompliance, deviceCompliance, deviceTypeOf, digestOf, effectivePolicy, parseRevision, settableControls, settingsOfPolicy, tally,
   type AssignmentFacts, type AssignmentScope, type AuthorityJudgement, type DeviceCompliance, type DeviceFacts, type EffectivePolicy, type FindingFacts, type OsValue, type PolicyFacts,
   type RevisionDoc,
@@ -580,6 +580,22 @@ export class SecurityPoliciesService {
     });
     const fails = rows.filter((r) => { const c = controlById(r.controlId); return !!c && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
     const held = await this.exceptions.holdingFor(fails, now);
+    // 0.267 (§270): a policy-only control (removable storage's modes) is judged here, from each device's newest
+    // completed security_baseline, and never stored. No baseline is no finding: unknown, never compliant.
+    const policyOnly = controlIds.map((id) => controlById(id)).filter((c): c is NonNullable<typeof c> => !!c?.policyOnly);
+    if (policyOnly.length) {
+      const runs = await this.prisma.diagnosticRun.findMany({
+        where: { endpointId: { in: endpointIds }, key: 'security_baseline', status: 'COMPLETED', completedAt: { not: null } },
+        orderBy: [{ endpointId: 'asc' }, { completedAt: 'desc' }], distinct: ['endpointId'], select: { endpointId: true, result: true, completedAt: true },
+      });
+      for (const run of runs) {
+        for (const c of policyOnly) {
+          const j = c.judge(run.result, run.completedAt!.toISOString());
+          const authority = c.authority ? detectAuthority(c.authority, run.result) : (j.managedBy ?? 'unknown');
+          out.set(`${run.endpointId}|${c.id}`, { status: j.status, checkedAt: run.completedAt!.getTime(), excepted: false, authority: withSignals(authority, signals.get(run.endpointId) ?? NO_SIGNALS) });
+        }
+      }
+    }
     for (const r of rows) {
       const c = controlById(r.controlId);
       out.set(`${r.endpointId}|${r.controlId}`, {
@@ -634,6 +650,32 @@ export class SecurityPoliciesService {
     const per = this.judgeControls(ep.id, device.os, eff, findings, now);
     const states = new Map(eff.policies.map((p) => [p.id, { state: deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!.compliance)), revision: p.revision }]));
     return { tenantId: ep.tenantId, customerId: ep.customerId, states };
+  }
+
+  /**
+   * 0.267 (sec.removable-storage, §270): the removable-storage mode the
+   * effective security policy requires on one device, and its compliance
+   * now; null when no policy here names one, and a conflict said as one.
+   * No reader check here: the caller (RemovableStorageService) has scoped the
+   * device and decides who may see it. Nothing is applied: a person asks for
+   * the mode through windows.storage.removable, as a plan.
+   */
+  async storageRequirement(endpointId: string, now = Date.now()): Promise<{ state: 'set' | 'conflict'; mode: 'block' | 'read_only' | 'allow' | null; controlId: string | null; policy: { id: string; name: string } | null; compliance: string; reason: string } | null> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, tenantId: true, customerId: true, siteId: true, platform: true, deviceClass: true } });
+    if (!ep?.customerId) return null;
+    const { policies, assignments, groupIds } = await this.policyFacts([ep.customerId], now);
+    const membership = groupIds.length ? await this.groups.snapshot(groupIds, [ep.id]) : null;
+    const device = this.deviceFactsOf(ep, membership ? membership.groupsOf(ep.id) : new Set());
+    const eff = effectivePolicy(device, policies, assignments);
+    const named = eff.settings.filter((x) => (STORAGE_CHOICE as readonly string[]).includes(x.controlId) && (x.state === 'conflict' || x.value === 'required'));
+    if (!named.length) return null;
+    const conflict = named.find((x) => x.state === 'conflict');
+    if (conflict) return { state: 'conflict', mode: null, controlId: null, policy: null, compliance: 'conflict', reason: conflict.reason };
+    const x = named[0];
+    const findings = await this.findingFacts([ep.id], [x.controlId], now, await readManagementSignals(this.prisma, [ep.id], now));
+    const j = this.judgeControls(ep.id, device.os, { ...eff, settings: [x] }, findings, now).get(x.controlId)!;
+    const won = x.candidates.find((c) => c.outcome === 'won')!;
+    return { state: 'set', mode: STORAGE_CHOICE_MODE[x.controlId as (typeof STORAGE_CHOICE)[number]], controlId: x.controlId, policy: { id: won.policyId, name: won.policyName }, compliance: j.compliance, reason: x.reason };
   }
 
   private deviceFactsOf(e: { id: string; customerId: string | null; siteId: string | null; platform: string | null; deviceClass: string }, groupIds: ReadonlySet<string>): DeviceFacts {

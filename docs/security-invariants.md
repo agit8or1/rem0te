@@ -278,7 +278,12 @@ The one call site is `ai/client.ts`, through `common/safe-https.ts`'s
 `safePost`: a public DNS name, resolved and judged on every call, connected to
 the checked address with SNI, certificates verified, redirects refused, 60 s
 and a size cap; plain http only to 127.0.0.1 under `NODE_ENV=test`
-(`testLoopbackAllowed`, which is the only way `AI_TEST_BASE_URL` is read). The
+(`testLoopbackAllowed`, which is the only way `AI_TEST_BASE_URL` is read).
+From 0.263 a base URL whose exact scheme, host and port a Platform Admin
+listed as a local AI endpoint goes through `common/safe-listed.ts`'s
+`safeListedPost` instead, under §266's narrower rule (metadata, link-local and
+unspecified never, every resolved address one the entry lists, connected to
+the checked address); one that is not listed obeys this rule unchanged. The
 key is AES-256-GCM (`common/secret-box.ts`, purpose `rem0te-ai-key-v1`), is in
 no response, audit row or log line (nothing in `ai/` logs), and only its last
 four characters are kept in the clear; a changed provider, base URL or auth
@@ -9696,5 +9701,249 @@ Tested by the Go tests (`internal/recording`, `internal/tray`), by
 `unit-session-recording.mjs` (CI; it verifies the Go agent's own vector) and
 `e2e-session-recording.mjs` (`run-e2e.sh`, a simulated agent).
 **No real Windows computer has captured a frame or shown the notice; the lab job that would (`agent-lab-windows-recording`) is written and has not run.**
+
+
+§266 (0.263) is local AI, the Ollama provider and AI per customer
+(`in.ai-local`, `in.ai-ollama`, `in.ai-customer-policy`). It adds a second,
+narrower door beside §41's public rule and leaves that rule as it was: a
+custom base URL that is not listed must still be https on a public DNS name,
+every address public. **The list.** Under Administration → AI a Platform
+Admin lists a local endpoint as an exact scheme (http or https), host and
+port (`common/safe-listed.ts` `checkListing`). A host given as an IP address
+lists only itself; a host given as a name lists the one to eight addresses
+it may resolve to. Every address must be loopback (127/8, ::1) or private
+(RFC 1918, 100.64/10, fc00::/7). **Never, listed or not:** cloud metadata
+(169.254.169.254, 169.254.170.2, 100.100.100.200, 192.0.0.192, AWS's
+fd00:ec2::/32, and each in IPv4-mapped spellings), metadata names
+(`metadata.google.internal` and others), link-local, 0.0.0.0, ::, multicast,
+reserved and public addresses; 0211's CHECK refuses the commonest by text as
+well. Adding needs fresh authentication naming `ai.settings`; removing never
+does; each add and remove is written with its `AI_LOCAL_ENDPOINT_*` row in one
+transaction, or not at all (503 `AUDIT_UNAVAILABLE`). **On save** a base URL
+is local only when `matchListed` finds its exact origin; otherwise
+`checkPublicHttpsUrl` decides, as before. **On every call** the listing is
+read again (removing it stops the provider at once), `safeListedPost` checks
+the URL is still the entry's origin, resolves the name, requires every
+returned address to be one the entry lists and still pass
+`checkLocalAddress`, and connects to that checked address with the name kept
+for the Host header and, for https, SNI and certificate verification: DNS
+rebinding gets nothing. Redirects refused, §41's 60 s and 256 KB, no pooling.
+Only `ai/` imports it, and only `ai/client.ts` sends through it. **Ollama** is one more provider in
+`ai/providers.ts`: its native `POST {base}/api/chat` with `stream: false` and
+`options.num_predict`, no key unless one is given (then Bearer). Its prompt
+is §41's: the fixed system prompt and `redactForAi`'s payload, exactly as for
+a cloud provider. **AI per customer.** `AiCustomerPolicy` holds a customer's
+own on or off; with none, `AiSettings.customerDefault` (true, so an upgraded
+server behaves as before). `ai/customer-policy.ts` is asked before anything
+leaves on every AI path: Ask AI's explain (after scope and capability, before
+the budget, the cache and the provider; 403 `AI_OFF_FOR_CUSTOMER` and an
+`AI_REFUSED` row with ids only), its preview, the cached answer a ticket may
+include (none for that customer), the ClientSt0r device summary's gate
+(before the pause and the peer) and ClientSt0r ticket analysis's
+`revalidate` (before every paid call). Changes are Platform Admin only;
+switching AI on needs fresh authentication, switching it off never does; each
+change and its `AI_CUSTOMER_*` row are one transaction. Tested by
+`unit-local-ai.mjs` (CI; the pure checks and `safeListedPost` against a
+loopback stand-in) and `e2e-local-ai.mjs` (`run-e2e.sh`, ports 4741–4743: a
+loopback Ollama stand-in on 127.0.0.2; refusals of metadata, link-local, a
+public address and a non-listed private one; rebinding through `localhost`
+listed as 127.0.0.2; per-customer refusal with nothing sent).
+**No real Ollama server or self-hosted model has been called from this server; every test uses a loopback stand-in.**
+§267 (0.264) is third-party application patching (`pm.third-party-patching`;
+`docs/third-party-patching.md`). Windows only, over the curated catalog
+(§257). **Off by default.** Migration 0212 writes no row; a customer with no
+`ThirdPartyPatchSetting`, one switched off, or one that no longer validates
+(`readSettings`) is off for every application, and nothing is requested for
+it. Each application is `manual`, `auto` (after N days, 0 to 60) or
+`excluded`; the rest take the default (`manual` or `excluded`, so an include
+list is possible); `auto` needs a maintenance window. **Unknown is never
+current.** `assessApp` decides every unknown first (no inventory, an
+inventory more than 14 days old, a key rule over a keyless inventory, an
+unreadable version, no index or one more than 7 days old, a newest version
+the agent refuses, a rule this cannot compare) and only then compares the
+inventoried version with the winget index's newest; the counts keep unknown
+apart from current, and an unknown device is never updated (`STATE_UNKNOWN`).
+**One path.** A person's update names the version they saw; it must still be
+the index's newest (`LATEST_CHANGED`), and off, excluded, deferred, current
+and unknown are refused before anything is written. It is
+`SoftwareService.curatedUpdate`: the curated install path (scope, assignment,
+an agent of 0.255 or later for the publisher check, availability, the
+direct-mode check, the manifest read and SHA-256 pin, the business entry,
+`single` → `requestRing` → `createPlan`), so the approval signer, the
+actions pause, containment, blackouts, revocations and the agent's hash and
+Authenticode checks apply unchanged. Nothing in third-party patching creates
+a plan, writes an entry or signs. **Verified only by inventory.** An update
+is `verified` only when an inventory collected after the agent's result
+shows the new version; the agent's success alone is `awaiting_inventory`,
+and a later inventory without it is `not_verified`. **The sweep.**
+`THIRD_PARTY_SWEEP` (every `THIRD_PARTY_SWEEP_SECONDS`, default 300;
+`THIRD_PARTY_SWEEP=off` stops it) records when the server first saw each
+newest version, and for an `auto` application asks for an update only
+inside the customer's maintenance window with an hour left, never under a
+blackout, never in direct mode (the signer would sign at admission with no
+person, §58), as the setting's author with their present reach (who must
+still be able to change the customer's software catalog), for an online
+device whose version has been the newest for N days (plus ring days per
+patch policy ring), not deferred, with no plan of any kind at that version.
+Each attempt is claimed first (a unique row), at most three a version, an
+hour apart, and none once a plan exists: a failed automatic update waits for
+a person. It is the only caller that writes the customer's catalog entry
+without a fresh sign-in of its own (`standing`, still after `canEdit`): the
+setting was saved by its author with one (`software.catalog`), and every
+plan it asks for still waits for its approvers on the signer. Saving the
+setting needs Approve updates (`patching:approve`) and whoever may change
+the customer's software catalog, is revision-checked and is audited in the
+same transaction (`THIRD_PARTY_SETTINGS_CHANGED`, before and after); a
+deferral (1 to 90 days, a customer or one device) needs Approve updates and
+is audited when made and ended. Possible CVEs from the third-party feed are
+read through `VulnAppsService`'s own scoped reads (§140's reader list gains
+this service, disclosed) and shown as possible, never confirmed. Tested by
+`unit-third-party-patching.mjs` (CI) and `e2e-third-party-patching.mjs`
+(`run-e2e.sh`, the signer and the agent's executor with a stub winget).
+**No third-party application has been updated on a real Windows computer through this; every test is simulated.**
+
+§268 (0.265) is central event-log search (`mon.event-log-search`;
+`docs/event-log-search.md`). **Only what is stored, and never more than the
+device's own tab would show.** `GET /event-logs/search` and its `/export`
+read two stores the server already keeps, the events event-log monitors
+received (`MonitorEventFingerprint`) and the pages technicians fetched
+(`EndpointCommand` `EVENT_LOG_QUERY` results); nothing asks a device for
+anything and nothing is collected. Both routes need `computers:event_logs`,
+the capability that gates every per-device event-log read. The devices are
+`endpointVisibilityWhere` for the customer asked about (a customer id goes
+through `assertBusinessInScope` first, so another business's id is refused) AND `endpointRestrictionWhere` for
+`computers:event_logs` (a technician sees only the computers of grants that
+carry it) AND not archived; a group filter names a group of a customer the
+caller can address, its members computed by `GroupMembershipService` and
+intersected with the rest. Above 10,000 devices the search is refused, never
+cut. The stored rows are read in one parameterised query for exactly those
+device ids: every value a bound parameter, the text and provider filters
+escaped with `likeEscape` before `ILIKE`, and a JSON value cast only after a
+type and shape test, so a device-written sample cannot fail or widen the
+query. **Exports.** Rate-limited (10 a minute; the search 60), refused above
+`EXPORT_MAX_ROWS` (never cut), every CSV cell through `csvCell` (event text
+is device-written), and audited as `REPORT_EXPORTED` with `logOrFail` before
+the body leaves; the audit records ids, closed filters and counts, and free
+text (text, provider, tag) only as present or not. **Searches too** (owner
+decision 2026-12-22): every search request writes one `EVENT_LOG_SEARCHED`
+row (migration 0213 adds only the action) with `logOrFail` after the read and
+before the results leave, so a search whose record cannot be written is
+refused (503 `AUDIT_UNAVAILABLE`). Its meta is the row, total and device
+counts, the page and `auditFilters`: the same privacy rule as the export.
+Each page is its own request and its own row: one insert, nothing more. The page and the API say,
+in the server's one sentence (`STORED_STATEMENT`), that whole logs are not
+collected. Tested by `unit-event-log-search.mjs` (CI),
+`e2e-event-log-search.mjs` (`run-e2e.sh`: another customer, a Business User
+not given a computer, a technician whose grant lacks the capability) and the
+browser suite's `eventLogSearchUi` (axe).
+
+§269 (0.266) is automatic remediation (`au.remediation`;
+`docs/auto-remediation.md`). **A rule is a closed catalog action, never a
+command.** `actions/remediation-rule.ts` `RemediationTask` is a closed union
+of three: `windows.service.start@1` with `{service:"Spooler"}`,
+`windows.service.control@1` with a named service, its display name and `op`
+`start` or `restart` only (never stop, never a start type; the catalog's
+`serviceRefusal` refuses protected, Rem0te's own and RustDesk-stop services
+in the portal and in `validateRemediationDoc`), or `windows.script.run@1`
+of one allowlisted library version with fixed arguments. **Approved once, at
+the action's tier, on the signer.** The document goes to the approval signer
+(`POST /internal/v1/remediations`), which admits it with
+`admitRemediation` and approves it with passkeys on its own origin
+(`/approve/remediation/:id`). `remediationQuorum` needs
+`APPROVALS_REQUIRED[ruleRisk(doc)]` approvers who are not the author (and,
+for a script, did not write it): the catalog's own risk for the worst device
+the rule may name, so one for the Print Spooler on workstations only and two
+for anything else; customer sign-off where the signer requires it; none in
+direct mode, which stops counting when the business leaves it. There is no
+approve, edit or un-revoke route, and revocation is a write-once file. **The
+signer admits a remediation plan only inside the rule.**
+`signUnderRemediation` runs the ordinary `admitPlan` (catalog, mode,
+sign-off, allowlist) and then `evaluateRemediationPlan`: not revoked or
+expired, the stored approval verifies and still meets the quorum, exactly the
+action id, version and canonical parameters (and script block), the plan
+names this rule and digest and nothing else, requested on the author's
+behalf through the portal as a technician, one computer of the rule's
+business (a named computer by its enrolled identity; a workstation-only
+rule only a workstation), the plan's risk the catalog's for that computer
+and no higher than the rule's, the alert the portal names matches the
+trigger, valid from now for at most an hour; and, **from the signer's own
+ledger, never the portal's**: no open plan for that computer, the cooldown,
+the rule's hourly limit, the computer's daily limit and the attempts per
+alert. Its pauses refuse every plan. What it cannot know it says on the
+approval page: whether the alert is real, and site or group membership.
+**The portal's safety rules come first.** `AutoRemediationService` acts
+only for a customer whose `AutoRemediationSetting` is on (no row is off,
+nothing runs, not even a dry run); a new rule is a dry run that asks for
+nothing; live needs the rule ACTIVE and a fresh sign-in. Before asking it
+skips a device being offboarded (not ACTIVE, or a live agent removal), a
+maintenance window, the `actions` containment pause, a blackout, a site
+outage, an offline device, the cooldown and the limits, each recorded once
+per alert, rule and reason; then it asks through `ActionsService.createPlan`
+as the author, so scope, access level, containment and one-at-a-time apply
+again. At delivery `policyNotInForce` refuses the plan unless the rule is
+still ACTIVE and live, so a revoked rule, or one put back to a dry run,
+reaches no device even with a plan already signed. **Success is the monitor clearing.** An attempt is `cleared` only when
+the monitor resolved the alert (`resolvedById` null) after the action's
+result and within the rule's verification window; otherwise "remediation
+did not clear the alert". After the rule's attempts it escalates: the alert
+stays open with the attempts listed on it. Migration 0214's checks keep a
+note at attempt 0 and a run carrying its plan, with one run per attempt
+number. Tested by `unit-auto-remediation.mjs` (CI; the evaluator's refusals
+one by one and the signer in-process) and `e2e-auto-remediation.mjs`
+(`run-e2e.sh`: the monitoring sweep, the signer and the agent's real
+verifier and executor over a simulated service manager).
+**No real Windows computer has been remediated through this; every test is simulated.**
+
+§270 (0.267) is removable storage set through the approved action
+`windows.storage.removable@1` (`sec.removable-storage`;
+`docs/security-policies.md`, `docs/approved-actions.md`). **Closed
+parameters.** The plan names a mode (`block`, `read_only`, `allow`, or
+`restore`) and one to four classes from a fixed list (removable disks, CD
+and DVD, WPD, tape), each once and in order; a restore adds, per class, the
+two values to put back, each `absent`, `0` or `1`, and the portal builds those
+only from the newest recorded run of the action on that device, never from the
+request body. No key, value name, GUID, device or path is a parameter: the
+agent's `StoragePolicyPath` maps the class to its ADMX GUID under
+`HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices` and
+allows `Deny_Read` and `Deny_Write` there and nothing else (`Deny_All` is only
+read), and the Windows side writes through it alone. The portal's zod schema
+and the agent's parser take the same values and refuse the same hostile ones.
+**Conflict refusal, never fought.** Before anything is written the device
+refuses where an MDM holds removable-storage settings (the PolicyManager's
+Storage deny-write value or any `ADMX_RemovableStorage` value: `mdm_managed`),
+where the local Group Policy object's `Registry.pol` has an entry for the key
+(`gpo_managed`; a file it cannot parse is `gpo_unreadable`, nothing written),
+where a value is set and Rem0te did not write it (`set_elsewhere`: a domain
+GPO, an MDM, a script or a person) or wrote something else that has since
+changed (`changed_elsewhere`), where `Deny_All` is set and the mode is not
+block (`deny_all_set`), and where a value is of another type or number
+(`unexpected_value`). What Rem0te wrote is kept in its own record in the
+agent's SYSTEM-only state folder; a missing or unreadable record counts every
+set value as someone else's. The portal also refuses before any plan where the
+newest report shows the MDM deny-write value (`STORAGE_MANAGED_ELSEWHERE`).
+**Read-back verification.** After writing, the device reads every value of
+every class named back; "succeeded" only when each is exactly what the mode
+sets. A value it cannot read back is `uncertain`/`unverified` (UNKNOWN, never
+applied), one that differs is `failed`/`not_effective`, and a write that fails
+part way puts back the values already written and says whether that held.
+**Approval.** High impact on any device, one device per plan, two approvers on
+the signer; the portal refuses direct mode, the signer refuses a direct plan at
+admission (`neverDirect`, which `validatePlanAction` enforces at the portal and
+the signer: the owner's decision of 2026-12-22, so §251's count of `neverDirect`
+entries is two; `destructive` stays `windows.agent.remove`'s alone), and the
+agent refuses a direct plan before reading anything (`direct_not_allowed`);
+`createPlan` applies
+containment and the actions pause, and the fresh confirmation
+`storage.removable` is off by default. **Policy without enforcement.** The
+three security-policy controls (`win.removable_storage.blocked`, `.read_only`,
+`.allowed`) are policy-only: judged when a policy names one, from the newest
+security baseline, never stored as findings or scored; unknown is never
+compliant, a revision requires at most one, and two required on one device are
+a conflict. Nothing applies a policy: a person asks for the mode as a plan.
+Tested by `internal/action/removablestorage_test.go` (CI), `unit-removable-storage.mjs`
+(CI) and `e2e-removable-storage.mjs` (`run-e2e.sh`, the agent's own code with
+a simulated registry). The Windows lab's `TestLabRemovableStorageDryRun` is
+written and has not run.
+**No real Windows computer has blocked a USB drive through this; every test is simulated.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

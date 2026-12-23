@@ -212,6 +212,56 @@ export const softwareApi = {
   complianceCsv: (params: Record<string, string>) => api.get('/reports/software-compliance/export.csv', { params, responseType: 'blob' }),
 };
 
+// ── Third-party application patching (0.264, §267) ──────────────────────────
+export type TpState = 'update_available' | 'current' | 'unknown' | 'not_installed';
+export type TpRuleMode = 'off' | 'manual' | 'auto' | 'excluded';
+export type TpVerification = 'awaiting_approval' | 'in_progress' | 'verified' | 'awaiting_inventory' | 'not_verified' | 'failed' | 'not_run' | 'unknown';
+export interface TpRun { jobId: string; version: string; status: string; jobStatus: string; verification: TpVerification; words: string; approvalUrl: string | null; requestedAt: string; resultAt: string | null }
+export interface TpCve { possible: number; cves: string[]; label: 'possible' }
+export type TpAppRule = { mode: 'manual' } | { mode: 'excluded' } | { mode: 'auto'; afterDays: number };
+export interface TpSettings { enabled: boolean; defaultMode: 'manual' | 'excluded'; apps: Record<string, TpAppRule>; ringDays: number; window: PolicyWindowInput | null }
+export interface TpSettingView { enabled: boolean; settings: TpSettings | null; revision: number; updatedAt: string | null; updatedById: string | null; invalid: boolean; windowWords: string | null }
+export interface TpCounts { update_available: number; current: number; unknown: number }
+export interface TpDeviceApp {
+  curatedId: string; name: string; publisher: string; wingetId: string; validation: string;
+  state: TpState; stateWords: string; unknown: string | null; unknownWords: string | null; installed: string | null; latest: string | null; firstSeenAt: string | null;
+  rule: TpRuleMode; ruleWords: string; afterDays: number | null; dueAt: string | null;
+  deferral: { id: string; until: string; reason: string; wholeCustomer: boolean } | null;
+  update: { possible: boolean; code: string | null; reason: string | null }; runs: TpRun[]; cve: TpCve | null;
+}
+export type TpDeviceView = { supported: false; reason: string } | {
+  supported: true; businessId: string; inventoryAt: string | null; ring: number; setting: TpSettingView; counts: TpCounts; notInstalled: number; apps: TpDeviceApp[]; mayDefer: boolean;
+  cveFeed: { state: string } | null;
+};
+export interface TpCustomerDevice { endpointId: string; name: string; online: boolean; state: TpState; unknown: string | null; unknownWords: string | null; installed: string | null; deferred: boolean; last: TpRun | null; eligible: boolean; problem: string | null }
+export interface TpCustomerApp {
+  curatedId: string; name: string; publisher: string; wingetId: string; validation: string; latest: string | null; firstSeenAt: string | null;
+  rule: TpRuleMode; ruleWords: string; afterDays: number | null; counts: TpCounts; devices: TpCustomerDevice[];
+  deferral: { id: string; until: string; reason: string } | null; cve: TpCve | null;
+}
+export interface TpCustomerView {
+  business: { id: string; name: string }; approval: 'direct' | 'signed' | null;
+  setting: TpSettingView; mayEdit: boolean; editRefusal: string | null; mayDefer: boolean;
+  index: { refreshedAt: string | null; lastError: string | null }; devices: number; notWindows: number; totals: TpCounts; apps: TpCustomerApp[];
+  auto: { sweep: 'on' | 'off'; blockedBy: string | null; windowOpen: boolean; nextWindow: { start: string; end: string } | null } | null;
+  deferrals: { id: string; curatedId: string; endpointId: string | null; device: string | null; until: string; reason: string; createdAt: string }[];
+  autoRequests: { at: string; curatedId: string; version: string; endpointId: string; device: string | null; attempt: number; jobId: string | null; code: string; message: string }[];
+  cveFeed: { state: string } | null;
+}
+export const thirdPartyApi = {
+  customer: (businessId: string) => api.get('/software/third-party', { params: { businessId } }),
+  device: (endpointId: string) => api.get(`/endpoints/${endpointId}/software/third-party`),
+  /** May answer STEP_UP_REQUIRED (software.catalog). */
+  saveSettings: (body: { businessId: string; settings: TpSettings; revision: number; reason: string }) => api.post('/software/third-party/settings', body),
+  defer: (body: { businessId: string; curatedId: string; endpointId?: string; days: number; reason: string }) => api.post('/software/third-party/deferrals', body),
+  endDeferral: (id: string) => api.post(`/software/third-party/deferrals/${id}/end`, {}),
+  /** One device, to exactly the version shown. May answer STEP_UP_REQUIRED (actions.direct, software.catalog). */
+  update: (endpointId: string, curatedId: string, body: { version: string; reason?: string; windowHours?: number; when?: 'now' | 'next_window' }) =>
+    api.post(`/endpoints/${endpointId}/software/third-party/${curatedId}/update`, body),
+  bulk: (curatedId: string, body: { businessId: string; endpointIds: string[]; version: string; reason?: string; windowHours?: number; when?: 'now' | 'next_window' }) =>
+    api.post(`/software/third-party/${curatedId}/update`, body),
+};
+
 export interface PatchPolicyInput {
   businessId: string; name: string; rings: string[][];
   allow: { classifications: string[]; severities?: string[]; excludeKbs?: string[] };
@@ -355,6 +405,10 @@ export const endpointsApi = {
   /** 0.252 (§253): uninstalling an installed Windows update, an approved action. The request may answer STEP_UP_REQUIRED (update.uninstall). */
   updateUninstall: (id: string) => api.get(`/endpoints/${id}/update-uninstall`),
   requestUpdateUninstall: (id: string, body: { kb: string; reason: string }) => api.post(`/endpoints/${id}/update-uninstall`, body),
+  // 0.267 (§270): removable storage, windows.storage.removable@1.
+  removableStorage: (id: string) => api.get(`/endpoints/${id}/removable-storage`),
+  requestRemovableStorage: (id: string, body: { mode: 'block' | 'read_only' | 'allow'; classes: string[]; reason: string }) => api.post(`/endpoints/${id}/removable-storage`, body),
+  restoreRemovableStorage: (id: string, body: { jobId: string; reason: string }) => api.post(`/endpoints/${id}/removable-storage/restore`, body),
   agentMigrations: (params?: { state?: string; businessId?: string }) => api.get('/agent-migrations', { params }),
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).
@@ -436,6 +490,12 @@ export const businessesApi = {
 };
 
 // ─── Sites ───────────────────────────────────────────────────────────────────
+// ─── 0.265 (§268): central event-log search over what the server stores ─────
+// computers:event_logs; list filters are comma-joined (lib/event-log-search.ts).
+export const eventLogSearchApi = {
+  search: (params: Record<string, string>) => api.get('/event-logs/search', { params }),
+};
+
 export const sitesApi = {
   list: (businessId?: string) =>
     api.get('/sites', { params: businessId ? { businessId } : {} }),
@@ -1450,13 +1510,19 @@ export const emailApi = {
 // AI providers and Ask AI (0.48). Saving the provider or its key needs fresh
 // authentication (the interceptor prompts and retries). The key is write-only:
 // the settings view says only whether one is set and its last four characters.
-export type AiProvider = 'anthropic' | 'openai' | 'openai_compatible';
+export type AiProvider = 'anthropic' | 'openai' | 'openai_compatible' | 'ollama';
 export type AiAuthStyle = 'bearer' | 'api-key';
 export interface AiSettingsView {
   configured: boolean; enabled: boolean; provider: AiProvider | null; providerLabel?: string; model: string | null; baseUrl: string | null;
   authStyle: AiAuthStyle; keySet: boolean; keyLast4: string | null; updatedAt?: string; lastTestAt?: string | null; lastTestResult?: string | null;
   defaults: Record<AiProvider, string>; keyChange?: string;
+  /** 0.263: Ollama needs no key; where the base URL goes now; the MSP default for customers. */
+  keyless?: boolean; destination?: 'fixed' | 'public' | 'local' | 'not_listed' | null; customerDefault?: boolean;
 }
+/** 0.263 (§266): a private or loopback endpoint a Platform Admin listed for a self-hosted model. */
+export interface AiLocalEndpoint { id: string; origin: string; scheme: 'http' | 'https'; host: string; port: number; addresses: string[]; label: string; createdAt: string; inUse: boolean }
+export interface AiCustomerPolicyView { configured: boolean; customerDefault: boolean; customers: { id: string; name: string; setting: boolean | null; effective: boolean; updatedAt: string | null }[] }
+export interface AiEndpointPolicy { allowed: boolean; source: 'customer' | 'default'; code?: string; message?: string }
 export interface AiStatus { enabled: boolean; provider: AiProvider | null; providerLabel: string | null; model: string | null }
 /** What an Ask AI or Create ticket button names: never the entry's text, which the server reads itself. */
 export type EntrySource = { source: 'event'; commandId: string; index: number } | { source: 'alert'; alertId: string };
@@ -1468,6 +1534,14 @@ export const aiApi = {
   status: () => api.get('/ai/status'),
   explain: (endpointId: string, src: EntrySource) => api.post(`/endpoints/${endpointId}/ai/explain`, src),
   preview: (endpointId: string, src: EntrySource) => api.post(`/endpoints/${endpointId}/ai/preview`, src),
+  // 0.263 (§266): local endpoints and AI per customer.
+  policy: (endpointId: string) => api.get(`/endpoints/${endpointId}/ai/policy`),
+  localEndpoints: () => api.get('/ai/settings/local-endpoints'),
+  addLocalEndpoint: (data: { url: string; addresses?: string[]; label: string }) => api.post('/ai/settings/local-endpoints', data),
+  removeLocalEndpoint: (id: string) => api.delete(`/ai/settings/local-endpoints/${encodeURIComponent(id)}`),
+  customerPolicy: () => api.get('/ai/settings/customer-policy'),
+  setCustomerDefault: (enabled: boolean) => api.put('/ai/settings/customer-policy/default', { enabled }),
+  setCustomerPolicy: (customerId: string, enabled: boolean | null) => api.put(`/ai/settings/customer-policy/customers/${encodeURIComponent(customerId)}`, { enabled }),
 };
 
 // Hardware warranty and support links (0.56).
@@ -1646,6 +1720,28 @@ export const automationApi = {
   groups: (businessId: string) => api.get('/device-groups', { params: { businessId } }),
   /** 0.172 (§162): the next run as its author's request would be, and the last run per computer. Writes nothing. */
   runPreview: (id: string) => api.get(`/automation/schedules/${id}/preview`),
+};
+
+// 0.266 (§269): automatic remediation. Rules are approved on the approval
+// signer; nothing here approves or runs anything. Creating a rule, going live
+// and turning a customer on may answer STEP_UP_REQUIRED (automation.policy).
+export interface RemediationCreateInput {
+  businessId: string; name: string; reason: string;
+  trigger: { monitorKey: string | null; kinds: string[]; minSeverity: 'INFO' | 'WARNING' | 'CRITICAL' };
+  scope: { kind: 'business' } | { kind: 'site'; siteId: string } | { kind: 'group'; groupId: string } | { kind: 'computers'; endpointIds: string[] };
+  workstationsOnly: boolean;
+  task: { kind: 'spooler_start' } | { kind: 'service'; service: string; displayName: string; op: 'start' | 'restart' } | { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number };
+  limits: { cooldownMinutes: number; maxAttemptsPerAlert: number; maxPerHour: number; maxPerDevicePerDay: number };
+  verifyMinutes: number; expiresInDays: number;
+}
+export const remediationApi = {
+  list: (businessId?: string | null) => api.get('/automation/remediation-rules', bq(businessId)),
+  get: (id: string) => api.get(`/automation/remediation-rules/${encodeURIComponent(id)}`),
+  create: (body: RemediationCreateInput) => api.post('/automation/remediation-rules', body),
+  mode: (id: string, mode: 'dry_run' | 'live') => api.post(`/automation/remediation-rules/${encodeURIComponent(id)}/mode`, { mode }),
+  revoke: (id: string, reason: string) => api.post(`/automation/remediation-rules/${encodeURIComponent(id)}/revoke`, { reason }),
+  setEnabled: (businessId: string, enabled: boolean) => api.post('/automation/remediation-settings', { businessId, enabled }),
+  forAlert: (alertId: string) => api.get(`/automation/remediation-attempts/alert/${encodeURIComponent(alertId)}`),
 };
 
 // 0.172 (§162): previews of an approved template (a catalog action) before

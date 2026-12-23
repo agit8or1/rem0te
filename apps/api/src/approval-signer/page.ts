@@ -6,6 +6,8 @@
 import { IGNORE_REMOTE_SESSION_LABEL, REBOOT_UNPROVEN, SIGNED_IN_USER_NOTE, UPDATE_RESTART_WARNING_MINUTES, type Plan } from '../actions/catalog';
 import { CLASSIFICATIONS as CLASS_NAME, FEATURE_RELEASES, FEATURE_UPGRADE_UNVALIDATED, describePolicyWindow, expiryMsOf, expiryUntil, nextOccurrences, restartInWords, stagingOf, type PolicyAllow, type PolicyDoc } from '../actions/patch-policy';
 import { resultKeyFingerprint } from '../actions/device-result';
+import { APPROVALS_REQUIRED } from '../actions/catalog';
+import { limitsInWords, remediationTaskInWords, ruleRisk, scopeInWords, triggerInWords, type RemediationDoc } from '../actions/remediation-rule';
 import { RESTART_WINDOW_DELAY_MINUTES, SKIP_GRACE_MINUTES, automationNextOccurrences, offlineInWords, recurrenceInWords, recurrenceKind, taskInWords, type AutomationDoc } from '../actions/automation-policy';
 
 /**
@@ -531,4 +533,67 @@ ${open ? `<script nonce="${nonce}">
   });
 })();
 </script>` : ''}</body></html>`;
+}
+
+interface RemediationView {
+  ruleId: string; status: string; digest: string; doc: RemediationDoc;
+  decisions: { name: string; role: string; decision: string; at: string }[];
+  revokedAt: string | null; revokeReason: string | null; signedPlans: number;
+  /** For a script task: the content from this signer's allowlist; null when the entry is gone. */
+  scriptContent: string | null;
+}
+
+/**
+ * 0.266 (§269): the approval page for an automatic remediation rule.
+ * Approving it is approving every remediation plan the rule allows, so it
+ * says so first, and it says what the signer cannot check: whether the
+ * alert is real, and a site's or group's membership.
+ */
+export function renderRemediationApprovalPage(v: RemediationView, nonce: string): string {
+  const d = v.doc;
+  const row = (k: string, val: string) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`;
+  const fmt = (iso: string) => `${esc(new Date(iso).toUTCString())}`;
+  const t = d.task;
+  const risk = ruleRisk(d);
+  const need = APPROVALS_REQUIRED[risk];
+  const what = t.kind === 'script'
+    ? `${esc(remediationTaskInWords(t))}<br><span class="mut">Library script, allowlist entry <code>${esc(t.script.allowlistId)}</code>, content SHA-256 <code>${esc(t.script.contentSha256)}</code>. Removing it from the allowlist stops every later run.</span>`
+      + (v.scriptContent === null ? '<br><strong>The allowlist entry is not on this signer: nothing can be signed.</strong>' : `<details><summary>The script (${esc(t.script.contentBytes)} bytes)</summary><pre>${esc(v.scriptContent)}</pre></details>`)
+    : esc(remediationTaskInWords(t));
+  const on = d.scope.kind === 'computers'
+    ? `<ul>${d.scope.computers.map((c) => `<li>${esc(c.hostname)} <span class="mut">(RustDesk ID ${esc(c.rustdeskId)})</span></li>`).join('')}</ul><span class="mut">Bound to each computer's enrolled identity. A re-enrolled computer is not covered.</span>${d.workstationsOnly ? ' Workstations only.' : ''}`
+    : `${esc(scopeInWords(d.scope, d.businessName, d.workstationsOnly))}${d.scope.kind === 'site' || d.scope.kind === 'group' ? '<br><strong>This signer cannot see sites or groups.</strong> <span class="mut">The portal decides membership; name the computers instead if that matters.</span>' : ''}`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approve automatic remediation: ${esc(d.name)}</title>
+<style nonce="${nonce}">${STYLE}</style></head><body>
+<p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
+<h1>Automatic remediation: ${esc(d.name)}</h1>
+<p>Approve this once, and whenever the alert below is open on a computer the rule covers, the approval signer signs a plan for the action below by itself, within the limits below, until the rule is revoked or expires. It does not ask you again for each attempt.</p>
+<div class="warn"><strong>Before you approve</strong><ul>
+<li>Your approval stands in for yours on every remediation plan signed under this rule. The signer refuses any plan outside it: another action, parameter or script version, another customer or computer, a computer that is not a workstation on a workstation-only rule, an alert that does not match the trigger, or more attempts than the limits allow. It counts those from its own records, not the portal's.</li>
+<li><strong>The signer cannot tell whether the alert is real.</strong> The portal names it. A compromised portal could ask for this action on a computer of ${esc(d.businessName)} at the rate below, and nothing more.</li>
+<li>${t.kind === 'script' ? 'A script runs as SYSTEM and can change anything on the computer.' : 'Starting or restarting a service interrupts whatever depends on it.'} It runs with nobody watching. The portal counts an attempt as working only if the monitor clears afterwards.</li>
+<li>A containment pause, a pause here, or a revocation stops every later attempt.</li>
+</ul></div>
+<table>
+${row('Customer', esc(d.businessName))}
+${row('When', esc(triggerInWords(d.trigger)))}
+${row('Does', what)}
+${row('On', on)}
+${row('Limits', esc(limitsInWords(d.limits, d.verifyMinutes)))}
+${row('Proposed by', `${esc(d.createdBy.name)} <span class="mut">(cannot approve it${t.kind === 'script' ? ', nor can anyone who wrote the script' : ''})</span>`)}
+${row('Reason', esc(d.reason))}
+${row('Expires', `${fmt(d.expiresAt)} <span class="mut">(then approved again)</span>`)}
+${row('Needs', `${need} approver${need === 1 ? '' : 's'} (${esc(risk)} risk), other than the person who proposed it, plus customer sign-off where this business requires it`)}
+${row('Rule digest', `<code>${esc(v.digest)}</code>`)}
+${row('Status', `<strong id="status">${esc(v.status.replace(/_/g, ' ').toLowerCase())}</strong>${v.revokedAt ? ` — revoked ${fmt(v.revokedAt)}: ${esc(v.revokeReason ?? '')}` : ''}`)}
+${row('Plans signed under it', esc(v.signedPlans))}
+${row('Decisions', v.decisions.length ? v.decisions.map((x) => `${esc(x.name)} — ${esc(x.decision)} as ${esc(x.role)}, ${fmt(x.at)}`).join('<br>') : '<span class="mut">none yet</span>')}
+</table>
+${v.status === 'AWAITING_APPROVAL' ? `
+<p>Deciding asks for your passkey. Your decision is bound to the digest above and to nothing else.</p>
+<label>Decide as <select id="role"><option value="approver">approver</option><option value="customer">customer sign-off</option></select></label>
+<p><button class="primary" id="approve">Approve with passkey</button><button id="reject">Reject</button></p>` : ''}
+<div id="msg" role="status"></div>
+${decideScript(nonce, `/approve/remediation/${v.ruleId}`, 'remediation rule')}</body></html>`;
 }
