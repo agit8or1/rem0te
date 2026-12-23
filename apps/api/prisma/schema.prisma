@@ -720,6 +720,8 @@ enum ActivityAction {
   AUTO_REMEDIATION_SKIPPED
   AUTO_REMEDIATION_OUTCOME
   AUTO_REMEDIATION_ESCALATED
+  HANDOFF_NOTE_CREATED
+  HANDOFF_NOTE_EDITED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -803,6 +805,11 @@ model TenantBranding {
 
 model User {
   id              String     @id @default(cuid())
+  /// 0.278: technician collaboration (ra.technician-collaboration, §285).
+  devicePresence   DevicePresence[]
+  handoffNotes     HandoffNote[]         @relation("HandoffNoteAuthor")
+  handoffRevisions HandoffNoteRevision[] @relation("HandoffRevisionAuthor")
+  handoffMentions  HandoffMention[]
   email           String     @unique
   passwordHash    String
   firstName       String
@@ -980,6 +987,9 @@ model Membership {
 // needed; the domain, API and UI all call it a Business.
 model Customer {
   id       String @id @default(cuid())
+  /// 0.278: technician collaboration (§285).
+  devicePresence DevicePresence[]
+  handoffNotes   HandoffNote[]
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1185,6 +1195,9 @@ model Site {
 
 model Endpoint {
   id               String                @id @default(cuid())
+  /// 0.278: technician collaboration (§285).
+  devicePresence DevicePresence[]
+  handoffNotes   HandoffNote[]
   tenantId         String?
   tenant           Tenant?               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customerId       String?
@@ -4116,6 +4129,8 @@ model MonitorRule {
 /// 0028 enforces it — so a repeat bumps `occurrences` instead of a new alert.
 model MonitorAlert {
   id               String              @id @default(cuid())
+  /// 0.278: handoff notes on this alert (§285).
+  handoffNotes     HandoffNote[]
   tenantId         String?
   customerId       String?
   customer         Customer?           @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -9367,4 +9382,89 @@ model LinuxPatchNotice {
 
   @@unique([customerId, kind, subjectKey])
   @@index([customerId, resolvedAt])
+}
+
+// ─── Technician collaboration (0.278, ra.technician-collaboration, §285) ─────
+
+/// Who has a device's page open right now: one row per person and device,
+/// written by the console's bounded heartbeat (at most once every 20 s per
+/// row) and read only inside PRESENCE_TTL_MS (75 s), so a closed tab stops
+/// counting by itself. The sweep deletes rows older than ten minutes.
+/// Nothing about a remote session is stored here: that is read from
+/// SupportSession on each request.
+model DevicePresence {
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpointId String
+  endpoint   Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId   String?
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  startedAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+
+  @@id([userId, endpointId])
+  @@index([endpointId, lastSeenAt])
+  @@index([lastSeenAt])
+}
+
+/// A handoff note on a device or on an alert (exactly one: a CHECK). Append
+/// only: the row is never updated (a trigger refuses it, but for nulling the
+/// author when the account is deleted), its text lives in its revisions, and
+/// an edit is a new revision. A reply names its thread's root (one level).
+/// Deleted only with its device, alert or customer.
+model HandoffNote {
+  id         String                @id @default(cuid())
+  tenantId   String?
+  customerId String?
+  customer   Customer?             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId String?
+  endpoint   Endpoint?             @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  alertId    String?
+  alert      MonitorAlert?         @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  parentId   String?
+  parent     HandoffNote?          @relation("HandoffThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    HandoffNote[]         @relation("HandoffThread")
+  authorId   String?
+  author     User?                 @relation("HandoffNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  /// note | handoff
+  kind       String
+  createdAt  DateTime              @default(now())
+  revisions  HandoffNoteRevision[]
+  mentions   HandoffMention[]
+
+  @@index([endpointId, createdAt])
+  @@index([alertId, createdAt])
+  @@index([parentId])
+}
+
+/// One version of a note's text, plain, cleaned and length-limited. Never
+/// updated (a trigger), never deleted but with its note.
+model HandoffNoteRevision {
+  id        String      @id @default(cuid())
+  noteId    String
+  note      HandoffNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  revision  Int
+  body      String
+  authorId  String?
+  author    User?       @relation("HandoffRevisionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+
+  @@unique([noteId, revision])
+}
+
+/// A person a note mentions, and what the mail to them did (sent, email_off,
+/// contained, no_address, or the relay's short code). Pending until tried.
+model HandoffMention {
+  id          String      @id @default(cuid())
+  noteId      String
+  note        HandoffNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailStatus String      @default("pending")
+  notifiedAt  DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@unique([noteId, userId])
+  @@index([userId, createdAt])
 }

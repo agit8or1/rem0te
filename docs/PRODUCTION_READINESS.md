@@ -17,7 +17,7 @@ A capability is not production-ready because its code exists or because a simula
 
 | Scope | Capabilities | Development | Automated tests | Integration | Real device | Production |
 |---|---|---|---|---|---|---|
-| Phase 1: remote desktop and support | 55 | 56% | 55% | 33% | 11% | 11% |
+| Phase 1: remote desktop and support | 55 | 57% | 56% | 33% | 11% | 11% |
 | Phase 2: background management | 24 | 96% | 100% | 92% | 88% | 83% |
 | Phase 3: patch management | 39 | 92% | 97% | 85% | 8% | 8% |
 | Phase 4: cross-platform | 94 | 76% | 90% | 62% | 19% | 19% |
@@ -37,10 +37,10 @@ Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIEN
 | Validated on real machines | 64 |
 | Simulated only | 150 |
 | Implemented, not tested | 10 |
-| Partial | 77 |
+| Partial | 78 |
 | Frontend only | 0 |
 | Backend only | 0 |
-| Planned | 15 |
+| Planned | 14 |
 | Missing | 22 |
 
 ## The roadmap's own indicators

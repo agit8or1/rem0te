@@ -32,11 +32,10 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
-## Planned (15)
+## Planned (14)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
-| P1 | Technician collaboration | No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic). | Design; real endpoint with two technicians |
 | P4 | Ubuntu LTS: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P4 | Debian: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P4 | RHEL-compatible: agent updates | Re-run the installer by hand. | Signed POSIX agent |
@@ -52,7 +51,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (77)
+## Partial (78)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -62,6 +61,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Visible session status | Console shows evidence-based states (agent counts rustdesk --cm), which cannot tell two concurrent sessions apart. The end user sees only RustDesk's own window, which names the RustDesk ID, not the Rem0te user or reason; background terminal/file transfer show nothing at the device. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | P1 | Central admin session termination | Legacy: only 'Unlock remote desktop' (an approved action restarting RustDesk) ends every session on the device at once, never one. MSA ends a session by signed revocation once the agent polls, behind MSA_GRANTS (off). Neither has ended a real connected session. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | P1 | Concurrent session management | Fleet/identity launch limits exist; there is no per-device concurrency policy, and session evidence cannot distinguish concurrent connections. Not on the roadmap as a feature. | Host-buildable policy; real endpoint to prove detection |
+| P1 | Technician collaboration | 0.278 (§285): presence on a device (who has its page or a remote session open) and append-only handoff notes with mentions on a device or alert, tested on a scratch API and database. No join/invite-a-colleague flow: each technician still connects through their own approved Connect (ra.collaboration-session-join, future). | Join/shadow: design and the owner's decision; real use by two technicians |
 | P1 | Immediate revocation | New connections are refused at once (grants re-authorized at redemption) and rotations are staged; a Legacy password already seen keeps working until the device confirms a rotation, and an open Legacy session continues. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | P1 | Mandatory consent policies | Policy can require consent; Legacy computers refuse such launches (fail-closed) and only MSA enforces approve-mode. Applies to preset launches; members/owners are never asked on Legacy. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | P1 | Clipboard restrictions | Enforceable only under MSA (off in production); the accept window can widen it. | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |

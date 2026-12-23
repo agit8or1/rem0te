@@ -463,6 +463,20 @@ export const remoteHealthApi = {
   relay: () => api.get('/remote-health/relay'),
 };
 
+// ─── 0.278: technician collaboration (§285) ──────────────────────────────────
+// Presence: one heartbeat per HEARTBEAT_SECONDS while the device page is
+// visible (components/collaboration/presence-bar.tsx), never per keystroke.
+// Handoff notes: `base` is `/endpoints/<id>` or `/monitoring/alerts/<id>`.
+export const collaborationApi = {
+  presence: (endpointId: string) => api.get(`/endpoints/${endpointId}/presence`),
+  heartbeat: (endpointId: string) => api.post(`/endpoints/${endpointId}/presence`, {}),
+  leave: (endpointId: string) => api.delete(`/endpoints/${endpointId}/presence`),
+  notes: (base: string, before?: string) => api.get(`${base}/handoff-notes`, { params: before ? { before } : {} }),
+  mentionable: (base: string) => api.get(`${base}/handoff-notes/mentionable`),
+  create: (base: string, data: { body: string; kind?: 'note' | 'handoff'; parentId?: string; mentions?: string[] }) => api.post(`${base}/handoff-notes`, data),
+  revise: (base: string, noteId: string, body: string) => api.post(`${base}/handoff-notes/${noteId}/revisions`, { body }),
+};
+
 // ─── Launcher ────────────────────────────────────────────────────────────────
 export const launcherApi = {
   issueToken: (data: Record<string, unknown>) => api.post('/launcher/token', data),

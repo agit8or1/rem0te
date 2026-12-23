@@ -14,6 +14,7 @@ import { BackupsModule } from './backups/backups.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { RetentionModule } from './retention/retention.module';
 import { ChatModule } from './chat/chat.module';
+import { CollaborationModule } from './collaboration/collaboration.module';
 import { ClientUpdatesModule } from './client-updates/client-updates.module';
 import { GroupPolicyModule } from './group-policy/group-policy.module';
 import { RemoteAccessModule } from './remote-access/remote-access.controller';
@@ -158,6 +159,7 @@ import { TrayModule } from './tray/tray.module';
     MetricsModule,
     RetentionModule,
     ChatModule,
+    CollaborationModule,
     TrayModule,
     ClientUpdatesModule,
     GroupPolicyModule,

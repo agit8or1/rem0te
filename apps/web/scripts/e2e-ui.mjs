@@ -24,6 +24,10 @@
  * Connect page through step-up, the person's signed-out page by its link,
  * the ID sent, the link refused on a second visit, and the list saying Used.
  *
+ * 0.278: technician collaboration (collaborationUi): the presence bar, the
+ * device's and an alert's handoff notes (mention, redaction, reply, edit
+ * through the confirmation), a viewer offered no form; axe on each.
+ *
  * 0.244: the agent removed at the computer (agentRemovedUi): the list's
  * marker, the device page's notice, Archive device… through the console's
  * confirmation, and a view-only user offered nothing.
@@ -217,6 +221,14 @@ for (const p of [WEB_PORT, API_PORT, SMTP_PORT, PEER_PORT]) {
   if (!Number.isInteger(p) || FORBIDDEN_PORTS.includes(p)) throw new Error(`Refusing port ${p}: 3000/3001/443 are production and 4000/4001 the docs stack`);
 }
 const WEB = `http://127.0.0.1:${WEB_PORT}`;
+// 0.278 (§285, technician collaboration): the device page's presence heartbeat is a deliberate, bounded write: a
+// POST every 30 s while the page is visible records who is looking (one row per person and device, expiring after 75 s) and a DELETE
+// on leaving removes it. It changes nothing about the device, its policies or its jobs, so the "looking writes
+// nothing" collectors below leave out exactly those two requests on exactly that route, and nothing else under
+// /endpoints/:id. Every collector that uses this runs as the Platform Admin fixture (f.admin); none is a
+// read-only or view-only role check. A check change, disclosed in the 0.278.0 changelog for the owner's review.
+const PRESENCE_RE = /^\/api\/v1\/endpoints\/[^/]+\/presence$/;
+const isPresenceBeat = (req) => (req.method() === 'POST' || req.method() === 'DELETE') && PRESENCE_RE.test(new URL(req.url()).pathname);
 const API_ORIGIN = `http://127.0.0.1:${API_PORT}`;
 if (/:(3000|443)\b/.test(WEB) || /^https:\/\//.test(WEB) || /:(4000|4001)\b/.test(WEB)) {
   throw new Error(`Refusing to test against ${WEB} — the UI suite runs only against the stack it starts`);
@@ -2949,7 +2961,7 @@ async function localAdminUi(browser, f, vp, theme, label) {
   try {
     const page = await signIn(ctx, f.admin.email, `${label} (admin, local admin)`, theme);
     const writes = [];
-    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url()) && !/\/auth\/step-up/.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !isPresenceBeat(q) && !/\/api\/v1\/me\/navigation\//.test(q.url()) && !/\/auth\/step-up/.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
     const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
     const axe = async (what) => {
       const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
@@ -3042,7 +3054,7 @@ async function appLifecycleUi(browser, f, vp, theme, label) {
   try {
     const page = await signIn(ctx, f.admin.email, `${label} (admin, end of support)`, theme);
     const writes = [];
-    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !isPresenceBeat(q) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
     const apiGet = async (p) => { const r = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return r.ok() ? (await r.json())?.data : null; };
     const axe = async (what) => {
       const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
@@ -3266,7 +3278,7 @@ async function removableStorageUi(browser, f, vp, theme, label) {
   try {
     const page = await signIn(ctx, f.admin.email, `${label} (admin, removable storage)`, theme);
     const writes = [];
-    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !isPresenceBeat(q) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
     const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
     const axe = async (what) => {
       const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
@@ -3354,7 +3366,7 @@ async function appControlUi(browser, f, vp, theme, label) {
   try {
     const page = await signIn(ctx, f.admin.email, `${label} (admin, application control)`, theme);
     const writes = [];
-    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\//.test(q.url()) && !isPresenceBeat(q) && !/\/api\/v1\/me\/navigation\//.test(q.url())) writes.push(`${q.method()} ${new URL(q.url()).pathname}`); });
     const apiGet = async (p) => { const x = await page.request.get(`${WEB}/api/v1${p}`, { headers: { 'x-forwarded-for': ip() } }); return x.ok() ? (await x.json())?.data : null; };
     const axe = async (what) => {
       const found = A11Y_OFF ? [] : await scanPage(page).catch((x) => [{ id: `scan failed: ${x.message}`, nodes: 0, sample: '' }]);
@@ -5703,6 +5715,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'invitations') { await supportInvitationsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=agent-removed (debugging, 0.244): only the agent-removed notice and marker; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=collaboration (debugging, 0.278): only presence and handoff notes; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'collaboration') { await collaborationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -5815,6 +5829,7 @@ async function combo(browser, f, vp, theme) {
     await acceptInviteUi(browser, f, vp, theme, label);
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
+    await collaborationUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
@@ -6416,6 +6431,114 @@ async function msaReadinessUi(page, f, vp, theme, label) {
  * the switch is off.
  */
 /** 0.171 (§161): three facts apart on the device page, Unknown never fine, and the repair path as text. */
+/**
+ * 0.278 (§285, ra.technician-collaboration): who else is on a device, and
+ * handoff notes on a device and an alert. A Platform Admin opens a device on
+ * which the customer's owner has a fresh presence row and an open remote
+ * session (seeded): the bar names the owner with "Viewing this device" and
+ * the session's words, and says to talk first; axe finds nothing. On the
+ * Handoff notes tab the admin adds a note marked Handoff with a mention
+ * (the picker lists the owner) and a password in it, which the page shows
+ * [redacted]; replies; edits through the console's confirmation (axe on it),
+ * after which the note says Edited and keeps its earlier version. On the
+ * alert, the same thread. A Business User with View devices only sees no
+ * form, and not the MSP's notes (the side rule). Every state is a word.
+ */
+async function collaborationUi(browser, f, vp, theme, label) {
+  const name = `${TAG}-COLLAB-${vp[0]}${theme[0]}`;
+  const dev = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name, hostname: `${name.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', updateChannel: 'signed',
+  } });
+  const alert = await prisma.monitorAlert.create({ data: { tenantId: f.tenant.id, customerId: f.A.id, endpointId: dev.id, ruleKey: `ui-collab-${vp}${theme}`, kind: 'DISK_LOW', dedupKey: `ui-collab-${dev.id}`, severity: 'WARNING', title: `Disk low on ${name}`, detail: {} } });
+  await prisma.devicePresence.create({ data: { userId: f.owner.id, endpointId: dev.id, tenantId: f.tenant.id, customerId: f.A.id, lastSeenAt: new Date() } });
+  const sess = await prisma.supportSession.create({ data: { tenantId: f.tenant.id, customerId: f.A.id, technicianId: f.owner.id, endpointId: dev.id, status: 'SESSION_STARTED', lastSignalAt: new Date(), statusChangedAt: new Date() } });
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  const axe = async (page, what) => {
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+  };
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, collaboration)`, theme);
+    await go(page, `/endpoints/${dev.id}`);
+    const bar = page.getByTestId('device-presence');
+    await bar.waitFor({ timeout: 20_000 }).catch(() => {});
+    const words = (await bar.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Also on this device/.test(words) && words.includes('UI owner') && /Viewing this device/.test(words) && /Remote session: connection confirmed/.test(words) && /Talk to them before you connect/.test(words),
+      `${label}: the presence bar names the owner, viewing and in a remote session, and says to talk first`, words.slice(0, 300));
+    check(!/\bonline\b/i.test(words) && !/computer|endpoint/i.test(words), `${label}: the bar claims nothing about online and says "device"`, words.slice(0, 300));
+    await axe(page, 'the device page with the presence bar');
+    await noSideScroll(page, `${label} device page with presence`);
+    await shot(page, `${label}-presence`);
+
+    await go(page, `/endpoints/${dev.id}?tab=handoff`);
+    const thread = page.getByTestId('handoff-thread-device');
+    await thread.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await page.getByTestId('handoff-empty').isVisible().catch(() => false), `${label}: an empty thread says so`);
+    await page.getByTestId('handoff-new-device-text').fill('Printer queue cleared. Local admin password: Hunter2-ui\nNext: check the driver.');
+    await page.getByTestId('handoff-new-device-handoff').check();
+    await page.getByTestId('handoff-new-device-mentions').locator('summary').click();
+    const opt = page.getByTestId('mention-option').first();
+    await opt.waitFor({ timeout: 15_000 }).catch(() => {});
+    const offered = (await page.getByTestId('handoff-new-device-mentions').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(offered.includes('UI owner') && offered.includes('UI member'), `${label}: the mention picker offers the customer's people who can see the device`, offered.slice(0, 300));
+    await page.getByTestId('handoff-new-device-mentions').getByLabel('UI owner').check().catch(() => {});
+    await axe(page, 'the handoff form with the mention picker open');
+    await page.getByTestId('handoff-new-device-submit').click();
+    const note = page.getByTestId('handoff-note').first();
+    await note.waitFor({ timeout: 15_000 }).catch(() => {});
+    const nt = (await note.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Handoff/.test(nt) && /\[redacted\]/.test(nt) && !nt.includes('Hunter2-ui') && /Mentioned: @UI owner/.test(nt), `${label}: the note shows Handoff, the password [redacted] and the mention`, nt.slice(0, 300));
+    await page.getByTestId('handoff-reply').first().click();
+    await page.getByTestId('handoff-replier-text').fill('Driver checked, all fine.');
+    await page.getByTestId('handoff-replier-submit').click();
+    await page.getByText('Driver checked, all fine.').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.getByText('Driver checked, all fine.').isVisible().catch(() => false), `${label}: a reply appears under its note`);
+    await page.getByTestId('handoff-edit').first().click();
+    await page.getByTestId('handoff-editor-text').fill('Printer queue cleared twice. Next: check the driver.');
+    await page.getByTestId('handoff-editor-submit').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const q = await ask.innerText().catch(() => '');
+    check(/Save a new version\?/.test(q) && /earlier version/.test(q), `${label}: editing asks first (useConfirm) and says the earlier version stays`, q.slice(0, 200));
+    await axe(page, 'the new-version confirmation');
+    await ask.getByRole('button', { name: 'Save version' }).click().catch(() => {});
+    await page.getByTestId('handoff-edited').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.getByTestId('handoff-edited').first().isVisible().catch(() => false) && /Earlier versions \(1\)/.test(await page.getByTestId('handoff-history').first().innerText().catch(() => '')),
+      `${label}: the note says Edited and keeps its earlier version`);
+    await axe(page, 'the device handoff thread');
+    await noSideScroll(page, `${label} handoff thread`);
+    await shot(page, `${label}-handoff`);
+    await cleanCheck(page, `${label} device handoff notes`);
+
+    await go(page, `/alerts?alert=${alert.id}`);
+    const at = page.getByTestId('handoff-thread-alert');
+    await at.waitFor({ timeout: 20_000 }).catch(() => {});
+    await page.getByTestId('handoff-new-alert-text').fill('Cleared temp files; 12 GB free.');
+    await page.getByTestId('handoff-new-alert-submit').click();
+    await at.getByText('Cleared temp files; 12 GB free.').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await at.getByText('Cleared temp files; 12 GB free.').isVisible().catch(() => false), `${label}: a note on the alert appears in the alert's own thread`);
+    await axe(page, 'the alert with its handoff thread');
+    await cleanCheck(page, `${label} alert handoff notes`);
+
+    const mp = await signIn(mctx, f.member.email, `${label} (member, collaboration)`, theme);
+    await go(mp, `/endpoints/${dev.id}?tab=handoff`);
+    await mp.getByTestId('handoff-thread-device').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mp.getByTestId('handoff-new-device-form').count() === 0 && await mp.getByTestId('handoff-empty').isVisible().catch(() => false),
+      `${label}: a Business User with View devices only is offered no form and does not see the MSP's notes`);
+    check(await mp.getByTestId('handoff-reply').count() === 0 && await mp.getByTestId('handoff-edit').count() === 0, `${label}: and no Reply or Edit`);
+    await axe(mp, 'the handoff tab for a viewer');
+    await cleanCheck(mp, `${label} member handoff tab`);
+  } finally {
+    await ctx.close(); await mctx.close();
+    await prisma.supportSession.deleteMany({ where: { id: sess.id } }).catch(() => {});
+    // The notes, versions, mentions and presence rows go with the device and the alert (the cascade §285's trigger allows).
+    await prisma.monitorAlert.deleteMany({ where: { id: alert.id } }).catch(() => {});
+    await prisma.endpoint.deleteMany({ where: { id: dev.id } }).catch(() => {});
+  }
+}
+
 async function remoteHealthUi(page, f, vp, label) {
   await go(page, `/endpoints/${f.silent.id}`);
   const card = page.getByTestId('remote-health-card');
@@ -8020,7 +8143,7 @@ async function onboardingUi(page, f, vp, label) {
   const writes = [];
   // Opening a customer records it in "recently opened" (0.87); that is the
   // navigation's write, not the checklist's.
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\/recent$/.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\/recent$/.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   const card = page.locator('[data-testid="onboarding-card"]');
   await go(page, `/businesses/${fresh.id}`);
@@ -8071,7 +8194,7 @@ async function onboardingUi(page, f, vp, label) {
  */
 async function securityCentreUi(page, vp, label) {
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\/recent$/.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\/recent$/.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   await go(page, '/security');
   await page.locator('[data-testid="security-side-portal"]').waitFor({ timeout: 20_000 }).catch(() => {});
@@ -8269,7 +8392,7 @@ async function securityComplianceUi(page, f, vp, label) {
     skipDuplicates: true,
   });
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   await go(page, '/security/compliance');
   const summary = page.locator('[data-testid="security-level-summary"]');
@@ -8457,7 +8580,7 @@ async function kevHistoryUi(page, f, vp, label) {
     for (const r of rows) await prisma.securityKevExposureChange.create({ data: r });
   }
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   try {
     await go(page, `/endpoints/${f.main.id}?tab=security`);
@@ -8499,7 +8622,7 @@ async function remediationRequestsUi(page, f, vp, label) {
   const writes = [];
   // 0.153: the new-schedule form the link opens computes its previews by POST; both routes are pure (store nothing).
   const PURE = /^\/api\/v1\/(me\/navigation\/|patching\/window-preview$|automation\/schedules\/preview$)/;
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !PURE.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !PURE.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   try {
     await go(page, `/endpoints/${f.main.id}?tab=security`);
@@ -8779,7 +8902,7 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   await prisma.endpointInventory.update({ where: { endpointId: f.main.id }, data: { pendingUpdates: [{ title: 'Cumulative update KB5071001', kb: 'KB5071001', severity: 'Critical', sizeBytes: 1, cves: [UI_CVE] }], pendingUpdateCount: 1, updatesCheckedAt: new Date() } }).catch(() => {});
   try {
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   await go(page, '/security/compliance/vulnerabilities');
   const sum = page.locator('[data-testid="vulnerabilities-summary"]');
@@ -8994,7 +9117,7 @@ async function customerBrandingUi(page, f, vp, label) {
  */
 async function scheduleExportLinkUi(page, f, vp, label) {
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   const ctl = 'win.bitlocker.os_volume';
   const stored = await prisma.reportSchedule.create({ data: {
     tenantId: f.A.tenantId, customerId: f.A.id, report: 'security-findings', params: { category: 'encryption', controlId: ctl }, frequency: 'weekly', dayOfWeek: 5, time: '06:15', timeZone: 'UTC',
@@ -9245,7 +9368,7 @@ async function securityWebhooksUi(page, f, vp, label) {
  */
 async function templatesUi(page, f, vp, label) {
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   await go(page, '/settings/templates');
   const cats = page.locator('[data-testid="tpl-categories"] [data-category]');
@@ -9358,7 +9481,7 @@ async function guidedSetupUi(page, f, vp, label) {
 
   // 0.97: a step's own check, run in place, through the page's existing route.
   const posts = [];
-  const onPost = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url())) posts.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onPost = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !isPresenceBeat(r)) posts.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onPost);
   await go(page, '/setup?step=address');
   await cur.waitFor({ timeout: 15_000 }).catch(() => {});

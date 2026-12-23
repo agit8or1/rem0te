@@ -10495,6 +10495,47 @@ tests**: the suite's only mail server is a loopback sink. A ClientSt0r ticket
 per notice is proposed only (INTEGRATION_COORDINATION.md P23), not built.
 **No real mail server, Linux computer or Proxmox VE node has been used through this; every test is simulated.**
 
+§285 (0.278) is technician collaboration (`ra.technician-collaboration`;
+`docs/connecting.md`): who else is on a device, and handoff notes on a device
+or an alert. **Scoped as the views they sit on.** Every presence route and
+every device note route asks `assertEndpointInScope` (computers:view; writing
+asks `assertEndpointCapabilities` with computers:edit, from one grant for a
+technician), and every alert note route asks `MonitoringAdminService.alertWhere`,
+the alert view's own rule; anything else is the same 404. Then the side rule:
+the MSP side (a Platform Admin, or someone acting through a technician
+assignment) sees everyone; a customer's own people see only members of that
+customer, as an INTERNAL note (§173). **Presence is bounded.** The console sends
+one heartbeat every 30 s while the page is visible and none from a hidden tab;
+the heartbeat carries no field (refused otherwise), so nothing per keystroke
+exists to send. The server writes a row at most once every 20 s (one `INSERT …
+ON CONFLICT … WHERE lastSeenAt < now − 20 s`), reads only rows newer than 75 s,
+records nobody on more than 25 devices at once, and the route allows 240 a
+minute per address. A sweep deletes rows older than ten minutes; it has no
+off-switch (reads never depend on it), and `PRESENCE_TEST_SWEEP_MS` only
+shortens it under `NODE_ENV=test`. A remote session is read from
+`SupportSession` (an opened client or a confirmed connection, moved in the
+last 30 minutes), never stored or claimed beyond that. **Notes are plain,
+limited and append-only.** `cleanNoteText` removes control, C1, bidi and
+zero-width characters, caps the text at 4,000 characters and redacts what
+looks like a credential (`redactLog`) before it is stored; migration 0225's
+CHECK refuses a control character or a longer text, and its trigger refuses
+any UPDATE of a note or a version (but nulling a deleted author) and any
+DELETE not made by a cascade from the device, alert or customer. An edit is a
+new version by the author only. Each write is one transaction with its audit
+row (`HANDOFF_NOTE_CREATED`, `HANDOFF_NOTE_EDITED`), which records lengths,
+counts and ids, never the text. **Mentions.** A mentioned person must be able
+to see the same device or alert now (their own actor, rebuilt by
+`ActorResolverService.contextFor`, through the same check), and a customer's
+own people may mention only that customer's members. The mail goes through
+`EmailService.send` (mail off, a notifications pause and the relay checks
+apply) after the commit, and says who and where, never the note. Nothing here
+starts, joins or hands over a remote session: session approval, step-up,
+consent and containment are untouched. Tested by `unit-collaboration.mjs` (CI),
+`e2e-collaboration.mjs` and `e2e-route-object-scope.mjs` (`run-e2e.sh`), and
+the browser suite's `collaborationUi`.
+**No real technician has used presence or handoff notes in production; every test is on a scratch database.**
+
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

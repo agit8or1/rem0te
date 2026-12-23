@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.277.0",
+  "version": "0.278.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 701,
+    "items": 703,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 770,
-  "futureItems": 69,
-  "grades": 717,
+  "tracked": 773,
+  "futureItems": 70,
+  "grades": 719,
   "levels": {
     "implementation": {
       "complete": 568,
       "substantial": 15,
-      "partial": 7,
+      "partial": 8,
       "early": 1,
-      "not_started": 126
+      "not_started": 127
     },
     "testing": {
       "validated": 67,
-      "automated": 495,
-      "none": 155
+      "automated": 496,
+      "none": 156
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 650
+      "none": 652
     }
   },
   "builtUntested": [
@@ -599,6 +599,8 @@
     "rec.key-rotation",
     "ra.session-transfer-collaboration",
     "ra.technician-collaboration",
+    "ra.collaboration-mention-inbox",
+    "ra.presence-other-sessions",
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -967,6 +969,10 @@
       "reason": "Owner decision 2026-12-22: RustDesk's web client is AGPL, which the owner's licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect keeps opening the native RustDesk client."
     },
     {
+      "id": "ra.collaboration-session-join",
+      "reason": "Not built in 0.278 by design: RustDesk has no server-side join or shadow of a session in progress, and a second technician's own Connect already goes through approval, consent and containment; an invite that issued their launch would be a second credential release that the access model does not yet describe. Needs the owner's decision and a design that keeps approval, step-up, consent and containment per technician."
+    },
+    {
       "id": "pm.update-uninstall-multi-package",
       "reason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices."
     },
@@ -1065,9 +1071,9 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 52,
-      "development": 82,
-      "testing": 44,
+      "items": 54,
+      "development": 80,
+      "testing": 43,
       "readiness": 8
     },
     {
@@ -5376,6 +5382,27 @@
     },
     {
       "id": "ra.technician-collaboration",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 50,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.collaboration-session-join",
+      "area": "remote-access",
+      "scope": "future"
+    },
+    {
+      "id": "ra.collaboration-mention-inbox",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.presence-other-sessions",
       "area": "remote-access",
       "scope": "current",
       "development": 0,

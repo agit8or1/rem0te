@@ -154,6 +154,16 @@
     {
       "tool": "semgrep",
       "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/collaboration/collab-policy.ts",
+      "count": 1,
+      "reason": "INVISIBLE is one character class built at module load from five constant code-point ranges (bidi overrides, zero-width characters, line and paragraph separators, BOM) written as numbers in this file; no input reaches the pattern, which has no repetition or alternation to backtrack over.",
+      "evidence": "Added with the site in 0.278 (§285, 2026-12-23). On its source branch the inline suppression shipped without this entry; it is registered here, in the release that adds the site, so §219 and §220 hold. unit-collaboration.mjs (CI) proves the cleaning removes bidi overrides, zero-width characters and the BOM and keeps the rest. Inline: a character class built from constant code points",
+      "owner": "agit8or1",
+      "review": "2027-06-23"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
       "path": "apps/api/src/ai/redact.ts",
       "count": 1,
       "reason": "Each known name is escaped (escapeRe) before the RegExp: a literal match, on input capped at 100,000 characters.",

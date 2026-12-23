@@ -7,7 +7,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 1: remote desktop and support
 
-55 capabilities. Development 56%, automated 55%, real device 11%, production 11%.
+55 capabilities. Development 57%, automated 56%, real device 11%, production 11%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Remote desktop | Central admin session termination | Partial | yes | no | docs/rustdesk-security.md 'No per-session end on Legacy'; roadmap: ra.unlock-privacy-session (automated/none), sec.verify-session-termination (not_started), ra.msa-sessions | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | Remote desktop | Concurrent session management | Partial | yes | no | apps/api/src/security-controls/abuse-guard.service.ts (fleet launch limits); apps/api/src/security-controls/security-features.ts:246 ('two simultaneous launches confirm neither') | Host-buildable policy; real endpoint to prove detection |
 | Remote desktop | Session transfer between technicians | Missing | no | no | apps/api/src/support-requests/support-requests.service.ts:560 (support-request handoff only) | Needs design; RustDesk OSS has no session handover |
-| Remote desktop | Technician collaboration | Planned | no | no | no Rem0te code; roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265) | Design; real endpoint with two technicians |
+| Remote desktop | Technician collaboration | Partial | yes | no | apps/api/src/collaboration/presence.service.ts (who is on a device, and who has a remote session open there; 0.278, §285); apps/api/src/collaboration/handoff-notes.service.ts (append-only handoff notes with mentions on a device or alert) | Join/shadow: design and the owner's decision; real use by two technicians |
 | Remote desktop | Remote session history | Validated on real machines | yes | yes | roadmap: ra.rustdesk (109 sessions), ra.session-status-truth; apps/api/src/sessions/sessions.service.ts |  |
 | Remote desktop | Customer self-service remote access to assigned devices | Simulated only | yes | no | apps/web/app/(app)/my-computers/page.tsx ('Devices you are authorized to connect to'); apps/api/src/security-controls/security-features.ts:71 (computer-scope) | A real customer user and endpoint |
 | Governance | Customer-specific permissions | Simulated only | yes | no | roadmap: sec.isolation-review-1215 (automated/none), sec.audit-0183-scoped-reads; apps/api/src/rbac/access-control.service.ts |  |

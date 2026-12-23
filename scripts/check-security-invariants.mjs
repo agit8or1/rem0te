@@ -22754,6 +22754,87 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§283–§284 Linux overview, report and notices: scoped like the device list, unknown apart, every export audited first, one notice per subject mailed once (0.277)');
 }
 
+{
+  // §285 (0.278): technician collaboration (ra.technician-collaboration). Presence and handoff notes are scoped
+  // exactly as the device and alert views; presence is bounded (no field in a heartbeat, one write per 20 s, a
+  // 75 s TTL, 25 devices, a route limit, a sweep with no off-switch); notes are cleaned, limited, redacted and
+  // append-only in the database; each write and its audit row are one transaction that never records the text;
+  // a mention must see the same subject and its mail never carries the note; nothing touches a session.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/collaboration';
+  const ctl = strip(read(`${D}/collaboration.controller.ts`));
+  const pres = strip(read(`${D}/presence.service.ts`));
+  const notes = strip(read(`${D}/handoff-notes.service.ts`));
+  const pol = strip(read(`${D}/collab-policy.ts`));
+  const sql = read('apps/api/prisma/migrations/0225_technician_collaboration/migration.sql');
+  const routes = [...ctl.matchAll(/@(Get|Post|Delete)\('([^']+)'\)/g)].map((m) => `${m[1].toUpperCase()} ${m[2]}`);
+  check('§285: eleven routes, presence and device notes under endpoints/:id, alert notes under monitoring/alerts/:id; none asks step-up or signed approval; every one requires a capability',
+    routes.length === 11 && routes.every((r) => /^(GET|POST|DELETE) (endpoints|monitoring\/alerts)\/:id\/(presence|handoff-notes)/.test(r))
+      && /@NoStepUp\(\)\s*@NoSignedApproval\(\)/.test(ctl) && !/@StepUp\(|@SignedApproval\(|@Public\(|AuthorizedInHandler/.test(ctl)
+      && (ctl.match(/@RequireCapability\(/g) ?? []).length === 11,
+    `collaboration.controller.ts: ${routes.join(', ')}`);
+  const dev = notes.slice(notes.indexOf('private async device('), notes.indexOf('private async alert('));
+  const alr = notes.slice(notes.indexOf('private async alert('), notes.indexOf('private async canSee('));
+  const see = notes.slice(notes.indexOf('private async canSee('), notes.indexOf('private sideWhere('));
+  check('§285: scoped as the views: presence asks assertEndpointInScope (computers:view); device notes assertEndpointInScope or assertEndpointCapabilities with computers:edit; alert notes alertWhere AND the id; the side rule is isMspSide',
+    /return this\.acl\.assertEndpointInScope\(actor, endpointId, CAP\.COMPUTERS_VIEW\);/.test(pres) && (pres.match(/await this\.device\(actor, endpointId\)/g) ?? []).length === 3
+      && inOrder(dev, 'this.acl.assertEndpointCapabilities(actor, endpointId, [CAP.COMPUTERS_VIEW, CAP.COMPUTERS_EDIT])', 'this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)')
+      && inOrder(alr, 'where = this.monitoring.alertWhere(actor, businessId)', "throw new NotFoundException('Alert not found')", 'where: { AND: [{ id: alertId }, where] }')
+      && /export function isMspSide\(a: \{ isPlatformAdmin: boolean; technician\?: unknown \}\): boolean \{\s*return a\.isPlatformAdmin \|\| !!a\.technician;/.test(pol)
+      && /mayShow: \(u\) => msp \|\| memberIds\.has\(u\)/.test(pres) && /if \(isMspSide\(actor\)\) return \{\};/.test(notes)
+      && inOrder(see, 'this.resolver.contextFor(userId,', 'this.acl.assertEndpointInScope(ctx, s.endpointId, CAP.COMPUTERS_VIEW)', 'this.monitoring.alertWhere(ctx, s.customerId)'),
+    'presence.service.ts / handoff-notes.service.ts device, alert, canSee, sideWhere');
+  check('§285: presence is bounded: a heartbeat carries no field; one write per MIN_WRITE_MS; reads inside PRESENCE_TTL_MS; 25 devices; 240 a minute; the sweep deletes past PRESENCE_KEEP_MS and has no off-switch',
+    /export const HeartbeatInput = z\.object\(\{\}\)\.strict\(\);/.test(pol) && /HeartbeatInput\.safeParse\(body \?\? \{\}\)/.test(ctl)
+      && /export const PRESENCE_TTL_MS = 75_000;/.test(pol) && /export const MIN_WRITE_MS = 20_000;/.test(pol) && /export const MAX_PRESENT_DEVICES = 25;/.test(pol)
+      && /ON CONFLICT \("userId", "endpointId"\) DO UPDATE[\s\S]*?WHERE "DevicePresence"\."lastSeenAt" < \$\{new Date\(now\.getTime\(\) - MIN_WRITE_MS\)\}/.test(pres)
+      && /lastSeenAt: \{ gte: new Date\(now\.getTime\(\) - PRESENCE_TTL_MS\) \}/.test(pres) && /if \(elsewhere >= MAX_PRESENT_DEVICES\) return/.test(pres)
+      && /lastSeenAt: \{ lt: new Date\(now\.getTime\(\) - PRESENCE_KEEP_MS\) \}/.test(pres)
+      && !/process\.env\.PRESENCE_SWEEP\b/.test(pres) && /process\.env\.NODE_ENV === 'test' \? Number\(process\.env\.PRESENCE_TEST_SWEEP_MS\) : NaN/.test(pres)
+      && (ctl.match(/@RateLimit\(240\)/g) ?? []).length === 3
+      && /refetchInterval: HEARTBEAT_SECONDS \* 1000,/.test(read('apps/web/components/collaboration/presence-bar.tsx')) && /refetchIntervalInBackground: false,/.test(read('apps/web/components/collaboration/presence-bar.tsx')),
+    'collab-policy.ts / presence.service.ts / collaboration.controller.ts / presence-bar.tsx');
+  const create = notes.slice(notes.indexOf('private async create('), notes.indexOf('reviseOnDevice('));
+  const revise = notes.slice(notes.indexOf('private async revise('), notes.indexOf('private async notify('));
+  const metaOf = (body) => [...body.matchAll(/meta: \{([^}]*)\}/g)].map((m) => m[1]).join(' ');
+  check('§285: notes are cleaned and limited before storing (cleanNoteText: control, C1, bidi and zero-width removed, redactLog, 4,000 characters), and the database CHECKs it',
+    /const text = cleanNoteText\(d\.data\.body\);/.test(create) && /const text = cleanNoteText\(d\.data\.body\);/.test(revise)
+      && /s = redactLog\(s\)\.replace\(CONTROL, ''\);/.test(pol) && /const CONTROL = \/\[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\]\/g;/.test(pol)
+      && /if \(!s \|\| s\.length > MAX_NOTE_CHARS\) return null;/.test(pol) && /export const MAX_NOTE_CHARS = 4000;/.test(pol)
+      && /CHECK \(char_length\("body"\) BETWEEN 1 AND 4000 AND "body" !~ E'\[\\\\x01-\\\\x08\\\\x0B-\\\\x1F\\\\x7F\]'\)/.test(sql),
+    'collab-policy.ts cleanNoteText / handoff-notes.service.ts / migration 0225');
+  check('§285: append-only: the service never updates or deletes a note or a version; 0225\'s trigger refuses UPDATE (but nulling the author) and a DELETE not made by a cascade',
+    !/handoffNote(Revision)?\.(update|updateMany|upsert|delete|deleteMany)\(/.test(notes)
+      && /CREATE TRIGGER "HandoffNote_append_only" BEFORE UPDATE OR DELETE ON "HandoffNote" FOR EACH ROW EXECUTE FUNCTION "handoff_append_only"\(\);/.test(sql)
+      && /CREATE TRIGGER "HandoffNoteRevision_append_only" BEFORE UPDATE OR DELETE ON "HandoffNoteRevision" FOR EACH ROW EXECUTE FUNCTION "handoff_append_only"\(\);/.test(sql)
+      && inOrder(sql, "IF TG_OP = 'DELETE' THEN", 'IF pg_trigger_depth() <= 1 THEN', 'RAISE EXCEPTION', "IF NEW.\"authorId\" IS NULL AND (to_jsonb(NEW) - 'authorId') = (to_jsonb(OLD) - 'authorId') THEN", 'RETURN NEW;', 'RAISE EXCEPTION')
+      && /if \(n\.authorId !== actor\.userId\) throw new ForbiddenException\(\{ code: 'NOT_AUTHOR'/.test(revise),
+    'handoff-notes.service.ts / migration 0225');
+  check('§285: each write is one transaction with its audit row (HANDOFF_NOTE_CREATED, HANDOFF_NOTE_EDITED), recording lengths and ids, never the text',
+    inOrder(create, 'await this.prisma.$transaction(async (tx) => {', 'tx.handoffNote.create(', 'tx.handoffNoteRevision.create(', 'tx.activityLog.create({ data: this.audit.entry({', "action: 'HANDOFF_NOTE_CREATED'")
+      && inOrder(revise, 'await this.prisma.$transaction(async (tx) => {', 'tx.handoffNoteRevision.create(', 'tx.activityLog.create({ data: this.audit.entry({', "action: 'HANDOFF_NOTE_EDITED'")
+      && !/this\.audit\.log\(/.test(notes) && !/\bbody\b(?!\.length)|text\.text(?!\.length)/.test(metaOf(create) + metaOf(revise)) && /length: text\.text\.length/.test(metaOf(create)),
+    'handoff-notes.service.ts create / revise');
+  const notify = notes.slice(notes.indexOf('private async notify('));
+  check('§285: a mention must see the same device or alert (canSee) and a customer\'s people mention only their members; the mail goes through EmailService.send after the commit and never carries the note',
+    inOrder(create, 'const mentions = [...new Set(d.data.mentions ?? [])]', "isMspSide(actor) ? null : new Set((await this.prisma.membership.findMany(", 'if ((allowed && !allowed.has(u)) || !(await this.canSee(u, s))) {', "code: 'MENTION_NOT_ALLOWED'", 'await this.prisma.$transaction(', 'if (mentions.length) void this.notify(')
+      && /this\.email\.send\(\[to\], mail, \{ customerId: s\.customerId \}\)/.test(notify) && !/body|revision/.test(notify.slice(0, notify.indexOf('for (const p of people)')))
+      && /export function mentionMail\(i: \{ author: string; where: 'device' \| 'alert'; name: string; business: string \| null; link: string \}\): Mail \{/.test(pol),
+    'handoff-notes.service.ts create / notify; collab-policy.ts mentionMail');
+  check('§285: nothing here starts, joins or hands over a session: the module reads SupportSession and writes none, and calls no session, launcher, grant or action service',
+    !/supportSession\.(create|update|updateMany|upsert|delete)/.test(pres + notes) && !/SessionsService|LauncherService|MsaGrant|ActionsService|createPlan/.test(pres + notes + ctl),
+    'collaboration/*.ts');
+  const md = read('docs/security-invariants.md');
+  check('§285: CI runs unit-collaboration; run-e2e.sh runs collaboration; route-object-scope fills the note routes; the browser suite has collaborationUi; the paragraph says it is unproven in production',
+    /run: node apps\/api\/scripts\/unit-collaboration\.mjs/.test(read('.github/workflows/ci.yml')) && / connect-tickets collaboration user-deferral /.test(read('scripts/run-e2e.sh'))
+      && /'endpoints:noteId': 'handoffNoteZ', 'monitoring:noteId': 'handoffNoteAlert',/.test(read('apps/api/scripts/e2e-route-object-scope.mjs'))
+      && /await collaborationUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && md.includes('§285 (0.278)') && md.slice(md.indexOf('§285 (0.278)'), md.indexOf('§285 (0.278)') + 6000).includes('**No real technician has used presence or handoff notes in production; every test is on a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e-route-object-scope.mjs / e2e-ui.mjs / docs');
+  console.log('\n§285 Technician collaboration: scoped as the views, bounded presence, append-only cleaned notes, mentions that must see it (0.278)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

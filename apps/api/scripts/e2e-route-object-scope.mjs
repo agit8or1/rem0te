@@ -220,6 +220,11 @@ const BODY = {
   'POST /api/v1/monitoring/quality/rules/:id/reject': { note: REASON },
   'POST /api/v1/monitoring/quality/rules/:id/rollback': { note: REASON },
   'POST /api/v1/notes/:id/comments': { content: 'RS intruder comment' },
+  // 0.278 (§285): handoff notes and their versions, on a device and on an alert (presence's heartbeat takes {}).
+  'POST /api/v1/endpoints/:id/handoff-notes': { body: 'RS intruder handoff note' },
+  'POST /api/v1/endpoints/:id/handoff-notes/:noteId/revisions': { body: 'RS intruder version' },
+  'POST /api/v1/monitoring/alerts/:id/handoff-notes': { body: 'RS intruder alert note' },
+  'POST /api/v1/monitoring/alerts/:id/handoff-notes/:noteId/revisions': { body: 'RS intruder alert version' },
   'PATCH /api/v1/notes/:id': { content: 'RS intruder edit' },
   'PUT /api/v1/onboarding/:businessId/dismissed': { value: true },
   'PUT /api/v1/onboarding/:businessId/steps/:step/skipped': { value: true },
@@ -368,6 +373,11 @@ async function all() {
   await fx('favorite', 'userNavItem', () => prisma.userNavItem.create({ data: { userId: ownerB.id, list: 'favorite', kind: 'device', ref: Z.id } }));
   await fx('note', 'note', () => prisma.note.create({ data: { tenantId: T, authorId: ownerB.id, endpointId: Z.id, content: `${MARK} note` } }));
   await fx('alert', 'monitorAlert', () => prisma.monitorAlert.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, ruleKey: 'rs', kind: 'CPU', dedupKey: `rs-${Z.id}`, severity: 'WARNING', title: `${MARK} alert`, detail: {} } }));
+  // 0.278 (§285): a handoff note on Z and one on B's alert, each with its first version, and B's owner present on Z.
+  const mkHandoff = (subject) => prisma.handoffNote.create({ data: { tenantId: T, customerId: B.id, ...subject, authorId: ownerB.id, kind: 'note', revisions: { create: { revision: 1, body: `${MARK} handoff note`, authorId: ownerB.id } } } });
+  await fx('handoffNoteZ', 'handoffNote', () => mkHandoff({ endpointId: Z.id }));
+  if (F.alert) await fx('handoffNoteAlert', 'handoffNote', () => mkHandoff({ alertId: F.alert }));
+  await fx('presenceZ', null, () => prisma.devicePresence.create({ data: { userId: ownerB.id, endpointId: Z.id, tenantId: T, customerId: B.id, lastSeenAt: new Date() } }), 'userId');
   await fx('monitorRule', 'monitorRule', () => prisma.monitorRule.create({ data: { scopeKey: `b:${B.id}`, customerId: B.id, key: `rs-${sfx}`, kind: 'CPU_HIGH', name: `${MARK} rule`, params: { threshold: 95, minutes: 10 }, createdById: ownerB.id } }));
   // 0.270 (§273): a network monitor, off, so the scratch API's network sweep never probes or changes it.
   await fx('networkMonitor', 'networkMonitor', () => prisma.networkMonitor.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} netmon`, kind: 'TCP', host: '127.0.0.1', port: 9, params: {}, enabled: false, probeOwnerId: ownerB.id, createdById: ownerB.id } }));
@@ -527,6 +537,7 @@ async function all() {
     grantId: 'msaGrant', runId: 'cutover', cid: 'conversation', tid: 'transfer', sid: 'terminal', commandId: 'command', aliasId: 'alias',
     'security:ruleId': 'appControlRule', linkId: 'ticketLink', flagId: 'scriptFlag', assignmentId: 'policyAssignment', deliveryId: 'delivery', tag: 'tag',
     'endpoints:aid': 'chatAttachment', 'support-requests:aid': 'srAttachment', 'endpoints:runId': 'diagRun',
+    'endpoints:noteId': 'handoffNoteZ', 'monitoring:noteId': 'handoffNoteAlert',
   };
   const LITERAL = { curatedId: 'google-chrome', seq: '0', key: 'process_list', version: '1', number: '1', ring: '0', step: 'site', kind: 'patch_policy', entryId: 'Rsb.Pkg', operation: 'install', cve: 'CVE-2024-0001' };
   F.tag = `rsb${sfx}`;
@@ -662,6 +673,11 @@ async function childCounts(b, z) {
     aliases: await q(() => prisma.endpointAlias.count({ where: { endpointId: z } })),
     notes: await q(() => prisma.note.count({ where: { endpointId: z } })),
     noteComments: await q(() => prisma.noteComment.count({ where: { note: { endpointId: z } } })),
+    // 0.278 (§285): handoff notes on Z and on B's alerts, their versions and mentions, and who is present on Z.
+    handoffNotes: await q(() => prisma.handoffNote.count({ where: { customerId: b } })),
+    handoffRevisions: await q(() => prisma.handoffNoteRevision.count({ where: { note: { customerId: b } } })),
+    handoffMentions: await q(() => prisma.handoffMention.count({ where: { note: { customerId: b } } })),
+    presence: await q(async () => J(await prisma.devicePresence.findMany({ where: { endpointId: z }, orderBy: { userId: 'asc' } }))),
     commands: await q(() => prisma.endpointCommand.count({ where: { endpointId: z } })),
     diagRuns: await q(() => prisma.diagnosticRun.count({ where: { endpointId: z } })),
     actions: await q(() => prisma.actionJob.count({ where: { customerId: b } })),

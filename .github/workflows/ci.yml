@@ -734,6 +734,14 @@ jobs:
       - name: Remote health tests
         run: node apps/api/scripts/unit-remote-health.mjs
 
+      # Technician collaboration (0.278, §285): a note's text cleaned, limited
+      # and redacted; presence bounded (heartbeat, TTL, one write per 20 s,
+      # sweep) and expiring; remote sessions only when open and recent; the
+      # side rule; replies one level deep; the mention mail never carries the
+      # note; the console's interval and 0225's CHECKs and trigger agree.
+      - name: Technician collaboration tests
+        run: node apps/api/scripts/unit-collaboration.mjs
+
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
       # its observations are put in words from closed lists; the DTO and the

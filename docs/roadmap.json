@@ -7934,17 +7934,54 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither exists; 8 of 12 competitors document one or both. 0.265 (comparison-gap reconciliation): technician collaboration (several technicians in one session) is its own item, ra.technician-collaboration; this item is session transfer."
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither exists; 8 of 12 competitors document one or both. 0.265 (comparison-gap reconciliation): technician collaboration (several technicians in one session) is its own item, ra.technician-collaboration; this item is session transfer. 0.278 (§285) did not build a transfer: the handoff notes and support-request handoff (0.4x) hand work over, never a live session."
     },
     {
       "id": "ra.technician-collaboration",
       "area": "remote-access",
       "title": "Technician collaboration: several technicians in one session",
       "docs": "docs/connecting.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-collaboration.mjs",
+        "apps/api/scripts/e2e-collaboration.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Split from ra.session-transfer-collaboration. Audit before 0.278: RustDesk accepts more than one incoming connection, and each technician's own Connect already goes through approval, consent and containment, but nothing told one technician another was on the device; device notes (0.1x, editable and deletable) had no mentions or append-only history; alerts had only an acknowledge or resolve note; support requests could be handed off between technicians (claim/handoff); no presence of any kind. Built in 0.278 (Huddle, §285, migration 0225): presence on a device (GET/POST/DELETE endpoints/:id/presence: a 30 s heartbeat from a visible page, one write per 20 s, read inside 75 s, 25 devices per person, 240 a minute, a sweep with no off-switch) with who has a remote session open there (SupportSession CLIENT_OPENED or SESSION_STARTED moved in the last 30 minutes), shown under the device header; append-only, threaded handoff notes on a device and on an alert (cleaned, 4,000 characters, credentials redacted, versions by the author only, a trigger refusing UPDATE and direct DELETE, audit rows in the same transaction without the text) with mentions limited to people who can see the same device or alert and mailed through EmailService without the text. Partly built because the capability this title names, inviting or joining a colleague into one session, is not: ra.collaboration-session-join (future) holds it with the reason. Evidence: unit-collaboration.mjs (CI), e2e-collaboration.mjs and e2e-route-object-scope.mjs (run-e2e.sh) on a scratch API and database, and the browser suite's collaborationUi with axe. Never used by real technicians, so readiness none."
+    },
+    {
+      "id": "ra.collaboration-session-join",
+      "area": "remote-access",
+      "title": "Invite a colleague into a remote session in progress (join or shadow)",
+      "docs": "docs/connecting.md",
+      "scope": "future",
+      "scopeReason": "Not built in 0.278 by design: RustDesk has no server-side join or shadow of a session in progress, and a second technician's own Connect already goes through approval, consent and containment; an invite that issued their launch would be a second credential release that the access model does not yet describe. Needs the owner's decision and a design that keeps approval, step-up, consent and containment per technician.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Split from ra.session-transfer-collaboration. No invite-a-colleague or join flow exists. RustDesk accepts more than one incoming connection, but Rem0te neither issues a second technician's launch for a session in progress nor records that two are connected, so nothing here can claim it. Planned for a later release."
+      "note": "Found building ra.technician-collaboration (0.278, §285). What exists instead: presence shows who has a remote session open on a device, and handoff notes with mentions. Nothing issues, shares or records a second technician's place in someone else's session."
+    },
+    {
+      "id": "ra.collaboration-mention-inbox",
+      "area": "remote-access",
+      "title": "Mentions in the console: an in-app list of the notes that mention you",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building ra.technician-collaboration (0.278, §285). A mention is sent by mail only (EmailService.send); with mail off it is recorded as email_off and the person learns of it only by opening the device's or alert's handoff notes, where it is marked. A console list of your mentions (scoped as the notes) is not built."
+    },
+    {
+      "id": "ra.presence-other-sessions",
+      "area": "remote-access",
+      "title": "Presence includes background terminals, file transfers and Managed Secure Access sessions",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building ra.technician-collaboration (0.278, §285). The presence bar shows who has the device page open and who has a RustDesk support session open (SupportSession). A background terminal, a file transfer or a Managed Secure Access grant in use on the same device is not shown there yet (each has its own tab or page)."
     },
     {
       "id": "ra.rustdesk-session-features-real",

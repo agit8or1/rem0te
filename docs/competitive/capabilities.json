@@ -405,16 +405,17 @@
    "phase": "P1",
    "area": "Remote desktop",
    "capability": "Technician collaboration",
-   "status": "planned",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Rem0te code",
-    "roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265)"
+    "apps/api/src/collaboration/presence.service.ts (who is on a device, and who has a remote session open there; 0.278, §285)",
+    "apps/api/src/collaboration/handoff-notes.service.ts (append-only handoff notes with mentions on a device or alert)",
+    "apps/api/scripts/e2e-collaboration.mjs"
    ],
-   "notes": "No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic).",
-   "blocker": "Design; real endpoint with two technicians"
+   "notes": "0.278 (§285): presence on a device (who has its page or a remote session open) and append-only handoff notes with mentions on a device or alert, tested on a scratch API and database. No join/invite-a-colleague flow: each technician still connects through their own approved Connect (ra.collaboration-session-join, future).",
+   "blocker": "Join/shadow: design and the owner's decision; real use by two technicians"
   },
   {
    "id": "P1-remote-desktop-remote-session-history",
