@@ -185,6 +185,22 @@ enum ActivityAction {
   NETWORK_MONITOR_UPDATED
   NETWORK_MONITOR_DELETED
   NETWORK_PROBE_ALLOWLIST_CHANGED
+  // 0.271 (§274): Agit8or Connect host. resource "connect_connection", resourceId the connection id.
+  CONNECT_PAIRING
+  CONNECT_CONNECTION_CHANGED
+  CONNECT_CREDENTIAL
+  CONNECT_EVENT_RECEIVED
+  // 0.272 (§275): Agit8or Connect sync engine (K2). resource "connect_connection"; op in metadata
+  // (sync_now, redrive, conflict_recorded, quarantined, issue_reviewed). Never a payload.
+  CONNECT_SYNC
+  // 0.273 (§276): Agit8or Connect customer-directory/1 (K3). resource "connect_connection"; op in metadata
+  // (customer_created, customer_linked, customer_renamed, conflict_resolved, unlinked, offer_changed,
+  // authority_changed, grant_approved, grant_revoked, permissions_changed, directory_served, import_applied,
+  // preview_settings_changed). Ids and counts only, never a company name.
+  CONNECT_DIRECTORY
+  // 0.274 (§277): Agit8or Connect rem0te-clientst0r/1 (K4). The per-business switch of alert delivery between
+  // ticket-rmm-v1 and Agit8or Connect. resource "connect_connection"; op switched_to_connect / reverted_to_legacy.
+  CONNECT_ALERT_ROUTE
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -718,6 +734,7 @@ model Tenant {
   supportInvitations SupportInvitation[]
   computerAccess    ComputerAccess[]
   connectionGrants  ConnectionGrant[]
+  connectConnections ConnectConnection[]
 
   @@index([slug])
 }
@@ -1096,6 +1113,17 @@ model Customer {
   /// 0.266 (§269): automatic remediation — the customer's switch (off by default) and its rules.
   autoRemediationSetting AutoRemediationSetting?
   autoRemediationRules   AutoRemediationRule[]
+
+  /// 0.272 (§275): Agit8or Connect sync (K2): grants, source revisions, the customer's revision.
+  connectTenantGrants  ConnectTenantGrant[]
+  connectSyncSources   ConnectSyncSource[]          @relation("ConnectSyncSourceCustomer")
+  connectSyncRevision  ConnectSyncCustomerRevision? @relation("ConnectSyncCustomerRev")
+  /// 0.273 (§276): Agit8or Connect customer-directory/1 (K3): links to a peer's customer, and offers to a peer.
+  connectCustomerLinks   ConnectCustomerLink[]   @relation("ConnectCustomerLinkCustomer")
+  connectDirectoryOffers ConnectDirectoryOffer[] @relation("ConnectDirectoryOfferCustomer")
+  /// 0.274 (§277): rem0te-clientst0r/1 (K4).
+  connectAlertRoute      ConnectAlertRoute?      @relation("ConnectAlertRouteCustomer")
+  connectTicketLinks     ConnectTicketLink[]     @relation("ConnectTicketLinkCustomer")
 }
 
 model Site {
@@ -1277,6 +1305,8 @@ model Endpoint {
   /// 0.185 (§175): the standard tray's per-Windows-account keys. The
   /// per-computer key above never opens a chat.
   trayUserKeys         TrayUserKey[]
+  /// 0.274 (§277): the device health state Agit8or Connect last observed, and since when (rem0te.device.health/1).
+  connectHealth        ConnectHealthObservation?
 
   isManaged  Boolean   @default(false)
   isOnline   Boolean   @default(false)
@@ -4110,6 +4140,8 @@ model MonitorAlert {
   autoTicket       MonitorAlertTicket?
   /// 0.266 (§269): automatic remediation attempts for this alert (dry runs, skips, runs and their outcome).
   remediationAttempts AutoRemediationAttempt[]
+  /// 0.274 (§277): ClientSt0r tickets correlated to this alert over Agit8or Connect (rem0te-clientst0r/1).
+  connectTickets   ConnectTicketLink[]
   /// 0.66: the classifier's decision (monitoring/classify.ts Classification)
   /// and the version that made it. Null on an alert raised before 0.66 until
   /// AlertQualityService reclassifies it (event alerts) or for ever (the
@@ -8532,4 +8564,571 @@ model NetworkProbeSettings {
   allowCidrs  String[]
   updatedById String
   updatedAt   DateTime @updatedAt
+}
+
+// ─── Agit8or Connect host (0.271, §274, K1) ────────────────────────────────────
+//
+// The host side of agit8or-connect/1 (revision 1.1, Quick Connect). Every
+// connection belongs to one operator tenant, and every query of the connect
+// module filters on it. Private keys are sealed with AES-256-GCM under
+// CONNECT_MASTER_KEY (api.env, never this database), with associated data
+// bound to the row (`ConnectKey.privateKey#<id>`). Nothing here is reachable
+// while AGIT8OR_CONNECT is not `on`.
+
+/// One row: this installation's stable identity.
+model ConnectInstallation {
+  id             String   @id
+  installationId String   @unique
+  createdAt      DateTime @default(now())
+}
+
+model ConnectConnection {
+  id                   String    @id
+  tenantId             String
+  tenant               Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name                 String
+  /// initiator | responder (during pairing; symmetric afterwards)
+  role                 String
+  /// code | qc-bootstrap/1
+  flow                 String
+  /// pending_pairing, awaiting_remote_approval, awaiting_local_approval, testing, active, suspended, security_blocked, revoked, failed
+  state                String
+  health               String?
+  remoteInstallationId String?
+  remoteAppType        String?
+  remoteDisplayName    String?
+  remoteAppVersion     String?
+  remoteBase           String?
+  discoveryUrl         String?
+  remoteEndpoints      Json?
+  remoteConnectionId   String?
+  remoteKeys           Json?
+  remoteKeysFetchedAt  DateTime?
+  protocolVersion      String?
+  revision             String?
+  remoteExtensions     Json?
+  negotiatedExtensions Json      @default("{}")
+  compatibility        Json?
+  remoteCapabilities   Json?
+  /// What the peer may do here (granted by this side's administrator).
+  inboundScopes        String[]  @default([])
+  /// What this side may do at the peer (granted by the peer).
+  outboundScopes       String[]  @default([])
+  /// What this side asked the peer for.
+  requestedScopes      String[]  @default([])
+  /// What the peer asked this side for.
+  peerRequestedScopes  String[]  @default([])
+  peerEgress           Json?
+  pairingRequestId     String?
+  pairingRequestJti    String?
+  transcriptHash       String?
+  sas                  String?
+  identityVerifiedAt   DateTime?
+  sasConfirmedAt       DateTime?
+  sasConfirmedById     String?
+  localApprovedAt      DateTime?
+  localApprovedById    String?
+  remoteApprovedAt     DateTime?
+  hostConfirmedAt      DateTime?
+  hostConfirmedById    String?
+  tokensNotBefore      DateTime?
+  lastSuccessAt        DateTime?
+  lastInboundAt        DateTime?
+  lastErrorCode        String?
+  lastErrorAt          DateTime?
+  lastTest             Json?
+  certificate          Json?
+  warnings             String[]  @default([])
+  securityEvidence     Json?
+  pausedAt             DateTime?
+  pausedById           String?
+  revokedAt            DateTime?
+  revokedById          String?
+  revokeReason         String?
+  rotationDays         Int       @default(90)
+  nextRotationAt       DateTime?
+  createdById          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  version              Int       @default(0)
+
+  keys          ConnectKey[]
+  destination   ConnectDestination?
+  sourceRules   ConnectSourceRule[]
+  inboundEvents ConnectInboundEvent[]
+  // 0.272 (§275, K2): the sync engine
+  tenantGrants  ConnectTenantGrant[]
+  syncState     ConnectSyncState?
+  syncIssues    ConnectSyncIssue[]
+  syncReceipts  ConnectSyncReceipt[]
+  syncCursors   ConnectSyncCursor[]
+  eventQueue    ConnectEventQueue[]
+  eventSeq      ConnectEventSeq?
+  // 0.273 (§276, K3): customer-directory/1
+  customerLinks     ConnectCustomerLink[]
+  directoryOffers   ConnectDirectoryOffer[]
+  directorySettings ConnectDirectorySettings?
+  directoryRuns     ConnectDirectoryRun[]
+  // 0.274 (§277, K4): rem0te-clientst0r/1
+  ticketLinks       ConnectTicketLink[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([remoteInstallationId])
+}
+
+model ConnectKey {
+  id            String            @id
+  connectionId  String
+  connection    ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  kid           String
+  /// staged | active | retiring | retired | failed
+  state         String
+  publicJwk     Json
+  /// a8ck1 envelope; null once the key is retired, failed or revoked (wiped).
+  privateKey    String?
+  createdAt     DateTime          @default(now())
+  activatedAt   DateTime?
+  retiringUntil DateTime?
+  retiredAt     DateTime?
+
+  @@unique([connectionId, kid])
+  @@index([connectionId, state])
+}
+
+/// The approved outbound destination of a connection (the SDK's DestinationPolicy record and its integrity digest).
+model ConnectDestination {
+  connectionId String            @id
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  record       Json
+  digest       String
+  version      Int               @default(1)
+  updatedAt    DateTime          @updatedAt
+}
+
+/// Inbound source rules, connection layer. The installation layer is CONNECT_SOURCE_ALLOW in api.env.
+model ConnectSourceRule {
+  id           String             @id
+  connectionId String?
+  connection   ConnectConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// The v1 invitation a pairing rule belongs to (code flow), when it has no connection yet.
+  inviteId     String?
+  net          String
+  /// pairing | normal
+  purpose      String
+  private      Boolean            @default(false)
+  expiresAt    DateTime?
+  createdById  String?
+  createdAt    DateTime           @default(now())
+
+  @@index([connectionId])
+  @@index([inviteId])
+}
+
+/// A v1 invitation code (responder). Only the peppered HMAC of the code is kept.
+model ConnectPairingInvite {
+  id           String    @id
+  tenantId     String
+  name         String
+  codeHash     String    @unique
+  peerEgress   Json
+  expiresAt    DateTime
+  failures     Int       @default(0)
+  usedAt       DateTime?
+  burnedAt     DateTime?
+  connectionId String?
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  @@index([tenantId])
+}
+
+/// A pairing request this installation received (responder), keyed by its public request id.
+model ConnectPairingRequest {
+  id           String    @id
+  connectionId String    @unique
+  requestJti   String
+  /// pending | approved | rejected | expired
+  status       String
+  resultJws    String?
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  decidedAt    DateTime?
+}
+
+/// Quick Connect attempt, initiator side (A).
+model ConnectQcAttempt {
+  connectionId  String   @id
+  tenantId      String
+  userId        String
+  stateHash     String   @unique
+  pkceVerifier  String
+  invitationJws String
+  authorizeUrl  String
+  /// awaiting_authorisation | exchanging | done | failed
+  status        String
+  deadline      DateTime
+  createdAt     DateTime @default(now())
+}
+
+/// Quick Connect grant, responder side (B). Only the SHA-256 of the code is kept.
+model ConnectQcGrant {
+  id             String   @id
+  tenantId       String
+  connectionId   String   @unique
+  invitationJti  String
+  invitationJws  String
+  invitationJwk  Json
+  codeSha256     String   @unique
+  codeExpiresAt  DateTime
+  acceptJws      String
+  /// authorised | exchanged | failed
+  status         String
+  observedSource String?
+  reviewerId     String
+  createdAt      DateTime @default(now())
+}
+
+/// Single-use values (jti, codes, proofs): the unique key is the check.
+model ConnectReplay {
+  namespace String
+  key       String
+  expiresAt DateTime
+
+  @@id([namespace, key])
+  @@index([expiresAt])
+}
+
+model ConnectInboundEvent {
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  eventId      String
+  type         String
+  status       String
+  receivedAt   DateTime          @default(now())
+
+  @@id([connectionId, eventId])
+}
+
+// ── 0.272 (§275, K2): the Agit8or Connect sync engine (migration 0219) ───────
+// integration/sync.sql (agit8or-connect 34da998), written by the SDK's applySync. owner/connection are rem0te's
+// host columns, filled in applySync's own transaction; a deferred constraint trigger refuses a COMMIT without them.
+model ConnectSyncReceipt {
+  eventKey     String             @id @map("event_key") @db.Char(64)
+  subjectKey   String             @map("subject_key") @db.Char(64)
+  payloadHash  String             @map("payload_hash") @db.Char(64)
+  outcome      String             @db.VarChar(16)
+  receivedAt   BigInt             @map("received_at")
+  ownerTenant  String?            @map("owner_tenant")
+  connectionId String?            @map("connection_id")
+  connection   ConnectConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([receivedAt], map: "connect_sync_receipt_received")
+  @@index([connectionId], map: "connect_sync_receipt_connection")
+  @@map("connect_sync_receipt")
+}
+
+model ConnectSyncCursor {
+  subjectKey   String             @id @map("subject_key") @db.Char(64)
+  revision     BigInt
+  payloadHash  String             @map("payload_hash") @db.Char(64)
+  ownerTenant  String?            @map("owner_tenant")
+  connectionId String?            @map("connection_id")
+  connection   ConnectConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId], map: "connect_sync_cursor_connection")
+  @@map("connect_sync_cursor")
+}
+
+// The SDK's PostgresEventQueue tables (stores.ts SCHEMA). owner_tenant is set by a trigger from the connection;
+// body is only the a8cq1 sealed envelope (CHECK); id, connection, owner, tenant, type and body never change.
+model ConnectEventQueue {
+  eventId         String            @id @map("event_id")
+  connectionId    String            @map("connection_id")
+  connection      ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  seq             BigInt
+  eventType       String            @map("event_type")
+  tenant          String
+  body            String
+  createdAt       BigInt            @map("created_at")
+  status          String
+  attempts        BigInt
+  reachedAttempts BigInt            @map("reached_attempts")
+  nextAttemptAt   BigInt            @map("next_attempt_at")
+  leaseOwner      String?           @map("lease_owner")
+  leaseUntil      BigInt?           @map("lease_until")
+  lastError       String?           @map("last_error")
+  deliveredAt     BigInt?           @map("delivered_at")
+  requeuedFrom    String?           @map("requeued_from")
+  ownerTenant     String            @map("owner_tenant")
+
+  @@index([connectionId, status, seq], map: "connect_event_queue_due")
+  @@index([ownerTenant, connectionId, status], map: "connect_event_queue_owner")
+  @@map("connect_event_queue")
+}
+
+model ConnectEventSeq {
+  connectionId String            @id @map("connection_id")
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  seq          BigInt
+
+  @@map("connect_event_seq")
+}
+
+model ConnectRateLimit {
+  bucket      String
+  windowStart BigInt @map("window_start")
+  count       BigInt
+  expiresAt   BigInt @map("expires_at")
+
+  @@id([bucket, windowStart])
+  @@index([expiresAt], map: "connect_ratelimit_expiry")
+  @@map("connect_ratelimit")
+}
+
+/// A customer reachable through one connection (PROTOCOL.md §8): the binding's trusted source. K3 creates them.
+model ConnectTenantGrant {
+  id             String            @id
+  tenantId       String
+  connectionId   String
+  connection     ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId     String
+  customer       Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  localRef       String
+  remoteTenant   String
+  inboundEvents  String[]          @default([])
+  outboundEvents String[]          @default([])
+  status         String            @default("active")
+  syncedRevision BigInt            @default(0)
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  revokedAt      DateTime?
+
+  @@unique([connectionId, remoteTenant])
+  @@unique([connectionId, customerId])
+  @@unique([connectionId, localRef])
+  @@index([tenantId, customerId])
+}
+
+model ConnectSyncState {
+  connectionId        String            @id
+  connection          ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  tenantId            String
+  circuit             String            @default("closed")
+  step                Int               @default(0)
+  nextProbeAt         DateTime?
+  consecutiveFailures Int               @default(0)
+  lastDeliveryAt      DateTime?
+  lastReceiptAt       DateTime?
+  lastSyncAt          DateTime?
+  lastReconcileAt     DateTime?
+  nextHealthAt        DateTime?
+  nextInventoryAt     DateTime?
+  nextReconcileAt     DateTime?
+  syncRequestedAt     DateTime?
+  overflowAt          DateTime?
+  overflowCount       Int               @default(0)
+  lastErrorCode       String?
+  updatedAt           DateTime          @default(now())
+
+  @@index([tenantId])
+}
+
+/// One revision sequence per source object and schema across event names (HOST_SYNC.md, sending).
+model ConnectSyncSource {
+  id                 String   @id
+  tenantId           String
+  customerId         String
+  customer           Customer @relation("ConnectSyncSourceCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  profile            String
+  schema             String
+  objectId           String
+  revision           BigInt
+  payloadHash        String   @db.Char(64)
+  lastType           String
+  customerRev        BigInt
+  originConnectionId String?
+  updatedAt          DateTime @default(now())
+
+  @@unique([tenantId, profile, schema, objectId])
+  @@index([tenantId, customerId, customerRev])
+  /// 0.274 (§277): "was this alert raised over Agit8or Connect", asked for every alert event before the tenant is known
+  @@index([objectId, profile, schema])
+}
+
+model ConnectSyncCustomerRevision {
+  customerId String   @id
+  customer   Customer @relation("ConnectSyncCustomerRev", fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId   String
+  revision   BigInt   @default(0)
+  updatedAt  DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+/// The review list: conflicts (equal revision, different data; domain unchanged) and quarantined events. Digests only.
+model ConnectSyncIssue {
+  id           String            @id
+  tenantId     String
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  kind         String
+  profile      String?
+  eventType    String
+  eventKey     String?           @db.Char(64)
+  subjectKey   String?           @db.Char(64)
+  revision     BigInt?
+  localHash    String?           @db.Char(64)
+  incomingHash String?           @db.Char(64)
+  errorCode    String?
+  status       String            @default("open")
+  createdAt    DateTime          @default(now())
+  reviewedAt   DateTime?
+  reviewedById String?
+
+  @@index([tenantId, connectionId, status])
+}
+
+/// 0.273 (§276, K3): customer-directory/1. One business of this operator tenant
+/// linked to one customer of one peer installation over one connection. Unique
+/// on the SDK's link key (owner, connection, peer installation, remote id) and
+/// on (connection, business): a link is never made by name, and a business is
+/// linked at most once per connection. `lastLabel` is the last synchronized
+/// name (the SDK's last_label); the live local name is the business's own.
+/// `authority` is who names the business on this link: `peer` (the hub, the
+/// default) or `local` (rem0te, an explicitly approved reverse direction).
+model ConnectCustomerLink {
+  id               String            @id
+  tenantId         String
+  connectionId     String
+  connection       ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId       String
+  customer         Customer          @relation("ConnectCustomerLinkCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  peerInstallation String
+  remoteId         String
+  linkKey          String            @unique @db.Char(64)
+  lastLabel        String
+  authority        String            @default("peer")
+  authorityById    String?
+  authorityAt      DateTime?
+  createdById      String
+  createdAt        DateTime          @default(now())
+  lastSyncedAt     DateTime          @default(now())
+
+  @@unique([tenantId, connectionId, peerInstallation, remoteId])
+  @@unique([connectionId, customerId])
+  @@index([tenantId, customerId])
+}
+
+/// 0.273 (§276, K3): the explicit export selection of one connection (empty by
+/// default): the businesses GET {api_base}/customer-directory may name to that
+/// peer, intersected on every request with the operator's current businesses.
+model ConnectDirectoryOffer {
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer          @relation("ConnectDirectoryOfferCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId     String
+  createdById  String
+  createdAt    DateTime          @default(now())
+
+  @@id([connectionId, customerId])
+  @@index([tenantId])
+}
+
+/// 0.273 (§276, K3): scheduled previews of one connection's directory (never applied by themselves).
+model ConnectDirectorySettings {
+  connectionId      String            @id
+  connection        ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  tenantId          String
+  /// 0 = off; 6, 12, 24 or 168 hours
+  previewEveryHours Int               @default(0)
+  nextPreviewAt     DateTime?
+  lastPreviewAt     DateTime?
+  /// counts only: { new, unchanged, rename, conflict, missing }
+  lastPreview       Json?
+  lastErrorCode     String?
+  updatedById       String?
+  updatedAt         DateTime          @default(now())
+}
+
+/// 0.273 (§276, K3): the mapping history of one connection, and the binding of an
+/// administrator's reviewed preview to the apply that commits it. Counts and
+/// digests only, never a company name.
+model ConnectDirectoryRun {
+  id           String            @id
+  tenantId     String
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// preview | scheduled | apply | resolve | offer | unlink | authority | grant | grant_revoked | permissions
+  kind         String
+  actorId      String?
+  /// open | used | ok | failed
+  status       String
+  counts       Json              @default("{}")
+  planDigest   String?           @db.Char(64)
+  expiresAt    DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@index([tenantId, connectionId, createdAt])
+}
+
+/// 0.274 (§277, K4): how one business's monitoring alerts reach ClientSt0r.
+/// No row: ticket-rmm-v1 (the default, unchanged). A row with route `connect`:
+/// a newly raised alert whose condition rem0te-clientst0r/1 carries goes over
+/// Agit8or Connect instead, and never over both; every alert keeps the path
+/// it was raised on for its whole life. Set and removed only by an audited
+/// administrator decision (switching to Connect asks `connect.pair`).
+model ConnectAlertRoute {
+  customerId   String   @id
+  customer     Customer @relation("ConnectAlertRouteCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId     String
+  route        String
+  /// the connection whose page the switch was made on (audit context only; delivery goes to every granted connection)
+  connectionId String?
+  switchedById String
+  switchedAt   DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+/// 0.274 (§277, K4): a ClientSt0r ticket correlated to one of this business's
+/// alerts by its incident id (clientst0r.ticket.status, msp.ticket/1). A view:
+/// it never acknowledges, resolves or heals anything.
+model ConnectTicketLink {
+  id           String            @id
+  tenantId     String
+  customerId   String
+  customer     Customer          @relation("ConnectTicketLinkCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  incidentId   String
+  alertId      String?
+  alert        MonitorAlert?     @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  endpointId   String?
+  ticketId     String
+  /// open | acknowledged | resolved | closed (the hub's word; never applied to the alert)
+  state        String
+  observedAt   DateTime
+  revision     BigInt
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @default(now())
+
+  @@unique([connectionId, customerId, incidentId])
+  @@index([tenantId, customerId, updatedAt])
+  @@index([alertId])
+  @@index([endpointId])
+}
+
+/// 0.274 (§277, K4): the device health state last published (rem0te.device.health/1) and since when, so an
+/// unchanged state is never re-sent with a new time. Measured by rem0te only; a ticket never changes it.
+model ConnectHealthObservation {
+  endpointId String   @id
+  endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId   String
+  customerId String
+  state      String
+  since      DateTime
+
+  @@index([tenantId, customerId])
 }

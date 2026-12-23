@@ -16,6 +16,7 @@ import {
   type IntegrationOverview, type PeerCapsView, type PeerView,
 } from '@/lib/integrations-overview';
 import { useNow } from '@/lib/client-hooks';
+import { connectApi } from '@/lib/connect';
 
 /**
  * Administration → Integrations (0.113): where this server connects to other
@@ -57,6 +58,8 @@ export default function IntegrationsPage() {
           {data && <Peers o={data} />}
         </CardContent>
       </Card>
+
+      <ConnectedApplicationsCard enabled={isPlatformAdmin} />
 
       {others.length > 0 && (
         <Card data-testid="integrations-others">
@@ -226,5 +229,27 @@ function Mappings({ o }: { o: IntegrationOverview }) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * 0.271 (§274): Agit8or Connect. Drawn only when the server says Connect is
+ * on; with it off there is no card, no banner and no button (standalone).
+ */
+function ConnectedApplicationsCard({ enabled }: { enabled: boolean }) {
+  const status = useQuery({ queryKey: ['connect-status'], queryFn: () => connectApi.status().then((r) => r.data.data), enabled, retry: false });
+  const list = useQuery({ queryKey: ['connect-list'], queryFn: () => connectApi.list().then((r) => r.data.data), enabled: enabled && status.data?.enabled === true, retry: false });
+  if (!status.data?.enabled) return null;
+  const n = list.data?.length ?? 0;
+  const live = list.data?.filter((c) => c.state === 'active').length ?? 0;
+  return (
+    <Card data-testid="integrations-connect">
+      <CardHeader><CardTitle className="text-sm">Connected applications (Agit8or Connect)</CardTitle></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted-foreground">Applications paired with this server over Agit8or Connect, each with its own keys and approvals. Separate from the ticket integration pairings above.</p>
+        <p>{list.isLoading ? 'Loading…' : n === 0 ? 'No application is connected yet.' : `${n} connection${n === 1 ? '' : 's'}, ${live} connected.`}</p>
+        <Link href="/settings/integrations/connected-applications" className="font-medium underline-offset-2 hover:underline" data-testid="integrations-connect-link">Manage connected applications</Link>
+      </CardContent>
+    </Card>
   );
 }

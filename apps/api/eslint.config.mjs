@@ -14,7 +14,9 @@ import security from 'eslint-plugin-security';
  */
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'prisma/migrations/**'],
+    ignores: ['dist/**', 'node_modules/**', 'prisma/migrations/**',
+      // 0.271 (§274): the vendored Agit8or Connect kit is upstream's, byte for byte (VENDOR.json); never edited, so not linted here.
+      'src/connect/vendor/**'],
   },
 
   js.configs.recommended,

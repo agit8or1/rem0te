@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LinkedTicketsList } from '@/components/connect/linked-tickets';
+import type { LinkedTicket } from '@/lib/connect';
 import { BellOff, Clock, ExternalLink } from 'lucide-react';
 import { monitoringApi } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
@@ -49,6 +51,8 @@ type Detail = AlertRow & {
   qualityRules?: { id: string; name: string; status: string }[];
   falsePositive?: { reports: number; mine: { reason: string; createdAt: string } | null };
   questions?: AlertAnswer[];
+  /** 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect; null with Connect off (nothing drawn). */
+  connectTickets?: LinkedTicket[] | null;
 };
 export type Summary = { visible: boolean; open: number; acknowledged: number; critical: number; warning: number; info: number; suppressed: number };
 
@@ -232,6 +236,12 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
         )}
         {data.resolveNote && <div className="md:col-span-3"><div className="text-xs text-muted-foreground">Resolution</div>{data.resolveNote}</div>}
       </div>
+      {!!data.connectTickets?.length && (
+        <div data-testid="alert-connect-tickets">
+          <div className="text-xs text-muted-foreground">ClientSt0r tickets (Agit8or Connect; the ticket&apos;s state never resolves this alert)</div>
+          <LinkedTicketsList rows={data.connectTickets} showAlert={false} />
+        </div>
+      )}
       {data.questions && data.questions.length > 0 && <AlertQuestions q={data.questions} />}
       {data.computer && INVESTIGATE[data.kind] && (
         <p className="text-sm" data-testid="alert-investigate">

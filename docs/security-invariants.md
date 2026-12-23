@@ -10068,6 +10068,260 @@ simulated policy store). The Windows lab's `TestLabAppLockerDryRun` is
 written and has not run.
 **No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**
 
+§274 (0.271) is the Agit8or Connect host, release K1 of the Connect
+programme (`connect.host-foundation` and the other `connect.*` items;
+`docs/connected-applications.md`). **Off by default.** Nothing is served,
+swept or drawn unless `AGIT8OR_CONNECT=on` in api.env, with a valid
+`CONNECT_MASTER_KEY` and a canonical `CONNECT_PUBLIC_BASE` ending in
+`/api/v1/connect`; every Connect route answers 404 otherwise, and the console
+is told only `{ enabled: false }`. Switching it on is an operator's change to
+api.env and the reverse proxy, never a console setting: no new network
+service goes live without the owner's approval. **Verified SDK and catalog.**
+The kit of agit8or-connect `34da9982e3990275e0b738a4558086252b5474b1`
+(`tools/host_kit.py --app rem0te`; SDK 1.3.0-rc.1, catalog 0.4.0, protocol
+1.1, MIT) is vendored byte for byte under
+`apps/api/src/connect/vendor/agit8or-connect` with `VENDOR.json` (commit,
+catalog digest, a SHA-256 per file); host adapters live outside it. The
+catalog's manifest digest is pinned in `connect-catalog.ts`, separately from
+the files, and `verifyCatalogRelease` checks every file before Connect
+starts; a mismatch keeps it off. The vendored source is type-checked with
+`strict` on its own (`tsconfig.connect-vendor.json`, CI). **Keys.** Each
+connection has its own Ed25519 keys; the private halves are sealed with the
+SDK's `PrivateKeyCipher` (AES-256-GCM) under `CONNECT_MASTER_KEY`, which
+lives in api.env and never in the database and is validated by
+`config/secret-rules.ts` (`connectProblems`: 64 hex characters, not
+repetitive, no reuse of another secret); the associated data binds each
+envelope to its row (`ConnectKey.privateKey#<id>`), and the database refuses
+anything but an `a8ck1` envelope or NULL, and a retired or failed key that
+still holds one. **Source policy first.** Every Connect route, discovery and
+health included, admits a caller only when both layers do: the installation
+layer (`CONNECT_SOURCE_ALLOW`, empty refuses everything) and the rules of the
+connection the request names (an approved peer egress, or a pairing rule that
+expires), before any verification; an unknown connection gets the same `403
+source_not_authorised`. **Single-use values recorded last.** The SDK verifiers
+are given a collecting replay store; every value they spend is inserted into
+`ConnectReplay` (primary key = the check) in the same transaction as the
+request's state change, so a replay refuses and rolls the whole change back.
+**Pairing.** Quick Connect in both roles (signed invitation, PKCE, a
+DPoP-bound exchange from the declared egress only, a 15-minute rule for that
+egress) and the v1 code flow as responder (peppered HMAC of a 10-character
+single-use code, five wrong codes burn every open one, a code valid only from
+the address its invitation named) and initiator. Nothing is fetched from a
+requester until an administrator verifies its identity; both sides show the
+same verification code, and approval needs it confirmed. Nothing is granted
+by default; only scopes this host offers and the peer asked for; there is no
+elevated scope, because this host has no second-administrator approval.
+Pairing, Quick Connect authorisation, invitation codes and approval ask
+`connect.pair`, which defaults to ask: the protocol's host guidance requires
+a fresh sign-in at pairing (the owner's decision, confirmed 2026-12-23).
+**Host-side confirmation.** A connection becomes `active` only by an
+administrator's Test and activate (or Resume) whose connection test passed in
+that same action. **Tokens and events.** Access tokens are DPoP-bound, at most
+300 seconds, checked against the live connection on every call (state and
+`tokensNotBefore`), Bearer refused; events are verified Ed25519 signatures with
+a time window, deduplicated by id, loop-guarded. **§10 of the owner's
+directive: an inbound Connect message never authorizes anything on a device.**
+Only `connect.test` and `connect.connection.revoked` (which only removes
+access) are accepted; any other event type is refused
+`event_type_not_allowed`, and nothing under `src/connect` imports actions,
+scripts, patching, remote access, policies or device control. **Revocation**
+is immediate (state, `tokensNotBefore`, every private key wiped, source rules
+removed; rows and audit kept); a security failure (identity or destination
+change, certificate) blocks the connection with its evidence and never
+reconnects by itself. **Tenants.** Every connection belongs to one operator
+tenant and every console query filters on the actor's tenant (another
+tenant's connection is not found). Audit rows (`resource`
+`connect_connection`) pass through the SDK's `redactAudit`; no token,
+assertion, proof, code, signature or key is logged, stored in audit or
+shown. Tested by `unit-connect.mjs` (CI) and `e2e-connect.mjs` (`run-e2e.sh`,
+three synthetic loopback peers built from the vendored SDK on a scratch
+database); the upstream SDK's own tests and the conformance suite were run
+against the pinned commit.
+**No live ClientSt0r has paired with or called this host; every test used synthetic peers on loopback.**
+
+§275 (0.272) is the Agit8or Connect sync engine, release K2 of the Connect
+programme (`connect.k2-sync-engine` and the `connect.sync-*` items;
+`docs/connected-applications.md`, Synchronization). It is built on the
+vendored SDK, never beside it: the kit's `integration/sync.sql` is migrated
+column for column (0219), and every inbound tenant event goes through
+`prepareSync` and `applySync(…, 'postgres', …)` on one host transaction;
+the queue is the SDK's `PostgresEventQueue` (leases claimed with `FOR UPDATE
+SKIP LOCKED`, creation-order drain, unreached attempts not counted, dead
+letters, requeue with the original id, cancel without delete) and the
+budgets its `PostgresRateLimitStore`, both over the API's Prisma connections
+(`connect-sync-pg.ts`: a transaction per SDK transaction, or a savepoint of the
+caller's). **Transactional outbox.** `ConnectSyncOutbox.publish` writes the
+object's next source revision, the customer's revision and one queue row per
+approved destination in the caller's business transaction; it runs inside its
+own savepoint and never throws Connect's failures at the caller, so Connect
+off, a paused or offline peer, a full queue or an engine error never block
+local work. **Tenant ownership in every row.** A queue row's `owner_tenant`
+is set by the database from its connection (a writer cannot choose it), and
+its id, connection, owner, tenant, type and body never change; a receipt or
+cursor row without its owner and connection, or with an owner that is not its
+connection's tenant, cannot be committed (deferred constraint triggers); a
+grant's connection and customer, and a sync state, review item, source
+revision or customer revision, must belong to the same operator tenant; every
+host query names the tenant. **No secrets.** A queued body is the `a8cq1`
+AES-256-GCM envelope under a key derived from `CONNECT_MASTER_KEY`, bound to
+its event id and connection (the database refuses anything else); a payload
+with a member named like a credential or a value shaped like one is refused
+before queuing, after the catalog's exact sender validation; receipts,
+cursors and the review list keep digests only; audit rows (`CONNECT_SYNC`)
+hold codes and counts. **Live re-check and revocation.** Before every send the
+worker re-reads the connection (active), the grant (active, the event type
+granted), the scope (`events:publish` granted by the peer) and the negotiated
+route; anything else stops or dead-letters the event unsent. Revocation
+cancels every queued event and makes every grant inactive in the same
+transaction as the revocation itself; pause stops delivery at once.
+**Receiving.** The binding is built only from the connection and grant rows
+locked in the event's own transaction; a tenant not granted on that connection
+is `403 tenant_not_granted`; duplicate, stale and unchanged are successful
+no-ops; an equal revision with different data is recorded for review and the
+domain left unchanged; a reused event id is `409` and quarantined after
+rollback; a handler failure rolls back the write, receipt and cursor together
+(`503`, quarantined). **Loop prevention.** A change caused by an inbound event
+is published with its origin connection and is never sent back to it, and
+reconciliation does not re-send an object to the connection that last gave it.
+**§10 of the owner's directive.** A received change is applied as data; the
+profile seam has no path to actions, scripts, patching, remote access,
+policies or device control (nothing under `src/connect` imports them).
+**Registration.** A profile must be in the trusted catalog with an extension
+the kit lists as a candidate, and a route is usable only where the catalog,
+the negotiated extension, the kit's candidate routes and a registered handler
+agree. K2 registers no domain profile. The synthetic test profile registers
+only when `NODE_ENV=test` and `CONNECT_SYNC_TEST_PROFILE=on`, as an overlay
+that never changes the trusted catalog. **The switch.** `CONNECT_SYNC_SWEEP=off`
+is exact, exported by `run-e2e.sh`, set by `e2e-ui.mjs`, listed in §84's
+`OFF_SWITCHES` and in CLAUDE.md's never-in-production list. Tested by
+`unit-connect-sync.mjs` (CI) and `e2e-connect-sync.mjs` (`run-e2e.sh`: two
+synthetic loopback hubs built from the SDK, two API processes on one scratch
+database), and the browser suite's `connectSyncUi`.
+**No live ClientSt0r has exchanged a synchronized change with this host; every test used the synthetic test profile and synthetic peers on loopback.**
+
+§276 (0.273) is Agit8or Connect customer-directory/1 in both directions,
+release K3 of the Connect programme (`connect.k3-customer-directory` and the
+other `connect.directory-*` items; `docs/connected-applications.md`,
+Customers). It is built on the vendored SDK's directory helpers
+(`customerDirectory`, `previewCustomers`, `applyCustomer`) and
+CUSTOMER_DIRECTORY.md is the contract. **Advertised because implemented.**
+`customer-directory/1` joins `OUR_EXTENSIONS` (discovery, and the extensions
+signed into Quick Connect); the Quick Connect initiator now negotiates against
+`OUR_EXTENSIONS` after the same no-downgrade check over the signed
+acceptance. **The approved path.** `customers:discover` (read) and
+`events:publish` (write) are available scopes now, granted only by an
+administrator approving what the peer asked for, at pairing approval or with
+Permissions afterwards (`POST …/permissions`), both asking `connect.pair`
+(default ask, the owner's decision of 2026-12-22); nothing is granted by
+default and there is still no elevated scope. **Export.** `GET
+{api_base}/customer-directory` runs the K1 resource gate (both source layers
+first, a DPoP-bound token, replay, the live connection and its scopes), then
+requires an active connection, the negotiated version and the live
+`customers:discover` (403 otherwise), and reads, on every request, the
+intersection of the connection's explicit selection (empty by default, at
+most 500, each business validated when offered) with the operator's current
+businesses (not archived, not disabled), never a business the peer itself
+names there; the SDK refuses an oversized or invalid selection (400), never
+truncating, and only id and name leave. `Cache-Control: no-store`. Offering
+is the exporter's explicit approval and asks `connect.pair`. **Import.** A
+preview fetches the hub's offered rows, starts every row at Skip, and shows a
+local business with the same name only as a suggestion (`name_only`), never
+a link; it is recorded with a digest and bound to its administrator for 30
+minutes. Apply (at most 500 decisions) re-fetches the selection, then in one
+transaction locks the connection row, claims that administrator's unexpired
+preview once, re-checks the connection (active, negotiated, the scope),
+locks every link and each named local business, runs `applyCustomer` per
+decision, and writes each business (through `BusinessesService.createImported`,
+the operator's own tenant, name only), its link and its audit rows together; a
+stale decision, a concurrent insert or any conflict rolls the whole batch back
+(409). A link is unique per (operator, connection, peer installation, remote
+id), per SDK link key and per (connection, business), in the database, and its
+identity never changes. **One name authority per link.** The hub by default;
+this server only by an explicit, stepped-up approval, which offers the
+business so the hub can read the name; a business the hub names is never
+offered back to it (refused in code and by two triggers), so a name never
+bounces. A conflict (both names changed) is never applied as a rename.
+Nothing is deleted, merged or unlinked because it is missing at the source.
+**Operational access is separate.** An import never creates an operator
+tenant, a person, a computer assignment or a tenant grant; a grant is its own
+stepped-up approval on an existing link, limited to the event routes the
+connection can use now and the `events:publish` granted in each direction, and
+the database refuses an ACTIVE grant without the link to the same remote id
+(`connect_tenant_grant_linked`); unlinking revokes it in the same transaction.
+**Scheduled previews** only count (no apply) and run on `CONNECT_SYNC_SWEEP`.
+**Audit.** Every link, unlink, rename, resolution, offer change, authority
+change, grant, permission change and served directory is a `CONNECT_DIRECTORY`
+row on the sealed ActivityLog with ids and counts and no company name
+(`auditSafe` drops name-like fields, then `redactAudit`); a created business
+has its `BUSINESS_CREATED` row with the source and no name. **§10 of the
+owner's directive** holds: nothing under `src/connect` imports actions,
+scripts, patching, remote access, policies or device control. Tested by
+`unit-connect-directory.mjs` (CI) and `e2e-connect-directory.mjs` (`run-e2e.sh`:
+three synthetic loopback hubs built from the SDK on a scratch database, two
+operator tenants), K1's and K2's suites (K2's grants now made through this
+path), and the browser suite's `connectDirectoryUi`.
+**No live ClientSt0r has exchanged a customer directory with this host; every test used synthetic peers on loopback.**
+
+§277 (0.274) is Agit8or Connect rem0te-clientst0r/1, release K4 of the
+Connect programme (`connect.k4-rem0te-clientst0r` and the other
+`connect.clientst0r-*` items; `docs/connected-applications.md`, Alerts and
+tickets). The catalog's profile at the pinned commit is the contract:
+`alert.raised`, `alert.updated` and `alert.resolved` (rem0te.alert/1,
+realtime) and `rem0te.device.health` (rem0te.device.health/1, on the 5-minute
+health schedule) out; `clientst0r.ticket.status` (msp.ticket/1) in.
+**Advertised because implemented**: `rem0te-clientst0r/1` joins
+`OUR_EXTENSIONS`, and the profile is registered with `registerSyncProfile`
+only from the trusted catalog with the kit's candidate routes; it is the one
+domain profile (`connect-clientst0r.ts`). **Only the contract's fields**: an
+alert is its id (the incident id), its computer's id, a severity and a
+condition, and only two monitor kinds are carried (OFFLINE as
+`device_offline`, UPDATES_MISSING as `patch_overdue`; MSP_INTEROP.md: device
+or patch only); health is a computer's id and online, offline or unknown, with
+the time that state was first observed here. No name, address, user,
+password, agent secret, local admin password, private key, API token or
+session credential is ever in an item, and the outbox's credential scan still
+runs. Local administrator passwords (LAPS, 0.268) exist on this stack: no
+Connect file outside the vendored kit names the LocalAdmin models or the
+local-admin module, and the outbox's credential refusal names `escrow` beside
+`password` (the owner's list of 2026-12-23: never passwords, agent secrets,
+local administrator passwords, private keys, API tokens or remote-session
+credentials). **One path per alert, for its whole life** (the dedupe with
+ticket-rmm-v1, which stays unchanged and is the default): a business's alerts
+move to Agit8or Connect only by an explicit, audited (`CONNECT_ALERT_ROUTE`)
+switch that asks `connect.pair` and needs the business linked on that
+connection with an active grant carrying `alert.raised`; going back is
+audited too. `AlertEventsService.emit` asks `ConnectAlertBridge` first, under
+a per-business advisory lock: an alert already raised over Connect stays
+there (ticket-rmm-v1 sends nothing for it, and ticket-rmm-v1's own write
+transaction refuses a raise for it under the same lock); a raise goes over
+Connect only when Connect is on, the business is switched, the kind is
+carried, ticket-rmm-v1 has not raised it, and a connection can take it; every
+other alert stays with ticket-rmm-v1. So the same alert is never sent over
+both, and an alert is never dropped by the switch (no grant, Connect off: it
+falls back to ticket-rmm-v1). **A maintenance window holds `alert.raised`**
+on Connect exactly as on ticket-rmm-v1 (§17): emit is called for a raise only
+after `notifyOne`'s suppression check; nothing here reads or writes a
+containment pause. **A ticket is a view.** The inbound handler correlates a
+ticket status by incident id with an alert of the granted business only
+(refused in code and by the `connect_ticket_link_alert` trigger), writes a
+`ConnectTicketLink` and a line in the alert's history, and nothing else: it
+never acknowledges, resolves or reopens an alert, never changes an endpoint,
+and a resolved or closed ticket never marks a computer healthy (health is
+measured from the computer's own reports only) or closes an alert. **No
+inbound event triggers anything**: the profile imports no action, script,
+patch, remote-access, containment or policy service, and K1's import rule
+still covers every file under `src/connect`. **Capabilities** now report the
+connection's active tenant grants (`{remote_tenant, local_tenant, scopes}`,
+this connection only). The endpoint, business and alert views show the
+linked tickets through `alertWhere` (only alerts the person may see), and
+draw nothing with Connect off. Tested by `unit-connect-clientst0r.mjs` (CI)
+and `e2e-connect-tickets.mjs` (`run-e2e.sh`: a synthetic loopback hub built
+from the SDK and ticket-rmm-v1 configured beside it, on a scratch database,
+the real monitoring sweep), K1's, K2's and K3's suites, the ticket-rmm-v1
+suites, and the browser suite's `connectTicketsUi`.
+**No live ClientSt0r has exchanged an alert, a device health or a ticket status with this host; every test used synthetic peers on loopback.**
+
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

@@ -1,0 +1,342 @@
+# Connected applications (Agit8or Connect)
+
+From 0.271 Rem0te can pair with another application over **Agit8or Connect**
+(`agit8or-connect/1`, revision 1.1 with Quick Connect): each pair of
+installations gets its own connection, its own Ed25519 keys and its own
+approvals, with no shared secret typed into two screens. This release (K1 of
+the Connect programme) is the **host foundation**: pairing, keys, tokens,
+signed events, revocation and the Connected Applications page. From 0.272
+(K2) it has the **sync engine** that later releases build on: a
+transactional outbox, durable receipts, background delivery with retries and
+dead letters, reconciliation, and the Synchronization controls on a
+connection's page. K2 shipped **no domain profile**: customer directory sync
+arrived in 0.273 (K3), endpoint alerts, device health and ClientSt0r ticket
+status in 0.274 (K4, below), and device inventory is K5–K6. Nothing of the
+engine is drawn until a connection has something it can synchronize.
+
+**It is off by default**, and Rem0te works fully without it. The existing
+ClientSt0r ticket integration (`ticket-rmm-v1`, [integration-clientst0r.md](integration-clientst0r.md))
+is separate and stays the default: revoking one never touches the other, and
+from 0.274 a business's alerts move from it to Agit8or Connect only when an
+administrator switches that business ([Alerts and tickets](#alerts-and-tickets-rem0te-clientst0r1-0274)).
+
+> Status: the protocol and SDK are upstream drafts that have not been
+> independently security-reviewed. This host has been tested only against
+> synthetic peers on loopback; **no live ClientSt0r has paired with it.**
+
+## What it is built from
+
+The official host kit of [agit8or-connect](https://github.com/agit8or1/agit8or-connect)
+at commit `34da9982e3990275e0b738a4558086252b5474b1` (SDK `@agit8or/connect`
+1.3.0-rc.1, catalog 0.4.0, MIT), generated with
+`python tools/host_kit.py --app rem0te`, is vendored byte for byte in
+`apps/api/src/connect/vendor/agit8or-connect` with `VENDOR.json` (the commit,
+the catalog digest and a SHA-256 for every file). The catalog's manifest
+digest is pinned separately in the code and checked at start; if anything
+differs, Connect stays off. Rem0te's own code (`apps/api/src/connect`) sits
+outside that tree.
+
+The kit's `host.json` allows exactly one peer application: **ClientSt0r, the
+hub**. Rem0te never connects to another spoke (OPNMGR, St0r) directly.
+
+## Switching it on (operator)
+
+Connect is configured in `/etc/reboot-remote/api.env`, never from the
+console, because switching it on exposes new routes to the network. Do not
+do this on a production server without the owner's approval.
+
+```bash
+AGIT8OR_CONNECT=on
+CONNECT_MASTER_KEY=<openssl rand -hex 32>          # seals every connection's private keys; never in the database
+CONNECT_PUBLIC_BASE=https://rmm.example.com/api/v1/connect
+CONNECT_EGRESS=198.51.100.5                         # this server's outbound address as peers see it (Quick Connect)
+CONNECT_SOURCE_ALLOW=203.0.113.0/24                 # who may reach Connect at all; empty refuses everyone
+CONNECT_DISPLAY_NAME=Example MSP Rem0te             # optional
+```
+
+- `CONNECT_MASTER_KEY` must be 64 random hex characters and differ from every
+  other secret; the API refuses to start otherwise. Back it up with
+  `api.env`: without it, every connection's keys are unreadable and each
+  connection must be paired again. To change it, move the old value to
+  `CONNECT_MASTER_KEY_PREVIOUS` and set a new one.
+- `CONNECT_PUBLIC_BASE` must be the canonical https address at which peers
+  reach `/api/v1/connect` (lower-case host, no trailing slash, port 443).
+- The reverse proxy must pass `/api/v1/connect/` to the API and set
+  `X-Forwarded-For`; `TRUSTED_PROXIES` must name the proxy.
+
+With Connect off, every Connect route answers 404 and the console shows
+nothing for it.
+
+## The Connected Applications page
+
+**Settings → Integrations → Connected applications** (Platform Admins). Each
+connection belongs to the operator tenant of the administrator who made it;
+administrators of another tenant never see it.
+
+### Adding a ClientSt0r installation (this server starts)
+
+1. **Add an application**: a name and its https address. This server resolves
+   the name once and pins exactly those addresses, verifies the certificate
+   (a private CA can be given under *Advanced*), refuses loopback, link-local
+   and metadata addresses outright, asks you to approve private addresses
+   explicitly, follows no redirect, and reads the other side's identity and
+   what it offers. An application other than the hub, or a ClientSt0r older
+   than the catalog's minimum protocol revision (1.1), is refused.
+2. **Pair**: choose what to ask for (nothing is selected by default; elevated
+   permissions are never offered, because this server has no
+   second-administrator approval), then either
+   - **Quick Connect** (when both sides offer it): your browser goes to the
+     other application, you sign in *there* and approve, and it returns here.
+     This server then completes the exchange itself (PKCE, a DPoP-bound
+     request from its declared egress address); or
+   - **a pairing code** the other administrator gave you.
+3. **Compare the verification code** (`NNNN-NNNN`) with the other
+   administrator, by voice, not by pasting. Both screens must show the same
+   code; a different code means something in between substituted a key.
+4. When the other side has approved (**Check approval**), **Approve** here:
+   tick that the codes match and choose what the other application may do
+   here (again nothing by default).
+5. **Test and activate**. The connection becomes active only if the
+   connection test passes in that same step: discovery and identity, a token
+   with the active key, the permissions committed, capabilities, the
+   authorised test call, a signed `connect.test` event and, when both sides
+   offer it, the reverse-connectivity probe.
+
+### Letting a ClientSt0r installation pair with this one (the other side starts)
+
+- **By code**: *Let another application pair with this one* creates a
+  single-use code, valid for 10 minutes, usable only from the egress address
+  you name. Five wrong codes burn every open code. The request then appears
+  as a connection: **Verify identity** (this server reads the requester's
+  discovery for the first time, on your action, and checks the id), compare
+  the code, **Approve**, then **Test and activate**.
+- **By Quick Connect**: the other administrator's browser arrives at
+  *Authorise a connected application*. You review the claimed identity, its
+  egress addresses and what it asks for, then approve or decline. Approval
+  admits exactly that egress, for 15 minutes, to the pairing exchange; the
+  rest is as above.
+
+Pairing, authorising, creating a code and approving ask you to **confirm it
+is you** (`connect.pair`, on by default because the protocol asks for a fresh
+sign-in at pairing; a Platform Admin can relax it under Settings → Security).
+
+### A connection's page
+
+Status (Pending Setup, Awaiting Approval, Testing, Connected, Degraded,
+Offline, Paused, Security Blocked, Revoked), last successful communication,
+negotiated extensions, protocol and software versions, compatibility, the
+pinned destination and certificate (with a warning when it expires within 21
+days), the source addresses admitted, the keys and their states, the last
+test step by step, and the audit history. The controls are only those the
+connection's state allows:
+
+| Control | What it does |
+|---|---|
+| Test connection | Runs the connection test; a security failure (the other side's identity, address or certificate changed) blocks the connection with its evidence and never reconnects by itself. |
+| Pause / Resume | Pause refuses tokens and calls from the other side at once, including tokens already issued. Resume re-tests before it is active again. |
+| Rotate keys | Makes a new key, proves it by obtaining a token with it through the other side's check of this server's endorsed key set, then switches; the old key stays valid for 24 hours. |
+| Disconnect | Tells the other side (a signed `connect.connection.revoked`, best effort), then revokes. |
+| Revoke | At once: state revoked, every private key wiped, source rules removed. History is kept. |
+
+From 0.272 a connection that has something to synchronize (a negotiated
+profile that this server implements, and customers granted on it) also shows
+a **Synchronization** card and two more controls; with nothing to
+synchronize, neither is drawn:
+
+| Shown | Meaning |
+|---|---|
+| Last synchronization | When the worker last ran for this connection; also the last delivery to it, the last change received from it and the last full reconciliation. |
+| Delivery | *Delivering*; or *Waiting to retry* when the other side could not be reached, with the next attempt. |
+| Queue depth | Changes waiting to be sent, and the queue's limit. When the limit is reached, work here is never held up: the changes that did not fit are sent later from the current state. |
+| Failed deliveries | Changes the other side refused for good (or that failed 12 times after reaching it, or waited 7 days), with the last error. |
+| Conflicts and changes not applied | A change received at the same revision as one already applied but with different data (*Conflict*: nothing here was changed), or one that could not be applied (*Not applied*: nothing was changed). Each can be marked reviewed. |
+
+| Control | What it does |
+|---|---|
+| Sync now | Asks for a full reconciliation now: every object is read again from this server's own records and sent at its current revision. The other side ignores what it already has. |
+| Retry failed | Queues every failed delivery again with its original id (the other side ignores one it already has). Asks first; recorded in the audit log. |
+
+## What another application can do here
+
+Very little, on purpose. A connected application can fetch a short-lived
+token (DPoP-bound, at most 5 minutes, checked against the live connection on
+every call), read its own connection (`connection:read`), run the test, and
+send two connection-level events: `connect.test`, and
+`connect.connection.revoked`, which only ever removes access. **No message
+from another application authorizes anything on a device**: not remote
+control, a shell, a script, a patch, a software deployment, a reboot or any
+policy change. Every other event type is refused unless an administrator
+linked the customer and approved operational access for it (below). From
+0.273 it can also be granted `customers:discover` (read the businesses this
+server explicitly offers it: id and name only) and `events:publish` (send
+events for a linked, granted business). Both are granted only when the other
+application asked for them and an administrator approves them, at pairing or
+later under **Permissions**; neither is granted by default. From 0.274 a
+granted business may also receive `clientst0r.ticket.status` (below), which is
+shown as a ticket and decides nothing.
+
+## Customers (customer-directory/1, 0.273)
+
+A connection whose other side also offers `customer-directory/1` has a
+**Customers** card on its page and a **Customers** page, a wizard with six
+options. Upstream's `CUSTOMER_DIRECTORY.md` is the contract; rem0te uses the
+SDK's own `customerDirectory`, `previewCustomers` and `applyCustomer`.
+Opening the page never contacts the other installation; **Preview** does.
+
+| Option | What it does |
+|---|---|
+| 1. Import from ClientSt0r | Reads the customers ClientSt0r offers this connection (at most 500 per batch) and lists them: source, source customer id, name, a local match, match confidence, the proposed action, conflicts and the last synchronization. **Every row starts at Skip.** Choose *Create new customer*, *Link existing customer* or *Approve rename* per row, or bulk-create the selected rows that have no conflict; **Preview changes** shows what Commit would write, and **Commit** writes it all together or nothing. |
+| 2. Populate ClientSt0r | The businesses ClientSt0r may read from this server: nothing by default, at most 500, id and name only. A business ClientSt0r already names on this connection is not offered back. Saving asks for a fresh sign-in. |
+| 3. Link existing | The rows not yet linked, to link each to the business here that **is** that customer. A business with the same name is only a suggestion. |
+| 4. Unmapped | Businesses here not linked on this connection, and customers there not linked here. |
+| 5. Conflicts | Rows renamed on both sides since the last synchronization, and rows whose name matches a business here. A conflict is never applied as a rename: take ClientSt0r's name, or keep this one for now. |
+| 6. Ongoing synchronization | Scheduled previews (off, every 6, 12 or 24 hours, or weekly: they only count, nothing is applied), each link's name authority, operational access, Permissions, unlink, and the mapping history. |
+
+**What is guaranteed, whatever the console sends.**
+
+- **Nothing is linked or merged by name.** A link names a business an
+  administrator chose. Identical names belonging to different customers stay
+  different businesses.
+- **No duplicates.** A link is unique per operator, connection, installation
+  and remote id, and a business is linked once per connection, in the
+  database. Commit re-reads ClientSt0r's offer, then locks the connection and
+  the records it touches, and a stale decision, a concurrent import or any
+  conflict rolls the whole batch back ("Preview again"). A preview is the
+  administrator's own, for 30 minutes, used once.
+- **One name authority per link.** ClientSt0r by default. Making this server
+  the authority for one business (**Name it here instead**) is an approval
+  that asks for a fresh sign-in; the business is then offered to ClientSt0r so
+  it can read the name, and ClientSt0r's renames of it are shown but not
+  offered. A name never bounces between the two.
+- **Nothing is deleted because it is missing.** A customer ClientSt0r stops
+  offering is counted as "no longer offered"; its link and its business stay.
+  Deletions, merges and permissions are never propagated.
+- **An import grants nothing.** It never creates an operator tenant, a
+  person, a computer assignment or operational access. **Operational access**
+  (events for that business on this connection) is a separate approval on a
+  link, asks for a fresh sign-in, offers only the event types the connection
+  can carry, and the database refuses it for a business that is not linked.
+  Unlinking revokes it at once; the business and its history stay.
+- **The record.** Every link, unlink, rename, resolution, offer, authority
+  change, approval and permission change is in the audit log with ids and
+  counts, never a company name.
+
+Revoking or pausing the connection stops every import and every read of the
+offered businesses; links and history are kept.
+
+## Alerts and tickets (rem0te-clientst0r/1, 0.274)
+
+A connection whose other side also offers `rem0te-clientst0r/1` gets an
+**Alerts and tickets** card and page. The profile is the catalog's, at the
+pinned upstream commit:
+
+| Direction | Event | What it carries |
+|---|---|---|
+| to ClientSt0r | `alert.raised`, `alert.updated`, `alert.resolved` | the alert id (the incident id), the computer id, a severity, and a condition: `device_offline` (the Offline monitor) or `patch_overdue` (Security updates missing). Nothing else: no name, no title, no address. |
+| to ClientSt0r | `rem0te.device.health` | each active computer's id and `online`, `offline` or `unknown`, as this server measured it, every 5 minutes; an unchanged state is not re-sent |
+| from ClientSt0r | `clientst0r.ticket.status` | the incident id, the ticket id and `open`, `acknowledged`, `resolved` or `closed` |
+
+What flows for a business is its **operational access** on the connection
+(Customers, Ongoing synchronization), which names the event types.
+
+**Where a business's alerts go.** Until you switch it, a business's alerts
+reach ClientSt0r over `ticket-rmm-v1` exactly as before. **Switch to Agit8or
+Connect** (asks first, then the `connect.pair` confirmation; audited) needs
+the business linked on this connection and operational access that includes
+`alert.raised`. After the switch:
+
+- a new device-offline or overdue-patch alert goes over Agit8or Connect and
+  **never over both**; other alert kinds stay on `ticket-rmm-v1`, which stays
+  configured;
+- every alert keeps the path it was raised on for its whole life: an alert
+  raised before the switch finishes on `ticket-rmm-v1`, and one raised over
+  Connect finishes there even if you switch back;
+- if no connection can take the alert when it is raised (operational access
+  revoked, Connect switched off), it goes over `ticket-rmm-v1` instead, so the
+  switch never loses an alert; the page says so;
+- a maintenance window holds the alert on both paths, exactly as before, and
+  it is sent when the window ends. A containment pause is a separate thing and
+  is not involved.
+
+**Back to ticket-rmm-v1** (asks first; audited) restores the default for new
+alerts.
+
+**Tickets are a view.** A ticket status is matched to an alert by its
+incident id, and only to an alert of the business the event was granted for.
+It is shown on the alert, on the computer's Monitoring tab, on the business
+and on this page. It never acknowledges, resolves or reopens an alert and
+never marks a computer healthy: a resolved or closed ticket leaves the alert
+and the computer exactly as this server measured them. No ticket status
+starts anything on a computer. The contract carries no ticket address, so
+the ticket number is shown as text.
+
+The connection's capabilities answer now lists its tenant grants (each
+granted customer's id on both sides and what it may do), as PROTOCOL.md §10
+describes.
+
+## Synchronization (the sync engine, 0.272)
+
+How changes move once a profile (K3 onwards) uses the engine. The rules are
+upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
+`applySync` (PostgreSQL), PostgreSQL event queue and rate limiter.
+
+- **Sending.** A change to a customer's data, its object's next revision and
+  one queued event per connection that maps that customer and negotiated the
+  event are written in **one database transaction**. Queued bodies are
+  encrypted under `CONNECT_MASTER_KEY`. The same data twice is not sent again.
+  Nothing about Connect can make the local change fail: Connect off, the other
+  side paused or offline, a full queue or an error in the engine, the change
+  still commits.
+- **Delivery.** A background worker in every API process sends queued events
+  in order, each with a fresh signature, after checking **right then** that
+  the connection is active, the customer is still granted, the permission is
+  still there and the profile still negotiated. Two API processes never send
+  the same event (database leases). When the other side cannot be reached
+  nothing is spent: delivery waits on a 10 s → 15 min ladder and drains when
+  it is back. A temporary error is retried with backoff (30 s doubling to
+  1 h, with jitter); a permanent refusal is a failed delivery at once.
+  Pausing stops delivery at once and changes keep queuing; revoking cancels
+  everything queued (kept as history) and makes every grant inactive.
+- **Receiving.** A change from the other side is accepted only for a
+  customer granted on that connection and an event type it negotiated, and is
+  applied in one transaction with its receipt. The same event again, an older
+  revision or the same data again are accepted and change nothing. The same
+  revision with different data is a conflict for review. A change that came
+  from a connection is never sent back to it.
+- **Schedules.** Alerts and customer changes are sent as they happen; health
+  every 5 minutes; inventory every 15 minutes; a full reconciliation every
+  24 hours (and on Sync now). Reconciliation reads this server's own records;
+  something no longer there is never treated as deleted, and silence never
+  means recovered.
+- **Limits.** `CONNECT_SYNC_RATE_PER_MINUTE` (600 sends per connection per
+  minute), `CONNECT_SYNC_INBOUND_PER_MINUTE` (1 200 received; above it the
+  other side is answered 429), `CONNECT_SYNC_QUEUE_CAP` (10 000 waiting per
+  connection), `CONNECT_SYNC_HEALTH_SECONDS` (300), `CONNECT_SYNC_INVENTORY_SECONDS`
+  (900), `CONNECT_SYNC_RECONCILE_SECONDS` (86 400), `CONNECT_SYNC_TICK_SECONDS`
+  (5), `CONNECT_SYNC_BATCH` (20), `CONNECT_SYNC_RETENTION_DAYS` (30). A value
+  out of its range takes the default. `CONNECT_SYNC_SWEEP=off` stops the
+  worker and is for test stacks only: **never set it in production.**
+
+## Security notes
+
+- Every Connect route, discovery and health included, admits a caller only
+  when both the installation allowlist and the connection's own rules admit
+  its address, before anything else is checked.
+- Private keys are sealed (AES-256-GCM) under `CONNECT_MASTER_KEY` with the
+  database row bound into the encryption; the database alone holds no usable
+  key.
+- Single-use values (assertion, proof, pairing, invitation, exchange, code and
+  event ids) are recorded in the same database transaction as the change they
+  authorise; a replay refuses and rolls the change back.
+- Audit rows never hold a token, assertion, proof, code, signature or key.
+- Every queued event, receipt, cursor, grant and review item belongs to the
+  connection's operator tenant, and the database enforces it.
+- A change received from another application is applied as data only; it
+  never starts anything on a computer here (§275).
+- Passwords, agent secrets, private keys, API tokens and remote-session
+  credentials are refused before anything is queued.
+- An alert is never sent over both Agit8or Connect and `ticket-rmm-v1`, and a
+  ClientSt0r ticket never resolves an alert or heals a computer (§277).
+
+The security rules and their checks are §274 to §277 of
+[security-invariants.md](security-invariants.md).

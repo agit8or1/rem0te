@@ -4770,10 +4770,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 2026-12-10): making a signed policy never expire is an exception.
   // 0.270 (§273): a third, network.allowlist, at the owner's request (2026-12-23):
   // widening the server probe allowlist lets network monitors reach internal addresses.
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188) and network.allowlist (0.270), ask',
+  // 0.271 (§274): a fourth, connect.pair: the Agit8or Connect protocol's host guidance asks for step-up at
+  // pairing; the owner confirmed it asks by default (it guards pairing, offering businesses, the reverse
+  // name authority, operational-access grants and Permissions changes).
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270) and connect.pair (0.271), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 3 && (catBody.match(/default: 'ask'/g) ?? []).length === 3
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 4 && (catBody.match(/default: 'ask'/g) ?? []).length === 4
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4828,6 +4831,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'blackouts/blackout.service.ts': ['patching.blackout'],
     'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
+    // 0.271 (§274): Agit8or Connect pairing, Quick Connect authorisation, invitation codes and approval.
+    'connect/connect-admin.controller.ts': ['connect.pair'],
+    // 0.273 (§276): offering businesses, the approved reverse direction, operational access and permissions.
+    'connect/connect-directory.controller.ts': ['connect.pair'],
+    // 0.274 (§277): switching a business's alerts from ticket-rmm-v1 to Agit8or Connect.
+    'connect/connect-tickets.controller.ts': ['connect.pair'],
     'containment/containment.controller.ts': ['containment.lift'],
     'email/email.controller.ts': ['email.recipients', 'email.relay'],
     'endpoints/endpoints.controller.ts': ['credential.reveal'],
@@ -13406,7 +13415,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     JSON.stringify(listed) === JSON.stringify(['DejaVuSans-Bold.ttf', 'DejaVuSans.ttf', 'LICENSE'])
       && lic.includes(`${sha('DejaVuSans.ttf')}  DejaVuSans.ttf`) && lic.includes(`${sha('DejaVuSans-Bold.ttf')}  DejaVuSans-Bold.ttf`)
       && /Bitstream Vera Fonts Copyright/.test(lic) && /Permission is hereby granted, free of charge/.test(lic) && /DejaVu changes are in public domain/.test(lic)
-      && JSON.stringify(JSON.parse(read('apps/api/nest-cli.json')).compilerOptions?.assets) === JSON.stringify([{ include: 'reports/pdf/fonts/*', watchAssets: false }]),
+      // 0.271 (§274): the vendored Agit8or Connect catalog and its VENDOR.json/host.json are copied into dist too (the
+      // catalog is verified against its pin at start); the list changes, the fonts entry does not.
+      && JSON.stringify(JSON.parse(read('apps/api/nest-cli.json')).compilerOptions?.assets) === JSON.stringify([{ include: 'reports/pdf/fonts/*', watchAssets: false },
+        { include: 'connect/vendor/agit8or-connect/catalog/**/*.json', watchAssets: false }, { include: 'connect/vendor/agit8or-connect/*.json', watchAssets: false }]),
     listed.join(', '));
   const pc = code(pdf);
   check('§143: the writer embeds only for a string WinAnsi cannot show, as Type0 / CIDFontType2 / Identity-H with a FontFile2 subset and a ToUnicode map, only when drawn; a missing glyph is U+FFFD',
@@ -22174,6 +22186,334 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§273 (0.270)') && md.slice(md.indexOf('§273 (0.270)'), md.indexOf('§273 (0.270)') + 6000).includes('**No network monitor has probed a real device or network; every test used loopback stand-ins.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§273 Basic network monitoring: every address judged, one exec site, sealed SNMP secrets, agent checks as diagnostic runs, the existing alerts (0.270)');
+}
+
+{
+  // §274 (0.271): the Agit8or Connect host (K1). Off by default; the vendored SDK and catalog byte for byte, the catalog
+  // digest pinned apart from the files; private keys sealed under a master key from api.env, bound to their row; the
+  // two-layer source policy before any verification on every route; single-use values recorded in the request's own
+  // transaction; nothing granted by default; active only after a passing test; an inbound message never reaches a device.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const vdir = 'apps/api/src/connect/vendor/agit8or-connect';
+  const vendor = JSON.parse(read(`${vdir}/VENDOR.json`));
+  const vfiles = [];
+  const vwalk = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) vwalk(r); else if (n !== 'VENDOR.json') vfiles.push(r.slice(vdir.length + 1)); } };
+  vwalk(vdir);
+  const sha = (rel) => createHash('sha256').update(readFileSync(join(ROOT, vdir, rel))).digest('hex');
+  const cat = strip(read('apps/api/src/connect/connect-catalog.ts'));
+  check('§274: the vendored kit is byte-identical to VENDOR.json (34da998, catalog 0.4.0), and the catalog digest pinned in code is the recorded one, verified with verifyCatalogRelease before Connect starts',
+    vendor.commit === '34da9982e3990275e0b738a4558086252b5474b1' && vendor.catalog_version === '0.4.0' && vfiles.length === Object.keys(vendor.files).length && vfiles.every((f) => vendor.files[f] === sha(f))
+      && cat.includes(`PINNED_CATALOG_SHA256 = '${vendor.catalog_manifest_sha256}'`) && /verifyCatalogRelease\(path\.join\(VENDOR_DIR, 'catalog'\), \{ pinnedManifestSha256: PINNED_CATALOG_SHA256/.test(cat)
+      && /if \('error' in cat\) \{ this\.logger\.error\(/.test(read('apps/api/src/connect/connect.module.ts'))
+      && /"strict": true/.test(read('apps/api/tsconfig.connect-vendor.json')) && /npx tsc -p tsconfig\.connect-vendor\.json/.test(read('.github/workflows/ci.yml')),
+    `${vdir} / connect-catalog.ts / ci.yml`);
+  const env = strip(read('apps/api/src/connect/connect-env.ts'));
+  const conf = read('apps/api/src/config/configuration.ts');
+  const rules = strip(read('apps/api/src/config/secret-rules.ts'));
+  check('§274: off unless AGIT8OR_CONNECT is exactly on, with a master key from api.env that secret-rules validates; the test seams read only under NODE_ENV=test',
+    /return env\.AGIT8OR_CONNECT === 'on' && !!env\.CONNECT_MASTER_KEY && !!env\.CONNECT_PUBLIC_BASE;/.test(env)
+      && /for \(const p of connectProblems\(c\)\) ctx\.addIssue/.test(conf) && /export function connectProblems\(/.test(rules) && /CONNECT_KEY_RE\.test\(v\)/.test(rules)
+      && /if \(env\.NODE_ENV !== 'test' \|\| !env\[name\]\) return null;/.test(env) && (env.match(/testJson\('/g) ?? []).length === 2
+      && /if \(!connectEnabled\(\)\) return;/.test(read('apps/api/src/connect/connect.module.ts')),
+    'connect-env.ts / configuration.ts / secret-rules.ts / connect.module.ts');
+  const store = strip(read('apps/api/src/connect/connect-store.service.ts'));
+  const mig = read('apps/api/prisma/migrations/0218_agit8or_connect_host/migration.sql');
+  check('§274: private keys sealed with PrivateKeyCipher under the master key, bound to their row; the database refuses a plaintext key and a wiped state that still holds one',
+    /this\.cipher\(\)\.encryptPrivateKey\(key, rowAad\('ConnectKey', 'privateKey', id\)\)/.test(store) && /decryptPrivateKey\(row\.privateKey, rowAad\('ConnectKey', 'privateKey', row\.id\)\)/.test(store)
+      && /new PrivateKeyCipher\(masterKeys\(\)\)/.test(store)
+      && /CHECK \("privateKey" IS NULL OR "privateKey" LIKE 'a8ck1\.%'\)/.test(mig) && /CHECK \("state" NOT IN \('retired', 'failed'\) OR "privateKey" IS NULL\)/.test(mig),
+    'connect-store.service.ts / migration 0218');
+  const inb = strip(read('apps/api/src/connect/connect-inbound.service.ts'));
+  const routes = ['discovery', 'health', 'pairing', 'pairingStatus', 'qcExchange', 'token', 'resource', 'jwks', 'events'];
+  const body = (name) => { const a = inb.indexOf(`async ${name}(`); const b = inb.indexOf('\n  async ', a + 5); return inb.slice(a, b < 0 ? undefined : b); };
+  const verifiers = /verify[A-Z]\w*\(|authenticateResourceRequest\(/;
+  check('§274: every inbound route runs the two-layer source gate before any verification; both layers must admit (no open mode)',
+    routes.every((r) => { const b = body(r); const g = b.indexOf('this.gate('); const v = b.search(verifiers); return g > 0 && (v < 0 || g < v); })
+      && /if \(!inst\.some\(\(n\) => addressInNet\(a, n\)\)\) return false;\s*return nets\.some\(/.test(store)
+      && ['capabilities', 'test', 'probe'].every((r) => body(r).includes('await this.resource(source, headers,')),
+    'connect-inbound.service.ts / connect-store.service.ts admits');
+  check('§274: single-use values recorded last, in the request\'s own transaction, the primary key the check; no in-memory replay store in host code',
+    /INSERT INTO "ConnectReplay" \("namespace", "key", "expiresAt"\) VALUES \(\$\{it\.namespace\}, \$\{it\.key\}, \$\{new Date\(it\.expiresAt \* 1000\)\}\) ON CONFLICT DO NOTHING`;\s*if \(n !== 1\) throw new ConnectError\('replayed'/.test(store)
+      && (inb.match(/new CollectingReplay\(\)/g) ?? []).length >= 5 && (inb.match(/await this\.store\.commitReplay\(tx, replay\)/g) ?? []).length >= 5
+      && walk('apps/api/src/connect').filter((f) => !f.includes('/vendor/')).every((f) => !/MemoryReplayStore|BoundedMemoryReplayStore/.test(read(f)))
+      && /CONSTRAINT "ConnectReplay_pkey" PRIMARY KEY \("namespace","key"\)/.test(mig),
+    'connect-store.service.ts commitReplay / connect-inbound.service.ts');
+  const svc = strip(read('apps/api/src/connect/connect.service.ts'));
+  const adm = read('apps/api/src/connect/connect-admin.controller.ts');
+  check('§274: active only after a passing test in the same administrator action (Test and activate, Resume); nothing else moves a connection to active',
+    (svc.match(/state: 'active', hostConfirmedAt/g) ?? []).length === 2 && !/connectConnection\.(?:update|updateMany|create)\(\{[^;]*state: 'active'/.test(svc)
+      && inOrder(svc, 'async activate(', 'const r = await this.runTest(c);', 'if (r.passed) {', "state: 'active', hostConfirmedAt") && inOrder(svc, 'async resume(', 'const r = await this.runTest(fresh);', 'if (r.passed) {', "state: 'active', hostConfirmedAt")
+      && !/state: 'active'/.test(inb),
+    'connect.service.ts');
+  const catalog = read('apps/api/src/security-controls/confirm-catalog.ts');
+  check('§274: pairing asks connect.pair (default ask, the protocol\'s step-up at pairing): pairing code, Quick Connect, authorising, invitation codes and approval',
+    /\{ key: 'connect\.pair', group: 'Integrations', label: 'Agit8or Connect pairing', default: 'ask',/.test(catalog) && /'connect\.pair',\n\] as const satisfies readonly StepUpKey\[\];/.test(read('apps/api/src/auth/step-up.service.ts'))
+      && (adm.match(/await this\.stepUp\.assert\(req, 'connect\.pair'\);/g) ?? []).length === 5 && (adm.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 5,
+    'confirm-catalog.ts / step-up.service.ts / connect-admin.controller.ts');
+  check('§274: nothing granted by default and no elevated scope: approval grants only what the administrator selected among what the peer asked for and this host offers',
+    /const review = reviewRequestedScopes\(OUR_SCOPES, c\.peerRequestedScopes\);\s*const inbound = Array\.isArray\(o\.inboundScopes\)/.test(svc) && /if \(bad\.length\) throw cerr\('invalid_scope'/.test(svc)
+      && !/risk: 'high_risk'|risk: 'admin'/.test(cat) && /\(s\.risk === 'read' \|\| s\.risk === 'write'\)/.test(read('apps/api/src/connect/connect-protocol.ts')),
+    'connect.service.ts approve / connect-catalog.ts OUR_SCOPES');
+  const own = walk('apps/api/src/connect').filter((f) => !f.includes('/vendor/'));
+  check('§274 (directive §10): an inbound message never authorizes a device action: two connection-level events only, and nothing under src/connect reaches actions, scripts, patching, remote access, policies or device control',
+    /export const ACCEPTED_EVENTS = \['connect\.test', 'connect\.connection\.revoked'\];/.test(cat)
+      && /if \(!ACCEPTED_EVENTS\.includes\(type\) \|\| \(env\.tenant !== '' && env\.tenant !== undefined && env\.tenant !== null\)\) \{/.test(inb) && /throw cerr\('event_type_not_allowed', '', 403\);/.test(inb)
+      && own.every((f) => !/from '\.\.\/(actions|script-run|script-library|patching|remote-access|remote-ops|device-control|security-center|containment|automation|linux-updates|linux-maintenance|msa|mdm|endpoints|enrollment)\//.test(read(f))),
+    'connect-catalog.ts / connect-inbound.service.ts events / imports');
+  check('§274: every console query is the actor\'s operator tenant\'s: owned() filters on it, and every connection method goes through owned() or tenantOf()',
+    /const c = await this\.prisma\.connectConnection\.findFirst\(\{ where: \{ id, tenantId \} \}\);/.test(svc)
+      && ['get', 'pairWithCode', 'checkStatus', 'startQuickConnect', 'verifyIdentity', 'approve', 'reject', 'test', 'activate', 'pause', 'resume', 'rotate', 'disconnect', 'revoke'].every((m) => { const a = svc.indexOf(`async ${m}(actor: ConnectActor, id: string`); return a > 0 && svc.slice(a, a + 400).includes('await this.owned(actor, id)'); })
+      && ['list', 'add', 'quickConnectCallback', 'reviewInvitation', 'decideInvitation', 'createInvite'].every((m) => { const a = svc.indexOf(`async ${m}(`); return a > 0 && svc.slice(a, a + 300).includes('this.tenantOf(actor)'); }),
+    'connect.service.ts');
+  check('§274: revocation is immediate and only removes: state, tokensNotBefore, every private key wiped, source rules removed, rows kept',
+    inOrder(svc, 'async revokeNow(', "state: 'revoked'", 'tokensNotBefore: new Date()', 'await this.store.wipeKeys(tx, c.id);', 'await tx.connectSourceRule.deleteMany({ where: { connectionId: c.id } });')
+      && /await tx\.connectKey\.updateMany\(\{ where: \{ connectionId \}, data: \{ privateKey: null \} \}\);/.test(store) && !/connectConnection\.delete\(\{ where: \{ id: c\.id/.test(svc),
+    'connect.service.ts revokeNow / connect-store.service.ts wipeKeys');
+  const md = read('docs/security-invariants.md');
+  check('§274: CI runs unit-connect and the vendor\'s strict type check; run-e2e.sh runs connect; the paragraph says no live ClientSt0r has paired with it',
+    /run: node apps\/api\/scripts\/unit-connect\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§274 (0.271)') && md.slice(md.indexOf('§274 (0.271)'), md.indexOf('§274 (0.271)') + 9000).includes('**No live ClientSt0r has paired with or called this host; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§274 Agit8or Connect host: off by default, verified kit, sealed keys, source policy first, nothing granted by default, no device authority (0.271)');
+}
+
+{
+  // §275 (0.272): the Agit8or Connect sync engine (K2). The SDK's sync.sql, prepareSync/applySync (postgres),
+  // PostgresEventQueue and PostgresRateLimitStore; a transactional outbox that never blocks local work; tenant
+  // ownership in every row enforced by the database; sealed queue bodies and no secrets; the live re-check before
+  // every send; revocation cancels the queue in its own transaction; loop prevention; a received change never
+  // reaches a device; the synthetic profile only in a test process; the sweep switch listed everywhere.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const mig = read('apps/api/prisma/migrations/0219_connect_sync_engine/migration.sql');
+  const vsql = read(`${D}/vendor/agit8or-connect/sync.sql`);
+  const cols = [...vsql.matchAll(/^\s+(\w+) ([A-Z]+(?:\(\d+\))?)(?: PRIMARY KEY)?(?: NOT NULL)?,?$/gm)].map((m) => `${m[1]} ${m[2]}`);
+  check('§275: integration/sync.sql is migrated column for column (0219), with the host owner columns checked at COMMIT by deferred constraint triggers',
+    cols.length === 8 && cols.every((c) => mig.includes(c)) && /CREATE TABLE connect_sync_receipt \(\n    event_key CHAR\(64\) PRIMARY KEY,/.test(mig) && /CREATE TABLE connect_sync_cursor \(\n    subject_key CHAR\(64\) PRIMARY KEY,/.test(mig)
+      && /CREATE CONSTRAINT TRIGGER connect_sync_receipt_owned AFTER INSERT OR UPDATE ON connect_sync_receipt\s+DEFERRABLE INITIALLY DEFERRED/.test(mig)
+      && /CREATE CONSTRAINT TRIGGER connect_sync_cursor_owned AFTER INSERT OR UPDATE ON connect_sync_cursor\s+DEFERRABLE INITIALLY DEFERRED/.test(mig),
+    `${cols.length} sync.sql columns`);
+  check('§275: the queue is the SDK\'s table; its owner is set by the database from the connection, its identity and body never change, and a body is only a sealed envelope',
+    /SELECT "tenantId" INTO NEW\.owner_tenant FROM "ConnectConnection" WHERE "id" = NEW\.connection_id;/.test(mig) && /CREATE TRIGGER connect_event_queue_owner BEFORE INSERT OR UPDATE ON connect_event_queue/.test(mig)
+      && /NEW\.body <> OLD\.body/.test(mig) && /CHECK \(body LIKE 'a8cq1\.%'\)/.test(mig)
+      && ['"ConnectTenantGrant"', '"ConnectSyncState"', '"ConnectSyncIssue"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_tenant_consistent\\(\\)`).test(mig))
+      && ['"ConnectSyncSource"', '"ConnectSyncCustomerRevision"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_customer_tenant\\(\\)`).test(mig)),
+    'migration 0219');
+  const svc = strip(read(`${D}/connect-sync.service.ts`));
+  const ob = strip(read(`${D}/connect-sync-outbox.ts`));
+  const own = walk(D).filter((f) => !f.includes('/vendor/'));
+  check('§275: built on the SDK: prepareSync and applySync(postgres) in one host transaction, PostgresEventQueue and PostgresRateLimitStore; no host code writes queue rows or receipts itself',
+    inOrder(svc, 'async receive(', 'await this.prisma.$transaction(async (tx) => {', 'FOR SHARE', 'FOR SHARE', 'const change = prepareSync(catalog, binding, env);', "await applySync(txQuery(tx), 'postgres', change, (ch) => handler(tx, ch, ctx));")
+      && /new PostgresEventQueue\(db,/.test(svc) && /new PostgresRateLimitStore\(db\)/.test(svc) && /await queue\.enqueue\(\{ event_id: id, connection_id: g\.connectionId,/.test(ob)
+      && own.every((f) => !/INSERT INTO connect_event_queue|INSERT INTO connect_sync_receipt|INSERT INTO connect_sync_cursor/.test(strip(read(f)))),
+    'connect-sync.service.ts / connect-sync-outbox.ts');
+  check('§275: the outbox runs in the caller\'s transaction inside its own savepoint and never throws Connect\'s failures at it; schema-exact, no secrets, sealed per event and connection',
+    inOrder(ob, "await tx.$executeRawUnsafe('SAVEPOINT a8c_publish');", 'try {', 'await this.publishIn(tx,', "RELEASE SAVEPOINT a8c_publish", '} catch (e) {', "ROLLBACK TO SAVEPOINT a8c_publish", "return { status: 'unavailable'")
+      && inOrder(ob, 'catalog.validateEventData(profileId, item.type,', 'if (secretFindings(base).length) return', "SAVEPOINT a8c_publish")
+      && /seal\(\{ id: keyId, key \}, sealAad\(id, g\.connectionId\), body\)/.test(ob) && /if \(!connectEnabled\(\)\) return \{ status: 'unavailable'/.test(ob),
+    'connect-sync-outbox.ts');
+  const recheck = svc.slice(svc.indexOf('private async recheck('), svc.indexOf('private async release('));
+  check('§275: before every send, the connection, grant, scope and negotiated route are read again, then a fresh signature',
+    inOrder(svc, 'private async deliver(', 'const live = await this.recheck(c.id, c.tenantId, ev);', "if (live.kind === 'stop')", "if (live.kind === 'drop')", 'await this.connect.deliverSyncEvent(live.c, ev.event_id, body)')
+      && /findFirst\(\{ where: \{ id: connectionId, tenantId \} \}\)/.test(recheck) && /c\.state !== 'active'/.test(recheck) && /g\.status !== 'active' \|\| !g\.outboundEvents\.includes\(ev\.event_type\)/.test(recheck)
+      && /outboundScopes\.includes\('events:publish'\)/.test(recheck) && /usableRoutes\(c\.remoteAppType, c\.negotiatedExtensions\)/.test(recheck)
+      && /const headers = signEvent\(key, \{ connectionId: c\.remoteConnectionId, eventId,/.test(read(`${D}/connect.service.ts`)),
+    'connect-sync.service.ts deliver/recheck');
+  const csvc = strip(read(`${D}/connect.service.ts`));
+  check('§275: revocation cancels every queued event (kept) and makes every grant inactive in the revocation\'s own transaction',
+    inOrder(csvc, 'async revokeNow(', 'await this.prisma.$transaction(async (tx) => {', "state: 'revoked'", 'new PostgresEventQueue(new PostgresDatabase(new SavepointPgPool(tx))).cancelConnection(c.id);', "tx.connectTenantGrant.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }, data: { status: 'revoked'"),
+    'connect.service.ts revokeNow');
+  const inb = strip(read(`${D}/connect-inbound.service.ts`));
+  check('§275: an inbound tenant event reaches the engine only on an active connection with a usable route; the binding is built only from rows locked in its transaction; ungranted is refused; a conflict is recorded and the domain left alone',
+    inOrder(inb, 'async events(', 'verifyEvent(flat, body, ring,', 'ignored_loop', "typeof env.tenant === 'string' && env.tenant !== '' && this.sync.accepts(c, type)", 'return this.sync.receive(c, env, eventId);', 'if (!ACCEPTED_EVENTS.includes(type)')
+      && /return c\.state === 'active' && this\.inboundTypes\(c\)\.includes\(type\);/.test(svc)
+      && /if \(!g\) throw cerr\('tenant_not_granted', '', 403\);/.test(svc) && /owner_id: conn\.tenantId, connection_id: conn\.id, peer_installation: conn\.remoteInstallationId, local_tenant: g\.localRef, remote_tenant: g\.remoteTenant,/.test(svc)
+      && inOrder(svc, "if (result === 'conflict') {", "kind: 'conflict'", 'return result;'),
+    'connect-inbound.service.ts / connect-sync.service.ts receive');
+  check('§275: loop prevention: a change caused by an inbound event never goes back to its connection, and reconciliation does not echo it',
+    /publish: \(item: SyncItem\) => this\.outbox\.publish\(tx, \{ tenantId: conn\.tenantId, customerId: g\.customerId \}, change\.profile, item, \{ inboundFrom: conn\.id, causationId: eventId \}\)/.test(svc)
+      && /const to = destinations\(eligible, opts\.inboundFrom\)\.filter\(\(g\) => changed \|\| src\.originConnectionId !== g\.connectionId\);/.test(ob)
+      && /return grants\.filter\(\(g\) => !inboundFrom \|\| g\.connectionId !== inboundFrom\);/.test(read(`${D}/connect-sync-policy.ts`)),
+    'connect-sync.service.ts / connect-sync-outbox.ts / connect-sync-policy.ts');
+  const reg = strip(read(`${D}/connect-sync-registry.ts`));
+  const tp = read(`${D}/connect-sync-test-profile.ts`);
+  // 0.274 (§277): the list of files that register a profile gains connect-clientst0r.ts, K4's one domain profile (rem0te-clientst0r/1).
+  check('§275: a profile must be in the trusted catalog and a kit candidate; the synthetic one only under NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on, as an overlay; the one domain profile is K4\'s',
+    /return env\.NODE_ENV === 'test' && env\.CONNECT_SYNC_TEST_PROFILE === 'on';/.test(reg) && /if \(!testProfileEnabled\(\)\) throw new Error/.test(reg) && /is not in the trusted catalog/.test(reg) && /is not a kit candidate/.test(reg)
+      && /testOnly: true,/.test(tp) && /if \(!testProfileEnabled\(\)\) return false;/.test(tp)
+      && own.filter((f) => /registerSyncProfile\(/.test(strip(read(f)))).map((f) => f.split('/').pop()).sort().join() === 'connect-clientst0r.ts,connect-sync-registry.ts,connect-sync-test-profile.ts'
+      && own.filter((f) => /connect-sync-test-profile/.test(read(f))).map((f) => f.split('/').pop()).sort().join() === 'connect.module.ts',
+    'connect-sync-registry.ts / connect-sync-test-profile.ts');
+  check('§275 (directive §10): no sync file names a device-action service; the K1 import rule covers every file under src/connect',
+    own.filter((f) => /connect-sync/.test(f)).every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl/.test(strip(read(f)))) && own.filter((f) => /connect-sync/.test(f)).length >= 6,
+    'src/connect/connect-sync*');
+  const policy = strip(read(`${D}/connect-sync-policy.ts`));
+  check('§275: CONNECT_SYNC_SWEEP=off is exact, exported by run-e2e.sh, set by e2e-ui.mjs, listed in OFF_SWITCHES and in CLAUDE.md\'s never-in-production list',
+    /return env\.CONNECT_SYNC_SWEEP !== 'off';/.test(policy) && /^export CONNECT_SYNC_SWEEP=off$/m.test(read('scripts/run-e2e.sh')) && /CONNECT_SYNC_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'CONNECT_SYNC_SWEEP', severity: 'high'/.test(read('apps/api/src/admin/host-security/posture.ts')) && /`CONNECT_SYNC_SWEEP=off` \(§275\)/.test(read('CLAUDE.md')),
+    'policy / run-e2e.sh / e2e-ui.mjs / posture.ts / CLAUDE.md');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§275 (0.272)');
+  check('§275: CI runs unit-connect-sync, run-e2e.sh runs connect-sync, the browser suite has connectSyncUi; the paragraph says no live ClientSt0r has exchanged a change',
+    /run: node apps\/api\/scripts\/unit-connect-sync\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-sync\s/.test(read('scripts/run-e2e.sh')) && /await connectSyncUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged a synchronized change with this host; every test used the synthetic test profile and synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§275 Agit8or Connect sync engine: the SDK\'s sync and queue, a transactional outbox, owned and sealed rows, live re-check, no echo, no device authority (0.272)');
+}
+
+{
+  // §276 (0.273): Agit8or Connect customer-directory/1 (K3). The SDK's directory helpers; customers:discover and
+  // events:publish granted only by an administrator (connect.pair); the export is the explicit selection through the K1
+  // resource gate; an apply re-fetches, locks, claims its own preview once and writes atomically; links unique in the
+  // database; one name authority per link and no offer back; an active grant needs the link; audit without names.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const svc = strip(read(`${D}/connect-directory.service.ts`));
+  const ctl = read(`${D}/connect-directory.controller.ts`);
+  const inb = strip(read(`${D}/connect-inbound.service.ts`));
+  const mig = read('apps/api/prisma/migrations/0220_connect_customer_directory/migration.sql');
+  const cat = strip(read(`${D}/connect-catalog.ts`));
+  const proto = strip(read(`${D}/connect-protocol.ts`));
+  check('§276: customer-directory/1 is advertised because implemented, and the Quick Connect initiator negotiates against what this host implements after the no-downgrade check',
+    /\[EXT_CUSTOMER_DIRECTORY\]: \[1\] \};/.test(proto) && /export const EXT_CUSTOMER_DIRECTORY = 'customer-directory';/.test(proto)
+      && inOrder(strip(read(`${D}/connect.service.ts`)), 'checkDiscoveredIdentity(accept.claims, disc.doc, c.discoveryUrl!);', 'checkNoDowngrade(accept.claims.extensions ?? {}, disc.advertised, OUR_EXTENSIONS);', 'const negotiated = negotiateExtensions(disc.advertised, OUR_EXTENSIONS);'),
+    'connect-protocol.ts / connect.service.ts');
+  check('§276: customers:discover (read) and events:publish (write) are available, granted only through approval or Permissions (connect.pair), never elevated',
+    /\{ name: 'events:publish', risk: 'write', available: true,/.test(cat) && /\{ name: 'customers:discover', risk: 'read', available: true,/.test(cat) && !/risk: 'high_risk'|risk: 'admin'/.test(cat)
+      && inOrder(svc, 'async setPermissions(', 'const review = reviewRequestedScopes(OUR_SCOPES, c.peerRequestedScopes);', "if (bad.length) throw cerr('invalid_scope'")
+      && (ctl.match(/await this\.stepUp\.assert\(req, 'connect\.pair'\);/g) ?? []).length === 4 && (ctl.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 4
+      && ['offers', 'authority', 'grant', 'permissions'].every((m) => { const a = ctl.indexOf(`async ${m}(@Req() req`); return a > 0 && ctl.slice(a, a + 400).includes("await this.stepUp.assert(req, 'connect.pair');"); }),
+    'connect-catalog.ts / connect-directory.service.ts / connect-directory.controller.ts');
+  check('§276: the export runs the K1 resource gate, then the SDK\'s customerDirectory over the explicit selection read now (active, not archived, not disabled, never a business the peer names), at most 500, never truncated',
+    inOrder(inb, 'async customerDirectory(', 'await this.resource(source, headers, \'GET\',', 'return this.directory.exportFor(c, scopes);')
+      && inOrder(svc, 'async exportFor(', "if (c.state !== 'active')", "neg[EXT_CUSTOMER_DIRECTORY] !== 1 || !scopes.includes('customers:discover')", 'FROM "ConnectDirectoryOffer" o', 'cu."isArchived" = false AND cu."isActive" = true', 'l."authority" = \'peer\'', 'LIMIT $3', '[c.id, c.tenantId, MAX_BATCH + 1]', 'customerDirectory(neg, scopes,')
+      && /customerDirectory: 'signature'/.test(read('apps/api/src/common/route-access.ts')) && /@Header\('Cache-Control', 'no-store'\)\s*customerDirectory\(/.test(read(`${D}/connect-public.controller.ts`)),
+    'connect-inbound.service.ts / connect-directory.service.ts exportFor / route-access.ts');
+  check('§276: an apply re-fetches the selection, then in one transaction locks the connection, claims the administrator\'s own unexpired preview once, re-checks, locks links and targets, and runs applyCustomer; anything stale rolls back',
+    inOrder(svc, 'async apply(', 'const fresh = await this.connect.peerDirectory(c0);', 'await this.prisma.$transaction(async (tx) => {', 'const c = await this.lockConnection(tx, c0);', 'this.assertImport(c);',
+      "actorId: actor.userId, kind: 'preview', status: 'open', expiresAt: { gt: new Date() }", "if (claimed.count !== 1) throw cerr('preview_stale'", 'customerDirectory(binding.negotiated, binding.scopes, fresh.customers);',
+      'const links = await this.links(tx, c, true);', 'await applyCustomer(binding, { customers: [row] }, look.fn,', 'this.businesses.createImported(tx,', 'throw ConnectDirectoryService.stale(e);')
+      && /FOR UPDATE OF l, cu/.test(svc) && /FROM "ConnectConnection" WHERE "id" = \$1 AND "tenantId" = \$2 FOR UPDATE/.test(svc)
+      && /async createImported\(tx: Prisma\.TransactionClient,/.test(read('apps/api/src/businesses/businesses.service.ts')),
+    'connect-directory.service.ts apply / businesses.service.ts');
+  check('§276: nothing links by name: apply never reads a name match; every row starts at Skip',
+    !/nameKey|candidates/.test(svc.slice(svc.indexOf('async apply('), svc.indexOf('private static stale('))) && /proposed: 'skip', allowed/.test(strip(read(`${D}/connect-directory-policy.ts`))),
+    'connect-directory.service.ts / connect-directory-policy.ts');
+  check('§276: the database keeps links unique (operator, connection, installation, remote id; link key; connection and business) with a fixed identity, tenant-owned rows, no offer back to the name authority, and no active grant without its link',
+    /CREATE UNIQUE INDEX "ConnectCustomerLink_tenantId_connectionId_peerInstallation_remoteId_key"/.test(mig) && /CREATE UNIQUE INDEX "ConnectCustomerLink_linkKey_key"/.test(mig) && /CREATE UNIQUE INDEX "ConnectCustomerLink_connectionId_customerId_key"/.test(mig)
+      && /CREATE TRIGGER connect_customer_link_identity BEFORE UPDATE ON "ConnectCustomerLink"/.test(mig)
+      && ['"ConnectCustomerLink"', '"ConnectDirectoryOffer"', '"ConnectDirectorySettings"', '"ConnectDirectoryRun"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_tenant_consistent\\(\\)`).test(mig))
+      && /CREATE TRIGGER connect_directory_offer_authority BEFORE INSERT OR UPDATE ON "ConnectDirectoryOffer"/.test(mig) && /CREATE TRIGGER connect_customer_link_no_offer BEFORE INSERT OR UPDATE ON "ConnectCustomerLink"/.test(mig)
+      && /CREATE TRIGGER connect_tenant_grant_linked BEFORE INSERT OR UPDATE ON "ConnectTenantGrant"/.test(mig) && /NEW\."status" = 'active' AND NOT EXISTS/.test(mig),
+    'migration 0220');
+  check('§276: operational access is its own stepped-up approval on an existing link, limited to usable routes and events:publish in each direction; unlink revokes it in the same transaction; no import path creates a grant',
+    inOrder(svc, 'async setGrant(', 'const routes = usableRoutes(c.remoteAppType, c.negotiatedExtensions);', "route_not_negotiated", "c.inboundScopes.includes('events:publish')", "c.outboundScopes.includes('events:publish')", 'tx.connectCustomerLink.findFirst({ where: { id: linkId, connectionId: c.id, tenantId: c.tenantId } })', 'remoteTenant: l.remoteId')
+      && inOrder(svc, 'async unlink(', "tx.connectTenantGrant.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId, customerId: l.customerId, status: 'active' }, data: { status: 'revoked'", 'await tx.connectCustomerLink.delete(')
+      && (svc.match(/connectTenantGrant\.create\(/g) ?? []).length === 1 && !/connectTenantGrant\.(create|update)/.test(svc.slice(svc.indexOf('async apply('), svc.indexOf('private static stale('))),
+    'connect-directory.service.ts setGrant / unlink / apply');
+  check('§276: audit rows are CONNECT_DIRECTORY with ids and counts, name-like fields dropped before redactAudit; a created business is audited with its source and no name',
+    /redactAudit\(auditSafe\(\{ op: o\.op, \.\.\.\(o\.meta \?\? \{\}\) \}\)\)/.test(svc) && /const NAMEISH = \/name\|label\|title\/i;/.test(read(`${D}/connect-directory-policy.ts`))
+      && /action: 'CONNECT_DIRECTORY'/.test(svc) && /meta: \{ source: 'agit8or_connect', connectionId: o\.connectionId \}/.test(read('apps/api/src/businesses/businesses.service.ts')),
+    'connect-directory.service.ts / connect-directory-policy.ts / businesses.service.ts');
+  check('§276 (directive §10): the directory files name no device-action service',
+    [`${D}/connect-directory.service.ts`, `${D}/connect-directory.controller.ts`, `${D}/connect-directory-policy.ts`].every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl/.test(strip(read(f)))),
+    'src/connect/connect-directory*');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§276 (0.273)');
+  check('§276: CI runs unit-connect-directory, run-e2e.sh runs connect-directory, the browser suite has connectDirectoryUi; the paragraph says no live ClientSt0r has exchanged a directory',
+    /run: node apps\/api\/scripts\/unit-connect-directory\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-directory\s/.test(read('scripts/run-e2e.sh')) && /await connectDirectoryUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged a customer directory with this host; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§276 Agit8or Connect customer-directory/1: approved scopes, the explicit selection, atomic reviewed imports, unique links, one name authority, grants only on links, no names in audit (0.273)');
+}
+
+{
+  // §277 (0.274): Agit8or Connect rem0te-clientst0r/1 (K4). Advertised because implemented; only the contract's fields
+  // and only device and patch conditions; one path per alert for its whole life (ticket-rmm-v1 the unchanged default,
+  // an explicit audited stepped-up switch, a per-business lock on both paths); a maintenance window holds the raise
+  // (§17); a ticket status is a view correlated within the granted business only and never heals or closes anything;
+  // nothing inbound acts; capabilities report this connection's tenant grants.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const k = strip(read(`${D}/connect-clientst0r.ts`));
+  const ts = strip(read(`${D}/connect-tickets.service.ts`));
+  const tc = read(`${D}/connect-tickets.controller.ts`);
+  const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
+  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
+  const mig = read('apps/api/prisma/migrations/0221_connect_clientst0r_profile/migration.sql');
+  check('§277: rem0te-clientst0r/1 is advertised because implemented, and registered only through the trusted catalog (the module registers it with Connect on)',
+    /\[EXT_REM0TE_CLIENTST0R\]: \[1\], \[EXT_CUSTOMER_DIRECTORY\]: \[1\] \};/.test(strip(read(`${D}/connect-protocol.ts`))) && /export const EXT_REM0TE_CLIENTST0R = 'rem0te-clientst0r';/.test(read(`${D}/connect-protocol.ts`))
+      && /export function registerClientst0rProfile\(\): void \{\s*registerSyncProfile\(clientst0rProfile\);\s*\}/.test(k) && !/testOnly: true/.test(k)
+      && /registerClientst0rProfile\(\);/.test(strip(read(`${D}/connect.module.ts`))),
+    'connect-protocol.ts / connect-clientst0r.ts / connect.module.ts');
+  check('§277: an alert item is exactly rem0te.alert/1\'s fields, only OFFLINE (device_offline) and UPDATES_MISSING (patch_overdue); health is exactly rem0te.device.health/1\'s, measured from the computer\'s own reports',
+    /export const CARRIED_CONDITIONS: Readonly<Record<string, 'device_offline' \| 'patch_overdue'>> = Object\.freeze\(\{ OFFLINE: 'device_offline', UPDATES_MISSING: 'patch_overdue' \}\);/.test(k)
+      && /data: \{ schema: ALERT_SCHEMA, observed_at: unix\(at\), incident_id: a\.id, asset_id: a\.endpointId, severity, condition \}/.test(k)
+      && /data: \{ schema: HEALTH_SCHEMA, observed_at: unix\(since\), device_id: endpointId, state \}/.test(k)
+      && /export function healthState\(e: \{ isOnline: boolean; lastSeenAt: Date \| null \}\): HealthState \{/.test(k)
+      && !/password|secret|token|credential|hostname|\.name\b|title|ipAddress|privateKey/i.test(k.slice(k.indexOf('export function alertItem('), k.indexOf('// ── the route switch'))),
+    'connect-clientst0r.ts alertItem / healthItem');
+  check('§277: one path per alert: ticket-rmm-v1 asks the Connect path first and refuses, in its own write transaction under the business\'s lock, a raise for an alert already on Connect; the Connect path raises only a switched, carried, not-yet-legacy alert with a destination',
+    emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") > 0 && emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") < emit.indexOf('const trust = loadTrust();')
+      && inOrder(emit, 'const wrote = await this.prisma.$transaction(async (tx) => {', "if (type === 'alert.raised' && !(await legacyMayRaise(tx, m.customerId, alertId))) return false;", 'signAlertEvent(ev)', 'if (wrote) n++;')
+      && inOrder(k, 'export async function legacyMayRaise(', 'await lockAlertRoute(tx, customerId);', 'return !(await pinnedToConnect(tx, alertId));')
+      && inOrder(k, 'async emit(alertId: string, type: AlertEventType)', 'await lockAlertRoute(tx, scope.customerId);', 'if (await pinnedToConnect(tx, a.id)) {', "return 'connect';",
+        "if (type !== ALERT_RAISED || !connectEnabled() || !syncProfile(PROFILE_ID)) return 'legacy';", "if (route?.route !== 'connect') return 'legacy';", "if (!item) return 'legacy';",
+        "if (await tx.integrationAlertEvent.findFirst({ where: { alertId: a.id }, select: { id: true } })) return 'legacy';", "if (!(await hasAlertDestination(tx, scope.tenantId, scope.customerId))) return 'legacy';",
+        'await this.outbox.publish(tx, scope, PROFILE_ID, item);', "if (!(await pinnedToConnect(tx, a.id))) return 'legacy';")
+      && /tx\.\$executeRawUnsafe\(`SELECT pg_advisory_xact_lock\(hashtextextended\('rem0te\.alert-route:' \|\| \$1::text, 0\)\)`, customerId\);/.test(k),
+    'alert-events.service.ts emit / connect-clientst0r.ts ConnectAlertBridge');
+  check('§277: the switch is explicit: switching to Connect asks connect.pair and needs a link and an active grant carrying alert.raised; both directions are audited (CONNECT_ALERT_ROUTE) in their own transaction under the same lock; a row can only say connect',
+    (tc.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 1 && /async switchToConnect\(@Req\(\) req: Request[\s\S]{0,400}await this\.stepUp\.assert\(req, 'connect\.pair'\);/.test(tc)
+      && inOrder(ts, 'async switchToConnect(', 'if (!f.canSend)', 'tx.connectCustomerLink.findFirst(', 'await lockAlertRoute(tx, customerId);', "if (!grant || !grant.outboundEvents.includes(ALERT_RAISED)) throw cerr('grant_required'", 'tx.connectAlertRoute.create(', "op: 'switched_to_connect'")
+      && inOrder(ts, 'async revertToLegacy(', 'await lockAlertRoute(tx, customerId);', 'tx.connectAlertRoute.deleteMany(', "op: 'reverted_to_legacy'")
+      && /action: 'CONNECT_ALERT_ROUTE'/.test(ts) && /redactAudit\(auditSafe\(/.test(ts)
+      && /CHECK \("route" = 'connect'\)/.test(mig) && /CREATE TRIGGER connect_alert_route_tenant BEFORE INSERT OR UPDATE ON "ConnectAlertRoute"/.test(mig),
+    'connect-tickets.controller.ts / connect-tickets.service.ts / migration 0221');
+  const mon = strip(read('apps/api/src/monitoring/monitoring.service.ts'));
+  const no = mon.slice(mon.indexOf('private async notifyOne('), mon.indexOf('async deliverAll('));
+  check('§277 (§17): a maintenance window holds alert.raised on both paths: notifyOne emits a raise only after its suppression check returned, and nothing here touches a containment pause',
+    inOrder(no, 'const sup = suppressionFor(a, sups, now);', 'if (sup) {', 'return;', "await this.events.emit(a.id, 'alert.raised');")
+      && (mon.match(/this\.events\.emit\([^)]*'alert\.raised'\)/g) ?? []).length === 1 && !/containmentPause|ContainmentPause/.test(k + ts + ae),
+    'monitoring.service.ts notifyOne / connect-clientst0r.ts');
+  const h = k.slice(k.indexOf('export async function applyTicketStatus('), k.indexOf('async function snapshot('));
+  check('§277: a ticket status is a view: correlated by incident id with an alert of the granted business only (code and trigger), a link and a history line, never an alert state, an endpoint, a resolution, an acknowledgement or a publish',
+    h.length > 300 && /tx\.monitorAlert\.findFirst\(\{ where: \{ id: d\.incident_id, customerId: ctx\.customerId \}/.test(h) && /if \(!alert\) return 'uncorrelated';/.test(h)
+      && !/monitorAlert\.(update|updateMany|upsert|delete)|endpoint\.|state: '(ACKNOWLEDGED|RESOLVED|OPEN)'|resolvedAt|acknowledgedAt|isOnline|ctx\.publish/.test(h)
+      && /CREATE TRIGGER connect_ticket_link_alert BEFORE INSERT OR UPDATE ON "ConnectTicketLink"/.test(mig) && /"customerId" = NEW\."customerId"/.test(mig)
+      && !/ticket/i.test(k.slice(k.indexOf('async function healthSnapshot('), k.indexOf('export const clientst0rProfile'))),
+    'connect-clientst0r.ts applyTicketStatus / healthSnapshot / migration 0221');
+  check('§277 (directive §10): the K4 files name no device-action, script, patch, remote-access, containment or policy service',
+    [`${D}/connect-clientst0r.ts`, `${D}/connect-tickets.service.ts`, `${D}/connect-tickets.controller.ts`].every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl|Containment|SecurityPolicy/.test(strip(read(f))))
+      && !/from '\.\.\/(actions|scripts|patching|remote-access|containment|security-policies)/.test(read(`${D}/connect-clientst0r.ts`)),
+    'src/connect/connect-clientst0r.ts / connect-tickets.*');
+  // 0.274 (§277): the owner's list (2026-12-23): never synchronized are passwords, agent secrets, local
+  // administrator passwords, private keys, API tokens and remote-session credentials. Local administrator
+  // passwords (LAPS, 0.268) exist on this stack, so no Connect file outside the vendored kit may read them,
+  // and the outbox's credential refusal names an escrow as well as a password.
+  check('§277 (directive §10, the owner\'s list): no Connect file reads local administrator passwords or their escrow (no LocalAdmin model, no local-admin import), and the outbox refuses a member named like a password or an escrow',
+    walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).every((f) => !/localAdmin|LocalAdmin|local-admin|LOCAL_ADMIN/.test(read(f)))
+      && /const SECRET_KEY = \/pass\(word\|wd\|phrase\)\?\|[^\n]*\|escrow\|/.test(read(`${D}/connect-sync-policy.ts`))
+      && /\['a local administrator password escrow member', \{ escrow: \{ ciphertext: 'x' \} \}\]/.test(read('apps/api/scripts/unit-connect-sync.mjs')),
+    'src/connect (outside vendor) / connect-sync-policy.ts SECRET_KEY / unit-connect-sync.mjs');
+  check('§277: capabilities report this connection\'s active tenant grants only (remote_tenant, local_tenant, scopes)',
+    inOrder(strip(read(`${D}/connect-inbound.service.ts`)), 'tenant_grants: await this.tenantGrants(c)', 'private async tenantGrants(', "where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }", 'remote_tenant: g.remoteTenant, local_tenant: g.localRef'),
+    'connect-inbound.service.ts');
+  check('§277: the views read linked tickets only through alertWhere, and say { enabled: false } with Connect off',
+    /async connectTickets\(a: ActorContext[\s\S]{0,200}if \(!connectEnabled\(\)\) return \{ enabled: false, tickets: \[\] \};\s*const where = this\.alertWhere\(a, businessId\);/.test(read('apps/api/src/monitoring/monitoring-admin.service.ts'))
+      && /alert: \{ is: where \}/.test(read('apps/api/src/monitoring/monitoring-admin.service.ts')) && /connectTickets: 'service',/.test(read('apps/api/src/common/route-access.ts')),
+    'monitoring-admin.service.ts / route-access.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§277 (0.274)');
+  check('§277: CI runs unit-connect-clientst0r, run-e2e.sh runs connect-tickets, the browser suite has connectTicketsUi; the paragraph says no live ClientSt0r has exchanged an alert or a ticket',
+    /run: node apps\/api\/scripts\/unit-connect-clientst0r\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-tickets\s/.test(read('scripts/run-e2e.sh')) && /await connectTicketsUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged an alert, a device health or a ticket status with this host; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§277 Agit8or Connect rem0te-clientst0r/1: contract fields only, one path per alert with ticket-rmm-v1, the window holds raises, tickets are views, nothing inbound acts (0.274)');
 }
 
 if (failures.length > 0) {

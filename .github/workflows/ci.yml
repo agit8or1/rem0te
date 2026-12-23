@@ -180,6 +180,13 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # 0.271 (§274): the vendored Agit8or Connect SDK (agit8or-connect
+      # 34da998, byte-identical to VENDOR.json) type-checked with strict on,
+      # as upstream builds it; the API build compiles the same files.
+      - name: Typecheck the vendored Connect SDK (strict)
+        working-directory: apps/api
+        run: npx tsc -p tsconfig.connect-vendor.json
+
       - name: Build
         run: pnpm build
 
@@ -428,6 +435,24 @@ jobs:
       # inheritance and the owner's template from a fixed now.
       - name: Linux maintenance schedule tests
         run: node apps/api/scripts/unit-linux-maintenance.mjs
+      # Agit8or Connect host (0.271, §274): the vendored kit's bytes and pinned
+      # catalog, the master key rules, the row-bound key envelope, DPoP and
+      # replay through the collecting store, both source layers, destination
+      # address classes, discovery, compatibility and the allowed actions.
+      - name: Agit8or Connect host tests
+        run: node apps/api/scripts/unit-connect.mjs
+      - name: Agit8or Connect sync engine tests
+        run: node apps/api/scripts/unit-connect-sync.mjs
+      # customer-directory/1 (0.273, §276): the SDK's directory helpers as the
+      # host uses them, suggestions never links, Skip first, decisions and the
+      # 500 limit, the preview digest, audit without names, what is offered.
+      - name: Agit8or Connect customer directory tests
+        run: node apps/api/scripts/unit-connect-directory.mjs
+      # rem0te-clientst0r/1 (0.274, §277): the catalog's routes and schemas, contract-exact
+      # alert and health items (device and patch only), ticket status as a view that never
+      # touches an alert or an endpoint, and ticket-rmm-v1's guard.
+      - name: Agit8or Connect rem0te-clientst0r tests
+        run: node apps/api/scripts/unit-connect-clientst0r.mjs
       # Linux reboots, service restarts and rings (0.261, §263): unknown never
       # reboots (person or schedule, every mode), never a Proxmox node or a
       # container, one in flight, cooldown and the daily limit, deferral and

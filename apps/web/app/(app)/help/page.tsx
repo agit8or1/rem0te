@@ -1167,6 +1167,23 @@ const SECTIONS: Section[] = [
           can still be edited by hand. More in{' '}
           <Link href="/docs/integration-clientst0r#the-device-pages-ai-summary-034" className="underline text-foreground">ClientSt0r integration</Link>.
         </p>
+        <p className="font-medium text-foreground">Connected applications: Agit8or Connect (0.271)</p>
+        <p>
+          When a server administrator has switched Agit8or Connect on, a Platform Admin pairs this server with
+          ClientSt0r under Settings → Integrations → Connected applications, by Quick Connect (you sign in to
+          ClientSt0r in your own browser and approve there) or by a pairing code. Both screens show the same
+          verification code; approve only when it matches. Nothing is granted by default, and a connection becomes
+          active only when its connection test passes. A connected application can read its own connection and send
+          a test or a revocation; it can never start anything on a device. With Connect off nothing about it is shown.
+          From 0.273 a connection that offers the customer directory has a Customers page: import ClientSt0r&apos;s
+          customers (every row starts at Skip, nothing is linked by name, a batch commits whole or not at all), offer
+          this server&apos;s customers to it, and approve operational access per linked customer separately.
+          From 0.274 a connection that offers rem0te-clientst0r/1 has an Alerts and tickets page: switch a customer&apos;s
+          offline and overdue-patch alerts from ticket-rmm-v1 to Agit8or Connect (never both), and see ClientSt0r&apos;s
+          tickets on the alert, the device and the customer. A ticket never resolves an alert or heals a device.
+          More in{' '}
+          <Link href="/docs/connected-applications" className="underline text-foreground">Connected applications</Link>.
+        </p>
         <p className="font-medium text-foreground">If a device reports nothing</p>
         <p>
           Re-run the managed installer on it. The agent that collects all of this is

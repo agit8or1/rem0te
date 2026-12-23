@@ -40,6 +40,7 @@ export const STEP_UP_ACTIONS = [
   'sso.configure',
   'passkey.manage',
   'platform.configure',
+  'connect.pair',
 ] as const satisfies readonly StepUpKey[];
 export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 

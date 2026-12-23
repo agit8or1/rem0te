@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.270.0",
+  "version": "0.274.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 628,
-    "development": 82,
-    "testing": 44,
+    "items": 673,
+    "development": 81,
+    "testing": 43,
     "readiness": 8
   },
-  "tracked": 696,
-  "futureItems": 68,
-  "grades": 644,
+  "tracked": 742,
+  "futureItems": 69,
+  "grades": 689,
   "levels": {
     "implementation": {
-      "complete": 522,
+      "complete": 553,
       "substantial": 13,
       "partial": 7,
       "early": 1,
-      "not_started": 101
+      "not_started": 115
     },
     "testing": {
       "validated": 67,
-      "automated": 447,
-      "none": 130
+      "automated": 478,
+      "none": 144
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 577
+      "none": 622
     }
   },
   "builtUntested": [
@@ -500,7 +500,38 @@
     "pm.linux-rings",
     "pm.linux-maintenance-console",
     "pm.linux-reboot-automation",
-    "pm.linux-install-ring-wiring"
+    "pm.linux-install-ring-wiring",
+    "connect.host-foundation",
+    "connect.vendored-sdk",
+    "connect.keys-sealed",
+    "connect.discovery-destinations",
+    "connect.quick-connect",
+    "connect.code-flow",
+    "connect.approval-confirmation",
+    "connect.tokens-events",
+    "connect.lifecycle-controls",
+    "connect.connected-apps-ui",
+    "connect.k2-sync-engine",
+    "connect.sync-transactional-outbox",
+    "connect.sync-inbound-receipts",
+    "connect.sync-delivery-worker",
+    "connect.sync-reconciliation",
+    "connect.sync-profile-seam",
+    "connect.sync-console",
+    "connect.k3-customer-directory",
+    "connect.directory-export",
+    "connect.directory-import",
+    "connect.directory-wizard",
+    "connect.directory-name-authority",
+    "connect.directory-operational-grants",
+    "connect.directory-scheduled-previews",
+    "connect.k4-rem0te-clientst0r",
+    "connect.capabilities-tenant-grants",
+    "connect.clientst0r-alerts-out",
+    "connect.clientst0r-device-health",
+    "connect.clientst0r-ticket-status",
+    "connect.clientst0r-legacy-switch",
+    "connect.clientst0r-ticket-views"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -624,7 +655,21 @@
     "pm.linux-reboot-policy",
     "pm.linux-rings",
     "pm.linux-reboot-real-machine",
-    "pm.linux-risk-medium"
+    "pm.linux-risk-medium",
+    "connect.kill-switch",
+    "connect.scheduled-health-rotation",
+    "connect.second-admin-elevated",
+    "connect.master-key-rewrap",
+    "connect.audit-checkpoints",
+    "connect.sync-conflict-resolution",
+    "connect.sync-load-soak",
+    "connect.sync-queue-rewrap",
+    "connect.k5-endpoint-inventory",
+    "connect.k6-extended-data",
+    "connect.live-clientst0r",
+    "connect.vendor-gcm-tag-length",
+    "connect.clientst0r-live-hub",
+    "connect.directory-live-hub"
   ],
   "future": [
     {
@@ -946,6 +991,10 @@
     {
       "id": "pm.linux-openrc-restart",
       "reason": "The owner's directive prioritises Debian, Ubuntu, Proxmox and LXC; OpenRC has no pending-shutdown state Rem0te can read, so both actions refuse it with the limitation instead of guessing."
+    },
+    {
+      "id": "connect.clientst0r-more-conditions",
+      "reason": "The pinned catalog (34da998, 0.4.0) defines rem0te.alert/1 with device_offline and patch_overdue only and msp.ticket/1 without a URL; carrying more needs an additive upstream catalog change agreed first (P22 item 4). Until then those alerts stay on ticket-rmm-v1."
     }
   ],
   "platforms": [
@@ -1042,10 +1091,10 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 11,
-      "development": 100,
-      "testing": 54,
-      "readiness": 9
+      "items": 56,
+      "development": 75,
+      "testing": 38,
+      "readiness": 1
     },
     {
       "id": "console",
@@ -6424,6 +6473,371 @@
     {
       "id": "pm.linux-risk-medium",
       "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.host-foundation",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.vendored-sdk",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.keys-sealed",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.discovery-destinations",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.quick-connect",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.code-flow",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.approval-confirmation",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.tokens-events",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.lifecycle-controls",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.connected-apps-ui",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.kill-switch",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.scheduled-health-rotation",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.second-admin-elevated",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.master-key-rewrap",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.audit-checkpoints",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.k2-sync-engine",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-transactional-outbox",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-inbound-receipts",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-delivery-worker",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-reconciliation",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-profile-seam",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-console",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-conflict-resolution",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-queue-rewrap",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.k3-customer-directory",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.directory-export",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.directory-import",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.directory-wizard",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.directory-name-authority",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.directory-operational-grants",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.directory-scheduled-previews",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.k4-rem0te-clientst0r",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.k5-endpoint-inventory",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.k6-extended-data",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.live-clientst0r",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.vendor-gcm-tag-length",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.capabilities-tenant-grants",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-alerts-out",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-device-health",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-ticket-status",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-legacy-switch",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-ticket-views",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-live-hub",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.clientst0r-more-conditions",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "connect.directory-live-hub",
+      "area": "clientst0r-integration",
       "scope": "current",
       "development": 0,
       "testing": 0,

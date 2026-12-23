@@ -144,11 +144,12 @@ async function all() {
   check(r.status === 200 && Array.isArray(view?.catalog) && N >= 30, 'any signed-in user reads the catalog', msg(r));
   // 0.188 (§178): policy.neverexpire asks by default too (the owner's R05 decision).
   // 0.270 (§273): network.allowlist asks by default too (the owner's decision, 2026-12-23).
-  const ASK_DEFAULT = ['policy.neverexpire', 'terminal.open', 'network.allowlist'];
+  // 0.271 (§274): connect.pair too (the Agit8or Connect protocol's step-up at pairing; the owner's decision), in catalog order.
+  const ASK_DEFAULT = ['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair'];
   const defaultOf = (k) => (ASK_DEFAULT.includes(k) ? 'ask' : 'off');
   check(view && Object.entries(view.values).every(([k, v]) => v === defaultOf(k)) && view.catalog.every((f) => f.value === defaultOf(f.key) && f.default === defaultOf(f.key)),
-    'every function defaults to off and is off, except terminal.open (0.77), policy.neverexpire (0.188) and network.allowlist (0.270): ask', JSON.stringify(view?.values));
-  check(view && view.catalog.filter((f) => f.default === 'ask').map((f) => f.key).join() === ASK_DEFAULT.join(), '0.77 / 0.188 / 0.270: terminal.open, policy.neverexpire and network.allowlist are the only keys that ask by default');
+    'every function defaults to off and is off, except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270) and connect.pair (0.271): ask', JSON.stringify(view?.values));
+  check(view && view.catalog.filter((f) => f.default === 'ask').map((f) => f.key).join() === ASK_DEFAULT.join(), '0.77 / 0.188 / 0.270 / 0.271: terminal.open, policy.neverexpire, network.allowlist and connect.pair are the only keys that ask by default');
   check(view?.canChange === false, 'canChange is false for a Business Owner');
   check(view && !view.catalog.some((f) => ['passkey.manage', 'confirm.relax', 'fresh.auth.passkey'].includes(f.key)), 'no always-ask key is offered as a toggle');
   check(view && view.alwaysAsk.some((l) => /password/i.test(l)) && view.alwaysAsk.some((l) => /authenticator/i.test(l)) && view.alwaysAsk.some((l) => /passkeys/i.test(l)), 'the always-ask note names password, authenticator and passkeys', JSON.stringify(view?.alwaysAsk));
@@ -170,9 +171,9 @@ async function all() {
   section('Ask for all: tightening needs no confirmation, and an ask row overrides the default');
   r = await req('PUT', '/security/confirm-policy', { s: S.admin, body: { values: Object.fromEntries(view.catalog.map((f) => [f.key, 'ask'])) } });
   check(r.status === 200 && Object.values(r.data.values).every((v) => v === 'ask'), 'a stale Platform Admin sets every function to ask', msg(r));
-  // terminal.open (0.77), policy.neverexpire (0.188) and network.allowlist (0.270) are already ask by default, so none is a change and none gets a row.
-  check((await prisma.confirmPolicy.count({ where: { value: 'ask' } })) === N - 3 && (await prisma.confirmPolicy.count()) === N - 3 && !(await prisma.confirmPolicy.findUnique({ where: { key: 'terminal.open' } })) && !(await prisma.confirmPolicy.findUnique({ where: { key: 'policy.neverexpire' } })) && !(await prisma.confirmPolicy.findUnique({ where: { key: 'network.allowlist' } })),
-    `one ask row per function that changed (${N - 3}; terminal.open, policy.neverexpire and network.allowlist were already ask)`);
+  // terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270) and connect.pair (0.271) are already ask by default, so none is a change and none gets a row.
+  check((await prisma.confirmPolicy.count({ where: { value: 'ask' } })) === N - 4 && (await prisma.confirmPolicy.count()) === N - 4 && !(await prisma.confirmPolicy.findUnique({ where: { key: 'terminal.open' } })) && !(await prisma.confirmPolicy.findUnique({ where: { key: 'policy.neverexpire' } })) && !(await prisma.confirmPolicy.findUnique({ where: { key: 'network.allowlist' } })) && !(await prisma.confirmPolicy.findUnique({ where: { key: 'connect.pair' } })),
+    `one ask row per function that changed (${N - 4}; terminal.open, policy.neverexpire, network.allowlist and connect.pair were already ask)`);
 
   section('ask asks');
   r = await newKey(S.owner, false);
@@ -201,7 +202,7 @@ async function all() {
   check(r.status === 400 && code(r) === 'INVALID_CONFIRM_VALUE', "a value other than ask / off: refused", msg(r));
   r = await req('PUT', '/security/confirm-policy', { s: S.admin, fresh: true, body: { value: 'off' } });
   check(r.status === 400 && code(r) === 'INVALID_CONFIRM_POLICY', "0.47's body shape is refused", msg(r));
-  check((await prisma.confirmPolicy.count({ where: { value: 'off' } })) === 0 && (await prisma.confirmPolicy.count()) === N - 3, 'nothing was written by any refusal');
+  check((await prisma.confirmPolicy.count({ where: { value: 'off' } })) === 0 && (await prisma.confirmPolicy.count()) === N - 4, 'nothing was written by any refusal');
 
   section('Relaxing needs a fresh confirmation');
   r = await req('PUT', '/security/confirm-policy', { s: S.admin, body: { values: { 'apikey.create': 'off', 'credential.reveal': 'off' } } });

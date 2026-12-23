@@ -43,7 +43,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -380,6 +380,11 @@ async function all() {
   if (sr) await fx('srAttachment', 'supportRequestAttachment', () => prisma.supportRequestAttachment.create({ data: { requestId: sr.id, kind: 'screenshot', contentType: 'image/png', sizeBytes: 3, bytes: Buffer.from('abc') } }));
   // 0.241 (§237): a used support invitation of B's, made by B's owner (connect and revoke are the scoped routes).
   await fx('supportInvitation', 'supportInvitation', () => prisma.supportInvitation.create({ data: { tenantId: T, customerId: B.id, createdById: ownerB.id, tokenHash: sha(hex(16)), status: 'USED', usedAt: new Date(now), rustdeskId: '987654321', contactName: `${MARK} invitee`, createdAt: new Date(now), expiresAt: inHour } }));
+  // 0.273 (§276): Agit8or Connect connections are Platform Admin routes (PlatformAdminGuard); the K1 routes that also
+  // declare `owner` (connections/:id/grant, connections/:id/quick-connect) are asked with a connection of B's operator
+  // tenant, and every principal of A is refused before anything else. K3's customer routes declare `platform` only.
+  // 0.274 (§277): K4's alerts routes declare `platform` only (PlatformAdminGuard and the operator tenant's connection).
+  await fx('connectConn', 'connectConnection', () => prisma.connectConnection.create({ data: { id: randomUUID(), tenantId: T, name: `${MARK} hub`, role: 'initiator', flow: 'code', state: 'pending_pairing' } }));
 
   // ── Actions, scripts, automation, software, patching ──
   await fx('action', 'actionJob', () => prisma.actionJob.create({ data: { id: hex(16), customerId: B.id, endpointId: Z.id, actionId: 'windows.service.control', actionVersion: 1, params: {}, reason: `${MARK} action`, origin: 'portal', via: 'portal', requestedById: ownerB.id, risk: 'low', approvalsRequired: 1, customerSignoff: false, notBefore: new Date(now), notAfter: inHour, plan: {}, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', targets: { create: [{ endpointId: Z.id }] } } }));
@@ -494,6 +499,7 @@ async function all() {
     'linux-maintenance/policies': 'linuxPolicy', 'linux-maintenance/assignments': 'linuxAssignment',
     'linux-packages/transactions': 'linuxTxn', 'linux-updates/deployments': 'linuxDeployment', 'linux-updates/reboots': 'linuxReboot',
     'software/third-party/deferrals': 'thirdPartyDeferral', 'automation/remediation-rules': 'remediationRule',
+    'admin/connect/connections': 'connectConn',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',
@@ -669,6 +675,7 @@ async function cleanup() {
     const del = async (label, fn) => { try { await fn(); } catch (e) { console.error(`cleanup ${label}:`, String(e.message).slice(-200)); } };
     await del('allowlist', () => prisma.scriptAllowlistEntry.deleteMany({ where: { scriptVersion: { script: { customerId: { in: ids } } } } }));
     await del('scripts', () => prisma.script.deleteMany({ where: { customerId: { in: ids } } }));
+    await del('connect', () => prisma.connectConnection.deleteMany({ where: { name: { startsWith: MARK } } }));
     await del('msa grants', () => prisma.msaGrant.deleteMany({ where: { businessId: { in: ids } } }));
     if (created.msaKey) await del('msa key', () => prisma.msaGrantKey.deleteMany({ where: { keyId: created.msaKey } }));
     await del('msa runs', () => prisma.msaCutoverRun.deleteMany({ where: { businessId: { in: ids } } }));

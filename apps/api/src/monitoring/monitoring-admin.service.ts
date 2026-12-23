@@ -24,6 +24,7 @@ import { answerAlert, freshnessOf } from './alert-questions';
 import { AUTO_CREATOR, PsaService } from '../psa/psa.service';
 import { BACKUP_AGENT_TEMPLATES, TEMPLATE_IDS } from './backup-agent-templates';
 import { MONITOR_PROFILES, PROFILE_IDS, planKeys, planProfile } from './monitor-profiles';
+import { connectEnabled } from '../connect/connect-env';
 
 const bad = (e: z.ZodError) => new BadRequestException({ code: 'INVALID_REQUEST', message: e.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -280,12 +281,40 @@ export class MonitoringAdminService {
     return {
       ...view,
       questions,
+      // 0.274 (§277): ClientSt0r tickets correlated with this alert over Agit8or Connect; null (nothing drawn) with Connect off.
+      connectTickets: connectEnabled() ? await this.connectTicketRows({ alertId: id }) : null,
       events: events.map((e) => ({ type: e.type, actorId: e.actorId, detail: e.detail, at: e.createdAt })), children: children.map((c) => this.view(c, links.get(c.id))),
       explanation, classificationDetail: classification,
       rule: rule ? { ...rule, scope: scopeOfKey(rule.scopeKey) } : null,
       similar: { total: similarCount, recent: similar.map((x) => this.view(x, links.get(x.id))), onThisComputer: recorded },
       qualityRules, falsePositive: { reports: fpReports, mine: myReport },
     };
+  }
+
+  /**
+   * 0.274 (§277, K4): ClientSt0r tickets correlated over Agit8or Connect
+   * (clientst0r.ticket.status) with alerts this person may see (alertWhere),
+   * narrowed to one computer or one business. A view of the hub's ticket: it
+   * never says the alert or the computer is resolved or healthy.
+   * `{ enabled: false }` with Connect off, so nothing is drawn.
+   */
+  async connectTickets(a: ActorContext, q: Record<string, unknown>, businessId?: string | null) {
+    if (!connectEnabled()) return { enabled: false, tickets: [] };
+    const where = this.alertWhere(a, businessId);
+    const endpointId = typeof q.endpointId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(q.endpointId) ? q.endpointId : null;
+    if (!endpointId && !businessId) throw new BadRequestException({ code: 'INVALID', message: 'Name a computer (endpointId) or a business (businessId).' });
+    return { enabled: true, tickets: await this.connectTicketRows({ alert: { is: where }, ...(endpointId ? { endpointId } : {}), ...(businessId ? { customerId: businessId } : {}) }) };
+  }
+
+  private async connectTicketRows(where: Prisma.ConnectTicketLinkWhereInput) {
+    const rows = await this.prisma.connectTicketLink.findMany({
+      where: { ...where, alertId: { not: null } }, orderBy: { updatedAt: 'desc' }, take: 50,
+      select: { id: true, ticketId: true, state: true, observedAt: true, updatedAt: true, alertId: true, endpointId: true, connection: { select: { name: true, remoteDisplayName: true } }, alert: { select: { title: true, state: true } } },
+    });
+    return rows.map((r) => ({
+      id: r.id, ticketId: r.ticketId, state: r.state, observedAt: r.observedAt, updatedAt: r.updatedAt, alertId: r.alertId, endpointId: r.endpointId,
+      source: r.connection.remoteDisplayName ?? r.connection.name, alertTitle: r.alert?.title ?? null, alertState: r.alert?.state ?? null,
+    }));
   }
 
   async acknowledge(a: ActorContext, id: string, raw: unknown, businessId?: string | null) {

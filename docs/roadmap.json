@@ -9842,6 +9842,639 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.261: the batch 11 contract calls linux.services.restart@1 medium risk; the catalogs (portal, signer, Go: MinApprovals) have low and high only. It is high (two approvers), the stricter. A medium level is a cross-cutting change to the plan schema, the signer and the agent, shared with part D's download and install actions: the owner decides what medium means (one approver? two?). Same question as pm.linux-medium-approval-tier (0.259's download and install); one owner decision answers both."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.host-foundation",
+      "title": "Agit8or Connect host foundation (K1): the connect module, off by default, owned by operator tenants",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect.mjs",
+        "apps/api/scripts/e2e-connect.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "Built in 0.271 (§274, migration 0218): NestJS connect module (apps/api/src/connect) outside the vendor tree; ten tables (connections owned by an operator tenant, keys, approved destinations, source rules, invitations, pairing requests, Quick Connect attempts and grants, replay store, inbound events); four audit actions on the tamper-evident ActivityLog through the SDK redactAudit. Off unless AGIT8OR_CONNECT=on with CONNECT_MASTER_KEY (secret-rules connectProblems) and a canonical CONNECT_PUBLIC_BASE; every console query filtered by the actor's tenant. e2e-connect.mjs: off-by-default 404s, two operator tenants, cross-tenant 404 on read, pause and revoke. Readiness none: no live ClientSt0r has paired with it (live checks NOT RUN)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.vendored-sdk",
+      "title": "Official Agit8or Connect kit vendored byte for byte with a pinned catalog trust anchor and a strict type check",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.271: tools/host_kit.py --app rem0te at agit8or-connect 34da9982e3990275e0b738a4558086252b5474b1 (SDK 1.3.0-rc.1, catalog 0.4.0, protocol 1.1, MIT), 90 files under apps/api/src/connect/vendor/agit8or-connect with VENDOR.json (commit, catalog digest, SHA-256 per file); compiled by the API build (rewriteRelativeImportExtensions) and type-checked strict on its own (tsconfig.connect-vendor.json, CI). The catalog digest is pinned in connect-catalog.ts and verifyCatalogRelease runs before Connect starts; unit-connect.mjs and §274 check every byte. Upstream's own suites at the pin: TypeScript 58/58, Python 222 OK (15 skipped), vectors --check OK, conformance 75 OK (5 skipped: live and database jobs)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.keys-sealed",
+      "title": "Per-connection Ed25519 keys sealed under a master key from api.env, bound to their row",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect.mjs",
+        "apps/api/scripts/e2e-connect.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.271: PrivateKeyCipher (AES-256-GCM, a8ck1 envelope) under CONNECT_MASTER_KEY (api.env; never the database; validated by config/secret-rules.ts), associated data ConnectKey.privateKey#<row id>; the migration refuses anything but an envelope or NULL and a retired/failed key still holding one; revocation and failed pairing wipe the private halves. CONNECT_MASTER_KEY_PREVIOUS allows rewrap; an automated rewrap job is not built (connect.master-key-rewrap)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.discovery-destinations",
+      "title": "HTTPS discovery through pinned destinations, private addresses only on approval, compatibility and capability discovery",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect.mjs",
+        "apps/api/scripts/e2e-connect.mjs"
+      ],
+      "note": "0.271: the SDK GuardedTransport over a database DestinationPolicy (integrity digest; tampered → destination_policy_unavailable). Loopback/link-local/metadata always refused, private addresses need allowPrivate, a private CA replaces the system store, TLS verification never off. Compatibility: host.json allowed_peers (the hub only), protocol version 1, the catalog's minimum revision (ClientSt0r 1.1); negotiated extensions and versions stored on every flow. Discovery-time DNS preview only: there is no separate TLS preview before the first discovery read."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.quick-connect",
+      "title": "Quick Connect (qc-bootstrap/1) as initiator and responder, with matching verification codes",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-connect.mjs"
+      ],
+      "note": "0.271: initiator: invitation, PKCE, state bound to the administrator, callback once, accept and discovery identity and downgrade checks, DPoP-bound exchange, ack key check, SAS. Responder: the conventional /agit8or-connect/qc-authorize entry 303s to the signed-in review page; nothing fetched before approval; a 15-minute temporary rule for exactly the signed egress; code 120 s; source check first on qc_exchange. e2e-connect.mjs runs both roles against a synthetic peer built from the SDK."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.code-flow",
+      "title": "v1 pairing-code flow as initiator and responder, five wrong codes burn every open code",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-connect.mjs"
+      ],
+      "note": "0.271: responder: peppered HMAC of a 10-character single-use code valid 10 minutes, only from the egress named with it, wrong codes counted in the database, identity verified only on an administrator's action; initiator: request, ack, signed poll, result. Rollback of a replayed request proven in e2e-connect.mjs."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.approval-confirmation",
+      "title": "Mutual approval with the verification code confirmed, nothing granted by default, host-side confirmation before active",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-connect.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "0.271: approval needs the SAS confirmed and grants only selected scopes that the peer asked for and this host offers; no elevated scope exists (no second-administrator approval: connect.second-admin-elevated). active only through Test and activate or Resume whose test passed in the same action. connect.pair step-up (default ask, owner decision to confirm) on pairing, Quick Connect, authorising, codes and approval."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.tokens-events",
+      "title": "DPoP-bound short-lived tokens, signed event receipt, replay protection, source restrictions",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect.mjs",
+        "apps/api/scripts/e2e-connect.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.271: private_key_jwt + DPoP at the token endpoint, 300-second tokens checked against the live connection (state, tokensNotBefore, scopes now); Bearer and other-key proofs refused; signed events with a time window, dedupe and loop guard; every single-use value recorded in ConnectReplay in the request's transaction; the two-layer source policy (CONNECT_SOURCE_ALLOW and per-connection rules) before any verification on every route. Only connect.test and connect.connection.revoked are accepted (directive §10)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.lifecycle-controls",
+      "title": "Test, pause/resume, key rotation, disconnect and immediate revocation per connection",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-connect.mjs"
+      ],
+      "note": "0.271: rotation stages a key, proves it through the peer's check of the endorsed JWKS, retires the old after 24 h; peer rotation re-reads its endorsed JWKS on an unknown kid (once a minute). Pause sets tokensNotBefore; resume re-tests. Disconnect sends a signed connect.connection.revoked; revoke wipes keys and source rules and keeps history; a peer's revocation event revokes here. Security failures (identity change) block with evidence and never reconnect."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "release": "0.271.0",
+      "readiness": "none",
+      "id": "connect.connected-apps-ui",
+      "title": "Settings → Integrations → Connected Applications: list, connection page, Quick Connect review and callback",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "0.271: the Integrations card and pages are drawn only when the server says Connect is on. Connection page: status, last successful communication, negotiated extensions, compatibility, certificate warning, destination, source rules, keys, diagnostics step by step, audit history, and only the server's allowedActions (Test, Pause, Resume, Rotate Keys, Disconnect, Revoke; pairing and approval during setup). Sync Now, Retry Failed, queue depth, conflicts and mappings are not drawn until K2–K4. e2e-ui.mjs connectUi with axe."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.kill-switch",
+      "title": "Connect kill switch (suspend every connection, 503 on every API call)",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "PROTOCOL.md §12 SHOULD; not built in 0.271. Until it is, AGIT8OR_CONNECT=off (404 on every route) and per-connection revoke are the stops."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.scheduled-health-rotation",
+      "title": "Scheduled Connect health checks, reconnect ladder and 90-day key rotation",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.271 records nextRotationAt and health from manual tests only; no scheduler runs health checks every 60 s, the reconnect circuit or scheduled rotation (CONNECTION_HEALTH.md §4, AUTO_RECONNECT.md, PROTOCOL.md §11). With K2's workers. 0.272: the sync worker has a per-connection delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker); scheduled connection health checks every 60 s and scheduled key rotation are still not built."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.second-admin-elevated",
+      "title": "Second-administrator approval for elevated Connect scopes",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.271 treats every high_risk and admin scope as unavailable, as PROTOCOL.md §7.3 requires of a host without second approval. Not needed by K1–K4 (no elevated scope is planned)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.master-key-rewrap",
+      "title": "Rewrap sealed Connect keys after a master key change",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.271 reads keys sealed under CONNECT_MASTER_KEY_PREVIOUS but has no job that rewraps them under the current key (PrivateKeyCipher.rewrap exists in the SDK)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.audit-checkpoints",
+      "title": "Signed checkpoints and export of the Connect audit trail",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Connect audit rows are on the sealed, hash-chained ActivityLog; the protocol's signed checkpoints (audit-checkpoint+jwt) and agit8or-connect-audit-export/1 are not built."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.k2-sync-engine",
+      "title": "Connect sync engine (K2): sync.sql, transactional outbox, durable receipts, workers, dead letters, reconciliation",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Built in 0.272 (§275, migration 0219): integration/sync.sql migrated column for column with owner columns checked at COMMIT; the SDK's prepareSync/applySync (postgres) for every inbound tenant event in one host transaction; the SDK's PostgresEventQueue (SKIP LOCKED leases) and PostgresRateLimitStore over the API's Prisma connections; a transactional outbox (ConnectSyncOutbox) in the caller's transaction and savepoint; a worker in every API process with the reconnect ladder, backoff with jitter, dead letters and an audited redrive; schedules (health 5 min, inventory 15 min, reconciliation 24 h) by compare-and-set; catch-up after backpressure; the registration seam for K3/K4 profiles. K2 ships no domain profile; e2e-connect-sync.mjs proves it with the test-only synthetic profile, two synthetic hubs and two API processes on a scratch database. Readiness none: no live ClientSt0r (NOT RUN).",
+      "release": "0.272.0",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "connect.sync-transactional-outbox",
+      "title": "Connect transactional outbox: change, revision and sealed queue rows in one transaction, never blocking local work",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): ConnectSyncOutbox.publish in the caller's transaction, inside its own savepoint; one revision sequence per object and schema, a per-customer revision, unchanged data not re-sent; catalog-exact sender validation and a credential refusal before queuing; bodies sealed (a8cq1, AES-256-GCM under CONNECT_MASTER_KEY, bound to event id and connection; the database refuses anything else); the queue cap applies backpressure without failing the local write. e2e-connect-sync.mjs: commit together, roll back together, unchanged, secret and schema refusals, cap.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-inbound-receipts",
+      "title": "Connect inbound receipts: prepareSync/applySync, no-op duplicates, conflicts for review, quarantine after rollback",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): tenant events on a negotiated, registered route go to the engine; the binding is built from the connection and grant rows locked FOR SHARE in the event's transaction; receipts and cursors carry their owner (deferred constraint triggers); equal revision with different data recorded in ConnectSyncIssue with digests, domain unchanged; a reused id 409 and a handler failure 503, both quarantined; inbound rate limit 429. Cursors survive a restart (e2e).",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-delivery-worker",
+      "title": "Connect delivery worker: multi-instance leases, live grant re-check, backoff, dead letters, audited Retry Failed",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): every API process delivers; the SDK queue's FOR UPDATE SKIP LOCKED leases; before each send the connection, grant, scope and route are re-read; unreached attempts spend nothing (circuit on 10 s–15 min, ±20 % CSPRNG jitter); reached failures back off 30 s doubling to 1 h; permanent statuses, 12 reached attempts or 7 days make a dead letter; Retry Failed requeues with the original id and writes the audit row in the same transaction; pause stops at once; revocation cancels the queue in its own transaction; a security failure blocks the connection. e2e: offline then recovery in order, restart mid-queue, two API processes with no double delivery, shared rate limit.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-reconciliation",
+      "title": "Connect schedules and reconciliation: health 5 min, inventory 15 min, full 24 h and Sync Now from snapshots",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): per-connection jobs claimed by compare-and-set on ConnectSyncState (one process runs each); full reconciliation re-sends every object at its current revision to that connection (the peer answers unchanged) and never to the connection that last gave it; catch-up closes a grant's revision gap after backpressure from the snapshot; absence is never deletion. Cadences configurable within bounds (CONNECT_SYNC_*). Health and inventory snapshots are exercised only through the synthetic profile's inventory cadence; K4/K5 supply the real snapshots.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-profile-seam",
+      "title": "Connect sync profile registration seam for K3/K4, with a test-only synthetic profile",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
+      ],
+      "note": "0.272 (§275): registerSyncProfile({ id, outbound: type → cadence, inbound: type → handler(tx, change, ctx), snapshot }) — a real profile must be in the trusted catalog with a kit-candidate extension; usable routes are catalog ∩ negotiated ∩ host.json candidate routes ∩ handlers. The synthetic profile (rem0te-sync-test/1) registers only under NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on as an overlay; K2 registers no domain profile, so on a real connection nothing is offered.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-console",
+      "title": "Connection page synchronization: queue depth, failed deliveries, conflicts, Sync Now and Retry Failed",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
+      ],
+      "note": "0.272 (§275): drawn only when the server sends a sync section (a usable route, or queue/review history); Sync now only on an active connection with a route to send and a grant; Retry failed only with a dead letter (asks first); Mark reviewed on review items. e2e-ui.mjs connectSyncUi with axe; K1's connectUi still finds nothing drawn on a connection without a route. Mapped businesses and devices arrive with K3/K4.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-conflict-resolution",
+      "title": "Resolve a Connect sync conflict in the domain (keep local, take remote) per profile",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.272 records conflicts for review (digests only) and lets an administrator mark them reviewed; choosing a side and applying it is profile-specific and arrives with K3 (customer-directory/1 name authority) and K4.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "title": "Connect sync engine under load: a full queue, thousands of objects and a long soak on PostgreSQL",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.272's e2e drives tens of events (60 concurrent across two workers, a 25-event cap). No load or soak test at the 10 000-event cap or with thousands of objects has run, and the upstream PostgreSQL load job was NOT RUN. The owner's decision (2026-12-23): the queue cap stays 10 000 (CONNECT_SYNC_QUEUE_CAP) and is revisited after this load and soak test.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "id": "connect.sync-queue-rewrap",
+      "title": "Rewrap sealed Connect queue bodies after a master key change",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Planned at the owner's request (2026-12-23). 0.272 seals every queued event body (connect_event_queue.body, a8cq1) under a key derived from CONNECT_MASTER_KEY and opens bodies that name CONNECT_MASTER_KEY_PREVIOUS, but no job re-seals queued bodies under the current key, so the previous key cannot be retired while old events are queued. Separate from connect.master-key-rewrap (the connections' private keys).",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.k3-customer-directory",
+      "title": "customer-directory/1 onboarding in both directions (K3)",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Built in 0.273 (§276, migration 0220): customer-directory/1 in both directions on the SDK's customerDirectory, previewCustomers and applyCustomer; customer-directory/1 advertised; customers:discover and events:publish available, granted only by approval or Permissions (connect.pair); the six-option wizard under Connected applications → Customers; batches of at most 500; links unique in the database, never by name; one name authority per link (hub by default, approved reverse); operational grants only on links (database-enforced); scheduled previews that never apply; audit with ids and counts only. unit-connect-directory.mjs (CI), e2e-connect-directory.mjs (run-e2e.sh, three synthetic loopback hubs, two operator tenants), K1/K2 regressions and connectDirectoryUi. Readiness none: no live ClientSt0r (NOT RUN).",
+      "release": "0.273.0",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-export",
+      "title": "customer-directory/1 exporter: the explicit per-connection selection (empty by default, at most 500)",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "0.273 (§276): the K1 resource gate (source policy, DPoP-bound token, replay, live connection), then an active connection, the negotiated version and the live customers:discover; the selection is intersected on every request with the operator's current businesses (not archived, not disabled) and never includes a business the hub names; invalid or oversized selections refused (400), never truncated; id and name only; no-store. Offering asks connect.pair. e2e-connect-directory.mjs reads it back from a synthetic hub over DPoP.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-import",
+      "title": "customer-directory/1 importer: preview at Skip, name matches as suggestions, atomic apply of up to 500",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.273 (§276): preview bound to its administrator for 30 minutes and used once; apply re-fetches the hub's selection, locks the connection, links and named businesses, re-checks the connection and scope, runs applyCustomer per decision and writes business (BusinessesService.createImported), link and audit together; a stale decision, a concurrent import or a conflict rolls the whole batch back (409). Proven in e2e: empty installation, existing customers, identical names, repeated and concurrent imports, rollback, multiple installations, offline recovery.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-wizard",
+      "title": "Connected applications → Customers: the six-option customer directory wizard",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs"
+      ],
+      "note": "0.273 (§276): Import, Populate, Link existing, Unmapped, Conflicts and Ongoing synchronization; columns source, source id, name, local match, confidence, proposed action (Skip), conflicts and last synchronization; select all, bulk create only for rows without conflicts, Preview changes before Commit, Commit and Unlink ask first. Drawn only when the connection negotiated customer-directory/1 or has links or offers. e2e-ui.mjs connectDirectoryUi with axe on every tab and dialog (preview stubbed in the browser; no hub contacted).",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-name-authority",
+      "title": "One name authority per customer link: the hub by default, an approved reverse direction, conflicts resolved by a person",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.273 (§276): renames are offered for approval, never applied automatically; a both-sides rename is a conflict (take the hub's name or keep this one); making rem0te the authority asks connect.pair and offers the business to the hub; a business the hub names is never offered back (refused in code and by two triggers); nothing deleted, merged or unlinked because it is missing at the source.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-operational-grants",
+      "title": "Operational access per linked customer: tenant grants only by a stepped-up approval on a link",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
+      ],
+      "note": "0.273 (§276): the approved path K2 lacked. customers:discover and events:publish are available scopes, granted by pairing approval or Permissions (connect.pair, within what the peer asked for); a ConnectTenantGrant is created only by the grants route on an existing link, for event routes the connection can use and events:publish in each direction; the database refuses an active grant without its link; unlink revokes it in the same transaction; an import never creates one. e2e-connect-sync.mjs now makes its grants this way.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-scheduled-previews",
+      "title": "Scheduled customer directory previews (6 h, 12 h, 24 h, weekly) that only count and never apply",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.273 (§276): claimed by compare-and-set in any API process, on CONNECT_SYNC_SWEEP; counts new, renamed, in conflict, unchanged and no longer offered into the connection's settings and history; failures recorded with their code. e2e-connect-directory.mjs proves a due preview reads the hub and creates nothing.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.k4-rem0te-clientst0r",
+      "title": "rem0te-clientst0r/1 alerts, device health and ticket status, with a migration path from ticket-rmm-v1 (K4)",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Built in 0.274 (§277, migration 0221): rem0te-clientst0r/1 advertised, negotiated and registered from the trusted catalog (the one domain profile); alert.raised/updated/resolved (rem0te.alert/1, OFFLINE→device_offline and UPDATES_MISSING→patch_overdue only) and rem0te.device.health out, clientst0r.ticket.status in as a view; one path per alert with ticket-rmm-v1 (unchanged default) through an explicit, audited, stepped-up per-business switch; the maintenance window holds the raise; Alerts and tickets page and linked tickets on the alert, computer and business. unit-connect-clientst0r.mjs (CI), e2e-connect-tickets.mjs (run-e2e.sh: synthetic loopback hub, ticket-rmm-v1 beside it, real monitoring sweep, scratch database), connectTicketsUi. Readiness none: no live ClientSt0r (NOT RUN).",
+      "release": "0.274.0",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.k5-endpoint-inventory",
+      "title": "msp-endpoint-inventory/1 and msp-asset/1 (K5), drafted upstream first",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Directive §6. Not in the catalog at 34da998."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.k6-extended-data",
+      "title": "msp-company/1, msp-site/1, msp-contact/1, msp-ticket-sync/1 and the ecosystem view (K6)",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Directive §5 and §8. Not in the catalog at 34da998."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.live-clientst0r",
+      "title": "Live pairing and staging checks against a real ClientSt0r",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.271: no ClientSt0r Connect host was available; the upstream live conformance (test_90_live) and STAGING_CHECKS.md were NOT RUN."
+    },
+    {
+      "id": "connect.vendor-gcm-tag-length",
+      "title": "The vendored Connect keystore's AES-GCM decipher and the 0.187 tag-length test",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Found integrating K1–K4 onto 0.270 (stack-1234, 2026-12-23). unit-security-scans.mjs's 'every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes' (0.187) lists apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts: createDecipheriv('aes-256-gcm', key, nonce) without authTagLength: 16. The tag it sets is always ct.subarray(ct.length - 16), so no short tag is accepted there, but the test fails from 0.271 (as it already did on the K1 branch). The vendored tree is byte for byte (VENDOR.json) and the test is not edited to pass: it needs the upstream kit to pass authTagLength, or the owner's decision on the vendored tree. The same test also fails on snmp.ts since 0.270 (mon.snmp-network, awaiting the owner).",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.capabilities-tenant-grants",
+      "title": "Report a connection's tenant grants in the Connect capabilities answer (PROTOCOL.md §10)",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Found in 0.273, built in 0.274 (§277): GET {capabilities} lists the connection's active tenant grants as {remote_tenant, local_tenant, scopes} from this host's point of view (events:publish when the grant receives an event type and the scope is granted), this connection only. e2e-connect-tickets.mjs: two grants on hub B, none leaked to hub N. Readiness none: no live hub.",
+      "release": "0.274.0",
+      "tests": [
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-alerts-out",
+      "title": "rem0te-clientst0r/1: endpoint alerts to ClientSt0r (alert.raised, alert.updated, alert.resolved), contract fields only",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.274 (§277): rem0te.alert/1 exactly (incident id = alert id, asset id = computer id, severity, condition), only OFFLINE and UPDATES_MISSING (MSP_INTEROP.md: device or patch); published in the emit transaction under the business route lock through the K2 outbox; the same alert in the same state is the same data. The maintenance window holds alert.raised (§17; e2e: held, then sent when the window ends). e2e-connect-tickets.mjs on a scratch database with a loopback hub."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-device-health",
+      "title": "rem0te-clientst0r/1: device health to ClientSt0r on the 5-minute schedule, measured here only",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ],
+      "note": "0.274 (§277): rem0te.device.health/1 (device id; online, offline or unknown from the computer's own reports and the stale sweep) for the active computers of each business whose grant names it, on K2's health cadence; ConnectHealthObservation keeps the time the state was first observed so an unchanged state is never re-sent; a ticket is never an input. e2e: offline sent, not re-sent over two rounds, online sent with a new revision when the computer reports in."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-ticket-status",
+      "title": "rem0te-clientst0r/1: ClientSt0r ticket status received as a view, correlated by incident id within the granted business",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.274 (§277): clientst0r.ticket.status (msp.ticket/1) through prepareSync/applySync; correlated only with an alert of the grant's business (code and the connect_ticket_link_alert trigger); a ConnectTicketLink and an alert history line, nothing else. A resolved or closed ticket never resolves or acknowledges the alert and never makes the computer online (e2e and unit on a recording transaction); duplicates and stale revisions no-ops; ungranted tenants refused; unknown fields dropped; no action job created."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-legacy-switch",
+      "title": "Controlled per-business switch of alerts from ticket-rmm-v1 to Agit8or Connect, one path per alert, never both",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.274 (§277): ticket-rmm-v1 unchanged and the default; Switch to Agit8or Connect asks connect.pair, needs a link and a grant carrying alert.raised, audited (CONNECT_ALERT_ROUTE); Back to ticket-rmm-v1 audited. AlertEventsService asks the Connect path first; each alert keeps the path it was raised on (ticket-rmm-v1's own write refuses a raise for an alert pinned to Connect under the same advisory lock); uncarried kinds stay on ticket-rmm-v1; no usable connection or Connect off falls back to ticket-rmm-v1. e2e-connect-tickets.mjs proves each case with ticket-rmm-v1 configured beside Connect. Not yet live-checked (connect.clientst0r-live-hub)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-ticket-views",
+      "title": "Alerts and tickets page per connection, and linked ClientSt0r tickets on the alert, computer and business views",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ],
+      "note": "0.274 (§277): the connection page card and the Alerts and tickets page (each linked business's alert path, why it cannot switch, Switch and Back asking first, correlated tickets); GET monitoring/connect-tickets through alertWhere; the alert detail's connectTickets. Nothing drawn with Connect off or nothing correlated. e2e-ui.mjs connectTicketsUi with axe on every page and the dialog; the API halves in e2e-connect-tickets.mjs."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.clientst0r-live-hub",
+      "title": "rem0te-clientst0r/1 against a real ClientSt0r hub, and the switch of a live business (P22 agreed)",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.274: proposed to ClientSt0r as P22 in INTEGRATION_COORDINATION.md; every test used a synthetic loopback hub. MSP_INTEROP.md requires live checks with deduplication before ticket-rmm-v1 is retired for any business: a staging pair, a switched business, an alert raised and resolved, a ticket status received. NOT RUN."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.clientst0r-more-conditions",
+      "title": "More alert conditions and a ticket address in rem0te-clientst0r/1 (needs an upstream catalog change)",
+      "implementation": "not_started",
+      "testing": "none",
+      "scope": "future",
+      "scopeReason": "The pinned catalog (34da998, 0.4.0) defines rem0te.alert/1 with device_offline and patch_overdue only and msp.ticket/1 without a URL; carrying more needs an additive upstream catalog change agreed first (P22 item 4). Until then those alerts stay on ticket-rmm-v1.",
+      "note": "Found in 0.274 while building K4. The owner's decision (2026-12-23): the upstream catalog change (more alert kinds in rem0te.alert/1, a ticket URL in msp.ticket/1) is pursued after agit8or-connect PR #39 merges; until then this stays future and not started."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-live-hub",
+      "title": "customer-directory/1 against a real ClientSt0r hub (P21 agreed, both directions on a staging pair)",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.273: proposed to ClientSt0r as P21 in INTEGRATION_COORDINATION.md; every test so far used synthetic loopback hubs. Needs the hub's side and a staging pair."
     }
   ]
 }

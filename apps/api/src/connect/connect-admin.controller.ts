@@ -1,0 +1,254 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
+import { Actor } from '../common/decorators/actor.decorator';
+import type { ActorContext } from '../rbac/access-control.service';
+import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
+import { RateLimit } from '../common/throttling';
+import { StepUpService } from '../auth/step-up.service';
+import { ConnectService, type ConnectActor } from './connect.service';
+import { ConnectSyncService } from './connect-sync.service';
+import { ConnectDirectoryService } from './connect-directory.service';
+import { ConnectTicketsService } from './connect-tickets.service';
+import { adminError } from './connect-errors';
+
+class AddDto {
+  @IsString() @Length(1, 80) name!: string;
+  @IsString() @Length(8, 512) url!: string;
+  @IsOptional() @IsBoolean() allowPrivate?: boolean;
+  @IsOptional() @IsString() @MaxLength(20_000) caPem?: string;
+}
+class PairCodeDto {
+  @IsString() @Length(1, 32) code!: string;
+  @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) requestedScopes!: string[];
+}
+class ScopesDto {
+  @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) requestedScopes!: string[];
+}
+class CallbackDto { @IsString() @Length(1, 12_000) query!: string }
+class ReviewDto { @IsString() @Length(1, 4096) invitation!: string }
+class DecideDto {
+  @IsString() @Length(1, 4096) invitation!: string;
+  @IsString() @Length(1, 128) state!: string;
+  @IsString() @Length(0, 80) name!: string;
+  @IsBoolean() approve!: boolean;
+}
+class InviteDto {
+  @IsString() @Length(1, 80) name!: string;
+  @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) peerEgress!: string[];
+}
+class IdentityDto {
+  @IsOptional() @IsBoolean() allowPrivate?: boolean;
+  @IsOptional() @IsString() @MaxLength(20_000) caPem?: string;
+}
+class RetryDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) eventIds?: string[];
+}
+class ApproveDto {
+  @IsBoolean() sasConfirmed!: boolean;
+  @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) inboundScopes!: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) requestedScopes?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) peerEgress?: string[];
+}
+
+/**
+ * Settings → Integrations → Connected Applications (0.271, §274): Platform
+ * Admins of an operator tenant, on that tenant's connections only (the
+ * service filters every query on the actor's tenant). Pairing, Quick Connect
+ * authorisation, invitation codes and approval ask `connect.pair` (the
+ * protocol's step-up at pairing; on by default, the owner's decision (2026-12-23) recorded in
+ * §274). Every route answers 404 while Connect is off.
+ */
+@ObjectScope('platform')
+@NoSignedApproval()
+@Controller('admin/connect')
+@UseGuards(PlatformAdminGuard)
+export class ConnectAdminController {
+  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly tickets: ConnectTicketsService) {}
+
+  private static actor(a: ActorContext): ConnectActor { return { userId: a.userId, tenantId: a.tenantId }; }
+  private static async run<T>(fn: () => Promise<T>): Promise<{ success: true; data: T }> {
+    try { return { success: true, data: await fn() }; } catch (e) { throw adminError(e); }
+  }
+
+  @Get('status')
+  @NoStepUp()
+  @Header('Cache-Control', 'no-store')
+  status(@Actor() a: ActorContext) { return ConnectAdminController.run(() => this.connect.status(ConnectAdminController.actor(a))); }
+
+  @Get('connections')
+  @NoStepUp()
+  @Header('Cache-Control', 'no-store')
+  list(@Actor() a: ActorContext) { return ConnectAdminController.run(() => this.connect.list(ConnectAdminController.actor(a))); }
+
+  @Get('connections/:id')
+  @NoStepUp()
+  @Header('Cache-Control', 'no-store')
+  get(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.detail(ConnectAdminController.actor(a), id)); }
+
+  /**
+   * K1's detail plus, from 0.272 (§275, K2), the sync section and its controls: null and none when sync cannot work here;
+   * and from 0.273 (§276, K3) the customer directory in brief (null: never negotiated, nothing linked or offered).
+   */
+  private async detail(actor: ConnectActor, id: string) {
+    const d = await this.connect.get(actor, id);
+    const c = await this.connect.ownedConnection(actor, id);
+    const sync = await this.sync.summary(c);
+    const directory = await this.directory.brief(c);
+    // 0.274 (§277, K4): rem0te-clientst0r/1 in brief (null: never negotiated, nothing switched or correlated on it).
+    const tickets = await this.tickets.brief(c);
+    return { ...d, sync, directory, tickets, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
+  }
+
+  @ObjectScope('platform', 'owner')
+  @Post('connections')
+  @NoStepUp()
+  @RateLimit(20)
+  add(@Actor() a: ActorContext, @Body() b: AddDto) { return ConnectAdminController.run(() => this.connect.add(ConnectAdminController.actor(a), b)); }
+
+  @Post('connections/:id/pair-code')
+  @StepUp('connect.pair')
+  @HttpCode(200)
+  @RateLimit(10)
+  async pairCode(@Req() req: Request, @Actor() a: ActorContext, @Param('id') id: string, @Body() b: PairCodeDto) {
+    this.connect.assertEnabled();
+    await this.stepUp.assert(req, 'connect.pair');
+    return ConnectAdminController.run(() => this.connect.pairWithCode(ConnectAdminController.actor(a), id, b));
+  }
+
+  @ObjectScope('platform', 'owner')
+  @Post('connections/:id/quick-connect')
+  @StepUp('connect.pair')
+  @HttpCode(200)
+  @RateLimit(10)
+  async quickConnect(@Req() req: Request, @Actor() a: ActorContext, @Param('id') id: string, @Body() b: ScopesDto) {
+    this.connect.assertEnabled();
+    await this.stepUp.assert(req, 'connect.pair');
+    return ConnectAdminController.run(() => this.connect.startQuickConnect(ConnectAdminController.actor(a), id, b));
+  }
+
+  @Post('quick-connect/callback')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  callback(@Actor() a: ActorContext, @Body() b: CallbackDto) { return ConnectAdminController.run(() => this.connect.quickConnectCallback(ConnectAdminController.actor(a), b.query)); }
+
+  @Post('quick-connect/review')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(20)
+  review(@Actor() a: ActorContext, @Body() b: ReviewDto) { return ConnectAdminController.run(() => this.connect.reviewInvitation(ConnectAdminController.actor(a), b.invitation)); }
+
+  @ObjectScope('platform', 'owner')
+  @Post('quick-connect/decide')
+  @StepUp('connect.pair')
+  @HttpCode(200)
+  @RateLimit(10)
+  async decide(@Req() req: Request, @Actor() a: ActorContext, @Body() b: DecideDto) {
+    this.connect.assertEnabled();
+    if (b.approve) await this.stepUp.assert(req, 'connect.pair');
+    return ConnectAdminController.run(() => this.connect.decideInvitation(ConnectAdminController.actor(a), b));
+  }
+
+  @ObjectScope('platform', 'owner')
+  @Post('invitations')
+  @StepUp('connect.pair')
+  @HttpCode(200)
+  @RateLimit(10)
+  async invite(@Req() req: Request, @Actor() a: ActorContext, @Body() b: InviteDto) {
+    this.connect.assertEnabled();
+    await this.stepUp.assert(req, 'connect.pair');
+    return ConnectAdminController.run(() => this.connect.createInvite(ConnectAdminController.actor(a), b));
+  }
+
+  @Post('connections/:id/check-status')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(30)
+  checkStatus(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.checkStatus(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/verify-identity')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  verifyIdentity(@Actor() a: ActorContext, @Param('id') id: string, @Body() b: IdentityDto) { return ConnectAdminController.run(() => this.connect.verifyIdentity(ConnectAdminController.actor(a), id, b)); }
+
+  @ObjectScope('platform', 'owner')
+  @Post('connections/:id/grant')
+  @StepUp('connect.pair')
+  @HttpCode(200)
+  @RateLimit(10)
+  async approve(@Req() req: Request, @Actor() a: ActorContext, @Param('id') id: string, @Body() b: ApproveDto) {
+    this.connect.assertEnabled();
+    await this.stepUp.assert(req, 'connect.pair');
+    return ConnectAdminController.run(() => this.connect.approve(ConnectAdminController.actor(a), id, b));
+  }
+
+  @Post('connections/:id/reject')
+  @NoStepUp()
+  @HttpCode(200)
+  reject(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.reject(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/test')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(20)
+  test(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.test(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/activate')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(20)
+  activate(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.activate(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/pause')
+  @NoStepUp()
+  @HttpCode(200)
+  pause(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.pause(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/resume')
+  @NoStepUp()
+  @HttpCode(200)
+  resume(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.resume(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/rotate-keys')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  rotate(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.rotate(ConnectAdminController.actor(a), id)); }
+
+  @Post('connections/:id/disconnect')
+  @NoStepUp()
+  @HttpCode(200)
+  disconnect(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.disconnect(ConnectAdminController.actor(a), id)); }
+
+  // ── 0.272 (§275, K2): the sync engine's controls, offered only when they work (allowedActions) ──
+
+  @Post('connections/:id/sync-now')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  syncNow(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(async () => { await this.sync.syncNow(ConnectAdminController.actor(a), id); return this.detail(ConnectAdminController.actor(a), id); }); }
+
+  @Post('connections/:id/retry-failed')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  retryFailed(@Actor() a: ActorContext, @Param('id') id: string, @Body() b: RetryDto) {
+    return ConnectAdminController.run(async () => { const r = await this.sync.retryFailed(ConnectAdminController.actor(a), id, b.eventIds); return { requeued: r.requeued, connection: await this.detail(ConnectAdminController.actor(a), id) }; });
+  }
+
+  @Post('connections/:id/sync-issues/:issueId/review')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(30)
+  reviewIssue(@Actor() a: ActorContext, @Param('id') id: string, @Param('issueId') issueId: string) {
+    return ConnectAdminController.run(async () => { await this.sync.reviewIssue(ConnectAdminController.actor(a), id, issueId); return this.detail(ConnectAdminController.actor(a), id); });
+  }
+
+  @Post('connections/:id/revoke')
+  @NoStepUp()
+  @HttpCode(200)
+  revoke(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.revoke(ConnectAdminController.actor(a), id)); }
+}

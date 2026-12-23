@@ -79,6 +79,7 @@ import { LocalAdminModule } from './local-admin/local-admin.module';
 import { LinuxMaintenanceModule } from './linux-maintenance/linux-maintenance.module';
 import { SessionRecordingsModule } from './session-recordings/session-recordings.module';
 import { EventLogSearchModule } from './event-log-search/event-log-search.module';
+import { ConnectModule } from './connect/connect.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
@@ -212,6 +213,8 @@ import { TrayModule } from './tray/tray.module';
     SessionRecordingsModule,
     // 0.265 (§268): central event-log search over what the server stores.
     EventLogSearchModule,
+    // 0.271 (§274): Agit8or Connect host (K1), off unless AGIT8OR_CONNECT=on.
+    ConnectModule,
     DeviceControlModule,
     AgentRemovalModule,
     UpdateUninstallModule,
