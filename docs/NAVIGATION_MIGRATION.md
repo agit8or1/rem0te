@@ -104,6 +104,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Third-party updates (0.264) | New | `/patching/third-party` | Patching → Third-party updates (Advanced; a tab of Patch management; with View devices) |
 | Remediation rules (0.266) | New | `/automation/remediation` | Automation → Remediation rules (with View devices) |
 | Proxmox VE (0.275) | New | `/patching/proxmox` | Patching → Proxmox VE (Advanced; a tab of Patch management; with View devices) |
+| Linux overview (0.277) | New | `/patching/linux/overview` (print view `/patching/linux/report`) | Patching → Linux overview (Advanced; a tab of Patch management; with View devices) |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
 | Remote access (0.162) | New | `/settings/security/remote-access` | Security → Remote access (Advanced; a tab of Containment; linked from Settings → Security and a device's Remote access readiness card) |

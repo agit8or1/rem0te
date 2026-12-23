@@ -145,6 +145,8 @@ export const NAV: NavSection[] = [
       // 0.258 (§260): pending Linux approvals and the approval rules; nothing installs from it yet.
       // 0.264 (§267): the curated catalog's applications on Windows devices, and their updates.
       { href: '/patching/third-party', label: 'Third-party updates', icon: AppWindow, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'third-party applications chrome firefox adobe acrobat reader zoom 7-zip notepad vlc winget update' },
+      // 0.277 (§283, §284): every customer's Linux patching at once, the calendar, notices and the report.
+      { href: '/patching/linux/overview', label: 'Linux overview', icon: LayoutDashboard, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'linux dashboard overview compliance calendar report csv print notices reboots backups' },
       { href: '/patching/linux', label: 'Linux patching', icon: PackageCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'linux apt dnf zypper apk approvals rules kernel debian ubuntu' },
       // 0.275 (§278–§280): Proxmox VE clusters, rolling node maintenance and containers.
       { href: '/patching/proxmox', label: 'Proxmox VE', icon: Server, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'proxmox pve cluster node lxc container quorum ceph ha rolling maintenance' },

@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1087** of them across
-**180** controllers.
+integration, under `/api/integration/v1`). There are **1091** of them across
+**181** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -905,6 +905,17 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/linux-maintenance/policies/:id/delete` | signed in, throttled | — |
 | `GET` | `/api/v1/linux-maintenance/templates` | signed in | — |
 | `PUT` | `/api/v1/linux-maintenance/timezone` | signed in, throttled | — |
+
+## Linux overview
+
+`apps/api/src/linux-overview/linux-overview.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/linux-overview/calendar` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-overview/notices` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-overview/report` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-overview/summary` | signed in, throttled | — |
 
 ## Linux packages
 

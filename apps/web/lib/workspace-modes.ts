@@ -50,7 +50,7 @@ const L2_PAGES = [
 const L3_PAGES = [
   ...L2_PAGES,
   '/automation/schedules', '/automation/remediation',
-  '/settings/client-updates', '/admin/rollouts', '/patching/feature-upgrades', '/patching/linux', '/patching/proxmox', '/patching/third-party',
+  '/settings/client-updates', '/admin/rollouts', '/patching/feature-upgrades', '/patching/linux', '/patching/linux/overview', '/patching/linux/report', '/patching/proxmox', '/patching/third-party',
   '/settings/monitoring', '/alerts/quality', '/backups',
   '/admin/unassigned', '/admin/deploy', '/endpoints/full-agent', '/endpoints/agent-migrations', '/mobile-devices',
   '/endpoints/managed-sessions', '/endpoints/remote-readiness',

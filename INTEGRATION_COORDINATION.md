@@ -633,6 +633,7 @@ Roadmap ids are rem0te's (`docs/roadmap.json`).
 | SR-27 | One ticket per alert with both a PSA connector and ClientSt0r | ClientSt0r (9B) | Settings exposure | Not agreed | — | `cs.double-tickets` |
 | SR-33 | Two-application interop record at the pinned commit | ClientSt0r (9B) | None | Needs a running ClientSt0r | — | `cs.interop-record`, `cs.contract-live-peer` |
 | P19 | A proposed feature is active only when **both** this server's switch (`CLIENTST0R_PROPOSED_FEATURES`, off by default) names it **and** the peer's signed capabilities list it; with the switch off the peer is not asked | rem0te (12A, 0.189) | None on the wire: no field, route or revision changes | Proposed to ClientSt0r as the answer to its per-pairing opt-in request | **Built on rem0te's side** (0.189): `device_timeline_v1`, `ticket_create_request_v1` and `security_findings_v1` are off until switched on | `cs.proposed-feature-gate` |
+| P23 | Linux patch-management incidents (a halted Proxmox maintenance or Linux deployment, a failed step, backups not recent, an overdue reboot) as one ClientSt0r ticket per notice, deduplicated on rem0te's notice id, updated when it clears | rem0te (12E, 0.277) | An additive alert condition or kind; none chosen | Proposed to ClientSt0r; NOT AGREED | **Nothing built on either side**: rem0te records and emails the notices only | `pm.linux-notice-tickets` |
 
 ### 12A. Proposal P19: proposed features are opt-in on both sides (rem0te 0.189)
 
@@ -781,3 +782,44 @@ Asked of ClientSt0r (proposals only):
 Evidence: `apps/api/scripts/unit-connect-clientst0r.mjs`, `apps/api/scripts/e2e-connect-tickets.mjs` (a synthetic
 loopback hub built from the vendored SDK, `ticket-rmm-v1` configured beside it, the real monitoring sweep, a scratch
 database). **No run against a real ClientSt0r.**
+
+### 12E. Proposal P23: Linux patch-management incidents as ClientSt0r tickets (rem0te 0.277, Linux programme batch 13)
+
+**Status: proposed to ClientSt0r; NOT AGREED; nothing is built on either side for it.** rem0te sends nothing new to
+ClientSt0r: no event type, field, route or revision changes, and rem0te's `ticket-rmm-v1` path is not used for these
+incidents. P20–P22 (Agit8or Connect, customer-directory/1, rem0te-clientst0r/1) are the sections above; this
+proposal takes the next number and names how it would ride on whichever path the owners agree.
+
+rem0te 0.277 records five kinds of Linux patch-management incident per customer, each one open notice per subject
+until it clears (`LinuxPatchNotice`, security-invariants §284), and emails each once to the customer's confirmed
+recipients:
+
+| Kind | Subject | Clears when |
+|---|---|---|
+| `rollout_halted` | a Proxmox VE rolling maintenance (rem0te's rollout id) | it is resumed, canceled or completed |
+| `ring_halted` | a Linux deployment paused automatically by its failure threshold | it is resumed, canceled or completed |
+| `step_failed` | a failed Linux install, container change, reboot or snapshot (rem0te's record id) | a later success of the same kind on the same device, or 7 days |
+| `backup_stale` | a Proxmox VE cluster whose backup policy one or more guests fail | every guest's backup evidence is recent again |
+| `reboot_overdue` | a Linux computer that has reported a required reboot for longer than 72 h, or whose reboot escalated | it no longer requires one |
+
+Asked of ClientSt0r (proposals only):
+
+1. **One ticket per notice, never two.** The notice id is stable for the subject's whole open life and reused when the
+   same subject opens again; ClientSt0r would deduplicate on it exactly as on an alert's incident id (P22 item 2), and
+   on re-open append to the same ticket rather than open another.
+2. **Recovery status updates the ticket.** When the notice clears, rem0te would send the clearing (kind, subject,
+   `resolved_at`, and in words what cleared it: "resumed", "verified after reboot", "backups recent"); ClientSt0r
+   would add it to the ticket and may close it by its own rule. rem0te never closes a ticket and ClientSt0r never
+   clears a notice: a peer records and requests, rem0te authorizes, executes and reports.
+3. **Ids and closed values first.** The payload would carry the notice id, kind, customer (as the mapped
+   organization), device or cluster id, opened and resolved times, and rem0te's own title and detail through
+   `redactForPeer`; never a package manifest, a host credential, a RustDesk ID, an approver's identity or a policy.
+4. **Transport.** Either as an additive `condition` of rem0te.alert/1 over Agit8or Connect (needs the upstream
+   catalog change P22 item 4 already names: `patch_overdue` exists, `reboot_pending`, `backup` and a maintenance
+   condition do not), or as alert events of revision 3 `ticket-rmm-v1` with a new alert kind. rem0te proposes the
+   first and will not build either until ClientSt0r answers and the owners choose.
+5. **Opt-in on both sides**, like P19: off unless rem0te's switch and the peer's signed capabilities both name it.
+
+Evidence for what rem0te records today: `apps/api/scripts/unit-linux-overview.mjs`,
+`apps/api/scripts/e2e-linux-overview.mjs` (a loopback SMTP sink, a scratch database). **No ClientSt0r was run or
+changed.**

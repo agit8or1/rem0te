@@ -22709,6 +22709,51 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§281–§282 Proxmox VE backups: evidence with the discovery\'s own argv, unknown refuses, a closed verified snapshot, never a restore (0.276)');
 }
 
+{
+  // §283, §284 (0.277): the Linux patching overview, its report and its notices (pm.linux-dashboard,
+  // pm.linux-compliance-report, pm.linux-notices). One scope like the device list; unknown apart; every export
+  // audited before it leaves; one notice per subject, mailed once through EmailService, changing nothing.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const svc = strip(read('apps/api/src/linux-overview/linux-overview.service.ts'));
+  const ctl = strip(read('apps/api/src/linux-overview/linux-overview.controller.ts'));
+  const nts = strip(read('apps/api/src/linux-overview/linux-notices.service.ts'));
+  const pure = read('apps/api/src/linux-overview/linux-overview.ts');
+  const sql = read('apps/api/prisma/migrations/0224_linux_overview_notices/migration.sql');
+  check('§283: one scope like the device list: computers:view, another business a 404 unless a Platform Admin, endpointVisibilityWhere and the technician\'s restriction, Linux and not archived; every read through it',
+    inOrder(svc, 'async scope(', 'this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);', "if (!actor.isPlatformAdmin && q && q !== (actor.technician?.businessId ?? actor.businessId)) throw new NotFoundException('Customer not found');",
+      'const business = actor.isPlatformAdmin ? q : this.acl.requireScope(actor, null);', 'this.acl.endpointVisibilityWhere(actor, business),', 'this.acl.endpointRestrictionWhere(actor, CAP.COMPUTERS_VIEW),', "platform: { startsWith: 'linux', mode: 'insensitive' }")
+      && ['async summary(', 'async calendar(', 'async notices(', 'async report('].every((m) => { const b = svc.slice(svc.indexOf(m)); return /^[^\n]*\n\s*(const s = await this\.scope\(actor, |const format = )/.test(b.slice(0, 400)) && b.slice(0, 900).includes('await this.scope(actor, '); })
+      && !/@(Post|Put|Patch|Delete)\(/.test(ctl) && (ctl.match(/@Get\(/g) ?? []).length === 4,
+    'linux-overview.service.ts scope() / linux-overview.controller.ts');
+  check('§283: every export (CSV, JSON, the print view\'s read) is REPORT_EXPORTED with logOrFail before it is returned, refused above EXPORT_MAX_ROWS, every CSV cell through csvCell, unknown written in words',
+    inOrder(svc, 'async report(', 'if (n > EXPORT_MAX_ROWS) throw new PayloadTooLargeException(', 'await this.audit.logOrFail({', "action: 'REPORT_EXPORTED'", "resourceId: 'linux-patching'", "format: purpose === 'print' ? 'print' : format", 'return {')
+      && /\.map\(\(cells\) => cells\.map\(csvCell\)\.join\(','\)\)/.test(svc) && /const yn = \(b: boolean \| null\) => \(b === null \? 'Not known' :/.test(pure) && /Not known \(counted as not compliant\)/.test(pure)
+      && inOrder(ctl, 'const out = await this.svc.report(actor, q);', 'res.json(', 'res.send('),
+    'linux-overview.service.ts report() / linux-overview.ts / controller');
+  check('§284: one notice per customer, kind and subject (unique), mailed once when it opens through EmailService to confirmed recipients, recorded as told nobody when there are none, opening and closing audited',
+    /CREATE UNIQUE INDEX "LinuxPatchNotice_customerId_kind_subjectKey_key" ON "LinuxPatchNotice"\("customerId", "kind", "subjectKey"\);/.test(sql)
+      && /CHECK \("kind" IN \('rollout_halted', 'ring_halted', 'step_failed', 'backup_stale', 'reboot_overdue'\)\)/.test(sql)
+      && inOrder(nts, 'private async open(', 'if (prev && !prev.resolvedAt) return;', "action: 'LINUX_NOTICE_OPENED'", "const to = await this.email.confirmedIn(`b:${c.customerId}`);", "result = { status: 'no_recipients'", 'await this.email.sendToRecipients(')
+      && /action: 'LINUX_NOTICE_RESOLVED'/.test(nts) && (nts.match(/sendToRecipients\(/g) ?? []).length === 1 && !/nodemailer|createTransport|fetch\(|https?\.request/.test(nts)
+      && /toKeep: \[\.\.\.foundMap\.values\(\)\]\.filter\(\(c\) => openSet\.has\(key\(c\)\)\)/.test(pure),
+    'migration 0224 / linux-notices.service.ts / linux-overview.ts reconcile');
+  const ro = strip(read('apps/api/src/proxmox/pve-rollout.service.ts'));
+  check('§284: it changes nothing (no plan, no rollout or deployment write, no alert); the halt raises it at once; the sweep\'s period is shortened only under NODE_ENV=test',
+    !/createPlan|pveRollout\.update|patchDeployment\.update|monitorAlert|actions\.cancel/.test(nts)
+      && /return env\.NODE_ENV === 'test' && Number\.isInteger\(v\) && v >= 2_000 && v < SWEEP_MS \? v : SWEEP_MS;/.test(nts)
+      && inOrder(ro, 'private async notify(', 'await this.notices.raiseNow(') && !/email\.sendToRecipients\(/.test(ro),
+    'linux-notices.service.ts / pve-rollout.service.ts');
+  const md = read('docs/security-invariants.md');
+  const para = (n) => md.slice(md.indexOf(`§${n} (0.277)`), md.indexOf(`§${n} (0.277)`) + 5000);
+  check('§283–§284: CI runs unit-linux-overview; run-e2e.sh runs linux-overview; each paragraph says nothing real was used',
+    /run: node apps\/api\/scripts\/unit-linux-overview\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-overview node scripts\/e2e-linux-overview\.mjs/.test(read('scripts/run-e2e.sh'))
+      && para(283).includes('**No real Linux computer or Proxmox VE node is evidence for any figure here; every test is simulated.**')
+      && para(284).includes('**No real mail server, Linux computer or Proxmox VE node has been used through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§283–§284 Linux overview, report and notices: scoped like the device list, unknown apart, every export audited first, one notice per subject mailed once (0.277)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

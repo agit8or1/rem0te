@@ -485,6 +485,8 @@ jobs:
         run: node apps/api/scripts/unit-proxmox.mjs
       - name: Proxmox VE backup evidence, prerequisites and the snapshot before patching (0.276, §281, §282)
         run: node apps/api/scripts/unit-pve-backup.mjs
+      - name: Linux patching overview, report and notices (0.277, §283, §284)
+        run: node apps/api/scripts/unit-linux-overview.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry

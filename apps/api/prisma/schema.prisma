@@ -218,6 +218,8 @@ enum ActivityAction {
   PVE_BACKUP_POLICY_SET
   PVE_SNAPSHOT_REQUESTED
   PVE_SNAPSHOT_RECORDED
+  LINUX_NOTICE_OPENED
+  LINUX_NOTICE_RESOLVED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1077,6 +1079,7 @@ model Customer {
   appControlRules       AppControlRule[]
   appControlReviews     AppControlReview[]
   pveClusters           PveCluster[]
+  linuxPatchNotices     LinuxPatchNotice[]
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -7744,6 +7747,8 @@ model LinuxUpdateInventory {
   refreshErrors    Json      @default("[]")
   holds            Json      @default("[]")
   rebootRequired   Boolean?
+  /// 0.277 (§284): when the scan that first said a reboot is required was taken; kept while it stays required.
+  rebootRequiredSince DateTime?
   rebootReason     String?
   rebootMechanism  String?
   /// Null is unknown; [] is "none".
@@ -9336,4 +9341,30 @@ model PveSnapshot {
 
   @@unique([guestId, name])
   @@index([guestId, createdAt])
+}
+
+/// 0.277 (§284, pm.linux-notices): one Linux patching notice per customer,
+/// kind and subject, open until its condition clears, emailed once when it
+/// opens (linux-overview/linux-notices.service.ts). kind: rollout_halted |
+/// ring_halted | step_failed | backup_stale | reboot_overdue (CHECK).
+model LinuxPatchNotice {
+  id           String    @id @default(cuid())
+  tenantId     String?
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind         String
+  /// "pve_rollout:<id>", "linux_deployment:<id>", "linux_txn:<id>", "pve_cluster:<id>", "endpoint:<id>"…
+  subjectKey   String
+  title        String
+  detail       String
+  openedAt     DateTime
+  lastSeenAt   DateTime
+  resolvedAt   DateTime?
+  notifiedAt   DateTime?
+  /// { status, recipients, sent, failed }: what the mail did, never an address.
+  notifyResult Json?
+  createdAt    DateTime  @default(now())
+
+  @@unique([customerId, kind, subjectKey])
+  @@index([customerId, resolvedAt])
 }

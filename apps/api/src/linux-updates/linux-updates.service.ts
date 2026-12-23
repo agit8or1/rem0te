@@ -16,6 +16,7 @@ import {
   itemRefusal, linuxCompliance, packageFromStatement, packagesFromReadonly, parseLinuxScan, readRules,
   type ApprovalRecord, type ApprovalStatus, type Decision, type InventoryFacts, type LinuxSeverity, type PackageRow,
 } from './linux-updates';
+import { rebootRequiredSince } from '../linux-overview/linux-overview';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 /** What the worker posts: its computer, its device secret and the signed envelope. */
@@ -35,7 +36,7 @@ type CveView = { id: string; kev: boolean; match: 'possible' | 'fixed_in_install
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const isLinux = (platform: string | null | undefined) => (platform ?? '').toLowerCase().startsWith('linux');
 
-function factsOf(inv: InvRow | null): InventoryFacts | null {
+export function factsOf(inv: InvRow | null): InventoryFacts | null {
   if (!inv) return null;
   return {
     source: inv.source as InventoryFacts['source'], scannedAt: inv.scannedAt,
@@ -169,6 +170,8 @@ export class LinuxUpdatesService {
         pmKind: st.pm.kind, pmVersion: st.pm.version, pmCaps: st.pm.caps, securityCoverage: facts.securityCoverage,
         refreshAt: facts.refreshAt, refreshOk: facts.refreshOk, refreshErrors: st.refresh.errors, holds: st.holds,
         rebootRequired: st.reboot.required, rebootReason: st.reboot.reason, rebootMechanism: st.reboot.mechanism,
+        // 0.277 (§284): when the requirement started, kept while it stays required (linux-overview.ts).
+        rebootRequiredSince: rebootRequiredSince(inv, st.reboot.required, scannedAt),
         restartServices: st.restartServices ?? Prisma.DbNull, autoUpdaters: st.autoUpdaters, health: st.health,
         errors: facts.errors, scanOk: facts.scanOk, updateCount: rows.length,
       };
@@ -215,7 +218,7 @@ export class LinuxUpdatesService {
     try {
       const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true, customerId: true, tenantId: true } });
       if (!ep?.customerId || !isLinux(ep.platform)) return;
-      const inv = await this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId }, select: { source: true } });
+      const inv = await this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId }, select: { source: true, rebootRequired: true, rebootRequiredSince: true } });
       if (inv?.source === 'worker_signed') return;
       const mapped = ok ? packagesFromReadonly(raw) : { rows: [], dropped: 0, rebootRequired: null };
       const errors = ok ? (mapped.dropped ? [{ code: 'readonly_titles_dropped', message: `${mapped.dropped} update title(s) were not a package name and version and were left out.` }] : [])
@@ -224,7 +227,7 @@ export class LinuxUpdatesService {
         const data = {
           tenantId: ep.tenantId, customerId: ep.customerId!, source: 'readonly_agent', scannedAt: now, receivedAt: now,
           statementSha256: null, resultKey: null, keyIdentity: null, keyPinnedAt: null, securityCoverage: null,
-          refreshAt: null, refreshOk: null, rebootRequired: mapped.rebootRequired, restartServices: Prisma.DbNull,
+          refreshAt: null, refreshOk: null, rebootRequired: mapped.rebootRequired, rebootRequiredSince: rebootRequiredSince(inv, mapped.rebootRequired, now), restartServices: Prisma.DbNull,
           errors, scanOk: ok && mapped.dropped === 0, updateCount: mapped.rows.length,
         };
         await tx.linuxUpdateInventory.upsert({ where: { endpointId }, create: { endpointId, ...data }, update: data });

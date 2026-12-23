@@ -8304,10 +8304,76 @@
       "docs": "docs/linux-updates.md",
       "id": "pm.linux-compliance-report",
       "title": "Linux compliance in the fleet patch-compliance report and dashboard",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.258: linuxCompliance was per device only. Built in 0.277 (§283): the Linux overview counts compliant, not compliant and not known (counted as not compliant) per customer, and the Linux report (CSV, JSON, print view) gives each visible device's compliance with its reasons, every export audited (REPORT_EXPORTED, logOrFail) before it leaves. The Windows patch-compliance report and dashboard still read the Windows summary only (the Linux figures are on their own page). Simulated only: fixtures written to a scratch database, a loopback SMTP sink, the compiled API; no real Linux computer, Proxmox VE node or mail server.",
+      "release": "0.277.0",
+      "tests": [
+        "apps/api/scripts/e2e-linux-overview.mjs",
+        "apps/api/scripts/unit-linux-overview.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "pm.linux-dashboard",
+      "area": "patch-management",
+      "title": "Linux overview: every customer's Linux compliance, reboots, rings, Proxmox maintenance, backups, failures and calendar",
+      "docs": "docs/linux-updates.md",
+      "release": "0.277.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-linux-overview.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.277 (§283): /patching/linux/overview, scoped like the device list (computers:view, the business, endpointVisibilityWhere, the technician's restriction; a cluster through a visible node). Unknown compliance counted apart; reboots required, overdue (fixed 72 h, migration 0224 rebootRequiredSince), escalated and failed; rings active and paused (automatically); Proxmox rollouts running and halted with code; guests not recently backed up; failed steps (7 days); open notices; a 7/14/28-day calendar of every customer's windows and the rolling maintenance in progress. Read only. Simulated only: fixtures written to a scratch database, a loopback SMTP sink, the compiled API; no real Linux computer, Proxmox VE node or mail server."
+    },
+    {
+      "id": "pm.linux-notices",
+      "area": "patch-management",
+      "title": "Linux patching notices: halted rollouts and rings, failed steps, stale backups and overdue reboots, mailed once",
+      "docs": "docs/linux-updates.md",
+      "release": "0.277.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-linux-overview.mjs",
+        "apps/api/scripts/unit-linux-overview.mjs"
+      ],
+      "note": "Built in 0.277 (§284, migration 0224): one LinuxPatchNotice per customer, kind and subject (unique), opened by a five-minute sweep (a halt at once), emailed once through EmailService to confirmed recipients (containment pause holds it; no recipient recorded as told nobody), closed when the condition clears, audited (LINUX_NOTICE_OPENED/RESOLVED); changes nothing. Email only: no webhook. e2e: five notices to a loopback sink, no second mail, two closed. Simulated only: fixtures written to a scratch database, a loopback SMTP sink, the compiled API; no real Linux computer, Proxmox VE node or mail server."
+    },
+    {
+      "id": "pm.linux-notice-tickets",
+      "area": "patch-management",
+      "title": "A ClientSt0r ticket per Linux patching notice, deduplicated and updated on recovery",
+      "docs": "docs/linux-updates.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.258: linuxCompliance is per device (the device page); the patch-compliance report and the dashboard still read the Windows summary. Planned with the programme's dashboard (batch 13)."
+      "note": "Proposed in 0.277 as INTEGRATION_COORDINATION.md P23 (the next after P22): one ticket per notice id, updated when it clears, ids and closed values first, opt-in on both sides. Not built on either side; needs ClientSt0r's answer and the owners' choice of transport (an additive rem0te.alert/1 condition over Agit8or Connect, or a ticket-rmm-v1 alert kind)."
+    },
+    {
+      "id": "pm.linux-overdue-threshold-setting",
+      "area": "patch-management",
+      "title": "A per-customer bound for when a required Linux reboot is overdue",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.277: overdue is a fixed 72 hours (REBOOT_OVERDUE_HOURS), said wherever it is used; the directive names no number. A field of the reboot policy would let a customer choose it."
+    },
+    {
+      "id": "pm.linux-ring-suspension-sweep",
+      "area": "patch-management",
+      "title": "Apply a Linux ring's automatic suspension on a sweep, not only when the deployment is read",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.277: LinuxRingsService suspends a deployment past its failure threshold lazily, when it is read; until someone opens it, the overview counts it running and its notice (ring_halted) waits."
     },
     {
       "id": "pm.update-rollback",

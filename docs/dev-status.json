@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.276.0",
+  "version": "0.277.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 696,
-    "development": 81,
+    "items": 701,
+    "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 765,
+  "tracked": 770,
   "futureItems": 69,
-  "grades": 712,
+  "grades": 717,
   "levels": {
     "implementation": {
-      "complete": 565,
+      "complete": 568,
       "substantial": 15,
       "partial": 7,
       "early": 1,
-      "not_started": 124
+      "not_started": 126
     },
     "testing": {
       "validated": 67,
-      "automated": 492,
-      "none": 153
+      "automated": 495,
+      "none": 155
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 645
+      "none": 650
     }
   },
   "builtUntested": [
@@ -447,6 +447,9 @@
     "pm.linux-package-approvals",
     "pm.linux-approvals-console",
     "pm.linux-approver-capability",
+    "pm.linux-compliance-report",
+    "pm.linux-dashboard",
+    "pm.linux-notices",
     "pm.update-rollback",
     "sw.third-party-catalog",
     "pm.third-party-patching",
@@ -608,7 +611,9 @@
     "pm.linux-scan-real-machine",
     "pm.linux-cve-osv-candidates",
     "pm.linux-pending-indicator",
-    "pm.linux-compliance-report",
+    "pm.linux-notice-tickets",
+    "pm.linux-overdue-threshold-setting",
+    "pm.linux-ring-suspension-sweep",
     "lab.update-uninstall-real-device",
     "sw.third-party-catalog-windows-validation",
     "sw.third-party-catalog-entry-validation",
@@ -1076,9 +1081,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 120,
+      "items": 125,
       "development": 64,
-      "testing": 33,
+      "testing": 32,
       "readiness": 1
     },
     {
@@ -5579,6 +5584,46 @@
     },
     {
       "id": "pm.linux-compliance-report",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-dashboard",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-notices",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-notice-tickets",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-overdue-threshold-setting",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-ring-suspension-sweep",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

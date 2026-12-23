@@ -420,6 +420,8 @@ else skip local-admin 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Proxmox VE (0.275, §278–§280): discovery, rolling node maintenance and LXC Method B, the worker's own code over transcribed pvesh/pvecm/ha-manager/ceph fixtures (the simulator's -pve-fixture).
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run proxmox node scripts/e2e-proxmox.mjs
 else skip proxmox 'RELEASE_BIN / ACTION_SIM not set'; fi
+# The Linux patching overview, report and notices (0.277, §283, §284): its own API (port 4936) and a loopback SMTP sink (4937).
+run linux-overview node scripts/e2e-linux-overview.mjs
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
 else skip posix-verified-install 'RELEASE_BIN not set'; fi

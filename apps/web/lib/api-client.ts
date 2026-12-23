@@ -1845,6 +1845,19 @@ export const kbHoldsApi = {
 export type LinuxDecisionAction = 'request' | 'approve' | 'deny' | 'defer';
 export interface LinuxItemRef { endpointId: string; name: string; arch: string; version: string }
 /** 0.260 (§262): Linux maintenance schedules: policies, assignments, the calendar and one device's effective schedule. */
+/**
+ * 0.277 (§283, §284): the Linux patching overview across the customers this
+ * person sees: compliance, reboots, rings, Proxmox rollouts, backups, failed
+ * steps, notices and the maintenance calendar. The report's CSV and print view
+ * are recorded in the audit log by the server before they are sent.
+ */
+export const linuxOverviewApi = {
+  summary: (businessId?: string) => api.get('/linux-overview/summary', { params: businessId ? { businessId } : {} }),
+  calendar: (businessId: string | undefined, days: number) => api.get('/linux-overview/calendar', { params: { days, ...(businessId ? { businessId } : {}) } }),
+  notices: (businessId?: string) => api.get('/linux-overview/notices', { params: businessId ? { businessId } : {} }),
+  printReport: (businessId?: string) => api.get('/linux-overview/report', { params: { format: 'json', purpose: 'print', ...(businessId ? { businessId } : {}) } }),
+};
+
 export const linuxMaintenanceApi = {
   templates: () => api.get('/linux-maintenance/templates'),
   list: (businessId: string) => api.get('/linux-maintenance/policies', { params: { businessId } }),

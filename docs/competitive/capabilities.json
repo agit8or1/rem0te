@@ -2700,6 +2700,23 @@
    "blocker": "Needs a real PVE lab with a Proxmox Backup Server (pm.pve-lab-validation); backups on another node's local storage are invisible (pm.pve-backup-other-node-local); no backup taken by Rem0te (pm.pve-pre-patch-backup); no free-space check before a snapshot (pm.pve-snapshot-space-check)"
   },
   {
+   "id": "P4-cross-platform-linux-patch-dashboard-reports",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Linux patching: cross-customer dashboard, maintenance calendar, CSV and printable reports, notifications",
+   "status": "simulated",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.linux-dashboard, pm.linux-compliance-report, pm.linux-notices (complete/automated/none, 0.277)",
+    "apps/api/src/linux-overview/ (§283, §284); migration 0224",
+    "apps/api/scripts/e2e-linux-overview.mjs, unit-linux-overview.mjs; apps/web/scripts/e2e-ui.mjs linuxOverviewUi"
+   ],
+   "notes": "From 0.277: one page across customers (compliance with unknown counted as not compliant, reboots and overdue reboots, rings, Proxmox maintenance, backups, failures, notices) and a calendar of every customer's windows; a per-device report as CSV, JSON and a print view, each audited before it leaves, scoped like the device list; notices for halted rollouts and rings, failed steps, stale backups and overdue reboots, emailed once to confirmed recipients. ClientSt0r tickets are a proposal (P23).",
+   "blocker": "No real Linux computer or Proxmox VE node behind the figures (pm.linux-scan-real-machine, pm.pve-lab-validation); ClientSt0r tickets not built (pm.linux-notice-tickets); email only"
+  },
+  {
    "id": "P4-cross-platform-debian-install",
    "phase": "P4",
    "area": "Cross-platform",

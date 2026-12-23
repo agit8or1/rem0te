@@ -541,6 +541,65 @@ inside a container waits (`HOST_IN_MAINTENANCE`) while the container's node is
 under maintenance, and (`MANAGED_FROM_NODE`) while its node is changing the
 same container. See [Proxmox VE](proxmox.md).
 
+## Overview, report and notices (0.277)
+
+**Patching → Linux overview** (`/patching/linux/overview`) shows every
+customer you can see at once (a Platform Admin may narrow it to one): how many
+of its Linux devices are compliant, not compliant and **not known** (counted
+as not compliant), how many have security updates pending, reboots required,
+overdue (required for more than **72 hours**, a fixed bound) or escalated, its
+Linux deployment rings running or paused (and paused automatically), its
+Proxmox VE rolling maintenance running or halted (where and why), its guests
+not recently backed up under a cluster's backup policy, failed steps in the
+last seven days and open notices. Below it, the **maintenance calendar** puts
+every customer's windows on a 7, 14 or 28 day grid, each on the day it starts
+in its own time zone, with any blackout or excluded day that holds it, and the
+rolling maintenance in progress.
+
+**The report** is one row per Linux device, scoped exactly like the device
+list: distribution, package manager, running and newest kernel, last scan and
+its source, compliance with its reasons, updates (security, and security not
+known), reboot required and since when, and its Proxmox VE node. It is a CSV
+or JSON download (*Export CSV*, *Export JSON*) or a **print view**
+(`/patching/linux/report`, *Print*). Every one of the three is recorded in the
+audit log (`REPORT_EXPORTED`, format `csv`, `json` or `print`) before it is
+sent; one the audit log cannot record is not sent, and more than 10,000
+devices is refused (choose one customer).
+
+**Notices.** Five things open a notice for the customer, and each is emailed
+once to the customer's confirmed email recipients (Settings → Email) when it
+opens, and closed on the overview when it clears:
+
+| Notice | Opens | Closes |
+|---|---|---|
+| Proxmox maintenance halted | a rolling maintenance halts (at once) | resumed, canceled or completed |
+| Linux deployment paused | a deployment is suspended by its failure threshold | resumed, canceled or completed |
+| A step failed | an install or download failed, ended uncertain or unknown; a container change, a reboot check or a snapshot failed (last 7 days) | a later success of the same kind on the device, or after 7 days |
+| Backups not recent | a cluster's backup policy finds a guest missing, old, unverified or not known | every guest is recent again |
+| Reboot overdue | required for more than 72 hours, or escalated | no longer required |
+
+One notice per subject: it is not mailed again while it stays open. A
+customer with no confirmed recipient is recorded as told nobody, never as
+sent; a notifications containment pause holds the mail. A notice changes
+nothing: it never resumes, reboots or installs. A ClientSt0r ticket per notice
+is only proposed ([INTEGRATION_COORDINATION.md](https://github.com/agit8or1/rem0te/blob/main/INTEGRATION_COORDINATION.md), P23).
+
+## What the programme's evidence is (batch 13, final pass)
+
+The Linux patch-management programme (0.256 to 0.277) is built; none of it is
+validated on a real machine. Plainly:
+
+| Evidence | What it covers |
+|---|---|
+| **Lab-validated** | **Nothing.** No real Linux computer, Proxmox VE node or cluster, container or Proxmox Backup Server has run any of it. |
+| **CI containers** | The package library's adapters (APT, DNF 4 and 5, Zypper, APK) against official distribution images in GitHub Actions (0.257's job), which is automated testing, never a managed machine. |
+| **Simulated** | Everything else: the worker's own code in the action simulator against recorded or transcribed package-manager output and transcribed `pvesh`, `pvecm`, `ha-manager` and `ceph` output; the portal against scratch databases; mail against a loopback sink. |
+
+Readiness for every Linux and Proxmox item is therefore none, and each says
+what real machine it needs (`pm.linux-scan-real-machine`,
+`pm.linux-worker-real-distros`, `pm.linux-reboot-real-machine`,
+`pm.pve-lab-validation`).
+
 ## Routes
 
 | Route | Access |
@@ -568,6 +627,8 @@ same container. See [Proxmox VE](proxmox.md).
 | `POST /linux-updates/reboots/:id/resolve` | approver reach |
 | `GET`/`POST /linux-updates/deployments`, `GET /linux-updates/deployments/:id`, `POST …/advance`, `…/pause`, `…/resume`, `…/cancel` | the customer in scope; approver reach to change ([Staged patching, Linux rings](staged-patching.md#linux-rings-0261)) |
 | `POST /linux-updates/reboot-check` | the device secret, and a check signed by the pinned key |
+| `GET /linux-overview/summary`, `/calendar`, `/notices` | View devices; scoped like the device list (0.277) |
+| `GET /linux-overview/report?format=csv\|json[&purpose=print]` | the same; audited before it is sent (0.277) |
 
 ## Known limits
 

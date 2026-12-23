@@ -81,6 +81,8 @@ import { SessionRecordingsModule } from './session-recordings/session-recordings
 import { EventLogSearchModule } from './event-log-search/event-log-search.module';
 import { ConnectModule } from './connect/connect.module';
 import { ProxmoxModule } from './proxmox/proxmox.module';
+import { LinuxOverviewModule } from './linux-overview/linux-overview.module';
+import { LinuxNoticesModule } from './linux-overview/linux-notices.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
@@ -217,6 +219,9 @@ import { TrayModule } from './tray/tray.module';
     // 0.271 (§274): Agit8or Connect host (K1), off unless AGIT8OR_CONNECT=on.
     ConnectModule,
     ProxmoxModule,
+    // 0.277 (§283, §284): the Linux patching overview, report and notices.
+    LinuxNoticesModule,
+    LinuxOverviewModule,
     DeviceControlModule,
     AgentRemovalModule,
     UpdateUninstallModule,

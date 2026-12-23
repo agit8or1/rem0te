@@ -491,6 +491,10 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       snapshot: 'service',
     },
   },
+  LinuxOverviewController: {
+    why: '0.277 (§283): LinuxOverviewService.scope decides every read as the device list does: computers:view, the business (a Platform Admin names any or none; anyone else only their own, another a 404), endpointVisibilityWhere and the technician\'s per-capability restriction; a cluster counts through a visible node, a deployment when every computer it names is visible, a notice about a computer when that computer is. The report is audited (REPORT_EXPORTED, logOrFail) before it is sent.',
+    routes: { summary: 'service', calendar: 'service', notices: 'service', report: 'service' },
+  },
   // 0.261's controller was named LinuxMaintenanceController too; renamed LinuxRolloutController at integration
   // (two keys of one name in this object: the later silently replaced 0.260's entry).
   LinuxRolloutController: {

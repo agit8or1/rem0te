@@ -149,7 +149,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (149)
+## Simulated only (150)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -211,6 +211,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P4 | Ubuntu LTS: inventory | os-release, kernel, CPU, memory, disks, users, DMI, packages. Security reads also run on GitHub's ubuntu-latest (lab-posix.yml). | A real Ubuntu LTS host under systemd as root |
 | P4 | Ubuntu LTS: remote access | RustDesk installed with signed digests; no rotation, MSA or consent enforcement. Wayland sessions untested. | A real Ubuntu LTS host under systemd as root with X11 and Wayland |
 | P4 | Ubuntu LTS: agent removal | Installer --uninstall removes the agent and leaves RustDesk; never run on a real host. | A real Ubuntu LTS host under systemd as root |
+| P4 | Linux patching: cross-customer dashboard, maintenance calendar, CSV and printable reports, notifications | From 0.277: one page across customers (compliance with unknown counted as not compliant, reboots and overdue reboots, rings, Proxmox maintenance, backups, failures, notices) and a calendar of every customer's windows; a per-device report as CSV, JSON and a print view, each audited before it leaves, scoped like the device list; notices for halted rollouts and rings, failed steps, stale backups and overdue reboots, emailed once to confirmed recipients. ClientSt0r tickets are a proposal (P23). | No real Linux computer or Proxmox VE node behind the figures (pm.linux-scan-real-machine, pm.pve-lab-validation); ClientSt0r tickets not built (pm.linux-notice-tickets); email only |
 | P4 | Debian: install | Real script against a scratch API, unprivileged, on this host's userland. | A real Debian host under systemd as root |
 | P4 | Debian: enrollment | Never enrolled a real host. 0.256: also headless (install.sh --headless): no RustDesk, named by a management ID, enrolment token or deployment key only. | No real Linux server enrolled yet |
 | P4 | Debian: inventory | os-release, kernel, CPU, memory, disks, users, DMI, packages. | A real Debian host under systemd as root |

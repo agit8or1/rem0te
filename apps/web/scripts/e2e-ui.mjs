@@ -97,6 +97,7 @@
  * 0.275: Patching → Proxmox VE (proxmoxUi): a cluster, its guests, a halted
  * (0.276: and the cluster's backups, its backup policy and a guest's snapshots)
  * rolling maintenance and a container, with axe on each.
+ * 0.277: Patching → Linux overview and the report's print view (linuxOverviewUi).
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -4899,6 +4900,61 @@ async function autoRemediationUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.277 (§283, §284): Patching → Linux overview and the report's print view.
+ * The Linux customer's row (compliance with unknown counted apart), the
+ * notices and the calendar, the export buttons, then the print view, whose
+ * one read the server records in the audit log (REPORT_EXPORTED, format
+ * print). Nothing is asked for. Axe on each.
+ */
+async function linuxOverviewUi(browser, f, vp, theme, label) {
+  const x = f.lx;
+  const linuxDevices = await prisma.endpoint.count({ where: { customerId: x.business.id, status: { not: 'ARCHIVED' }, platform: { startsWith: 'linux', mode: 'insensitive' } } });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} Linux overview`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, Linux overview)`, theme);
+    const posts = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\/linux-overview\//.test(q.url())) posts.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    await go(page, '/patching/linux/overview');
+    await page.locator('#linux-overview-customer').selectOption(x.business.id);
+    await settled(page);
+    const sum = page.getByTestId('linux-overview-summary');
+    await sum.waitFor({ timeout: 20_000 }).catch(() => {});
+    const row = sum.getByTestId('linux-overview-row').first();
+    await row.waitFor({ timeout: 15_000 }).catch(() => {});
+    const rt = await text(row);
+    check(rt.includes(x.business.name) && new RegExp(`of ${linuxDevices} compliant`).test(rt) && /Linux device\(s\)/.test(rt), `${L}: the customer's row says how many of its ${linuxDevices} Linux devices are compliant`, rt.slice(0, 400));
+    check(/counted as not compliant/.test(await text(page.getByTestId('linux-overview-totals'))) && /transcribed|CI containers/.test(await text(page.getByTestId('linux-overview-unproven'))), `${L}: unknown is counted as not compliant, and the page says what is not proven`);
+    check(await page.getByTestId('linux-overview-notices').count() === 1 && await page.getByTestId('linux-overview-calendar').count() === 1, `${L}: the notices and the maintenance calendar are drawn`);
+    check(await page.getByTestId('linux-overview-export').getByRole('button', { name: 'Export CSV' }).count() === 1 && await page.getByTestId('linux-overview-print-link').count() === 1, `${L}: the CSV export and the print view are offered`);
+    await axe('the overview');
+    const before = await prisma.activityLog.count({ where: { action: 'REPORT_EXPORTED', resourceId: 'linux-patching' } });
+    await page.getByTestId('linux-overview-print-link').click();
+    await page.waitForURL(/\/patching\/linux\/report/, { timeout: 15_000 }).catch(() => {});
+    await settled(page);
+    const tbl = page.getByTestId('linux-report-table');
+    await tbl.waitFor({ timeout: 20_000 }).catch(() => {});
+    const rows = await page.getByTestId('linux-report-row').count();
+    check(rows === linuxDevices && /recorded in the audit log/.test(await text(page.getByTestId('linux-report-print'))), `${L}: the print view lists every Linux device of the customer and says it is recorded`, `${rows} of ${linuxDevices}`);
+    const after = await prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', resourceId: 'linux-patching' }, orderBy: { createdAt: 'desc' }, take: 1 });
+    const wrote = (await prisma.activityLog.count({ where: { action: 'REPORT_EXPORTED', resourceId: 'linux-patching' } })) - before;
+    check(wrote === 1 && after[0]?.metadata?.format === 'print', `${L}: opening the print view wrote one audit row (format print)`, `${wrote} row(s), format ${after[0]?.metadata?.format}`);
+    await axe('the print view');
+    check(posts.length === 0, `${L}: nothing but reads`, posts.join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${L} print view`);
+    await shot(page, `${label}-linux-report`);
+    await cleanCheck(page, `${L} print view`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
  * 0.275 (§278–§280): Patching → Proxmox VE. A cluster discovered from the
  * worker's own reading of the transcribed three-node fixture (golden.json),
  * pve1 linked to the Linux customer's WEB device, its guests, and a halted
@@ -5664,9 +5720,11 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); await proxmoxUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); await proxmoxUi(browser, f, vp, theme, label); await linuxOverviewUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=proxmox (debugging, 0.275): only Patching → Proxmox VE; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'proxmox') { await proxmoxUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=linux-overview (debugging, 0.277): only the Linux overview and its print view; partial, so the run fails.
+  if (process.env.UI_SECTIONS === 'linux-overview') { await linuxOverviewUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux-maintenance (debugging, 0.260): only the Linux schedule card, the policy editor and the calendar; the run counts as partial and fails.
   // UI_SECTIONS=network (debugging, 0.270): only the network monitors page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'network') { await networkMonitorsUi(browser, f, vp, theme, label); return; }
@@ -5778,6 +5836,7 @@ async function combo(browser, f, vp, theme) {
     await connectDirectoryUi(browser, f, vp, theme, label);
     await connectTicketsUi(browser, f, vp, theme, label);
     await proxmoxUi(browser, f, vp, theme, label);
+    await linuxOverviewUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

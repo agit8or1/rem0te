@@ -10451,6 +10451,50 @@ snapshot of a container identity within `snapshotHours` before an install
 in it.
 **No real Proxmox VE guest has been snapshotted through this; every test is simulated.**
 
+§283 (0.277) is the Linux patching overview and its report (`pm.linux-dashboard`,
+`pm.linux-compliance-report`). **Scoped like the device list.** Every read
+(`/linux-overview/summary`, `calendar`, `notices`, `report`) goes through
+one scope: computers:view, the business (a Platform Admin may name any or
+none; anyone else only their own, and another business is a 404),
+`endpointVisibilityWhere` and the technician's per-capability restriction,
+over Linux computers that are not archived. A Proxmox VE cluster counts only
+when a node this person sees belongs to it; a Linux deployment only when
+every computer it names is one this person sees; a notice about a computer
+only when that computer is. **Unknown is counted apart.** Compliance is
+`linuxCompliance`'s: a computer never scanned, scanned with errors or too long
+ago, or whose security metadata or reboot state is unknown is not known,
+counted as not compliant, and written "Not known", never blank. **Every
+export is audited before it leaves.** The CSV, the JSON download and the
+print view's one read are each `REPORT_EXPORTED` (`resourceId`
+`linux-patching`, format `csv`, `json` or `print`) written with `logOrFail`
+before the body is sent, with counts and closed values only; a report over
+`EXPORT_MAX_ROWS` is refused, never cut, and a refused or unrecordable export
+sends nothing. Every CSV cell goes through `csvCell`. Read only: no route
+here changes anything.
+**No real Linux computer or Proxmox VE node is evidence for any figure here; every test is simulated.**
+
+§284 (0.277) is the Linux patching notices (`pm.linux-notices`). **One per
+subject, mailed once.** A halted Proxmox VE rolling maintenance, a Linux
+deployment paused automatically, a failed step (an install or download
+failed, uncertain or unknown, a container change, a reboot, a snapshot), a
+cluster whose backup policy one or more guests fail (unknown included), and
+a required reboot overdue (72 hours, or escalated) are each one
+`LinuxPatchNotice` per customer, kind and subject (a unique index), open
+until the condition clears, and emailed once when it opens through the
+existing `EmailService` to the customer's confirmed recipients: a
+notifications containment pause holds it as it holds every mail, and a
+customer with no recipient is recorded as told nobody, never as sent. A
+halt is raised the moment it happens (`PveRolloutService` uses it instead of
+its own mail), and the five-minute sweep keeps or closes; a test may shorten
+the period only under `NODE_ENV=test`. Opening and closing are audited
+(`LINUX_NOTICE_OPENED`, `LINUX_NOTICE_RESOLVED`). **It changes nothing.** A
+notice never resumes, cancels, reboots, installs or acknowledges anything,
+and its mail carries rem0te's words and the customer's own names, never a
+manifest, a credential or a RustDesk ID. **Never a real destination in
+tests**: the suite's only mail server is a loopback sink. A ClientSt0r ticket
+per notice is proposed only (INTEGRATION_COORDINATION.md P23), not built.
+**No real mail server, Linux computer or Proxmox VE node has been used through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

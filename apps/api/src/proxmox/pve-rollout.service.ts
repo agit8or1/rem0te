@@ -8,7 +8,7 @@ import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { ActionsService } from '../actions/actions.service';
 import { ContainmentService } from '../containment/containment.service';
 import { BlackoutService } from '../blackouts/blackout.service';
-import { EmailService } from '../email/email.service';
+import { LinuxNoticesService } from '../linux-overview/linux-notices.service';
 import { LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_UNPROVEN } from '../actions/catalog';
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { LinuxPackagesService } from '../linux-updates/linux-packages.service';
@@ -68,7 +68,7 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
     private readonly actions: ActionsService,
     private readonly containment: ContainmentService,
     private readonly blackouts: BlackoutService,
-    private readonly email: EmailService,
+    private readonly notices: LinuxNoticesService,
     private readonly linux: LinuxUpdatesService,
     private readonly packages: LinuxPackagesService,
     private readonly pve: ProxmoxService,
@@ -260,19 +260,18 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
     if (u) await this.notify(r, node, code, reason);
   }
 
-  /** The responsible technicians are told: the customer's confirmed email recipients. Never throws. */
+  /**
+   * The responsible technicians are told: the customer's confirmed email recipients, through the Linux patching
+   * notices (0.277, §284): one notice per rollout, raised now and mailed once while it stays open; the notice sweep
+   * closes it when the rollout is resumed, canceled or completed. Never throws.
+   */
   private async notify(r: PveRollout, node: string | null, code: string, reason: string) {
-    try {
-      const to = await this.email.confirmedIn(`b:${r.customerId}`);
-      if (!to.length) return;
-      const c = await this.prisma.pveCluster.findUnique({ where: { id: r.clusterId }, select: { name: true } });
-      await this.email.sendToRecipients(to.map((x) => x.id), `b:${r.customerId}`, {
-        subject: `Proxmox maintenance of ${c?.name ?? 'a cluster'} halted at ${node ?? 'a node'}`,
-        text: `The rolling maintenance of ${c?.name ?? 'the cluster'} stopped at ${node ?? 'a node'} (${STEP_WORDS[r.step as Step] ?? r.step}): ${code.replace(/_/g, ' ')}. ${reason.slice(0, 600)}\n\nRem0te will not go on by itself and never moves to another node past a failure. Open Patching → Proxmox to see what happened and resume it once it is safe.`,
-      }, { customerId: r.customerId });
-    } catch (e) {
-      this.logger.warn(`halt mail for ${r.id}: ${(e as Error).message}`);
-    }
+    const c = await this.prisma.pveCluster.findUnique({ where: { id: r.clusterId }, select: { name: true } }).catch(() => null);
+    await this.notices.raiseNow({
+      customerId: r.customerId, tenantId: r.tenantId, kind: 'rollout_halted', subjectKey: `pve_rollout:${r.id}`,
+      title: `Maintenance of ${c?.name ?? 'a cluster'} halted${node ? ` at ${node}` : ''}`,
+      detail: `${STEP_WORDS[r.step as Step] ?? r.step}: ${code.replace(/_/g, ' ').toLowerCase()}. ${reason.slice(0, 600)} Rem0te will not go on by itself and never moves to another node past a failure; resume it on Patching → Proxmox VE once it is safe.`,
+    });
   }
 
   private async hold(r: PveRollout, why: string) {
