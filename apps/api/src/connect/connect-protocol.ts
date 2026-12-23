@@ -38,9 +38,11 @@ export function ourEndpoints(base: string): OurEndpoints {
 /**
  * The extensions this host implements end to end (and so advertises and signs). Nothing else.
  * 0.273 (§276, K3): customer-directory/1, both directions (GET {api_base}/customer-directory, and the importer).
+ * 0.274 (§277, K4): rem0te-clientst0r/1 (alerts and device health out, ClientSt0r ticket status in).
  */
 export const EXT_CUSTOMER_DIRECTORY = 'customer-directory';
-export const OUR_EXTENSIONS: Extensions = { [EXT_BOOTSTRAP]: [1], [EXT_SOURCE_BINDING]: [1], [EXT_DIAGNOSTICS]: [1], [EXT_CUSTOMER_DIRECTORY]: [1] };
+export const EXT_REM0TE_CLIENTST0R = 'rem0te-clientst0r';
+export const OUR_EXTENSIONS: Extensions = { [EXT_BOOTSTRAP]: [1], [EXT_SOURCE_BINDING]: [1], [EXT_DIAGNOSTICS]: [1], [EXT_REM0TE_CLIENTST0R]: [1], [EXT_CUSTOMER_DIRECTORY]: [1] };
 
 export function discoveryDocument(o: { base: string; installationId: string; appVersion: string; displayName: string; scopes: Catalog; events: string[] }): Record<string, unknown> {
   const e = ourEndpoints(o.base);

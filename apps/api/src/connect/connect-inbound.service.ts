@@ -265,7 +265,23 @@ export class ConnectInboundService {
   async capabilities(source: string | undefined, headers: Record<string, string | string[] | undefined>) {
     const { c, scopes } = await this.resource(source, headers, 'GET', this.connect.endpoints().capabilities);
     if (!scopes.includes('connection:read')) throw cerr('insufficient_scope', '', 403);
-    return { connection_id: c.id, scopes: c.inboundScopes, events: [...ACCEPTED_EVENTS, ...this.sync.inboundTypes(c)], tenant_grants: [] };
+    return { connection_id: c.id, scopes: c.inboundScopes, events: [...ACCEPTED_EVENTS, ...this.sync.inboundTypes(c)], tenant_grants: await this.tenantGrants(c) };
+  }
+
+  /**
+   * 0.274 (§277): this connection's active tenant grants (PROTOCOL.md §5.2 and
+   * §10), from this host's point of view: `remote_tenant` the peer's customer
+   * id, `local_tenant` the business id it is mapped to here (the tenant on
+   * rem0te's outbound events), `scopes` what the peer may do for it here now
+   * (events:publish when the grant lets it send an event type and the scope is
+   * granted to the connection). This connection only; never another's.
+   */
+  private async tenantGrants(c: { id: string; tenantId: string; inboundScopes: string[] }) {
+    const rows = await this.prisma.connectTenantGrant.findMany({
+      where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }, orderBy: { remoteTenant: 'asc' }, take: 5000,
+      select: { remoteTenant: true, localRef: true, inboundEvents: true },
+    });
+    return rows.map((g) => ({ remote_tenant: g.remoteTenant, local_tenant: g.localRef, scopes: g.inboundEvents.length && c.inboundScopes.includes('events:publish') ? ['events:publish'] : [] }));
   }
 
   /**

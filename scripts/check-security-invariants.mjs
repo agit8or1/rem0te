@@ -4835,6 +4835,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'connect/connect-admin.controller.ts': ['connect.pair'],
     // 0.273 (§276): offering businesses, the approved reverse direction, operational access and permissions.
     'connect/connect-directory.controller.ts': ['connect.pair'],
+    // 0.274 (§277): switching a business's alerts from ticket-rmm-v1 to Agit8or Connect.
+    'connect/connect-tickets.controller.ts': ['connect.pair'],
     'containment/containment.controller.ts': ['containment.lift'],
     'email/email.controller.ts': ['email.recipients', 'email.relay'],
     'endpoints/endpoints.controller.ts': ['credential.reveal'],
@@ -22337,10 +22339,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'connect-sync.service.ts / connect-sync-outbox.ts / connect-sync-policy.ts');
   const reg = strip(read(`${D}/connect-sync-registry.ts`));
   const tp = read(`${D}/connect-sync-test-profile.ts`);
-  check('§275: a profile must be in the trusted catalog and a kit candidate; the synthetic one only under NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on, as an overlay; no domain profile in K2',
+  // 0.274 (§277): the list of files that register a profile gains connect-clientst0r.ts, K4's one domain profile (rem0te-clientst0r/1).
+  check('§275: a profile must be in the trusted catalog and a kit candidate; the synthetic one only under NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on, as an overlay; the one domain profile is K4\'s',
     /return env\.NODE_ENV === 'test' && env\.CONNECT_SYNC_TEST_PROFILE === 'on';/.test(reg) && /if \(!testProfileEnabled\(\)\) throw new Error/.test(reg) && /is not in the trusted catalog/.test(reg) && /is not a kit candidate/.test(reg)
       && /testOnly: true,/.test(tp) && /if \(!testProfileEnabled\(\)\) return false;/.test(tp)
-      && own.filter((f) => /registerSyncProfile\(/.test(strip(read(f)))).map((f) => f.split('/').pop()).sort().join() === 'connect-sync-registry.ts,connect-sync-test-profile.ts'
+      && own.filter((f) => /registerSyncProfile\(/.test(strip(read(f)))).map((f) => f.split('/').pop()).sort().join() === 'connect-clientst0r.ts,connect-sync-registry.ts,connect-sync-test-profile.ts'
       && own.filter((f) => /connect-sync-test-profile/.test(read(f))).map((f) => f.split('/').pop()).sort().join() === 'connect.module.ts',
     'connect-sync-registry.ts / connect-sync-test-profile.ts');
   check('§275 (directive §10): no sync file names a device-action service; the K1 import rule covers every file under src/connect',
@@ -22425,6 +22428,92 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged a customer directory with this host; every test used synthetic peers on loopback.**'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§276 Agit8or Connect customer-directory/1: approved scopes, the explicit selection, atomic reviewed imports, unique links, one name authority, grants only on links, no names in audit (0.273)');
+}
+
+{
+  // §277 (0.274): Agit8or Connect rem0te-clientst0r/1 (K4). Advertised because implemented; only the contract's fields
+  // and only device and patch conditions; one path per alert for its whole life (ticket-rmm-v1 the unchanged default,
+  // an explicit audited stepped-up switch, a per-business lock on both paths); a maintenance window holds the raise
+  // (§17); a ticket status is a view correlated within the granted business only and never heals or closes anything;
+  // nothing inbound acts; capabilities report this connection's tenant grants.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const k = strip(read(`${D}/connect-clientst0r.ts`));
+  const ts = strip(read(`${D}/connect-tickets.service.ts`));
+  const tc = read(`${D}/connect-tickets.controller.ts`);
+  const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
+  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
+  const mig = read('apps/api/prisma/migrations/0221_connect_clientst0r_profile/migration.sql');
+  check('§277: rem0te-clientst0r/1 is advertised because implemented, and registered only through the trusted catalog (the module registers it with Connect on)',
+    /\[EXT_REM0TE_CLIENTST0R\]: \[1\], \[EXT_CUSTOMER_DIRECTORY\]: \[1\] \};/.test(strip(read(`${D}/connect-protocol.ts`))) && /export const EXT_REM0TE_CLIENTST0R = 'rem0te-clientst0r';/.test(read(`${D}/connect-protocol.ts`))
+      && /export function registerClientst0rProfile\(\): void \{\s*registerSyncProfile\(clientst0rProfile\);\s*\}/.test(k) && !/testOnly: true/.test(k)
+      && /registerClientst0rProfile\(\);/.test(strip(read(`${D}/connect.module.ts`))),
+    'connect-protocol.ts / connect-clientst0r.ts / connect.module.ts');
+  check('§277: an alert item is exactly rem0te.alert/1\'s fields, only OFFLINE (device_offline) and UPDATES_MISSING (patch_overdue); health is exactly rem0te.device.health/1\'s, measured from the computer\'s own reports',
+    /export const CARRIED_CONDITIONS: Readonly<Record<string, 'device_offline' \| 'patch_overdue'>> = Object\.freeze\(\{ OFFLINE: 'device_offline', UPDATES_MISSING: 'patch_overdue' \}\);/.test(k)
+      && /data: \{ schema: ALERT_SCHEMA, observed_at: unix\(at\), incident_id: a\.id, asset_id: a\.endpointId, severity, condition \}/.test(k)
+      && /data: \{ schema: HEALTH_SCHEMA, observed_at: unix\(since\), device_id: endpointId, state \}/.test(k)
+      && /export function healthState\(e: \{ isOnline: boolean; lastSeenAt: Date \| null \}\): HealthState \{/.test(k)
+      && !/password|secret|token|credential|hostname|\.name\b|title|ipAddress|privateKey/i.test(k.slice(k.indexOf('export function alertItem('), k.indexOf('// ── the route switch'))),
+    'connect-clientst0r.ts alertItem / healthItem');
+  check('§277: one path per alert: ticket-rmm-v1 asks the Connect path first and refuses, in its own write transaction under the business\'s lock, a raise for an alert already on Connect; the Connect path raises only a switched, carried, not-yet-legacy alert with a destination',
+    emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") > 0 && emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") < emit.indexOf('const trust = loadTrust();')
+      && inOrder(emit, 'const wrote = await this.prisma.$transaction(async (tx) => {', "if (type === 'alert.raised' && !(await legacyMayRaise(tx, m.customerId, alertId))) return false;", 'signAlertEvent(ev)', 'if (wrote) n++;')
+      && inOrder(k, 'export async function legacyMayRaise(', 'await lockAlertRoute(tx, customerId);', 'return !(await pinnedToConnect(tx, alertId));')
+      && inOrder(k, 'async emit(alertId: string, type: AlertEventType)', 'await lockAlertRoute(tx, scope.customerId);', 'if (await pinnedToConnect(tx, a.id)) {', "return 'connect';",
+        "if (type !== ALERT_RAISED || !connectEnabled() || !syncProfile(PROFILE_ID)) return 'legacy';", "if (route?.route !== 'connect') return 'legacy';", "if (!item) return 'legacy';",
+        "if (await tx.integrationAlertEvent.findFirst({ where: { alertId: a.id }, select: { id: true } })) return 'legacy';", "if (!(await hasAlertDestination(tx, scope.tenantId, scope.customerId))) return 'legacy';",
+        'await this.outbox.publish(tx, scope, PROFILE_ID, item);', "if (!(await pinnedToConnect(tx, a.id))) return 'legacy';")
+      && /tx\.\$executeRawUnsafe\(`SELECT pg_advisory_xact_lock\(hashtextextended\('rem0te\.alert-route:' \|\| \$1::text, 0\)\)`, customerId\);/.test(k),
+    'alert-events.service.ts emit / connect-clientst0r.ts ConnectAlertBridge');
+  check('§277: the switch is explicit: switching to Connect asks connect.pair and needs a link and an active grant carrying alert.raised; both directions are audited (CONNECT_ALERT_ROUTE) in their own transaction under the same lock; a row can only say connect',
+    (tc.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 1 && /async switchToConnect\(@Req\(\) req: Request[\s\S]{0,400}await this\.stepUp\.assert\(req, 'connect\.pair'\);/.test(tc)
+      && inOrder(ts, 'async switchToConnect(', 'if (!f.canSend)', 'tx.connectCustomerLink.findFirst(', 'await lockAlertRoute(tx, customerId);', "if (!grant || !grant.outboundEvents.includes(ALERT_RAISED)) throw cerr('grant_required'", 'tx.connectAlertRoute.create(', "op: 'switched_to_connect'")
+      && inOrder(ts, 'async revertToLegacy(', 'await lockAlertRoute(tx, customerId);', 'tx.connectAlertRoute.deleteMany(', "op: 'reverted_to_legacy'")
+      && /action: 'CONNECT_ALERT_ROUTE'/.test(ts) && /redactAudit\(auditSafe\(/.test(ts)
+      && /CHECK \("route" = 'connect'\)/.test(mig) && /CREATE TRIGGER connect_alert_route_tenant BEFORE INSERT OR UPDATE ON "ConnectAlertRoute"/.test(mig),
+    'connect-tickets.controller.ts / connect-tickets.service.ts / migration 0221');
+  const mon = strip(read('apps/api/src/monitoring/monitoring.service.ts'));
+  const no = mon.slice(mon.indexOf('private async notifyOne('), mon.indexOf('async deliverAll('));
+  check('§277 (§17): a maintenance window holds alert.raised on both paths: notifyOne emits a raise only after its suppression check returned, and nothing here touches a containment pause',
+    inOrder(no, 'const sup = suppressionFor(a, sups, now);', 'if (sup) {', 'return;', "await this.events.emit(a.id, 'alert.raised');")
+      && (mon.match(/this\.events\.emit\([^)]*'alert\.raised'\)/g) ?? []).length === 1 && !/containmentPause|ContainmentPause/.test(k + ts + ae),
+    'monitoring.service.ts notifyOne / connect-clientst0r.ts');
+  const h = k.slice(k.indexOf('export async function applyTicketStatus('), k.indexOf('async function snapshot('));
+  check('§277: a ticket status is a view: correlated by incident id with an alert of the granted business only (code and trigger), a link and a history line, never an alert state, an endpoint, a resolution, an acknowledgement or a publish',
+    h.length > 300 && /tx\.monitorAlert\.findFirst\(\{ where: \{ id: d\.incident_id, customerId: ctx\.customerId \}/.test(h) && /if \(!alert\) return 'uncorrelated';/.test(h)
+      && !/monitorAlert\.(update|updateMany|upsert|delete)|endpoint\.|state: '(ACKNOWLEDGED|RESOLVED|OPEN)'|resolvedAt|acknowledgedAt|isOnline|ctx\.publish/.test(h)
+      && /CREATE TRIGGER connect_ticket_link_alert BEFORE INSERT OR UPDATE ON "ConnectTicketLink"/.test(mig) && /"customerId" = NEW\."customerId"/.test(mig)
+      && !/ticket/i.test(k.slice(k.indexOf('async function healthSnapshot('), k.indexOf('export const clientst0rProfile'))),
+    'connect-clientst0r.ts applyTicketStatus / healthSnapshot / migration 0221');
+  check('§277 (directive §10): the K4 files name no device-action, script, patch, remote-access, containment or policy service',
+    [`${D}/connect-clientst0r.ts`, `${D}/connect-tickets.service.ts`, `${D}/connect-tickets.controller.ts`].every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl|Containment|SecurityPolicy/.test(strip(read(f))))
+      && !/from '\.\.\/(actions|scripts|patching|remote-access|containment|security-policies)/.test(read(`${D}/connect-clientst0r.ts`)),
+    'src/connect/connect-clientst0r.ts / connect-tickets.*');
+  // 0.274 (§277): the owner's list (2026-12-23): never synchronized are passwords, agent secrets, local
+  // administrator passwords, private keys, API tokens and remote-session credentials. Local administrator
+  // passwords (LAPS, 0.268) exist on this stack, so no Connect file outside the vendored kit may read them,
+  // and the outbox's credential refusal names an escrow as well as a password.
+  check('§277 (directive §10, the owner\'s list): no Connect file reads local administrator passwords or their escrow (no LocalAdmin model, no local-admin import), and the outbox refuses a member named like a password or an escrow',
+    walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).every((f) => !/localAdmin|LocalAdmin|local-admin|LOCAL_ADMIN/.test(read(f)))
+      && /const SECRET_KEY = \/pass\(word\|wd\|phrase\)\?\|[^\n]*\|escrow\|/.test(read(`${D}/connect-sync-policy.ts`))
+      && /\['a local administrator password escrow member', \{ escrow: \{ ciphertext: 'x' \} \}\]/.test(read('apps/api/scripts/unit-connect-sync.mjs')),
+    'src/connect (outside vendor) / connect-sync-policy.ts SECRET_KEY / unit-connect-sync.mjs');
+  check('§277: capabilities report this connection\'s active tenant grants only (remote_tenant, local_tenant, scopes)',
+    inOrder(strip(read(`${D}/connect-inbound.service.ts`)), 'tenant_grants: await this.tenantGrants(c)', 'private async tenantGrants(', "where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }", 'remote_tenant: g.remoteTenant, local_tenant: g.localRef'),
+    'connect-inbound.service.ts');
+  check('§277: the views read linked tickets only through alertWhere, and say { enabled: false } with Connect off',
+    /async connectTickets\(a: ActorContext[\s\S]{0,200}if \(!connectEnabled\(\)\) return \{ enabled: false, tickets: \[\] \};\s*const where = this\.alertWhere\(a, businessId\);/.test(read('apps/api/src/monitoring/monitoring-admin.service.ts'))
+      && /alert: \{ is: where \}/.test(read('apps/api/src/monitoring/monitoring-admin.service.ts')) && /connectTickets: 'service',/.test(read('apps/api/src/common/route-access.ts')),
+    'monitoring-admin.service.ts / route-access.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§277 (0.274)');
+  check('§277: CI runs unit-connect-clientst0r, run-e2e.sh runs connect-tickets, the browser suite has connectTicketsUi; the paragraph says no live ClientSt0r has exchanged an alert or a ticket',
+    /run: node apps\/api\/scripts\/unit-connect-clientst0r\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-tickets\s/.test(read('scripts/run-e2e.sh')) && /await connectTicketsUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged an alert, a device health or a ticket status with this host; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§277 Agit8or Connect rem0te-clientst0r/1: contract fields only, one path per alert with ticket-rmm-v1, the window holds raises, tickets are views, nothing inbound acts (0.274)');
 }
 
 if (failures.length > 0) {

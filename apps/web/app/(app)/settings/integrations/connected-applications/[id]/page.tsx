@@ -34,6 +34,10 @@ import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, IS
  * 0.273 (§276, K3): the Customers card (links, offers, and the way to the
  * customer-directory/1 wizard), drawn only when the server sends a directory
  * section (customer-directory/1 negotiated, or something linked or offered).
+ *
+ * 0.274 (§277, K4): the Alerts and tickets card (rem0te-clientst0r/1), drawn
+ * only when the server sends a tickets section (negotiated, or a business
+ * switched or a ticket correlated on this connection).
  */
 const DESTRUCTIVE = new Set(['revoke', 'disconnect', 'reject']);
 const CONFIRM_TEXT: Record<string, string> = {
@@ -131,6 +135,20 @@ function Detail({ c }: { c: ConnectionDetail }) {
               {c.directory.canExport ? 'It can read the customers offered here.' : 'It cannot read the customers this server offers now.'}
             </p>
             <Link href={`/settings/integrations/connected-applications/${encodeURIComponent(c.id)}/customers`} className="underline" data-testid="connect-directory-open">Open the customer directory</Link>
+          </CardContent>
+        </Card>
+      )}
+
+      {c.tickets && (
+        <Card data-testid="connect-tickets">
+          <CardHeader><CardTitle className="text-sm">Alerts and tickets</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>{c.tickets.switched} {c.tickets.switched === 1 ? 'customer sends' : 'customers send'} alerts over Agit8or Connect from this page; {c.tickets.tickets} ClientSt0r {c.tickets.tickets === 1 ? 'ticket' : 'tickets'} correlated.</p>
+            <p className="text-muted-foreground">
+              {c.tickets.canSend ? 'Alerts and device health can be sent.' : 'Alerts cannot be sent now.'}{' '}
+              {c.tickets.canReceive ? 'Ticket status can be received.' : 'Ticket status cannot be received now.'}
+            </p>
+            <Link href={`/settings/integrations/connected-applications/${encodeURIComponent(c.id)}/alerts`} className="underline" data-testid="connect-tickets-open">Open alerts and tickets</Link>
           </CardContent>
         </Card>
       )}

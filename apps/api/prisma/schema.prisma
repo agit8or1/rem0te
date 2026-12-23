@@ -198,6 +198,9 @@ enum ActivityAction {
   // authority_changed, grant_approved, grant_revoked, permissions_changed, directory_served, import_applied,
   // preview_settings_changed). Ids and counts only, never a company name.
   CONNECT_DIRECTORY
+  // 0.274 (§277): Agit8or Connect rem0te-clientst0r/1 (K4). The per-business switch of alert delivery between
+  // ticket-rmm-v1 and Agit8or Connect. resource "connect_connection"; op switched_to_connect / reverted_to_legacy.
+  CONNECT_ALERT_ROUTE
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1118,6 +1121,9 @@ model Customer {
   /// 0.273 (§276): Agit8or Connect customer-directory/1 (K3): links to a peer's customer, and offers to a peer.
   connectCustomerLinks   ConnectCustomerLink[]   @relation("ConnectCustomerLinkCustomer")
   connectDirectoryOffers ConnectDirectoryOffer[] @relation("ConnectDirectoryOfferCustomer")
+  /// 0.274 (§277): rem0te-clientst0r/1 (K4).
+  connectAlertRoute      ConnectAlertRoute?      @relation("ConnectAlertRouteCustomer")
+  connectTicketLinks     ConnectTicketLink[]     @relation("ConnectTicketLinkCustomer")
 }
 
 model Site {
@@ -1299,6 +1305,8 @@ model Endpoint {
   /// 0.185 (§175): the standard tray's per-Windows-account keys. The
   /// per-computer key above never opens a chat.
   trayUserKeys         TrayUserKey[]
+  /// 0.274 (§277): the device health state Agit8or Connect last observed, and since when (rem0te.device.health/1).
+  connectHealth        ConnectHealthObservation?
 
   isManaged  Boolean   @default(false)
   isOnline   Boolean   @default(false)
@@ -4132,6 +4140,8 @@ model MonitorAlert {
   autoTicket       MonitorAlertTicket?
   /// 0.266 (§269): automatic remediation attempts for this alert (dry runs, skips, runs and their outcome).
   remediationAttempts AutoRemediationAttempt[]
+  /// 0.274 (§277): ClientSt0r tickets correlated to this alert over Agit8or Connect (rem0te-clientst0r/1).
+  connectTickets   ConnectTicketLink[]
   /// 0.66: the classifier's decision (monitoring/classify.ts Classification)
   /// and the version that made it. Null on an alert raised before 0.66 until
   /// AlertQualityService reclassifies it (event alerts) or for ever (the
@@ -8659,6 +8669,8 @@ model ConnectConnection {
   directoryOffers   ConnectDirectoryOffer[]
   directorySettings ConnectDirectorySettings?
   directoryRuns     ConnectDirectoryRun[]
+  // 0.274 (§277, K4): rem0te-clientst0r/1
+  ticketLinks       ConnectTicketLink[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -8940,6 +8952,8 @@ model ConnectSyncSource {
 
   @@unique([tenantId, profile, schema, objectId])
   @@index([tenantId, customerId, customerRev])
+  /// 0.274 (§277): "was this alert raised over Agit8or Connect", asked for every alert event before the tenant is known
+  @@index([objectId, profile, schema])
 }
 
 model ConnectSyncCustomerRevision {
@@ -9057,4 +9071,64 @@ model ConnectDirectoryRun {
   createdAt    DateTime          @default(now())
 
   @@index([tenantId, connectionId, createdAt])
+}
+
+/// 0.274 (§277, K4): how one business's monitoring alerts reach ClientSt0r.
+/// No row: ticket-rmm-v1 (the default, unchanged). A row with route `connect`:
+/// a newly raised alert whose condition rem0te-clientst0r/1 carries goes over
+/// Agit8or Connect instead, and never over both; every alert keeps the path
+/// it was raised on for its whole life. Set and removed only by an audited
+/// administrator decision (switching to Connect asks `connect.pair`).
+model ConnectAlertRoute {
+  customerId   String   @id
+  customer     Customer @relation("ConnectAlertRouteCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId     String
+  route        String
+  /// the connection whose page the switch was made on (audit context only; delivery goes to every granted connection)
+  connectionId String?
+  switchedById String
+  switchedAt   DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+/// 0.274 (§277, K4): a ClientSt0r ticket correlated to one of this business's
+/// alerts by its incident id (clientst0r.ticket.status, msp.ticket/1). A view:
+/// it never acknowledges, resolves or heals anything.
+model ConnectTicketLink {
+  id           String            @id
+  tenantId     String
+  customerId   String
+  customer     Customer          @relation("ConnectTicketLinkCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  incidentId   String
+  alertId      String?
+  alert        MonitorAlert?     @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  endpointId   String?
+  ticketId     String
+  /// open | acknowledged | resolved | closed (the hub's word; never applied to the alert)
+  state        String
+  observedAt   DateTime
+  revision     BigInt
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @default(now())
+
+  @@unique([connectionId, customerId, incidentId])
+  @@index([tenantId, customerId, updatedAt])
+  @@index([alertId])
+  @@index([endpointId])
+}
+
+/// 0.274 (§277, K4): the device health state last published (rem0te.device.health/1) and since when, so an
+/// unchanged state is never re-sent with a new time. Measured by rem0te only; a ticket never changes it.
+model ConnectHealthObservation {
+  endpointId String   @id
+  endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId   String
+  customerId String
+  state      String
+  since      DateTime
+
+  @@index([tenantId, customerId])
 }

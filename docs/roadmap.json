@@ -10301,9 +10301,15 @@
       "readiness": "none",
       "id": "connect.k4-rem0te-clientst0r",
       "title": "rem0te-clientst0r/1 alerts, device health and ticket status, with a migration path from ticket-rmm-v1 (K4)",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "Directive §7. events:publish is advertised available:false in 0.271; ticket-rmm-v1 is untouched."
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Built in 0.274 (§277, migration 0221): rem0te-clientst0r/1 advertised, negotiated and registered from the trusted catalog (the one domain profile); alert.raised/updated/resolved (rem0te.alert/1, OFFLINE→device_offline and UPDATES_MISSING→patch_overdue only) and rem0te.device.health out, clientst0r.ticket.status in as a view; one path per alert with ticket-rmm-v1 (unchanged default) through an explicit, audited, stepped-up per-business switch; the maintenance window holds the raise; Alerts and tickets page and linked tickets on the alert, computer and business. unit-connect-clientst0r.mjs (CI), e2e-connect-tickets.mjs (run-e2e.sh: synthetic loopback hub, ticket-rmm-v1 beside it, real monitoring sweep, scratch database), connectTicketsUi. Readiness none: no live ClientSt0r (NOT RUN).",
+      "release": "0.274.0",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
     },
     {
       "area": "clientst0r-integration",
@@ -10336,14 +10342,129 @@
       "note": "0.271: no ClientSt0r Connect host was available; the upstream live conformance (test_90_live) and STAGING_CHECKS.md were NOT RUN."
     },
     {
+      "id": "connect.vendor-gcm-tag-length",
+      "title": "The vendored Connect keystore's AES-GCM decipher and the 0.187 tag-length test",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Found integrating K1–K4 onto 0.270 (stack-1234, 2026-12-23). unit-security-scans.mjs's 'every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes' (0.187) lists apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts: createDecipheriv('aes-256-gcm', key, nonce) without authTagLength: 16. The tag it sets is always ct.subarray(ct.length - 16), so no short tag is accepted there, but the test fails from 0.271 (as it already did on the K1 branch). The vendored tree is byte for byte (VENDOR.json) and the test is not edited to pass: it needs the upstream kit to pass authTagLength, or the owner's decision on the vendored tree. The same test also fails on snmp.ts since 0.270 (mon.snmp-network, awaiting the owner).",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
       "readiness": "none",
       "id": "connect.capabilities-tenant-grants",
       "title": "Report a connection's tenant grants in the Connect capabilities answer (PROTOCOL.md §10)",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Found in 0.273, built in 0.274 (§277): GET {capabilities} lists the connection's active tenant grants as {remote_tenant, local_tenant, scopes} from this host's point of view (events:publish when the grant receives an event type and the scope is granted), this connection only. e2e-connect-tickets.mjs: two grants on hub B, none leaked to hub N. Readiness none: no live hub.",
+      "release": "0.274.0",
+      "tests": [
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-alerts-out",
+      "title": "rem0te-clientst0r/1: endpoint alerts to ClientSt0r (alert.raised, alert.updated, alert.resolved), contract fields only",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.274 (§277): rem0te.alert/1 exactly (incident id = alert id, asset id = computer id, severity, condition), only OFFLINE and UPDATES_MISSING (MSP_INTEROP.md: device or patch); published in the emit transaction under the business route lock through the K2 outbox; the same alert in the same state is the same data. The maintenance window holds alert.raised (§17; e2e: held, then sent when the window ends). e2e-connect-tickets.mjs on a scratch database with a loopback hub."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-device-health",
+      "title": "rem0te-clientst0r/1: device health to ClientSt0r on the 5-minute schedule, measured here only",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ],
+      "note": "0.274 (§277): rem0te.device.health/1 (device id; online, offline or unknown from the computer's own reports and the stale sweep) for the active computers of each business whose grant names it, on K2's health cadence; ConnectHealthObservation keeps the time the state was first observed so an unchanged state is never re-sent; a ticket is never an input. e2e: offline sent, not re-sent over two rounds, online sent with a new revision when the computer reports in."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-ticket-status",
+      "title": "rem0te-clientst0r/1: ClientSt0r ticket status received as a view, correlated by incident id within the granted business",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.274 (§277): clientst0r.ticket.status (msp.ticket/1) through prepareSync/applySync; correlated only with an alert of the grant's business (code and the connect_ticket_link_alert trigger); a ConnectTicketLink and an alert history line, nothing else. A resolved or closed ticket never resolves or acknowledges the alert and never makes the computer online (e2e and unit on a recording transaction); duplicates and stale revisions no-ops; ungranted tenants refused; unknown fields dropped; no action job created."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-legacy-switch",
+      "title": "Controlled per-business switch of alerts from ticket-rmm-v1 to Agit8or Connect, one path per alert, never both",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-clientst0r.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.274 (§277): ticket-rmm-v1 unchanged and the default; Switch to Agit8or Connect asks connect.pair, needs a link and a grant carrying alert.raised, audited (CONNECT_ALERT_ROUTE); Back to ticket-rmm-v1 audited. AlertEventsService asks the Connect path first; each alert keeps the path it was raised on (ticket-rmm-v1's own write refuses a raise for an alert pinned to Connect under the same advisory lock); uncarried kinds stay on ticket-rmm-v1; no usable connection or Connect off falls back to ticket-rmm-v1. e2e-connect-tickets.mjs proves each case with ticket-rmm-v1 configured beside Connect. Not yet live-checked (connect.clientst0r-live-hub)."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.274.0",
+      "id": "connect.clientst0r-ticket-views",
+      "title": "Alerts and tickets page per connection, and linked ClientSt0r tickets on the alert, computer and business views",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ],
+      "note": "0.274 (§277): the connection page card and the Alerts and tickets page (each linked business's alert path, why it cannot switch, Switch and Back asking first, correlated tickets); GET monitoring/connect-tickets through alertWhere; the alert detail's connectTickets. Nothing drawn with Connect off or nothing correlated. e2e-ui.mjs connectTicketsUi with axe on every page and the dialog; the API halves in e2e-connect-tickets.mjs."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.clientst0r-live-hub",
+      "title": "rem0te-clientst0r/1 against a real ClientSt0r hub, and the switch of a live business (P22 agreed)",
       "implementation": "not_started",
       "testing": "none",
-      "note": "Found in 0.273: GET {capabilities} still answers tenant_grants: [] although K3 creates grants; the hub cannot read which customers are granted on its connection until this is built."
+      "note": "0.274: proposed to ClientSt0r as P22 in INTEGRATION_COORDINATION.md; every test used a synthetic loopback hub. MSP_INTEROP.md requires live checks with deduplication before ticket-rmm-v1 is retired for any business: a staging pair, a switched business, an alert raised and resolved, a ticket status received. NOT RUN."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.clientst0r-more-conditions",
+      "title": "More alert conditions and a ticket address in rem0te-clientst0r/1 (needs an upstream catalog change)",
+      "implementation": "not_started",
+      "testing": "none",
+      "scope": "future",
+      "scopeReason": "The pinned catalog (34da998, 0.4.0) defines rem0te.alert/1 with device_offline and patch_overdue only and msp.ticket/1 without a URL; carrying more needs an additive upstream catalog change agreed first (P22 item 4). Until then those alerts stay on ticket-rmm-v1.",
+      "note": "Found in 0.274 while building K4. The owner's decision (2026-12-23): the upstream catalog change (more alert kinds in rem0te.alert/1, a ticket URL in msp.ticket/1) is pursued after agit8or-connect PR #39 merges; until then this stays future and not started."
     },
     {
       "area": "clientst0r-integration",

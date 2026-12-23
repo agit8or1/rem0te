@@ -417,8 +417,11 @@ async function all() {
   await stopApi(PORT1);
   await startApi(PORT1, { CONNECT_SYNC_RATE_PER_MINUTE: '5', CONNECT_SYNC_INBOUND_PER_MINUTE: '3' });
   await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0, 30_000);
-  // Start early in a minute window, so the whole test sits inside one budget.
-  if (Math.floor(Date.now() / 1000) % 60 > 30) await sleep((61 - (Math.floor(Date.now() / 1000) % 60)) * 1000);
+  // Start at the beginning of a fresh minute window, so the whole test sits inside one
+  // budget that nothing earlier spent: the deliveries that drained the queue above, and
+  // any inbound event of an earlier section, count against the same window's limits.
+  // (Integration, 0.274: starting "early" in the current window failed 3 runs in 4 here.)
+  await sleep((61 - (Math.floor(Date.now() / 1000) % 60)) * 1000);
   for (let i = 0; i < 8; i++) await write(cust2.id, `rl${i}`, `Rate ${i}`);
   await sleep(6000);
   const sentRl = B.envs.filter((e) => /^rl\d$/.test(e.data.asset_id)).length;

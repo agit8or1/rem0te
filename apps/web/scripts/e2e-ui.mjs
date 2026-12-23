@@ -71,6 +71,12 @@
  * depth, a failed delivery, the review list, Sync now and Retry failed (which
  * asks first), Mark reviewed; axe on the page and the confirmation.
  *
+ * 0.274: a connection's Alerts and tickets (connectTicketsUi, §277): the card,
+ * the page with each business's alert path, Switch asking first (nothing sent
+ * on cancel), a business that cannot switch says why, and the linked ClientSt0r
+ * ticket on the alert, the computer's Monitoring tab and the business; axe on
+ * each.
+ *
  * 0.273: a connection's customer directory (connectDirectoryUi, §276): the
  * Customers card, the wizard's six options, a stubbed preview (no hub is
  * contacted) whose rows start at Skip, Commit and Unlink asking first; axe on
@@ -4419,6 +4425,100 @@ async function connectDirectoryUi(browser, f, vp, theme, label) {
   }
 }
 
+/**
+ * 0.274 (§277, K4): Alerts and tickets of a connection (rem0te-clientst0r/1).
+ * A connection row and its links, grants and a correlated ticket written
+ * straight into the database (no hub exists here); nothing is sent.
+ */
+async function connectTicketsUi(browser, f, vp, theme, label) {
+  const L = `${label} connection alerts and tickets`;
+  const uid = () => randomUUID();
+  await prisma.connectConnection.deleteMany({ where: { tenantId: f.tenant.id, name: 'UI Hub tickets' } });
+  const c = await prisma.connectConnection.create({ data: {
+    id: uid(), tenantId: f.tenant.id, name: 'UI Hub tickets', role: 'initiator', flow: 'code', state: 'active', health: 'connected',
+    remoteInstallationId: uid(), remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA', remoteAppVersion: '9.9.9', remoteBase: 'https://psa.example.com',
+    protocolVersion: '1', revision: '1.1', negotiatedExtensions: { 'customer-directory': 1, 'rem0te-clientst0r': 1 }, compatibility: { ok: true, code: null, notes: [] },
+    inboundScopes: ['connection:read', 'customers:discover', 'events:publish'], outboundScopes: ['connection:read', 'customers:discover', 'events:publish'],
+    peerRequestedScopes: ['connection:read', 'customers:discover', 'events:publish'], lastSuccessAt: new Date(), hostConfirmedAt: new Date(), createdById: f.admin.id,
+  } });
+  const tag = uid().slice(0, 6);
+  const ready = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI tickets ready ${tag}` } });
+  const bare = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI tickets no access ${tag}` } });
+  const link = (customerId, remoteId, name) => prisma.connectCustomerLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId, peerInstallation: c.remoteInstallationId, remoteId, linkKey: randomBytes(32).toString('hex'), lastLabel: name, createdById: f.admin.id } });
+  await link(ready.id, 'org-tk-1', ready.name);
+  await link(bare.id, 'org-tk-2', bare.name);
+  await prisma.connectTenantGrant.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: ready.id, localRef: ready.id, remoteTenant: 'org-tk-1',
+    inboundEvents: ['clientst0r.ticket.status'], outboundEvents: ['alert.raised', 'alert.resolved', 'alert.updated', 'rem0te.device.health'] } });
+  const ep = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: ready.id, name: `UI-TK-${tag}`.toUpperCase(), hostname: `ui-tk-${tag}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: false, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(Date.now() - 3_600_000), deviceClass: 'WORKSTATION', agentVersion: '0.33.0',
+  } });
+  const now = new Date();
+  const al = await prisma.monitorAlert.create({ data: { tenantId: f.tenant.id, customerId: ready.id, endpointId: ep.id, ruleKey: `ui-tk-${tag}`, kind: 'OFFLINE', dedupKey: `ui-tk-${tag}:${ep.id}`, severity: 'CRITICAL', title: `UI-TK-${tag} is offline`, detail: {}, firstSeenAt: now, lastSeenAt: now, notifyFrom: new Date(now.getTime() + 86_400_000), nextCheckAt: new Date(now.getTime() + 86_400_000) } });
+  await prisma.connectTicketLink.create({ data: { id: uid(), tenantId: f.tenant.id, customerId: ready.id, connectionId: c.id, incidentId: al.id, alertId: al.id, endpointId: ep.id, ticketId: 'T-4242', state: 'resolved', observedAt: now, revision: 2n } });
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, alerts and tickets)`, theme);
+    const writes = [];
+    page.on('request', (r) => { if (r.method() !== 'GET' && /\/api\/v1\/admin\/connect\//.test(r.url())) writes.push(r.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    await go(page, `/settings/integrations/connected-applications/${c.id}`);
+    const card = page.getByTestId('connect-tickets');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ct = await text(card);
+    check(await card.isVisible() && /1 ClientSt0r ticket correlated/.test(ct) && /Alerts and device health can be sent/.test(ct), `${L}: the connection page has an Alerts and tickets card`, ct.slice(0, 300));
+    await page.getByTestId('connect-tickets-open').click();
+    await page.getByTestId('connect-alerts-routes').waitFor({ timeout: 20_000 }).catch(() => {});
+    const rows = page.getByTestId('connect-alerts-row');
+    const rt = (await rows.allInnerTexts()).map((x) => x.replace(/\s+/g, ' '));
+    const rr = rt.find((x) => x.includes(ready.name)) ?? '';
+    const rb = rt.find((x) => x.includes(bare.name)) ?? '';
+    check(/Alerts over ticket-rmm-v1/.test(rr) && /Switch to Agit8or Connect/.test(rr) && /No operational access is approved/.test(rb) && !/Switch to Agit8or Connect/.test(rb),
+      `${L}: each business says where its alerts go; only the one with operational access can switch, the other says why`, `${rr} | ${rb}`);
+    const tt = await text(page.getByTestId('connect-alerts-tickets'));
+    check(/T-4242/.test(tt) && /Ticket resolved/.test(tt), `${L}: the correlated ticket is listed with the hub's word for its state`, tt.slice(0, 300));
+    await axe('the Alerts and tickets page');
+    await page.getByRole('button', { name: `Switch to Agit8or Connect: ${ready.name}` }).click();
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await dlg.first().waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.first().isVisible() && /never over both/.test(await text(dlg.first())), `${L}: Switch asks first and says an alert never goes over both`);
+    await axe('the Switch confirmation');
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    check(writes.length === 0 && (await prisma.connectAlertRoute.count({ where: { customerId: ready.id } })) === 0, `${L}: cancelling sends nothing`, JSON.stringify(writes));
+    await go(page, `/alerts?alert=${al.id}`);
+    const at = page.getByTestId('alert-connect-tickets').first();
+    await at.waitFor({ timeout: 20_000 }).catch(() => {});
+    const atx = await text(at);
+    check(/T-4242/.test(atx) && /never resolves this alert/.test(atx), `${L}: the alert shows its ClientSt0r ticket, and that it never resolves the alert`, atx.slice(0, 300));
+    await axe('the alert with a linked ticket');
+    await go(page, `/endpoints/${ep.id}?tab=monitoring`);
+    const ec = page.getByTestId('connect-linked-tickets-card');
+    await ec.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ec.isVisible() && /T-4242/.test(await text(ec)), `${L}: the computer's Monitoring tab lists the ticket`);
+    await axe('the computer\'s Monitoring tab with a linked ticket');
+    await go(page, `/businesses/${ready.id}`);
+    const bc = page.getByTestId('connect-linked-tickets-card');
+    await bc.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await bc.isVisible() && /T-4242/.test(await text(bc)), `${L}: the business lists the ticket`);
+    await axe('the business with a linked ticket');
+    await go(page, `/businesses/${bare.id}`);
+    await sleep(1500);
+    check(!(await page.getByTestId('connect-linked-tickets-card').isVisible().catch(() => false)), `${L}: a business with no correlated ticket draws no card`);
+    await cleanCheck(page, `${L} pages`);
+  } finally {
+    await ctx.close();
+    await prisma.connectConnection.deleteMany({ where: { id: c.id } });
+    await prisma.monitorAlert.deleteMany({ where: { id: al.id } }).catch(() => {});
+    await prisma.endpoint.deleteMany({ where: { id: ep.id } }).catch(() => {});
+    await prisma.customer.deleteMany({ where: { id: { in: [ready.id, bare.id] } } }).catch(() => {});
+  }
+}
+
 async function linuxRebootsUi(browser, f, vp, theme, label) {
   const x = f.lx;
   await prisma.linuxReboot.deleteMany({ where: { customerId: x.business.id } });
@@ -5488,7 +5588,7 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=connect (debugging, 0.271): only Connected Applications; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); await connectTicketsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -5586,6 +5686,7 @@ async function combo(browser, f, vp, theme) {
     await connectUi(browser, f, vp, theme, label);
     await connectSyncUi(browser, f, vp, theme, label);
     await connectDirectoryUi(browser, f, vp, theme, label);
+    await connectTicketsUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

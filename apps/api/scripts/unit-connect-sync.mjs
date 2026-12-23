@@ -62,7 +62,9 @@ check(P.dataHash(a1) !== P.dataHash({ ...a1, name: 'm' }), 'a changed member is 
 section('Directive §10: no secret is ever queued');
 check(P.secretFindings({ schema: 's', asset_id: 'x', name: 'ok', note: 'plain words' }).length === 0, 'ordinary data passes');
 for (const [what, v] of [['a password member', { password: 'x' }], ['an api_key member', { nested: { api_key: 'x' } }], ['a RustDesk id member', { rustdesk_id: '1' }], ['a JWT value', { note: `eyJ${'a'.repeat(12)}.${'b'.repeat(12)}.${'c'.repeat(12)}` }],
-  ['a PEM private key', { note: '-----BEGIN PRIVATE KEY-----' }], ['a sealed key envelope', { note: 'a8ck1.abc' }], ['a token in an array', { list: [{ token: 'x' }] }]]) {
+  ['a PEM private key', { note: '-----BEGIN PRIVATE KEY-----' }], ['a sealed key envelope', { note: 'a8ck1.abc' }], ['a token in an array', { list: [{ token: 'x' }] }],
+  // 0.274 (§277): a local administrator password (LAPS, 0.268) or its escrow is never synchronized.
+  ['a local administrator password member', { local_admin_password: 'x' }], ['a local administrator password escrow member', { escrow: { ciphertext: 'x' } }]]) {
   check(P.secretFindings(v).length > 0, `refused: ${what}`);
 }
 

@@ -9,13 +9,16 @@ signed events, revocation and the Connected Applications page. From 0.272
 (K2) it has the **sync engine** that later releases build on: a
 transactional outbox, durable receipts, background delivery with retries and
 dead letters, reconciliation, and the Synchronization controls on a
-connection's page. K2 ships **no domain profile**: customer directory sync,
-alerts and ticket status and device inventory arrive in K3–K6, and nothing of
-the engine is drawn until a connection has something it can synchronize.
+connection's page. K2 shipped **no domain profile**: customer directory sync
+arrived in 0.273 (K3), endpoint alerts, device health and ClientSt0r ticket
+status in 0.274 (K4, below), and device inventory is K5–K6. Nothing of the
+engine is drawn until a connection has something it can synchronize.
 
 **It is off by default**, and Rem0te works fully without it. The existing
 ClientSt0r ticket integration (`ticket-rmm-v1`, [integration-clientst0r.md](integration-clientst0r.md))
-is separate and unchanged: revoking one never touches the other.
+is separate and stays the default: revoking one never touches the other, and
+from 0.274 a business's alerts move from it to Agit8or Connect only when an
+administrator switches that business ([Alerts and tickets](#alerts-and-tickets-rem0te-clientst0r1-0274)).
 
 > Status: the protocol and SDK are upstream drafts that have not been
 > independently security-reviewed. This host has been tested only against
@@ -168,8 +171,9 @@ linked the customer and approved operational access for it (below). From
 server explicitly offers it: id and name only) and `events:publish` (send
 events for a linked, granted business). Both are granted only when the other
 application asked for them and an administrator approves them, at pairing or
-later under **Permissions**; neither is granted by default. Alert and ticket
-events arrive with K4.
+later under **Permissions**; neither is granted by default. From 0.274 a
+granted business may also receive `clientst0r.ticket.status` (below), which is
+shown as a ticket and decides nothing.
 
 ## Customers (customer-directory/1, 0.273)
 
@@ -219,6 +223,56 @@ Opening the page never contacts the other installation; **Preview** does.
 
 Revoking or pausing the connection stops every import and every read of the
 offered businesses; links and history are kept.
+
+## Alerts and tickets (rem0te-clientst0r/1, 0.274)
+
+A connection whose other side also offers `rem0te-clientst0r/1` gets an
+**Alerts and tickets** card and page. The profile is the catalog's, at the
+pinned upstream commit:
+
+| Direction | Event | What it carries |
+|---|---|---|
+| to ClientSt0r | `alert.raised`, `alert.updated`, `alert.resolved` | the alert id (the incident id), the computer id, a severity, and a condition: `device_offline` (the Offline monitor) or `patch_overdue` (Security updates missing). Nothing else: no name, no title, no address. |
+| to ClientSt0r | `rem0te.device.health` | each active computer's id and `online`, `offline` or `unknown`, as this server measured it, every 5 minutes; an unchanged state is not re-sent |
+| from ClientSt0r | `clientst0r.ticket.status` | the incident id, the ticket id and `open`, `acknowledged`, `resolved` or `closed` |
+
+What flows for a business is its **operational access** on the connection
+(Customers, Ongoing synchronization), which names the event types.
+
+**Where a business's alerts go.** Until you switch it, a business's alerts
+reach ClientSt0r over `ticket-rmm-v1` exactly as before. **Switch to Agit8or
+Connect** (asks first, then the `connect.pair` confirmation; audited) needs
+the business linked on this connection and operational access that includes
+`alert.raised`. After the switch:
+
+- a new device-offline or overdue-patch alert goes over Agit8or Connect and
+  **never over both**; other alert kinds stay on `ticket-rmm-v1`, which stays
+  configured;
+- every alert keeps the path it was raised on for its whole life: an alert
+  raised before the switch finishes on `ticket-rmm-v1`, and one raised over
+  Connect finishes there even if you switch back;
+- if no connection can take the alert when it is raised (operational access
+  revoked, Connect switched off), it goes over `ticket-rmm-v1` instead, so the
+  switch never loses an alert; the page says so;
+- a maintenance window holds the alert on both paths, exactly as before, and
+  it is sent when the window ends. A containment pause is a separate thing and
+  is not involved.
+
+**Back to ticket-rmm-v1** (asks first; audited) restores the default for new
+alerts.
+
+**Tickets are a view.** A ticket status is matched to an alert by its
+incident id, and only to an alert of the business the event was granted for.
+It is shown on the alert, on the computer's Monitoring tab, on the business
+and on this page. It never acknowledges, resolves or reopens an alert and
+never marks a computer healthy: a resolved or closed ticket leaves the alert
+and the computer exactly as this server measured them. No ticket status
+starts anything on a computer. The contract carries no ticket address, so
+the ticket number is shown as text.
+
+The connection's capabilities answer now lists its tenant grants (each
+granted customer's id on both sides and what it may do), as PROTOCOL.md §10
+describes.
 
 ## Synchronization (the sync engine, 0.272)
 
@@ -281,6 +335,8 @@ upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
   never starts anything on a computer here (§275).
 - Passwords, agent secrets, private keys, API tokens and remote-session
   credentials are refused before anything is queued.
+- An alert is never sent over both Agit8or Connect and `ticket-rmm-v1`, and a
+  ClientSt0r ticket never resolves an alert or heals a computer (§277).
 
-The security rules and their checks are §274 and §275 of
+The security rules and their checks are §274 to §277 of
 [security-invariants.md](security-invariants.md).

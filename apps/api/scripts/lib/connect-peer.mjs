@@ -34,6 +34,7 @@ export class SyntheticPeer {
    * @param o.appType    default 'clientst0r'
    * @param o.directory  0.273 (§276): advertise customer-directory/1 and customers:discover, and serve
    *                     GET /connect/v1/customer-directory from `this.offered` (the SDK's customerDirectory)
+   * @param o.clientst0r 0.274 (§277): advertise rem0te-clientst0r/1 (alerts and device health in, ticket status out)
    */
   constructor(o) {
     Object.assign(this, { appType: 'clientst0r', quickConnect: true, ...o });
@@ -43,6 +44,7 @@ export class SyntheticPeer {
     this.codes = new Map(); // v1 codes issued by this peer (responder)
     this.conns = new Map(); // our connection id → state
     this.received = [];     // events received from the API
+    this.envelopes = [];    // 0.274: the verified envelopes themselves, in order
     this.requested = ['connection:read']; // what this peer asks the API for
     this.grantToApi = ['connection:read']; // what this peer grants the API
     this.offered = []; // customer-directory rows this peer offers the API ({id, label})
@@ -70,6 +72,7 @@ export class SyntheticPeer {
     if (this.revision !== null) d.revision = this.revision ?? '1.1';
     if (this.quickConnect) d.extensions = { 'qc-bootstrap': 1, 'qc-source-binding': 1, 'qc-diagnostics': 1 };
     if (this.directory) d.extensions = { ...(d.extensions ?? {}), 'customer-directory': 1 };
+    if (this.clientst0r) d.extensions = { ...(d.extensions ?? {}), 'rem0te-clientst0r': 1 };
     return d;
   }
 
@@ -242,6 +245,7 @@ export class SyntheticPeer {
       S.verifyEvent(flat, raw, c.remoteKeys, { sender: this.apiInstallation, receiver: this.installationId, connectionId: c.id });
       const env = JSON.parse(raw.toString());
       this.received.push(env.type);
+      this.envelopes.push(env);
       if (env.type === 'connect.connection.revoked') c.active = false;
       return this.send(res, 200, { status: 'accepted' });
     } catch (e) { return this.send(res, 401, { error: { code: e.code ?? 'invalid_signature' } }); }

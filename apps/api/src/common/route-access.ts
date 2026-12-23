@@ -549,6 +549,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       putTicketPolicy: 'service',
       removeTicketPolicy: 'service',
       endpoint: 'service',
+      // 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect, only on alerts alertWhere lets this person see.
+      connectTickets: 'service',
     },
   },
   NavigationController: {

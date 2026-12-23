@@ -383,6 +383,7 @@ async function all() {
   // 0.273 (§276): Agit8or Connect connections are Platform Admin routes (PlatformAdminGuard); the K1 routes that also
   // declare `owner` (connections/:id/grant, connections/:id/quick-connect) are asked with a connection of B's operator
   // tenant, and every principal of A is refused before anything else. K3's customer routes declare `platform` only.
+  // 0.274 (§277): K4's alerts routes declare `platform` only (PlatformAdminGuard and the operator tenant's connection).
   await fx('connectConn', 'connectConnection', () => prisma.connectConnection.create({ data: { id: randomUUID(), tenantId: T, name: `${MARK} hub`, role: 'initiator', flow: 'code', state: 'pending_pairing' } }));
 
   // ── Actions, scripts, automation, software, patching ──

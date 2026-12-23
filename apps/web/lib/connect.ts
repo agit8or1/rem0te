@@ -38,7 +38,39 @@ export interface ConnectionDetail extends ConnectionSummary {
   sync: SyncSummary | null;
   /** 0.273 (§276, K3): customer-directory/1 in brief, or null when never negotiated and nothing linked or offered (nothing drawn). */
   directory: { negotiated: boolean; canImport: boolean; canExport: boolean; links: number; offers: number } | null;
+  /** 0.274 (§277, K4): rem0te-clientst0r/1 in brief, or null when never negotiated and nothing switched or correlated (nothing drawn). */
+  tickets: { negotiated: boolean; canSend: boolean; canReceive: boolean; tickets: number; switched: number } | null;
 }
+
+// ── 0.274 (§277, K4): rem0te-clientst0r/1 ──────────────────────────────────
+export type TicketState = 'open' | 'acknowledged' | 'resolved' | 'closed';
+export interface AlertRouteRow {
+  customerId: string; name: string; linkId: string; remoteId: string;
+  grant: { status: string; outboundEvents: string[]; inboundEvents: string[] } | null;
+  route: 'connect' | 'legacy'; switchedAt: string | null; switchedHere: boolean | null;
+  legacyMappings: number; connectAlerts: number; fallingBack: boolean; canSwitch: boolean; canRevert: boolean; reasons: string[];
+}
+export interface TicketLinkRow {
+  id: string; customerId: string; business: string | null; incidentId: string; alertId: string | null; endpointId: string | null;
+  ticketId: string; state: TicketState; observedAt: string; updatedAt: string;
+}
+export interface AlertsSummary {
+  negotiated: boolean; canSend: boolean; canReceive: boolean; reasons: string[]; state: string;
+  businesses: AlertRouteRow[]; tickets: TicketLinkRow[];
+}
+/** A ClientSt0r ticket as the endpoint, business and alert views show it (monitoring/connect-tickets). */
+export interface LinkedTicket {
+  id: string; ticketId: string; state: TicketState; observedAt: string; updatedAt: string; alertId: string | null; endpointId: string | null;
+  source: string; alertTitle: string | null; alertState: string | null;
+}
+/** The hub's word for its ticket. A view only: it never says the alert or the computer is resolved or healthy. */
+export const TICKET_STATE_WORD: Record<TicketState, string> = { open: 'Ticket open', acknowledged: 'Ticket acknowledged', resolved: 'Ticket resolved', closed: 'Ticket closed' };
+export const TICKET_STATE_TONE: Record<TicketState, Tone> = { open: 'info', acknowledged: 'pending', resolved: 'neutral', closed: 'neutral' };
+export const ROUTE_REASON_WORD: Record<string, string> = {
+  cannot_send: 'This connection cannot carry alerts now (rem0te-clientst0r/1 negotiated, active, and events:publish granted by the other installation).',
+  no_grant: 'No operational access is approved for this customer on this connection (Customers).',
+  grant_without_alerts: 'The approved operational access does not include alert.raised (Customers).',
+};
 
 // ── 0.273 (§276, K3): customer-directory/1 ─────────────────────────────────
 export type RowState = 'new' | 'unchanged' | 'rename' | 'conflict';
@@ -112,6 +144,11 @@ export const connectApi = {
   revokeGrant: (id: string, linkId: string) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/customers/grants/revoke`, { linkId }),
   settings: (id: string, previewEveryHours: number) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/customers/settings`, { previewEveryHours }),
   permissions: (id: string, inboundScopes: string[]) => api.post<R<{ inboundScopes: string[] }>>(`/admin/connect/connections/${enc(id)}/permissions`, { inboundScopes }),
+  // 0.274 (§277, K4)
+  alerts: (id: string) => api.get<R<AlertsSummary | null>>(`/admin/connect/connections/${enc(id)}/alerts`),
+  switchAlerts: (id: string, customerId: string) => api.post<R<{ route: 'connect'; legacyMappings: number }>>(`/admin/connect/connections/${enc(id)}/alerts/switch`, { customerId }),
+  revertAlerts: (id: string, customerId: string) => api.post<R<{ route: 'legacy'; alertsStayingOnConnect: number }>>(`/admin/connect/connections/${enc(id)}/alerts/revert`, { customerId }),
+  linkedTickets: (q: { endpointId?: string; businessId?: string }) => api.get<R<{ enabled: boolean; tickets: LinkedTicket[] }>>('/monitoring/connect-tickets', { params: q }),
 };
 
 /** Words for the directory's row states, match confidence and conflict codes (the server sends codes). */

@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1065** of them across
-**177** controllers.
+integration, under `/api/integration/v1`). There are **1069** of them across
+**178** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -517,6 +517,16 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/connect/v1/qc/probe` | public, throttled | — |
 | `POST` | `/api/v1/connect/v1/test` | public, throttled | — |
 | `POST` | `/api/v1/connect/v1/token` | public, throttled | — |
+
+## Connect tickets
+
+`apps/api/src/connect/connect-tickets.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/connect/connections/:id/alerts` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/alerts/revert` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/alerts/switch` | Platform Admin, throttled | — |
 
 ## Containment
 
@@ -1054,6 +1064,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/monitoring/alerts/:id` | signed in | — |
 | `POST` | `/api/v1/monitoring/alerts/:id/acknowledge` | signed in | — |
 | `POST` | `/api/v1/monitoring/alerts/:id/resolve` | signed in | — |
+| `GET` | `/api/v1/monitoring/connect-tickets` | signed in | — |
 | `POST` | `/api/v1/monitoring/endpoints/:endpointId/alerts/clear` | signed in | — |
 | `GET` | `/api/v1/monitoring/endpoints/:id` | signed in | — |
 | `GET` | `/api/v1/monitoring/notify-policy` | signed in | — |

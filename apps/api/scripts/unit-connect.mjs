@@ -114,7 +114,8 @@ const info = S.parseDiscoveryDocument(doc, 'https://rmm.example.com/api/v1/conne
 check(info.appType === 'rem0te' && info.endpoints.token === 'https://rmm.example.com/api/v1/connect/v1/token', 'our discovery parses with the SDK: every endpoint on the same origin');
 const adv = S.advertisedExtensions(doc, 'https://rmm.example.com/api/v1/connect/.well-known/agit8or-connect');
 // 0.273 (§276): customer-directory/1 is implemented, so it is advertised too (pinned list changed in that release).
-check(JSON.stringify(Object.keys(adv).sort()) === '["customer-directory","qc-bootstrap","qc-diagnostics","qc-source-binding"]' && Object.values(adv).every((v) => JSON.stringify(v) === '[1]'), 'the three Quick Connect extensions and customer-directory/1 survive the same-origin rule, nothing else is advertised');
+// 0.274 (§277): and rem0te-clientst0r/1 (pinned list changed in that release).
+check(JSON.stringify(Object.keys(adv).sort()) === '["customer-directory","qc-bootstrap","qc-diagnostics","qc-source-binding","rem0te-clientst0r"]' && Object.values(adv).every((v) => JSON.stringify(v) === '[1]'), 'the three Quick Connect extensions, customer-directory/1 and rem0te-clientst0r/1 survive the same-origin rule, nothing else is advertised');
 // 0.273 (§276): customers:discover (read) and events:publish (write) are available now; still nothing elevated, and nothing granted unasked.
 check(JSON.stringify(info.catalog.defaultSet()) === '["connection:read","customers:discover"]' && doc.capabilities.filter((c) => c.available).map((c) => c.scope).sort().join() === 'connection:read,customers:discover,events:publish'
   && doc.capabilities.every((c) => c.risk !== 'high_risk' && c.risk !== 'admin'), 'connection:read, customers:discover and events:publish are available; no elevated scope exists here');

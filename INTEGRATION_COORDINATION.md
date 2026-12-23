@@ -694,9 +694,9 @@ from the vendored SDK). **No run against a real ClientSt0r.**
 
 ### 12C. Proposal P21: customer-directory/1 between ClientSt0r (hub) and rem0te (rem0te 0.273, K3)
 
-**Status: built on rem0te's side, off by default (Connect itself is off unless `AGIT8OR_CONNECT=on`), tested only
-against synthetic loopback hubs; ACCEPTED by Rem0te's owner (2026-12-23, recorded with rem0te 0.273); awaiting
-ClientSt0r, whose side has not recorded an agreement here; changes nothing in `ticket-rmm-v1`.**
+**Status: accepted by Rem0te's owner 2026-12-23; awaiting ClientSt0r.** Built on rem0te's side, off by default
+(Connect itself is off unless `AGIT8OR_CONNECT=on`), tested only against synthetic loopback hubs; it still needs the
+ClientSt0r team; changes nothing in `ticket-rmm-v1`.
 
 rem0te 0.273 implements upstream's `CUSTOMER_DIRECTORY.md` (agit8or-connect `34da998`, catalog 0.4.0) in both
 directions with the SDK's `customerDirectory`, `previewCustomers` and `applyCustomer`, and now advertises
@@ -734,3 +734,50 @@ Asked of ClientSt0r (proposals only):
 Evidence: `apps/api/scripts/unit-connect-directory.mjs`, `apps/api/scripts/e2e-connect-directory.mjs` (three synthetic
 loopback hubs built from the vendored SDK, two operator tenants), and K2's `e2e-connect-sync.mjs`, whose grants are now
 made through this path. **No run against a real ClientSt0r.**
+
+### 12D. Proposal P22: rem0te-clientst0r/1 between ClientSt0r (hub) and rem0te, and moving off ticket-rmm-v1 (rem0te 0.274, K4)
+
+**Status: built on rem0te's side, off by default (Connect is off unless `AGIT8OR_CONNECT=on`, and every business stays
+on `ticket-rmm-v1` until an administrator switches it), tested only against a synthetic loopback hub; ACCEPTED by Rem0te's owner (2026-12-23, recorded with rem0te 0.274);
+awaiting ClientSt0r, whose side has not recorded an agreement here. `ticket-rmm-v1` (revision 3) is unchanged and remains
+the default.**
+
+Rem0te's owner decided (2026-12-23): the live checks in item 5 run on a test pairing before any real business is
+switched, and until then every business stays on `ticket-rmm-v1`; the upstream catalog change in item 4 is pursued after
+agit8or-connect PR #39 merges (rem0te roadmap item `connect.clientst0r-more-conditions`).
+
+rem0te 0.274 implements the catalog's `rem0te-clientst0r/1` (agit8or-connect `34da998`, catalog 0.4.0) and now
+advertises it (security-invariants §277, `docs/connected-applications.md`, Alerts and tickets):
+
+- **To ClientSt0r**: `alert.raised`, `alert.updated`, `alert.resolved` (rem0te.alert/1: `incident_id` = rem0te's
+  alert id, `asset_id` = rem0te's computer id, `severity`, `condition` `device_offline` or `patch_overdue` only) as
+  they happen, and `rem0te.device.health` (`device_id`, `online` / `offline` / `unknown`) every 5 minutes, only when
+  the state changed or on the daily reconciliation. `tenant` is rem0te's business id. Only for a business linked over
+  customer-directory/1 with operational access that names those event types.
+- **From ClientSt0r**: `clientst0r.ticket.status` (msp.ticket/1). rem0te correlates it by `incident_id` with an alert
+  of the business the event's tenant grant names, and shows it on the alert, the computer and the business. It never
+  acknowledges or resolves an alert, never marks a computer healthy, and starts nothing.
+- **Never both.** A business's alerts move from `ticket-rmm-v1` to Agit8or Connect only by an explicit, audited switch
+  in rem0te. After it, an alert the profile carries is raised over Connect and never over `ticket-rmm-v1`; other kinds
+  stay on `ticket-rmm-v1`; each alert keeps the path it was raised on for its whole life; with no usable connection a
+  raise falls back to `ticket-rmm-v1`. The same rem0te alert id is the incident id on both paths.
+- **Capabilities** list the connection's tenant grants (`{remote_tenant, local_tenant, scopes}`, PROTOCOL.md §10).
+
+Asked of ClientSt0r (proposals only):
+
+1. Advertise `rem0te-clientst0r/1`; grant rem0te `events:publish`; ask rem0te for `events:publish` to send ticket status.
+2. Deduplicate on its side too: an incident id seen over `ticket-rmm-v1` and then over Connect (or the reverse) is
+   one incident and one ticket. rem0te never sends the same alert over both, but a hub that received an alert over
+   `ticket-rmm-v1` before a switch will keep receiving that alert's updates there.
+3. Send `clientst0r.ticket.status` only for incidents rem0te sent it, with `tenant` = the hub's customer id of the
+   grant; treat it as informational (MSP_INTEROP.md host step 5).
+4. **Contract gaps, for upstream (not for ClientSt0r alone):** msp.ticket/1 carries no ticket URL, so rem0te cannot link
+   to the ticket page; rem0te.alert/1 carries only `device_offline` and `patch_overdue`, so disk, CPU, memory, service,
+   event-log, reboot-pending, backup and security alerts cannot move off `ticket-rmm-v1` yet. Either needs an additive
+   catalog change agreed upstream first.
+5. Live checks before any business is switched in production: a staging pair, a switched business, an offline alert
+   raised and resolved, a ticket status received, and `ticket-rmm-v1` still carrying every other business.
+
+Evidence: `apps/api/scripts/unit-connect-clientst0r.mjs`, `apps/api/scripts/e2e-connect-tickets.mjs` (a synthetic
+loopback hub built from the vendored SDK, `ticket-rmm-v1` configured beside it, the real monitoring sweep, a scratch
+database). **No run against a real ClientSt0r.**

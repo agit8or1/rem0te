@@ -27,6 +27,7 @@ import { CustomerBar } from '@/components/layout/record-bar';
 import { OnboardingCard } from '@/components/businesses/onboarding-card';
 import { CustomerReportBrandingCard } from '@/components/reports/customer-report-branding-card';
 import { LocalAdminPolicyCard } from '@/components/businesses/local-admin-policy-card';
+import { ConnectLinkedTickets } from '@/components/connect/linked-tickets';
 
 // 0.104: ?tab= opens a tab, so the onboarding checklist can link to Sites and Downloads.
 const TABS = ['overview', 'computers', 'people', 'downloads', 'sites'] as const;
@@ -197,6 +198,9 @@ export default function BusinessDetailPage() {
 
           {/* 0.268 (§271): this customer's local administrator password policy (off by default). */}
           <LocalAdminPolicyCard businessId={id} />
+
+          {/* 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect with this business's alerts; nothing drawn with Connect off or none. */}
+          <ConnectLinkedTickets businessId={id} />
         </TabsContent>
 
         <TabsContent value="computers" className="mt-4 space-y-4">

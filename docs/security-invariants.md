@@ -10262,6 +10262,65 @@ operator tenants), K1's and K2's suites (K2's grants now made through this
 path), and the browser suite's `connectDirectoryUi`.
 **No live ClientSt0r has exchanged a customer directory with this host; every test used synthetic peers on loopback.**
 
+§277 (0.274) is Agit8or Connect rem0te-clientst0r/1, release K4 of the
+Connect programme (`connect.k4-rem0te-clientst0r` and the other
+`connect.clientst0r-*` items; `docs/connected-applications.md`, Alerts and
+tickets). The catalog's profile at the pinned commit is the contract:
+`alert.raised`, `alert.updated` and `alert.resolved` (rem0te.alert/1,
+realtime) and `rem0te.device.health` (rem0te.device.health/1, on the 5-minute
+health schedule) out; `clientst0r.ticket.status` (msp.ticket/1) in.
+**Advertised because implemented**: `rem0te-clientst0r/1` joins
+`OUR_EXTENSIONS`, and the profile is registered with `registerSyncProfile`
+only from the trusted catalog with the kit's candidate routes; it is the one
+domain profile (`connect-clientst0r.ts`). **Only the contract's fields**: an
+alert is its id (the incident id), its computer's id, a severity and a
+condition, and only two monitor kinds are carried (OFFLINE as
+`device_offline`, UPDATES_MISSING as `patch_overdue`; MSP_INTEROP.md: device
+or patch only); health is a computer's id and online, offline or unknown, with
+the time that state was first observed here. No name, address, user,
+password, agent secret, local admin password, private key, API token or
+session credential is ever in an item, and the outbox's credential scan still
+runs. Local administrator passwords (LAPS, 0.268) exist on this stack: no
+Connect file outside the vendored kit names the LocalAdmin models or the
+local-admin module, and the outbox's credential refusal names `escrow` beside
+`password` (the owner's list of 2026-12-23: never passwords, agent secrets,
+local administrator passwords, private keys, API tokens or remote-session
+credentials). **One path per alert, for its whole life** (the dedupe with
+ticket-rmm-v1, which stays unchanged and is the default): a business's alerts
+move to Agit8or Connect only by an explicit, audited (`CONNECT_ALERT_ROUTE`)
+switch that asks `connect.pair` and needs the business linked on that
+connection with an active grant carrying `alert.raised`; going back is
+audited too. `AlertEventsService.emit` asks `ConnectAlertBridge` first, under
+a per-business advisory lock: an alert already raised over Connect stays
+there (ticket-rmm-v1 sends nothing for it, and ticket-rmm-v1's own write
+transaction refuses a raise for it under the same lock); a raise goes over
+Connect only when Connect is on, the business is switched, the kind is
+carried, ticket-rmm-v1 has not raised it, and a connection can take it; every
+other alert stays with ticket-rmm-v1. So the same alert is never sent over
+both, and an alert is never dropped by the switch (no grant, Connect off: it
+falls back to ticket-rmm-v1). **A maintenance window holds `alert.raised`**
+on Connect exactly as on ticket-rmm-v1 (§17): emit is called for a raise only
+after `notifyOne`'s suppression check; nothing here reads or writes a
+containment pause. **A ticket is a view.** The inbound handler correlates a
+ticket status by incident id with an alert of the granted business only
+(refused in code and by the `connect_ticket_link_alert` trigger), writes a
+`ConnectTicketLink` and a line in the alert's history, and nothing else: it
+never acknowledges, resolves or reopens an alert, never changes an endpoint,
+and a resolved or closed ticket never marks a computer healthy (health is
+measured from the computer's own reports only) or closes an alert. **No
+inbound event triggers anything**: the profile imports no action, script,
+patch, remote-access, containment or policy service, and K1's import rule
+still covers every file under `src/connect`. **Capabilities** now report the
+connection's active tenant grants (`{remote_tenant, local_tenant, scopes}`,
+this connection only). The endpoint, business and alert views show the
+linked tickets through `alertWhere` (only alerts the person may see), and
+draw nothing with Connect off. Tested by `unit-connect-clientst0r.mjs` (CI)
+and `e2e-connect-tickets.mjs` (`run-e2e.sh`: a synthetic loopback hub built
+from the SDK and ticket-rmm-v1 configured beside it, on a scratch database,
+the real monitoring sweep), K1's, K2's and K3's suites, the ticket-rmm-v1
+suites, and the browser suite's `connectTicketsUi`.
+**No live ClientSt0r has exchanged an alert, a device health or a ticket status with this host; every test used synthetic peers on loopback.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

@@ -10,6 +10,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { ConnectService, type ConnectActor } from './connect.service';
 import { ConnectSyncService } from './connect-sync.service';
 import { ConnectDirectoryService } from './connect-directory.service';
+import { ConnectTicketsService } from './connect-tickets.service';
 import { adminError } from './connect-errors';
 
 class AddDto {
@@ -64,7 +65,7 @@ class ApproveDto {
 @Controller('admin/connect')
 @UseGuards(PlatformAdminGuard)
 export class ConnectAdminController {
-  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService) {}
+  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly tickets: ConnectTicketsService) {}
 
   private static actor(a: ActorContext): ConnectActor { return { userId: a.userId, tenantId: a.tenantId }; }
   private static async run<T>(fn: () => Promise<T>): Promise<{ success: true; data: T }> {
@@ -95,7 +96,9 @@ export class ConnectAdminController {
     const c = await this.connect.ownedConnection(actor, id);
     const sync = await this.sync.summary(c);
     const directory = await this.directory.brief(c);
-    return { ...d, sync, directory, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
+    // 0.274 (§277, K4): rem0te-clientst0r/1 in brief (null: never negotiated, nothing switched or correlated on it).
+    const tickets = await this.tickets.brief(c);
+    return { ...d, sync, directory, tickets, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
   }
 
   @ObjectScope('platform', 'owner')

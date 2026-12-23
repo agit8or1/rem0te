@@ -1178,6 +1178,9 @@ const SECTIONS: Section[] = [
           From 0.273 a connection that offers the customer directory has a Customers page: import ClientSt0r&apos;s
           customers (every row starts at Skip, nothing is linked by name, a batch commits whole or not at all), offer
           this server&apos;s customers to it, and approve operational access per linked customer separately.
+          From 0.274 a connection that offers rem0te-clientst0r/1 has an Alerts and tickets page: switch a customer&apos;s
+          offline and overdue-patch alerts from ticket-rmm-v1 to Agit8or Connect (never both), and see ClientSt0r&apos;s
+          tickets on the alert, the device and the customer. A ticket never resolves an alert or heals a device.
           More in{' '}
           <Link href="/docs/connected-applications" className="underline text-foreground">Connected applications</Link>.
         </p>

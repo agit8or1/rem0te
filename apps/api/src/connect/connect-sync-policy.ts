@@ -101,7 +101,8 @@ export function dataHash(data: Record<string, unknown>): string {
   return createHash('sha256').update(canonicalJson(rest)).digest('hex');
 }
 
-const SECRET_KEY = /pass(word|wd|phrase)?|secret|token|private|api[_-]?key|credential|otp|bearer|authorization|cookie|session[_-]?key|seed|mnemonic|rustdesk[_-]?id/i;
+// 0.274 (§277): `escrow` too: a local administrator password escrow (LAPS, 0.268) is never synchronized.
+const SECRET_KEY = /pass(word|wd|phrase)?|secret|token|private|api[_-]?key|credential|otp|bearer|authorization|cookie|session[_-]?key|seed|mnemonic|escrow|rustdesk[_-]?id/i;
 const SECRET_VALUE = /-----BEGIN [A-Z ]*(PRIVATE|RSA|EC|OPENSSH) KEY-----|^eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}$|^a8c[kq]1\.|^(ghp|gho|xox[abp]|sk|pk)_[A-Za-z0-9_]{16,}$/;
 
 /**

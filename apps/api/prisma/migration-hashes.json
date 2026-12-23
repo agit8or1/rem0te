@@ -757,6 +757,10 @@
     {
       "name": "0220_connect_customer_directory",
       "sha256": "29bf3f73ae3be183e7fd2719e44261023bbf8cca3a579ccb83ebb7b3f91d4c9f"
+    },
+    {
+      "name": "0221_connect_clientst0r_profile",
+      "sha256": "a747ea1cb04dc47cc58401dc65a1da4a4e132821d8989d0dd3b36a22985c3992"
     }
   ]
 }
