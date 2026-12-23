@@ -23,6 +23,12 @@ type Backend interface {
 	// Notice (0.253, §254) reports what the person did with a patch notice
 	// and returns what to tell them; a refusal is the portal's own words.
 	Notice(ctx context.Context, noticeID string, round int, answer, reason string) (string, error)
+	// RecNotice (0.262, §265) tells the host what became of the recording
+	// notice: shown (the host starts keeping frames), cannot_show or lost
+	// (the recording ends). RecFrame sends one JPEG while the notice is
+	// shown. The standard agent records nothing: both refuse.
+	RecNotice(ctx context.Context, rec, answer, reason string) error
+	RecFrame(rec string, jpeg []byte) error
 	Seen(ids []string)
 	Kick()
 	Close()
@@ -166,6 +172,33 @@ func (b *PipeBackend) Notice(ctx context.Context, noticeID string, round int, an
 	return r.Summary, nil
 }
 
+func (b *PipeBackend) RecNotice(ctx context.Context, rec, answer, why string) error {
+	f := Frame{T: FrameRecNotice, Rec: rec, Answer: answer, Reason: why}
+	if _, err := CheckFromTray(Frame{T: f.T, ID: "00000000", Rec: f.Rec, Answer: f.Answer, Reason: f.Reason}); err != nil {
+		return err
+	}
+	r, err := b.ask(ctx, f)
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		return errors.New(r.Reason)
+	}
+	return nil
+}
+
+func (b *PipeBackend) RecFrame(rec string, jpeg []byte) error {
+	if len(jpeg) == 0 || len(jpeg) > MaxRecFrameBytes {
+		return errors.New("a recording frame over the limit")
+	}
+	b.wmu.Lock()
+	defer b.wmu.Unlock()
+	if err := WriteFrame(b.w, Frame{T: FrameRecFrame, Rec: rec, Shot: base64.StdEncoding.EncodeToString(jpeg)}); err != nil {
+		return ErrHostGone
+	}
+	return nil
+}
+
 func (b *PipeBackend) Seen(ids []string) {
 	if len(ids) == 0 {
 		return
@@ -259,6 +292,14 @@ func (b *LocalBackend) Notice(ctx context.Context, noticeID string, round int, a
 }
 
 func (b *LocalBackend) Seen(ids []string) { b.Core.Seen(ids); b.Kick() }
+
+// ErrNoRecording: the standard agent records nothing (0.262, §265).
+var ErrNoRecording = errors.New("session recording needs the signed agent")
+
+func (b *LocalBackend) RecNotice(context.Context, string, string, string) error {
+	return ErrNoRecording
+}
+func (b *LocalBackend) RecFrame(string, []byte) error { return ErrNoRecording }
 
 func (b *LocalBackend) Kick() {
 	select {

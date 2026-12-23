@@ -7398,11 +7398,205 @@
       "id": "ra.session-recording",
       "area": "remote-access",
       "title": "Session recording under an organization policy: notification, retention, encryption at rest, playback, export and audit",
-      "docs": "docs/connecting.md",
+      "docs": "docs/session-recording.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Nothing records a session today (14 recording capabilities and policy-controlled recording are missing). RustDesk records on the technician's machine only; central recording needs a design that never records outside a configured policy and tells the participant. Built in 0.262 (§265, docs/session-recording.md, owner decisions 2026-12-22): the signed Windows agent records the console session as timed JPEG still frames (not video, no audio) while an incoming RustDesk session is connected and the recording notice is on the screen; segments hashed, chained and signed with the device key (devsig, three prefixes), uploaded by the SYSTEM tray host with the device secret; the portal verifies every statement under the recording's key and the chain, and marks a recording COMPLETE only when proven (a database CHECK), INCOMPLETE with its first reason otherwise; AES-256-GCM at rest under SESSION_RECORDING_KEY; per-customer setting off by default (all / unattended only, 90 days default, 7-400), the MSP's default; sessions:recordings:view; every playback and download a grant written with its audit row; early deletion the Platform Admin's; the retention sweep expires and audits. The items rec.* grade each part. Substantial, not complete: Windows only (rec.macos-capture and rec.linux-capture future), JPEG frames rather than video (rec.h264-media-foundation future). Evidence: Go tests (internal/recording, internal/tray, -race), unit-session-recording.mjs (verifies the Go agent's own vector), e2e-session-recording.mjs (scratch database, simulated agent). Readiness none.",
+      "release": "0.262.0",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs",
+        "tools/windows-installer/internal/recording/recording_test.go",
+        "tools/windows-installer/internal/tray/recording_test.go",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "blockedBy": "No real Windows computer has captured a frame or shown the notice, and no real RustDesk session has started a recording: the lab job (agent-lab-windows-recording) is written and has not run (rec.real-windows-validation)."
+    },
+    {
+      "id": "rec.windows-capture",
+      "area": "remote-access",
+      "title": "The signed Windows tray captures the console screen as timed JPEG frames while a recording is asked for",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Windows-only code (cmd/rem0te-tray/recording_windows.go: GDI BitBlt capture, tray.EncodeFrame, tray.FrameGate) compiled for Windows (GOOS=windows go vet/build) and not run anywhere: the lab job agent-lab-windows-recording (lab_recording_windows_test.go) is written and has not run.",
+      "note": "Built in 0.262 (§265). Capture runs in the user's session (the SYSTEM service in session 0 cannot see the desktop), reusing the support-request screenshot's GDI capture. Frames are scaled to at most 1,600 px and JPEG-encoded at falling quality to fit 700 KiB; identical frames are skipped but one is sent at least every 10 s. The pure parts (EncodeFrame, FrameGate) are unit-tested on Linux in internal/tray/recording_test.go; the capture itself is not, hence testing none. A locked screen, the sign-in screen and the secure desktop cannot be captured (the recording then stops, capture_stalled)."
+    },
+    {
+      "id": "rec.recording-notice",
+      "area": "remote-access",
+      "title": "A persistent \"This session is being recorded\" notice at the computer; no notice, no recording",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/tray/recording_test.go",
+        "tools/windows-installer/internal/recording/recording_test.go"
+      ],
+      "note": "Built in 0.262 (§265). The tray shows a topmost window with no close button (WM_CLOSE ignored) and says recnotice shown only once it is visible; the host keeps no frame before that, only from the session that showed it, with its own clock. The tray checks the window before every capture (lost: recording ends, notice_lost); a tray that cannot show it (or none in the console session within 30 s) means nothing is recorded (notice_unavailable); a tray disconnecting ends it. The standard agent records nothing. Automated: the frame rules, the exact words and the round trip through the host with the real controller (internal/tray/recording_test.go), the controller's notice rules (internal/recording/recording_test.go). The window itself only in the lab job, not run (rec.real-windows-validation)."
+    },
+    {
+      "id": "rec.segment-chain-signing",
+      "area": "remote-access",
+      "title": "Segments hashed, chained and signed with the device key, uploaded with retries and a bounded backlog",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/recording/recording_test.go",
+        "apps/api/scripts/unit-session-recording.mjs"
+      ],
+      "note": "Built in 0.262 (§265, internal/recording). Segment container R0SEG1 (offset, length, JPEG)+, at most 30 s / 4 MiB / 600 frames; start, segment and end statements signed with devsig under three prefixes; segment 0 chains to the start statement's sha256. The SYSTEM tray host's Controller: one ask per run of incoming sessions (rustdesk.exe --cm count), the portal decides; ends on session end, notice lost or unavailable, stall (45 s), 8 h, policy off, a refusal, a 64 MB backlog (stops rather than drops, the end says how many frames), host stopping. Uploads retried up to 30 min. Go tests with -race, and a vector (testdata/vector.json) the portal's verifier checks in unit-session-recording.mjs."
+    },
+    {
+      "id": "rec.server-ingest-verification",
+      "area": "remote-access",
+      "title": "The portal verifies every recording statement and the chain; incomplete on any doubt, never complete unproven",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs"
+      ],
+      "note": "Built in 0.262 (§265, migration 0210). POST /tray/recordings/start|segment|end, device secret on the signed channel. The start must name the computer and be within 10 min; its key is pinned for the computer on first use (SESSION_RECORDING_KEY_PINNED), another key is recorded but never complete (device_key_changed; forget the pin, audited). Segments verified under the recording's key, must agree with their bodies and chain; a retry with the same bytes is acknowledged; gaps, breaks, conflicts, failed verification and size limits refused (never cut) and the recording INCOMPLETE with the first reason; COMPLETE only via a verified end statement that agrees (and a database CHECK). Silent 15 min: no_end. Attribution by the one-recent-launch rule; unattended only skips a launch from the person's own support request. e2e-session-recording.mjs on a scratch database with a simulated agent."
+    },
+    {
+      "id": "rec.encrypted-storage",
+      "area": "remote-access",
+      "title": "Recordings encrypted at rest (AES-256-GCM) with size limits that refuse rather than truncate",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs"
+      ],
+      "note": "Built in 0.262 (§265, session-recordings/recording-store.ts). SESSION_RECORDING_DIR and SESSION_RECORDING_KEY (64 hex, distinct from every other secret, config/secret-rules.ts); without both, recording is unavailable and cannot be turned on. One file per (position, sha256), associated data binds recording, position and sha256; reading re-checks the sha256. Limits: 4 MiB a segment, SESSION_RECORDING_MAX_BYTES (2 GiB) a recording, SESSION_RECORDING_CUSTOMER_MAX_BYTES (50 GiB) a customer. Key rotation is not built (rec.key-rotation)."
+    },
+    {
+      "id": "rec.retention-sweep",
+      "area": "remote-access",
+      "title": "Recordings expire at their own retention (90 days by default), audited; nothing is deleted early",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-session-recording.mjs"
+      ],
+      "note": "Built in 0.262 (§265). Every 10 min (SESSION_RECORDING_SWEEP, never off in production, in §84's OFF_SWITCHES): silent recordings INCOMPLETE (no_end); expired ones EXPIRED with SESSION_RECORDING_EXPIRED in one transaction, then the files removed (retried). Each recording keeps the retention it was made under. No foreign key from a recording to its customer or computer. e2e-session-recording.mjs drives it with a 5 s sweep."
+    },
+    {
+      "id": "rec.customer-setting",
+      "area": "remote-access",
+      "title": "Per-customer recording setting (off by default; all or unattended only; 7-400 days) and the MSP default",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs"
+      ],
+      "note": "Built in 0.262 (§265, migration 0210: SessionRecordingSetting and three PlatformSettings columns with CHECKs). GET/PUT /session-recording-settings (Business Owner or the MSP for a customer), PUT /session-recording-settings/default (Platform Admin); audited before and after; no step-up key. The tray status names the mode to the signed agent (off when storage is unavailable)."
+    },
+    {
+      "id": "rec.audited-playback",
+      "area": "remote-access",
+      "title": "View session recordings: scoped, streamed through the API, every playback and download audited",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.262 (§265). The capability is held by Business Owners and Platform Admins, grantable, produced by no preset; it works with computers:view on the recording's computer (one grant for a technician). POST /session-recordings/:id/playback writes a one-hour grant with SESSION_RECORDING_VIEWED or _DOWNLOADED in one transaction; segments and the JSON evidence bundle are served only with a live grant of the reader's own. DELETE with a reason, Platform Admin only, audited before the files go. e2e-route-object-scope covers the new parameterised routes."
+    },
+    {
+      "id": "rec.console",
+      "area": "remote-access",
+      "title": "Console: recordings list, the device's recordings card, the frame player and the Session recording settings card",
+      "docs": "docs/session-recording.md",
+      "release": "0.262.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/web/scripts/unit-session-recordings.mjs"
+      ],
+      "note": "Built in 0.262 (§265). Remote support → Session recordings (/sessions/recordings, a tab of Sessions, shown with View session recordings); a Session recordings card on the device's History tab with the pinned key and Forget key (useConfirm); the player /sessions/recordings/<id> parses R0SEG1 segments in the browser and plays the JPEG frames at their offsets (one audited view grant per open), shows the chain's facts and offers Download evidence and, for a Platform Admin, Delete with a reason; Settings → General → Session recording (customer setting, the MSP default, storage-not-configured reason kept with the controls); a /help paragraph. Says it is frames, not video, no audio. Evidence: the browser suite's sessionRecordingsUi section with axe on every view (full suite 6296 passed, 0 failed, scratch database, webpack build), unit-session-recordings.mjs 39/0 (the browser parser against the API's decodeSegment). The Turbopack next build was not run in the worktree (it refuses the shared node_modules)."
+    },
+    {
+      "id": "rec.real-windows-validation",
+      "area": "remote-access",
+      "title": "Session recording validated on a real Windows computer with a real RustDesk session",
+      "docs": "docs/session-recording.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Nothing records a session today (14 recording capabilities and policy-controlled recording are missing). RustDesk records on the technician's machine only; central recording needs a design that never records outside a configured policy and tells the participant."
+      "note": "Outstanding (0.262). Nothing has run on a real Windows desktop: the capture, the notice window, the tray host noticing rustdesk.exe --cm, uploading through a real portal, and playback of a real recording. The lab job agent-lab-windows-recording covers capture and the notice on a disposable runner without RustDesk or a portal; a lab or production run with a real session is needed before readiness can move."
+    },
+    {
+      "id": "rec.key-rotation",
+      "area": "remote-access",
+      "title": "Rotate the session recording encryption key without losing recordings",
+      "docs": "docs/session-recording.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building 0.262: SESSION_RECORDING_KEY is one key; changing it makes every stored recording unreadable. A rotation (a key id in each file, re-encryption or reading with old keys) is not built. Documented in docs/session-recording.md."
+    },
+    {
+      "id": "rec.h264-media-foundation",
+      "area": "remote-access",
+      "title": "Record sessions as H.264 video through Windows Media Foundation",
+      "docs": "docs/session-recording.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "The owner's brief (2026-12-22) makes H.264 a later item: phase 1 is timed JPEG frames with Go's standard library and no new dependency (no ffmpeg)."
+    },
+    {
+      "id": "rec.macos-capture",
+      "area": "remote-access",
+      "title": "Session recording on macOS",
+      "docs": "docs/session-recording.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Windows first (owner, 2026-12-22): the macOS agent has no user-session tray host to show the notice or capture, and screen recording there needs the person's Screen Recording permission."
+    },
+    {
+      "id": "rec.linux-capture",
+      "area": "remote-access",
+      "title": "Session recording on Linux desktops",
+      "docs": "docs/session-recording.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Windows first (owner, 2026-12-22): the Linux agent is read-only with no user-session tray to show the notice, and X11 and Wayland capture differ."
     },
     {
       "id": "ra.browser-remote-desktop",

@@ -21404,6 +21404,99 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§263 Linux reboots and restarts: unknown never reboots, never a node or a container, fixed argv, one in flight (0.261)');
 }
 
+{
+  // §265 (0.262): session recording (rec.*). No notice, no recording; three statements under three prefixes found
+  // only in device-result.ts (and devsig); every segment and end verified under the recording's own key; complete
+  // only when proven (and a database CHECK); encrypted at rest; every playback a grant written with its audit row;
+  // early deletion the Platform Admin's; the sweep never deleting before retention.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const G = 'tools/windows-installer';
+  const dr = read('apps/api/src/actions/device-result.ts');
+  const fmt = strip(read('apps/api/src/session-recordings/recording-format.ts'));
+  const svc = strip(read('apps/api/src/session-recordings/session-recordings.service.ts'));
+  const store = strip(read('apps/api/src/session-recordings/recording-store.ts'));
+  const sql = read('apps/api/prisma/migrations/0210_session_recording/migration.sql');
+  const PFX = ['rem0te-device-recording-start-v1', 'rem0te-device-recording-segment-v1', 'rem0te-device-recording-end-v1'];
+  const others = walk('apps/api/src').concat(walk('apps/web')).filter((f) => !f.endsWith('actions/device-result.ts') && !f.endsWith('lib/docs-content.generated.ts') && PFX.some((p) => read(f).includes(p)));
+  const goOthers = walk(G).filter((f) => f.endsWith('.go') && !f.endsWith('internal/devsig/devsig.go') && PFX.some((p) => read(f).includes(p)));
+  const open = dr.slice(dr.indexOf('export function openRecordingStatement('), dr.indexOf('export function recordingClaimedKey('));
+  check('§265: the three recording prefixes are only in device-result.ts and devsig.go, and a statement is verified under the trusted key, never the key it names',
+    PFX.every((p) => dr.includes(`'${p}\\n'`)) && others.length === 0 && goOthers.length === 0
+      && /RecordingStartPrefix\s+= "rem0te-device-recording-start-v1\\n"/.test(read(`${G}/internal/devsig/devsig.go`))
+      && /if \(env\.data\.key !== trustedKey\) return \{ ok: false, code: 'recording_wrong_key'/.test(open) && /const pub = publicKey\(trustedKey\);/.test(open) && !/publicKey\(env\.data\.key\)/.test(open),
+    [...others, ...goOthers].join(', ') || 'device-result.ts openRecordingStatement');
+  const start = svc.slice(svc.indexOf('  async start('), svc.indexOf('  async segment('));
+  const seg = svc.slice(svc.indexOf('  async segment('), svc.indexOf('  async end('));
+  const end = svc.slice(svc.indexOf('  async end('), svc.indexOf('  private async reach('));
+  check('§265: the start is authenticated by the device secret on the signed channel, names the computer, is fresh, and pins its key on first use in the transaction that audits it',
+    inOrder(start, 'await this.device(body.rustdeskId, body.agentSecret)', 'recordingClaimedKey(body.signed)', "openRecordingStatement('start', body.signed, claimed)", 'parseStart(opened.bytes)',
+      'st.rustdeskId !== d.rustdeskId || st.deviceSecretSha256 !== d.secretSha256', 'START_SKEW_MS', "if (setting.mode === 'off') return { record: false, reason: 'off' };",
+      'if (!this.store.available) return', 'const keyChanged = !!pin && pin.key !== claimed;', 'this.prisma.$transaction(', "action: 'SESSION_RECORDING_KEY_PINNED'", "action: 'SESSION_RECORDING_STARTED'")
+      && /if \(!runsSignedAgent\(ep\)\) throw new ForbiddenException\(\{ code: 'SIGNED_AGENT_REQUIRED'/.test(svc),
+    'session-recordings.service.ts start / device');
+  check('§265: a segment is verified under the recording\'s key, must agree with its body and continue the chain, is refused (never cut) past a limit, and the first failure makes the recording incomplete',
+    inOrder(seg, "openRecordingStatement('segment', signed, rec.deviceKey)", 'parseSegment(opened.bytes)', 'st.recordingId !== rec.id', 'body.length > MAX_SEGMENT_BYTES', 'segmentAgrees(st, body)',
+      'chainVerdict(st, rec, storedAt)', "if (v.kind === 'duplicate')", "if (v.kind !== 'next') return fail(409", 'this.recordingMax', 'this.store.write(', 'where: { id: rec.id, segmentCount: st.seq, lastSha256: st.prevSha256, endedAt: null }')
+      && /await this\.prisma\.sessionRecording\.updateMany\(\{ where: \{ id, state: 'RECORDING' \}, data: \{ state: 'INCOMPLETE', incompleteReason: reason \} \}\);/.test(svc)
+      && inOrder(end, "openRecordingStatement('end', body.signed, rec.deviceKey)", 'parseEnd(opened.bytes)', 'stateAfterEnd(cur, st)', "action: 'SESSION_RECORDING_ENDED'"),
+    'session-recordings.service.ts segment / end');
+  const sae = fmt.slice(fmt.indexOf('export function stateAfterEnd('), fmt.indexOf('export const REASON_WORDS'));
+  check('§265: COMPLETE only when proven: still recording, key unchanged, session_ended, counts and last hash agree, nothing dropped, frames received; a CHECK refuses COMPLETE without a verified end',
+    /if \(r\.state !== 'RECORDING'\) return \{ state: 'INCOMPLETE'/.test(sae) && inOrder(sae, "r.keyChanged ? 'device_key_changed'", "end.reason !== 'session_ended' ? end.reason", "end.segments !== r.segmentCount ? 'end_mismatch'",
+      "end.lastSha256 !== r.lastSha256 ? 'end_mismatch'", "end.dropped > 0 ? 'dropped_frames'", "r.segmentCount === 0 || r.frameCount === 0 ? 'no_frames'")
+      && /CONSTRAINT "SessionRecording_complete_is_proven" CHECK \("state" <> 'COMPLETE' OR \("endVerified" AND NOT "keyChanged" AND "incompleteReason" IS NULL AND "endReason" = 'session_ended'\)\)/.test(sql)
+      && /prevSha256 !== chain\.lastSha256\) return \{ kind: 'conflict', reason: 'chain_broken' \}/.test(fmt),
+    'recording-format.ts stateAfterEnd / chainVerdict; migration 0210');
+  check('§265: segments are AES-256-GCM at rest, bound to recording, position and sha256, read back only if they authenticate and hash; unconfigured means unavailable; the key is checked at boot',
+    /createCipheriv\('aes-256-gcm', this\.key, nonce\)/.test(store) && /return Buffer\.from\(`\$\{recordingId\}:\$\{seq\}:\$\{sha256\}`, 'utf8'\);/.test(store)
+      && /d\.setAuthTag\(tag\);/.test(store) && /if \(sha256Hex\(body\) !== sha256\) throw/.test(store) && /if \(!this\.dir \|\| !ID_RE\.test\(recordingId\)/.test(store)
+      && /const rk = c\[RECORDING_KEY\];/.test(read('apps/api/src/config/secret-rules.ts')) && /SESSION_RECORDING_KEY: z\.string\(\)\.optional\(\)/.test(read('apps/api/src/config/configuration.ts')),
+    'recording-store.ts / secret-rules.ts / configuration.ts');
+  const grant = svc.slice(svc.indexOf('  async grant('), svc.indexOf('  private async liveGrant('));
+  const rd = svc.slice(svc.indexOf('  async readSegment('), svc.indexOf('  async *bundle('));
+  const bd = svc.slice(svc.indexOf('  async *bundle('), svc.indexOf('  async remove('));
+  const rm = svc.slice(svc.indexOf('  async remove('), svc.indexOf('  async forgetKey('));
+  check('§265: watching needs the capability on the computer; every playback and download is a grant written with its audit row; segments and the bundle need a live grant of the reader\'s own; early deletion is the Platform Admin\'s, audited before the files go',
+    /await this\.acl\.assertEndpointCapabilities\(actor, rec\.endpointId, \[CAP\.COMPUTERS_VIEW, CAP\.RECORDINGS_VIEW\]\);/.test(svc)
+      && inOrder(grant, 'await this.reach(actor, id)', 'this.prisma.$transaction(', 'tx.sessionRecordingAccess.create(', "'SESSION_RECORDING_VIEWED' : 'SESSION_RECORDING_DOWNLOADED'")
+      && /a\.userId !== actor\.userId \|\| a\.expiresAt <= now/.test(svc) && inOrder(rd, 'await this.reach(actor, id)', "await this.liveGrant(actor, r, accessId, ['view', 'download'], now)", 'this.store.read(')
+      && inOrder(bd, 'await this.reach(actor, id)', "await this.liveGrant(actor, r, accessId, ['download'], now)")
+      && inOrder(rm, 'await this.reach(actor, id)', 'this.acl.assertPlatformAdmin(actor)', 'why.length < 10', 'this.prisma.$transaction(', "action: 'SESSION_RECORDING_DELETED'", 'await this.removeFiles(r.id)')
+      && /RECORDINGS_VIEW: 'sessions:recordings:view'/.test(read('apps/api/src/rbac/capabilities.ts')) && !/RECORDINGS_VIEW/.test(read('apps/api/src/rbac/capabilities.ts').slice(read('apps/api/src/rbac/capabilities.ts').indexOf('DEFAULT_BUSINESS_USER_CAPABILITIES'), read('apps/api/src/rbac/capabilities.ts').indexOf('CAPABILITY_GROUPS'))),
+    'session-recordings.service.ts reach / grant / readSegment / bundle / remove');
+  const sw = svc.slice(svc.indexOf('  async sweep('));
+  check('§265: the sweep expires only at a recording\'s own retention, audited in the transaction that marks it, then removes files; SESSION_RECORDING_SWEEP=off is exact, exported by run-e2e.sh and in OFF_SWITCHES',
+    /where: \{ expiresAt: \{ lte: now \}, state: \{ notIn: \['EXPIRED', 'DELETED'\] \} \}/.test(sw) && inOrder(sw, 'this.prisma.$transaction(', "data: { state: 'EXPIRED' }", "action: 'SESSION_RECORDING_EXPIRED'", 'await this.removeFiles(r.id)')
+      && !/sessionRecording\.delete(Many)?\(/.test(svc) && /expiresAt: new Date\(startedAt\.getTime\(\) \+ setting\.retentionDays \* 86_400_000\)/.test(start)
+      && /process\.env\.SESSION_RECORDING_SWEEP === 'off'/.test(svc) && /^export SESSION_RECORDING_SWEEP=off$/m.test(read('scripts/run-e2e.sh'))
+      && /name: 'SESSION_RECORDING_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts'))
+      && !/"customerId" TEXT NOT NULL[^;]*REFERENCES "Customer"/.test(sql.slice(sql.indexOf('CREATE TABLE "SessionRecording"'), sql.indexOf('CREATE TABLE "SessionRecordingSegment"'))),
+    'session-recordings.service.ts sweep / run-e2e.sh / posture.ts / migration 0210');
+  const ctl = strip(read(`${G}/internal/recording/controller.go`));
+  const frame = ctl.slice(ctl.indexOf('func (c *Controller) Frame('), ctl.indexOf('func (c *Controller) TrayGone('));
+  const notice = ctl.slice(ctl.indexOf('func (c *Controller) Notice('), ctl.indexOf('func (c *Controller) Frame('));
+  const serve = strip(read(`${G}/internal/tray/serve.go`));
+  const cap = strip(read(`${G}/cmd/rem0te-tray/recording_windows.go`));
+  const capLoop = cap.slice(cap.indexOf('func (a *app) capture('), cap.indexOf('func pixels('));
+  check('§265: no notice, no recording: the host keeps a frame only for the session that showed the notice, with its own clock; a lost tray ends it; the tray checks the notice before every capture and its window ignores WM_CLOSE',
+    /if a == nil \|\| a\.id != recID \|\| a\.phase != phaseRecording \|\| a\.session != session \{\s*return\s*\}/.test(frame) && /now := c\.now\(\)/.test(frame)
+      && /if !console \|\| a\.phase != phaseNotice \{/.test(notice) && /defer c\.Rec\.TrayGone\(s\.ID\)/.test(serve)
+      && inOrder(capLoop, 'if !isVisible(r.hwnd) {', 'tray.RecLost', 'img, err := captureScreen()', 'a.backend.RecFrame(')
+      && /case wmClose:\s*return 0/.test(cap)
+      && /if !visible \{\s*_ = a\.backend\.RecNotice\(ctx, req\.ID, tray\.RecCannotShow/.test(cap),
+    'internal/recording/controller.go / internal/tray/serve.go / cmd/rem0te-tray/recording_windows.go');
+  const md = read('docs/security-invariants.md');
+  const lab = read('.github/workflows/lab-windows.yml');
+  check('§265: CI runs unit-session-recording and the Go tests; run-e2e.sh runs session-recording; lab-windows.yml has the recording job; the docs say no real Windows computer has recorded',
+    /run: node apps\/api\/scripts\/unit-session-recording\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssession-recording\s/.test(read('scripts/run-e2e.sh'))
+      && /agent-lab-windows-recording:/.test(lab) && /-run '\^TestLabRecordingCaptureAndNotice\$' \.\/cmd\/rem0te-tray\//.test(lab) && /^\/\/go:build windows && labwindows$/m.test(read(`${G}/cmd/rem0te-tray/lab_recording_windows_test.go`))
+      && /func TestRecordingWholeChain\(/.test(read(`${G}/internal/recording/recording_test.go`)) && /func TestRecordingThroughTheHost\(/.test(read(`${G}/internal/tray/recording_test.go`))
+      && md.includes('§265 (0.262)') && md.slice(md.indexOf('§265 (0.262)'), md.indexOf('§265 (0.262)') + 7000).includes('**No real Windows computer has captured a frame or shown the notice; the lab job that would (`agent-lab-windows-recording`) is written and has not run.**'),
+    'ci.yml / run-e2e.sh / lab-windows.yml / docs');
+  console.log('\n§265 Session recording: no notice no recording, signed hash chain, complete only when proven, encrypted, every playback audited (0.262)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

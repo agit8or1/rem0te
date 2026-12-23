@@ -12,6 +12,8 @@ import { SessionStatusBadge } from '@/components/sessions/session-status-badge';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate, formatDuration } from '@/lib/utils';
 import { AccessReviewPanel, type AccessReview } from './access-review-panel';
+import { DeviceRecordingsSection } from './recordings-section';
+import { CAP, usePermissions } from '@/lib/auth';
 
 /**
  * What has happened on this computer and who can reach it: remote sessions,
@@ -451,16 +453,21 @@ export function DeviceHistoryTab({
 }) {
   const timeline = useTimelineStatus(endpointId);
   const summaryShown = showAiSummary(timeline.data, aiTimeline);
+  // 0.262 (§265): recordings only for a viewer who may watch them; nothing is drawn otherwise.
+  const { can } = usePermissions();
+  const recordings = can(CAP.RECORDINGS_VIEW);
   return (
     <div className="space-y-4" data-testid="device-history">
       <nav className="flex flex-wrap gap-3 text-xs text-muted-foreground" aria-label="On this tab">
         <a className="hover:text-foreground underline-offset-2 hover:underline" href="#history-sessions">Remote sessions</a>
+        {recordings && <a className="hover:text-foreground underline-offset-2 hover:underline" href="#history-recordings">Session recordings</a>}
         <a className="hover:text-foreground underline-offset-2 hover:underline" href="#history-notes">Notes</a>
         {summaryShown && <a className="hover:text-foreground underline-offset-2 hover:underline" href="#history-ai-summary">AI summary</a>}
         <a className="hover:text-foreground underline-offset-2 hover:underline" href="#history-tray">Tray</a>
         {review && <a className="hover:text-foreground underline-offset-2 hover:underline" href="#history-access">Who can connect</a>}
       </nav>
       <Sessions sessions={sessions} />
+      {recordings && <DeviceRecordingsSection endpointId={endpointId} />}
       <Notes endpointId={endpointId} />
       <AiSummary endpointId={endpointId} stored={aiTimeline} />
       <TrayHistory endpointId={endpointId} />

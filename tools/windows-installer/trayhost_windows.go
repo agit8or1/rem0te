@@ -22,6 +22,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,7 +39,9 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
+	"github.com/agit8or1/rem0te/windows-installer/internal/devsig"
 	"github.com/agit8or1/rem0te/windows-installer/internal/flock"
+	"github.com/agit8or1/rem0te/windows-installer/internal/recording"
 	"github.com/agit8or1/rem0te/windows-installer/internal/tray"
 	"github.com/agit8or1/rem0te/windows-installer/internal/trust"
 )
@@ -134,6 +138,19 @@ func cmdTrayHost(args []string) int {
 		},
 	}
 	h := &trayHost{paths: paths, core: core, traySum: traySum, secret: secret, logf: say, sessions: map[uint32]*hostSession{}}
+	// 0.262 (§265): session recording. The device key signs every segment;
+	// without it nothing is recorded (and the portal shows no recording).
+	if key, err := devsig.Load(paths.StateDir); err != nil {
+		say("tray-host: the device key could not be read, so sessions are not recorded: %v", err)
+	} else {
+		sum := sha256.Sum256([]byte(secret))
+		h.rec = &recording.Controller{
+			API: &recording.HTTPClient{Base: "https://" + portal + "/api/v1", RustdeskID: rid, Secret: secret},
+			Key: key, RustdeskID: rid, SecretSHA256: hex.EncodeToString(sum[:]), Version: agentVersion(paths), Logf: say,
+		}
+		core.Rec = tray.RecAdapter{C: h.rec}
+		h.remote = wa.RemoteSessions
+	}
 	exit := h.run()
 	relaunch = exit.Relaunch()
 	return 0
@@ -285,6 +302,30 @@ type trayHost struct {
 	logf     func(string, ...any)
 	mu       sync.Mutex
 	sessions map[uint32]*hostSession
+	// rec (0.262, §265): the session recording controller, nil without a
+	// device key; remote counts incoming RustDesk sessions.
+	rec    *recording.Controller
+	remote func() (int, error)
+}
+
+// recordingLoop asks the controller every three seconds whether to start,
+// keep or end a recording, from the number of incoming RustDesk sessions and
+// the recording setting the portal last named.
+func (h *trayHost) recordingLoop(ctx context.Context) {
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		n, err := h.remote()
+		if err != nil {
+			n = -1
+		}
+		h.rec.Poll(ctx, n, recording.Policy(h.core.RecPolicy()))
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 const noSession = 0xFFFFFFFF
@@ -298,6 +339,18 @@ func (h *trayHost) run() tray.HostExit {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	h.logf("tray-host: started")
+	if h.rec != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		go h.recordingLoop(ctx)
+		defer func() {
+			cancel()
+			// A recording in progress ends (host_stopping) and its last
+			// segments are sent before this host leaves, for up to 30 s.
+			sctx, scancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer scancel()
+			h.rec.Stop(sctx)
+		}()
+	}
 	for {
 		if time.Since(started) > hostLifetime {
 			h.logf("tray-host: lifetime reached; starting a fresh host")

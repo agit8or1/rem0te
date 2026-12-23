@@ -202,3 +202,41 @@ export function openLinuxRebootCheck(blob: unknown, trustedKey: string): OpenedC
   if (!ok) return { ok: false, code: 'check_signature_invalid', message: 'The check\'s signature does not verify under this device\'s key.' };
   return { ok: true, bytes };
 }
+
+/**
+ * 0.262 (§265): session recording's three statements, signed with the same
+ * device key and envelope as everything above, each under a prefix of its own
+ * (devsig.RecordingStartPrefix, RecordingSegmentPrefix, RecordingEndPrefix):
+ * a start can never be read as a segment or an end, nor any of them as a
+ * result or a scan. session-recordings/recording-format.ts parses the bytes.
+ */
+const RECORDING_PREFIX = {
+  start: 'rem0te-device-recording-start-v1\n',
+  segment: 'rem0te-device-recording-segment-v1\n',
+  end: 'rem0te-device-recording-end-v1\n',
+} as const;
+export type RecordingStatementKind = keyof typeof RECORDING_PREFIX;
+
+export type OpenedRecording = { ok: true; bytes: Buffer; key: string } | { ok: false; code: 'recording_signature_invalid' | 'recording_wrong_key'; message: string };
+
+/**
+ * Verify a recording statement under `trustedKey` and return the exact bytes
+ * signed. The key the envelope names is never trusted for itself: another
+ * key is `recording_wrong_key`.
+ */
+export function openRecordingStatement(kind: RecordingStatementKind, blob: unknown, trustedKey: string): OpenedRecording {
+  const env = DeviceSigned.safeParse(blob);
+  if (!env.success) return { ok: false, code: 'recording_signature_invalid', message: 'The recording statement\'s signature is not a device signature.' };
+  if (env.data.key !== trustedKey) return { ok: false, code: 'recording_wrong_key', message: 'The recording statement is signed by a key other than the one this recording started with.' };
+  const pub = publicKey(trustedKey);
+  const bytes = Buffer.from(env.data.statement, 'base64');
+  const ok = !!pub && edVerify(null, Buffer.concat([Buffer.from(RECORDING_PREFIX[kind], 'utf8'), bytes]), pub, Buffer.from(env.data.sig, 'base64'));
+  if (!ok) return { ok: false, code: 'recording_signature_invalid', message: 'The recording statement\'s signature does not verify under this device\'s key.' };
+  return { ok: true, bytes, key: trustedKey };
+}
+
+/** The key a recording statement's envelope names, when well formed: a candidate only, checked against the pin and then verified with openRecordingStatement. */
+export function recordingClaimedKey(blob: unknown): string | null {
+  const env = DeviceSigned.safeParse(blob);
+  return env.success ? env.data.key : null;
+}

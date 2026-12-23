@@ -249,6 +249,10 @@ jobs:
         run: |
           node apps/web/scripts/unit-nav-model.mjs
           node apps/api/scripts/unit-navigation.mjs
+      # Session recording's console (0.262, §265): the segment parser the
+      # player uses, the state words, durations and the settings card's rules.
+      - name: Session recording console tests
+        run: node --experimental-strip-types --no-warnings apps/web/scripts/unit-session-recordings.mjs
 
       # The console's words (0.87.1, UX P1-1): every text a person reads says
       # "customer" and "device", never "business", "computer" or "endpoint",
@@ -433,6 +437,15 @@ jobs:
       # site concurrency, redundancy groups and per-distribution manifests.
       - name: Linux reboot tests
         run: node apps/api/scripts/unit-linux-reboot.mjs
+      # Session recording (0.262, §265): the segment format, the chain, the
+      # end deciding complete only when proven, the setting's bounds and the
+      # unattended rule, domain-separated statements under the trusted key,
+      # the Go agent's own vector (internal/recording/testdata/vector.json)
+      # verified with the portal's code, the encrypted store (another key, a
+      # flipped bit, a copied file refused), SESSION_RECORDING_KEY's rule and
+      # the capability's defaults.
+      - name: Session recording tests
+        run: node apps/api/scripts/unit-session-recording.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -2070,6 +2083,15 @@ jobs:
       # (internal/action/linuxreboot_test.go); the fixed argv for shutdown,
       # systemctl, loginctl and who over transcribed fixtures
       # (internal/linuxpkg/sysops_test.go).
+      # And session recording (0.262, §265): the segment container, the
+      # chain and the three signed statements, the host's controller (no
+      # notice no recording, a lost notice, a stalled capture, a refused
+      # segment, a backlog stopping rather than dropping, one ask per run of
+      # sessions), the upload client, and the vector the portal verifies
+      # (internal/recording/recording_test.go); the recnotice and recframe
+      # frames, the notice's words, the frame filter and the round trip
+      # through the host (internal/tray/recording_test.go). The capture and
+      # the notice window are Windows-only and run in lab-windows.yml.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

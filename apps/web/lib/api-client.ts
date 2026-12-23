@@ -860,6 +860,36 @@ export const chatRecordingApi = {
   setPlatform: (recording: boolean) => api.put('/chat-recording/platform', { recording }),
 };
 
+/**
+ * 0.262 (§265): session recordings — timed JPEG still frames the signed
+ * Windows agent records on the device (not video, no audio). Watching needs
+ * sessions:recordings:view; every playback and download starts with a grant
+ * (POST …/playback), which writes its audit row, and segments and the
+ * evidence bundle are read only with that grant's id.
+ */
+export const sessionRecordingsApi = {
+  list: (params: { businessId?: string; endpointId?: string; state?: string; take?: number }) =>
+    api.get('/session-recordings', { params: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')) }),
+  get: (id: string) => api.get(`/session-recordings/${encodeURIComponent(id)}`),
+  playback: (id: string, kind: 'view' | 'download') => api.post(`/session-recordings/${encodeURIComponent(id)}/playback`, { kind }),
+  /** One segment's bytes ("R0SEG1\n" then frames), read with a live grant. */
+  segment: (id: string, seq: number, access: string, signal?: AbortSignal) =>
+    api.get<ArrayBuffer>(`/session-recordings/${encodeURIComponent(id)}/segments/${seq}`, { params: { access }, responseType: 'arraybuffer', signal }),
+  /** The evidence bundle's address: the browser downloads it itself (it can be large). */
+  downloadUrl: (id: string, access: string) => `${BASE_URL}/session-recordings/${encodeURIComponent(id)}/download?access=${encodeURIComponent(access)}`,
+  remove: (id: string, reason: string) => api.delete(`/session-recordings/${encodeURIComponent(id)}`, { data: { reason } }),
+  deviceKey: (endpointId: string) => api.get(`/session-recordings/devices/${encodeURIComponent(endpointId)}/key`),
+  forgetKey: (endpointId: string) => api.post(`/session-recordings/devices/${encodeURIComponent(endpointId)}/forget-key`, {}),
+};
+
+export const sessionRecordingSettingsApi = {
+  get: (businessId?: string) => api.get('/session-recording-settings', { params: businessId ? { businessId } : {} }),
+  /** null: the customer has no setting of its own and the MSP's default applies. */
+  setBusiness: (businessId: string, setting: { mode: string; retentionDays: number; fps: number } | null) =>
+    api.put('/session-recording-settings', { businessId, setting }),
+  setDefault: (setting: { mode: string; retentionDays: number; fps: number }) => api.put('/session-recording-settings/default', setting),
+};
+
 // 0.49: which functions ask "confirm it is you" (Settings → Confirm it is you).
 // The catalog comes from the API; the console keeps no copy of it.
 export const confirmPolicyApi = {

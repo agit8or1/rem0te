@@ -16,6 +16,7 @@ import { EnrollmentService } from '../enrollment/enrollment.service';
 import { SupportRequestsService } from '../support-requests/support-requests.service';
 import { PsaService } from '../psa/psa.service';
 import { UserNoticeService } from '../patching/user-notice.service';
+import { SessionRecordingsService } from '../session-recordings/session-recordings.service';
 import { runsSignedAgent } from '../common/agent-identity';
 import {
   CODE_TTL_MS, MAX_CODES_PER_10_MIN, SELF_HELP_OUTCOMES, SELF_HELP_PER_HOUR, accent, detailLines, hashMatches, newSecret,
@@ -86,6 +87,8 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
     private readonly support: SupportRequestsService,
     private readonly psa: PsaService,
     private readonly notices: UserNoticeService,
+    // 0.262 (§265): the recording setting the signed tray host records under.
+    private readonly recordings: SessionRecordingsService,
   ) {}
 
   onModuleInit() {
@@ -257,13 +260,15 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
   async status(dev: TrayDevice, body: { delivered?: unknown; localUser?: unknown }) {
     const localUser = this.userOf(dev, body.localUser);
     const ep = await this.context(dev);
-    const [chat, contained, recordNew, supportRequests, notice] = await Promise.all([
+    const [chat, contained, recordNew, supportRequests, notice, recordingMode] = await Promise.all([
       this.chat.forTray(dev.endpointId, body.delivered),
       this.pauses(dev.customerId),
       this.chat.recordingFor(ep.customer?.chatRecording),
       this.psa.trayOffered(dev.customerId),
       // 0.253 (§254): a patch notice for the person at the device, only to a named Windows account.
       this.notices.forTray(dev.endpointId, localUser),
+      // 0.262 (§265): only the signed agent records; off unless this server can keep recordings.
+      dev.via === 'signed' ? this.recordings.modeForTray(dev.customerId) : Promise.resolve('off' as const),
     ]);
     const c = chat?.conversation;
     // 0.185 (§175): a chat is shown only to a known account, and only to its
@@ -298,6 +303,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
       // it learns of a new chat from the heartbeat's signal file.
       // 0.253 (§254): an open notice is asked about every minute, so its answer lands inside the round.
       notice,
+      sessionRecording: { mode: recordingMode },
       pollSeconds: c ? 10 : notice ? 60 : 600,
     };
   }

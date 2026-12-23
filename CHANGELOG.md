@@ -5,6 +5,87 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.262.0] — 2026-12-22 · *Witness*
+
+**Session recording (§265). The signed Windows agent can record the screen of a computer while someone is connected to it with RustDesk. It is off by default; a customer's Business Owner or the MSP turns it on for all sessions or unattended ones only, kept 90 days by default. The person at the computer sees "This session is being recorded" for the whole recording, and if that notice cannot be shown nothing is recorded. A recording is timed JPEG still frames (1 to 5 a second), not video and without audio. Segments are hashed, chained and signed with the device key, verified by the server, and encrypted at rest; a recording is complete only when every piece of that evidence agrees. Watching needs the new *View session recordings* permission, and every playback and download is audited. Nothing here has run on a real Windows computer yet.**
+
+The owner asked for session video recording on 2026-12-22 and chose all four recommended options: capture on the device by the signed Windows agent, off by default per customer, a notice at the computer that cannot be dismissed into "not recording", and a new permission held by the MSP and Business Owners.
+
+### Why on the device
+
+RustDesk is end-to-end encrypted, so the server sees only ciphertext and cannot record. The technician's own RustDesk client can record, but that is under the technician's control and is weak evidence, so it is not used. RustDesk is not modified (AGPL; the owner's licence policy).
+
+### What the audit found, and how recording uses it
+
+- RustDesk starts one `rustdesk.exe --cm` connection manager per incoming session. The heartbeat already reports that count (`rustdeskSessions`), and the signed agent's Go code already counts the same processes.
+- The agent's service runs as SYSTEM in session 0 and cannot see the desktop. The tray in each signed-in session already captures the screen for support requests (GDI), and talks to the SYSTEM tray host over ACL'd named pipes.
+- Each signed agent already has an Ed25519 device key (`devsig`).
+
+So the SYSTEM tray host checks the count every 3 seconds. When someone connects and the customer's setting (named in the tray status) is not off, it signs a start statement and asks the portal, which decides: the setting, *unattended only* (every session except one started from a support request the person at the computer opened), storage and quota. The tray in the console session shows the notice and, only while the notice is on screen, captures frames and hands them to the host. The host keeps them with its own clock, seals 30-second segments, hashes, chains, signs and uploads them with the device secret.
+
+### The notice fails closed
+
+The host keeps no frame until the tray says the notice window is on screen. The window is topmost, has no close button and ignores `WM_CLOSE`. The tray checks it is still visible before every capture; if it is not, recording stops (`notice_lost`). No tray, nobody signed in, or a window that cannot be created means nothing is recorded (`notice_unavailable`, within 30 seconds). A tray disconnecting ends the recording. The standard agent records nothing.
+
+### Complete only when proven
+
+Start, segment and end statements are signed under three prefixes of their own, in `actions/device-result.ts` and `internal/devsig` only. The start's key is pinned for the computer on first use (audited); a start under another key is kept but can never be complete. Every segment must verify under the recording's key, agree with its body (size, sha256, frames, span) and chain to the one before. A gap, a break, a conflicting repeat, a failed verification or a size limit is refused, never cut, and the recording becomes *Incomplete* with its first reason. *Complete* needs a verified end statement that says the session ended and agrees with the count and last hash, with nothing dropped; a database CHECK backs that up. A computer silent for 15 minutes without an end is `no_end`.
+
+### Storage, retention, settings
+
+- Encrypted at rest with AES-256-GCM under `SESSION_RECORDING_KEY` (64 hex, distinct from every other secret, checked at boot), files under `SESSION_RECORDING_DIR`, bound to recording, position and sha256. Without both, recording is unavailable and cannot be turned on. **Losing the key makes every recording unreadable**; rotation is not built (`rec.key-rotation`).
+- Limits: 4 MiB a segment, `SESSION_RECORDING_MAX_BYTES` (2 GiB) a recording, `SESSION_RECORDING_CUSTOMER_MAX_BYTES` (50 GiB) a customer.
+- The sweep (`SESSION_RECORDING_SWEEP`; never `off` in production, added to CLAUDE.md's list and to §84's `OFF_SWITCHES`) expires recordings at their own retention with `SESSION_RECORDING_EXPIRED`, then removes the files. Turning recording off or removing a customer or computer deletes nothing already recorded.
+- Settings: off by default; *all* or *unattended only*; 7 to 400 days (90 by default); 1 to 5 frames a second. A customer's own by its Business Owner or the MSP, the MSP's default by a Platform Admin; audited before and after. No step-up key is named.
+
+### Watching
+
+*View session recordings* (`sessions:recordings:view`): Business Owners and Platform Admins hold it; a Business User or technician only when granted; no preset produces it. It works with `computers:view` on the recording's computer. Opening the player or downloading the evidence bundle writes a one-hour grant together with `SESSION_RECORDING_VIEWED` or `SESSION_RECORDING_DOWNLOADED`; segments are served only with a live grant of the reader's own. Early deletion is the Platform Admin's alone, with a reason, audited before the files go.
+
+### The console
+
+- **Remote support → Session recordings** (`/sessions/recordings`, a tab of Sessions, shown with the permission): every recording you can watch, each state in words (*Recording*, *Complete*, *Incomplete* with its reason, *Expired*, *Deleted*).
+- A **Session recordings** card on the device's **History** tab, with the pinned recording key and *Forget key…* for a Business Owner or the MSP.
+- The **player** (`/sessions/recordings/<id>`) parses the segments in the browser and plays the frames at their times, labelled "not video; no audio"; it shows what the chain proves and offers *Download evidence* and, for a Platform Admin, *Delete…* with a reason. A segment that cannot be read is said in words; the rest still play.
+- **Settings → General → Session recording**: a customer's own setting or the MSP default; when storage is not configured the controls stay with the server's reason.
+- A paragraph on `/help`; the docs page `docs/session-recording.md`. The browser suite's new section found and fixed four accessibility and layout faults on these pages, and one already in the access-review panel (its table now scrolls in a `ScrollRegion`).
+
+### Owner decisions (accepted 2026-12-22, as built)
+
+1. "Unattended" as built: every session except one from the person's own support request.
+2. Recordings outliving a customer's or computer's removal until their retention ends.
+3. Early deletion by the Platform Admin only.
+4. A changed device key still records, marked incomplete.
+
+### Database
+
+Migration `0210_session_recording` (additive): five tables, three `PlatformSettings` columns with CHECKs, ten audit actions. The number is a placeholder for the integrator.
+
+### Disclosed list changes
+
+- The reviewed route lists (`common/route-access.ts`) gain `SessionRecordingDeviceController` (public, `device`) and `SessionRecordingSettingsController` (in-handler).
+- §84's `OFF_SWITCHES` gains `SESSION_RECORDING_SWEEP`; `run-e2e.sh` exports it off, and `e2e-ui.mjs` sets it off.
+- `config/secret-rules.ts` gains the `SESSION_RECORDING_KEY` rule.
+- `e2e-route-object-scope.mjs` gains the recording fixture and two `NO_POSITIVE` entries (segments and the bundle need a grant).
+- No validator, check or threshold was loosened.
+
+### Tests
+
+- Go (`-race`): `internal/recording` (segment container, decode refusals, the whole chain, no notice no recording, cannot show, tray gone, stall, policy off, portal declines, refused segment, backlog, stop, the HTTP client, the vector), `internal/tray` (frames, state, words, frame filter, encoder, the round trip through the host with the real controller), `internal/devsig`, `cmd/rem0te-tray`: all pass. `GOOS=windows go vet` (with and without `labwindows`) clean.
+- `unit-session-recording.mjs`: 64 passed, 0 failed (it verifies the Go agent's own vector).
+- `unit-session-recordings.mjs` (web): 39 passed, 0 failed.
+- `e2e-session-recording.mjs` (scratch database, simulated agent): 79 passed, 0 failed.
+- `e2e-route-object-scope.mjs`: covers the new routes (the bodies for 0.253/0.255's `curated-install` and `user-notice`, added here first, moved into 0.261.0 at integration).
+- `e2e-tray.mjs` 165/0, `e2e-route-access.mjs` 34/0.
+- Browser suite (`e2e-ui.mjs`, scratch database, webpack build): 6296 passed, 0 failed, axe on every view.
+- **NOT RUN:** the Turbopack `next build` (it refuses the worktree's shared `node_modules`; `next build --webpack` passed); the full `run-e2e.sh`; workspace-wide `pnpm lint` (only the changed web files were linted); the lab job `agent-lab-windows-recording` (written, needs a Windows runner). No real Windows computer has recorded anything.
+
+Fixed at integration (found by per-commit CI): the segment store's AES-256-GCM decipher now fixes the tag at 16 bytes (`authTagLength: 16`), as every other decipher in the API does; `unit-security-scans.mjs` (CI) refuses one that does not. The stored tag was already sliced at 16 bytes, so no recording reads differently. The delete reason's control-character strip carries the repository's `no-control-regex` exemption comment, which API lint required.
+
+Roadmap: `ra.session-recording` (substantial, automated), `rec.windows-capture` (new, complete, untested), `rec.recording-notice` (new, complete, automated), `rec.segment-chain-signing` (new, complete, automated), `rec.server-ingest-verification` (new, complete, automated), `rec.encrypted-storage` (new, complete, automated), `rec.retention-sweep` (new, complete, automated), `rec.customer-setting` (new, complete, automated), `rec.audited-playback` (new, complete, automated), `rec.console` (new, complete, automated), `rec.real-windows-validation` (new, not started), `rec.key-rotation` (new, not started), `rec.h264-media-foundation` (new, future), `rec.macos-capture` (new, future), `rec.linux-capture` (new, future)
+
+---
+
 ## [0.261.0] — 2026-12-21 · *Plumb*
 
 **Linux reboots, service restarts and deployment rings, part F of batch 11 of the Linux patch-management programme (§263).** The Linux management worker gains its first two actions that change anything other than packages: `linux.services.restart@1` and `linux.reboot@1`. Every reboot is checked after it comes back. The existing deployment rings now carry Linux computers.

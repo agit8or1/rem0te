@@ -787,6 +787,14 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       unsuppress: 'service',
     },
   },
+  SessionRecordingSettingsController: {
+    why: '0.262 (§265): SessionRecordingsService reads the setting in the caller\'s own business (resolveScope); a customer\'s own setting is changed only by its Business Owner or the MSP (requireScope, then the owner check), and the MSP\'s default only by a Platform Admin (assertPlatformAdmin).',
+    routes: {
+      get: 'service',
+      put: 'service',
+      putDefault: 'platform-admin',
+    },
+  },
   SsoAdminController: {
     why: 'SsoService asserts Platform Admin (listProviders) before every change (§72).',
     routes: {
@@ -1056,6 +1064,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
   RevocationRelayController: {
     why: 'Relays the approval signer\'s signed revocation statement, which the agent verifies itself (§52).',
     routes: { revocations: 'anonymous' },
+  },
+  SessionRecordingDeviceController: {
+    why: '0.262 (§265): the signed agent\'s session recording: the device secret authenticates a computer on the signed channel, the start statement must name it, and every segment and the end must verify under the key its recording started with, for a recording of that computer.',
+    routes: { start: 'device', segment: 'device', end: 'device' },
   },
   SessionsController: {
     why: 'The Connect script\'s telemetry carries the session\'s own token; an unknown token records nothing.',
