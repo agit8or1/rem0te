@@ -1,0 +1,18 @@
+{
+  "_comment": "0.268 (§271): one escrow sealed by localadmin.go's SealToEscrow to the X25519 key whose 32 bytes are SHA-256 of seedLabel, opened by the Go test (TestEscrowVectorOpens) and the portal's unit test (unit-local-admin.mjs), so the two implementations cannot drift apart. Test values only.",
+  "account": "rem0te-admin",
+  "endpointId": "ep-vector-0001",
+  "escrow": {
+    "schema": "rem0te-laps-escrow/1",
+    "kid": "4a92d672e6b750cc",
+    "epk": "azb4YsrSrRP2anqBN9qLeOkIlca6esOfW8WN1-CMNz8",
+    "nonce": "oxwBb3PvE3KURn3w",
+    "ct": "bQHvgwjQOxz5M713nk9p_Ke5tWV5SxbZWTTwnpC33d4u",
+    "commitSalt": "304999dbd437ead41ea43992bf10e02d",
+    "commitment": "f55e683f4e225211cce052ae608bc7d67c3962b1be31e896f1cc9311689c2dca"
+  },
+  "expected": "Vector#Test-2026x",
+  "jobId": "4c41505376656374f00000000000000a",
+  "kid": "4a92d672e6b750cc",
+  "seedLabel": "rem0te-laps-test-vector-v1"
+}

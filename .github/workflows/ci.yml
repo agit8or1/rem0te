@@ -1023,6 +1023,14 @@ jobs:
       - name: Disk forecast tests
         run: node apps/api/scripts/unit-disk-forecast.mjs
 
+      # 0.270 (§273): basic network monitoring — the SSRF guard (metadata and
+      # link-local never, private only inside the Platform Admin's allowlist),
+      # the SNMP codec (RFC 3414 key vector, hand-assembled BER, v3 auth and
+      # AES), ping's fixed argv, the HTTP and SNMP judgements, thresholds and
+      # recovery (unknown never counts), and TCP/HTTP probes on loopback only.
+      - name: Network monitor tests
+        run: node apps/api/scripts/unit-network-monitors.mjs
+
       # Security policy lifecycle (0.142, §134): scheduled start and expiry
       # of assignments (decided from dates on every read, bounded, history
       # kept, 0131), grouped drift alerts (opt-in, unknown never raises or
@@ -1326,6 +1334,24 @@ jobs:
       # the values and the restore a recorded run offers.
       - name: Removable storage tests
         run: node apps/api/scripts/unit-removable-storage.mjs
+
+      # Local administrator passwords (0.268, §271): the catalog entry (never
+      # direct, two approvers), the closed parameters against the agent's Go
+      # source, the escrow vector the agent sealed opening here and nothing
+      # else opening it, the strict result (no password field), the refusal
+      # words, the confirm keys and the reveal capability (no preset), the
+      # policy's closed values, when a rotation is due, and the LAPS reading.
+      - name: Local administrator password tests
+        run: node apps/api/scripts/unit-local-admin.mjs
+
+      # Application control (0.269, §272): the two catalog entries and their
+      # closed parameters (rule rows of three kinds, the composed policy's
+      # hash, the default rules, no free-form XML), the agent's vocabulary
+      # character for character, the refusal words against the agent's, the
+      # confirm keys, app_control_audit's sanitiser and its PowerShell inside
+      # §86's guard, who sets AppLocker, the events and enforcement readiness.
+      - name: Application control tests
+        run: node apps/api/scripts/unit-app-control.mjs
 
       # Headless Linux enrolment and the Linux management worker (0.256,
       # §258): the management ID's pattern and the one-name rule, the plan
@@ -2083,6 +2109,12 @@ jobs:
       # installed, ambiguous, not an update, direct) running nothing, and
       # "succeeded" only when DISM's fresh list no longer shows the package
       # (internal/action/updateuninstall_test.go).
+      # And application control (0.269, §272): the strict XML allowlist
+      # against the portal's own compositions and hostile policies, the hash
+      # and length, every refusal (an MDM, a domain GPO, someone else's rules,
+      # a changed policy, enforcement of anything but the audited policy)
+      # applying nothing, read-back, the previous policy put back, and the
+      # Application Identity service (internal/action/applocker_test.go).
       # And the Linux package library (0.257, §259; batch 11 wires it into
       # the Linux management worker's actions): dpkg, rpm and apk version
       # comparison against Rem0te's own rule-derived vectors
@@ -2131,6 +2163,12 @@ jobs:
       # "succeeded" only when every value reads back as written, a failed
       # write put back, and a restore of the recorded values
       # (internal/action/removablestorage_test.go).
+      # And (0.268, §271) windows.localadmin.rotate@1: the closed parameters,
+      # the password drawn with every class, the escrow round trip bound to
+      # job, device, account and key (and the shared vector the portal opens
+      # too), Windows LAPS and unknown refused before anything, the account
+      # rules, the logon check's outcomes, never direct, and an interruption
+      # reporting the kept ciphertext (internal/action/localadmin_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

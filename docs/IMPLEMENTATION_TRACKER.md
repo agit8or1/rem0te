@@ -268,7 +268,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 6: monitoring and automation
 
-41 capabilities. Development 79%, automated 93%, real device 28%, production 22%.
+41 capabilities. Development 84%, automated 98%, real device 28%, production 22%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -286,8 +286,8 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Monitoring | update compliance | Validated on real machines | yes | yes | roadmap: mon.updates (windows validated/production), pm.scan, pm.os-servicing-visible; apps/api/src/monitoring/engine.ts UPDATES_MISSING, UPDATE_FAILED |  |
 | Monitoring | application health | Partial | yes | no | roadmap: mon.events-services; apps/api/src/monitoring/engine.ts MONITOR_KINDS (no PROCESS, HTTP or port-check kind) |  |
 | Monitoring | hardware health | Partial | yes | no | roadmap: mon.posture (future: SMART, battery), in.warranty (automated); apps/api/src/monitoring/classify.ts disk-52-smart-predicted-failure | Real hardware with failing components; vendor warranty accounts. |
-| Monitoring | SNMP | Planned | no | no | grep: no SNMP in apps/api/src, tools/; roadmap: mon.snmp-network (not started; "Network monitoring" from 0.265) | Network devices to test against. |
-| Monitoring | network device availability | Planned | no | no | grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring; roadmap: mon.snmp-network (not started) | Lab network devices. |
+| Monitoring | SNMP | Simulated only | yes | no | roadmap: mon.snmp-network (substantial, automated); apps/api/src/network-monitors/snmp.ts v2c and v3 (SHA-1/SHA-256, AES-128) GET | Network devices to test against (mon.network-lab). |
+| Monitoring | network device availability | Simulated only | yes | no | roadmap: mon.snmp-network; apps/api/src/network-monitors/probes.ts ping, TCP, HTTP(S) | Lab network devices (mon.network-lab). |
 | Monitoring | internet connectivity | Partial | yes | no | roadmap: dm.diagnostics-palette; apps/api/src/public/windows-script.ts palette dns_lookup, tcp_port, route_table |  |
 | Monitoring | alert dependencies | Partial | yes | no | apps/api/src/monitoring/monitoring.service.ts ~921-955 SITE_OUTAGE parentId adoption; roadmap: none dedicated (perf.alert-delete-cost mentions parentId) |  |
 | Monitoring | maintenance suppression | Simulated only | yes | no | apps/api/src/monitoring/monitoring.service.ts MonitorSuppression ~985-1006; roadmap: pm.blackout (automated) covers patching; no dedicated monitoring item |  |
@@ -316,7 +316,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 7: endpoint security
 
-21 capabilities. Development 76%, automated 95%, real device 26%, production 5%.
+21 capabilities. Development 83%, automated 100%, real device 26%, production 5%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -326,9 +326,9 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Endpoint security | BitLocker | Partial | yes | yes | apps/api/src/security-center/controls.ts win.bitlocker.os_volume; roadmap: sec.assessment-windows, sec.enforcement (future), sec.local-admin-passwords (future, escrow design) | Real desktops with TPM-protected BitLocker. |
 | Endpoint security | encryption compliance | Simulated only | yes | partly | apps/api/src/security-center/controls.ts win.bitlocker.os_volume, mac.filevault.enabled, linux.disk.root_encrypted; roadmap: sec.policy-engine, sec.posix-lab | Real encrypted Macs/Linux hosts. |
 | Endpoint security | local admin reporting | Validated on real machines | yes | yes | apps/api/src/security-center/controls.ts win.admins.count, mac.admins.count, linux.admins.count; roadmap: sec.posix-admin-group-complete (automated), sec.posix-admin-count-real-hosts (not_started) | Real Mac and Linux hosts. |
-| Endpoint security | Windows LAPS | Planned | no | no | roadmap: sec.local-admin-passwords (not_started, future: owner decision D4); grep: no LAPS read in apps/api/src | Owner decision D4. |
+| Endpoint security | Windows LAPS | Simulated only | yes | no | roadmap: sec.local-admin-passwords (complete, automated, 0.268), sec.local-admin-passwords-windows-validation (partial, not run); tools/windows-installer/internal/action/localadmin_test.go, apps/api/scripts/unit-local-admin.mjs, apps/api/scripts/e2e-local-admin.mjs | A Windows lab computer, and one Windows LAPS manages (sec.local-admin-passwords-windows-validation). |
 | Endpoint security | removable storage policies | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.removable_storage.write_denied | No real Windows run yet (sec.removable-storage-windows-validation, sec.device-control-windows-validation) |
-| Endpoint security | app allow/block | Partial | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.app_control.enforced | Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation) |
+| Endpoint security | app allow/block | Simulated only | yes | no | apps/api/src/public/windows-script.ts (Get-Rem0tePalDeviceControl, 0.243); apps/api/src/security-center/controls.ts win.app_control.enforced | No real Windows run yet (sec.application-control-windows-validation, sec.device-control-windows-validation) |
 | Endpoint security | OS lifecycle reporting | Partial | yes | no | roadmap: pm.os-servicing-visible (complete/automated/none); apps/api/src/patching/os-servicing.ts; diagnostics-catalog/interpret.ts OS_SUPPORT |  |
 | Endpoint security | installed-app lifecycle | Simulated only | yes | no | roadmap: sec.app-lifecycle (complete/automated/none, 0.242); apps/api/src/security-center/app-lifecycle.ts (bundled table, every product and line with the vendor's https page and the date checked; §238) | A real Windows fleet's software inventory, to confirm the display names match and nothing is missed |
 | Endpoint security | security baselines | Simulated only | yes | yes | roadmap: sec.policy-engine, sec.baseline-lab (validated/lab); apps/api/src/security-center/policy-templates.ts; controls.ts |  |

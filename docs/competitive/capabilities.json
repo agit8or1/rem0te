@@ -3981,32 +3981,34 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "SNMP",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no SNMP in apps/api/src, tools/",
-    "roadmap: mon.snmp-network (not started; \"Network monitoring\" from 0.265)"
+    "roadmap: mon.snmp-network (substantial, automated)",
+    "apps/api/src/network-monitors/snmp.ts v2c and v3 (SHA-1/SHA-256, AES-128) GET",
+    "apps/api/scripts/e2e-network-monitors.mjs (loopback SNMP v2c/v3 responder)"
    ],
-   "notes": "No SNMP polling or traps. Planned as mon.snmp-network.",
-   "blocker": "Network devices to test against."
+   "notes": "0.270: SNMP v2c/v3 GET of up to 8 OIDs with thresholds per customer, probed by the server, feeding the ordinary alerts. No traps, walks, discovery or interface graphs (m0nitor is the full product); not from an agent.",
+   "blocker": "Network devices to test against (mon.network-lab)."
   },
   {
    "id": "P6-monitoring-network-device-availability",
    "phase": "P6",
    "area": "Monitoring",
    "capability": "network device availability",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring",
-    "roadmap: mon.snmp-network (not started)"
+    "roadmap: mon.snmp-network",
+    "apps/api/src/network-monitors/probes.ts ping, TCP, HTTP(S)",
+    "apps/api/scripts/e2e-network-monitors.mjs"
    ],
-   "notes": "Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network.",
-   "blocker": "Lab network devices."
+   "notes": "0.270: ping, TCP port and HTTP(S) monitors per customer from the server (and TCP from an agent), raising ordinary alerts. Server ping reports unknown on the production unit until ICMP is allowed on the host (mon.network-icmp-host).",
+   "blocker": "Lab network devices (mon.network-lab)."
   },
   {
    "id": "P6-monitoring-internet-connectivity",
@@ -4020,9 +4022,10 @@
    "evidence": [
     "roadmap: dm.diagnostics-palette",
     "apps/api/src/public/windows-script.ts palette dns_lookup, tcp_port, route_table",
-    "apps/api/src/monitoring/monitoring.service.ts SITE_OUTAGE"
+    "apps/api/src/monitoring/monitoring.service.ts SITE_OUTAGE",
+    "apps/api/src/network-monitors (0.270): continuous ping/TCP/HTTP(S) monitors"
    ],
-   "notes": "On-request diagnostics (DNS lookup, TCP port, route table) and site-outage correlation from offline alerts; no continuous internet/WAN probe monitor.",
+   "notes": "On-request diagnostics (DNS lookup, TCP port, route table), site-outage correlation from offline alerts, and from 0.270 continuous ping, TCP and HTTP(S) network monitors that can watch an internet target; no dedicated WAN/ISP probe.",
    "blocker": null
   },
   {
@@ -4532,16 +4535,16 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "Windows LAPS",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "roadmap: sec.local-admin-passwords (not_started, future: owner decision D4)",
-    "grep: no LAPS read in apps/api/src"
+    "roadmap: sec.local-admin-passwords (complete, automated, 0.268), sec.local-admin-passwords-windows-validation (partial, not run)",
+    "tools/windows-installer/internal/action/localadmin_test.go, apps/api/scripts/unit-local-admin.mjs, apps/api/scripts/e2e-local-admin.mjs"
    ],
-   "notes": "Neither Windows LAPS status reading nor Rem0te-managed rotation exists. The design mentions reading LAPS policy keys, which is not built either.",
-   "blocker": "Owner decision D4."
+   "notes": "0.268: Windows LAPS and legacy LAPS read (security check and the action) and never fought; Rem0te's own rotation (windows.localadmin.rotate@1, two approvers, never direct) with the password drawn on the device and escrowed encrypted; audited reveal; scheduled and after-reveal rotation. Simulated Windows only; just-in-time elevation not built.",
+   "blocker": "A Windows lab computer, and one Windows LAPS manages (sec.local-admin-passwords-windows-validation)."
   },
   {
    "id": "P7-endpoint-security-removable-storage-policies",
@@ -4571,7 +4574,7 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "app allow/block",
-   "status": "partial",
+   "status": "simulated",
    "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
@@ -4580,10 +4583,15 @@
     "apps/api/src/security-center/controls.ts win.app_control.enforced",
     "apps/api/scripts/unit-security-device-control.mjs",
     "apps/api/scripts/e2e-security-device-control.mjs",
-    "roadmap: sec.application-control (not started; setting and enforcing, 0.265)"
+    "roadmap: sec.application-control (complete, automated; AppLocker apply and enforce, 0.269)",
+    "apps/api/src/actions/catalog.ts APPLOCKER_APPLY / APPLOCKER_ENFORCE (windows.applocker.apply@1 / .enforce@1, 0.269)",
+    "apps/api/src/actions/applocker-policy.ts",
+    "tools/windows-installer/internal/action/applocker.go",
+    "apps/api/scripts/unit-app-control.mjs",
+    "apps/api/scripts/e2e-app-control.mjs"
    ],
-   "notes": "0.243 (sec.device-control, §239): Windows reporting only. AppLocker's effective policy is read per rule collection (type, enforcement mode and rule count, never a rule), with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement from Win32_DeviceGuard. A report-only control a policy can require in audit mode, shown on the device's Security tab. No allow or block list is managed or enforced by Rem0te. CiTool's policy list is not read (sec.device-control-sources). The collector has run only against stubs.",
-   "blocker": "Allow/deny management and enforcement are not built (owner decision, sec.enforcement); no real Windows run yet (sec.device-control-windows-validation)"
+   "notes": "0.243 (sec.device-control, §239): Windows reporting: AppLocker's effective policy per rule collection with the Application Identity service, and App Control for Business (WDAC) code integrity enforcement. 0.269 (sec.application-control, §272): AppLocker managed on Windows from a customer's rule set of closed rule kinds (publisher, safe allow path, file hash) with the default rules; the portal composes the XML and the plan signs its hash; windows.applocker.apply@1 applies it in audit mode (two approvers, never direct) and windows.applocker.enforce@1 enforces chosen collections only after the audit period and a recorded review of the would-have-been-blocked events (8003/8006/8021), which an admin can turn into allow rules; rolled back by returning to audit mode. The device refuses where an MDM, a domain GPO or anything but Rem0te sets AppLocker, checks the XML against a strict allowlist and succeeds only on read-back. WDAC is not managed (sec.application-control-wdac, future). Tested only against stubs and a simulated policy store; no real Windows run.",
+   "blocker": "No real Windows run yet (sec.application-control-windows-validation, sec.device-control-windows-validation)"
   },
   {
    "id": "P7-endpoint-security-os-lifecycle-reporting",

@@ -324,6 +324,9 @@ console; it raises nothing (`sec.policy-drift-alerts`).
 
 ### 3.8 Local administrators and passwords (S6, D4)
 
+*0.268 built the rotation, escrow and reveal below (D4, decided 2026-12-22); see
+[local-admin-passwords.md](local-admin-passwords.md) for what shipped and how it differs.*
+
 - **Native Windows LAPS** backs up to AD or Entra ID only. A standalone device has neither, so
   Rem0te's own rotation is needed there. Where Windows LAPS already runs, Rem0te audits it and
   does not compete (§3.6).
@@ -487,6 +490,13 @@ explicit agreement. It is recorded the way §41, §62, §67, §75, §76 and §87
 - **D4. Local administrator passwords.** Rem0te would hold a recoverable password for a local
   administrator on every device it rotates. That is a new class of secret. Agree the escrow
   design (§3.8), its reveal rules, and whether just-in-time elevation is wanted.
+  *Decided 2026-12-22 (the owner): build rotation, escrow and reveal now, Windows first. Built
+  in 0.268 (§271, [local-admin-passwords.md](local-admin-passwords.md)): as §3.8 below, except
+  that the escrow key travels in the signed plan (pinning it in the update chain is
+  `sec.local-admin-escrow-key-pinned`), the reveal capability is `computers:local_admin_reveal`,
+  and its confirm key `localadmin.reveal` defaults to off like every key but the owner's two
+  (asking by default is left to the owner). Just-in-time elevation is not built
+  (`sec.local-admin-jit-elevation`, future).*
 - **D5. macOS and Linux changes.** Any change on those platforms reverses §24 and §32's
   read-only agents. The plan keeps them audit-only until the owner decides otherwise.
 - **D6. Sites as a permission boundary.** Today a technician grant is per customer (optionally

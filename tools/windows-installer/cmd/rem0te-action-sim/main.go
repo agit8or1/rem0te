@@ -11,7 +11,7 @@
 //	    [-sessions N] [-stop-fails] [-events-dir DIR] [-rustdesk-logs DIR]
 //	    [-script FILE -pwsh PATH] [-scm scm.json] [-heartbeat-dat FILE]
 //	    [-removal removal.json [-ack-wait D] [-ack-poll D]]
-//	    [-servicing servicing.json] [-removable removable.json]
+//	    [-servicing servicing.json] [-removable removable.json] [-localadmin localadmin.json] [-applocker applocker.json]
 //
 //	rem0te-action-sim -scan -wua wua.json [-registry registry.json]     posture, as patch-scan writes it
 //	    [-state DIR -rustdesk-id ID -secret S]                          ...signed with DIR's device key (v0.34)
@@ -91,6 +91,20 @@
 // STATE.json is a simulated Removable Storage Access registry (removable.go):
 // the policy values, an MDM's settings and the local GPO's entries, and what a
 // write does. Every write is appended to its "calls".
+//
+// Local administrator passwords (0.268, windows.localadmin.rotate):
+// -localadmin STATE.json is a simulated computer (localadmin.go): the
+// Windows LAPS and legacy LAPS policy, the local accounts (each password
+// only as its SHA-256) and what a logon check answers. Every change is
+// appended to its "calls".
+//
+// Application control (0.269, windows.applocker.apply / .enforce):
+// -applocker STATE.json is a simulated AppLocker policy store
+// (applocker.go): the local and effective policy, an MDM grouping, domain
+// GPOs, and what Set-AppLockerPolicy does. Every set is appended to its
+// "calls". The policy XML comes with -script FILE (base64), the same courier
+// as a script's content; -pwsh is not needed for it. The Application
+// Identity service is -scm's AppIDSvc.
 //
 // Revocation (v0.36): -portal HOST:PORT fetches the approval signer's signed
 // revocation statement from that portal's relay with the agent's own code
@@ -419,6 +433,8 @@ func main() {
 	ackPoll := flag.Duration("ack-poll", 200*time.Millisecond, "how often it looks")
 	servicingPath := flag.String("servicing", "", "simulated servicing stack (0.252, windows.update.uninstall)")
 	removablePath := flag.String("removable", "", "simulated Removable Storage Access registry (0.267, windows.storage.removable)")
+	localAdminPath := flag.String("localadmin", "", "simulated local accounts and LAPS policy (0.268, windows.localadmin.rotate)")
+	appLockerPath := flag.String("applocker", "", "simulated AppLocker policy store (0.269, windows.applocker.apply / .enforce)")
 	flag.Parse()
 
 	fail := func(err error) {
@@ -615,6 +631,20 @@ func main() {
 		}
 		o.Storage = simRemovable{removable}
 	}
+	var localAdmin *localAdminState
+	if *localAdminPath != "" {
+		if localAdmin, err = loadLocalAdmin(*localAdminPath); err != nil {
+			fail(err)
+		}
+		o.LocalAdmin = simLocalAdmin{localAdmin}
+	}
+	var appLocker *appLockerState
+	if *appLockerPath != "" {
+		if appLocker, err = loadAppLocker(*appLockerPath); err != nil {
+			fail(err)
+		}
+		o.AppLocker = simAppLocker{appLocker}
+	}
 	// v0.36: the revocation statement, either fetched through the agent's own
 	// code from the portal's relay or given as a file (a test's forgery).
 	switch {
@@ -642,6 +672,12 @@ func main() {
 	}
 	if removable != nil {
 		saveRemovable(*removablePath, removable)
+	}
+	if localAdmin != nil {
+		saveLocalAdmin(*localAdminPath, localAdmin)
+	}
+	if appLocker != nil {
+		saveAppLocker(*appLockerPath, appLocker)
 	}
 	_ = os.WriteFile(sf, []byte(p.state), 0o600)
 	out, _ := json.Marshal(r)

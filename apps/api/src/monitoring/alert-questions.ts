@@ -46,7 +46,7 @@ export const QUESTION: Record<QuestionKey, string> = {
  * backup provider's report. `history` (0.133): the security policy drift
  * history the score sweep records.
  */
-export type EvidenceSource = 'agent' | 'absence' | 'vendor' | 'provider' | 'history' | 'unknown';
+export type EvidenceSource = 'agent' | 'absence' | 'vendor' | 'provider' | 'history' | 'probe' | 'unknown';
 export const SOURCE_OF: Record<string, EvidenceSource> = {
   CPU_HIGH: 'agent', MEMORY_HIGH: 'agent', DISK_FREE: 'agent', SERVICE_STOPPED: 'agent', EVENT_MATCH: 'agent', REBOOT_PENDING: 'agent',
   DRIVE_FREE: 'agent', UPTIME_LONG: 'agent', UPDATES_MISSING: 'agent', UPDATE_FAILED: 'agent',
@@ -58,6 +58,8 @@ export const SOURCE_OF: Record<string, EvidenceSource> = {
   CREDENTIAL_ROTATION: 'history',
   // 0.239: the volume history the inventory pass records (EndpointDiskSample).
   DISK_FORECAST: 'history',
+  // 0.270 (§273): a network check the server or one agent made.
+  NETWORK_MONITOR: 'probe',
 };
 
 /** Freshness: `fresh`, `stale` (agent quiet past the heartbeat window), `absence`, `stored` (vendor or provider data), `unknown`. */
@@ -98,6 +100,7 @@ const WHY: Record<string, string> = {
   OFFLINE: 'Nothing can be checked, patched or reached remotely while the device is offline, and a server that is down usually means people cannot work.',
   AGENT_SILENT: 'Without the agent, monitoring, patching and approved actions stop for this device, and every other alert on it goes stale. Remote control may still work.',
   SITE_OUTAGE: 'A whole site going quiet at once is usually its internet connection or power, which affects everyone there.',
+  NETWORK_MONITOR: 'A device or service on the network that stops answering usually stops whatever depends on it: a printer, a line-of-business server, a switch, a web site.',
   DISK_FREE: 'A full system disk stops Windows Update and can stop programs and services from writing files.',
   DRIVE_FREE: 'Programs and services that write to a full drive fail, often without a clear message to the user.',
   CPU_HIGH: 'A processor that stays busy makes the device slow for whoever uses it, and can mean a stuck program.',
@@ -145,6 +148,7 @@ export function freshnessOf(i: Pick<QuestionInput, 'kind' | 'lastSeenAt' | 'agen
   if (src === 'history' && i.kind === 'CREDENTIAL_ROTATION') return { status: 'stored', text: `From the server's own record of the rotation (staged, handed to the device, acknowledged, a confirmation refused), the rotate-after-use sweep's job and the offboarding cases (a rotation after a revocation not staged, and a person's attestation that a password the server cannot rotate was changed on the device), not live telemetry. Only the device's acknowledgement clears it, or, for a password the server cannot rotate, a person's attestation (their word, not the server's check). The monitor last checked ${checked ?? 'at an unknown time'}.` };
   if (src === 'history' && i.kind === 'DISK_FORECAST') return { status: 'stored', text: `A forecast, not a measurement: a trend drawn through the volume history the inventory pass records (about every six hours per device). Too little history, or a device that stopped reporting, never raises or clears it. The monitor last checked ${checked ?? 'at an unknown time'}.` };
   if (src === 'history') return { status: 'stored', text: `From the security policy drift history the score sweep records (every six hours per device), not live telemetry. Unknown or not re-checked compliance never clears it. The monitor last checked ${checked ?? 'at an unknown time'}.` };
+  if (src === 'probe') return { status: 'stored', text: `From a network check the server or the monitor's chosen agent made, not a report from a computer. A check that could not be made (no ICMP on the server, an agent that did not check in, an address the allowlist does not reach) never raises or clears it. The alert was last seen ${checked ?? 'at an unknown time'}.` };
   if (src === 'provider') return { status: 'stored', text: `From the backup provider's latest report, not the device. The monitor last saw the problem ${checked ?? 'at an unknown time'}.` };
   if (src === 'unknown') return { status: 'unknown', text: `Rem0te does not know where this monitor's evidence comes from. It was last seen ${checked ?? 'at an unknown time'}.` };
   if (!Number.isFinite(agentAge)) return { status: 'unknown', text: 'The device\'s agent has not reported, so nothing here is current, and the device is not known to be healthy.' };

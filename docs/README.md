@@ -65,6 +65,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[monitoring.md](monitoring.md)** — monitors (offline, disk, CPU, memory,
   services, event log, pending restart), inheritance, alerts, site outages,
   maintenance windows, escalation and ClientSt0r tickets (0.29).
+- **[network-monitoring.md](network-monitoring.md)** — basic network monitors (0.270): ping, TCP, HTTP(S) and
+  SNMP v2c/v3 checks per customer, from the server or (TCP) an agent, feeding the ordinary alerts; what the server
+  never probes, the Platform Admin's allowlist, and how SNMP secrets are kept.
 - **[templates.md](templates.md)** — templates and presets (0.109): where each template lives, the
   workstation, server and critical-infrastructure monitoring profiles, and starting presets for five kinds of organisation.
 - **[event-log-search.md](event-log-search.md)** — Monitoring → Event log search (0.265): one search across the
@@ -201,9 +204,17 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
   control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
   counted as passing, ended by expiry or changed evidence, under `security:configure`.
+- **[local-admin-passwords.md](local-admin-passwords.md)** — local administrator passwords (0.268): a customer
+  policy (off by default), rotation through the approved action `windows.localadmin.rotate@1` (two approvers, never
+  direct), the password drawn on the device and escrowed encrypted to the server's key, the audited reveal and the
+  rotation after it, and Windows LAPS left alone. Simulated only.
 - **[security-policies.md](security-policies.md)** — security policies (0.127): what each device should have, in
   audit mode only; immutable revisions, assignments to a customer, site, group, OS, device type or device, the most
   specific winning, conflicts shown and never resolved, compliance only from a current pass; two templates.
+- **[application-control.md](application-control.md)** — application control (0.269): AppLocker on Windows from a
+  customer's rule set of closed rule kinds, composed by Rem0te with the default rules; applied in audit mode first,
+  enforced only after the audit period and a recorded review of the would-have-been-blocked events, two approvers,
+  never direct, never over a Group Policy or MDM; rolled back by returning to audit mode.
 - **[vulnerabilities.md](vulnerabilities.md)** — vulnerabilities (0.125): the CVEs Windows Update names on pending
   updates, by computer, with Unknown counted apart and never as not exposed; ranked by the CISA KEV and FIRST EPSS
   feeds, which are off until a Platform Admin switches one on; audited exports under `security:view`.

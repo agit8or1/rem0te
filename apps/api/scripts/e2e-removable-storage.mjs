@@ -63,7 +63,7 @@ const prisma = new PrismaClient();
 await confirmEverythingAsks(prisma);
 const sfx = randomBytes(3).toString('hex');
 const PW = 'removable-storage-e2e-password-123';
-const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1', 'windows.update.uninstall@1', 'windows.storage.removable@1'];
+const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1', 'windows.update.uninstall@1', 'windows.storage.removable@1', 'windows.localadmin.rotate@1', 'windows.applocker.apply@1', 'windows.applocker.enforce@1'];
 
 let pass = 0, fail = 0; const failures = [];
 const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
@@ -313,7 +313,7 @@ async function all() {
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${gpc.id}`, { s: S.bob, business: globex.id })).body?.data;
     const a = (cat?.actions ?? []).find((x) => x.id === 'windows.storage.removable');
-    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1', 'linux.services.restart@1', 'linux.reboot@1'].join(','), 'GET /actions/catalog lists twenty-two, the removable-storage action fifteenth', JSON.stringify(cat?.actions?.map((x) => x.id)));
+    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1', 'linux.services.restart@1', 'linux.reboot@1'].join(','), 'GET /actions/catalog lists twenty-five, the removable-storage action fifteenth (0.268: the local administrator rotation after it, 0.269: the two application-control actions)', JSON.stringify(cat?.actions?.map((x) => x.id)));
     check(a?.direct === false && a.maxTargets === 1 && a.workstationRisk === 'high' && a.repeat?.safe === true && a.rollback?.kind === 'inverse' && a.rollback.via === 'windows.storage.removable' && a.warnings.some((w) => /not yet blocked a real USB drive/.test(w)),
       'high impact on a workstation, one device, not from the Actions tab, undone by itself, and it says it has not run on real Windows', JSON.stringify(a).slice(0, 300));
     const caps = await call('GET', '/api/integration/v1/capabilities');

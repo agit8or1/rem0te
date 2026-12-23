@@ -399,6 +399,12 @@ export const endpointsApi = {
   /** 0.46: this computer's own automatic-agent-update setting. Anything but off may answer STEP_UP_REQUIRED. */
   setAgentAutoUpdate: (id: string, mode: 'inherit' | 'on' | 'off') => api.put(`/endpoints/${id}/agent/auto-update`, { mode }),
   cancelAgentMigration: (id: string) => api.post(`/endpoints/${id}/agent/migrate/cancel`, {}),
+  /** 0.268 (§271): the device's managed local administrator password: LAPS state, escrow, schedule and rotations. */
+  localAdmin: (id: string) => api.get(`/endpoints/${id}/local-admin`),
+  /** 0.268 (§271): a rotation now, an approved action two approvers sign. May answer STEP_UP_REQUIRED (localadmin.manage). */
+  rotateLocalAdmin: (id: string, data: { reason: string; windowHours?: number }) => api.post(`/endpoints/${id}/local-admin/rotate`, data),
+  /** 0.268 (§271): the escrowed password, once, with a reason; audited. May answer STEP_UP_REQUIRED (localadmin.reveal) or MFA_REQUIRED. */
+  revealLocalAdmin: (id: string, data: { reason: string }) => api.post(`/endpoints/${id}/local-admin/reveal`, data),
   /** 0.250 (§251): removing the agent from the console, an approved action. The request may answer STEP_UP_REQUIRED (agent.remove). */
   agentRemoval: (id: string) => api.get(`/endpoints/${id}/agent-removal`),
   requestAgentRemoval: (id: string, body: { rustdesk: 'keep' | 'remove'; reason: string }) => api.post(`/endpoints/${id}/agent-removal`, body),
@@ -409,6 +415,13 @@ export const endpointsApi = {
   removableStorage: (id: string) => api.get(`/endpoints/${id}/removable-storage`),
   requestRemovableStorage: (id: string, body: { mode: 'block' | 'read_only' | 'allow'; classes: string[]; reason: string }) => api.post(`/endpoints/${id}/removable-storage`, body),
   restoreRemovableStorage: (id: string, body: { jobId: string; reason: string }) => api.post(`/endpoints/${id}/removable-storage/restore`, body),
+  /** 0.269 (§272): application control on one device (windows.applocker.apply@1 / .enforce@1, approved actions). Requests may answer STEP_UP_REQUIRED (appcontrol.apply / appcontrol.enforce). */
+  appControl: (id: string) => api.get(`/endpoints/${id}/application-control`),
+  applyAppControl: (id: string, body: { reason: string; windowHours?: number; startsInMinutes?: number }) => api.post(`/endpoints/${id}/application-control/apply`, body),
+  appControlAuditMode: (id: string, body: { reason: string; windowHours?: number; startsInMinutes?: number }) => api.post(`/endpoints/${id}/application-control/audit-mode`, body),
+  reviewAppControl: (id: string, body: { note: string; auditedSha256: string }) => api.post(`/endpoints/${id}/application-control/review`, body),
+  enforceAppControl: (id: string, body: { collections: string[]; reason: string; windowHours?: number; startsInMinutes?: number; acknowledge: true }) => api.post(`/endpoints/${id}/application-control/enforce`, body),
+  collectAppControlAudit: (id: string) => api.post(`/endpoints/${id}/diagnostics/runs`, { key: 'app_control_audit' }),
   agentMigrations: (params?: { state?: string; businessId?: string }) => api.get('/agent-migrations', { params }),
   // Trust the new device secret a computer is heartbeating with after its
   // bound one stopped matching (e.g. an installer re-run that lost it).
@@ -466,6 +479,9 @@ export const businessesApi = {
   create: (data: Record<string, unknown>) => api.post('/businesses', data),
   update: (id: string, data: Record<string, unknown>) => api.patch(`/businesses/${id}`, data),
   archive: (id: string) => api.patch(`/businesses/${id}/archive`),
+  /** 0.268 (§271): the customer's local administrator password policy (off by default). */
+  localAdminPolicy: (id: string) => api.get(`/businesses/${id}/local-admin-policy`),
+  setLocalAdminPolicy: (id: string, data: Record<string, unknown>) => api.put(`/businesses/${id}/local-admin-policy`, data),
   remove: (id: string) => api.delete(`/businesses/${id}`),
   sites: (id: string) => api.get(`/businesses/${id}/sites`),
 
@@ -1171,6 +1187,31 @@ export type ProfilePreview = {
   profile: MonitorProfileId; keys: string[]; priorityTaken: string[]; fits: boolean;
   add: ProfileRuleView[];
   keep: { key: string; same: boolean; profile: ProfileRuleView; existing: { key: string; kind: string; name: string; severity: string; enabled: boolean; params: Record<string, unknown> } }[];
+};
+
+/** 0.270 (§273, mon.snmp-network): basic network monitors. Secrets are write-only: the server returns only secretSet. */
+export type NetworkMonitorKind = 'PING' | 'TCP' | 'HTTP' | 'SNMP';
+export interface NetworkMonitorView {
+  id: string; businessId: string; name: string; kind: NetworkMonitorKind; probe: 'SERVER' | 'AGENT';
+  agentEndpointId: string | null; agent: { id: string; name: string } | null;
+  host: string; port: number | null; params: Record<string, unknown>; secretSet: boolean;
+  intervalSeconds: number; timeoutMs: number; failuresBeforeAlert: number; severity: Severity; enabled: boolean; ruleKey: string;
+  state: { status: 'up' | 'down' | 'unknown' | null; reason: string | null; checkedAt: string | null; latencyMs: number | null; detail: Record<string, unknown> | null; consecutiveFailures: number; consecutiveOk: number; nextRunAt: string; waitingForAgent: boolean };
+  openAlertId: string | null;
+}
+export interface NetworkMonitorList {
+  monitors: NetworkMonitorView[]; may: { configure: boolean };
+  limits: { perCustomer: number; agentPerCustomer: number; serverIntervalMin: number; agentIntervalMin: number; intervalMax: number; oids: number };
+  agents: { id: string; name: string; isOnline: boolean }[];
+}
+export const networkMonitorsApi = {
+  list: (businessId: string) => api.get('/network-monitors', { params: { businessId } }),
+  create: (body: Record<string, unknown>) => api.post('/network-monitors', body),
+  update: (id: string, body: Record<string, unknown>) => api.patch(`/network-monitors/${id}`, body),
+  remove: (id: string) => api.delete(`/network-monitors/${id}`),
+  check: (id: string) => api.post(`/network-monitors/${id}/check`, {}),
+  settings: () => api.get('/network-monitors/settings'),
+  setSettings: (cidrs: string[]) => api.put('/network-monitors/settings', { cidrs }),
 };
 
 export const monitoringApi = {
@@ -1963,6 +2004,17 @@ export const securityWebhooksApi = {
 // confirm it is you (security.policy); removing an assignment never does.
 export type SecurityPolicyDoc = { schema: number; settings: { control: string; value: 'required' | 'not_required' }[] };
 export type SecurityPolicyAssignInput = { scope: string; customerId?: string; siteId?: string; groupId?: string; endpointId?: string; value?: string; exclude?: boolean; startsAt?: { local: string; timeZone: string }; endsAt?: { local: string; timeZone: string } };
+// 0.269 (§272): Security → Application control. Reading needs security:view
+// (the events also computers:event_logs); changing the rule set needs
+// security:configure for the whole customer and may ask to confirm it is you
+// (appcontrol.rules).
+export const appControlApi = {
+  overview: (customerId?: string) => api.get('/security/application-control', { params: customerId ? { customerId } : {} }),
+  saveRuleSet: (body: { customerId?: string; collections: string[]; auditDays: number }) => api.put('/security/application-control/rule-set', body),
+  addRule: (body: { customerId?: string; row: Record<string, unknown> }) => api.post('/security/application-control/rules', body),
+  ruleFromEvent: (body: { endpointId: string; key: string; kind: 'publisher' | 'hash' }) => api.post('/security/application-control/rules/from-event', body),
+  removeRule: (ruleId: string) => api.delete(`/security/application-control/rules/${encodeURIComponent(ruleId)}`),
+};
 export const securityPoliciesApi = {
   catalog: () => api.get('/security/policies/catalog'),
   list: (params: Record<string, string>) => api.get('/security/policies', { params }),

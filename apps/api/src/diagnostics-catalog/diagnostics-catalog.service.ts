@@ -192,8 +192,9 @@ export class DiagnosticsCatalogService {
     const since = new Date(Date.now() - minutes(RATE_WINDOW_MINUTES));
     const [perDevice, perUser] = await Promise.all([
       // People's requests only: automatic snapshots (0.35) must not use up a technician's Refresh.
-      this.prisma.diagnosticRun.count({ where: { endpointId, requestedById: { not: null }, requestedAt: { gte: since } } }),
-      this.prisma.diagnosticRun.count({ where: { requestedById: actor.userId, requestedAt: { gte: since } } }),
+      // 0.270 (§273): a network monitor's agent checks (networkMonitorId) are paced by the monitor, not counted against a person's own runs.
+      this.prisma.diagnosticRun.count({ where: { endpointId, requestedById: { not: null }, networkMonitorId: null, requestedAt: { gte: since } } }),
+      this.prisma.diagnosticRun.count({ where: { requestedById: actor.userId, networkMonitorId: null, requestedAt: { gte: since } } }),
     ]);
     if (perDevice >= MAX_RUNS_PER_DEVICE || perUser >= MAX_RUNS_PER_USER) {
       throw new HttpException({
@@ -238,7 +239,8 @@ export class DiagnosticsCatalogService {
     await this.assertVisible(actor, endpointId, 'computers:view');
     this.acl.assertCapability(actor, 'computers:view');
     await this.expire({ endpointId });
-    const rows = await this.prisma.diagnosticRun.findMany({ where: { endpointId }, orderBy: { requestedAt: 'desc' }, take: Math.min(Math.max(limit, 1), 50) });
+    // 0.270 (§273): a network monitor's recurring agent checks are shown on its monitor, not in the computer's run history.
+    const rows = await this.prisma.diagnosticRun.findMany({ where: { endpointId, networkMonitorId: null }, orderBy: { requestedAt: 'desc' }, take: Math.min(Math.max(limit, 1), 50) });
     return (await this.presentMany(actor, rows)).map((r) => (isSnapshotKey(r.key) ? { ...r, result: null, resultOnTab: true } : r));
   }
 
@@ -368,6 +370,10 @@ export class DiagnosticsCatalogService {
     // record is the run itself (requestedById null, shown as "Automatic"),
     // and the schedule that caused it is audited when it changes.
     if (r.requestedById === null) return;
+    // 0.270 (§273): nor is a network monitor's agent check, run by run (every
+    // five minutes or more, per monitor). Its record is the run, linked to the
+    // monitor; the monitor's creation and every change to it are audited.
+    if (r.networkMonitorId) return;
     await this.audit.log({
       tenantId: r.tenantId ?? undefined, customerId: r.customerId ?? undefined,
       action: 'ENDPOINT_DIAGNOSTIC_COMPLETED', resource: 'endpoint', resourceId: r.endpointId,

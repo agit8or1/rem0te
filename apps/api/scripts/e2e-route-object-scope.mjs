@@ -163,6 +163,15 @@ const BODY = {
   // 0.266 (automatic remediation).
   'POST /api/v1/automation/remediation-rules/:id/mode': { mode: 'dry_run' },
   'POST /api/v1/automation/remediation-rules/:id/revoke': { reason: REASON },
+  // 0.268 (§271, local administrator passwords).
+  'POST /api/v1/endpoints/:id/local-admin/rotate': { reason: REASON },
+  'POST /api/v1/endpoints/:id/local-admin/reveal': { reason: REASON },
+  // 0.269 (§272, application control).
+  'POST /api/v1/endpoints/:id/application-control/apply': { reason: REASON },
+  'POST /api/v1/endpoints/:id/application-control/audit-mode': { reason: REASON },
+  'POST /api/v1/endpoints/:id/application-control/review': { note: REASON, auditedSha256: 'a'.repeat(64) },
+  'POST /api/v1/endpoints/:id/application-control/enforce': { collections: ['Exe'], reason: REASON, acknowledge: true },
+  'PUT /api/v1/businesses/:id/local-admin-policy': { enabled: false, accountName: 'rem0te-admin', createIfMissing: false, passwordLength: 20, charset: 'alnum_symbols', rotationDays: 30, rotateAfterReveal: true, revealRotationHours: 24 },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },
@@ -346,6 +355,8 @@ async function all() {
   await fx('note', 'note', () => prisma.note.create({ data: { tenantId: T, authorId: ownerB.id, endpointId: Z.id, content: `${MARK} note` } }));
   await fx('alert', 'monitorAlert', () => prisma.monitorAlert.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, ruleKey: 'rs', kind: 'CPU', dedupKey: `rs-${Z.id}`, severity: 'WARNING', title: `${MARK} alert`, detail: {} } }));
   await fx('monitorRule', 'monitorRule', () => prisma.monitorRule.create({ data: { scopeKey: `b:${B.id}`, customerId: B.id, key: `rs-${sfx}`, kind: 'CPU_HIGH', name: `${MARK} rule`, params: { threshold: 95, minutes: 10 }, createdById: ownerB.id } }));
+  // 0.270 (§273): a network monitor, off, so the scratch API's network sweep never probes or changes it.
+  await fx('networkMonitor', 'networkMonitor', () => prisma.networkMonitor.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} netmon`, kind: 'TCP', host: '127.0.0.1', port: 9, params: {}, enabled: false, probeOwnerId: ownerB.id, createdById: ownerB.id } }));
   await fx('suppression', 'monitorSuppression', () => prisma.monitorSuppression.create({ data: { scopeKey: `b:${B.id}`, customerId: B.id, reason: `${MARK} window`, startsAt: new Date(now), endsAt: inHour, createdById: ownerB.id } }));
   await fx('pause', 'containmentPause', () => prisma.containmentPause.create({ data: { scope: 'BUSINESS', customerId: B.id, reason: `${MARK} pause`, setById: ownerB.id, setBy: 'customer' } }));
 
@@ -400,6 +411,8 @@ async function all() {
   // 0.264: B's third-party deferral; the customer-wide update names B and its computer.
   await fx('thirdPartyDeferral', 'thirdPartyDeferral', () => prisma.thirdPartyDeferral.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, curatedId: 'google-chrome', until: new Date(Date.now() + 86_400_000), reason: REASON, createdById: ownerB.id } }));
   BODY['POST /api/v1/software/third-party/:curatedId/update'] = { businessId: B.id, endpointIds: [Z.id], version: '1.0.0', reason: REASON };
+  // 0.269: B's application-control rule (a hash rule; DELETE /security/application-control/rules/:ruleId).
+  await fx('appControlRule', 'appControlRule', () => prisma.appControlRule.create({ data: { tenantId: T, customerId: B.id, kind: 'hash', collection: 'Exe', action: 'Deny', row: { kind: 'hash', collection: 'Exe', action: 'Deny', who: 'everyone', name: 'route scope', hash: 'b'.repeat(64), fileName: 'x.exe', fileLength: 1 }, contentKey: sha(`route-scope-acr-${sfx}`), createdById: ownerB.id } }));
   // 0.266: B's remediation rule (awaiting approval, dry run) and one dry-run attempt on B's alert.
   const ruleId = sha(`rsb-rule-${sfx}`).slice(0, 32);
   const ruleDoc = { schema: 'rem0te-remediation-rule/1', ruleId, name: `${MARK} remediation`, businessId: B.id, businessName: 'B', trigger: { monitorKey: null, kinds: ['CPU'], minSeverity: 'WARNING' },
@@ -468,7 +481,7 @@ async function all() {
     'endpoints': 'Z', 'enrollment/tokens': 'token', 'integration-launches': 'launch', 'launcher/token': 'launcher',
     'me/navigation/favorites': 'favorite', 'mobile-devices': 'mobile', 'monitoring/alerts': 'alert', 'monitoring/endpoints': 'Z',
     'monitoring/quality/recommendations': 'recommendation', 'monitoring/quality/rules': 'qualityRule', 'monitoring/rules': 'monitorRule',
-    'monitoring/suppressions': 'suppression', 'notes': 'note', 'offboarding': 'offboarding', 'patching/blackouts': 'blackout',
+    'monitoring/suppressions': 'suppression', 'network-monitors': 'networkMonitor', 'notes': 'note', 'offboarding': 'offboarding', 'patching/blackouts': 'blackout',
     'patching/deployments': 'patchDeployment', 'patching/kb-holds': 'kbHold', 'patching/policies': 'patchPolicy', 'patching/series': 'series',
     'policy-reviews/*': 'patchPolicy', 'quick-connect/sessions': 'assist', 'remote-access/policy': 'remotePolicy', 'reports/saved-filters': 'savedFilter',
     'reports/schedules': 'reportSchedule', 'scripts': 'script', 'security-controls/maintenance-exceptions': 'maintenance',
@@ -485,7 +498,7 @@ async function all() {
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',
     grantId: 'msaGrant', runId: 'cutover', cid: 'conversation', tid: 'transfer', sid: 'terminal', commandId: 'command', aliasId: 'alias',
-    linkId: 'ticketLink', flagId: 'scriptFlag', assignmentId: 'policyAssignment', deliveryId: 'delivery', tag: 'tag',
+    'security:ruleId': 'appControlRule', linkId: 'ticketLink', flagId: 'scriptFlag', assignmentId: 'policyAssignment', deliveryId: 'delivery', tag: 'tag',
     'endpoints:aid': 'chatAttachment', 'support-requests:aid': 'srAttachment', 'endpoints:runId': 'diagRun',
   };
   const LITERAL = { curatedId: 'google-chrome', seq: '0', key: 'process_list', version: '1', number: '1', ring: '0', step: 'site', kind: 'patch_policy', entryId: 'Rsb.Pkg', operation: 'install', cve: 'CVE-2024-0001' };

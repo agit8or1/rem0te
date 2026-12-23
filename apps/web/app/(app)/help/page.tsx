@@ -1483,6 +1483,15 @@ const SECTIONS: Section[] = [
           global, then customer, then site, then device group, then device; a monitor with the same key lower down replaces
           the one above it, and a disabled one switches it off there.
         </p>
+        <p className="font-medium text-foreground">Network monitors (0.270)</p>
+        <p>
+          For a switch, a printer, a firewall or a web site, use{' '}
+          <Link href="/settings/monitoring/network" className="underline text-foreground">Monitoring policies → Network monitors</Link>:
+          ping, a TCP port, an HTTP(S) answer or SNMP v2c/v3 values, checked by this server or (a TCP port) by one of the
+          customer&apos;s agents. A failed check is an ordinary alert. The server never checks link-local or cloud metadata
+          addresses, and checks private ones only inside a range a Platform Admin allowed (changing that list asks them to confirm it is them, on by default); a check that could not be made
+          says <em>Unknown</em> and raises nothing. SNMP communities and passphrases are never shown again once saved.
+        </p>
         <p className="font-medium text-foreground">Agent silent (0.36)</p>
         <p>
           The Offline monitor does not fire for a device RustDesk can still reach, even when its agent has

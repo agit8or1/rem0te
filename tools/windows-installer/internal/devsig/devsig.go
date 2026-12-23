@@ -217,6 +217,18 @@ type ResultStatement struct {
 	CompletedAt        string        `json:"completedAt"`
 	Updates            []UpdateState `json:"updates,omitempty"`
 	RebootPending      *bool         `json:"rebootPending,omitempty"`
+	// LocalAdmin (0.268, §271): windows.localadmin.rotate's escrow, as the
+	// SHA-256 of its ciphertext and the password's commitment. Never the
+	// password, never the ciphertext itself.
+	LocalAdmin *LocalAdminCommit `json:"localAdmin,omitempty"`
+}
+
+// LocalAdminCommit is what a result statement says about an escrowed password.
+type LocalAdminCommit struct {
+	Account          string `json:"account"`
+	Kid              string `json:"kid"`
+	CiphertextSHA256 string `json:"ciphertextSha256"`
+	Commitment       string `json:"commitment"`
 }
 
 // ScanStatement is what the agent signs about one Windows Update scan: the

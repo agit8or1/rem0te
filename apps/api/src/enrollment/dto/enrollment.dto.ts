@@ -134,7 +134,9 @@ export class HeartbeatDto {
   // ("windows.service.start@1"), the digest of the agent build reporting them,
   // and the results of envelopes it was handed. Results are validated field by
   // field in ActionsService; the array itself is bounded here.
-  @IsOptional() @IsArray() @ArrayMaxSize(16) @IsString({ each: true }) @Matches(/^[a-z0-9.]{3,64}@[0-9]{1,4}$/, { each: true }) agentActions?: string[];
+  // 0.269: 32, not 16. The Windows agent now runs eighteen catalog actions (0.267's removable storage, 0.268's
+  // rotation and 0.269's two AppLocker actions), and a heartbeat listing all of them was refused outright.
+  @IsOptional() @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) @Matches(/^[a-z0-9.]{3,64}@[0-9]{1,4}$/, { each: true }) agentActions?: string[];
   @IsOptional() @IsString() @Matches(/^[0-9a-f]{64}$/) agentSha256?: string;
   // @Type(() => Object): without it, enableImplicitConversion turns every
   // element of an untyped array into an empty array, and the results arrive

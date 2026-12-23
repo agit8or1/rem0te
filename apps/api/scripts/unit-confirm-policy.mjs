@@ -44,11 +44,12 @@ check('the catalog has unique keys', new Set(KEYS).size === KEYS.length);
 // ask (the owner's decision for the background terminal); it stays
 // configurable to off through confirm.relax like any other key. 0.188 (§178):
 // policy.neverexpire too (the owner's R05 decision), in catalog order.
-const ASK_BY_DEFAULT = ['policy.neverexpire', 'terminal.open'];
+// 0.270 (§273): network.allowlist is the third (the owner's decision, 2026-12-23).
+const ASK_BY_DEFAULT = ['policy.neverexpire', 'terminal.open', 'network.allowlist'];
 const defaultOf = (k) => (ASK_BY_DEFAULT.includes(k) ? 'ask' : 'off');
 check('every function has a known group, a label, a description, a prompt and default off (0.64), terminal.open (0.77) and policy.neverexpire (0.188) ask',
   C.CONFIRM_CATALOG.every((f) => C.CONFIRM_GROUPS.includes(f.group) && f.label && f.description && f.prompt && f.default === defaultOf(f.key)));
-check('0.77 / 0.188: exactly two keys default to ask, policy.neverexpire and terminal.open', JSON.stringify(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key)) === JSON.stringify(ASK_BY_DEFAULT));
+check('0.77 / 0.188 / 0.270: exactly three keys default to ask, policy.neverexpire, terminal.open and network.allowlist', JSON.stringify(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key)) === JSON.stringify(ASK_BY_DEFAULT));
 check('every group has at least one function', C.CONFIRM_GROUPS.every((g) => C.CONFIRM_CATALOG.some((f) => f.group === g)));
 check('no always-ask key is in the configurable catalog', ALWAYS.every((k) => !KEYS.includes(k)));
 check('the always-ask set is passkey.manage, fresh.auth.passkey and confirm.relax',

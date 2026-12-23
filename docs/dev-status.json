@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.267.0",
+  "version": "0.270.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 618,
-    "development": 83,
-    "testing": 45,
+    "items": 628,
+    "development": 82,
+    "testing": 44,
     "readiness": 8
   },
-  "tracked": 680,
-  "futureItems": 62,
-  "grades": 634,
+  "tracked": 696,
+  "futureItems": 68,
+  "grades": 644,
   "levels": {
     "implementation": {
-      "complete": 520,
-      "substantial": 12,
-      "partial": 6,
-      "early": 0,
-      "not_started": 96
+      "complete": 522,
+      "substantial": 13,
+      "partial": 7,
+      "early": 1,
+      "not_started": 101
     },
     "testing": {
       "validated": 67,
-      "automated": 444,
-      "none": 123
+      "automated": 447,
+      "none": 130
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 567
+      "none": 577
     }
   },
   "builtUntested": [
@@ -232,6 +232,7 @@
     "sec.reports-schedule-control-filter",
     "sec.reports-vulnerability-exports-schedule",
     "sec.reports-schedule-tenant-level",
+    "sec.local-admin-passwords",
     "ops.panel-updater-refuses",
     "ops.versions-view",
     "ops.release-evidence",
@@ -454,7 +455,9 @@
     "dm.agent-removed-on-device-page",
     "mon.disk-forecast",
     "mon.disk-forecast-posix-volumes",
+    "mon.snmp-network",
     "sec.device-control",
+    "sec.application-control",
     "sec.removable-storage",
     "sec.removable-storage-never-direct-signer",
     "sec.app-lifecycle",
@@ -516,7 +519,9 @@
     "sec.posix-admin-count-real-hosts",
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
-    "sec.local-admin-passwords",
+    "sec.local-admin-passwords-windows-validation",
+    "sec.local-admin-escrow-key-pinned",
+    "sec.local-admin-offboarding-rotation",
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
@@ -573,13 +578,19 @@
     "mon.posix-volume-readonly-flag",
     "mon.posix-mount-point-length",
     "mon.snmp-network",
+    "mon.network-agent-probes",
+    "mon.network-lab",
+    "mon.network-https-e2e",
+    "mon.snmp-privacy-gcm-check",
     "sec.edr-integrations",
     "sec.av-products-windows-validation",
     "sec.third-party-firewall-judgement",
     "sec.third-party-av-server",
     "sec.device-control-windows-validation",
+    "sec.application-control-windows-validation",
+    "sec.application-control-inventory-rules",
+    "sec.application-control-scheduled-audit",
     "sec.device-control-sources",
-    "sec.application-control",
     "sec.removable-storage-windows-validation",
     "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
@@ -805,6 +816,18 @@
       "reason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
     },
     {
+      "id": "sec.local-admin-jit-elevation",
+      "reason": "Owner decision D4 asked whether just-in-time elevation is wanted; 0.268 built rotation, escrow and reveal only. A timed Administrators membership the agent removes at expiry needs its own design and decision."
+    },
+    {
+      "id": "sec.local-admin-rotation-under-policy",
+      "reason": "Each scheduled rotation now waits for two approvers per device, which is the rule (never rotate outside approval). Signing them under a two-approver automation policy, as patch rings are, is a change to the signer's policy kinds and needs the owner's agreement."
+    },
+    {
+      "id": "sec.local-admin-posix",
+      "reason": "Owner decision D5 keeps macOS changes audit-only; Linux changes run through the management worker and were not part of the 2026-12-22 decision, which was Windows first."
+    },
+    {
       "id": "sec.posix-enforcement",
       "reason": "Owner decision D5: reverses the read-only agents of §24 and §32."
     },
@@ -893,8 +916,20 @@
       "reason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire)."
     },
     {
+      "id": "mon.network-icmp-host",
+      "reason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities."
+    },
+    {
+      "id": "mon.network-full-nms",
+      "reason": "Owner decision 2026-12-22: network monitoring in Rem0te is basic; m0nitor stays the full product."
+    },
+    {
       "id": "sec.edr-vendor-apis",
       "reason": "Blocked: each vendor's documented API needs a tenant, API credentials and an account Rem0te does not have, so nothing can be built or tested honestly; no integration is simulated. Revisit when the owner provides vendor test tenants."
+    },
+    {
+      "id": "sec.application-control-wdac",
+      "reason": "The owner's 2026-12-22 decision covers AppLocker in audit mode; WDAC (code integrity policies, CiTool, signed policies, reboot semantics) is a separate enforcement family for a later decision."
     },
     {
       "id": "sec.device-control-posix",
@@ -959,10 +994,10 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 16,
-      "development": 68,
-      "testing": 41,
-      "readiness": 14
+      "items": 20,
+      "development": 58,
+      "testing": 35,
+      "readiness": 11
     },
     {
       "id": "patch-management",
@@ -991,9 +1026,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 229,
-      "development": 86,
-      "testing": 45,
+      "items": 235,
+      "development": 85,
+      "testing": 44,
       "readiness": 5
     },
     {
@@ -3249,9 +3284,48 @@
       "id": "sec.local-admin-passwords",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-jit-elevation",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.local-admin-passwords-windows-validation",
+      "area": "security",
+      "scope": "current",
+      "development": 50,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-escrow-key-pinned",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-offboarding-rotation",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.local-admin-rotation-under-policy",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.local-admin-posix",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.posix-enforcement",
@@ -5631,9 +5705,51 @@
       "id": "mon.snmp-network",
       "area": "monitoring",
       "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.network-agent-probes",
+      "area": "monitoring",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "mon.network-icmp-host",
+      "area": "monitoring",
+      "scope": "future"
+    },
+    {
+      "id": "mon.network-lab",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mon.network-https-e2e",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mon.snmp-privacy-gcm-check",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "mon.network-full-nms",
+      "area": "monitoring",
+      "scope": "future"
     },
     {
       "id": "sec.edr-integrations",
@@ -5689,7 +5805,28 @@
       "readiness": 0
     },
     {
-      "id": "sec.device-control-sources",
+      "id": "sec.application-control",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.application-control-windows-validation",
+      "area": "security",
+      "scope": "current",
+      "development": 25,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.application-control-wdac",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.application-control-inventory-rules",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -5697,7 +5834,15 @@
       "readiness": 0
     },
     {
-      "id": "sec.application-control",
+      "id": "sec.application-control-scheduled-audit",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.device-control-sources",
       "area": "security",
       "scope": "current",
       "development": 0,

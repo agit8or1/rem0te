@@ -39,7 +39,9 @@ if (!out && !listOnly) { console.error('usage: build-approval-signer.mjs --out D
 // 0.34: the device-result verifier it checks each computer's signed result with (zod and node:crypto only).
 // 0.58: the automation-policy evaluator (pure, as patch-policy).
 // 0.116: the bounded-retry rules (pure; node:crypto, catalog's types, script-run and crypto).
-const ALLOWED = [/^approval-signer\//, /^actions\/catalog\.js$/, /^actions\/retry\.js$/, /^actions\/automation-policy\.js$/, /^actions\/remediation-rule\.js$/, /^actions\/script-run\.js$/, /^actions\/patch-policy\.js$/, /^actions\/device-result\.js$/, /^patching\/posture\.js$/, /^integration\/crypto\.js$/];
+// 0.268 (§271): the local administrator rotation's closed parameters (pure; node:crypto and zod only).
+// 0.269 (§272): the AppLocker policy composer the catalog's parameters run (pure; node:crypto and zod only).
+const ALLOWED = [/^approval-signer\//, /^actions\/catalog\.js$/, /^actions\/retry\.js$/, /^actions\/automation-policy\.js$/, /^actions\/remediation-rule\.js$/, /^actions\/local-admin-params\.js$/, /^actions\/applocker-policy\.js$/, /^actions\/script-run\.js$/, /^actions\/patch-policy\.js$/, /^actions\/device-result\.js$/, /^patching\/posture\.js$/, /^integration\/crypto\.js$/];
 const DIRECT_DEPS = ['@simplewebauthn/server', 'zod'];
 
 const require = createRequire(import.meta.url);

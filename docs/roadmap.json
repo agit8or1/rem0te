@@ -4345,12 +4345,86 @@
     {
       "id": "sec.local-admin-passwords",
       "area": "security",
-      "title": "LAPS integration and local administrator password rotation, escrow and just-in-time elevation",
+      "title": "LAPS integration and local administrator password rotation and escrow (Windows)",
+      "docs": "docs/local-admin-passwords.md",
+      "release": "0.268.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/localadmin_test.go",
+        "apps/api/scripts/unit-local-admin.mjs",
+        "apps/api/scripts/e2e-local-admin.mjs"
+      ],
+      "blockedBy": "A Windows lab computer, and one that Windows LAPS manages (sec.local-admin-passwords-windows-validation).",
+      "note": "Was future scope under owner decision D4 (a new class of recoverable secret); the owner decided on 2026-12-22 to build it now. Built in 0.268 (§271, migration 0215), Windows only. A customer policy (off by default; Business Owner or Platform Admin; localadmin.manage, off by default): account name (strict local-account pattern), create-if-missing, length 16/20/24/32, letters+digits or with symbols, rotation every 7/14/30/60/90 days, rotation 1/4/8/24/72 h after a reveal. windows.localadmin.rotate@1: high, one device, two approvers, never direct (catalog neverDirect: portal, signer and the agent's precheck), not offered to ClientSt0r. The device refuses where Windows LAPS (CSP, Group Policy or local configuration root with BackupDirectory Entra ID or Active Directory) or legacy LAPS (AdmPwdEnabled) manages passwords, or where it cannot tell (laps_unreadable), and on a domain controller; draws the password with crypto/rand, encrypts it to the portal's X25519 escrow key named in the signed plan (HKDF-SHA256, AES-256-GCM, bound to job, device, account and key id) and keeps that ciphertext before it changes anything; sets it (NetUserSetInfo, or NetUserAdd + Administrators by SID) and checks it with LogonUser LOGON32_LOGON_NETWORK. The result carries the ciphertext and a salted SHA-256 commitment; the signed statement the commitment and the ciphertext hash. The portal opens it once to check the commitment, seals it again (secret-box) and stores it before recording the result; the previous password stays until the new one is confirmed, then is erased. Reveal: computers:local_admin_reveal (no preset), reason, MFA when held, localadmin.reveal (off by default: owner decision), 5/min per address and 20/day per person, logOrFail audit before opening, no-store, shown once with copy and auto-hide; the policy's rotation after a reveal is requested by a 5-minute sweep in the policy author's name and waits for two approvers. The security check (security_baseline) also reads the LAPS roots (report only). Never exported, reported, synced or backed up (rem0te-backup dumps both tables empty). Tested: Go unit tests with a fake host, a cross-language escrow vector, unit-local-admin.mjs (CI) and e2e-local-admin.mjs (run-e2e.sh, the agent's own code over a simulated computer, rotate → escrow → reveal with audit → scheduled rotation, and the refusals). Lab job TestLabLocalAdminDryRun written, not run. No real Windows computer has had a password rotated or revealed through it, so readiness none. Just-in-time elevation is its own item (sec.local-admin-jit-elevation)."
+    },
+    {
+      "id": "sec.local-admin-jit-elevation",
+      "area": "security",
+      "title": "Just-in-time local administrator elevation (timed group membership)",
       "docs": "docs/security-center-design.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Retitled to the comparison's name. Neither Microsoft LAPS status reading nor Rem0te-managed rotation exists (no LAPS read in apps/api/src). Owner decision 2026-12-22 (supersedes D4): current scope, to be built in a later release; not started, so testing and readiness none. The design in docs/security-center-design.md \u00a73.8 is the starting point."
+      "scope": "future",
+      "scopeReason": "Owner decision D4 asked whether just-in-time elevation is wanted; 0.268 built rotation, escrow and reveal only. A timed Administrators membership the agent removes at expiry needs its own design and decision.",
+      "note": "Split out of sec.local-admin-passwords in 0.268. Design notes: docs/security-center-design.md §3.8 (timed membership removed by the agent's own clock and on the next check-in)."
+    },
+    {
+      "id": "sec.local-admin-passwords-windows-validation",
+      "area": "security",
+      "title": "Local administrator rotation proven on real Windows (standalone, Windows LAPS present, hardened)",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "partial",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "No Windows lab on this host; the lab workflow has not run it.",
+      "note": "Found while building sec.local-admin-passwords (0.268). TestLabLocalAdminDryRun (lab-windows.yml) is written, not run: on a disposable runner it reads the LAPS roots, creates a throwaway administrator, checks, rotates and checks its password (the old one rejected), and deletes it. Still unproven: Windows LAPS detection on a computer Entra ID or a domain manages, a computer that denies local accounts a network logon (treated as restricted, i.e. accepted), the built-in Administrator disabled, and the full signed plan through the real agent."
+    },
+    {
+      "id": "sec.local-admin-escrow-key-pinned",
+      "area": "security",
+      "title": "Escrow public key pinned through the signed update chain",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design §3.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key."
+    },
+    {
+      "id": "sec.local-admin-offboarding-rotation",
+      "area": "security",
+      "title": "Rotate local administrator passwords revealed to someone who is offboarded",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.local-admin-passwords (0.268). Offboarding rotates disclosed RustDesk passwords (§201); a revealed local administrator password is rotated only by the policy's after-reveal rotation (if on) or a person. Offboarding should request a rotation for every device whose password the person revealed."
+    },
+    {
+      "id": "sec.local-admin-rotation-under-policy",
+      "area": "security",
+      "title": "Scheduled local administrator rotations signed under an approved automation policy",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Each scheduled rotation now waits for two approvers per device, which is the rule (never rotate outside approval). Signing them under a two-approver automation policy, as patch rings are, is a change to the signer's policy kinds and needs the owner's agreement.",
+      "note": "Found while building sec.local-admin-passwords (0.268): with many devices, interval rotations produce one approval per device."
+    },
+    {
+      "id": "sec.local-admin-posix",
+      "area": "security",
+      "title": "Local administrator (root/admin) password rotation on macOS and Linux",
+      "docs": "docs/local-admin-passwords.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Owner decision D5 keeps macOS changes audit-only; Linux changes run through the management worker and were not part of the 2026-12-22 decision, which was Windows first.",
+      "note": "0.268 is Windows only; the rotation is not offered on other platforms (nothing is drawn)."
     },
     {
       "id": "sec.posix-enforcement",
@@ -8558,11 +8632,82 @@
       "id": "mon.snmp-network",
       "area": "monitoring",
       "title": "Network monitoring: network devices, SNMP and internet connectivity probes",
-      "docs": "docs/monitoring.md",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No SNMP, network-device or connectivity monitoring exists; all 12 competitors document some. Built in 0.270 (§273) to the owner's decision of 2026-12-22 (\"basic — ping/TCP/HTTP plus SNMP v2c/v3 probed from an agent or the server, feeding the existing alerts; m0nitor stays the full product\"): per-customer network monitors (migration 0217) — ICMP ping (/usr/bin/ping, fixed argv), TCP port, HTTP(S) (status range, keyword present/absent, certificate expiry) and SNMP v2c/v3 GET of up to 8 OIDs with thresholds (v3: HMAC-SHA-1-96 or HMAC-SHA-256-192, AES-128; an SNMP client written in snmp.ts, no new dependency). The server probes all four; an agent probes TCP only, through the existing read-only tcp_port diagnostic run, requested by the person who last saved the monitor and re-authorized at delivery. Server SSRF rule (net-guard.ts): link-local/metadata/multicast/reserved never; loopback and private only inside a Platform Admin allowlist, whose change asks to confirm it is them (network.allowlist, on by default, owner 2026-12-23); every resolved address judged, the judged one connected to. SNMP secrets sealed (rem0te-network-monitor-secret-v1), never returned, logged, audited or alerted. Failures are ordinary MonitorAlerts (kind NETWORK_MONITOR): maintenance windows, notification levels and escalation unchanged; unknown never raises or clears. Console: Settings → Monitoring → Network monitors. Substantial, not complete: ICMP, HTTP and SNMP from an agent are not built (mon.network-agent-probes), and server ICMP cannot run under the production unit's NoNewPrivileges without a host setting (mon.network-icmp-host). Proof: unit-network-monitors.mjs (CI) and e2e-network-monitors.mjs (run-e2e.sh; loopback TCP, HTTP and an independently written SNMP v2c/v3 responder), plus a browser section with axe.",
+      "release": "0.270",
+      "tests": [
+        "apps/api/scripts/unit-network-monitors.mjs",
+        "apps/api/scripts/e2e-network-monitors.mjs"
+      ],
+      "blockedBy": "Loopback stand-ins only: no real switch, printer, firewall or web site has been probed, and no agent check has run on a real Windows computer (mon.network-lab)."
+    },
+    {
+      "id": "mon.network-agent-probes",
+      "area": "monitoring",
+      "title": "Network monitors: ping and HTTP probed from an agent (owner approved); SNMP from agents stays forbidden",
+      "docs": "docs/network-monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No SNMP, network-device or connectivity monitoring exists; all 12 competitors document some. 0.265: retitled to the comparison's name (\"Network monitoring\"); still not started."
+      "note": "Found in 0.270 (mon.snmp-network). An agent probes TCP only, through the existing tcp_port diagnostic. The owner approved 2026-12-23 for ping and HTTP; SNMP from agents stays forbidden (§273). Not built: ping and HTTP from an agent need new closed catalog keys (PowerShell blocks, a CHECK migration, a sanitiser, the Windows lab)."
+    },
+    {
+      "id": "mon.network-icmp-host",
+      "area": "monitoring",
+      "title": "ICMP for the API on the production host (ping_group_range): approved, pending deploy",
+      "docs": "docs/network-monitoring.md",
+      "scope": "future",
+      "scopeReason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.270. reboot-remote-api.service runs with NoNewPrivileges=true and an empty capability set, so /usr/bin/ping cannot use cap_net_raw, and Ubuntu's default ping_group_range (1 0) allows no unprivileged ICMP socket. Every server ping check reports unknown (icmp_unavailable), never down, until the deploy step runs: net.ipv4.ping_group_range set to the reboot group's id (both bounds) in /etc/sysctl.d/60-rem0te-ping.conf, then sysctl --system. Approved by the owner 2026-12-23; pending deploy."
+    },
+    {
+      "id": "mon.network-lab",
+      "area": "monitoring",
+      "title": "Network monitors validated against real network devices and a real agent",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.270. Every test used loopback stand-ins: a TCP listener, an HTTP server and an SNMP v2c/v3 responder written in the e2e suite. A lab run would poll a real switch or printer over SNMP v2c and v3 (SHA-256/AES), check a real HTTPS site's certificate expiry, and run an agent TCP check on a real Windows computer. The host cannot run VMs."
+    },
+    {
+      "id": "mon.network-https-e2e",
+      "area": "monitoring",
+      "title": "Network monitors: HTTPS and certificate expiry exercised end to end",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.270. The HTTPS path (certificate verification against the typed name, TLS 1.2+, the expiry window) is judged in unit tests from a certificate date; the e2e suite's web server is plain HTTP on loopback. A loopback HTTPS stand-in with a test CA trusted only by the scratch API would close it."
+    },
+    {
+      "id": "mon.snmp-privacy-gcm-check",
+      "area": "monitoring",
+      "title": "SNMPv3 AES-CFB privacy against the AES-GCM decipher check",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Owner decision: narrow scripts/unit-security-scans.mjs's decipher check to GCM sites with snmp.ts listed, or drop SNMPv3 privacy.",
+      "note": "Found at integration (stack-1233, 0.270): unit-security-scans.mjs (0.187) requires every createDecipheriv in apps/api/src to be aes-256-gcm with authTagLength 16, and snmp.ts decrypts SNMPv3 privacy with AES-128-CFB (RFC 3826), which has no tag, so CI's Security scan tooling tests step fails. Neither the check nor the decipher was changed at integration."
+    },
+    {
+      "id": "mon.network-full-nms",
+      "area": "monitoring",
+      "title": "Full network management: discovery, topology, SNMP traps, interface graphs, syslog",
+      "docs": "docs/network-monitoring.md",
+      "scope": "future",
+      "scopeReason": "Owner decision 2026-12-22: network monitoring in Rem0te is basic; m0nitor stays the full product.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.270 so the boundary is listed: none of this is planned for Rem0te. 0.265: retitled to the comparison's name (\"Network monitoring\"); still not started."
     },
     {
       "id": "sec.edr-integrations",
@@ -8647,6 +8792,65 @@
       "note": "Found while building sec.device-control (0.243). Get-Rem0tePalDeviceControl has run only against stubs under PowerShell 7 on Linux. A real Windows run is still needed: a computer with Removable Storage Access policies set by Group Policy and by Intune, an enforced and an audit-only AppLocker policy (Application Identity running and stopped), an App Control for Business policy, and one with none. It should confirm what Get-AppLockerPolicy -Effective -Xml, Get-Service AppIDSvc and Win32_DeviceGuard's code integrity fields actually return as SYSTEM, and that Intune's Storage policy shows where it is read."
     },
     {
+      "id": "sec.application-control",
+      "area": "security",
+      "title": "Application control",
+      "docs": "docs/application-control.md",
+      "release": "0.269.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/action/applocker_test.go",
+        "apps/api/scripts/unit-app-control.mjs",
+        "apps/api/scripts/e2e-app-control.mjs"
+      ],
+      "blockedBy": "A real Windows computer (sec.application-control-windows-validation).",
+      "note": "Built in 0.269 (§272, migration 0216), the owner's decision of 2026-12-22: AppLocker on Windows, audit mode by default. A customer's rule set of closed rule kinds only (publisher with version range, path allow-only from a closed list of safe locations, file hash; Everyone or Administrators; at most 60), edited under security:configure for the whole customer on Security → Application control. The portal composes the AppLocker XML from the rows with the standard default rules in every collection (applocker-policy.ts); the plan signs the rows and the policy's SHA-256 and length; the portal and the signer recompose and refuse another hash; the XML goes beside the envelope. windows.applocker.apply@1 (every collection AuditOnly, AppIDSvc automatic and started) and windows.applocker.enforce@1 (chosen collections Enabled, only of the audited policy): high, one device, two approvers, neverDirect, enforce destructive, rolled back through apply (Return to audit mode); containment, the actions pause and blackouts hold them. The agent (applocker.go) checks hash and length, then a strict XML allowlist, refuses an MDM, a domain GPO, an effective policy other than the local one, someone else's rules or a changed policy, and succeeds only on read-back. The portal refuses enforcement without the audit period, a fresh events read and a recorded review (AppControlReview, append-only). app_control_audit (read-only palette key, person-requested, computers:event_logs) reports who sets AppLocker and the 8003/8004/8006/8007/8021/8022 events; an event becomes an allow rule (publisher or hash). Device Security tab card and a customer page; browser section with axe. Tested by applocker_test.go (CI, 11 tests incl. the portal's own compositions), unit-app-control.mjs (CI), unit-approval-signer.mjs §272 checks and e2e-app-control.mjs (run-e2e.sh; the agent's decision code in rem0te-action-sim over a simulated policy store). Never run on real Windows, so readiness none. Integration (stack-1233): 0.265's comparison-gap item of the same id (reporting only, sec.device-control 0.243; planned for a later release) is merged into this one, and its title, the comparison page's name, is kept."
+    },
+    {
+      "id": "sec.application-control-windows-validation",
+      "area": "security",
+      "title": "Application control validated on a real Windows computer",
+      "docs": "docs/application-control.md",
+      "implementation": "early",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.application-control (0.269). The lab step TestLabAppLockerDryRun (lab_applocker_windows_test.go, read-only, picked up by lab-windows.yml's ^TestLab step) is written and has not run. Still needed on real Windows: what Get-AppLockerPolicy -Local/-Effective -Xml return as SYSTEM after Set-AppLockerPolicy (declaration, empty NotConfigured collections, RuleCollectionExtensions, whether rule Ids and Names survive), that Set-AppLockerPolicy and SetStartType(AppIDSvc, automatic) work as SYSTEM, the AppLocker CSP's MDM folder and the Group Policy history detection, the AppLocker event XML (RuleAndFileData field names, packaged-app events) the audit read parses, and a real block in enforcement and its rollback."
+    },
+    {
+      "id": "sec.application-control-wdac",
+      "area": "security",
+      "title": "App Control for Business (WDAC) policy management",
+      "docs": "docs/application-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "The owner's 2026-12-22 decision covers AppLocker in audit mode; WDAC (code integrity policies, CiTool, signed policies, reboot semantics) is a separate enforcement family for a later decision.",
+      "note": "0.243 reports WDAC enforcement state only (sec.device-control); 0.269 manages AppLocker only."
+    },
+    {
+      "id": "sec.application-control-inventory-rules",
+      "area": "security",
+      "title": "Application-control publisher rules from the software inventory and curated catalog",
+      "docs": "docs/application-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in."
+    },
+    {
+      "id": "sec.application-control-scheduled-audit",
+      "area": "security",
+      "title": "Application-control audit events collected on a schedule",
+      "docs": "docs/application-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building sec.application-control (0.269). app_control_audit runs only when a person asks (it returns event-log content under computers:event_logs), so the would-have-been-blocked list is as fresh as the last Collect audit, and the review needs one after the audit period. Collecting it daily without a requester widens §50's automatic keys and migration 0113's CHECK, which is the owner's decision."
+    },
+    {
       "id": "sec.device-control-sources",
       "area": "security",
       "title": "Device control: read the sources 0.243 does not (Defender device control, per-user policy, CiTool policies)",
@@ -8655,16 +8859,6 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found while building sec.device-control (0.243). Not read: Defender for Endpoint device control, the per-user (HKCU) Removable Storage Access policy, the Custom Classes lists, the second WPD class key {F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}, third-party device-control tools, and CiTool's list of App Control policies (base or supplemental, signed, audit or enforced). Reading CiTool needs a palette change, because the guarded read-only palette runs no tool but w32tm (\u00a786). Until these are read, a device restricted by one of them can show Not set, and the control fails. The evidence says so."
-    },
-    {
-      "id": "sec.application-control",
-      "area": "security",
-      "title": "Application control",
-      "docs": "docs/security-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. What exists is reporting only: sec.device-control (0.243) reads AppLocker's effective policy per rule collection (mode and rule count) and App Control (WDAC) code integrity, and an audit-mode control can require application control enforced. Nothing sets an allow or block list or enforces one; that is what this item tracks, governed by sec.enforcement's per-family rule (owner decision D3). Planned for a later release."
     },
     {
       "id": "sec.device-control-posix",

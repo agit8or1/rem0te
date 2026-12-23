@@ -71,6 +71,12 @@ export const ResultStatement = z.object({
     updateId: z.string().regex(UPDATE_ID_RE), revision: z.number().int(), state: z.string().max(40), hresult: z.string().max(12).optional(),
   }).strict()).max(20).optional(),
   rebootPending: z.boolean().optional(),
+  // 0.268 (§271): windows.localadmin.rotate's escrow, as the ciphertext's
+  // SHA-256 and the password's commitment (devsig.LocalAdminCommit). Never
+  // the password or the ciphertext.
+  localAdmin: z.object({
+    account: z.string().max(20), kid: z.string().regex(/^[0-9a-f]{16}$/), ciphertextSha256: Hex64, commitment: Hex64,
+  }).strict().optional(),
 }).strict();
 export type ResultStatement = z.infer<typeof ResultStatement>;
 

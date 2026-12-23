@@ -195,6 +195,10 @@ type Result struct {
 	// preview, verification, refresh, download or install, package by
 	// package, as the package database shows it.
 	LinuxPackages *LinuxPkgResult `json:"linuxPackages,omitempty"`
+	// LocalAdmin: windows.localadmin.rotate only (0.268, §271,
+	// localadmin.go): the LAPS reading, the account, and the password
+	// encrypted to the portal's escrow key. Never the password.
+	LocalAdmin *LocalAdminResult `json:"localAdmin,omitempty"`
 }
 
 type journal struct {
@@ -237,6 +241,10 @@ type Options struct {
 	ResultKey ed25519.PrivateKey
 	// Script runs (v0.34): the content delivered beside the envelope (nil
 	// when none was), and what runs PowerShell; nil where not available.
+	// 0.269 (§272): the same courier carries an application-control plan's
+	// AppLocker policy XML (applocker.go), refused unless it hashes to the
+	// signed policySha256. It is data for that action only: no other action
+	// reads it.
 	ScriptContent []byte
 	Scripts       ScriptHost
 	// ScriptMinute: how long one minute of a plan's timeout lasts; a minute
@@ -277,6 +285,11 @@ type Options struct {
 	// Storage Access policy values, the MDM and local Group Policy reads;
 	// nil where not available.
 	Storage RemovableStoragePolicy
+	// Application control (0.269, §272, applocker.go): the local and
+	// effective AppLocker policy, Set-AppLockerPolicy, and whether an MDM or
+	// a domain Group Policy carries AppLocker; nil where not available.
+	// The Application Identity service goes through Services.
+	AppLocker AppLockerHost
 	// Revocations (v0.36): the approval signer's signed revocation
 	// statement as delivered for this run, unverified (nil when none was).
 	// revocation.go verifies it, keeps the newest, and refuses a plan
@@ -297,6 +310,10 @@ type Options struct {
 	// LinuxOps (0.261, §263, linuxreboot.go): what linux.services.restart
 	// and linux.reboot do on the worker's machine; nil where not available.
 	LinuxOps LinuxOps
+	// LocalAdmin (0.268, §271, localadmin.go): the Windows LAPS and legacy
+	// LAPS policy reads, one local account, setting its password and the
+	// logon check; nil where not available.
+	LocalAdmin LocalAdminHost
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)

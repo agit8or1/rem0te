@@ -9946,4 +9946,175 @@ a simulated registry). The Windows lab's `TestLabRemovableStorageDryRun` is
 written and has not run.
 **No real Windows computer has blocked a USB drive through this; every test is simulated.**
 
+
+§271 (0.268) is local administrator password rotation with escrow
+(`sec.local-admin-passwords`; `docs/local-admin-passwords.md`). **No
+plaintext at rest, in logs, audits or results.** `windows.localadmin.rotate@1`
+draws the password on the device from `crypto/rand` (closed lengths and
+character sets, every class present), encrypts it to the portal's escrow
+public key named in the signed plan and writes only that ciphertext to its
+SYSTEM-only state folder, all before it changes anything; then it sets the
+password and checks it with a network logon (`LogonUser`,
+`LOGON32_LOGON_NETWORK`, no session, token closed). The result carries the
+ciphertext and a salted SHA-256 commitment; the signed statement carries the
+commitment and the ciphertext's SHA-256. No Go code in the action logs or
+prints, every Windows error text passes `scrub`, and the result, journal and
+pending file have no password field. The portal seals the ciphertext again
+(`rem0te-laps-escrow-sealed-v1`) before storing it, stores it before the result is
+recorded or acknowledged, and keeps in the result and its audit row only the
+hash and commitment; the device's result schema is strict, so a result with
+a password field is refused. **Escrow-key encryption.** X25519, HKDF-SHA256
+and AES-256-GCM, bound to the job, the device, the account and the key id,
+the same in `localadmin.go` and `local-admin/escrow.ts`; a shared vector
+sealed by the Go code opens in both tests. The escrow key's private half is
+sealed (`rem0te-laps-escrow-key-v1`); both purposes, both tables and the
+service are used only in `local-admin/`, whose module exports nothing. A
+superseded row is erased (a CHECK holds it), one current row per computer.
+**The reveal.** `computers:local_admin_reveal` (no preset yields it; not a
+Business User default), a reason, MFA when the person has it, the
+`localadmin.reveal` confirmation when the policy asks (off by default: the
+owner's decision, not made here), five a minute per address and twenty a day
+per person; its audit row (`logOrFail`, who, why, the account, never the
+password) is written before anything is opened, and the response is
+`no-store`. The policy's rotation after a reveal is requested by the
+schedule as a normal plan. **Never direct.** The catalog entry is
+`neverDirect` (§251's count is now two), so `validatePlanAction` refuses a
+direct plan at the portal and the signer; the agent's precheck refuses one
+before it reads anything. **Windows LAPS is never fought.** The device reads
+the Windows LAPS CSP, Group Policy and local-configuration roots and legacy
+LAPS's `AdmPwdEnabled`, refuses `windows_laps_configured` or
+`legacy_laps_configured`, and refuses `laps_unreadable` when it cannot tell,
+before it reads the account and again before it draws a password; the portal
+and the schedule refuse what a reading shows. **Never exported.** No
+integration, public API, report, webhook, PSA, AI, backup or export module
+reads any of it, and `rem0te-backup` dumps both tables empty. Tested by Go
+unit tests (`internal/action/localadmin_test.go`), `unit-local-admin.mjs`
+(CI) and `e2e-local-admin.mjs` (`run-e2e.sh`, the agent's own code with a
+simulated computer); `TestLabLocalAdminDryRun` is written, not run.
+**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**
+
+
+§272 (0.269) is application control on Windows, AppLocker in audit mode
+by default (`sec.application-control`; `docs/application-control.md`,
+`docs/approved-actions.md`), through two approved actions,
+`windows.applocker.apply@1` and `windows.applocker.enforce@1` (the owner's
+decision of 2026-12-22). **Closed rule kinds.** A customer's rule set holds
+rows of three kinds only (`apps/api/src/actions/applocker-policy.ts`
+`RuleRow`): a publisher (a signer subject, product, binary and version
+range; never `*` as the signer), a path (allow only, and only
+`%WINDIR%\*`, `%PROGRAMFILES%\*`, a folder directly under
+`%PROGRAMFILES%`, or `%WINDIR%\Installer\*` for Windows Installer files:
+never a user-writable, temporary, removable, network or other root) and a
+file hash; each allows or denies for Everyone or Administrators, at most 60.
+The database holds the kinds and the allow-only path rule too (0216).
+**Portal-composed XML with its hash.** Nobody sends XML: `composePolicy`
+writes it byte for byte from the rows, adds the standard default rules to
+every collection (Windows folder and Program Files for everyone,
+administrators run anything, signed installers and packaged apps), and the
+plan carries the rows, the collections and the composed policy's SHA-256 and
+length. The catalog's parameters (`AppLockerApplyParams`,
+`AppLockerEnforceParams`) compose it again and refuse a plan whose hash is
+not that composition's, at the portal and at the approval signer, which
+loads the composer as it loads the catalog. The XML travels beside the
+envelope (the script courier), composed again from the signed plan at
+delivery and handed over only when it hashes to the signed value.
+**The agent re-validates.** `checkALContent` refuses content whose SHA-256
+or length is not the plan's (`policy_mismatch`) before anything else, then
+`ALPolicyProblem` holds it to a strict allowlist (`policy_invalid`): UTF-8
+without a byte order mark, no `<!` or `<?` (DOCTYPE, comment, CDATA,
+processing instruction), AppLocker's own elements and attributes only, the
+same vocabulary as the portal character for character, every rule matching
+one of the plan's rows or a default rule exactly (Id included) and nothing
+else, the default rules (the lockout guard) present in every collection,
+and the modes the plan says. **Audit by default.** `apply` sets every
+collection `AuditOnly`; `enforce` sets `Enabled` only on the collections it
+names, and the agent refuses it unless it holds exactly the audit-only policy
+Rem0te applied, with the same rules (`not_audited`). **Enforce needs a
+review.** The portal refuses enforcement (`ENFORCEMENT_NOT_READY`) unless the
+device holds the current audited policy, read back since, the audit period
+(7, 14 or 30 days) has passed, the events were collected after it, and a
+person with `security:configure` and `computers:event_logs` recorded a review
+of them for that policy (`AppControlReview`, append-only by a trigger,
+audited `APP_CONTROL_REVIEW_RECORDED`). **Conflict refusal, never fought.**
+The portal refuses before any plan where the newest audit read shows an MDM,
+a domain Group Policy, another manager or someone else's rules
+(`APPLOCKER_MANAGED_ELSEWHERE`); the agent refuses before writing where an
+MDM holds AppLocker (`mdm_managed`), a domain GPO carries the AppLocker
+extension or the effective policy is not the local one (`gpo_managed`), the
+local policy has rules Rem0te did not write (`set_elsewhere`) or changed
+since (`changed_elsewhere`); anything it cannot read is `not_executed`.
+**Read-back.** After `Set-AppLockerPolicy` (on a file in the agent's
+SYSTEM-only state folder, by System32's Windows PowerShell with a fixed
+command) and the Application Identity service set to automatic and started,
+the agent reads the local and effective policy back: "succeeded" only when
+both are exactly the policy applied and the service runs; unreadable is
+`uncertain`, different is `failed`, and a refused set puts the previous local
+policy back. **neverDirect.** Both entries are `neverDirect` (the portal, the
+signer and the agent's precheck refuse a direct plan; §251's count is three),
+high impact on any device, one device per plan, two approvers, never offered
+to ClientSt0r; enforce carries the destructive banner
+(`APPLOCKER_ENFORCE_DESTRUCTIVE`). Both respect containment and the actions
+pause through `createPlan`, and a blackout in force during the plan's window
+refuses them. The confirm keys `appcontrol.rules`, `.apply` and `.enforce`
+are off by default. `app_control_audit`, the read that says who sets AppLocker
+and what would have been blocked (8003/8004, 8006/8007, 8021/8022), is a
+read-only key inside §86's guarded palette, asked for by a person only
+(`computers:event_logs`; not an automatic key), and replaces a user's folder
+name in a path on the device and on the server. Unknown is never compliant
+and never ready. Tested by `internal/action/applocker_test.go` (CI),
+`unit-app-control.mjs` (CI), `unit-approval-signer.mjs` (the signer's §272
+checks) and `e2e-app-control.mjs` (`run-e2e.sh`, the agent's own code over a
+simulated policy store). The Windows lab's `TestLabAppLockerDryRun` is
+written and has not run.
+**No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
+
+
+§273 (0.270) is basic network monitoring (`mon.snmp-network`;
+`docs/network-monitoring.md`). **Every address judged, then only that
+address.** A server-side check resolves its host and judges every address
+(`net-guard.ts judgeAddresses`): link-local (every cloud metadata address),
+unspecified, multicast, broadcast, reserved, documentation, NAT64, 6to4,
+Teredo and site-local are refused whatever the allowlist says (the
+`classifyAddress` of §42 and §173); loopback and private addresses only inside
+a range a Platform Admin allowed; public addresses always. The probe then
+connects to the judged address and never to the name again, so DNS rebinding
+gets nothing; HTTPS verifies certificates (TLS 1.2+) against the typed name and
+a redirect is reported as its status, never followed. A metadata literal or
+name is refused when the monitor is saved, for an agent check too. **The
+allowlist** takes only loopback and private ranges (a range's first and last
+address both), at most 32, normalised; only a Platform Admin reads or sets it,
+setting it needs a fresh confirmation (`network.allowlist`, which asks by
+default: the owner's decision of 2026-12-23, the third default-on key after
+`terminal.open` and `policy.neverexpire`), and each change is audited with
+before and after. **One exec site.**
+`probes.ts` runs `/usr/bin/ping` by `execFile` with `shell: false` and the
+argv `-n -c 1 -W <1–10> -4|-6 -- <IP literal>`; nothing else in the module
+spawns a process. Where the API may not send ICMP the check is unknown, never
+down. **Secrets.** An SNMP community and v3 passphrases are sealed under
+`rem0te-network-monitor-secret-v1`, used only by `NetworkMonitorsService`,
+opened immediately before a GET, and never in a view (only `secretSet`), an
+audit row, `params`, an alert, a webhook, a log line or the integration and
+public API code; the database refuses a secret on anything but SNMP. SNMP from an agent stays forbidden (the owner approved agent ping
+and HTTP on 2026-12-23, not built). **An
+agent check is a diagnostic run.** It is the existing read-only `tcp_port`
+run, staged with the canonical parameters of `parseDiagnosticParams`, its
+requester the person who last saved the monitor (who needed
+`computers:connect` on that computer to save it), and re-authorized by the
+heartbeat like any requested run (§50's line is unchanged); 0217's CHECKs
+allow a monitor-linked run only as a `tcp_port` run with a requester, and an
+agent monitor only as TCP. Its runs are not audited one by one (the monitor's
+changes are) and are kept to the newest ten. **The existing alerts.** A failure
+is a `MonitorAlert` (kind `NETWORK_MONITOR`, the customer, no computer), raised
+by the monitor after its threshold and resolved through
+`MonitoringService.resolve` after two good checks; notification, maintenance
+windows and escalation are MonitoringService's own pass, and nothing in the
+module sends a webhook or a mail itself. Unknown never raises or clears. The
+sweep claims each check by compare-and-set on `nextRunAt`, starts at most 50 a
+tick and 8 at once; `NETWORK_MONITOR_SWEEP=off` is a test switch, never for
+production. Tested by `unit-network-monitors.mjs` (CI: the guard, RFC 3414's
+key vector, hand-assembled BER, the probes against loopback listeners) and
+`e2e-network-monitors.mjs` (`run-e2e.sh`: the real API against a loopback TCP
+listener, HTTP server and an independently written SNMP v2c/v3 responder).
+**No network monitor has probed a real device or network; every test used loopback stand-ins.**

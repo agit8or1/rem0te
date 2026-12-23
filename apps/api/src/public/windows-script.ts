@@ -202,7 +202,8 @@ export const PALETTE_BLOCK_START = '# ---- Read-only palette (0.76): security, n
 const PALETTE_ALLOWED_COMMANDS = /^(Get-[A-Za-z0-9]+|Test-Path|Join-Path|Select-Object|Sort-Object|Confirm-SecureBootUEFI|New-Object|Test-Rem0tePal[A-Za-z]+)$/;
 const PALETTE_FORBIDDEN = /Invoke-|\biex\b|\[scriptblock\]|\.Invoke\(|Add-Type|\b(Set|Enable|Disable|Remove|Start|Stop|Restart|Suspend|Resume|Clear|Register|Unregister|Update|Install|Uninstall|Backup|Unlock|Lock|Out|Export|Write|Rename|Move|Copy|Grant|Revoke|Initialize|Repair|Reset)-[A-Za-z]|DownloadString|DownloadFile|WebClient|\$env:|RecoveryPassword|KeyProtectorId|\.(PartialProductKey|ProductKey|OA3xOriginalProductKey)\b|\.Actions\b|CommandLine|ExecutablePath|\{\s*param\b|\.PrivateKey\b|PrivateKey\(|\.Export\(|CurrentUser/m;
 const PALETTE_STATIC_CALLS = ['[Diagnostics.Stopwatch]::StartNew', '[Environment]::SystemDirectory', '[Globalization.CultureInfo]::CurrentCulture', '[System.Net.Dns]::BeginGetHostAddresses', '[System.Net.Dns]::EndGetHostAddresses', '[datetime]::Parse'];
-const PALETTE_METHODS = ['AddDays', 'BeginConnect', 'Close', 'ContainsKey', 'EndConnect', 'IndexOf', 'Replace', 'Substring', 'ToString', 'ToUniversalTime', 'ToUpper', 'Trim', 'WaitOne'];
+// 0.269 (§272): ToXml, an event's own XML, read by app_control_audit.
+const PALETTE_METHODS = ['AddDays', 'BeginConnect', 'Close', 'ContainsKey', 'EndConnect', 'IndexOf', 'Replace', 'Substring', 'ToString', 'ToUniversalTime', 'ToUpper', 'ToXml', 'Trim', 'WaitOne'];
 /** The host-name rule for dns_lookup and tcp_port: catalog.ts HOSTNAME_RE_SOURCE and migration 0092, character for character (§86). */
 export const PALETTE_HOSTNAME_RE = '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$';
 /** The one process the palette runs, on the one line allowed to. */
@@ -535,7 +536,7 @@ try {
     # Approved actions (0.26): which catalog actions this signed build runs,
     # and which build it is - the portal offers nothing an agent does not list.
     if ([string]$ast.agentSha256 -cmatch '^[0-9a-f]{64}$') { $body['agentSha256'] = [string]$ast.agentSha256 }
-    $acts = @(@($ast.actions) | Where-Object { [string]$_ -cmatch '^[a-z0-9.]{3,64}@[0-9]{1,4}$' } | Select-Object -First 16 | ForEach-Object { [string]$_ })
+    $acts = @(@($ast.actions) | Where-Object { [string]$_ -cmatch '^[a-z0-9.]{3,64}@[0-9]{1,4}$' } | Select-Object -First 32 | ForEach-Object { [string]$_ })
     if ($acts.Count -gt 0) { $body['agentActions'] = $acts }
     # Chat (0.34): the chat protocol this signed build speaks (2: the tray, 0.36).
     if ([int]$ast.chat -ge 1 -and [int]$ast.chat -le 99) { $body['agentChat'] = [int]$ast.chat }
@@ -2648,6 +2649,134 @@ function Get-Rem0tePalDeviceControl {
     catch { \$ci['error'] = Get-Rem0teDiagErrText \$_ }
     return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci }
 }
+# 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
+# Microsoft LAPS manages local administrator passwords here. Each Windows LAPS
+# policy root's BackupDirectory (CSP, Group Policy, local configuration) and
+# legacy LAPS's AdmPwdEnabled, nothing else: no password, account or
+# attribute. A read that fails says so; the server reads it as unknown.
+function Get-Rem0tePalLaps {
+    \$l = @{}
+    foreach (\$s in @(
+    ,@('cspBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Policies\\LAPS', 'BackupDirectory')
+    ,@('gpoBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\LAPS', 'BackupDirectory')
+    ,@('localBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\LAPS\\Config', 'BackupDirectory')
+    ,@('legacyAdmPwdEnabled', 'HKLM:\\SOFTWARE\\Policies\\Microsoft Services\\AdmPwd', 'AdmPwdEnabled')
+    )) {
+        \$l[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+    }
+    return \$l
+}
+# 0.269 (sec.application-control, §272): app_control_audit. Who sets
+# AppLocker here and what it would have blocked - read only, nothing set,
+# started or removed. The local and the effective policy are read as XML and
+# only each collection's type, mode, rule count and how many of its rules
+# carry Rem0te's description leave the device; whether an MDM (the AppLocker
+# CSP's folder) or a domain Group Policy (the AppLocker extension's history,
+# an LDAP path) sets it; the Application Identity service. Then the AppLocker
+# event logs' audit and block events (8003/8004 programs and DLLs, 8006/8007
+# Windows Installer files and scripts, 8021/8022 packaged apps) of the last
+# 30 days, grouped by event, collection, file, signer and hash, with a count.
+# A user's folder name in a path is replaced; the user is never read. A read
+# that fails says so; the server reads it as unknown.
+function Get-Rem0tePalAlPolicy([string]\$which) {
+    \$out = @{ read = \$false; collections = @(); error = \$null }
+    try {
+        if (\$which -eq 'local') { [xml]\$doc = Get-AppLockerPolicy -Local -Xml -ErrorAction Stop }
+        else { [xml]\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop }
+        \$cols = @()
+        foreach (\$rc in @(\$doc.AppLockerPolicy.RuleCollection)) {
+            if (\$null -eq \$rc) { continue }
+            \$n = 0; \$mine = 0
+            foreach (\$k in @(\$rc.ChildNodes)) {
+                if ([string]\$k.LocalName -like '*Rule') { \$n++; if ([string]\$k.Description -ceq 'Managed by Rem0te') { \$mine++ } }
+            }
+            \$cols += @{ type = (Get-Rem0tePalMatch \$rc.Type '^[A-Za-z]{1,16}\$' 16); mode = (Get-Rem0tePalMatch \$rc.EnforcementMode '^[A-Za-z]{1,16}\$' 16); rules = \$n; rem0teRules = \$mine }
+        }
+        \$out = @{ read = \$true; collections = \$cols; error = \$null }
+    }
+    catch { \$out['error'] = Get-Rem0teDiagErrText \$_ }
+    return \$out
+}
+function Get-Rem0tePalAppControl {
+    \$avail = [bool](Get-Command -Name Get-AppLockerPolicy -ErrorAction SilentlyContinue)
+    \$local = @{ read = \$false; collections = @(); error = 'Get-AppLockerPolicy is not available on this computer.' }
+    \$eff = \$local
+    if (\$avail) { \$local = Get-Rem0tePalAlPolicy 'local'; \$eff = Get-Rem0tePalAlPolicy 'effective' }
+    \$svc = @{ read = \$false; status = \$null; startType = \$null; error = \$null }
+    try {
+        \$g = Get-Service -Name 'AppIDSvc' -ErrorAction Stop
+        \$svc = @{ read = \$true; status = (Get-Rem0tePalMatch \$g.Status '^[A-Za-z]{1,24}\$' 24); startType = (Get-Rem0tePalMatch \$g.StartType '^[A-Za-z]{1,24}\$' 24); error = \$null }
+    }
+    catch { \$svc['error'] = Get-Rem0teDiagErrText \$_ }
+    \$mdm = @{ read = \$false; groupings = \$null; error = \$null }
+    try {
+        \$mp = Join-Path ([Environment]::SystemDirectory) 'AppLocker\\MDM'
+        \$n = 0
+        if (Test-Path -LiteralPath \$mp) { \$n = @(Get-ChildItem -LiteralPath \$mp -Directory -ErrorAction Stop | Select-Object -First 64).Count }
+        \$mdm = @{ read = \$true; groupings = \$n; error = \$null }
+    }
+    catch { \$mdm['error'] = Get-Rem0teDiagErrText \$_ }
+    \$gpo = @{ read = \$false; domain = \$null; error = \$null }
+    try {
+        \$hp = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\History\\{F312195E-3D9D-447A-A3F5-08DFFA24735E}'
+        \$n = 0
+        if (Test-Path -LiteralPath \$hp) {
+            foreach (\$k in @(Get-ChildItem -LiteralPath \$hp -ErrorAction Stop | Select-Object -First 64)) {
+                \$ip = Get-ItemProperty -LiteralPath \$k.PSPath -ErrorAction Stop
+                if ([string]\$ip.DSPath -like 'LDAP:*') { \$n++ }
+            }
+        }
+        \$gpo = @{ read = \$true; domain = \$n; error = \$null }
+    }
+    catch { \$gpo['error'] = Get-Rem0teDiagErrText \$_ }
+    \$since = (Get-Date).AddDays(-30)
+    \$groups = @{}
+    \$scanned = 0; \$capped = \$false; \$evRead = \$true; \$evErr = \$null
+    foreach (\$q in @(
+    ,@('Microsoft-Windows-AppLocker/EXE and DLL', @(8003, 8004))
+    ,@('Microsoft-Windows-AppLocker/MSI and Script', @(8006, 8007))
+    ,@('Microsoft-Windows-AppLocker/Packaged app-Execution', @(8021, 8022))
+    )) {
+        \$ev = @()
+        # No match (or a log that is not there yet) is an error to Get-WinEvent, not an empty result.
+        try { \$ev = @(Get-WinEvent -FilterHashtable @{ LogName = \$q[0]; Id = \$q[1]; StartTime = \$since } -MaxEvents 2000 -ErrorAction Stop) }
+        catch { if (\$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' -and \$_.FullyQualifiedErrorId -notlike '*NoMatchingLogsFound*') { \$evRead = \$false; \$evErr = Get-Rem0teDiagErrText \$_ } }
+        if (\$ev.Count -ge 2000) { \$capped = \$true }
+        foreach (\$e in \$ev) {
+            \$scanned++
+            \$d = \$null
+            try {
+                [xml]\$x = \$e.ToXml()
+                foreach (\$c in @(\$x.Event.UserData.ChildNodes)) { \$d = \$c; break }
+            } catch {}
+            \$fp = \$null; \$fh = \$null; \$fq = \$null; \$pol = \$null
+            if (\$d) {
+                \$fp = Get-Rem0tePalText \$d.FilePath 400
+                if (\$fp) { \$fp = \$fp -replace '(?i)\\\\(USERS|DOCUMENTS AND SETTINGS)\\\\[^\\\\]+\\\\', '\\USERS\\%USERNAME%\\' }
+                \$fh = Get-Rem0tePalMatch \$d.FileHash '^(0x)?[0-9A-Fa-f]{64}\$' 66
+                \$fq = Get-Rem0tePalText \$d.Fqbn 600
+                if (-not \$fq) { \$fq = Get-Rem0tePalText \$d.Package 600 }
+                \$pol = Get-Rem0tePalMatch \$d.PolicyName '^[A-Za-z]{1,16}\$' 16
+            }
+            \$id = [int]\$e.Id
+            if (-not \$pol -and (\$id -eq 8021 -or \$id -eq 8022)) { \$pol = 'APPX' }
+            \$k = [string]\$id + '|' + [string]\$pol + '|' + [string]\$fp + '|' + [string]\$fq + '|' + [string]\$fh
+            \$t = \$e.TimeCreated.ToUniversalTime()
+            \$g = \$groups[\$k]
+            if (-not \$g) { \$groups[\$k] = @{ eventId = \$id; collection = \$pol; filePath = \$fp; fqbn = \$fq; fileHash = \$fh; n = 1; firstAt = \$t; lastAt = \$t } }
+            else {
+                \$g['n'] = [int]\$g['n'] + 1
+                if (\$t -lt \$g['firstAt']) { \$g['firstAt'] = \$t }
+                if (\$t -gt \$g['lastAt']) { \$g['lastAt'] = \$t }
+            }
+        }
+    }
+    \$out = @()
+    foreach (\$g in @(\$groups.Values | Sort-Object -Property @{ Expression = { [int]\$_['n'] }; Descending = \$true } | Select-Object -First 100)) {
+        \$out += @{ eventId = \$g['eventId']; collection = \$g['collection']; filePath = \$g['filePath']; fqbn = \$g['fqbn']; fileHash = \$g['fileHash']; count = \$g['n']; firstAt = \$g['firstAt'].ToString('o'); lastAt = \$g['lastAt'].ToString('o') }
+    }
+    return @{ appLockerAvailable = \$avail; local = \$local; effective = \$eff; appIdService = \$svc; mdm = \$mdm; domainGpo = \$gpo; events = @{ read = \$evRead; error = \$evErr; sinceDays = 30; scanned = \$scanned; capped = \$capped; groups = \$out } }
+}
 # 0.140 (sec.certificates, §132): the computer's own certificates. Only the
 # LocalMachine stores, by fixed path, never a current user's. Personal (My)
 # is reported: per certificate its thumbprint, expiry and issuer, whether a
@@ -2847,7 +2976,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
+    return @{ laps = (Get-Rem0tePalLaps); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's
@@ -2955,7 +3084,7 @@ function Get-Rem0teSnapNetwork {
     return @{ adapters = \$ads }
 }
 if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.diagnostics) {
-    \$diagKeys = @('refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status', 'process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions', 'security_baseline')
+    \$diagKeys = @('refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status', 'process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions', 'security_baseline', 'app_control_audit')
     foreach (\$dr in @(\$resp.data.diagnostics | Select-Object -First 3)) {
         if (-not \$dr) { continue }
         \$rid = [string]\$dr.id
@@ -2992,6 +3121,7 @@ if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.diagnostic
                 'scheduled_tasks' { \$out = Get-Rem0tePalTasks }
                 'signed_in_sessions' { \$out = Get-Rem0tePalSessions }
                 'security_baseline' { \$out = Get-Rem0tePalBaseline }
+                'app_control_audit' { \$out = Get-Rem0tePalAppControl }
                 default { throw 'Not a catalog diagnostic' }
             }
             Send-Rem0teDiag \$rid \$dk 'completed' \$out \$null
