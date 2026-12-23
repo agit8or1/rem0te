@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.5] — 2026-12-23 · *Undertow*
+
+**The two-factor code field has the cursor when the sign-in code page opens.** After a correct password, `/mfa` asked for the six-digit authenticator code, but nothing was focused, so the code could not be typed until the field was clicked. The field now has `autoFocus`: the code can be typed (or pasted, or filled by a password manager) straight away, and Enter submits it.
+
+- **Only that field.** The recovery-code field on the other tab is not focused automatically, because focus jumping into a panel as its tab is chosen pulls a keyboard user off the tab list. The set-up form (first sign-in, with the QR code) is unchanged, so a screen reader still reads the instructions before the field.
+- **Proof.** `e2e-ui.mjs`'s MFA section now signs the newly enrolled person out and in again and checks that `#code` is `document.activeElement` when `/mfa` opens, with axe on that page.
+- 0.233.4 is #399's number (the Public (WAN) IP label); this patch takes 0.233.5 so the two can merge in either order.
+
+No dependency, route or schema changed.
+
+Roadmap: no item moved
+
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

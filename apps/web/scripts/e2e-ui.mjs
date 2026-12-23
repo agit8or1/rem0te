@@ -5363,6 +5363,19 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.getByRole('button', { name: 'I have saved them' }).click();
     await page.waitForURL((x) => x.pathname === '/dashboard', { timeout: 30_000 });
     check(new URL(page.url()).pathname === '/dashboard', `${label}: on into the console`, page.url());
+    // 0.233.5: signing in again asks for the code, and the field already has
+    // the cursor (it needed a click before). Leave the console first: with
+    // its cookies gone it sends itself to /login and aborts our navigation.
+    await page.goto('about:blank');
+    await ctx.clearCookies();
+    await go(page, '/login');
+    await page.fill('input[type=email]', email);
+    await page.fill('input[type=password]', PW);
+    await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
+    await page.locator('#code').waitFor({ timeout: 15_000 });
+    check(await page.evaluate(() => document.activeElement?.id) === 'code', `${label}: the code field has the cursor when /mfa opens`,
+      await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '(none)'));
+    await scan('the code to sign in');
     await cleanCheck(page, `${label} mfa enrolment`, (pr) => pr.kind === 'http' && pr.status === 401 && /\/auth\/(mfa\/enrol\/confirm|me)$/.test(pr.url));
   } finally {
     await ctx.close();

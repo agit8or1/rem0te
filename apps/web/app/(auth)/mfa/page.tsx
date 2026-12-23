@@ -211,6 +211,12 @@ function VerifyForm() {
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                     autoComplete="one-time-code"
+                    // 0.233.5: the only thing to do on this page is type the
+                    // code, so the field has the cursor when the page opens
+                    // (it used to need a click). The recovery field does not:
+                    // focus moving into a panel as its tab is chosen would
+                    // pull keyboard users off the tab list.
+                    autoFocus
                     required
                   />
                 </div>
