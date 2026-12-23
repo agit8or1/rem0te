@@ -298,7 +298,7 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
         </ol>
       </div>
       <div className="flex flex-wrap items-center gap-2" data-testid="alert-quality-actions">
-        {data.kind !== 'SITE_OUTAGE' && data.kind !== 'SECURITY_POLICY_DRIFT_GROUP' && <ReportFalsePositiveButton alertId={id} onDone={done} />}
+        {data.kind !== 'SITE_OUTAGE' && data.kind !== 'SECURITY_POLICY_DRIFT_GROUP' && data.kind !== 'NETWORK_MONITOR' && <ReportFalsePositiveButton alertId={id} onDone={done} />}
         {data.falsePositive && data.falsePositive.reports > 0 && <Badge variant="outline" data-testid="alert-fp-count">reported false positive ×{data.falsePositive.reports}</Badge>}
         {/* 0.67: advisory AI only, through the existing AI module (Administration → AI); it never decides. */}
         {data.computer && <EntryActions endpointId={data.computer.id} source={{ source: 'alert', alertId: id }} />}

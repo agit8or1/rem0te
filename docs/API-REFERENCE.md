@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1010** of them across
-**173** controllers.
+integration, under `/api/integration/v1`). There are **1017** of them across
+**174** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1085,6 +1085,20 @@ Admins and Business Owners are not confined by it; see
 | `DELETE` | `/api/v1/me/navigation/favorites/:id` | signed in, throttled | — |
 | `PUT` | `/api/v1/me/navigation/preferences` | signed in, throttled | — |
 | `POST` | `/api/v1/me/navigation/recent` | signed in, throttled | — |
+
+## Network monitors
+
+`apps/api/src/network-monitors/network-monitors.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/network-monitors` | signed in | — |
+| `POST` | `/api/v1/network-monitors` | signed in, throttled | — |
+| `PATCH` | `/api/v1/network-monitors/:id` | signed in, throttled | — |
+| `DELETE` | `/api/v1/network-monitors/:id` | signed in, throttled | — |
+| `POST` | `/api/v1/network-monitors/:id/check` | signed in, throttled | — |
+| `GET` | `/api/v1/network-monitors/settings` | signed in | — |
+| `PUT` | `/api/v1/network-monitors/settings` | signed in, throttled | — |
 
 ## Notes
 

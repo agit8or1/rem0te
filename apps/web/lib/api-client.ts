@@ -1189,6 +1189,31 @@ export type ProfilePreview = {
   keep: { key: string; same: boolean; profile: ProfileRuleView; existing: { key: string; kind: string; name: string; severity: string; enabled: boolean; params: Record<string, unknown> } }[];
 };
 
+/** 0.270 (§273, mon.snmp-network): basic network monitors. Secrets are write-only: the server returns only secretSet. */
+export type NetworkMonitorKind = 'PING' | 'TCP' | 'HTTP' | 'SNMP';
+export interface NetworkMonitorView {
+  id: string; businessId: string; name: string; kind: NetworkMonitorKind; probe: 'SERVER' | 'AGENT';
+  agentEndpointId: string | null; agent: { id: string; name: string } | null;
+  host: string; port: number | null; params: Record<string, unknown>; secretSet: boolean;
+  intervalSeconds: number; timeoutMs: number; failuresBeforeAlert: number; severity: Severity; enabled: boolean; ruleKey: string;
+  state: { status: 'up' | 'down' | 'unknown' | null; reason: string | null; checkedAt: string | null; latencyMs: number | null; detail: Record<string, unknown> | null; consecutiveFailures: number; consecutiveOk: number; nextRunAt: string; waitingForAgent: boolean };
+  openAlertId: string | null;
+}
+export interface NetworkMonitorList {
+  monitors: NetworkMonitorView[]; may: { configure: boolean };
+  limits: { perCustomer: number; agentPerCustomer: number; serverIntervalMin: number; agentIntervalMin: number; intervalMax: number; oids: number };
+  agents: { id: string; name: string; isOnline: boolean }[];
+}
+export const networkMonitorsApi = {
+  list: (businessId: string) => api.get('/network-monitors', { params: { businessId } }),
+  create: (body: Record<string, unknown>) => api.post('/network-monitors', body),
+  update: (id: string, body: Record<string, unknown>) => api.patch(`/network-monitors/${id}`, body),
+  remove: (id: string) => api.delete(`/network-monitors/${id}`),
+  check: (id: string) => api.post(`/network-monitors/${id}/check`, {}),
+  settings: () => api.get('/network-monitors/settings'),
+  setSettings: (cidrs: string[]) => api.put('/network-monitors/settings', { cidrs }),
+};
+
 export const monitoringApi = {
   summary: (businessId?: string | null) => api.get('/monitoring/summary', bq(businessId)),
   alerts: (q: { state?: string; severity?: string; endpointId?: string; siteId?: string | null; kind?: string; fingerprint?: string; before?: string; limit?: number; businessId?: string | null }) => {

@@ -29,6 +29,10 @@
  * expires is an exception, and so is recording that one was reviewed. Like
  * `terminal.open` it stays relaxable through `confirm.relax`.
  *
+ * 0.270, again at the owner's request (2026-12-23): a third, `network.allowlist`,
+ * defaults to `ask` — widening the server probe allowlist lets network monitors
+ * reach internal addresses. Relaxable through `confirm.relax` like the others.
+ *
  * ALWAYS_ASK is not configurable and never shown as a toggle: changing your
  * own password, authenticator or passkeys, the step-up itself, a
  * protected-device exception's passkey, and turning a confirmation off here.
@@ -211,6 +215,10 @@ export const CONFIRM_CATALOG = [
   { key: 'monitoring.notify', group: 'Monitoring & notifications', label: 'Who is notified', default: 'off',
     prompt: 'change who is notified',
     description: 'Changing a notification policy: where alert text, including computer names, is sent.' },
+  // 0.270 (§273): the private and loopback ranges the server's network monitors may reach. Asks by default (the owner's decision, 2026-12-23).
+  { key: 'network.allowlist', group: 'Monitoring & notifications', label: 'Server probe allowlist', default: 'ask',
+    prompt: 'change which private networks the server may probe',
+    description: 'Changing the private and loopback ranges the server\'s network monitors may reach (0.270): widening it lets a customer\'s monitors point the server at internal addresses. Platform Admin only. On by default.' },
   { key: 'monitoring.autoticket', group: 'Monitoring & notifications', label: 'Automatic tickets from alerts', default: 'off',
     prompt: 'change which alerts open tickets',
     description: 'Changing or removing the rule that opens a PSA ticket when an alert opens: tickets carry the alert and the computer name.' },

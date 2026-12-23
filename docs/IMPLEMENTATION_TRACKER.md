@@ -268,7 +268,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 6: monitoring and automation
 
-41 capabilities. Development 79%, automated 93%, real device 28%, production 22%.
+41 capabilities. Development 84%, automated 98%, real device 28%, production 22%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -286,8 +286,8 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Monitoring | update compliance | Validated on real machines | yes | yes | roadmap: mon.updates (windows validated/production), pm.scan, pm.os-servicing-visible; apps/api/src/monitoring/engine.ts UPDATES_MISSING, UPDATE_FAILED |  |
 | Monitoring | application health | Partial | yes | no | roadmap: mon.events-services; apps/api/src/monitoring/engine.ts MONITOR_KINDS (no PROCESS, HTTP or port-check kind) |  |
 | Monitoring | hardware health | Partial | yes | no | roadmap: mon.posture (future: SMART, battery), in.warranty (automated); apps/api/src/monitoring/classify.ts disk-52-smart-predicted-failure | Real hardware with failing components; vendor warranty accounts. |
-| Monitoring | SNMP | Planned | no | no | grep: no SNMP in apps/api/src, tools/; roadmap: mon.snmp-network (not started; "Network monitoring" from 0.265) | Network devices to test against. |
-| Monitoring | network device availability | Planned | no | no | grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring; roadmap: mon.snmp-network (not started) | Lab network devices. |
+| Monitoring | SNMP | Simulated only | yes | no | roadmap: mon.snmp-network (substantial, automated); apps/api/src/network-monitors/snmp.ts v2c and v3 (SHA-1/SHA-256, AES-128) GET | Network devices to test against (mon.network-lab). |
+| Monitoring | network device availability | Simulated only | yes | no | roadmap: mon.snmp-network; apps/api/src/network-monitors/probes.ts ping, TCP, HTTP(S) | Lab network devices (mon.network-lab). |
 | Monitoring | internet connectivity | Partial | yes | no | roadmap: dm.diagnostics-palette; apps/api/src/public/windows-script.ts palette dns_lookup, tcp_port, route_table |  |
 | Monitoring | alert dependencies | Partial | yes | no | apps/api/src/monitoring/monitoring.service.ts ~921-955 SITE_OUTAGE parentId adoption; roadmap: none dedicated (perf.alert-delete-cost mentions parentId) |  |
 | Monitoring | maintenance suppression | Simulated only | yes | no | apps/api/src/monitoring/monitoring.service.ts MonitorSuppression ~985-1006; roadmap: pm.blackout (automated) covers patching; no dedicated monitoring item |  |

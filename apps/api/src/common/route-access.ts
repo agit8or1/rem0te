@@ -511,6 +511,18 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       disableTotp: 'own-account',
     },
   },
+  NetworkMonitorsController: {
+    why: '0.270 (§273, mon.snmp-network): NetworkMonitorsService checks scope on every call: reading a customer\'s network monitors needs monitoring:configure for it or its alerts over the whole customer (MonitoringAdminService.assertConfigure / alertScope); every change needs assertConfigure for the monitor\'s own customer, and an agent check also computers:connect on its computer (assertEndpointCapabilities, canReachEndpoint); the server probe allowlist is Platform Admin only (assertPlatformAdmin). None reaches a computer or requests a plan.',
+    routes: {
+      list: 'service',
+      settings: 'platform-admin',
+      setSettings: 'platform-admin',
+      create: 'service',
+      update: 'service',
+      remove: 'service',
+      check: 'service',
+    },
+  },
   MonitoringController: {
     why: 'MonitoringAdminService checks scope and the monitoring capabilities (alertWhere, assertConfigure) on every call (§17).',
     routes: {

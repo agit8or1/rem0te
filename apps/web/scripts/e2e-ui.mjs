@@ -63,6 +63,10 @@
  * Third-party applications card (update available, current, unknown in words,
  * no Update button without an approval signer) and Patching → Third-party
  * updates with its devices and setting editor, with axe in every combination.
+ * 0.270: Settings → Monitoring → Network monitors (networkMonitorsUi): status
+ * words with reasons, no secret on the page, the add form per check, the
+ * allowlist card for a Platform Admin only, delete through the console's
+ * dialog; axe on each.
  * 0.261: Linux reboots, restarts, rings and the reboot policy (linuxRebootsUi;
  * renamed at integration from linuxMaintenanceUi, which 0.260 also named).
  * 0.266 (§269): remediation rules (autoRemediationUi): Automation → Remediation
@@ -326,7 +330,7 @@ function startApi({ standalone = false } = {}) {
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY ?? randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
     HBBS_PRESENCE_HOST: '127.0.0.2', I_KNOW_THIS_IS_NOT_PRODUCTION: '1',
     // Nothing in the background acts on this database while the browser looks at it.
-    MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', AUDIT_SEALER: 'off',
+    MONITOR_SWEEP: 'off', NETWORK_MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', AUDIT_SEALER: 'off',
     RETENTION_SWEEP: 'off', REPORT_SCHEDULE_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', WINGET_INDEX_SWEEP: 'off', WARRANTY_SWEEP: 'off', BACKUP_SYNC_SWEEP: 'off', AUTOMATION_SWEEP: 'off', RESTART_WINDOW_SWEEP: 'off',
     // 0.264: the third-party patching sweep.
     THIRD_PARTY_SWEEP: 'off',
@@ -4040,6 +4044,78 @@ async function linuxMaintenanceUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.270 (§273, mon.snmp-network): Settings → Monitoring → Network monitors.
+ * Seeded monitors on IP literals only (no name is ever looked up) with the
+ * next check a day away, so the suite's API never changes what is checked
+ * here: the status in words (never colour alone) with its reason, no secret
+ * on the page (only whether one is set), the add form's fields per check,
+ * the allowlist card for a Platform Admin only, the delete asked in the
+ * console's dialog, axe on each.
+ */
+async function networkMonitorsUi(browser, f, vp, theme, label) {
+  if (!f.nm) {
+    const day = new Date(Date.now() + 86_400_000);
+    const base = { tenantId: f.tenant.id, customerId: f.A.id, probeOwnerId: f.admin.id, createdById: f.admin.id, nextRunAt: day, lastCheckedAt: new Date() };
+    const sw = await prisma.networkMonitor.create({ data: { ...base, name: `${TAG} Core switch`, kind: 'SNMP', host: '10.0.0.2', port: 161, params: { version: '2c', checks: [{ oid: '1.3.6.1.2.1.2.2.1.8.1', label: 'uplink', op: 'eq', value: 1 }] }, secretEnc: 'sealed-in-db-only', lastStatus: 'down', lastReason: 'threshold', consecutiveFailures: 3 } });
+    const web = await prisma.networkMonitor.create({ data: { ...base, name: `${TAG} Intranet`, kind: 'HTTP', host: '10.0.0.3', port: 443, params: { scheme: 'https', path: '/health', statusMin: 200, statusMax: 399, keyword: null, keywordMode: 'present', certDays: 14 }, lastStatus: 'up', lastReason: 'ok', lastLatencyMs: 12 } });
+    const old = await prisma.networkMonitor.create({ data: { ...base, name: `${TAG} Old check`, kind: 'PING', host: '10.0.0.9', port: null, params: {}, enabled: false } });
+    const pr = await prisma.networkMonitor.create({ data: { ...base, name: `${TAG} Printer port`, kind: 'TCP', host: '127.0.0.1', port: 9100, params: {}, lastStatus: 'unknown', lastReason: 'not_allowlisted' } });
+    f.nm = { sw, web, pr, old };
+  }
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} network monitors`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, network monitors)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\/network-monitors/.test(q.url())) writes.push(`${q.method()} ${q.url()}`); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    await go(page, `/settings/monitoring/network?businessId=${f.A.id}`);
+    const table = page.getByRole('table');
+    await table.waitFor({ timeout: 20_000 }).catch(() => {});
+    const row = (n) => page.locator(`tr[data-monitor="${n}"]`);
+    const sw = await text(row(`${TAG} Core switch`)), web = await text(row(`${TAG} Intranet`)), pr = await text(row(`${TAG} Printer port`));
+    check(/Down \(3 in a row\)/.test(sw) && /An SNMP value is outside its threshold/.test(sw) && /10\.0\.0\.2:161 · v2c · 1 OID/.test(sw), `${L}: a down SNMP monitor says so in words, with its reason and target`, sw);
+    check(/\bUp\b/.test(web) && /https:\/\/10\.0\.0\.3\/health/.test(web) && /12 ms/.test(web), `${L}: an up HTTP monitor, its URL and latency`, web);
+    check(/Unknown/.test(pr) && /not on|outside the server allowlist/.test(pr) && /This server/.test(pr), `${L}: unknown is its own word, with why (never up)`, pr);
+    check(!(await page.content()).includes('sealed-in-db-only'), `${L}: no stored secret reaches the page`);
+    check(await page.getByText('Server allowlist (Platform Admin)').isVisible(), `${L}: a Platform Admin sees the allowlist card`);
+    await axe('the network monitor list');
+    await page.getByRole('button', { name: 'Add a monitor' }).click();
+    await page.locator('#nm-kind').selectOption('SNMP');
+    check(await page.locator('#nm-community').isVisible() && (await page.locator('#nm-community').getAttribute('type')) === 'password' && await page.getByLabel('OID 1', { exact: true }).isVisible(), `${L}: SNMP asks for a community in a password field and OIDs`);
+    await page.locator('#nm-version').selectOption('3');
+    check(await page.locator('#nm-authkey').isVisible() && await page.locator('#nm-privkey').isVisible() && !(await page.locator('#nm-community').isVisible()), `${L}: v3 asks for the two passphrases instead`);
+    check(!(await page.locator('#nm-probe').isVisible()), `${L}: no agent choice for SNMP, and none drawn where it cannot work`);
+    await axe('the add form');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    check(writes.length === 0, `${L}: browsing and cancelling write nothing`, JSON.stringify(writes));
+    if (vp === 'desktop' && theme === 'light') {
+      await row(`${TAG} Old check`).getByRole('button', { name: `Delete ${TAG} Old check` }).click();
+      const ask = page.getByRole('dialog');
+      await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+      check(/Delete “.*Old check”\?/.test(await text(ask)), `${L}: deleting asks in the console's dialog`, await text(ask));
+      await axe('the delete dialog');
+      await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+      let gone = false;
+      for (let i = 0; i < 40 && !gone; i++) { gone = !(await prisma.networkMonitor.findUnique({ where: { id: f.nm.old.id } })); if (!gone) await new Promise((r) => setTimeout(r, 250)); }
+      check(gone, `${L}: confirmed, the monitor is deleted`);
+      const own = await signIn(await newContext(browser, vp, theme), f.owner.email, `${label} (owner, network monitors)`, theme);
+      await go(own, `/settings/monitoring/network`);
+      await own.getByRole('table').waitFor({ timeout: 20_000 }).catch(() => {});
+      check(await own.locator(`tr[data-monitor="${TAG} Core switch"]`).isVisible() && !(await own.getByText('Server allowlist (Platform Admin)').isVisible()), `${L}: the owner sees their customer's monitors and no allowlist card`);
+      await own.context().close();
+    }
+    if (vp === 'phone') await noSideScroll(page, `${L}`);
+    await shot(page, `${label}-network-monitors`);
+    await cleanCheck(page, `${L}`);
+  } finally { await ctx.close(); }
+}
+
+/**
  * 0.261 (§263): Linux reboots, service restarts, the reboot policy and Linux
  * deployment rings, in the Linux customer above. The device's Reboot and
  * Restart services controls are drawn with the server's reason when they
@@ -5106,6 +5182,8 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux-maintenance (debugging, 0.260): only the Linux schedule card, the policy editor and the calendar; the run counts as partial and fails.
+  // UI_SECTIONS=network (debugging, 0.270): only the network monitors page; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'network') { await networkMonitorsUi(browser, f, vp, theme, label); return; }
   if (process.env.UI_SECTIONS === 'linux-maintenance') { await linuxMaintenanceUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=recordings (debugging, 0.262): only session recording's settings card, list, device section and player; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'recordings') { await sessionRecordingsUi(browser, f, vp, theme, label); return; }
@@ -5206,6 +5284,7 @@ async function combo(browser, f, vp, theme) {
     await sessionRecordingsUi(browser, f, vp, theme, label);
     await thirdPartyUi(browser, f, vp, theme, label);
     await autoRemediationUi(browser, f, vp, theme, label);
+    await networkMonitorsUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

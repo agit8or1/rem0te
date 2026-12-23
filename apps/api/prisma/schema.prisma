@@ -180,6 +180,11 @@ enum ActivityAction {
   // 0.269 (§272): application control.
   APP_CONTROL_RULES_CHANGED
   APP_CONTROL_REVIEW_RECORDED
+  // 0.270 (§273): network monitors and the server probe allowlist.
+  NETWORK_MONITOR_CREATED
+  NETWORK_MONITOR_UPDATED
+  NETWORK_MONITOR_DELETED
+  NETWORK_PROBE_ALLOWLIST_CHANGED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1005,6 +1010,8 @@ model Customer {
   aiPolicy             AiCustomerPolicy?
   monitorRules         MonitorRule[]
   monitorAlerts        MonitorAlert[]
+  /// 0.270 (§273, mon.snmp-network): basic network monitors (ping, TCP, HTTP(S), SNMP).
+  networkMonitors      NetworkMonitor[]
   monitorSuppressions  MonitorSuppression[]
   /// 0.67: false-positive reports, recommendations and alert quality rules.
   falsePositiveReports AlertFalsePositiveReport[]
@@ -1285,6 +1292,8 @@ model Endpoint {
   inventory         EndpointInventory?
   monitorRules      MonitorRule[]
   monitorAlerts     MonitorAlert[]
+  /// 0.270 (§273): network monitors this computer's agent probes (tcp_port, through the diagnostics catalog).
+  networkMonitorAgents NetworkMonitor[] @relation("NetworkMonitorAgent")
   monitorStates     EndpointMonitorState[]
   /// 0.66: event fingerprints seen from this computer's event monitors.
   eventFingerprints MonitorEventFingerprint[]
@@ -2069,6 +2078,11 @@ model DiagnosticRun {
   resultBytes Int?
   truncated   Boolean @default(false)
   error       String?
+  /// 0.270 (§273): the network monitor that staged this tcp_port run (an
+  /// agent probe). requestedById is then the person who last saved the
+  /// monitor, re-authorized at delivery like any requester. Not a relation:
+  /// the run outlives the monitor.
+  networkMonitorId String?
   // 0.35: at most one open automatic run per key per computer is a partial
   // unique index in migration 0059 (Prisma cannot express it).
 
@@ -2076,6 +2090,7 @@ model DiagnosticRun {
   @@index([endpointId, requestedAt])
   @@index([requestedById, requestedAt])
   @@index([status, expiresAt])
+  @@index([networkMonitorId, requestedAt])
   @@index([endpointId, key, completedAt])
   @@index([requestedAt]) // 0.34 retention cutoff
 }
@@ -8446,4 +8461,75 @@ model AppControlReview {
 
   @@index([endpointId, createdAt])
   @@index([customerId, createdAt])
+}
+
+/// 0.270 (§273, mon.snmp-network): one basic network monitor of one customer:
+/// ICMP ping, a TCP port, an HTTP(S) answer or SNMP GETs with thresholds,
+/// probed by the server or by one of the customer's agents (TCP only, through
+/// the read-only tcp_port diagnostic). A failure feeds the existing alert
+/// pipeline (MonitorAlert, kind NETWORK_MONITOR, endpointId null). SNMP
+/// secrets are sealed in secretEnc (rem0te-network-monitor-secret-v1) and
+/// never leave the server.
+model NetworkMonitor {
+  id                  String             @id @default(cuid())
+  tenantId            String?
+  customerId          String
+  customer            Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name                String
+  kind                NetworkMonitorKind
+  probe               NetworkProbeSource @default(SERVER)
+  agentEndpointId     String?
+  agentEndpoint       Endpoint?          @relation("NetworkMonitorAgent", fields: [agentEndpointId], references: [id], onDelete: SetNull)
+  host                String
+  port                Int?
+  params              Json
+  secretEnc           String?
+  intervalSeconds     Int                @default(300)
+  timeoutMs           Int                @default(5000)
+  failuresBeforeAlert Int                @default(3)
+  severity            AlertSeverity      @default(WARNING)
+  enabled             Boolean            @default(true)
+  /// Who an agent probe runs as: the person who last saved the monitor.
+  probeOwnerId        String
+  createdById         String
+  updatedById         String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  /// up | down | unknown; null until the first check.
+  lastStatus          String?
+  lastReason          String?
+  lastCheckedAt       DateTime?
+  lastLatencyMs       Int?
+  lastDetail          Json?
+  consecutiveFailures Int                @default(0)
+  consecutiveOk       Int                @default(0)
+  nextRunAt           DateTime           @default(now())
+  /// The open tcp_port run an agent probe is waiting for.
+  pendingRunId        String?
+
+  @@unique([customerId, name])
+  @@index([enabled, nextRunAt])
+  @@index([agentEndpointId])
+}
+
+enum NetworkMonitorKind {
+  PING
+  TCP
+  HTTP
+  SNMP
+}
+
+enum NetworkProbeSource {
+  SERVER
+  AGENT
+}
+
+/// 0.270 (§273): the private and loopback ranges server-side probes may
+/// reach. One row ('global'); set by a Platform Admin only. Link-local,
+/// metadata, multicast and reserved addresses are refused whatever it says.
+model NetworkProbeSettings {
+  id          String   @id @default("global")
+  allowCidrs  String[]
+  updatedById String
+  updatedAt   DateTime @updatedAt
 }

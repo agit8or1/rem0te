@@ -3981,32 +3981,34 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "SNMP",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no SNMP in apps/api/src, tools/",
-    "roadmap: mon.snmp-network (not started; \"Network monitoring\" from 0.265)"
+    "roadmap: mon.snmp-network (substantial, automated)",
+    "apps/api/src/network-monitors/snmp.ts v2c and v3 (SHA-1/SHA-256, AES-128) GET",
+    "apps/api/scripts/e2e-network-monitors.mjs (loopback SNMP v2c/v3 responder)"
    ],
-   "notes": "No SNMP polling or traps. Planned as mon.snmp-network.",
-   "blocker": "Network devices to test against."
+   "notes": "0.270: SNMP v2c/v3 GET of up to 8 OIDs with thresholds per customer, probed by the server, feeding the ordinary alerts. No traps, walks, discovery or interface graphs (m0nitor is the full product); not from an agent.",
+   "blocker": "Network devices to test against (mon.network-lab)."
   },
   {
    "id": "P6-monitoring-network-device-availability",
    "phase": "P6",
    "area": "Monitoring",
    "capability": "network device availability",
-   "status": "planned",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no ping/ICMP/network-device monitor in apps/api/src/monitoring",
-    "roadmap: mon.snmp-network (not started)"
+    "roadmap: mon.snmp-network",
+    "apps/api/src/network-monitors/probes.ts ping, TCP, HTTP(S)",
+    "apps/api/scripts/e2e-network-monitors.mjs"
    ],
-   "notes": "Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network.",
-   "blocker": "Lab network devices."
+   "notes": "0.270: ping, TCP port and HTTP(S) monitors per customer from the server (and TCP from an agent), raising ordinary alerts. Server ping reports unknown on the production unit until ICMP is allowed on the host (mon.network-icmp-host).",
+   "blocker": "Lab network devices (mon.network-lab)."
   },
   {
    "id": "P6-monitoring-internet-connectivity",
@@ -4020,9 +4022,10 @@
    "evidence": [
     "roadmap: dm.diagnostics-palette",
     "apps/api/src/public/windows-script.ts palette dns_lookup, tcp_port, route_table",
-    "apps/api/src/monitoring/monitoring.service.ts SITE_OUTAGE"
+    "apps/api/src/monitoring/monitoring.service.ts SITE_OUTAGE",
+    "apps/api/src/network-monitors (0.270): continuous ping/TCP/HTTP(S) monitors"
    ],
-   "notes": "On-request diagnostics (DNS lookup, TCP port, route table) and site-outage correlation from offline alerts; no continuous internet/WAN probe monitor.",
+   "notes": "On-request diagnostics (DNS lookup, TCP port, route table), site-outage correlation from offline alerts, and from 0.270 continuous ping, TCP and HTTP(S) network monitors that can watch an internet target; no dedicated WAN/ISP probe.",
    "blocker": null
   },
   {

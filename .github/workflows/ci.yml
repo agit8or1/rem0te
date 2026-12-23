@@ -1023,6 +1023,14 @@ jobs:
       - name: Disk forecast tests
         run: node apps/api/scripts/unit-disk-forecast.mjs
 
+      # 0.270 (§273): basic network monitoring — the SSRF guard (metadata and
+      # link-local never, private only inside the Platform Admin's allowlist),
+      # the SNMP codec (RFC 3414 key vector, hand-assembled BER, v3 auth and
+      # AES), ping's fixed argv, the HTTP and SNMP judgements, thresholds and
+      # recovery (unknown never counts), and TCP/HTTP probes on loopback only.
+      - name: Network monitor tests
+        run: node apps/api/scripts/unit-network-monitors.mjs
+
       # Security policy lifecycle (0.142, §134): scheduled start and expiry
       # of assignments (decided from dates on every read, bounded, history
       # kept, 0131), grouped drift alerts (opt-in, unknown never raises or

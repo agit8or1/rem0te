@@ -4768,10 +4768,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ASK_DEFAULTS = [...catBody.matchAll(/\{ key: '([a-z.]+)'[^}]*?default: 'ask'/g)].map((m) => m[1]);
   // 0.188 (§178): a second, policy.neverexpire, at the owner's request (R05,
   // 2026-12-10): making a signed policy never expire is an exception.
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77) and policy.neverexpire (0.188), ask',
+  // 0.270 (§273): a third, network.allowlist, at the owner's request (2026-12-23):
+  // widening the server probe allowlist lets network monitors reach internal addresses.
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188) and network.allowlist (0.270), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 2 && (catBody.match(/default: 'ask'/g) ?? []).length === 2
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 3 && (catBody.match(/default: 'ask'/g) ?? []).length === 3
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4833,6 +4835,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'integration/integration-admin.controller.ts': ['technicians.manage'],
     'monitoring/monitoring.controller.ts': ['monitoring.autoticket', 'monitoring.notify'],
     'monitoring/alert-quality.controller.ts': ['monitoring.qualityrule'],
+    // 0.270 (§273): changing the server probe allowlist (asks by default).
+    'network-monitors/network-monitors.service.ts': ['network.allowlist'],
     'offboarding/offboarding.controller.ts': ['permissions.change'],
     // 0.222 (§217): attesting that a password the server cannot rotate was changed on the device.
     'offboarding/offboarding.service.ts': ['credential.attest', 'credential.rotate'],
@@ -12719,7 +12723,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 
   const gp = fnOf(mon, 'groupPolicyDrift');
   check('§134: no device\'s drift is hidden: the group kind is kept out of the orphan loop, adopts only open drift alerts in breach of its own monitor and customer, never raises or resolves a device\'s alert, and resolve() releases its children',
-    /kind: \{ notIn: \['SITE_OUTAGE', DRIFT_GROUP_KIND\] \}/.test(mon)
+    // 0.270 (§273) adds 'NETWORK_MONITOR' to the list (a network monitor's alert is closed by its monitor); the group kind is still kept out.
+    /kind: \{ notIn: \['SITE_OUTAGE', DRIFT_GROUP_KIND, 'NETWORK_MONITOR'\] \}/.test(mon)
       && /if \(a\.kind === 'SITE_OUTAGE' \|\| a\.kind === DRIFT_GROUP_KIND\) \{/.test(mon)
       && /where: \{ id: \{ in: bb\.breaching \}, state: \{ not: 'RESOLVED' \}, ruleKey: bb\.rule\.key, customerId: bb\.customerId,/.test(gp)
       && !/this\.raise\(|resolveOpen\(/.test(gp) && (gp.match(/this\.resolve\(cur,/g) ?? []).length === 1
@@ -22080,6 +22085,95 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§272 (0.269)') && md.slice(md.indexOf('§272 (0.269)'), md.indexOf('§272 (0.269)') + 8000).includes('**No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§272 Application control: closed rule kinds, portal-composed XML with its hash, audit by default, a review before enforcement, never fought, never direct (0.269)');
+}
+
+{
+  // §273 (0.270): basic network monitoring (mon.snmp-network). A server-side probe judges every address its host
+  // resolves to before connecting, and connects to that address only: link-local (every cloud metadata address),
+  // multicast, reserved and tunnel ranges never, loopback and private only inside a Platform Admin's allowlist,
+  // which takes nothing else. One exec site, ping, with a fixed argv. SNMP secrets are sealed, opened only to probe,
+  // never returned, logged, audited, alerted or synced. An agent check is a tcp_port diagnostic run requested by the
+  // person who saved the monitor (re-authorized at delivery like any run). Failures are ordinary MonitorAlerts.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const J = JSON.stringify;
+  const D = 'apps/api/src/network-monitors';
+  const files = walk(D);
+  const src = Object.fromEntries(files.map((f) => [f, strip(read(f))]));
+  const guard = src[`${D}/net-guard.ts`] ?? '';
+  const probes = src[`${D}/probes.ts`] ?? '';
+  const snmp = src[`${D}/snmp.ts`] ?? '';
+  const svc = src[`${D}/network-monitors.service.ts`] ?? '';
+  const shape = src[`${D}/network-monitor.ts`] ?? '';
+  const sql = read('apps/api/prisma/migrations/0217_network_monitors/migration.sql');
+  const probeFn = svc.slice(svc.indexOf('async probeServer('), svc.indexOf('private async stageAgentRun('));
+  check('§273: a server probe resolves, judges EVERY address (blocked first, loopback and private only inside the allowlist), then probes the judged address and no other',
+    inOrder(probeFn, 'lookup(m.host, { all: true, verbatim: true })', 'const v = judgeAddresses(addresses, allow);', 'if (!v.ok) return')
+      && (probeFn.match(/v\.address/g) ?? []).length === 4 && !/m\.host,\s*m\.port|tcpProbe\(m\.host|pingProbe\(m\.host|httpProbe\(m\.host|snmpProbe\(m\.host/.test(probeFn)
+      && inOrder(guard, 'export function judgeAddresses(', 'for (const a of addresses) {', "if (c === 'blocked') return { ok: false, code: 'blocked'", "if (c === 'public') continue;", 'if (!cidrs.some((r) => cidrContains(r, a)))')
+      && /export function checkTargetHost\([\s\S]*?if \(c === 'blocked'\) return \{ ok: false, reason: blockedReason\(h\) \};[\s\S]*?if \(METADATA_NAMES\.has\(h\)\)/.test(guard)
+      && /import \{ classifyAddress, isHostName, type AddressClass \} from '\.\.\/email\/smtp-host';/.test(read(`${D}/net-guard.ts`)),
+    'network-monitors.service.ts probeServer / net-guard.ts');
+  check('§273: the allowlist takes only loopback and private ranges (first and last address both), at most 32, and only a Platform Admin sets it, after a fresh confirmation (network.allowlist, asks by default), audited before and after',
+    inOrder(guard, 'export function checkAllowlist(', 'if (raw.length > ALLOW_MAX)', 'const a = classifyAddress(firstOf(c)), z = classifyAddress(lastOf(c));', "if (a !== z || (a !== 'private' && a !== 'loopback')) {")
+      && /export const ALLOW_MAX = 32;/.test(guard)
+      && inOrder(svc, 'async setSettings(a: ActorContext, body: unknown, freshMethod: string | null) {', 'this.acl.assertPlatformAdmin(a);', 'const c = checkAllowlist(p.data.cidrs);', "assertFresh(freshMethod, { action: 'network.allowlist'", 'this.prisma.networkProbeSettings.upsert(', "action: 'NETWORK_PROBE_ALLOWLIST_CHANGED'", 'meta: { before: before?.allowCidrs ?? [], after: s.allowCidrs }')
+      && /\{ key: 'network\.allowlist', group: 'Monitoring & notifications', label: 'Server probe allowlist', default: 'ask',/.test(read('apps/api/src/security-controls/confirm-catalog.ts'))
+      && inOrder(svc, 'async getSettings(a: ActorContext) {', 'this.acl.assertPlatformAdmin(a);'),
+    'net-guard.ts checkAllowlist / network-monitors.service.ts setSettings');
+  const spawners = files.filter((f) => /child_process|\bexecSync\b|\bspawn\(|\bexecFile\(|\bexec\(/.test(src[f]));
+  check('§273: one exec site in network monitoring: ping by absolute path, shell false, an argv of constants, a whole number and a checked IP literal after --',
+    spawners.length === 1 && spawners[0] === `${D}/probes.ts` && (probes.match(/execFile\(/g) ?? []).length === 1
+      && /execFile\(PING_PATH, args, \{ shell: false,/.test(probes) && /export const PING_PATH = '\/usr\/bin\/ping';/.test(probes)
+      && /if \(!fam\) throw new Error\('ping needs an IP literal'\);/.test(probes) && /return \['-n', '-c', '1', '-W', String\(secs\), fam === 6 \? '-6' : '-4', '--', address\];/.test(probes)
+      && !/\bspawn\b|execSync|shell: true/.test(probes),
+    spawners.join(', '));
+  check('§273: probes connect to the address given, verify certificates, follow no redirect and never fetch',
+    /host: address, port: c\.port, path: c\.path, method: 'GET'/.test(probes) && /rejectUnauthorized: true, minVersion: 'TLSv1\.2'/.test(probes)
+      && /netConnect\(\{ host: address, port,/.test(probes) && !/\bfetch\(|location|followRedirect|maxRedirects|rejectUnauthorized: false/.test(probes)
+      && /sock\.send\(payload, port, address,/.test(snmp) && !/\bfetch\(|\.lookup\(|dns/.test(snmp),
+    'probes.ts / snmp.ts');
+  const purposeUsers = walk('apps/api/src').filter((f) => /rem0te-network-monitor-secret-v1/.test(read(f)));
+  const viewFn = svc.slice(svc.indexOf('private view('), svc.indexOf('async list('));
+  check('§273: SNMP secrets are sealed under their own purpose, used only by NetworkMonitorsService, never in a view, an audit row, params, an alert or a log line',
+    J(purposeUsers.sort()) === J(['apps/api/src/common/secret-box.ts', `${D}/network-monitors.service.ts`])
+      && (viewFn.match(/secretEnc/g) ?? []).length === 1 && /secretSet: !!m\.secretEnc/.test(viewFn) && !/secrets|params\.community|authKey|privKey/.test(viewFn)
+      && !/meta: \{[^}]*\b(secrets|community|authKey|privKey|secretEnc)\b/.test(svc) && !/logger\.\w+\([^)]*(secret|community|authKey|privKey|sec\.)/i.test(svc)
+      && !/\b(Logger|console)\b/.test(snmp) && !/\b(Logger|console)\b/.test(probes)
+      && inOrder(shape, 'const SecretsInput = z.object({', 'community:', 'authKey:', 'privKey:') && /params = \{ \.\.\.s\.data \};/.test(shape) && !/community|authKey|privKey/.test(shape.slice(shape.indexOf('const SnmpInput'), shape.indexOf('const SecretsInput')))
+      && /CHECK \("secretEnc" IS NULL OR "kind" = 'SNMP'\)/.test(sql)
+      && !walk('apps/api/src/integration').some((f) => /networkMonitor|NetworkMonitor/.test(read(f))) && !walk('apps/api/src/public-api').some((f) => /networkMonitor|NetworkMonitor/.test(read(f))),
+    purposeUsers.join(', '));
+  const stage = svc.slice(svc.indexOf('private async stageAgentRun('), svc.indexOf('private async collectAgentRuns('));
+  const dsvc = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.service.ts');
+  check('§273: an agent check is a tcp_port run with a requester (the person who saved the monitor), parameters through parseDiagnosticParams, re-authorized at delivery like any run; the database refuses anything else',
+    inOrder(stage, "parseDiagnosticParams('tcp_port',", "key: 'tcp_port', params: params.params as Prisma.InputJsonValue,", 'requestedById: m.probeOwnerId, networkMonitorId: m.id,')
+      && /CHECK \("networkMonitorId" IS NULL OR \("key" = 'tcp_port' AND "requestedById" IS NOT NULL\)\)/.test(sql)
+      && /CHECK \("probe" = 'SERVER' OR "kind" = 'TCP'\)/.test(sql)
+      && /r\.requestedById === null \? \(isAutomaticKey\(r\.key\) \? null : 'not_automatic'\) : await this\.requesterStillAllowed\(r, entry, ep\);/.test(dsvc)
+      && inOrder(svc, 'private async assertAgent(', 'this.acl.assertEndpointCapabilities(a, endpointId, [CAP.COMPUTERS_CONNECT])', 'this.acl.canReachEndpoint(a, full, undefined, CAP.COMPUTERS_CONNECT)')
+      && /probeOwnerId: a\.userId, updatedById: a\.userId,/.test(svc)
+      && /if \(r\.requestedById === null\) return;\s*if \(r\.networkMonitorId\) return;/.test(strip(dsvc)),
+    'network-monitors.service.ts stageAgentRun / migration 0217 / diagnostics-catalog.service.ts');
+  const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  check('§273: failures are ordinary MonitorAlerts (raised here, resolved through MonitoringService.resolve), notified only by the existing pass; the orphan sweep leaves them to their monitor',
+    /kind: ALERT_KIND, dedupKey: dedupKeyOf\(m\.id\),/.test(svc) && /await this\.mon\.resolve\(open, null,/.test(svc) && /this\.mon\.resolveOpen\(dedupKeyOf\(id\), null, note\)/.test(svc)
+      && !files.some((f) => /postAlertWebhook|EmailService|sendToRecipients|deliverAll|\.events\.emit\(/.test(src[f]))
+      && /kind: \{ notIn: \['SITE_OUTAGE', DRIFT_GROUP_KIND, 'NETWORK_MONITOR'\] \}/.test(mon)
+      && /export const ALERT_KIND = 'NETWORK_MONITOR';/.test(shape),
+    'network-monitors.service.ts raise / monitoring.service.ts');
+  check('§273: the sweep claims each check by compare-and-set, is bounded per tick and in parallel, and NETWORK_MONITOR_SWEEP=off is documented as never for production',
+    /const n = await this\.prisma\.networkMonitor\.updateMany\(\{ where: \{ id: m\.id, nextRunAt: m\.nextRunAt, enabled: true \}/.test(svc)
+      && /take: LIMITS\.perTick/.test(svc) && /k \+= LIMITS\.concurrency/.test(svc) && /perTick: 50,/.test(shape) && /concurrency: 8,/.test(shape)
+      && /if \(process\.env\.NETWORK_MONITOR_SWEEP === 'off'\) return;/.test(svc)
+      && /NETWORK_MONITOR_SWEEP=off/.test(read('CLAUDE.md')) && /NETWORK_MONITOR_SWEEP=off/.test(read('docs/network-monitoring.md')),
+    'network-monitors.service.ts tick / CLAUDE.md / docs');
+  const md = read('docs/security-invariants.md');
+  check('§273: CI runs unit-network-monitors; run-e2e.sh runs network-monitors; the paragraph says nothing has probed a real network',
+    /run: node apps\/api\/scripts\/unit-network-monitors\.mjs/.test(read('.github/workflows/ci.yml')) && /\snetwork-monitors\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§273 (0.270)') && md.slice(md.indexOf('§273 (0.270)'), md.indexOf('§273 (0.270)') + 6000).includes('**No network monitor has probed a real device or network; every test used loopback stand-ins.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§273 Basic network monitoring: every address judged, one exec site, sealed SNMP secrets, agent checks as diagnostic runs, the existing alerts (0.270)');
 }
 
 if (failures.length > 0) {

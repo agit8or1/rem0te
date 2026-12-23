@@ -105,7 +105,7 @@
   "21": {
    "value": "partial",
    "evidence": "validated",
-   "note": "Thresholds, services, event logs, suppression, escalation in production; no SNMP, network devices or connectivity probes."
+   "note": "Thresholds, services, event logs, suppression, escalation in production; basic ping, TCP, HTTP(S) and SNMP v2c/v3 network monitors (0.270) tested on loopback stand-ins only."
   },
   "22": {
    "value": "yes",

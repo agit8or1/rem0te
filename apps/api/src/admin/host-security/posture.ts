@@ -114,6 +114,8 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'TERMINAL_SWEEP', severity: 'high', cost: 'A terminal or file transfer nobody is reading is not ended at its idle, stall or 60-minute limit (it ends when next read, polled or written), opt-in transcripts are never pruned, and a finished download\'s chunks stay until it is read.' },
   { name: 'AUDIT_SEALER', severity: 'critical', cost: 'New audit entries are not sealed into the tamper-evident chain or exported.' },
   { name: 'MONITOR_SWEEP', severity: 'high', cost: 'Alerts are not raised, resolved, notified or ticketed, and quality rules do not expire.' },
+  // 0.270 (§273): basic network monitors.
+  { name: 'NETWORK_MONITOR_SWEEP', severity: 'high', cost: 'No network monitor is ever checked again, so a switch, printer or web site that stops answering raises nothing.' },
   { name: 'SNAPSHOT_SWEEP', severity: 'medium', cost: 'Automatic Processes, Services and Network snapshots stop.' },
   { name: 'SECURITY_SWEEP', severity: 'medium', cost: 'The daily security checks stop, so every security finding goes stale and reads as unknown (Run on the Diagnostics tab still works).' },
   { name: 'SCORE_SWEEP', severity: 'low', cost: 'Daily security and health score rows are not written, so the device\'s score trend has gaps (the live scores still work).' },

@@ -10069,3 +10069,52 @@ written and has not run.
 **No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
+
+
+§273 (0.270) is basic network monitoring (`mon.snmp-network`;
+`docs/network-monitoring.md`). **Every address judged, then only that
+address.** A server-side check resolves its host and judges every address
+(`net-guard.ts judgeAddresses`): link-local (every cloud metadata address),
+unspecified, multicast, broadcast, reserved, documentation, NAT64, 6to4,
+Teredo and site-local are refused whatever the allowlist says (the
+`classifyAddress` of §42 and §173); loopback and private addresses only inside
+a range a Platform Admin allowed; public addresses always. The probe then
+connects to the judged address and never to the name again, so DNS rebinding
+gets nothing; HTTPS verifies certificates (TLS 1.2+) against the typed name and
+a redirect is reported as its status, never followed. A metadata literal or
+name is refused when the monitor is saved, for an agent check too. **The
+allowlist** takes only loopback and private ranges (a range's first and last
+address both), at most 32, normalised; only a Platform Admin reads or sets it,
+setting it needs a fresh confirmation (`network.allowlist`, which asks by
+default: the owner's decision of 2026-12-23, the third default-on key after
+`terminal.open` and `policy.neverexpire`), and each change is audited with
+before and after. **One exec site.**
+`probes.ts` runs `/usr/bin/ping` by `execFile` with `shell: false` and the
+argv `-n -c 1 -W <1–10> -4|-6 -- <IP literal>`; nothing else in the module
+spawns a process. Where the API may not send ICMP the check is unknown, never
+down. **Secrets.** An SNMP community and v3 passphrases are sealed under
+`rem0te-network-monitor-secret-v1`, used only by `NetworkMonitorsService`,
+opened immediately before a GET, and never in a view (only `secretSet`), an
+audit row, `params`, an alert, a webhook, a log line or the integration and
+public API code; the database refuses a secret on anything but SNMP. SNMP from an agent stays forbidden (the owner approved agent ping
+and HTTP on 2026-12-23, not built). **An
+agent check is a diagnostic run.** It is the existing read-only `tcp_port`
+run, staged with the canonical parameters of `parseDiagnosticParams`, its
+requester the person who last saved the monitor (who needed
+`computers:connect` on that computer to save it), and re-authorized by the
+heartbeat like any requested run (§50's line is unchanged); 0217's CHECKs
+allow a monitor-linked run only as a `tcp_port` run with a requester, and an
+agent monitor only as TCP. Its runs are not audited one by one (the monitor's
+changes are) and are kept to the newest ten. **The existing alerts.** A failure
+is a `MonitorAlert` (kind `NETWORK_MONITOR`, the customer, no computer), raised
+by the monitor after its threshold and resolved through
+`MonitoringService.resolve` after two good checks; notification, maintenance
+windows and escalation are MonitoringService's own pass, and nothing in the
+module sends a webhook or a mail itself. Unknown never raises or clears. The
+sweep claims each check by compare-and-set on `nextRunAt`, starts at most 50 a
+tick and 8 at once; `NETWORK_MONITOR_SWEEP=off` is a test switch, never for
+production. Tested by `unit-network-monitors.mjs` (CI: the guard, RFC 3414's
+key vector, hand-assembled BER, the probes against loopback listeners) and
+`e2e-network-monitors.mjs` (`run-e2e.sh`: the real API against a loopback TCP
+listener, HTTP server and an independently written SNMP v2c/v3 responder).
+**No network monitor has probed a real device or network; every test used loopback stand-ins.**

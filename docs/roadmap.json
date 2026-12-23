@@ -8632,11 +8632,82 @@
       "id": "mon.snmp-network",
       "area": "monitoring",
       "title": "Network monitoring: network devices, SNMP and internet connectivity probes",
-      "docs": "docs/monitoring.md",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No SNMP, network-device or connectivity monitoring exists; all 12 competitors document some. Built in 0.270 (§273) to the owner's decision of 2026-12-22 (\"basic — ping/TCP/HTTP plus SNMP v2c/v3 probed from an agent or the server, feeding the existing alerts; m0nitor stays the full product\"): per-customer network monitors (migration 0217) — ICMP ping (/usr/bin/ping, fixed argv), TCP port, HTTP(S) (status range, keyword present/absent, certificate expiry) and SNMP v2c/v3 GET of up to 8 OIDs with thresholds (v3: HMAC-SHA-1-96 or HMAC-SHA-256-192, AES-128; an SNMP client written in snmp.ts, no new dependency). The server probes all four; an agent probes TCP only, through the existing read-only tcp_port diagnostic run, requested by the person who last saved the monitor and re-authorized at delivery. Server SSRF rule (net-guard.ts): link-local/metadata/multicast/reserved never; loopback and private only inside a Platform Admin allowlist, whose change asks to confirm it is them (network.allowlist, on by default, owner 2026-12-23); every resolved address judged, the judged one connected to. SNMP secrets sealed (rem0te-network-monitor-secret-v1), never returned, logged, audited or alerted. Failures are ordinary MonitorAlerts (kind NETWORK_MONITOR): maintenance windows, notification levels and escalation unchanged; unknown never raises or clears. Console: Settings → Monitoring → Network monitors. Substantial, not complete: ICMP, HTTP and SNMP from an agent are not built (mon.network-agent-probes), and server ICMP cannot run under the production unit's NoNewPrivileges without a host setting (mon.network-icmp-host). Proof: unit-network-monitors.mjs (CI) and e2e-network-monitors.mjs (run-e2e.sh; loopback TCP, HTTP and an independently written SNMP v2c/v3 responder), plus a browser section with axe.",
+      "release": "0.270",
+      "tests": [
+        "apps/api/scripts/unit-network-monitors.mjs",
+        "apps/api/scripts/e2e-network-monitors.mjs"
+      ],
+      "blockedBy": "Loopback stand-ins only: no real switch, printer, firewall or web site has been probed, and no agent check has run on a real Windows computer (mon.network-lab)."
+    },
+    {
+      "id": "mon.network-agent-probes",
+      "area": "monitoring",
+      "title": "Network monitors: ping and HTTP probed from an agent (owner approved); SNMP from agents stays forbidden",
+      "docs": "docs/network-monitoring.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). No SNMP, network-device or connectivity monitoring exists; all 12 competitors document some. 0.265: retitled to the comparison's name (\"Network monitoring\"); still not started."
+      "note": "Found in 0.270 (mon.snmp-network). An agent probes TCP only, through the existing tcp_port diagnostic. The owner approved 2026-12-23 for ping and HTTP; SNMP from agents stays forbidden (§273). Not built: ping and HTTP from an agent need new closed catalog keys (PowerShell blocks, a CHECK migration, a sanitiser, the Windows lab)."
+    },
+    {
+      "id": "mon.network-icmp-host",
+      "area": "monitoring",
+      "title": "ICMP for the API on the production host (ping_group_range): approved, pending deploy",
+      "docs": "docs/network-monitoring.md",
+      "scope": "future",
+      "scopeReason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.270. reboot-remote-api.service runs with NoNewPrivileges=true and an empty capability set, so /usr/bin/ping cannot use cap_net_raw, and Ubuntu's default ping_group_range (1 0) allows no unprivileged ICMP socket. Every server ping check reports unknown (icmp_unavailable), never down, until the deploy step runs: net.ipv4.ping_group_range set to the reboot group's id (both bounds) in /etc/sysctl.d/60-rem0te-ping.conf, then sysctl --system. Approved by the owner 2026-12-23; pending deploy."
+    },
+    {
+      "id": "mon.network-lab",
+      "area": "monitoring",
+      "title": "Network monitors validated against real network devices and a real agent",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.270. Every test used loopback stand-ins: a TCP listener, an HTTP server and an SNMP v2c/v3 responder written in the e2e suite. A lab run would poll a real switch or printer over SNMP v2c and v3 (SHA-256/AES), check a real HTTPS site's certificate expiry, and run an agent TCP check on a real Windows computer. The host cannot run VMs."
+    },
+    {
+      "id": "mon.network-https-e2e",
+      "area": "monitoring",
+      "title": "Network monitors: HTTPS and certificate expiry exercised end to end",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.270. The HTTPS path (certificate verification against the typed name, TLS 1.2+, the expiry window) is judged in unit tests from a certificate date; the e2e suite's web server is plain HTTP on loopback. A loopback HTTPS stand-in with a test CA trusted only by the scratch API would close it."
+    },
+    {
+      "id": "mon.snmp-privacy-gcm-check",
+      "area": "monitoring",
+      "title": "SNMPv3 AES-CFB privacy against the AES-GCM decipher check",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Owner decision: narrow scripts/unit-security-scans.mjs's decipher check to GCM sites with snmp.ts listed, or drop SNMPv3 privacy.",
+      "note": "Found at integration (stack-1233, 0.270): unit-security-scans.mjs (0.187) requires every createDecipheriv in apps/api/src to be aes-256-gcm with authTagLength 16, and snmp.ts decrypts SNMPv3 privacy with AES-128-CFB (RFC 3826), which has no tag, so CI's Security scan tooling tests step fails. Neither the check nor the decipher was changed at integration."
+    },
+    {
+      "id": "mon.network-full-nms",
+      "area": "monitoring",
+      "title": "Full network management: discovery, topology, SNMP traps, interface graphs, syslog",
+      "docs": "docs/network-monitoring.md",
+      "scope": "future",
+      "scopeReason": "Owner decision 2026-12-22: network monitoring in Rem0te is basic; m0nitor stays the full product.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.270 so the boundary is listed: none of this is planned for Rem0te. 0.265: retitled to the comparison's name (\"Network monitoring\"); still not started."
     },
     {
       "id": "sec.edr-integrations",

@@ -741,6 +741,10 @@
     {
       "name": "0216_application_control",
       "sha256": "df16265266ad4f2ce5d480f5c5dd5d9da0152dcef370720a56cb5e3003151058"
+    },
+    {
+      "name": "0217_network_monitors",
+      "sha256": "c9d2aecd6d620a4fb8d73f852b526d1ac1917cf454dc7f96e36eceb021cedd27"
     }
   ]
 }

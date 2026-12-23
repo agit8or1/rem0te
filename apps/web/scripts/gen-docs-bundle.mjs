@@ -69,6 +69,7 @@ const ORDER = [
   ['file-transfer.md', 'Background file transfer', 'Computers and monitoring', 'Send a file to, or fetch one from, a Windows computer as SYSTEM: who can, the path rule, SHA-256 at both ends, the size limit, the clocks and what is kept.'],
   ['diagnostics.md', 'One-click diagnostics', 'Computers and monitoring', 'Read-only checks a technician runs with one click: disk, services, errors, network, DNS, updates, restart.'],
   ['monitoring.md', 'Monitoring and alerts', 'Computers and monitoring', 'Monitors, inheritance, alerts, site outages, maintenance windows and escalation.'],
+  ['network-monitoring.md', 'Network monitoring', 'Computers and monitoring', 'Basic ping, TCP, HTTP(S) and SNMP v2c/v3 checks of a customer\'s network, probed by the server or an agent, feeding the ordinary alerts; the server allowlist and what is never probed.'],
   ['templates.md', 'Templates and presets', 'Computers and monitoring', 'Where each template lives, the monitoring profiles, and a starting order for five kinds of organisation.'],
   ['group-policies.md', 'Device-group policies', 'Computers and monitoring', 'Monitors and client-update policies for a device group: precedence, priorities, live membership and cost.'],
   ['metric-history.md', 'Metric history', 'Computers and monitoring', 'CPU, memory and disk over time: the Performance tab, gaps, roll-up, retention and storage.'],

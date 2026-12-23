@@ -65,6 +65,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[monitoring.md](monitoring.md)** — monitors (offline, disk, CPU, memory,
   services, event log, pending restart), inheritance, alerts, site outages,
   maintenance windows, escalation and ClientSt0r tickets (0.29).
+- **[network-monitoring.md](network-monitoring.md)** — basic network monitors (0.270): ping, TCP, HTTP(S) and
+  SNMP v2c/v3 checks per customer, from the server or (TCP) an agent, feeding the ordinary alerts; what the server
+  never probes, the Platform Admin's allowlist, and how SNMP secrets are kept.
 - **[templates.md](templates.md)** — templates and presets (0.109): where each template lives, the
   workstation, server and critical-infrastructure monitoring profiles, and starting presets for five kinds of organisation.
 - **[event-log-search.md](event-log-search.md)** — Monitoring → Event log search (0.265): one search across the

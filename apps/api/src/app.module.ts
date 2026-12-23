@@ -71,6 +71,7 @@ import { AutoRemediationModule } from './auto-remediation/auto-remediation.modul
 import { PolicyExpiryModule } from './policy-expiry/policy-expiry.module';
 import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
+import { NetworkMonitorsModule } from './network-monitors/network-monitors.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
 import { ThirdPartyPatchingModule } from './third-party-patching/third-party-patching.module';
@@ -197,6 +198,8 @@ import { TrayModule } from './tray/tray.module';
     PolicyExpiryModule,
     RestartWindowsModule,
     BlackoutModule,
+    // 0.270 (§273, mon.snmp-network): basic network monitors feeding the existing alerts.
+    NetworkMonitorsModule,
     KbHoldModule,
     // 0.258 (§260): Linux update inventory, approval rules and package approvals.
     LinuxUpdatesModule,

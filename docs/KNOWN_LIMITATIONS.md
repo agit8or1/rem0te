@@ -32,7 +32,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
 
-## Planned (17)
+## Planned (15)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -48,8 +48,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P4 | Intel Mac: agent updates | Re-run the installer by hand. | Signed POSIX agent |
 | P5 | Retirement/wipe, with explicit authorization | EraseDevice, RemoveProfile, Android WIPE with second-person approval designed (M5), not built. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P6 | dynamic baselines | No learned or statistical baseline anywhere in monitoring/; all thresholds are static. Flapping is handled only by fixed hysteresis. |  |
-| P6 | SNMP | No SNMP polling or traps. Planned as mon.snmp-network. | Network devices to test against. |
-| P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Planned as mon.snmp-network. | Lab network devices. |
 | P10 | drag-drop widgets | Dashboard panels can be shown or hidden per person (0.101); no dragging. |  |
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
@@ -111,7 +109,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | endpoint protection status | Defender state is a security finding; it alerts only through the opt-in policy-drift monitor, and there is no AV monitor kind. Disagreement: mon.posture's note "nothing monitors them" is stale since 0.133's SECURITY_POLICY_DRIFT monitor. | Real desktops with Defender and with a third-party AV. |
 | P6 | application health | Only indirect: a service-stopped rule or an event-log provider filter. No process, HTTP/TCP endpoint, or app-specific health check. |  |
 | P6 | hardware health | Disk errors and SMART predicted-failure via System event classification, and warranty expiry. No SMART attribute, battery, temperature, RAID or fan monitoring. | Real hardware with failing components; vendor warranty accounts. |
-| P6 | internet connectivity | On-request diagnostics (DNS lookup, TCP port, route table) and site-outage correlation from offline alerts; no continuous internet/WAN probe monitor. |  |
+| P6 | internet connectivity | On-request diagnostics (DNS lookup, TCP port, route table), site-outage correlation from offline alerts, and from 0.270 continuous ping, TCP and HTTP(S) network monitors that can watch an internet target; no dedicated WAN/ISP probe. |  |
 | P6 | alert dependencies | One built-in dependency: computers' offline alerts at a site are grouped under a site-outage parent, which is the only notification. No configurable parent/child dependency (router, hypervisor, service dependencies). |  |
 | P6 | review/approval | The review workflow exists but is bypassed by default since 0.197: versions are auto-approved on save (recorded as rem0te-auto-approval). Enabling on the signer allowlist still needs scripts:enable (L3+), and the signer's own plan approval is unchanged. |  |
 | P6 | dry-run | A preview runs createPlan's own admission per device (who, risk, expected result, approvers) without staging anything. It is not a dry-run on the endpoint (nothing executes WhatIf), and approver counts against a real signer are unproven. | An installed 0.172+ approval signer. |
@@ -148,7 +146,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (147)
+## Simulated only (149)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -245,6 +243,8 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P6 | service availability | Windows services only, by exact name. Disagreement: the roadmap grades mon.events-services validated/production, but the only production evidence is one event-log alert; the service half has none. | A real Windows service stopped on a fleet or lab machine. |
 | P6 | disk capacity forecasting | 0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. From 0.246 Linux and macOS mount points are alerted too, one alert per mount under a bounded, sanitised key (Windows keys unchanged), never on tmpfs, squashfs, overlay or the macOS system volumes; proved with volume lists written as the agents write them, not on a real Linux or macOS computer. | A real device's disk history forecast and compared with when it actually filled |
 | P6 | backup status integrations | Push-based St0r/Comet facts with stale/failed/drill/RPO monitors and templates. Proven only against loopback stand-ins. | A real Comet server or St0r instance (vendor account). |
+| P6 | SNMP | 0.270: SNMP v2c/v3 GET of up to 8 OIDs with thresholds per customer, probed by the server, feeding the ordinary alerts. No traps, walks, discovery or interface graphs (m0nitor is the full product); not from an agent. | Network devices to test against (mon.network-lab). |
+| P6 | network device availability | 0.270: ping, TCP port and HTTP(S) monitors per customer from the server (and TCP from an agent), raising ordinary alerts. Server ping reports unknown on the production unit until ICMP is allowed on the host (mon.network-icmp-host). | Lab network devices (mon.network-lab). |
 | P6 | maintenance suppression | Maintenance windows hold notification (alerts still recorded) and restart the escalation clock at window end; kept separate from containment (§17). No roadmap item grades monitoring suppression on its own. |  |
 | P6 | duplicate suppression | One open alert per rule+device key, event fingerprints, require_count/require_repeats quality rules, and a "duplicate" false-positive reason. |  |
 | P6 | escalation | Multi-level notification policies with severity-based delays, claimed by compare-and-set so two sweepers never double-send. Email/webhook delivery only proven to loopback SMTP. | A real SMTP relay and on-call recipients. |
