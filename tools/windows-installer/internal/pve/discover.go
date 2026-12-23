@@ -27,19 +27,21 @@ const (
 // cluster whose quorum could not be read is Quorate nil, and every safety
 // rule refuses on nil (safety.go).
 type Discovery struct {
-	Schema       string      `json:"schema"`
-	EndpointID   string      `json:"endpointId"`
-	Identity     string      `json:"identity"`
-	DiscoveredAt string      `json:"discoveredAt"`
-	Node         string      `json:"node"`
-	PveVersion   *string     `json:"pveVersion"`
-	Cluster      *Cluster    `json:"cluster"`
-	Nodes        []Node      `json:"nodes"`
-	HA           *HA         `json:"ha"`
-	Ceph         *Ceph       `json:"ceph"`
-	Guests       []Guest     `json:"guests"`
-	Tasks        *Tasks      `json:"tasks"`
-	Errors       []ScanError `json:"errors"`
+	Schema       string   `json:"schema"`
+	EndpointID   string   `json:"endpointId"`
+	Identity     string   `json:"identity"`
+	DiscoveredAt string   `json:"discoveredAt"`
+	Node         string   `json:"node"`
+	PveVersion   *string  `json:"pveVersion"`
+	Cluster      *Cluster `json:"cluster"`
+	Nodes        []Node   `json:"nodes"`
+	HA           *HA      `json:"ha"`
+	Ceph         *Ceph    `json:"ceph"`
+	Guests       []Guest  `json:"guests"`
+	Tasks        *Tasks   `json:"tasks"`
+	// Backups (0.276, §281): backup and snapshot evidence (backups.go); null when the guests could not be read.
+	Backups *Backups    `json:"backups"`
+	Errors  []ScanError `json:"errors"`
 }
 
 type Cluster struct {
@@ -304,9 +306,14 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 	// 5. Ceph, where this cluster has it configured.
 	readCeph(ctx, s, r, &d)
 	// 6. Guests, cluster-wide; configuration only for this node's own.
-	readGuests(ctx, s, r, &d)
+	excluded := map[string][]string{}
+	readGuests(ctx, s, r, &d, excluded)
 	// 7. Running migrations and backups.
 	readTasks(ctx, s, r, &d)
+	// 8. Backup and snapshot evidence (0.276, §281), only when the guests are known.
+	if d.Guests != nil {
+		readBackups(ctx, s, r, &d, now(), excluded)
+	}
 	return d
 }
 
@@ -494,7 +501,7 @@ var (
 	cephChkRE = regexp.MustCompile(`^[A-Z0-9_]{1,64}$`)
 )
 
-func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Discovery) {
+func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Discovery, excluded map[string][]string) {
 	c, err := pveshGet(s, "/cluster/resources", "--type", "vm")
 	out, msg := run(ctx, r, c, err)
 	var rs []map[string]any
@@ -523,20 +530,24 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 		}
 		if node == d.Node && detailed < MaxLocalDetail {
 			detailed++
-			g.Detail = readDetail(ctx, s, r, d, &g)
+			var ex []string
+			g.Detail, ex = readDetail(ctx, s, r, d, &g)
+			if ex != nil {
+				excluded[g.Kind+":"+itoa(g.VMID)] = ex
+			}
 		}
 		d.Guests = append(d.Guests, g)
 	}
 	sort.Slice(d.Guests, func(i, j int) bool { return d.Guests[i].VMID < d.Guests[j].VMID })
 }
 
-func readDetail(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Discovery, g *Guest) *GuestDetail {
+func readDetail(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Discovery, g *Guest) (*GuestDetail, []string) {
 	c, err := pveshGet(s, "/nodes/"+g.Node+"/"+g.Kind+"/"+itoa(g.VMID)+"/config")
 	out, msg := run(ctx, r, c, err)
 	var cf map[string]any
 	if msg != "" || json.Unmarshal(out, &cf) != nil {
 		errf(d, "guest_config_unreadable", g.Kind+" "+itoa(g.VMID)+": "+msg)
-		return nil
+		return nil, nil
 	}
 	gd := &GuestDetail{HWAddrs: []string{}}
 	if g.Kind == "lxc" {
@@ -574,7 +585,7 @@ func readDetail(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 			gd.HWAddrs = append(gd.HWAddrs, strings.ToLower(m[1]))
 		}
 	}
-	return gd
+	return gd, excludedVolumes(cf)
 }
 
 func readTasks(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Discovery) {

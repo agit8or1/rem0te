@@ -98,7 +98,7 @@ Where few competitors offer it and Rem0te does:
 | 29. Licensing model and free tier | ✓ yes | validated | MIT-licensed, free, unlimited technicians, customers and endpoints; no paid tiers. |
 | 30. API / integrations | ✓ yes | simulated | Public REST API with keys and OpenAPI, signed webhooks, the ClientSt0r and PSA contracts. |
 
-The capability-level detail behind these judgements, 336 rows, is [IMPLEMENTATION_TRACKER.md](IMPLEMENTATION_TRACKER.md).
+The capability-level detail behind these judgements, 337 rows, is [IMPLEMENTATION_TRACKER.md](IMPLEMENTATION_TRACKER.md).
 
 ## Sources
 

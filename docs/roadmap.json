@@ -10733,6 +10733,109 @@
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
       "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built."
+    },
+    {
+      "id": "pm.pve-backup-evidence",
+      "area": "patch-management",
+      "title": "Proxmox VE backup evidence in the signed discovery: backups per guest, PBS verification, snapshots, coverage gaps",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/backups_test.go",
+        "tools/windows-installer/internal/pve/backups_internal_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276 (§281): the discovery's backups field from four more pvesh get paths (a node's storages, each enabled backup storage's content, /cluster/backup-info/not-backed-up, the node's own guests' snapshots) at §278's one exec site, no new tool. A snapshot, a successful backup (an archive that exists) and a PBS-verified backup are separate fields; a storage that could not be read makes the evidence incomplete, a backup time in the future is not counted; backup=0 volumes listed. Backups on another node's local storage are not visible from this node (pm.pve-backup-other-node-local). Simulated only: transcribed pvesh output shaped from Proxmox VE's documented API schema (internal/pve/testdata, generate.py), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster, guest or Proxmox Backup Server."
+    },
+    {
+      "id": "pm.pve-backup-prerequisites",
+      "area": "patch-management",
+      "title": "Backup prerequisites: a cluster policy refusing maintenance and container installs past a missing or old backup",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276 (§281, migration 0223): rem0te-pve-backup-policy/1 per cluster (maxAgeHours, requireVerified, rollouts, guestInstalls, snapshotHours), set by the Linux approvers and audited (PVE_BACKUP_POLICY_SET). Enforced at a rollout's start, before each node's enter and install steps (a halt: BACKUP_MISSING/STALE/NOT_VERIFIED/EVIDENCE_UNAVAILABLE), before a Method B install and before a linked container's own install. Unknown refuses (no evidence, incomplete, discovery over 6 h, future time, unreadable policy). e2e-proxmox: refused at the start, halted at the install step from the node's own posted discovery, a linked install refused stale, unknown and snapshot-required. Simulated only: transcribed pvesh output shaped from Proxmox VE's documented API schema (internal/pve/testdata, generate.py), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster, guest or Proxmox Backup Server."
+    },
+    {
+      "id": "pm.pve-pre-patch-snapshot",
+      "area": "patch-management",
+      "title": "Snapshot before patching: linux.pve.snapshot@1, one named verified snapshot; never rollback, delete or restore",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/backups_test.go",
+        "tools/windows-installer/internal/pve/backups_internal_test.go",
+        "tools/windows-installer/internal/action/pve_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276 (§282, migration 0223): a catalog action on the agent, portal and signer (27 -> 28), closed params {node, kind, vmid, name rem0te-g<gen>-<n>}, high risk (a full thin pool stops its guests), two approvers, one in flight per guest, PveSnapshot rows audited (PVE_SNAPSHOT_REQUESTED, PVE_SNAPSHOT_RECORDED). The worker runs only pct/qm snapshot of a guest on its node, not a template, not locked, never over a name, never killed, and succeeds only when the node's list names it. No rollback, delsnapshot, restore or vzdump argv exists. A policy may require one within N hours before a container install. Simulated only: transcribed pvesh output shaped from Proxmox VE's documented API schema (internal/pve/testdata, generate.py), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster, guest or Proxmox Backup Server."
+    },
+    {
+      "id": "pm.pve-backup-console",
+      "area": "patch-management",
+      "title": "Console: a cluster's backup evidence and policy, and a guest's snapshots",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276: Patching -> Proxmox VE, a cluster's Backups card (counts, storages with space, guests not covered by a job, each guest not recently backed up with its state in words, verified and snapshots apart, volumes left out), the policy editor for the Linux approvers, and Snapshot on every non-template guest with Rem0te's snapshots listed; a snapshot is drawn only when the server says it can be asked for, otherwise its reason. Browser suite proxmoxUi section with axe."
+    },
+    {
+      "id": "pm.pve-backup-other-node-local",
+      "area": "patch-management",
+      "title": "Backup evidence for guests whose backups are on another node's local storage",
+      "docs": "docs/proxmox.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it."
+    },
+    {
+      "id": "pm.pve-pre-patch-backup",
+      "area": "patch-management",
+      "title": "A backup taken by Rem0te before patching (vzdump as an approved action)",
+      "docs": "docs/proxmox.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.276: the directive's optional pre-patch backup. Not built in batch 13 (its scope was the evidence, the prerequisite and a snapshot): the policy requires the evidence of a recent backup instead. A vzdump action needs its storage, mode and retention decided (vzdump's own prune settings can delete old recovery points, which the directive forbids): owner decision."
+    },
+    {
+      "id": "pm.pve-snapshot-space-check",
+      "area": "patch-management",
+      "title": "Refuse a snapshot when the guest's storage is short of space",
+      "docs": "docs/proxmox.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
     }
   ]
 }

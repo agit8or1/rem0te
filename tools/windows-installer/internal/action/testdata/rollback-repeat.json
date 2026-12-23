@@ -32,6 +32,7 @@
     { "id": "linux.pve.node.reboot", "version": 1, "rollback": "none", "via": "", "repeatable": false },
     { "id": "linux.pve.ct.packages.scan", "version": 1, "rollback": "read_only", "via": "", "repeatable": true },
     { "id": "linux.pve.ct.packages.install", "version": 1, "rollback": "none", "via": "", "repeatable": false },
-    { "id": "linux.pve.ct.restart", "version": 1, "rollback": "none", "via": "", "repeatable": false }
+    { "id": "linux.pve.ct.restart", "version": 1, "rollback": "none", "via": "", "repeatable": false },
+    { "id": "linux.pve.snapshot", "version": 1, "rollback": "none", "via": "", "repeatable": false }
   ]
 }

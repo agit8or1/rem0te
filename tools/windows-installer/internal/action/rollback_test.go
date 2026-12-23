@@ -105,7 +105,7 @@ func TestOnlyRestartScriptAndAgentRemovalAreNotRepeatable(t *testing.T) {
 		}
 	}
 	// 0.275: a node's maintenance step and reboot, a container's install and restart.
-	want := []string{"windows.reboot.schedule", "windows.script.run", "windows.agent.remove", "linux.packages.install", "linux.reboot", "linux.pve.node.maintenance", "linux.pve.node.reboot", "linux.pve.ct.packages.install", "linux.pve.ct.restart"}
+	want := []string{"windows.reboot.schedule", "windows.script.run", "windows.agent.remove", "linux.packages.install", "linux.reboot", "linux.pve.node.maintenance", "linux.pve.node.reboot", "linux.pve.ct.packages.install", "linux.pve.ct.restart", "linux.pve.snapshot"}
 	if strings.Join(not, ",") != strings.Join(want, ",") {
 		t.Fatalf("not repeatable: %v", not)
 	}

@@ -1,5 +1,5 @@
 {
- "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. A three-node cluster (pve1 local, pve2, pve3), Ceph HEALTH_OK, HA quorum OK, one HA VM, one plain VM and one unprivileged container on pve1. Each call of /cluster/resources --type vm after the first answers as after an evacuation (outs), and the second read of container 200's status as after its restart.",
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, /cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. A three-node cluster (pve1 local, pve2, pve3), Ceph HEALTH_OK, HA quorum OK, one HA VM, one plain VM and one unprivileged container on pve1. Each call of /cluster/resources --type vm after the first answers as after an evacuation (outs), and the second read of container 200's status as after its restart.",
  "tools": [
   "/usr/bin/pvesh",
   "/usr/bin/pvecm",
@@ -303,6 +303,105 @@
    ],
    "exit": 0,
    "out": "out/lxc202-config.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/storage",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/storage.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/storage/local/content",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/content-local.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/storage/pbs/content",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/content-pbs.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/backup-info/not-backed-up",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/not-backed-up.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/100/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/snap-qemu100.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/101/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/snap-qemu101.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/102/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/snap-qemu102.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/lxc/200/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/snap-lxc200.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/lxc/201/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/snap-lxc201.json"
   }
  ]
 }

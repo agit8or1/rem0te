@@ -485,6 +485,10 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       ctRestart: 'service',
       link: 'service',
       ctInstall: 'service',
+      // 0.276 (§281, §282): the cluster's backup policy (the Linux approvers' reach, audited) and a snapshot of a
+      // guest (a plan through ActionsService.createPlan for the node that hosts it, computers:view on that node).
+      backupPolicy: 'service',
+      snapshot: 'service',
     },
   },
   // 0.261's controller was named LinuxMaintenanceController too; renamed LinuxRolloutController at integration

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
-import { Prisma, type PveCtTxn, type PveGuest } from '@prisma/client';
+import { Prisma, type PveCtTxn, type PveGuest, type PveSnapshot } from '@prisma/client';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,13 +8,15 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { ActionsService } from '../actions/actions.service';
 import { openPveStatement } from '../actions/device-result';
-import { LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_RESTART, LINUX_PVE_DISCOVER, LinuxTxn, linuxManifestHash, type CatalogAction } from '../actions/catalog';
+import { LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_RESTART, LINUX_PVE_DISCOVER, LINUX_PVE_SNAPSHOT, LinuxTxn, linuxManifestHash, type CatalogAction } from '../actions/catalog';
 import { identityDigest } from '../enrollment/enrolment-identity';
 import { isLinuxPlatform } from '../common/platform';
 import { assertAssigned } from '../common/unassigned';
 import { RejectionGate } from '../common/rejection-audit';
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { ACTIVE_ROLLOUT } from './pve-gate';
+import { PveBackupPolicy, evidenceView } from './pve-backup';
+import { guestBackupHold, policyOf } from './pve-backup-gate';
 import {
   CTID_RE, PVE_LAB_BLOCKER, PVE_UNPROVEN, PveCTScan, PveDiscovery, PveResultShape, clusterRefusals, inMaintenance, sameContainer, sameGuest,
   type GuestRow, type PveGuestFact,
@@ -27,6 +29,7 @@ const PREVIEW_MAX_AGE_HOURS = 24;
 const Reason = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 const PreviewBody = z.object({ reason: z.string().trim().min(3).max(500), names: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$/)).max(200).nullable().default(null) }).strict();
 const InstallBody = z.object({ reason: z.string().trim().min(3).max(500), bandwidthKBps: z.union([z.number().int().min(0).max(1_000_000), z.null()]).default(null) }).strict();
+const PolicyBody = z.object({ policy: z.unknown(), reason: z.string().trim().min(3).max(500) }).strict();
 const LinkBody = z.object({ endpointId: z.union([z.string().regex(ID_RE), z.null()]) }).strict();
 const DeviceBody = z.object({ endpointId: z.string().regex(ID_RE), agentSecret: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/), signed: z.unknown() }).strict();
 function parse<T>(schema: z.ZodType<T>, raw: unknown, code = 'INVALID_REQUEST'): T {
@@ -73,7 +76,7 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
   async sweep() {
     if (this.busy) return;
     this.busy = true;
-    try { await this.syncTxns(); } catch (e) { this.logger.warn(`sweep: ${(e as Error).message}`); } finally { this.busy = false; }
+    try { await this.syncTxns(); await this.syncSnapshots(); } catch (e) { this.logger.warn(`sweep: ${(e as Error).message}`); } finally { this.busy = false; }
   }
 
   // ── The worker's signed statements ────────────────────────────────────────
@@ -327,10 +330,15 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
     const rollouts = await this.prisma.pveRollout.findMany({ where: { clusterId: c.id }, orderBy: { createdAt: 'desc' }, take: 10 });
     const nodeEps = c.nodes.map((n) => n.endpointId).filter((x): x is string => !!x);
     const eps = nodeEps.length ? await this.prisma.endpoint.findMany({ where: { id: { in: nodeEps } }, select: { id: true, hostname: true, name: true } }) : [];
+    const { policy, unreadable } = policyOf(c.backupPolicy);
+    const d = this.latest(c);
     return {
       ...(await this.clusterSummary(c, now)),
       nodeEndpoints: eps.map((e) => ({ id: e.id, name: e.hostname ?? e.name })),
       guests: guests.map((g) => this.guestView(g, methods.get(g.id) ?? null)),
+      // 0.276 (§281): the backup policy and each guest's evidence from the latest signed discovery.
+      backupPolicy: { policy, unreadable, mayEdit: !this.linux.approverRefusal(actor, c.customerId, null) },
+      backups: evidenceView(d, guests.filter((g) => !g.template).map((g) => ({ kind: g.kind, vmid: g.vmid })), policy, now),
       rollouts: rollouts.map((r) => ({ id: r.id, state: r.state, current: r.current, step: r.step, order: (r.policy as { order?: string[] }).order ?? [], haltCode: r.haltCode, createdAt: r.createdAt.toISOString(), completedAt: r.completedAt?.toISOString() ?? null })),
       unproven: PVE_UNPROVEN,
     };
@@ -372,7 +380,10 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
     const { g, nodeEndpointId } = await this.guestFor(actor, id);
     await this.syncTxns(g.clusterId);
     const methods = await this.methodsOf(g.customerId, [g]);
+    await this.syncSnapshots(g.clusterId);
     const txns = await this.prisma.pveCtTxn.findMany({ where: { guestId: g.id }, orderBy: { createdAt: 'desc' }, take: 25 });
+    const snaps = await this.prisma.pveSnapshot.findMany({ where: { guestId: g.id }, orderBy: { createdAt: 'desc' }, take: 25 });
+    const snapWhy = await this.snapshotRefusalOf(g, nodeEndpointId);
     const scan = g.scan as { updates?: { name: string; arch: string; installed: string | null; candidate: string; security: boolean | null; kernel: boolean; held: boolean; protected: boolean; repo: string }[]; pm?: { kind: string }; os?: { pretty: string }; reboot?: { required: boolean | null } } | null;
     const why = g.kind === 'lxc' ? await this.ctRefusal(g, nodeEndpointId, methods.get(g.id) ?? null) : { code: 'NOT_A_CONTAINER', message: 'Only containers are patched from their node; a VM is managed by the worker inside it.' };
     return {
@@ -381,8 +392,16 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
         updates: (scan.updates ?? []).slice(0, 500).map((u) => ({ name: u.name, arch: u.arch, installed: u.installed, candidate: u.candidate, security: u.security, kernel: u.kernel, held: u.held, protected: u.protected, repo: u.repo })) } : null,
       possible: why ? { ok: false, code: why.code, reason: why.message } : { ok: true, code: null, reason: null },
       txns: txns.map((t) => this.txnView(t)),
+      // 0.276 (§282): Rem0te's snapshots of this guest identity, and whether one can be asked for now.
+      snapshots: snaps.map((x) => this.snapshotView(x)),
+      snapshotPossible: snapWhy ? { ok: false, code: snapWhy.code, reason: snapWhy.message } : { ok: true, code: null, reason: null },
       unproven: PVE_UNPROVEN,
     };
+  }
+
+  private snapshotView(x: PveSnapshot) {
+    const r = x.result as { outcome?: string; reason?: string; detail?: string } | null;
+    return { id: x.id, name: x.name, status: x.status, jobId: x.jobId, takenAt: x.takenAt?.toISOString() ?? null, verified: x.verified, outcome: r?.outcome ?? null, reasonCode: r?.reason ?? null, detail: r?.detail ?? null, reason: x.reason, createdAt: x.createdAt.toISOString(), completedAt: x.completedAt?.toISOString() ?? null };
   }
 
   private txnView(t: PveCtTxn) {
@@ -497,6 +516,9 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
     const ident = identityDigestOf(ep);
     if (!m.success || m.data.endpointId !== ep.id || (ident && m.data.identity !== ident) || m.data.downloadOnly || linuxManifestHash(m.data) !== m.data.manifestSha256) throw new ConflictException({ code: 'MANIFEST_INVALID', message: 'The preview\'s transaction is not one this node can install. Preview again.' });
     if (m.data.kernel) throw new ConflictException({ code: 'KERNEL_IN_CONTAINER', message: 'The transaction names a kernel package: a container shares its node\'s kernel.' });
+    // 0.276 (§281, §282): the cluster's backup prerequisites for a container install: a recent backup and, if asked, a snapshot.
+    const bk = await guestBackupHold(this.prisma, g, now);
+    if (bk) throw new ConflictException(bk);
     const packages = m.data.ops.map((o) => ({ name: o.name, arch: o.arch, version: o.to }));
     return this.requestCt(actor, g, ep, LINUX_PVE_CT_PACKAGES_INSTALL, { ctid: String(g.vmid), fingerprint: g.fingerprint, manifest: m.data, bandwidthKBps: b.bandwidthKBps },
       { kind: 'install', reason: b.reason, packages, manifest: m.data, previewOfId: fresh.id }, freshMethod);
@@ -507,6 +529,98 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
     const { g, ep } = await this.ctTarget(actor, guestId);
     if (!g.fingerprint) throw new ConflictException({ code: 'NO_CT_SCAN', message: 'This container has no signed scan from its node yet (and so no known identity): scan it first.' });
     return this.requestCt(actor, g, ep, LINUX_PVE_CT_RESTART, { ctid: String(g.vmid), fingerprint: g.fingerprint }, { kind: 'restart', reason: b.reason }, freshMethod);
+  }
+
+  // ── Backups (0.276, §281, §282) ───────────────────────────────────────────
+
+  /** Set or clear a cluster's backup policy: the Linux approvers' reach over its customer, audited in the same transaction. */
+  async setBackupPolicy(actor: ActorContext, clusterId: string, raw: unknown) {
+    const b = parse(PolicyBody, raw);
+    let next: PveBackupPolicy | null = null;
+    if (b.policy !== null) {
+      const p = PveBackupPolicy.safeParse(b.policy);
+      if (!p.success) throw new BadRequestException({ code: 'BAD_POLICY', message: p.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 400) });
+      next = p.data;
+    }
+    const { cluster: c } = await this.visibleCluster(actor, clusterId);
+    if (actor.machine) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'An API key does not change a backup policy.' });
+    const why = this.linux.approverRefusal(actor, c.customerId, null);
+    if (why) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: why });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.pveCluster.update({ where: { id: c.id }, data: { backupPolicy: next === null ? Prisma.DbNull : (next as unknown as Prisma.InputJsonValue) } });
+      await tx.activityLog.create({ data: this.audit.entry({ action: 'PVE_BACKUP_POLICY_SET', actorId: actor.userId, actorIp: actor.ip, tenantId: c.tenantId ?? undefined, customerId: c.customerId, resource: 'pve_cluster', resourceId: c.id,
+        meta: { cluster: c.key, before: (c.backupPolicy ?? null) as Prisma.JsonValue, after: next as unknown as Prisma.JsonValue, reason: b.reason } }) });
+    });
+    return this.cluster(actor, c.id);
+  }
+
+  /** Why a snapshot of this guest cannot be asked for now, or null. Any live guest on a node with a worker: a VM or a container, Method A or B. */
+  private async snapshotRefusalOf(g: PveGuest, nodeEndpointId: string | null): Promise<{ code: string; message: string } | null> {
+    if (g.retiredAt) return { code: 'GUEST_REPLACED', message: `This guest identity was retired (${g.retiredReason ?? 'replaced'}); use the current one.` };
+    if (g.missingSince) return { code: 'GUEST_MISSING', message: 'The latest discovery no longer lists this guest.' };
+    if (!nodeEndpointId) return { code: 'NODE_HAS_NO_WORKER', message: `Its node, ${g.node}, has no Linux management worker that has discovered itself.` };
+    if (g.template) return { code: 'GUEST_TEMPLATE', message: 'A template is not snapshotted before patching: it is never patched.' };
+    if (g.lock) return { code: 'GUEST_LOCKED', message: `The guest is locked (${g.lock}): a backup, snapshot or migration holds it.` };
+    const r = await this.prisma.pveRollout.findFirst({ where: { clusterId: g.clusterId, state: { in: [...ACTIVE_ROLLOUT] } }, select: { policy: true, current: true } });
+    if (r && ((r.policy as { order?: string[] }).order ?? [])[r.current] === g.node) return { code: 'NODE_IN_MAINTENANCE', message: `Its node, ${g.node}, is under maintenance: its guests may be moving.` };
+    const inFlight = await this.prisma.pveSnapshot.findFirst({ where: { guestId: g.id, status: 'requested' }, select: { id: true } });
+    if (inFlight) return { code: 'SNAPSHOT_IN_FLIGHT', message: 'A snapshot of this guest is already waiting or running.' };
+    return null;
+  }
+
+  /** linux.pve.snapshot@1 of one guest on the node that hosts it. Named rem0te-g<generation>-<n>; never a rollback, a deletion or a restore. */
+  async snapshot(actor: ActorContext, guestId: string, raw: unknown, freshMethod: string | null) {
+    const b = parse(Reason, raw);
+    const first = await this.guestFor(actor, guestId);
+    await this.syncSnapshots(first.g.clusterId);
+    const { g, nodeEndpointId } = await this.guestFor(actor, guestId);
+    const why = await this.snapshotRefusalOf(g, nodeEndpointId);
+    if (why) throw new ConflictException(why);
+    const ep = await this.nodeEndpoint(actor, nodeEndpointId!);
+    const name = `rem0te-g${g.generation}-${(await this.prisma.pveSnapshot.count({ where: { guestId: g.id } })) + 1}`;
+    const job = await this.actions.createPlan(actor, { action: LINUX_PVE_SNAPSHOT, endpointIds: [ep.id], params: { node: g.node, kind: g.kind, vmid: String(g.vmid), name }, reason: b.reason, startsInMinutes: 0, windowHours: 4, freshMethod });
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        const x = await tx.pveSnapshot.create({ data: { tenantId: ep.tenantId, customerId: g.customerId, guestId: g.id, endpointId: ep.id, kind: g.kind, vmid: g.vmid, name, status: 'requested', jobId: job.id, requestedById: actor.userId, reason: b.reason } });
+        await tx.activityLog.create({ data: this.audit.entry({ action: 'PVE_SNAPSHOT_REQUESTED', actorId: actor.userId, actorIp: actor.ip, tenantId: ep.tenantId ?? undefined, customerId: g.customerId, resource: 'pve_guest', resourceId: g.id,
+          meta: { kind: g.kind, vmid: g.vmid, generation: g.generation, node: g.node, endpointId: ep.id, jobId: job.id, name } }) });
+        return x;
+      });
+      return this.snapshotView(row);
+    } catch (e) {
+      await this.actions.cancel(actor, job.id).catch(() => undefined);
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'SNAPSHOT_IN_FLIGHT', message: 'A snapshot of this guest is already waiting or running.' });
+      throw e;
+    }
+  }
+
+  /** Apply what the node said to waiting snapshots. Succeeded only when the node's own snapshot list named it. */
+  async syncSnapshots(clusterId?: string, now = new Date()) {
+    const rows = await this.prisma.pveSnapshot.findMany({ where: { status: 'requested', ...(clusterId ? { guest: { clusterId } } : {}) }, take: 200 });
+    for (const x of rows) {
+      const target = await this.prisma.actionTarget.findUnique({ where: { jobId_endpointId: { jobId: x.jobId, endpointId: x.endpointId } }, include: { job: { select: { status: true } } } });
+      if (!target) continue;
+      let status: string | null = null;
+      let data: Prisma.PveSnapshotUpdateManyMutationInput = {};
+      if (['REJECTED', 'CANCELED', 'EXPIRED'].includes(target.job.status) || target.status === 'CANCELED') status = 'canceled';
+      else if (target.result !== null) {
+        const r = target.result as { outcome?: string; reason?: string; detail?: string; pve?: unknown };
+        const pv = PveResultShape.safeParse(r.pve);
+        const sn = pv.success ? pv.data.snapshot ?? null : null;
+        // The node's word is believed only about the snapshot this row asked for, at a time not after this server's clock.
+        const mine = sn && sn.name === x.name && sn.vmid === String(x.vmid) && sn.kind === x.kind ? sn : null;
+        const at = mine ? new Date(Date.parse(mine.takenAt)) : null;
+        const takenAt = at && Number.isFinite(at.getTime()) && at.getTime() <= now.getTime() + 10 * 60_000 ? at : null;
+        const verified = r.outcome === 'succeeded' && mine?.verified === true && !!takenAt;
+        status = verified ? 'succeeded' : r.outcome === 'refused' ? 'refused' : 'failed';
+        data = { takenAt, verified, result: { outcome: r.outcome ?? null, reason: r.reason ?? null, detail: r.detail ?? null } as Prisma.InputJsonValue };
+      }
+      if (!status) continue;
+      await this.prisma.$transaction(async (tx) => {
+        const u = await tx.pveSnapshot.updateMany({ where: { id: x.id, status: 'requested' }, data: { ...data, status, completedAt: now } });
+        if (u.count) await tx.activityLog.create({ data: this.audit.entry({ action: 'PVE_SNAPSHOT_RECORDED', tenantId: x.tenantId ?? undefined, customerId: x.customerId, resource: 'pve_guest', resourceId: x.guestId, meta: { name: x.name, kind: x.kind, vmid: x.vmid, jobId: x.jobId, status } }) });
+      });
+    }
   }
 
   /** Link (or unlink) a container to the endpoint enrolled inside it (Method A). The Linux approvers' reach. */

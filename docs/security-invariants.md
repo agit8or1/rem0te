@@ -10403,6 +10403,54 @@ Method B change of it is in flight. One install or restart per container at a
 time (a partial unique index). Never a kernel: a container shares its node's.
 **No real Proxmox VE container has been patched through this; every test is simulated.**
 
+§281 (0.276) is backup evidence and backup prerequisites (`pve.backup-evidence`,
+`pve.backup-prerequisites`). **Read with the discovery's own argv.** The
+node's signed `rem0te-pve-discovery/1` carries `backups`: its storages
+(`pvesh get /nodes/<node>/storage`), every backup archive on each enabled
+backup storage (`/nodes/<node>/storage/<id>/content`, a storage id token),
+the guests no backup job covers (`/cluster/backup-info/not-backed-up`) and
+the node's own guests' snapshots (`/nodes/<node>/<kind>/<vmid>/snapshot`),
+all `pvesh get`, all closed shapes in `checkArgv` at §278's one exec site;
+no new tool, no new exec site. **Three things kept apart.** A snapshot, a
+successful backup (an archive that exists) and a backup Proxmox Backup
+Server verified are separate fields and never stand in for one another;
+none is a tested restore. **Unknown refuses.** A cluster's
+`rem0te-pve-backup-policy/1` (set only by the Linux approvers, audited as
+`PVE_BACKUP_POLICY_SET` in the same transaction) asks for a backup at most
+`maxAgeHours` old, optionally verified, before each node's enter and install
+steps of a rolling maintenance (every guest on the node and those moved off
+it), before a Method B install in a container and before an install by the
+worker inside a linked container. A guest whose evidence is missing, older
+than the policy, unverified when required, or not known (no evidence, a
+storage whose content could not be read, a discovery more than six hours
+old, a backup time after the server's clock, a stored policy that does not
+read) is refused: a rollout halts and is resumed only by a person; an
+install is refused with the reason. **Never restore.** No catalog action,
+argv shape, route, column or table restores, rolls back or deletes a backup
+or a snapshot.
+**No real Proxmox VE node or Proxmox Backup Server has been read through this; every test is simulated.**
+
+§282 (0.276) is the snapshot before patching (`pve.pre-patch-snapshot`).
+**An approved, signed, closed-parameter action.** `linux.pve.snapshot@1`
+takes `{node, kind, vmid, name}` and nothing else, on the agent, the portal
+and the signer; the name is always `rem0te-g<generation>-<n>` (a CHECK in
+migration 0223 and the worker's own pattern). It is high risk (a snapshot
+fills a thin pool, and a full pool stops every guest on it), never
+offered to ClientSt0r, one guest per plan, one in flight per guest (a partial
+unique index), and requested only for a live guest on a node with a worker,
+not a template, not locked and not on a node under maintenance. **One
+command, verified.** The worker runs exactly `pct snapshot <ctid> <name>` or
+`qm snapshot <vmid> <name>`, only for a guest on its own node, not a
+template, not locked and with no snapshot of that name; it is never killed
+once started; it succeeds only when the node's own snapshot list then names
+it, and the portal believes the result only for the name its row asked for.
+**Never rolled back, deleted or restored.** `rollback`, `delsnapshot`,
+`restore`, `vzdump`, `qmrestore` and `proxmox-backup-client` have no argv
+shape and no allowlisted path. A policy may require a verified Rem0te
+snapshot of a container identity within `snapshotHours` before an install
+in it.
+**No real Proxmox VE guest has been snapshotted through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

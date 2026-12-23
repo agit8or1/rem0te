@@ -1,4 +1,4 @@
-# Proxmox VE (0.275)
+# Proxmox VE (0.275, 0.276)
 
 Rem0te manages Proxmox VE nodes, clusters and their containers through the
 Linux management worker (the Linux installer's `--worker` option, see
@@ -13,6 +13,10 @@ Linux management worker (the Linux installer's `--worker` option, see
 - **Containers (LXC).** A container is patched either from inside, by a
   Rem0te worker installed in it (*Method A*), or from its node, with no agent
   in it (*Method B*). Never both.
+- **Backups (0.276).** What each node can read about its cluster's backups
+  and snapshots, a per-cluster backup policy that refuses patching past a
+  missing, old, unverified or unknown backup, and a snapshot before patching
+  as an approved action. Rem0te never restores anything.
 
 **Not yet validated.** Everything here was tested against transcribed
 `pvesh`, `pvecm`, `ha-manager` and `ceph` output shaped from Proxmox VE's
@@ -162,16 +166,78 @@ A container that moved shows its new node and where it came from; its next
 plans go to the new node's worker, and a plan still waiting for the old node is
 refused there (`ct_not_on_this_node`).
 
+## Backups and snapshots (0.276)
+
+**Evidence.** Each discovery also reads, with the same fixed `pvesh get`
+commands as the rest of it:
+
+| Read | What it gives |
+|---|---|
+| `/nodes/<node>/storage` | The storages the node sees; those whose content includes backups are read further. Type, shared or local, active, free and total space. |
+| `/nodes/<node>/storage/<id>/content` | Every backup archive on that storage (vzdump on a directory or NFS storage, or a Proxmox Backup Server snapshot), its time and, on PBS, its verification state. |
+| `/cluster/backup-info/not-backed-up` | The guests no backup job covers. |
+| `/nodes/<node>/<kind>/<vmid>/snapshot` | The node's own guests' snapshots (not other nodes' guests: those show as not read). |
+
+A guest's configuration also says which of its volumes are left out of
+backups (`backup=0`); the console lists them. Three things are kept apart and
+never stand in for one another:
+
+| | What it is | What it is not |
+|---|---|---|
+| Snapshot | A point on the guest's own storage | A backup: it is lost with that storage |
+| Successful backup | An archive that exists on a backup storage (vzdump deletes the archive of a failed run) | Verified |
+| Verified backup | An archive Proxmox Backup Server's verification job checked | A tested restore |
+
+None of them proves a guest can be restored. Only a restore does, and
+Rem0te never restores, rolls back or deletes a backup or a snapshot.
+
+**The backup policy.** A cluster's policy (cluster view → *Backups*, set by
+whoever approves Linux updates for the customer, audited) asks for a backup at
+most *N* hours old, optionally one PBS verified, before:
+
+- each node's **enter** and **install** steps of a rolling maintenance: every
+  guest on the node and every guest moved off it. A step that fails it halts
+  the rollout (code `BACKUP_MISSING`, `BACKUP_STALE`, `BACKUP_NOT_VERIFIED` or
+  `BACKUP_EVIDENCE_UNAVAILABLE`); a person resumes it once a backup ran and
+  the cluster was discovered again. A rollout is refused at the start for the
+  first node the same way.
+- an install in a container, from its node (Method B) or by the worker
+  inside a linked container (Method A).
+
+**Unknown refuses.** No evidence (a discovery from a 0.275 worker, or the
+guests could not be read), a backup storage whose content could not be read
+with nothing found elsewhere, a discovery more than six hours old, a backup
+time after the server's clock, or a stored policy that does not read: each is
+refused, never treated as backed up. A guest whose backups are on another
+node's local storage is not visible from this node's discovery and is
+refused as missing; shared storage (PBS, NFS) is seen from every node.
+
+**A snapshot before patching.** *Snapshot* on a guest asks for
+`linux.pve.snapshot@1`: its node takes one snapshot named
+`rem0te-g<generation>-<n>` (`pct snapshot` or `qm snapshot`), only of a guest
+on that node, not a template, not locked, never over an existing name, and
+the plan succeeds only when the node's own snapshot list then names it. It is
+high risk, signed by two approvers: a snapshot uses space on the guest's own
+storage, and a full thin pool stops every guest on it. A snapshot of a running
+VM is of its disks only (no memory). Rem0te never deletes one: remove old
+snapshots on the node yourself. A policy may require a verified Rem0te
+snapshot of a container within *N* hours before an install in it
+(`SNAPSHOT_REQUIRED`, `SNAPSHOT_STALE`).
+
+**Not built.** A backup before patching (`vzdump` as an action) is not
+offered: the policy requires the evidence of one instead. Proxmox Backup
+Server is read only through the node's storage view, never directly.
+
 ## Not built yet
 
 - Per-container approval rules, maintenance windows and policies (a
   container's install is approved on its plan, two approvers, with the
-  transaction shown).
-- Backup prerequisites (vzdump and Proxmox Backup Server evidence) before a
-  node's maintenance: batch 13.
+  transaction shown). Waiting on an owner decision (0.275).
+- A backup taken by Rem0te before patching, and reading backups on other
+  nodes' local storage: the policy refuses instead.
 - Whether `pct exec` keeps the environment (non-interactive package manager
   settings) needs the real lab.
 - One Method B action of each kind runs at a time per node (the plan rules are
   per device, and Method B's device is the node).
 
-See [security invariants](security-invariants.md) §278, §279 and §280.
+See [security invariants](security-invariants.md) §278, §279, §280, §281 and §282.

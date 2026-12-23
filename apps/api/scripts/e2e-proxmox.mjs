@@ -61,6 +61,7 @@ const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+const j = JSON.stringify;
 const mgmtId = () => `rm-${randomBytes(16).toString('hex')}`;
 const work = mkdtempSync(path.join(tmpdir(), 'rem0te-pve-'));
 
@@ -537,6 +538,114 @@ async function all() {
     check(r.status === 201 && r.body?.data?.node === 'pve1', 'a second rolling maintenance of the cluster starts at pve1', msg(r));
     check(x.status === 409 && code(x) === 'HOST_IN_MAINTENANCE', 'the container\'s own worker is held while its node is maintained', msg(x));
     if (r.body?.data?.id) await A(`/proxmox/rollouts/${r.body.data.id}/cancel`, { method: 'POST', body: { note: 'done testing' } });
+  }
+
+  // ── 0.276 (§281, §282): backup prerequisites and the snapshot before patching ──
+  // The fixtures' backups were taken on 2026-12-21: by the real clock they are old. Where a step needs fresh evidence the
+  // test rewrites the STORED discovery's backup times (a fixture of the test's own, said so in each check); every other
+  // check reads what the simulated node signed.
+  const freshen = async () => {
+    const c = await prisma.pveCluster.findUnique({ where: { id: clusterId } });
+    const d = JSON.parse(JSON.stringify(c.discovery));
+    const t = new Date(Date.now() - 3_600_000).toISOString();
+    d.backups.complete = true;
+    for (const g of d.backups.guests) { g.backups = Math.max(1, g.backups); g.lastBackupAt = t; g.lastBackupStorage = 'pbs'; }
+    await prisma.pveCluster.update({ where: { id: clusterId }, data: { discovery: d, discoveredAt: new Date() } });
+    return c.discovery;
+  };
+  const policy = (o = {}) => ({ schema: 'rem0te-pve-backup-policy/1', maxAgeHours: 24, requireVerified: false, rollouts: true, guestInstalls: true, snapshotHours: null, ...o });
+  const ct200 = await prisma.pveGuest.findFirst({ where: { clusterId, kind: 'lxc', vmid: 200, retiredAt: null } });
+
+  section('Backup evidence (0.276, §281): the signed discovery carries it; a policy is the approvers\' and audited');
+  {
+    const v = await A(`/proxmox/clusters/${clusterId}`);
+    const b = v.body?.data?.backups;
+    const g102 = b?.guests?.find((g) => g.kind === 'qemu' && g.vmid === 102);
+    const g100 = b?.guests?.find((g) => g.kind === 'qemu' && g.vmid === 100);
+    check(v.status === 200 && b?.readAt && b.complete === true && b.policySet === false && j(b.storages.map((x) => x.id)) === '["local","pbs"]' && j(b.notCovered) === '[102]',
+      'the cluster view shows the node\'s backup storages, which guests no job covers, and that no policy is set', JSON.stringify(b ?? v.body).slice(0, 400));
+    check(g102?.state === 'missing' && g100?.state === 'stale' && g100.lastVerification === 'ok' && g100.backups === 1 && g100.snapshots === null,
+      'by the real clock the transcribed backups are old (stale); vm 102 has none (missing); pve3\'s discovery does not read pve1\'s guests\' snapshots (not known, never zero)', JSON.stringify({ g100, g102 }).slice(0, 400));
+    let r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', s: S.bob, business: globex.id, body: { policy: policy(), reason: 'not mine' } });
+    check(r.status === 404 || r.status === 403, 'Globex cannot set Acme\'s backup policy', msg(r));
+    r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', body: { policy: { ...policy(), maxAgeHours: 0 }, reason: 'bad' } });
+    check(r.status === 400 && code(r) === 'BAD_POLICY', 'a policy out of its bounds is refused', msg(r));
+    r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', body: { policy: { ...policy(), restore: true }, reason: 'bad' } });
+    check(r.status === 400 && code(r) === 'BAD_POLICY', 'a policy with an unknown key (restore) is refused', msg(r));
+    r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', body: { policy: policy({ snapshotHours: 4 }), reason: 'backups before patching' } });
+    check(r.status === 200 && r.body.data.backupPolicy.policy?.maxAgeHours === 24 && r.body.data.backups.policySet === true, 'Acme\'s owner sets it: a 24 h backup, and a snapshot within 4 h before a container install', msg(r));
+    check((await prisma.activityLog.count({ where: { action: 'PVE_BACKUP_POLICY_SET', resourceId: clusterId } })) === 1, 'and it is in the audit log');
+  }
+
+  section('A container\'s own worker installs only past the backup policy: stale refuses, then a snapshot is required');
+  let inside2;
+  {
+    inside2 = await prisma.linuxPackageTxn.create({ data: { tenantId: tenant.id, customerId: acme.id, endpointId: INSIDE.id, jobId: `pve-e2e-bk-${sfx}`, kind: 'preview', status: 'succeeded', requestedById: owen.id, requestReason: 'x', packages: [] } });
+    let x = await A(`/linux-packages/transactions/${inside2.id}/install`, { method: 'POST', s: S.owenF, body: { reason: 'install inside' } });
+    check(x.status === 409 && code(x) === 'BACKUP_STALE', 'container 200\'s newest backup is older than 24 h: its own worker\'s install is refused, BACKUP_STALE', msg(x));
+    const original = await freshen();
+    x = await A(`/linux-packages/transactions/${inside2.id}/install`, { method: 'POST', s: S.owenF, body: { reason: 'install inside' } });
+    check(x.status === 409 && code(x) === 'SNAPSHOT_REQUIRED', 'with the stored evidence made fresh by the test: refused until Rem0te has snapshotted it, SNAPSHOT_REQUIRED', msg(x));
+    await prisma.pveCluster.update({ where: { id: clusterId }, data: { discovery: { ...original, backups: null } } });
+    x = await A(`/linux-packages/transactions/${inside2.id}/install`, { method: 'POST', s: S.owenF, body: { reason: 'install inside' } });
+    check(x.status === 409 && code(x) === 'BACKUP_EVIDENCE_UNAVAILABLE', 'no evidence at all: unknown refuses, BACKUP_EVIDENCE_UNAVAILABLE', msg(x));
+    await prisma.pveCluster.update({ where: { id: clusterId }, data: { discovery: original } });
+  }
+
+  section('A snapshot before patching (0.276, §282): a plan two approvers sign, one named snapshot, verified on the node');
+  {
+    const g = await A(`/proxmox/guests/${ct200.id}/snapshot`, { method: 'POST', s: S.bobF, business: globex.id, body: { reason: 'not mine' } });
+    check(g.status === 404 || g.status === 403, 'Globex cannot ask for a snapshot of Acme\'s container', msg(g));
+    const r = await A(`/proxmox/guests/${ct200.id}/snapshot`, { method: 'POST', s: S.owenF, body: { reason: 'before patching the dns container' } });
+    const sj = r.body?.data?.jobId;
+    const sjob = sj ? await job(sj) : null;
+    check(r.status === 201 && sjob?.actionId === 'linux.pve.snapshot' && sjob.risk === 'high' && sjob.approvalsRequired === 2 && sjob.endpointId === P1.id
+      && j(Object.entries(sjob.params).sort()) === j(Object.entries({ node: 'pve1', kind: 'lxc', vmid: '200', name: `rem0te-g${ct200.generation}-1` }).sort()),
+      `a high-risk plan for the node hosting it, two approvers, named rem0te-g${ct200.generation}-1`, msg(r) + JSON.stringify(sjob?.params ?? {}));
+    const again = await A(`/proxmox/guests/${ct200.id}/snapshot`, { method: 'POST', s: S.owenF, body: { reason: 'twice' } });
+    check(again.status === 409 && code(again) === 'SNAPSHOT_IN_FLIGHT', 'one snapshot of a guest at a time', msg(again));
+    await both(sj);
+    const o = workerPoll(P1, 'cluster3-snap');
+    const changed = (o.pveCommands ?? []).filter((a) => !a.startsWith('/usr/bin/pvesh get '));
+    check(ranOf(o).outcome === 'succeeded' && ranOf(o).pve?.snapshot?.verified === true && j(changed) === j(['/usr/sbin/pct snapshot 200 rem0te-g2-1']),
+      'the node ran exactly `pct snapshot 200 rem0te-g2-1` and found it in the container\'s snapshot list; nothing rolled back, deleted or restored', JSON.stringify({ o: ranOf(o).outcome, r: ranOf(o).reason, changed }).slice(0, 400));
+    const v = await A(`/proxmox/guests/${ct200.id}`);
+    const sn = v.body?.data?.snapshots?.[0];
+    check(sn?.status === 'succeeded' && sn.verified === true && sn.takenAt && sn.name === 'rem0te-g2-1', 'the guest view records it as taken and listed on the node', JSON.stringify(sn));
+    check((await prisma.activityLog.count({ where: { action: 'PVE_SNAPSHOT_REQUESTED', resourceId: ct200.id } })) === 1 && (await prisma.activityLog.count({ where: { action: 'PVE_SNAPSHOT_RECORDED', resourceId: ct200.id } })) === 1, 'requested and recorded, both audited');
+    const original = await freshen();
+    const x = await A(`/linux-packages/transactions/${inside2.id}/install`, { method: 'POST', s: S.owenF, body: { reason: 'install inside' } });
+    check(x.status !== 201 && !/^(BACKUP|SNAPSHOT)_/.test(String(code(x) ?? '')), 'with a fresh backup and that snapshot, the backup prerequisites pass (the test\'s empty preview is then refused for its own reasons)', msg(x));
+    await prisma.pveCluster.update({ where: { id: clusterId }, data: { discovery: original } });
+  }
+
+  section('A rolling maintenance meets the backup policy: refused before anything is asked, and halted at a later step');
+  {
+    await prisma.endpoint.update({ where: { id: INSIDE.id }, data: { macAddress: null } });
+    await prisma.pveCluster.update({ where: { id: clusterId }, data: { discoveredAt: new Date() } });
+    const pol = { schema: 'rem0te-pve-rollout/1', order: ['pve1', 'pve2', 'pve3'], vmPolicy: 'migrate', ctPolicy: 'migrate_restart', downtime: true, reboot: 'never', graceMinutes: 5, soakMinutes: 0, install: true };
+    const jobsBefore = await prisma.actionJob.count({ where: { customerId: acme.id } });
+    let r = await A(`/proxmox/clusters/${clusterId}/rollouts`, { method: 'POST', body: { reason: 'backups first', policy: pol } });
+    // The API's error body carries the code and the joined messages (the global filter drops other fields).
+    const said = String(r.body?.message ?? '');
+    const codes = [/no backup was found/.test(said) ? 'backup_missing' : '', /older than 24 h/.test(said) ? 'backup_stale' : ''].filter(Boolean);
+    check(r.status === 409 && /^BACKUP_/.test(String(code(r))) && codes.includes('backup_missing') && codes.includes('backup_stale') && (await prisma.actionJob.count({ where: { customerId: acme.id } })) === jobsBefore,
+      'refused at the start: vm 102 has no backup and the others are too old; nothing was asked for', `${msg(r)} ${JSON.stringify(codes)}`);
+    await freshen();
+    r = await A(`/proxmox/clusters/${clusterId}/rollouts`, { method: 'POST', body: { reason: 'backups first', policy: pol } });
+    const rid2 = r.body?.data?.id;
+    let ro = r.body?.data;
+    check(r.status === 201 && ro?.node === 'pve1' && ro.step === 'enter' && ro.stepState === 'requested', 'with the stored evidence made fresh by the test it starts: pve1\'s enter step is asked for', msg(r));
+    await both(ro.stepJobId);
+    const o = workerPoll(P1, 'cluster3');
+    check(ranOf(o).outcome === 'succeeded' && ranOf(o).pve?.posted === true, 'pve1 entered maintenance and posted its own signed discovery (with the transcribed, old backups)', JSON.stringify(ranOf(o)).slice(0, 300));
+    ro = await rollout(rid2);
+    check(ro?.state === 'halted' && /^BACKUP_/.test(ro.haltCode ?? '') && ro.step === 'install' && /backup policy/.test(ro.haltReason ?? ''),
+      'before its install step the node\'s own evidence is decided again: halted, never installed past a missing or old backup', JSON.stringify({ s: ro?.state, c: ro?.haltCode, st: ro?.step, r: (ro?.haltReason ?? '').slice(0, 200) }));
+    check((await prisma.linuxPackageTxn.count({ where: { endpointId: P1.id, kind: 'install' } })) === 0, 'and no install was asked of pve1');
+    await A(`/proxmox/rollouts/${rid2}/cancel`, { method: 'POST', body: { note: 'done testing backups' } });
+    await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', body: { policy: null, reason: 'done testing' } });
+    check((await prisma.pveCluster.findUnique({ where: { id: clusterId } })).backupPolicy === null && (await prisma.activityLog.count({ where: { action: 'PVE_BACKUP_POLICY_SET', resourceId: clusterId } })) === 2, 'the policy is removed, and that is audited too');
   }
 
   section('The browser\'s reads: the cluster, its guests and the rollout history');

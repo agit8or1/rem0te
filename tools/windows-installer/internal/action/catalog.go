@@ -567,6 +567,22 @@ var catalog = []Action{
 		Rollback:   Rollback{Kind: RollbackNone},
 		Repeatable: false,
 	},
+	{
+		// A snapshot before patching (0.276, §282, internal/pve snapshot.go):
+		// `pct snapshot` or `qm snapshot` of one guest on this node, under
+		// a name of the form rem0te-g<generation>-<n>, never over an
+		// existing one, never of a template or a locked guest, and verified
+		// in the node's own snapshot list. It adds a recovery point; nothing
+		// rolls back, deletes or restores. High risk: a snapshot fills a
+		// thin pool, and a full pool stops every guest on it.
+		ID: "linux.pve.snapshot", Version: 1, MaxTargets: 1, Linux: true, MaxWindow: 4 * time.Hour,
+		ParamsOK:   pveSnapshotParamsOK,
+		Risk:       func(int, int) string { return "high" },
+		Precheck:   pvePrecheck,
+		Execute:    pveSnapshot,
+		Rollback:   Rollback{Kind: RollbackNone},
+		Repeatable: false,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

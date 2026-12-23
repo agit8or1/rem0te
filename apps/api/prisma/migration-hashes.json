@@ -765,6 +765,10 @@
     {
       "name": "0222_proxmox_quorum",
       "sha256": "5e1afbe133b1f3f6a4ee01acaa7dcbc5a6abc4492bd5cfccf1e5e7dcc3e1d268"
+    },
+    {
+      "name": "0223_pve_backup_prerequisites",
+      "sha256": "ab1d8b3f6ce3ed543511860a1eeb078213a6f2ef7ec7614c04a99dbc25879070"
     }
   ]
 }

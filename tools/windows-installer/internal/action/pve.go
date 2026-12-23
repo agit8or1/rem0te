@@ -27,6 +27,7 @@ import (
 //	                                {"ctid","fingerprint":hex,"mode":"verify","packages":[...]}
 //	linux.pve.ct.packages.install@1 {"ctid","fingerprint":hex,"manifest":<rem0te-linux-txn/1>,"bandwidthKBps":int|null}
 //	linux.pve.ct.restart@1          {"ctid","fingerprint":hex}
+//	linux.pve.snapshot@1            {"node","kind":"lxc"|"qemu","vmid","name":"rem0te-g<gen>-<n>"}  (0.276, §282)
 
 // PveResult is the result's pve field. Null is unknown or not applicable.
 // Bounds are the portal's (proxmox/pve-model.ts PveResultShape).
@@ -45,6 +46,8 @@ type PveResult struct {
 	CTID         *string          `json:"ctid"`
 	Fingerprint  *string          `json:"fingerprint"`
 	Packages     *LinuxPkgResult  `json:"packages"`
+	// Snapshot (0.276, §282): linux.pve.snapshot's snapshot, named, timed and whether the node lists it.
+	Snapshot *pve.SnapshotFact `json:"snapshot"`
 }
 
 // PveOutcome is what the worker's Proxmox library did for one plan.
@@ -62,6 +65,8 @@ type PveOps interface {
 	CTPackages(ctid, fingerprint, mode string, pkgs []LinuxPkgRef, downloadOnly bool) PveOutcome
 	CTInstall(ctid, fingerprint string, manifest json.RawMessage, bandwidthKBps *int) PveOutcome
 	CTRestart(ctid, fingerprint string) PveOutcome
+	// Snapshot (0.276, §282): one named snapshot of one guest on this node.
+	Snapshot(p pve.SnapshotParams) PveOutcome
 }
 
 var (
@@ -268,6 +273,19 @@ func ParsePveCTRestart(p map[string]any) (PveCTRef, bool) {
 	return parseCT(p, true)
 }
 
+// ParsePveSnapshot accepts linux.pve.snapshot@1's closed parameters (§282).
+func ParsePveSnapshot(p map[string]any) (pve.SnapshotParams, bool) {
+	var s pve.SnapshotParams
+	if !exactKeys(p, "node", "kind", "vmid", "name") {
+		return s, false
+	}
+	s.Node, _ = p["node"].(string)
+	s.Kind, _ = p["kind"].(string)
+	s.VMID, _ = p["vmid"].(string)
+	s.Name, _ = p["name"].(string)
+	return s, pveNodeRE.MatchString(s.Node) && (s.Kind == "lxc" || s.Kind == "qemu") && pveCTIDRE.MatchString(s.VMID) && pve.ValidSnapName(s.Name)
+}
+
 func needPve(o Options) *Result {
 	if o.Pve == nil {
 		return &Result{Outcome: "failed", Reason: "no_proxmox", Detail: "this worker cannot act on Proxmox VE here"}
@@ -391,9 +409,20 @@ func pveCTRestart(p *Plan, o Options) Result {
 	return r
 }
 
+func pveSnapshot(p *Plan, o Options) Result {
+	r := started(o)
+	s, ok := ParsePveSnapshot(p.Params)
+	if !ok {
+		return Result{JobID: p.JobID, Outcome: "refused", Reason: "params_not_allowed"}
+	}
+	fromPve(o.Pve.Snapshot(s), &r)
+	return r
+}
+
 // The closed parameter checks the catalog entries name (catalog.go).
 func pveStepParamsOK(p map[string]any) bool      { _, ok := ParsePveStep(p); return ok }
 func pveRebootParamsOK(p map[string]any) bool    { _, ok := ParsePveReboot(p); return ok }
 func pveCTScanParamsOK(p map[string]any) bool    { _, _, _, ok := ParsePveCTScan(p); return ok }
 func pveCTInstallParamsOK(p map[string]any) bool { _, _, _, ok := ParsePveCTInstall(p); return ok }
 func pveCTRestartParamsOK(p map[string]any) bool { _, ok := ParsePveCTRestart(p); return ok }
+func pveSnapshotParamsOK(p map[string]any) bool  { _, ok := ParsePveSnapshot(p); return ok }

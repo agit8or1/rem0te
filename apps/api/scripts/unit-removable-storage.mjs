@@ -46,7 +46,7 @@ const ok = (v) => P.safeParse(v).success;
 
 // ── The catalog entry ──────────────────────────────────────────────────────
 const a = cat.REMOVABLE_STORAGE;
-check('it is the fifteenth action, after the update uninstall and before the local administrator rotation (0.268), the two application-control actions (0.269) and the Linux actions', cat.CATALOG.length === 31 && cat.CATALOG[14] === a && cat.CATALOG[13] === cat.UPDATE_UNINSTALL && cat.CATALOG[15] === cat.LOCAL_ADMIN_ROTATE && cat.CATALOG[16] === cat.APPLOCKER_APPLY && cat.CATALOG[18] === cat.LINUX_HEALTH_CHECK && a.id === 'windows.storage.removable' && a.version === 1);
+check('it is the fifteenth action, after the update uninstall and before the local administrator rotation (0.268), the two application-control actions (0.269) and the Linux actions', cat.CATALOG.length === 32 && cat.CATALOG[14] === a && cat.CATALOG[13] === cat.UPDATE_UNINSTALL && cat.CATALOG[15] === cat.LOCAL_ADMIN_ROTATE && cat.CATALOG[16] === cat.APPLOCKER_APPLY && cat.CATALOG[18] === cat.LINUX_HEALTH_CHECK && a.id === 'windows.storage.removable' && a.version === 1);
 check('high impact anywhere, one device, not from the Actions tab, not offered to ClientSt0r',
   a.risk([{ deviceClass: 'WORKSTATION' }]) === 'high' && a.maxTargets === 1 && a.direct === false && a.integration === false && /Security tab/.test(a.indirectVia));
 check('undone by itself (restore), and safe to repeat', a.rollback.kind === 'inverse' && a.rollback.via === a.id && a.repeat.safe === true);

@@ -13,6 +13,8 @@ import { LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_UNPROVEN }
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { LinuxPackagesService } from '../linux-updates/linux-packages.service';
 import { ProxmoxService } from './proxmox.service';
+import { POLICY_UNREADABLE, policyOf } from './pve-backup-gate';
+import { backupRefusals, guestsOfNode } from './pve-backup';
 import {
   DISCOVERY_MAX_AGE_MINUTES, PVE_LAB_BLOCKER, PVE_ROLLOUT_SCHEMA, PveDiscovery, PveResultShape, PveRolloutPolicy, START_MAX_AGE_MINUTES, STEP_WORDS,
   clusterRefusals, evacuation, nextStep, type PveMove, type Refusal, type Step,
@@ -145,7 +147,8 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
     // The cluster as a whole, before anything is asked: the rules the first node's step meets.
     const first = clusterRefusals(d.data, p.order[0], 'enter', p.downtime);
     const ev = evacuation(d.data, p.order[0], p.vmPolicy, p.ctPolicy, p.downtime);
-    const all = [...first, ...ev.refusals];
+    // 0.276 (§281): the cluster's backup prerequisites, for the first node's guests, before anything is asked.
+    const all = [...first, ...ev.refusals, ...this.backupRefusalsOf(c.backupPolicy, d.data, p.order[0], [], now)];
     if (all.length) throw new ConflictException({ code: all[0].code.toUpperCase(), message: all.map((x) => x.message).join('; ').slice(0, 900), refusals: all });
     // Every node needs a worker that reports the node actions, in this person's scope.
     const missing: string[] = [];
@@ -216,6 +219,18 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ── The machine ───────────────────────────────────────────────────────────
+
+  /**
+   * 0.276 (§281): what the cluster's backup policy says about a node's step, from the discovery the step is
+   * decided from: every non-template guest on the node and those Rem0te moved off it. No policy, or one that does
+   * not cover rollouts: nothing. A stored policy that does not read refuses.
+   */
+  private backupRefusalsOf(raw: unknown, d: PveDiscovery, node: string, moved: PveMove[], now: Date): Refusal[] {
+    const { policy, unreadable } = policyOf(raw);
+    if (unreadable) return [POLICY_UNREADABLE];
+    if (!policy || !policy.rollouts) return [];
+    return backupRefusals(d, guestsOfNode(d, node, moved), policy, now);
+  }
 
   private withEvent(r: PveRollout, e: RolloutEvent): Prisma.InputJsonValue {
     const evs = [...(r.events as unknown as RolloutEvent[]), e];
@@ -330,6 +345,10 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
       const purpose = r.step === 'enter' ? 'enter' : r.step === 'reboot' ? 'reboot' : 'enter';
       const refusals: Refusal[] = r.step === 'install' ? clusterRefusals(dd.d, node, 'reboot', p.downtime) : clusterRefusals(dd.d, node, purpose, p.downtime);
       if (r.step === 'enter') refusals.push(...evacuation(dd.d, node, p.vmPolicy, p.ctPolicy, p.downtime).refusals);
+      if (r.step === 'enter' || r.step === 'install') {
+        const bp = await this.prisma.pveCluster.findUnique({ where: { id: r.clusterId }, select: { backupPolicy: true } });
+        refusals.push(...this.backupRefusalsOf(bp?.backupPolicy ?? null, dd.d, node, facts.moved ?? [], now));
+      }
       if (refusals.length) { await this.halt(r, refusals[0].code.toUpperCase(), refusals.map((x) => x.message).join('; '), now); return false; }
     }
     const actor = await this.actors.contextFor(r.requestedById, r.tenantId ?? '', r.customerId);

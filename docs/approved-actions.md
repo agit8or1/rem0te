@@ -264,6 +264,7 @@ action, and on every job in the history.
 | `linux.pve.ct.packages.scan` | read-only | Nothing to undo: it only reads and simulates (0.275) | Yes | It only reads and simulates |
 | `linux.pve.ct.packages.install` | none | No safe automatic downgrade; follow the recovery procedure for the container's package manager ([linux-updates.md](linux-updates.md#recovery)) (0.275) | **No** | A second install is previewed and approved again |
 | `linux.pve.ct.restart` | none | A restart cannot be undone (0.275) | **No** | A second run restarts the container again |
+| `linux.pve.snapshot` | none | A person removes the snapshot on the node; Rem0te never deletes a recovery point (0.276) | **No** | Each snapshot has its own name: another is asked for |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.
@@ -819,6 +820,9 @@ node at a time; and it scans, installs in and restarts one container from its
 node (LXC Method B: `linux.pve.ct.packages.scan@1` low,
 `linux.pve.ct.packages.install@1` and `linux.pve.ct.restart@1` high). The
 rules are in [Proxmox VE](proxmox.md). None has run on a real Proxmox VE node.
+**From 0.276** it also takes one named snapshot of a guest on its node before
+patching (`linux.pve.snapshot@1`, high risk, two approvers, verified in the
+node's own snapshot list). Nothing rolls back, deletes or restores.
 
 ## Script runs (0.34)
 

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.275.0",
+  "version": "0.276.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 689,
+    "items": 696,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 758,
+  "tracked": 765,
   "futureItems": 69,
-  "grades": 705,
+  "grades": 712,
   "levels": {
     "implementation": {
-      "complete": 561,
+      "complete": 565,
       "substantial": 15,
       "partial": 7,
       "early": 1,
-      "not_started": 121
+      "not_started": 124
     },
     "testing": {
       "validated": 67,
-      "automated": 488,
-      "none": 150
+      "automated": 492,
+      "none": 153
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 638
+      "none": 645
     }
   },
   "builtUntested": [
@@ -541,7 +541,11 @@
     "pm.pve-lxc-method-b",
     "pm.pve-ct-identity",
     "pm.pve-lxc-method-dedup",
-    "pm.pve-console"
+    "pm.pve-console",
+    "pm.pve-backup-evidence",
+    "pm.pve-backup-prerequisites",
+    "pm.pve-pre-patch-snapshot",
+    "pm.pve-backup-console"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -687,7 +691,10 @@
     "pm.pve-blackout-delivery-hold",
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
-    "pm.pve-discovery-schedule"
+    "pm.pve-discovery-schedule",
+    "pm.pve-backup-other-node-local",
+    "pm.pve-pre-patch-backup",
+    "pm.pve-snapshot-space-check"
   ],
   "future": [
     {
@@ -1069,10 +1076,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 113,
-      "development": 65,
+      "items": 120,
+      "development": 64,
       "testing": 33,
-      "readiness": 2
+      "readiness": 1
     },
     {
       "id": "scripting",
@@ -6983,6 +6990,62 @@
     },
     {
       "id": "pm.pve-discovery-schedule",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-evidence",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-prerequisites",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-pre-patch-snapshot",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-other-node-local",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-pre-patch-backup",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-snapshot-space-check",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

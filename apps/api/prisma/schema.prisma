@@ -215,6 +215,9 @@ enum ActivityAction {
   PVE_ROLLOUT_RESUMED
   PVE_ROLLOUT_CANCELED
   PVE_ROLLOUT_COMPLETED
+  PVE_BACKUP_POLICY_SET
+  PVE_SNAPSHOT_REQUESTED
+  PVE_SNAPSHOT_RECORDED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -9163,6 +9166,8 @@ model PveCluster {
   discovery        Json
   discoveredAt     DateTime
   sourceEndpointId String
+  /// 0.276 (§281): rem0te-pve-backup-policy/1 (proxmox/pve-backup.ts), or null: no backup prerequisite.
+  backupPolicy     Json?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   nodes            PveNode[]
@@ -9230,6 +9235,7 @@ model PveGuest {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
   txns             PveCtTxn[]
+  snapshots        PveSnapshot[]
 
   @@index([clusterId, kind, vmid])
   @@index([customerId])
@@ -9297,5 +9303,37 @@ model PveCtTxn {
   createdAt      DateTime  @default(now())
   completedAt    DateTime?
 
+  @@index([guestId, createdAt])
+}
+
+/// 0.276 (§282, pve.pre-patch-snapshot): one snapshot Rem0te asked a node to
+/// take of a guest (linux.pve.snapshot@1), per guest identity. Never a
+/// rollback, a deletion or a restore. One in flight per guest (a partial
+/// unique index in 0223).
+model PveSnapshot {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  customerId    String
+  guestId       String
+  guest         PveGuest  @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  endpointId    String
+  /// qemu | lxc (CHECK).
+  kind          String
+  vmid          Int
+  /// rem0te-g<generation>-<n> (CHECK).
+  name          String
+  /// requested | succeeded | failed | refused | canceled (CHECK).
+  status        String
+  jobId         String    @unique
+  /// When the node took it, as its result says; and whether the node's own snapshot list then named it.
+  takenAt       DateTime?
+  verified      Boolean?
+  result        Json?
+  requestedById String
+  reason        String
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  @@unique([guestId, name])
   @@index([guestId, createdAt])
 }

@@ -24,7 +24,7 @@ import { ScrollRegion } from '@/components/common/scroll-region';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
-import { METHOD_WORDS, STEP_WORDS, cephWord, maintenanceWord, onlineWord, quorumWord, rolloutState, txnState } from '@/lib/proxmox';
+import { METHOD_WORDS, STEP_WORDS, backupState, bytesWord, cephWord, maintenanceWord, onlineWord, quorumWord, rolloutState, txnState } from '@/lib/proxmox';
 import { Boxes, Server } from 'lucide-react';
 
 const REASON = { required: true, minLength: 3, maxLength: 300 } as const;
@@ -49,8 +49,21 @@ interface GuestRow {
   unprivileged: boolean | null; missingSince: string | null; movedFrom: string | null; movedAt: string | null; fingerprint: string | null;
   scannedAt: string | null; updates: number | null; method: 'A' | 'B' | null;
 }
+interface BackupPolicy { schema: string; maxAgeHours: number; requireVerified: boolean; rollouts: boolean; guestInstalls: boolean; snapshotHours: number | null }
+interface GuestEvidence {
+  kind: string; vmid: number; state: string; words: string; lastBackupAt: string | null; ageHours: number | null; lastBackupStorage: string | null; backups: number | null;
+  lastVerification: 'ok' | 'failed' | null; lastVerifiedAt: string | null; snapshots: number | null; lastSnapshotAt: string | null; excludedVolumes: string[]; coveredByJob: boolean | null;
+}
+interface BackupsView {
+  readAt: string | null; complete: boolean | null; gradedAgainstHours: number; policySet: boolean; notCovered: number[] | null; words: string;
+  storages: { id: string; type: string; shared: boolean | null; active: boolean | null; availBytes: number | null; totalBytes: number | null; read: boolean }[];
+  counts: { fresh: number; stale: number; missing: number; notVerified: number; unknown: number };
+  guests: GuestEvidence[];
+}
 interface ClusterDetail extends ClusterSummary {
   guests: GuestRow[];
+  backupPolicy: { policy: BackupPolicy | null; unreadable: boolean; mayEdit: boolean };
+  backups: BackupsView;
   rollouts: { id: string; state: string; current: number; step: string; order: string[]; haltCode: string | null; createdAt: string; completedAt: string | null }[];
 }
 interface RolloutView {
@@ -64,6 +77,8 @@ interface GuestView extends GuestRow {
   scan: { pm: string | null; os: string | null; rebootRequired: boolean | null; updates: { name: string; arch: string; installed: string | null; candidate: string; security: boolean | null; kernel: boolean; held: boolean }[] } | null;
   possible: { ok: boolean; code: string | null; reason: string | null };
   txns: { id: string; kind: string; status: string; jobId: string; outcome: string | null; reasonCode: string | null; detail: string | null; createdAt: string; manifestSha256: string | null }[];
+  snapshots: { id: string; name: string; status: string; takenAt: string | null; verified: boolean | null; reasonCode: string | null; detail: string | null; createdAt: string }[];
+  snapshotPossible: { ok: boolean; code: string | null; reason: string | null };
 }
 
 /** Every cluster of the customer this person sees. */
@@ -166,6 +181,7 @@ function ClusterDetailView({ id }: { id: string }) {
       {data.rollouts.filter((r) => r !== active).length > 0 && (
         <div className="text-xs text-muted-foreground">Earlier: {data.rollouts.filter((r) => r !== active).map((r) => `${formatDate(r.createdAt)} ${rolloutState(r.state).label}${r.haltCode ? ` (${r.haltCode.toLowerCase().replace(/_/g, ' ')})` : ''}`).join('; ')}</div>
       )}
+      <BackupPanel c={data} />
       <GuestTable guests={data.guests} onOpen={setGuest} />
       {guest && <GuestPanel id={guest} onClose={() => setGuest(null)} />}
     </div>
@@ -278,7 +294,7 @@ function GuestTable({ guests, onOpen }: { guests: GuestRow[]; onOpen: (id: strin
               <td className="py-1 pr-2">{g.template ? 'Template' : g.status}{g.lock ? `, locked (${g.lock})` : ''}{g.missingSince ? ', no longer listed' : ''}</td>
               <td className="py-1 pr-2">{g.method ? METHOD_WORDS[g.method] : 'The worker inside the VM'}</td>
               <td className="py-1 pr-2">{g.kind !== 'lxc' ? '' : g.updates === null ? 'Not scanned yet' : `${g.updates}`}</td>
-              <td className="py-1">{g.kind === 'lxc' && <Button size="sm" variant="outline" onClick={() => onOpen(g.id)} aria-label={`Open container ${g.vmid}`}>Open</Button>}</td>
+              <td className="py-1">{!g.template && <Button size="sm" variant="outline" onClick={() => onOpen(g.id)} aria-label={`Open ${g.kind === 'lxc' ? 'container' : 'VM'} ${g.vmid}`}>Open</Button>}</td>
             </tr>
           ))}
         </tbody>
@@ -299,7 +315,7 @@ function GuestPanel({ id, onClose }: { id: string; onClose: () => void }) {
     onSuccess: () => { done(); toast({ title: 'Requested', description: 'It waits for its approvers, then for the node.' }); },
     onError: (e) => { done(); toast({ title: 'Not requested', description: apiMessage(e, 'Refused.'), variant: 'destructive' }); },
   });
-  if (isError) return <p className="text-xs text-muted-foreground">The container could not be read.</p>;
+  if (isError) return <p className="text-xs text-muted-foreground">The guest could not be read.</p>;
   if (!data) return null;
   const ask = async (what: 'scan' | 'preview' | 'restart' | 'install', txnId?: string) => {
     const words = {
@@ -315,7 +331,7 @@ function GuestPanel({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <div className="rounded-md border p-3 space-y-2 text-xs" data-testid="proxmox-guest-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium text-sm">Container {data.vmid} {data.name}</span>
+        <span className="font-medium text-sm">{data.kind === 'lxc' ? 'Container' : 'VM'} {data.vmid} {data.name}</span>
         <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
       </div>
       <p>On {data.node}; {data.unprivileged === null ? 'privilege not known' : data.unprivileged ? 'unprivileged' : 'privileged'}; {data.method ? METHOD_WORDS[data.method] : ''}. Identity: {data.fingerprint ? `fingerprint ${data.fingerprint}` : 'not known until it is first scanned from its node'}.</p>
@@ -329,6 +345,7 @@ function GuestPanel({ id, onClose }: { id: string; onClose: () => void }) {
           {data.fingerprint && <Button size="sm" variant="outline" onClick={() => ask('restart')} disabled={act.isPending}>Restart container</Button>}
         </div>
       )}
+      <SnapshotSection g={data} onDone={done} />
       {data.txns.length > 0 && (
         <ScrollRegion label={`Requests for container ${data.vmid}`} className="relative overflow-x-auto max-h-48">
           <table className="w-full text-left text-xs">
@@ -340,6 +357,130 @@ function GuestPanel({ id, onClose }: { id: string; onClose: () => void }) {
             ))}</tbody>
           </table>
         </ScrollRegion>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 0.276 (§281): the cluster's backup policy and each guest's evidence from the
+ * latest signed discovery. A snapshot, a successful backup and a verified
+ * backup are shown apart; none is a tested restore, and Rem0te never restores.
+ */
+function BackupPanel({ c }: { c: ClusterDetail }) {
+  const b = c.backups;
+  const bad = b.guests.filter((g) => g.state !== 'fresh');
+  return (
+    <div className="rounded-md border p-3 space-y-2 text-xs" data-testid="proxmox-backups">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-sm">Backups</span>
+        {b.readAt === null ? <StatusBadge tone="unknown" label="No backup evidence" /> : b.complete === false ? <StatusBadge tone="warning" label="Evidence incomplete" /> : null}
+        <span className="text-muted-foreground">Graded against {b.gradedAgainstHours} h{b.policySet ? ' (the cluster\'s policy)' : ' (no policy set: shown only)'}{b.readAt ? `; read ${formatDate(b.readAt)}` : ''}.</span>
+      </div>
+      <p className="text-muted-foreground">{b.words}</p>
+      <p data-testid="proxmox-backup-counts">{b.counts.fresh} recent, {b.counts.stale} too old, {b.counts.missing} with none found, {b.counts.notVerified} not verified, {b.counts.unknown} not known.{b.notCovered === null ? ' Which guests no backup job covers is not known.' : b.notCovered.length ? ` No backup job covers: ${b.notCovered.join(', ')}.` : ' Every guest is in a backup job.'}</p>
+      {b.storages.length > 0 && <p>Backup storages: {b.storages.map((s) => `${s.id} (${s.type || 'type not known'}${s.shared ? ', shared' : ''}${!s.read ? ', could not be read' : ''}; ${bytesWord(s.availBytes)} free of ${bytesWord(s.totalBytes)})`).join('; ')}.</p>}
+      {bad.length > 0 && (
+        <ScrollRegion label={`Backup evidence of ${c.name}`} className="relative overflow-x-auto max-h-64">
+          <table className="w-full text-left text-xs" data-testid="proxmox-backup-guests">
+            <thead className="text-muted-foreground"><tr><th className="py-1 pr-2 font-medium">Guest</th><th className="py-1 pr-2 font-medium">Backup</th><th className="py-1 pr-2 font-medium">Newest backup</th><th className="py-1 pr-2 font-medium">Verified</th><th className="py-1 pr-2 font-medium">Snapshots</th><th className="py-1 font-medium">Left out of backups</th></tr></thead>
+            <tbody>{bad.map((g) => (
+              <tr key={`${g.kind}-${g.vmid}`} className="border-t align-top">
+                <td className="py-1 pr-2">{g.kind === 'lxc' ? 'Container' : 'VM'} {g.vmid}</td>
+                <td className="py-1 pr-2"><StatusBadge tone={backupState(g.state).tone} label={backupState(g.state).label} /><div className="text-muted-foreground">{g.words}</div></td>
+                <td className="py-1 pr-2">{g.lastBackupAt ? `${formatDate(g.lastBackupAt)}${g.lastBackupStorage ? ` on ${g.lastBackupStorage}` : ''}` : 'None found'}</td>
+                <td className="py-1 pr-2">{g.lastVerifiedAt ? formatDate(g.lastVerifiedAt) : g.lastVerification === 'failed' ? 'Newest failed verification' : 'Not verified'}</td>
+                <td className="py-1 pr-2">{g.snapshots === null ? 'Not read (on another node)' : `${g.snapshots}${g.lastSnapshotAt ? `, newest ${formatDate(g.lastSnapshotAt)}` : ''}`}</td>
+                <td className="py-1">{g.excludedVolumes.length ? g.excludedVolumes.join(', ') : ''}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </ScrollRegion>
+      )}
+      <BackupPolicyEditor c={c} />
+    </div>
+  );
+}
+
+function BackupPolicyEditor({ c }: { c: ClusterDetail }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const confirmAsk = useConfirm();
+  const cur = c.backupPolicy.policy;
+  const [hours, setHours] = useState(cur?.maxAgeHours ?? 24);
+  const [verified, setVerified] = useState(cur?.requireVerified ?? false);
+  const [rollouts, setRollouts] = useState(cur?.rollouts ?? true);
+  const [guests, setGuests] = useState(cur?.guestInstalls ?? true);
+  const [snap, setSnap] = useState<number | null>(cur?.snapshotHours ?? null);
+  const save = useMutation({
+    mutationFn: (b: { policy: BackupPolicy | null; reason: string }) => proxmoxApi.setBackupPolicy(c.id, b),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['proxmox-cluster', c.id] }); toast({ title: 'Backup policy saved' }); },
+    onError: (e) => toast({ title: 'Not saved', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
+  });
+  const ask = async (clear: boolean) => {
+    const reason = await confirmAsk({
+      title: clear ? 'Remove the backup policy?' : 'Save the backup policy?',
+      description: clear ? 'Nothing will require a backup before patching this cluster.' : 'Steps it covers are refused while a guest\'s backup is missing, too old, unverified (if required) or not known.',
+      confirmLabel: clear ? 'Remove' : 'Save', destructive: clear, reason: { label: 'Reason', hint: 'Recorded in the audit log.', ...REASON },
+    });
+    if (!reason) return;
+    save.mutate({ policy: clear ? null : { schema: 'rem0te-pve-backup-policy/1', maxAgeHours: hours, requireVerified: verified, rollouts, guestInstalls: guests, snapshotHours: snap }, reason });
+  };
+  const words = cur
+    ? `Required: a backup at most ${cur.maxAgeHours} h old${cur.requireVerified ? ', verified by Proxmox Backup Server' : ''}, before ${[cur.rollouts ? 'each node\'s maintenance' : '', cur.guestInstalls ? 'a container install' : ''].filter(Boolean).join(' and ') || 'nothing'}${cur.snapshotHours ? `; and a Rem0te snapshot within ${cur.snapshotHours} h before a container install` : ''}.`
+    : c.backupPolicy.unreadable ? 'The stored policy cannot be read: every step it would cover is refused until it is set again.' : 'No backup policy: nothing requires a backup before patching.';
+  return (
+    <div className="space-y-2 border-t pt-2" data-testid="proxmox-backup-policy">
+      <p>{words}</p>
+      {c.backupPolicy.mayEdit && (
+        <>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div><Label htmlFor={`bk-age-${c.id}`} className="text-xs">Newest backup at most (hours)</Label>
+              <select id={`bk-age-${c.id}`} className={selectClass} value={hours} onChange={(e) => setHours(Number(e.target.value))}>{[6, 12, 24, 48, 72, 168].map((h) => <option key={h} value={h}>{h}</option>)}</select></div>
+            <div><Label htmlFor={`bk-snap-${c.id}`} className="text-xs">Snapshot before a container install</Label>
+              <select id={`bk-snap-${c.id}`} className={selectClass} value={snap ?? ''} onChange={(e) => setSnap(e.target.value ? Number(e.target.value) : null)}><option value="">Not required</option>{[1, 4, 12, 24].map((h) => <option key={h} value={h}>Within {h} h</option>)}</select></div>
+            <label className="flex items-center gap-2 min-h-6"><input type="checkbox" className="h-4 w-4" checked={verified} onChange={(e) => setVerified(e.target.checked)} />Verified by Proxmox Backup Server</label>
+            <label className="flex items-center gap-2 min-h-6"><input type="checkbox" className="h-4 w-4" checked={rollouts} onChange={(e) => setRollouts(e.target.checked)} />Before each node&apos;s maintenance</label>
+            <label className="flex items-center gap-2 min-h-6"><input type="checkbox" className="h-4 w-4" checked={guests} onChange={(e) => setGuests(e.target.checked)} />Before a container install</label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => ask(false)} disabled={save.isPending}>Save backup policy</Button>
+            {(cur || c.backupPolicy.unreadable) && <Button size="sm" variant="ghost" onClick={() => ask(true)} disabled={save.isPending}>Remove policy</Button>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 0.276 (§282): Rem0te's snapshots of this guest, and asking for one. Never a rollback, a deletion or a restore. */
+function SnapshotSection({ g, onDone }: { g: GuestView; onDone: () => void }) {
+  const { toast } = useToast();
+  const confirmAsk = useConfirm();
+  const take = useMutation({
+    mutationFn: (reason: string) => proxmoxApi.snapshot(g.id, reason),
+    onSuccess: () => { onDone(); toast({ title: 'Snapshot requested', description: 'It waits for two approvers, then for the node.' }); },
+    onError: (e) => { onDone(); toast({ title: 'Not requested', description: apiMessage(e, 'Refused.'), variant: 'destructive' }); },
+  });
+  const ask = async () => {
+    const reason = await confirmAsk({
+      title: `Snapshot ${g.kind === 'lxc' ? 'container' : 'VM'} ${g.vmid}?`,
+      description: 'Its node takes one named snapshot on the guest\'s own storage. It uses space there (a full thin pool stops every guest on it), it is not a backup, and Rem0te never rolls back to it or deletes it. Two approvers sign it.',
+      confirmLabel: 'Request snapshot', destructive: true, reason: { label: 'Reason', hint: 'Shown to the approvers and recorded.', ...REASON },
+    });
+    if (reason) take.mutate(reason);
+  };
+  return (
+    <div className="space-y-1" data-testid="proxmox-snapshots">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Snapshots taken by Rem0te</span>
+        {g.snapshotPossible.ok ? <Button size="sm" variant="outline" onClick={ask} disabled={take.isPending}>Snapshot</Button> : <span className="text-muted-foreground" data-testid="proxmox-snapshot-why">Snapshot not possible now: {g.snapshotPossible.reason}</span>}
+      </div>
+      {g.snapshots.length === 0 ? <p className="text-muted-foreground">None yet.</p> : (
+        <ul className="space-y-1">{g.snapshots.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center gap-2"><StatusBadge tone={txnState(x.status).tone} label={txnState(x.status).label} />
+            <span>{x.name}{x.takenAt ? `, taken ${formatDate(x.takenAt)}` : ''}{x.status === 'succeeded' ? ' and listed on the node' : ''}{x.reasonCode ? `: ${x.reasonCode.replace(/_/g, ' ')}` : ''}{x.detail && x.status !== 'succeeded' ? ` (${x.detail})` : ''}</span></li>
+        ))}</ul>
       )}
     </div>
   );

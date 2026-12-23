@@ -36,6 +36,26 @@ const NBool = z.union([z.boolean(), z.null()]);
 /** Milliseconds (0.275): a node's statements only move forward, and two in one second are still told apart. */
 const Iso = z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9][0-9][0-9])?Z$/);
 
+const NIso = z.union([Iso, z.null()]);
+const NBig = z.union([z.number().int().min(0), z.null()]);
+/** internal/pve Backups, bounded as the worker bounds it. */
+export const PveBackups = z.object({
+  readAt: Iso,
+  storages: z.array(z.object({
+    id: z.string().regex(/^[a-z][a-z0-9_.-]{0,62}[a-z0-9]$/), type: z.union([z.literal(''), z.string().regex(/^[a-z][a-z0-9]{0,15}$/)]), shared: NBool, active: NBool,
+    availBytes: NBig, totalBytes: NBig, read: z.boolean(),
+  }).strict()).max(16),
+  complete: z.boolean(),
+  guests: z.array(z.object({
+    kind: z.enum(['qemu', 'lxc']), vmid: Int.min(100).max(999_999_999), backups: Int.min(0).max(1_000_000), lastBackupAt: NIso,
+    lastBackupStorage: z.union([z.string().regex(/^[a-z][a-z0-9_.-]{0,62}[a-z0-9]$/), z.null()]), lastVerification: z.union([z.enum(['ok', 'failed']), z.null()]),
+    lastVerifiedAt: NIso, snapshots: z.union([Int.min(0).max(100_000), z.null()]), lastSnapshotAt: NIso,
+    excludedVolumes: z.array(z.string().regex(/^(mp[0-9]{1,3}|scsi[0-9]{1,2}|virtio[0-9]{1,2}|sata[0-9]|ide[0-9]|efidisk0|tpmstate0)$/)).max(16),
+  }).strict()).max(2000),
+  notCovered: z.union([z.array(Int.min(100).max(999_999_999)).max(2000), z.null()]),
+}).strict();
+export type PveBackups = z.infer<typeof PveBackups>;
+
 export const PveDiscovery = z.object({
   schema: z.literal(PVE_DISCOVERY_SCHEMA),
   endpointId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
@@ -66,6 +86,11 @@ export const PveDiscovery = z.object({
     migrations: z.array(z.object({ node: Node, type: Text(32), id: z.union([z.string().regex(CTID_RE), z.null()]) }).strict()).max(200),
     backups: z.array(z.object({ node: Node, type: Text(32), id: z.union([z.string().regex(CTID_RE), z.null()]) }).strict()).max(200),
   }).strict()]),
+  /**
+   * 0.276 (§281, pve.backup-evidence): backup and snapshot evidence (internal/pve backups.go). Absent from a
+   * discovery made before 0.276, and null when the guests could not be read: both are unknown (pve-backup.ts).
+   */
+  backups: z.union([z.null(), PveBackups]).optional(),
   errors: z.array(z.object({ code: z.string().regex(/^[a-z_]{1,64}$/), message: Text(400) }).strict()).max(64),
 }).strict();
 export type PveDiscovery = z.infer<typeof PveDiscovery>;
@@ -87,7 +112,7 @@ const Refusal = z.object({ code: z.string().regex(/^[a-z_]{1,64}$/), message: z.
 const Move = z.object({ kind: z.enum(['qemu', 'lxc']), vmid: Int.min(100).max(999_999_999), from: Node, to: Node }).strict();
 /** The result's pve field (action.PveResult), bounded; kept only for linux.pve.* jobs. */
 export const PveResultShape = z.object({
-  kind: z.enum(['discover', 'enter', 'exit', 'reboot', 'ct-scan', 'ct-preview', 'ct-verify', 'ct-install', 'ct-restart']),
+  kind: z.enum(['discover', 'enter', 'exit', 'reboot', 'ct-scan', 'ct-preview', 'ct-verify', 'ct-install', 'ct-restart', 'snapshot']),
   node: z.union([z.string().max(64), z.null()]),
   cluster: z.union([z.string().max(64), z.null()]),
   posted: NBool,
@@ -101,6 +126,10 @@ export const PveResultShape = z.object({
   ctid: z.union([z.string().regex(CTID_RE), z.null()]),
   fingerprint: z.union([z.string().regex(/^[0-9a-f]{64}$/), z.null()]),
   packages: z.union([LinuxPackagesResult, z.null()]),
+  /** 0.276 (§282): linux.pve.snapshot's snapshot. Absent from a 0.275 worker's result. */
+  snapshot: z.union([z.null(), z.object({
+    kind: z.enum(['qemu', 'lxc']), vmid: z.string().regex(CTID_RE), name: z.string().regex(/^rem0te-g[1-9][0-9]{0,5}-[1-9][0-9]{0,5}$/), takenAt: Iso, verified: z.boolean(),
+  }).strict()]).optional(),
 }).strict();
 export type PveResult = z.infer<typeof PveResultShape>;
 

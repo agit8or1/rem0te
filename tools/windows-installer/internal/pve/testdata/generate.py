@@ -19,7 +19,8 @@ open(os.path.join(T, "generate.py"), "w").write(SELF)
 G = 1024**3
 SRC = ("Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's "
        "documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, "
-       "/nodes/{node}/lxc/{vmid}/status/current); pvecm status and ha-manager status are shaped from their manual pages' "
+       "/nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, "
+       "/cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot); pvecm status and ha-manager status are shaped from their manual pages' "
        "documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED.")
 def w(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -93,9 +94,40 @@ CONFIGS = {
  ("qemu", 100): {"name": "web", "memory": "4096", "ostype": "l26", "smbios1": "uuid=5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60", "meta": "creation-qemu=8.1.5,ctime=1712345678", "net0": "virtio=BC:24:11:00:01:00,bridge=vmbr0", "digest": "0" * 40},
  ("qemu", 101): {"name": "db", "memory": "8192", "ostype": "l26", "smbios1": "uuid=7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71", "meta": "creation-qemu=8.1.5,ctime=1712345999", "net0": "virtio=BC:24:11:00:01:01,bridge=vmbr0", "digest": "1" * 40},
  ("qemu", 102): {"name": "old", "memory": "2048", "ostype": "l26", "smbios1": "uuid=8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82", "digest": "2" * 40},
- ("lxc", 200): {"arch": "amd64", "hostname": "dns", "memory": 2048, "ostype": "debian", "rootfs": "local-lvm:vm-200-disk-0,size=8G", "unprivileged": 1, "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:00:C8,ip=dhcp,type=veth", "digest": "3" * 40},
+ ("lxc", 200): {"arch": "amd64", "hostname": "dns", "memory": 2048, "ostype": "debian", "rootfs": "local-lvm:vm-200-disk-0,size=8G", "mp0": "local-lvm:vm-200-disk-1,mp=/var/cache/apt,backup=0,size=4G", "unprivileged": 1, "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:00:C8,ip=dhcp,type=veth", "digest": "3" * 40},
  ("lxc", 202): {"arch": "amd64", "hostname": "debian-tmpl", "memory": 512, "ostype": "debian", "rootfs": "local:base-202-disk-0,size=4G", "template": 1, "digest": "4" * 40},
 }
+# 0.276 (§281): backup evidence. Times are fixed epochs (2026-12-21), so a test that needs a fresh backup passes its own clock.
+T0 = 1797818400  # 2026-12-21T02:00:00Z
+STORAGES = [
+ {"storage": "local", "type": "dir", "content": "iso,vztmpl,backup", "active": 1, "enabled": 1, "shared": 0, "avail": 80 * G, "total": 100 * G, "used": 20 * G},
+ {"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir", "active": 1, "enabled": 1, "shared": 0, "avail": 300 * G, "total": 400 * G, "used": 100 * G},
+ {"storage": "pbs", "type": "pbs", "content": "backup", "active": 1, "enabled": 1, "shared": 1, "avail": 2000 * G, "total": 4000 * G, "used": 2000 * G},
+]
+CONTENT_LOCAL = [
+ {"volid": "local:backup/vzdump-lxc-200-2026_12_21-02_10_00.tar.zst", "content": "backup", "format": "tar.zst", "subtype": "lxc", "vmid": 200, "ctime": T0 + 600, "size": 812 * 1024 * 1024},
+ {"volid": "local:iso/debian-12.8.0-amd64-netinst.iso", "content": "iso", "format": "iso", "ctime": T0 - 86400 * 30, "size": 631 * 1024 * 1024},
+]
+CONTENT_PBS = [
+ {"volid": "pbs:backup/vm/100/2026-12-21T02:00:00Z", "content": "backup", "format": "pbs-vm", "subtype": "qemu", "vmid": 100, "ctime": T0, "size": 34 * G, "verification": {"state": "ok", "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:6766A100:verificationjob:pbs\\x3av-1:root@pam:"}},
+ {"volid": "pbs:backup/vm/101/2026-12-20T02:00:00Z", "content": "backup", "format": "pbs-vm", "subtype": "qemu", "vmid": 101, "ctime": T0 - 86400, "size": 60 * G, "verification": {"state": "ok", "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:67654F80:verificationjob:pbs\\x3av-1:root@pam:"}},
+ {"volid": "pbs:backup/vm/101/2026-12-21T02:05:00Z", "content": "backup", "format": "pbs-vm", "subtype": "qemu", "vmid": 101, "ctime": T0 + 300, "size": 61 * G, "verification": {"state": "failed", "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:6766A22C:verificationjob:pbs\\x3av-1:root@pam:"}},
+ {"volid": "pbs:backup/ct/201/2026-12-21T02:20:00Z", "content": "backup", "format": "pbs-ct", "subtype": "lxc", "vmid": 201, "ctime": T0 + 1200, "size": 3 * G},
+ {"volid": "pbs:backup/ct/200/2026-12-14T02:10:00Z", "content": "backup", "format": "pbs-ct", "subtype": "lxc", "vmid": 200, "ctime": T0 - 7 * 86400 + 600, "size": 3 * G, "verification": {"state": "ok", "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:675CE7B8:verificationjob:pbs\\x3av-1:root@pam:"}},
+]
+NOT_BACKED_UP = [{"vmid": 102, "name": "old", "type": "qemu"}]
+SNAP_CURRENT = [{"name": "current", "description": "You are here!", "running": 0}]
+SNAPS = {
+ ("qemu", 100): [{"name": "pre-upgrade", "snaptime": T0 - 3 * 86400, "description": "before the October upgrade"}, {"name": "current", "parent": "pre-upgrade", "running": 1, "description": "You are here!"}],
+ ("qemu", 101): SNAP_CURRENT, ("qemu", 102): SNAP_CURRENT, ("lxc", 200): SNAP_CURRENT, ("lxc", 201): SNAP_CURRENT,
+}
+def backup_cmds(node, kinds):
+    """The backup-evidence reads of one node: its storages and their content, the coverage gaps, its guests' snapshots."""
+    return [cmd(PV(f"/nodes/{node}/storage"), "../cluster3/out/storage.json"),
+            cmd(PV(f"/nodes/{node}/storage/local/content"), "../cluster3/out/content-local.json"),
+            cmd(PV(f"/nodes/{node}/storage/pbs/content"), "../cluster3/out/content-pbs.json"),
+            cmd(PV("/cluster/backup-info/not-backed-up"), "../cluster3/out/not-backed-up.json")] + \
+           [cmd(PV(f"/nodes/{node}/{k}/{v}/snapshot"), f"../cluster3/out/snap-{k}{v}.json") for (k, v) in kinds]
 TASKS_DONE = [{"upid": "UPID:pve1:000F4240:0A1B2C3D:676A1B2C:vzdump:200:root@pam:", "node": "pve1", "type": "vzdump", "id": "200", "user": "root@pam", "starttime": 1766300000, "endtime": 1766300300, "status": "OK"}]
 SVC = ["pve-cluster.service", "pvedaemon.service", "pveproxy.service", "pvestatd.service", "corosync.service"]
 MSG5 = "Rem0te: this computer restarts in 5 minute(s) for approved maintenance. Save your work and log out."
@@ -141,6 +173,12 @@ def base():
     w(f"{d}/out/ct200-status-2.json", {"vmid": 200, "name": "dns", "status": "running", "pid": 5151, "ha": {"managed": 0}, "uptime": 5, "type": "lxc"})
     for (k, v), cf in CONFIGS.items():
         w(f"{d}/out/{k}{v}-config.json", cf)
+    w(f"{d}/out/storage.json", STORAGES)
+    w(f"{d}/out/content-local.json", CONTENT_LOCAL)
+    w(f"{d}/out/content-pbs.json", CONTENT_PBS)
+    w(f"{d}/out/not-backed-up.json", NOT_BACKED_UP)
+    for (k, v), sn in SNAPS.items():
+        w(f"{d}/out/snap-{k}{v}.json", sn)
     cmds = [
         cmd(["/usr/bin/pveversion"], "out/pveversion.txt"),
         cmd(PV("/cluster/status"), "out/cluster-status.json"),
@@ -160,7 +198,8 @@ def base():
         cmd(PV("/nodes/pve1/lxc/200/status/current"), outs=["out/ct200-status.json", "out/ct200-status-2.json"]),
         cmd(["/usr/sbin/pct", "reboot", "200", "--timeout", "120"], "out/empty.txt"),
     ] + [cmd(["/usr/bin/systemctl", "is-active", u], "out/active.txt") for u in SVC] \
-      + [cmd(PV(f"/nodes/pve1/{k}/{v}/config"), f"out/{k}{v}-config.json") for (k, v) in CONFIGS]
+      + [cmd(PV(f"/nodes/pve1/{k}/{v}/config"), f"out/{k}{v}-config.json") for (k, v) in CONFIGS] \
+      + [dict(c, out=c["out"].replace("../cluster3/", "")) for c in backup_cmds("pve1", SNAPS)]
     w(f"{d}/fixture.json", {"source": SRC + " A three-node cluster (pve1 local, pve2, pve3), Ceph HEALTH_OK, HA quorum OK, one HA VM, one plain VM and one unprivileged container on pve1. Each call of /cluster/resources --type vm after the first answers as after an evacuation (outs), and the second read of container 200's status as after its restart.",
         "tools": ["/usr/bin/pvesh", "/usr/bin/pvecm", "/usr/sbin/ha-manager", "/usr/bin/ceph", "/usr/sbin/qm", "/usr/sbin/pct", "/usr/bin/pveversion", "/usr/bin/systemctl", "/usr/sbin/shutdown"],
         "containers": {"200": "ct200"}, "commands": cmds})
@@ -217,7 +256,7 @@ def local_view(node, base_scn, name, note, extra_cmds=None, extra_files=None):
     w(f"{d}/out/cs.json", cs)
     w(f"{d}/root/proc/sys/kernel/hostname", node + "\n")
     for p, data in (extra_files or {}).items(): w(f"{d}/root{p}", data)
-    fx = {"source": SRC + " " + note, "base": f"../{base_scn}", "commands": [cmd(PV("/cluster/status"), "out/cs.json")] + (extra_cmds or [])}
+    fx = {"source": SRC + " " + note, "base": f"../{base_scn}", "commands": [cmd(PV("/cluster/status"), "out/cs.json")] + backup_cmds(node, SNAPS) + (extra_cmds or [])}
     w(f"{d}/fixture.json", fx)
 local_view("pve2", "cluster3", "cluster3-pve2", "cluster3 as pve2's worker sees it (pve2 local).")
 local_view("pve3", "cluster3", "cluster3-pve3", "cluster3 as pve3's worker sees it (pve3 local).")
@@ -234,3 +273,21 @@ local_view("pve2", "cluster3", "ct-on-pve2", "cluster3 after container 200 migra
                        cmd(PV("/nodes/pve2/lxc/200/status/current"), "../cluster3/out/ct200-status.json")])
 w(f"{T}/ct-on-pve2/out/vms.json", vm_ct_moved)
 print("ok2")
+# 0.276 (§282): a snapshot before patching. Container 200 (its second identity, as the end-to-end suite leaves it) and VM 101;
+# the second read of each one's snapshot list answers as after the snapshot.
+overlay("cluster3-snap", "cluster3 where container 200 and VM 101 take a Rem0te snapshot: each one's snapshot list, read before and after.",
+        outs={"out/snap-ct200-after.json": SNAP_CURRENT[:0] + [{"name": "rem0te-g2-1", "snaptime": T0 + 3600, "description": ""}, {"name": "current", "parent": "rem0te-g2-1", "running": 1, "description": "You are here!"}],
+              "out/snap-vm101-after.json": [{"name": "rem0te-g1-1", "snaptime": T0 + 3600, "description": ""}, {"name": "current", "parent": "rem0te-g1-1", "running": 1, "description": "You are here!"}],
+              "out/empty.txt": ""},
+        commands=[cmd(PV("/nodes/pve1/lxc/200/snapshot"), outs=["../cluster3/out/snap-lxc200.json", "out/snap-ct200-after.json"]),
+                  cmd(PV("/nodes/pve1/qemu/101/snapshot"), outs=["../cluster3/out/snap-qemu101.json", "out/snap-vm101-after.json"]),
+                  cmd(["/usr/sbin/pct", "snapshot", "200", "rem0te-g2-1"], "out/empty.txt"),
+                  cmd(["/usr/sbin/qm", "snapshot", "101", "rem0te-g1-1"], "out/empty.txt")])
+# A storage the node cannot read (an unreachable Proxmox Backup Server): the evidence is incomplete, never "missing".
+overlay("backup-pbs-down", "cluster3 whose Proxmox Backup Server storage cannot be read.", outs={"out/pbs-err.txt": "pbs: error fetching datastores - 500 Can't connect to 10.0.0.50:8007\n", "out/none.txt": ""},
+        commands=[cmd(PV("/nodes/pve1/storage/pbs/content"), "out/none.txt", exit=2, err="out/pbs-err.txt")])
+print("ok3")
+# A Rem0te snapshot of that name already exists on container 200: never overwritten.
+overlay("cluster3-snap-again", "cluster3 where container 200 already has a snapshot rem0te-g2-1.",
+        commands=[cmd(PV("/nodes/pve1/lxc/200/snapshot"), "../cluster3-snap/out/snap-ct200-after.json")])
+print("ok4")

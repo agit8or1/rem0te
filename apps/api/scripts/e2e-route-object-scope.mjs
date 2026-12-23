@@ -183,6 +183,9 @@ const BODY = {
   'POST /api/v1/proxmox/guests/:id/restart': { reason: REASON },
   'POST /api/v1/proxmox/guests/:id/link': { endpointId: null },
   'POST /api/v1/proxmox/ct-txns/:id/install': { reason: REASON },
+  // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest.
+  'POST /api/v1/proxmox/clusters/:id/backup-policy': { reason: REASON, policy: { schema: 'rem0te-pve-backup-policy/1', maxAgeHours: 24, requireVerified: false, rollouts: true, guestInstalls: true, snapshotHours: null } },
+  'POST /api/v1/proxmox/guests/:id/snapshot': { reason: REASON },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },

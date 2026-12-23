@@ -56,3 +56,22 @@ export const METHOD_WORDS: Record<string, string> = {
 export const STEP_WORDS: Record<string, string> = {
   enter: 'Enter maintenance (evacuate)', install: 'Install approved updates', reboot: 'Reboot', exit: 'Verify and leave maintenance', soak: 'Soak',
 };
+
+/** 0.276 (§281): a guest's backup evidence, graded against the cluster's policy. Unknown is said, never shown as backed up. */
+export const BACKUP_STATE: Record<string, { tone: ToneName; label: string }> = {
+  fresh: { tone: 'success', label: 'Recent backup' },
+  stale: { tone: 'warning', label: 'Backup too old' },
+  missing: { tone: 'critical', label: 'No backup found' },
+  not_verified: { tone: 'warning', label: 'Not verified' },
+  unknown: { tone: 'unknown', label: 'Not known' },
+};
+export function backupState(s: string): { tone: ToneName; label: string } {
+  return BACKUP_STATE[s] ?? { tone: 'unknown', label: 'Not known' };
+}
+
+/** Bytes as GiB or TiB, for storage space. */
+export function bytesWord(n: number | null): string {
+  if (n === null) return 'not known';
+  const g = n / 1024 ** 3;
+  return g >= 1024 ? `${(g / 1024).toFixed(1)} TiB` : `${g.toFixed(0)} GiB`;
+}

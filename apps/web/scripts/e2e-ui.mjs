@@ -95,6 +95,7 @@
  * signer cannot take one, the rule's page with its attempts in words, and the
  * alert detail's Automatic remediation section; axe on each.
  * 0.275: Patching → Proxmox VE (proxmoxUi): a cluster, its guests, a halted
+ * (0.276: and the cluster's backups, its backup policy and a guest's snapshots)
  * rolling maintenance and a container, with axe on each.
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
@@ -4913,7 +4914,9 @@ async function proxmoxUi(browser, f, vp, theme, label) {
   const d = golden.find((g) => g.scenario === 'cluster3').discovery;
   const now = new Date();
   const disc = { ...d, endpointId: x.web.id, discoveredAt: now.toISOString() };
-  const c = await prisma.pveCluster.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, key: 'cluster:lab', name: 'lab', standalone: false, discovery: disc, discoveredAt: now, sourceEndpointId: x.web.id } });
+  // 0.276 (§281): with a backup policy, graded against the transcribed backups (2026-12-21: old by the real clock).
+  const c = await prisma.pveCluster.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, key: 'cluster:lab', name: 'lab', standalone: false, discovery: disc, discoveredAt: now, sourceEndpointId: x.web.id,
+    backupPolicy: { schema: 'rem0te-pve-backup-policy/1', maxAgeHours: 24, requireVerified: false, rollouts: true, guestInstalls: true, snapshotHours: null } } });
   for (const n of d.nodes) await prisma.pveNode.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, clusterId: c.id, name: n.name, endpointId: n.name === 'pve1' ? x.web.id : null, discoveredAt: n.name === 'pve1' ? now : null } });
   for (const g of d.guests) {
     await prisma.pveGuest.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, clusterId: c.id, kind: g.kind, vmid: g.vmid, node: g.node, name: g.name, status: g.status, template: g.template, lock: g.lock, haState: g.haState,
@@ -4956,11 +4959,19 @@ async function proxmoxUi(browser, f, vp, theme, label) {
     const gt = await text(guests);
     check(/Container 200/.test(gt) && /Method B: from its node/.test(gt) && /Template/.test(gt) && /The worker inside the VM/.test(gt), `${L}: the guests say how each is patched, templates included`, gt.slice(0, 400));
     await axe('the guests and the halted maintenance');
+    // 0.276 (§281): the cluster's backups and its policy, a snapshot, a backup and a verified backup apart, unknown said.
+    const bk = page.getByTestId('proxmox-backups');
+    const bt = await text(bk);
+    check(/0 recent, 4 too old, 1 with none found, 0 not verified, 0 not known/.test(bt) && /No backup job covers: 102/.test(bt) && /pbs \(pbs, shared/.test(bt)
+      && /Required: a backup at most 24 h old/.test(bt) && /never restores/.test(bt) && /mp0/.test(bt) && (await bk.getByRole('button', { name: 'Save backup policy' }).count()) === 1,
+      `${L}: the Backups card grades every guest against the policy, names the guest no job covers and the volume left out, says nothing is a tested restore, and offers the policy to an approver`, bt.slice(0, 500));
+    await axe('the cluster\'s backups and its policy');
     await guests.getByRole('button', { name: 'Open container 200' }).click();
     const gp = page.getByTestId('proxmox-guest-panel');
     await gp.waitFor({ timeout: 15_000 }).catch(() => {});
     const pt = await text(gp);
     check(/Container 200 dns/.test(pt) && /unprivileged/.test(pt) && /Not scanned from its node yet/.test(pt), `${L}: the container panel says its identity, privilege and that it has no scan`, pt.slice(0, 300));
+    check((await gp.getByRole('button', { name: 'Snapshot', exact: true }).count()) === 1 && /Snapshots taken by Rem0te/.test(pt) && /None yet/.test(pt), `${L}: the container offers Snapshot (0.276) and lists none taken yet`, pt.slice(0, 400));
     await axe('a container');
     check(posts.length === 0, `${L}: nothing was asked for`, posts.join(', '));
     if (vp === 'phone') await noSideScroll(page, `${L} Proxmox VE`);

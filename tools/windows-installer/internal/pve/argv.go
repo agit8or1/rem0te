@@ -55,7 +55,17 @@ var ToolPaths = map[linuxpkg.Tool]string{
 var (
 	nodeRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	vmidRE = regexp.MustCompile(`^[1-9][0-9]{2,8}$`)
+	// 0.276 (§281): a storage id is Proxmox's pve-storage-id format.
+	storageRE = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,62}[a-z0-9]$`)
+	// 0.276 (§282): a snapshot Rem0te takes is always named rem0te-g<generation>-<n>.
+	snapNameRE = regexp.MustCompile(`^rem0te-g[1-9][0-9]{0,5}-[1-9][0-9]{0,5}$`)
 )
+
+// ValidStorage reports whether s is a Proxmox storage id.
+func ValidStorage(s string) bool { return storageRE.MatchString(s) }
+
+// ValidSnapName reports whether s is a snapshot name Rem0te takes (§282).
+func ValidSnapName(s string) bool { return snapNameRE.MatchString(s) }
 
 // ValidNode reports whether s is a Proxmox node name.
 func ValidNode(s string) bool { return nodeRE.MatchString(s) }
@@ -73,6 +83,12 @@ var pveshPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^/cluster/tasks$`),
 	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/(lxc|qemu)/[1-9][0-9]{2,8}/config$`),
 	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/lxc/[1-9][0-9]{2,8}/status/current$`),
+	// 0.276 (§281): backup evidence. A node's storages, one storage's content, the guests no backup job covers, and a
+	// guest's snapshots. All `get`, all read-only.
+	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/storage$`),
+	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/storage/[a-z][a-z0-9_.-]{0,62}[a-z0-9]/content$`),
+	regexp.MustCompile(`^/cluster/backup-info/not-backed-up$`),
+	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/(lxc|qemu)/[1-9][0-9]{2,8}/snapshot$`),
 }
 
 func innerToolPath(p string) bool {
@@ -126,12 +142,17 @@ func checkArgv(t linuxpkg.Tool, path string, a []string) error {
 		ok = eq("status", "--format", "json")
 	case ToolQm:
 		ok = eq("migrate", "*", "*", "--online", "1") && ValidVMID(a[1]) && ValidNode(a[2])
+		// 0.276 (§282): one named snapshot of one guest, never a rollback, a deletion or a restore.
+		ok = ok || (eq("snapshot", "*", "*") && ValidVMID(a[1]) && ValidSnapName(a[2]))
 	case ToolPct:
 		switch {
 		case eq("migrate", "*", "*", "--restart", "1"):
 			ok = ValidVMID(a[1]) && ValidNode(a[2])
 		case eq("reboot", "*", "--timeout", "120"):
 			ok = ValidVMID(a[1])
+		case eq("snapshot", "*", "*"):
+			// 0.276 (§282): one named snapshot of one container.
+			ok = ValidVMID(a[1]) && ValidSnapName(a[2])
 		case len(a) >= 4 && a[0] == "exec" && a[2] == "--":
 			// The one shape: a package-library tool, by its own absolute path, inside the container.
 			ok = ValidVMID(a[1]) && innerToolPath(a[3])

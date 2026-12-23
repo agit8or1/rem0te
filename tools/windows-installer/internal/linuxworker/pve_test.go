@@ -188,3 +188,22 @@ func TestPveContainerRestartIsOnlyThatContainer(t *testing.T) {
 		t.Fatalf("a restart of another container under the CTID: %+v", r)
 	}
 }
+
+// 0.276 (§282): linux.pve.snapshot through the worker: the named snapshot and nothing else, verified in the list.
+func TestPveSnapshotIsOneNamedSnapshot(t *testing.T) {
+	ops, run, _ := pveBridge(t, "cluster3-snap")
+	r := ops.Snapshot(pve.SnapshotParams{Node: "pve1", Kind: "lxc", VMID: "200", Name: "rem0te-g2-1"})
+	if r.Outcome != "succeeded" || r.Result.Kind != "snapshot" || r.Result.Snapshot == nil || !r.Result.Snapshot.Verified {
+		t.Fatalf("%+v", r)
+	}
+	for _, c := range run.Ran {
+		a := strings.Join(c.Argv(), " ")
+		if !strings.HasPrefix(a, "/usr/bin/pvesh get ") && a != "/usr/sbin/pct snapshot 200 rem0te-g2-1" {
+			t.Fatalf("ran %q", a)
+		}
+	}
+	ops, _, _ = pveBridge(t, "cluster3-snap-again")
+	if r := ops.Snapshot(pve.SnapshotParams{Node: "pve1", Kind: "lxc", VMID: "200", Name: "rem0te-g2-1"}); r.Outcome != "refused" || r.Reason != "snapshot_exists" {
+		t.Fatalf("again: %+v", r)
+	}
+}

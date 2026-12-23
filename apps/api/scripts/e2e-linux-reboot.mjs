@@ -259,7 +259,7 @@ async function all() {
   for (const pc of [A, B, G]) {
     const out = workerPoll(pc);
     const ep = await prisma.endpoint.findUnique({ where: { id: pc.id }, select: { linuxWorkerActions: true } });
-    check(out.endpointId === pc.id && JSON.stringify(ep.linuxWorkerActions) === '["linux.health.check@1","linux.packages.scan@1","linux.packages.refresh@1","linux.packages.download@1","linux.packages.install@1","linux.services.restart@1","linux.reboot@1","linux.pve.discover@1","linux.pve.node.maintenance@1","linux.pve.node.reboot@1","linux.pve.ct.packages.scan@1","linux.pve.ct.packages.install@1","linux.pve.ct.restart@1"]', `${pc.name}: the worker polls and reports linux.services.restart@1 and linux.reboot@1 (after 0.259's four package actions, integration)`, JSON.stringify(ep?.linuxWorkerActions));
+    check(out.endpointId === pc.id && JSON.stringify(ep.linuxWorkerActions) === '["linux.health.check@1","linux.packages.scan@1","linux.packages.refresh@1","linux.packages.download@1","linux.packages.install@1","linux.services.restart@1","linux.reboot@1","linux.pve.discover@1","linux.pve.node.maintenance@1","linux.pve.node.reboot@1","linux.pve.ct.packages.scan@1","linux.pve.ct.packages.install@1","linux.pve.ct.restart@1","linux.pve.snapshot@1"]', `${pc.name}: the worker polls and reports linux.services.restart@1 and linux.reboot@1 (after 0.259's four package actions, integration)`, JSON.stringify(ep?.linuxWorkerActions));
     const s = await postScan(pc);
     check(s.status === 200, `${pc.name}: its signed scan is accepted and pins the worker's key`, msg(s));
   }

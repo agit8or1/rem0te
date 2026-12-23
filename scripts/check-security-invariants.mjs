@@ -433,8 +433,9 @@ check(
   // 0.267 windows.storage.removable (§270), after the update uninstall;
   // 0.268 windows.localadmin.rotate (§271), after it;
   // 0.269 windows.applocker.apply and windows.applocker.enforce (§272), after that;
-  // 0.275 the worker's six Proxmox VE actions (§278–§280), last, disclosed in the 0.275 changelog.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart'];
+  // 0.275 the worker's six Proxmox VE actions (§278–§280), last, disclosed in the 0.275 changelog;
+  // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -474,7 +475,9 @@ check(
     // 0.269: the collections, closed rule rows and the composed policy's hash and length; enforce adds the collections and the audited hash (§272).
     /ParamsOK:\s+alApplyParamsOK,/, /ParamsOK:\s+alEnforceParamsOK,/,
     // 0.275: a node's maintenance step and reboot, a container's scan, install and restart: closed, token-checked (§278–§280).
-    /ParamsOK:\s+pveStepParamsOK,/, /ParamsOK:\s+pveRebootParamsOK,/, /ParamsOK:\s+pveCTScanParamsOK,/, /ParamsOK:\s+pveCTInstallParamsOK,/, /ParamsOK:\s+pveCTRestartParamsOK,/];
+    /ParamsOK:\s+pveStepParamsOK,/, /ParamsOK:\s+pveRebootParamsOK,/, /ParamsOK:\s+pveCTScanParamsOK,/, /ParamsOK:\s+pveCTInstallParamsOK,/, /ParamsOK:\s+pveCTRestartParamsOK,/,
+    // 0.276: a snapshot's node, kind, VMID and Rem0te name (§282).
+    /ParamsOK:\s+pveSnapshotParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -525,8 +528,8 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 29 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
       && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
@@ -8131,7 +8134,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -21007,8 +21010,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // (unchanged, still closed, low risk, read only), then 0.259's four package actions (§261 checks them), then
   // linux.services.restart@1 and linux.reboot@1, each high risk (§263 checks them). Merged at integration.
   // 0.275 (§278–§280) changes the list again: then the six linux.pve.* actions (§278–§280 check them).
+  // 0.276 (§282) changes it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
   check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 13 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+    linuxEntries.length === 14 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
       && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
@@ -21278,8 +21282,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // Integration (0.261 on 0.259): the worker's Linux entries are seven, the health check, these four and 0.261's
   // service restart and reboot (§258 and §263 check those); the count moves, the checks on the four do not.
   // 0.275 moves it again, disclosed: then the six linux.pve.* actions (§278–§280 check those): thirteen.
+  // 0.276 moves it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 13 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 14 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -22626,6 +22631,82 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && para(280).includes('**No real Proxmox VE container has been patched through this; every test is simulated.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§278–§280 Proxmox VE: fixed argv at their own exec site, signed discovery, one node per cluster, the safety rules twice, pct exec of package tools only, container identity, never both methods (0.275)');
+}
+
+{
+  // §281, §282 (0.276): backup evidence and prerequisites, and the snapshot before patching (pve.backup-evidence,
+  // pve.backup-prerequisites, pve.pre-patch-snapshot). The evidence is read with §278's closed pvesh shapes at its one
+  // exec site; unknown refuses; a snapshot is one closed action verified on the node; nothing restores.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const pveFiles = readdirSync(join(ROOT, `${W}/pve`)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'));
+  const pvAll = pveFiles.map((f) => strip(read(`${W}/pve/${f}`))).join('\n');
+  const argv = strip(read(`${W}/pve/argv.go`));
+  const bk = strip(read(`${W}/pve/backups.go`));
+  const sn = strip(read(`${W}/pve/snapshot.go`));
+  check('§281: the backup evidence is read only with pvesh get of four closed paths at §278\'s one exec site, and never restores',
+    (pvAll.match(/exec\.CommandContext\(/g) ?? []).length === 1
+      && argv.includes('regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/storage$`)')
+      && argv.includes('regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/storage/[a-z][a-z0-9_.-]{0,62}[a-z0-9]/content$`)')
+      && argv.includes('regexp.MustCompile(`^/cluster/backup-info/not-backed-up$`)')
+      && argv.includes('regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/(lxc|qemu)/[1-9][0-9]{2,8}/snapshot$`)')
+      && !/command\(|exec\.|ToolPct|ToolQm/.test(bk) && (bk.match(/pveshGet\(/g) ?? []).length === 5
+      // A running vzdump task is read by name (discover.go readTasks); no argv may name one, a restore or a deletion.
+      && !/"(rollback|delsnapshot|restore|vzdump|qmrestore|proxmox-backup-client|destroy)"/.test(argv + bk + sn) && !/"(rollback|delsnapshot|restore|qmrestore|destroy)"/.test(pvAll)
+      && !/\/usr\/(s?bin)\/(vzdump|qmrestore|proxmox-backup-client)/.test(pvAll),
+    `${W}/pve/argv.go, backups.go`);
+  const model = read('apps/api/src/proxmox/pve-model.ts');
+  const pb = read('apps/api/src/proxmox/pve-backup.ts');
+  const gate = read('apps/api/src/proxmox/pve-backup-gate.ts');
+  check('§281: a snapshot, a backup and a verified backup are separate fields; unknown is never backed up (no evidence, incomplete, a future time, an old discovery, an unreadable policy)',
+    /backups: z\.union\(\[z\.null\(\), PveBackups\]\)\.optional\(\),/.test(model) && /lastVerifiedAt: NIso, snapshots:/.test(model)
+      && /if \(!b\) return set\('unknown',/.test(pb) && /if \(!e\.lastBackupAt\) return b\.complete \? set\('missing'\) : set\('unknown',/.test(pb)
+      && /at > now\.getTime\(\) \+ FUTURE_SKEW_MS\) return set\('unknown',/.test(pb)
+      && /unknown: 'backup_evidence_unavailable',/.test(pb)
+      && /if \(unreadable\) return up\(\[POLICY_UNREADABLE\]\);/.test(gate) && /now\.getTime\(\) - c\.discoveredAt\.getTime\(\) > DISCOVERY_MAX_AGE_MINUTES \* 60_000\s*\? \[EVIDENCE_OLD\]/.test(gate),
+    'proxmox/pve-model.ts, pve-backup.ts, pve-backup-gate.ts');
+  const ro = strip(read('apps/api/src/proxmox/pve-rollout.service.ts'));
+  const ps = strip(read('apps/api/src/proxmox/proxmox.service.ts'));
+  const lp = strip(read('apps/api/src/linux-updates/linux-packages.service.ts'));
+  check('§281: the policy is enforced at the start of a rollout, before each node\'s enter and install steps (a halt), before a Method B install and before a linked container\'s own install; set only by the Linux approvers and audited in its transaction',
+    /const all = \[\.\.\.first, \.\.\.ev\.refusals, \.\.\.this\.backupRefusalsOf\(c\.backupPolicy, d\.data, p\.order\[0\], \[\], now\)\];/.test(ro)
+      && inOrder(ro, "if (r.step === 'enter' || r.step === 'install') {", 'refusals.push(...this.backupRefusalsOf(', 'if (refusals.length) { await this.halt(r, refusals[0].code.toUpperCase()')
+      && inOrder(ps, 'async ctInstall(', 'const bk = await guestBackupHold(this.prisma, g, now);', 'if (bk) throw new ConflictException(bk);', 'return this.requestCt(actor, g, ep, LINUX_PVE_CT_PACKAGES_INSTALL,')
+      && inOrder(lp, 'private async request(', 'if (action.id === LINUX_PACKAGES_INSTALL.id) {', 'const bk = await linkedGuestBackupHold(this.prisma, ep.id);', 'const job = await this.actions.createPlan(')
+      && inOrder(ps, 'async setBackupPolicy(', 'const why = this.linux.approverRefusal(actor, c.customerId, null);', 'await this.prisma.$transaction(async (tx) => {', "action: 'PVE_BACKUP_POLICY_SET'"),
+    'pve-rollout.service.ts / proxmox.service.ts / linux-packages.service.ts');
+  const goCat = read(`${W}/action/catalog.go`);
+  const goPve = strip(read(`${W}/action/pve.go`));
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const entry = (tsCat.match(/export const LINUX_PVE_SNAPSHOT: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const sql = read('apps/api/prisma/migrations/0223_pve_backup_prerequisites/migration.sql');
+  check('§282: linux.pve.snapshot@1 is closed on both sides (node, kind, VMID, a rem0te-g<n>-<n> name), high risk, one guest, not repeatable, never offered to ClientSt0r, one in flight per guest',
+    /ID: "linux\.pve\.snapshot", Version: 1, MaxTargets: 1, Linux: true,[\s\S]{0,120}ParamsOK:\s+pveSnapshotParamsOK,\s*Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goCat)
+      && /if !exactKeys\(p, "node", "kind", "vmid", "name"\) \{/.test(goPve) && /pve\.ValidSnapName\(s\.Name\)/.test(goPve)
+      && argv.includes('snapNameRE = regexp.MustCompile(`^rem0te-g[1-9][0-9]{0,5}-[1-9][0-9]{0,5}$`)')
+      && /params: z\.object\(\{ node: PveNode, kind: z\.enum\(\['qemu', 'lxc'\]\), vmid: PveCtid, name: z\.string\(\)\.regex\(PVE_SNAPSHOT_NAME_RE\) \}\)\.strict\(\),/.test(entry)
+      && /export const PVE_SNAPSHOT_NAME_RE = \/\^rem0te-g\[1-9\]\[0-9\]\{0,5\}-\[1-9\]\[0-9\]\{0,5\}\$\/;/.test(tsCat)
+      && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}integration: false,\n/.test(entry) && /\n {2}repeat: \{ safe: false,/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry)
+      && /CREATE UNIQUE INDEX "PveSnapshot_one_in_flight" ON "PveSnapshot"\("guestId"\) WHERE "status" = 'requested';/.test(sql)
+      && /CONSTRAINT "PveSnapshot_name_check" CHECK \("name" ~ '\^rem0te-g\[1-9\]\[0-9\]\{0,5\}-\[1-9\]\[0-9\]\{0,5\}\$'\)/.test(sql),
+    'catalog.go, action/pve.go, argv.go / catalog.ts / migration 0223');
+  check('§282: the node runs one snapshot command, of a guest on this node that is not a template or locked and has no snapshot of that name, never killed, and succeeds only when its own list names it; the portal believes only the name it asked for',
+    /ok = ok \|\| \(eq\("snapshot", "\*", "\*"\) && ValidVMID\(a\[1\]\) && ValidSnapName\(a\[2\]\)\)/.test(argv) && /case eq\("snapshot", "\*", "\*"\):\s*ok = ValidVMID\(a\[1\]\) && ValidSnapName\(a\[2\]\)/.test(argv)
+      && inOrder(sn, 'func Snapshot(', 'if node != p.Node {', '"guest_template"', '"guest_locked"', '"snapshot_exists"', 'cmd.Install = true', 'after, why := GuestSnapshots(', 'fact.Verified = true')
+      && /const mine = sn && sn\.name === x\.name && sn\.vmid === String\(x\.vmid\) && sn\.kind === x\.kind \? sn : null;/.test(ps)
+      && /const verified = r\.outcome === 'succeeded' && mine\?\.verified === true && !!takenAt;/.test(ps)
+      && !/restore|rollback|delsnapshot/i.test(tsCat.match(/^export const CATALOG: CatalogAction\[\] = \[([^\]]*)\];/m)?.[1] ?? 'restore'),
+    'internal/pve/snapshot.go, argv.go / proxmox.service.ts syncSnapshots / catalog.ts');
+  const md = read('docs/security-invariants.md');
+  const para = (n) => md.slice(md.indexOf(`§${n} (0.276)`), md.indexOf(`§${n} (0.276)`) + 5000);
+  check('§281–§282: CI runs unit-pve-backup and the Go tests of internal/pve; run-e2e.sh runs proxmox; each paragraph says nothing has run on a real Proxmox VE node',
+    /run: node apps\/api\/scripts\/unit-pve-backup\.mjs/.test(read('.github/workflows/ci.yml')) && /run proxmox node scripts\/e2e-proxmox\.mjs/.test(read('scripts/run-e2e.sh'))
+      && /func TestBackupEvidence\(/.test(read(`${W}/pve/backups_test.go`)) && /func TestBackupAndSnapshotArgvShapes\(/.test(read(`${W}/pve/backups_internal_test.go`))
+      && para(281).includes('**No real Proxmox VE node or Proxmox Backup Server has been read through this; every test is simulated.**')
+      && para(282).includes('**No real Proxmox VE guest has been snapshotted through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / Go tests / docs');
+  console.log('\n§281–§282 Proxmox VE backups: evidence with the discovery\'s own argv, unknown refuses, a closed verified snapshot, never a restore (0.276)');
 }
 
 if (failures.length > 0) {

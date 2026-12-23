@@ -483,6 +483,8 @@ jobs:
       # entries. SIMULATED: transcribed fixtures, no Proxmox VE lab.
       - name: Proxmox VE tests
         run: node apps/api/scripts/unit-proxmox.mjs
+      - name: Proxmox VE backup evidence, prerequisites and the snapshot before patching (0.276, §281, §282)
+        run: node apps/api/scripts/unit-pve-backup.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -2209,6 +2211,11 @@ jobs:
       # closed parameters and never direct (internal/action/pve_test.go), and
       # the worker's bridge posting the signed statements
       # (internal/linuxworker/pve_test.go). Transcribed fixtures: SIMULATED.
+      # And (0.276, §281, §282) backup evidence and the snapshot before patching:
+      # storages, backups, PBS verification, snapshots and coverage gaps read
+      # with closed pvesh shapes, an unreadable storage incomplete not missing,
+      # one verified named snapshot, and no rollback, deletion or restore shape
+      # (internal/pve/backups_test.go, backups_internal_test.go). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

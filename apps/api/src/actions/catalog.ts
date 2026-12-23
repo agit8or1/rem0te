@@ -11,7 +11,7 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Thirty-one actions. Starting the Print Spooler on one computer (0.26); installing
+ * Thirty-two actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -34,7 +34,8 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * worker's read-only health check, and (0.261) restarting Linux services that
  * need it and rebooting a Linux computer; and (0.275) the worker's Proxmox VE
  * discovery, a node's maintenance step and reboot, and a container's package
- * scan, install and restart (LXC Method B). Nothing here can carry a
+ * scan, install and restart (LXC Method B); and (0.276) a guest's named
+ * snapshot before patching. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -1632,10 +1633,40 @@ export const LINUX_PVE_CT_RESTART: CatalogAction = {
   repeat: { safe: false, why: 'A second run restarts the container again.' },
 };
 
-/** The six Proxmox actions, in catalog order. */
-export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART] as const;
+/** 0.276 (§282): Rem0te's snapshot names, rem0te-g<generation>-<n> (internal/pve snapNameRE; CHECK in migration 0223). */
+export const PVE_SNAPSHOT_NAME_RE = /^rem0te-g[1-9][0-9]{0,5}-[1-9][0-9]{0,5}$/;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART];
+export const LINUX_PVE_SNAPSHOT: CatalogAction = {
+  id: 'linux.pve.snapshot',
+  version: 1,
+  title: 'Snapshot a guest before patching (on its node)',
+  description: 'Takes one named snapshot of one VM or container with `qm snapshot <vmid> <name>` or `pct snapshot <ctid> <name>` on the node that hosts it, only when the guest is on that node, is not a template and is not locked, and never over an existing snapshot. The name is always rem0te-g<generation>-<n>. It adds a recovery point and nothing else: Rem0te never rolls a guest back, never deletes a snapshot and never restores a backup.',
+  params: z.object({ node: PveNode, kind: z.enum(['qemu', 'lxc']), vmid: PveCtid, name: z.string().regex(PVE_SNAPSHOT_NAME_RE) }).strict(),
+  warnings: [
+    'A snapshot uses space on the guest\'s own storage and grows while it is kept. A thin pool that fills stops every guest on it: check the space before, and remove old snapshots yourself on the node; Rem0te never deletes one.',
+    'A snapshot of a running VM is of its disks only (no memory state): it is what a power cut would leave.',
+    'A snapshot lives on the same storage as the guest: it is not a backup and is lost with that storage.',
+    PVE_WORKER_NEEDED, LINUX_PVE_UNPROVEN,
+  ],
+  verification: 'The node reads the guest\'s snapshot list afterwards: success only when it names the snapshot.',
+  doesNotProve: ['that the guest can be rolled back to it', 'that the guest\'s data was consistent when it was taken', 'that any backup can be restored'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Requested from a guest on Patching → Proxmox.',
+  integration: false,
+  maxWindowHours: 4,
+  acknowledge: 'I understand that this takes a snapshot on the guest\'s own storage, that it uses space there, and that Rem0te never rolls back to it or deletes it.',
+  rollback: { kind: 'none', how: 'A snapshot is removed on the node by a person (Rem0te never deletes a recovery point).' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'Each snapshot has its own name: another is asked for, never this one re-run.' },
+};
+
+/** The seven Proxmox actions, in catalog order (0.276 adds the snapshot). */
+export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT] as const;
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

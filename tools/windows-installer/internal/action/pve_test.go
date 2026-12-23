@@ -102,7 +102,7 @@ func TestPveNodeStepsAreNeverDirect(t *testing.T) {
 			t.Fatalf("%s in direct mode: %+v", id, r)
 		}
 	}
-	for _, id := range []string{"linux.pve.discover", "linux.pve.ct.packages.scan", "linux.pve.ct.packages.install", "linux.pve.ct.restart"} {
+	for _, id := range []string{"linux.pve.discover", "linux.pve.ct.packages.scan", "linux.pve.ct.packages.install", "linux.pve.ct.restart", "linux.pve.snapshot"} {
 		a := Lookup(id, 1)
 		if a == nil || !a.Linux {
 			t.Fatalf("%s is not the worker's", id)
@@ -110,5 +110,30 @@ func TestPveNodeStepsAreNeverDirect(t *testing.T) {
 		if r := a.Precheck(&Plan{}, Options{}); r == nil || r.Reason != "no_proxmox" {
 			t.Fatalf("%s without the Proxmox library: %+v", id, r)
 		}
+	}
+}
+
+// 0.276 (§282): the snapshot's parameters are closed: a node, a kind, a VMID and a Rem0te name, nothing else.
+func TestPveSnapshotParamsAreClosed(t *testing.T) {
+	good := map[string]any{"node": "pve1", "kind": "lxc", "vmid": "200", "name": "rem0te-g2-1"}
+	if s, ok := ParsePveSnapshot(good); !ok || s.Name != "rem0te-g2-1" || s.Kind != "lxc" {
+		t.Fatalf("%+v %v", s, ok)
+	}
+	bad := []map[string]any{
+		{"node": "pve1", "kind": "lxc", "vmid": "200"},
+		{"node": "pve1", "kind": "lxc", "vmid": "200", "name": "rem0te-g2-1", "vmstate": true},
+		{"node": "pve1", "kind": "lxc", "vmid": "200", "name": "nightly"},
+		{"node": "pve1", "kind": "openvz", "vmid": "200", "name": "rem0te-g2-1"},
+		{"node": "pve1", "kind": "qemu", "vmid": 200, "name": "rem0te-g2-1"},
+		{"node": "pve1;id", "kind": "qemu", "vmid": "200", "name": "rem0te-g2-1"},
+	}
+	for _, p := range bad {
+		if _, ok := ParsePveSnapshot(p); ok {
+			t.Errorf("accepted %v", p)
+		}
+	}
+	a := Lookup("linux.pve.snapshot", 1)
+	if a == nil || !a.Linux || a.Risk(1, 1) != "high" || a.Repeatable || a.Rollback.Kind != RollbackNone {
+		t.Fatalf("%+v", a)
 	}
 }

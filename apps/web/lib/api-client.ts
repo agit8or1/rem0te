@@ -1892,6 +1892,9 @@ export const proxmoxApi = {
   ctRestart: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/restart`, { reason }),
   ctInstall: (txnId: string, reason: string) => api.post(`/proxmox/ct-txns/${encodeURIComponent(txnId)}/install`, { reason }),
   link: (id: string, endpointId: string | null) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/link`, { endpointId }),
+  // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest before patching.
+  setBackupPolicy: (clusterId: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/clusters/${encodeURIComponent(clusterId)}/backup-policy`, body),
+  snapshot: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/snapshot`, { reason }),
 };
 
 export const linuxUpdatesApi = {

@@ -179,6 +179,97 @@
     "migrations": [],
     "backups": []
    },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
    "errors": []
   },
   "checks": [
@@ -702,6 +793,95 @@
    "tasks": {
     "migrations": [],
     "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
    },
    "errors": []
   },
@@ -1250,6 +1430,97 @@
     "migrations": [],
     "backups": []
    },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
    "errors": []
   },
   "checks": [
@@ -1738,6 +2009,97 @@
     "migrations": [],
     "backups": []
    },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
    "errors": []
   },
   "checks": [
@@ -2180,6 +2542,97 @@
    "tasks": {
     "migrations": [],
     "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
    },
    "errors": []
   },
@@ -2830,6 +3283,97 @@
    "tasks": {
     "migrations": [],
     "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
    },
    "errors": []
   },
@@ -3485,6 +4029,97 @@
     "migrations": [],
     "backups": []
    },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
    "errors": []
   },
   "checks": [
@@ -4027,6 +4662,97 @@
    "tasks": {
     "migrations": [],
     "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
    },
    "errors": []
   },
@@ -4593,6 +5319,97 @@
    "tasks": {
     "migrations": [],
     "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
    },
    "errors": []
   },

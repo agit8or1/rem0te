@@ -1,0 +1,18 @@
+[
+ {
+  "volid": "local:backup/vzdump-lxc-200-2026_12_21-02_10_00.tar.zst",
+  "content": "backup",
+  "format": "tar.zst",
+  "subtype": "lxc",
+  "vmid": 200,
+  "ctime": 1797819000,
+  "size": 851443712
+ },
+ {
+  "volid": "local:iso/debian-12.8.0-amd64-netinst.iso",
+  "content": "iso",
+  "format": "iso",
+  "ctime": 1795226400,
+  "size": 661651456
+ }
+]

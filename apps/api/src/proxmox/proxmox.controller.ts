@@ -47,7 +47,7 @@ export class ProxmoxController {
 
   @NoStepUp()
   @NoSignedApproval()
-  @ObjectScope('customer', 'filtered')
+  @ObjectScope('customer', 'filtered', 'owner')
   @Get('proxmox/clusters/:id')
   async cluster(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.cluster(actor, id) };
@@ -149,6 +149,26 @@ export class ProxmoxController {
   @RateLimit(10)
   async link(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown) {
     return { success: true, data: await this.svc.link(actor, id, body) };
+  }
+
+  /** 0.276 (§281): set or clear the cluster's backup policy. The Linux approvers' reach; audited. */
+  @NoStepUp()
+  @NoSignedApproval()
+  @ObjectScope('customer', 'filtered', 'owner')
+  @Post('proxmox/clusters/:id/backup-policy')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(10)
+  async backupPolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown) {
+    return { success: true, data: await this.svc.setBackupPolicy(actor, id, body) };
+  }
+
+  /** 0.276 (§282): linux.pve.snapshot@1 of one guest, before patching. Never a rollback, a deletion or a restore. */
+  @ObjectScope('customer', 'endpoint', 'filtered', 'owner')
+  @Post('proxmox/guests/:id/snapshot')
+  @HttpCode(HttpStatus.CREATED)
+  @RateLimit(5)
+  async snapshot(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    return { success: true, data: await this.svc.snapshot(actor, id, body, this.fresh(req)) };
   }
 
   /** linux.pve.ct.packages.install@1 from a completed preview (Method B). */

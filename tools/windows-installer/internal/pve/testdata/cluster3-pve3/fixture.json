@@ -1,5 +1,5 @@
 {
- "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. cluster3 as pve3's worker sees it (pve3 local).",
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, /cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. cluster3 as pve3's worker sees it (pve3 local).",
  "base": "../cluster3",
  "commands": [
   {
@@ -12,6 +12,105 @@
    ],
    "exit": 0,
    "out": "out/cs.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/storage",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/storage.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/storage/local/content",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/content-local.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/storage/pbs/content",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/content-pbs.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/backup-info/not-backed-up",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/not-backed-up.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/qemu/100/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/snap-qemu100.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/qemu/101/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/snap-qemu101.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/qemu/102/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/snap-qemu102.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/lxc/200/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/snap-lxc200.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/lxc/201/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/snap-lxc201.json"
   }
  ]
 }

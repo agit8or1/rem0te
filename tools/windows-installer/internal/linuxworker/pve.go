@@ -400,3 +400,14 @@ func (p *pveLib) CTRestart(ctid, fingerprint string) action.PveOutcome {
 func NewPve(o *Options, id Identity, endpointID string) action.PveOps {
 	return &pveLib{o: o, id: id, endpointID: endpointID}
 }
+
+// Snapshot is linux.pve.snapshot@1 (0.276, §282): one named snapshot of one
+// guest on this node, through internal/pve's fixed argv. Nothing here rolls
+// back, deletes or restores.
+func (p *pveLib) Snapshot(s pve.SnapshotParams) action.PveOutcome {
+	r := newResult("snapshot")
+	r.Node = sp(s.Node)
+	res := pve.Snapshot(context.Background(), p.host(), s)
+	r.Snapshot = res.Snapshot
+	return action.PveOutcome{Outcome: res.Outcome, Reason: res.Reason, Detail: res.Detail, Result: r}
+}
