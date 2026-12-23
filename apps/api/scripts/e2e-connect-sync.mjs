@@ -1,0 +1,551 @@
+#!/usr/bin/env node
+/**
+ * End-to-end proof of the Agit8or Connect sync engine (0.272, §275, K2) over
+ * the real routes, the real worker and a scratch database, against synthetic
+ * loopback peers built from the vendored SDK (scripts/lib/connect-peer.mjs),
+ * with the TEST-ONLY synthetic sync profile (NODE_ENV=test,
+ * CONNECT_SYNC_TEST_PROFILE=on; K2 ships no domain profile):
+ *
+ *   - the transactional outbox: business row, revision and sealed queue rows
+ *     commit together, roll back together, and never block local work;
+ *     unchanged data is not re-sent; secrets and undeclared members refused;
+ *   - an offline peer: nothing spent while it cannot be reached, the queue
+ *     drains in order on recovery;
+ *   - a worker restart mid-queue; two API processes on one database with no
+ *     double delivery; the shared send and receive rate limits;
+ *   - inbound: applied, duplicate, unchanged, stale, conflict (recorded for
+ *     review, domain unchanged), a reused id (409, quarantined), a database
+ *     rollback (503, nothing written, quarantined), an ungranted tenant,
+ *     loop prevention (never echoed back, sent to the other connection);
+ *   - dead letters and an audited Retry Failed with the original id;
+ *   - the live grant re-check before every send, pause, revocation mid-queue;
+ *   - backpressure at the queue cap, catch-up from the snapshot, Sync Now;
+ *   - cross-tenant refusal in the console and in the database;
+ *   - no secret, key or event body in the log, the audit rows or the queue.
+ *
+ *   cd apps/api && npx nest build
+ *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-connect-sync.mjs
+ *
+ * Self-starting: its own API processes from dist/ on CONNECT_SYNC_API_PORT
+ * (5187) and the next port. No live ClientSt0r, nothing beyond loopback.
+ */
+import { PrismaClient } from '@prisma/client';
+import argon2 from 'argon2';
+import { spawn, execFileSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SyntheticPeer, loadSdk } from './lib/connect-peer.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(here, '..', 'dist');
+const require = createRequire(import.meta.url);
+const DB = process.env.DATABASE_URL ?? '';
+const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
+if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
+const PORT1 = Number(process.env.CONNECT_SYNC_API_PORT ?? 5187);
+const PORT2 = PORT1 + 1;
+for (const p of [PORT1, PORT2]) if ([3000, 3001, 4000, 4001, 443, 5060, 5061, 5071, 5093].includes(p)) { console.error(`Refusing port ${p}`); process.exit(2); }
+const API = `http://127.0.0.1:${PORT1}/api/v1`;
+const BASE = 'https://rem0te.test/api/v1/connect';
+const MASTER = randomBytes(32).toString('hex');
+const sfx = randomBytes(3).toString('hex');
+const PW = 'connect-sync-e2e-password-123456';
+
+// This process publishes as a domain would, through the compiled outbox: same switches as the API.
+Object.assign(process.env, { NODE_ENV: 'test', AGIT8OR_CONNECT: 'on', CONNECT_MASTER_KEY: MASTER, CONNECT_PUBLIC_BASE: BASE, CONNECT_SYNC_TEST_PROFILE: 'on', CONNECT_SYNC_TEST_FAST: 'on' });
+delete process.env.CONNECT_SYNC_QUEUE_CAP;
+const { ConnectSyncOutbox } = require(path.join(dist, 'connect', 'connect-sync-outbox.js'));
+const TP = require(path.join(dist, 'connect', 'connect-sync-test-profile.js'));
+TP.registerTestProfileIfEnabled();
+const prisma = new PrismaClient();
+const outbox = new ConnectSyncOutbox(prisma);
+const sdk = loadSdk(dist);
+
+let pass = 0, fail = 0;
+const failures = [];
+const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
+const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (n) => randomBytes(n).toString('hex');
+const ecode = (r) => r.body?.error?.code ?? r.body?.error ?? r.body?.code ?? r.body?.message?.code;
+const msg = (r) => `HTTP ${r.status} ${String(ecode(r) ?? '').replace(/[^A-Za-z_]/g, '')}`;
+async function until(fn, ms = 30_000, every = 250) { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(every); } return v; }
+
+// ── test PKI ───────────────────────────────────────────────────────────────
+const tmp = mkdtempSync(path.join(tmpdir(), 'connect-sync-e2e-'));
+const ossl = (...a) => execFileSync('openssl', a, { cwd: tmp, stdio: ['ignore', 'pipe', 'pipe'] });
+ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=connect-sync-e2e test CA');
+writeFileSync(path.join(tmp, 'leaf.ext'), 'subjectAltName=DNS:peer-b.test,DNS:peer-c.test\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n');
+ossl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=peer-b.test');
+ossl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '2', '-extfile', 'leaf.ext');
+const CA = readFileSync(path.join(tmp, 'ca.pem'), 'utf8');
+const pki = { cert: readFileSync(path.join(tmp, 'leaf.pem'), 'utf8'), key: readFileSync(path.join(tmp, 'leaf.key'), 'utf8'), ca: CA };
+
+/** A hub stand-in that records every synthetic event it accepts, and can be down, slow, failing or refusing. */
+class SyncPeer extends SyntheticPeer {
+  constructor(o) {
+    super(o);
+    Object.assign(this, { envs: [], seen: new Map(), reject: new Set(), fail503: new Map(), delayMs: 0, isDown: false });
+    this.grantToApi = ['connection:read', 'events:publish'];
+    this.requested = ['connection:read'];
+  }
+  async down() { if (this.isDown) return; this.isDown = true; await new Promise((r) => { this.server.close(() => r()); this.server.closeAllConnections?.(); }); }
+  async up() { if (!this.isDown) return; await new Promise((r) => this.server.listen(this.port, '127.0.0.1', r)); this.isDown = false; }
+  async onEvent(res, headers, raw) {
+    const S = this.sdk;
+    const c = this.conns.get(String(headers['agit8or-connection'] ?? ''));
+    if (!c) return this.send(res, 401, { error: { code: 'invalid_client' } });
+    let env;
+    try {
+      const flat = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, String(v)]));
+      S.verifyEvent(flat, raw, c.remoteKeys, { sender: this.apiInstallation, receiver: this.installationId, connectionId: c.id });
+      env = JSON.parse(raw.toString());
+    } catch (e) { return this.send(res, 401, { error: { code: e.code ?? 'invalid_signature' } }); }
+    if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+    this.received.push(env.type);
+    if (env.type === 'connect.connection.revoked') c.active = false;
+    if (env.type.startsWith('synthetic.')) {
+      this.seen.set(env.id, (this.seen.get(env.id) ?? 0) + 1);
+      const asset = env.data?.asset_id;
+      if (this.reject.has(asset)) return this.send(res, 400, { error: { code: 'invalid_request' } });
+      const f = this.fail503.get(asset) ?? 0;
+      if (f > 0) { this.fail503.set(asset, f - 1); return this.send(res, 503, { error: { code: 'server_error' } }); }
+      if (this.envs.some((x) => x.id === env.id)) return this.send(res, 200, { status: 'duplicate' });
+      this.envs.push(env);
+    }
+    return this.send(res, 200, { status: 'accepted' });
+  }
+  got(asset, rev) { return this.envs.filter((e) => e.data?.asset_id === asset && (rev === undefined || e.data.revision === rev)); }
+}
+
+const peerOpts = { sdk, apiOrigin: `http://127.0.0.1:${PORT1}`, apiPublicBase: BASE, ...pki, quickConnect: false };
+const B = new SyncPeer({ ...peerOpts, host: 'peer-b.test', egress: '203.0.113.20/32' });
+const C = new SyncPeer({ ...peerOpts, host: 'peer-c.test', egress: '203.0.113.40/32' });
+
+// One set of secrets for every API process: sessions survive a restart, and both processes accept them.
+const SECRETS = { jwt: hex(32), launcher: hex(32), enc: process.env.ENCRYPTION_KEY ?? hex(32) };
+const apis = new Map();
+function envFor(port, extra = {}) {
+  const e = {
+    ...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: DB, JWT_SECRET: SECRETS.jwt, LAUNCHER_TOKEN_SECRET: SECRETS.launcher,
+    ENCRYPTION_KEY: SECRETS.enc, TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
+    VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'), MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off',
+    METRIC_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', RETENTION_SWEEP: 'off', SNAPSHOT_SWEEP: 'off', STALE_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off',
+    AGIT8OR_CONNECT: 'on', CONNECT_MASTER_KEY: MASTER, CONNECT_PUBLIC_BASE: BASE, CONNECT_EGRESS: '198.51.100.5/32', CONNECT_SOURCE_ALLOW: '203.0.113.0/24',
+    CONNECT_DISPLAY_NAME: 'Rem0te sync scratch', CONNECT_SYNC_TEST_PROFILE: 'on', CONNECT_SYNC_TEST_FAST: 'on', CONNECT_SYNC_SWEEP: 'on',
+    CONNECT_TEST_RESOLVE: JSON.stringify({ 'peer-b.test': ['203.0.113.20'], 'peer-c.test': ['203.0.113.40'] }),
+    CONNECT_TEST_DIAL: JSON.stringify({ '203.0.113.20': `127.0.0.1:${B.port}`, '203.0.113.40': `127.0.0.1:${C.port}` }),
+  };
+  for (const k of ['CONNECT_SYNC_QUEUE_CAP', 'CONNECT_SYNC_RATE_PER_MINUTE', 'CONNECT_SYNC_INBOUND_PER_MINUTE']) delete e[k];
+  return { ...e, ...extra };
+}
+async function startApi(port, extra) {
+  const p = spawn(process.execPath, [path.join(dist, 'main.js')], { env: envFor(port, extra), stdio: ['ignore', 'pipe', 'pipe'] });
+  p.log = ''; p.stdout.on('data', (d) => { p.log += d; }); p.stderr.on('data', (d) => { p.log += d; });
+  apis.set(port, p);
+  for (let i = 0; i < 600; i++) {
+    if (p.exitCode !== null) break;
+    try { const r = await fetch(`http://127.0.0.1:${port}/api/v1/health`); if (r.status < 500) return p; } catch { /* not yet */ }
+    await sleep(300);
+  }
+  throw new Error(`api ${port} did not come up (exit ${p.exitCode}):\n${p.log.slice(-3000)}`);
+}
+const logs = [];
+async function stopApi(port) { const p = apis.get(port); if (!p) return; apis.delete(port); logs.push(p.log); if (p.exitCode !== null) return; await new Promise((r) => { p.once('exit', r); p.kill('SIGTERM'); }); }
+const allLogs = () => logs.join('\n') + [...apis.values()].map((p) => p.log).join('\n');
+
+let ipN = 1;
+const adminIp = () => `192.0.2.${(ipN++ % 250) + 1}`;
+async function call(method, p, { s, body, fresh = false } = {}) {
+  await sleep(30);
+  const h = { 'x-forwarded-for': s?.ip ?? adminIp() };
+  if (s) h.cookie = fresh ? s.fresh : s.cookie;
+  if (body !== undefined) h['content-type'] = 'application/json';
+  const r = await fetch(`${API}${p}`, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' });
+  const text = await r.text(); let j; try { j = JSON.parse(text); } catch { j = text; }
+  return { status: r.status, body: j, data: j?.data };
+}
+async function signIn(email) {
+  const ip = adminIp();
+  const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ email, password: PW }) });
+  const mm = (r.headers.get('set-cookie') ?? '').match(/access_token=([^;]+)/);
+  if (r.status !== 200 || !mm) throw new Error(`login ${email}: ${r.status}`);
+  const cookie = `access_token=${mm[1]}`;
+  const st = await fetch(`${API}/auth/step-up`, { method: 'POST', headers: { 'content-type': 'application/json', cookie, 'x-forwarded-for': ip }, body: JSON.stringify({ password: PW }) });
+  const sm = (st.headers.get('set-cookie') ?? '').match(/step_up=([^;]+)/);
+  return { ip, cookie, fresh: sm ? `${cookie}; step_up=${sm[1]}` : cookie };
+}
+const conn = (s, id) => call('GET', `/admin/connect/connections/${id}`, { s });
+const act = (s, id, action, body = {}, fresh = false) => call('POST', `/admin/connect/connections/${id}/${action}`, { s, body, fresh });
+
+/** rem0te initiates the v1 code flow with `peer` and activates the connection (K1's flow). */
+async function pair(S, peer, name) {
+  let r = await call('POST', '/admin/connect/connections', { s: S, body: { name, url: `https://${peer.host}`, caPem: CA } });
+  if (r.status !== 201) throw new Error(`add ${name}: ${msg(r)}`);
+  const id = r.data.id;
+  const code = peer.createCode();
+  r = await act(S, id, 'pair-code', { code, requestedScopes: ['connection:read', 'events:publish'] }, true);
+  if (r.status !== 200) throw new Error(`pair ${name}: ${msg(r)}`);
+  peer.approveAsResponder();
+  await act(S, id, 'check-status');
+  r = await act(S, id, 'grant', { sasConfirmed: true, inboundScopes: ['connection:read'], peerEgress: [peer.egress.replace(/\/32$/, '')] }, true);
+  if (r.status !== 200) throw new Error(`grant ${name}: ${msg(r)}`);
+  peer.activate();
+  r = await act(S, id, 'activate');
+  if (r.data?.connection?.state !== 'active') throw new Error(`activate ${name}: ${JSON.stringify(r.data?.steps?.filter((x) => x.status === 'fail'))}`);
+  await peer.readApiDiscovery();
+  return { id, c: peer.current };
+}
+
+const W = 'connect_sync_test_widget';
+/** A domain write and its publication in ONE transaction, as a real profile's domain code would do it. */
+async function write(customerId, objectId, name, { note, state, failAfter, extra } = {}) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`INSERT INTO ${W} (customer_id, object_id, name, state, note, origin) VALUES ($1, $2, $3, $4, $5, 'local')
+      ON CONFLICT (customer_id, object_id) DO UPDATE SET name = excluded.name, state = excluded.state, note = excluded.note, origin = 'local'`, customerId, objectId, name, state ?? null, note ?? null);
+    const item = TP.testWidget({ object_id: objectId, name, state: state ?? null, note: note ?? null });
+    if (extra) Object.assign(item.data, extra);
+    const res = await outbox.publish(tx, { tenantId: T1, customerId }, TP.TEST_PROFILE_ID, item);
+    if (failAfter) throw new Error('rolled back on purpose');
+    return res;
+  });
+}
+const qrows = (where = '') => prisma.$queryRawUnsafe(`SELECT event_id, connection_id, status, reached_attempts::int AS reached, attempts::int AS attempts, last_error, owner_tenant, body, event_type, tenant FROM connect_event_queue ${where}`);
+
+let T1 = '';
+const created = { users: [], tenants: [], roles: [], customers: [] };
+
+async function all() {
+  await Promise.all([B.listen(), C.listen()]);
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS ${W} (customer_id TEXT NOT NULL, object_id TEXT NOT NULL, name TEXT NOT NULL, state TEXT, note TEXT, origin TEXT, PRIMARY KEY (customer_id, object_id))`);
+  const tenant1 = await prisma.tenant.findFirst({ where: { isActive: true }, orderBy: { createdAt: 'asc' } });
+  if (!tenant1) throw new Error('seed the scratch database first (prisma db seed)');
+  T1 = tenant1.id;
+  const hash = await argon2.hash(PW, { type: argon2.argon2id });
+  const admin1 = await prisma.user.create({ data: { email: `sync-a1-${sfx}@test.invalid`, passwordHash: hash, firstName: 'Ada', lastName: 'One', status: 'ACTIVE', isPlatformAdmin: true } });
+  const tenant2 = await prisma.tenant.create({ data: { name: `Sync T2 ${sfx}`, slug: `sync-t2-${sfx}` } });
+  const role2 = await prisma.role.create({ data: { tenantId: tenant2.id, name: 'Platform Admin', type: 'PLATFORM_ADMIN', isSystem: true } });
+  const admin2 = await prisma.user.create({ data: { email: `sync-a2-${sfx}@test.invalid`, passwordHash: hash, firstName: 'Bo', lastName: 'Two', status: 'ACTIVE', isPlatformAdmin: true } });
+  await prisma.membership.create({ data: { userId: admin2.id, tenantId: tenant2.id, roleId: role2.id, isActive: true } });
+  created.users.push(admin1.id, admin2.id); created.tenants.push(tenant2.id); created.roles.push(role2.id);
+  await prisma.confirmPolicy.deleteMany({ where: { key: 'connect.pair' } });
+  const cust1 = await prisma.customer.create({ data: { tenantId: T1, name: `Sync one ${sfx}` } });
+  const cust2 = await prisma.customer.create({ data: { tenantId: T1, name: `Sync two ${sfx}` } });
+  const cust9 = await prisma.customer.create({ data: { tenantId: T1, name: `Sync none ${sfx}` } });
+  const custT2 = await prisma.customer.create({ data: { tenantId: tenant2.id, name: `Sync other tenant ${sfx}` } });
+  created.customers.push(cust1.id, cust2.id, cust9.id, custT2.id);
+
+  const jobs0 = await prisma.actionJob.count();
+  await startApi(PORT1);
+  const S1 = await signIn(admin1.email);
+  const S2 = await signIn(admin2.email);
+
+  section('Setup: two connections to synthetic hubs (K1 pairing), and the grants K3/K4 will create');
+  const cb = await pair(S1, B, 'Sync hub B');
+  const cc = await pair(S1, C, 'Sync hub C');
+  let r = await conn(S1, cb.id);
+  check(r.status === 200 && r.data.sync === null && !r.data.allowedActions.includes('sync_now') && !r.data.allowedActions.includes('retry_failed'),
+    'an active connection with no sync route draws nothing: sync null, no Sync now, no Retry failed (standalone: nothing that cannot work)', JSON.stringify(r.data?.allowedActions));
+  // What K3/K4 will do through their own approvals: negotiate the profile's extension, grant events:publish, map customers.
+  for (const id of [cb.id, cc.id]) {
+    const row = await prisma.connectConnection.findUnique({ where: { id } });
+    await prisma.connectConnection.update({ where: { id }, data: { negotiatedExtensions: { ...row.negotiatedExtensions, 'rem0te-sync-test': 1 }, inboundScopes: [...new Set([...row.inboundScopes, 'events:publish'])] } });
+  }
+  const grant = (connectionId, customerId, remoteTenant) => prisma.connectTenantGrant.create({ data: { id: randomUUID(), tenantId: T1, connectionId, customerId, localRef: customerId, remoteTenant, inboundEvents: [TP.TEST_IN], outboundEvents: [TP.TEST_OUT] } });
+  const gB1 = await grant(cb.id, cust1.id, 'org-1');
+  const gB2 = await grant(cb.id, cust2.id, 'org-2');
+  await grant(cc.id, cust1.id, 'org-9');
+  const refused = await prisma.connectTenantGrant.create({ data: { id: randomUUID(), tenantId: T1, connectionId: cb.id, customerId: custT2.id, localRef: custT2.id, remoteTenant: 'org-x' } }).then(() => null, (e) => e);
+  check(refused && /another tenant/.test(String(refused.message)), 'the database refuses a grant naming another tenant\'s customer', String(refused?.message).slice(0, 160));
+  r = await conn(S1, cb.id);
+  check(r.data.sync && r.data.sync.routes.length === 2 && r.data.sync.grants === 2 && r.data.allowedActions.includes('sync_now') && !r.data.allowedActions.includes('retry_failed'),
+    'with a negotiated route, a registered profile and grants: the sync section, Sync now; no Retry failed with nothing failed', JSON.stringify(r.data?.sync?.routes));
+  check(r.data.sync.cadence.healthSeconds === 30 && r.data.sync.cadence.inventorySeconds === 90 && r.data.sync.cadence.reconcileSeconds === 8640, 'the cadences (5 min, 15 min, 24 h; test clocks ÷10)', JSON.stringify(r.data.sync.cadence));
+  await until(async () => (await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } }))?.lastReconcileAt, 15_000);
+  check(!!(await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } }))?.lastReconcileAt && B.envs.length === 0, 'a new connection gets its first full reconciliation at once (nothing to send yet)');
+
+  section('Transactional outbox');
+  let res = await write(cust1.id, 'w1', 'Widget one');
+  check(res.status === 'queued' && res.queued === 2 && res.revision === 1, 'a change is queued for both connections that map the customer, at revision 1', JSON.stringify(res));
+  const rows1 = await qrows(`WHERE event_type = '${TP.TEST_OUT}'`);
+  check(rows1.length === 2 && rows1.every((x) => x.body.startsWith('a8cq1.') && !x.body.includes('Widget one') && x.owner_tenant === T1),
+    'each queue row is a sealed envelope (no readable body) owned by the operator tenant, set by the database', JSON.stringify(rows1.map((x) => x.body.slice(0, 12))));
+  await until(() => B.got('w1').length && C.got('w1').length, 20_000);
+  const eb = B.got('w1')[0];
+  check(eb && eb.tenant === cust1.id && eb.data.revision === 1 && eb.data.name === 'Widget one' && eb.sender === eb.origin && eb.hops === 0 && C.got('w1')[0]?.tenant === cust1.id,
+    'both hubs verified and received it: our grant id as tenant, revision 1, origin us, hops 0', JSON.stringify(eb ?? {}).slice(0, 200));
+  res = await write(cust1.id, 'w2', 'Rolled back', { failAfter: true }).then(() => null, (e) => e);
+  const w2 = await prisma.$queryRawUnsafe(`SELECT 1 FROM ${W} WHERE object_id = 'w2'`);
+  check(res && w2.length === 0 && (await prisma.connectSyncSource.count({ where: { objectId: 'w2' } })) === 0 && (await qrows(`WHERE body IS NOT NULL`)).length === 2,
+    'a business transaction that fails leaves no row, no revision and no queued event (one transaction)');
+  res = await write(cust1.id, 'w1', 'Widget one');
+  check(res.status === 'unchanged' && (await qrows()).length === 2, 'the same data again: unchanged, nothing queued');
+  res = await write(cust1.id, 'w1', 'Widget one, renamed');
+  await until(() => B.got('w1', 2).length && C.got('w1', 2).length, 20_000);
+  check(res.revision === 2 && B.got('w1', 2)[0]?.data.name === 'Widget one, renamed', 'a change: revision 2, delivered');
+  res = await write(cust1.id, 'w-secret', 'Has a token', { note: `eyJ${'a'.repeat(12)}.${'b'.repeat(12)}.${'c'.repeat(12)}` });
+  const committed = (await prisma.$queryRawUnsafe(`SELECT 1 FROM ${W} WHERE object_id = 'w-secret'`)).length === 1;
+  check(res.status === 'refused' && res.reason === 'secret' && committed && (await prisma.connectSyncSource.count({ where: { objectId: 'w-secret' } })) === 0, 'a credential-shaped value is refused; the local write still commits (directive §10, never blocks local work)', JSON.stringify(res));
+  res = await write(cust1.id, 'w-extra', 'Undeclared', { extra: { password: 'x' } });
+  check(res.status === 'refused' && res.reason === 'schema', 'a member the catalog schema does not declare is refused (exact sender validation)', JSON.stringify(res));
+  res = await write(cust9.id, 'w9', 'No grant');
+  check(res.status === 'no_destination', 'a customer no connection maps: nothing queued, nothing blocked', JSON.stringify(res));
+
+  section('Inbound tenant events: applied, duplicate, unchanged, stale, conflict, reused id, rollback, ungranted');
+  const env = (asset, rev, name, o = {}) => ({ ...B.envelope(TP.TEST_IN, { tenant: 'org-1' }), data: { schema: 'synthetic.widget-1', asset_id: asset, revision: rev, name }, ...o });
+  const e1 = env('r1', 2, 'Remote one');
+  r = await B.event(e1);
+  const wr1 = await prisma.$queryRawUnsafe(`SELECT name, origin FROM ${W} WHERE customer_id = $1 AND object_id = 'r1'`, cust1.id);
+  check(r.status === 200 && r.body.status === 'applied' && wr1[0]?.name === 'Remote one' && wr1[0].origin === 'remote', 'a granted, negotiated event is applied in the domain', msg(r));
+  await until(() => C.got('r1').length, 20_000);
+  await sleep(1500);
+  check(C.got('r1').length === 1 && C.got('r1')[0].causation_id === e1.id && B.got('r1').length === 0, 'loop prevention: the change goes to the other connection (C) and never back to B, which sent it');
+  r = await B.event(e1);
+  check(r.status === 200 && r.body.status === 'duplicate', 'the same event again: duplicate (a no-op)', msg(r));
+  r = await B.event(env('r1', 2, 'Remote one'));
+  check(r.status === 200 && r.body.status === 'unchanged', 'same revision and data under a new id: unchanged (a no-op)', msg(r));
+  r = await B.event(env('r1', 2, 'Remote one, but different'));
+  const conflicts = await prisma.connectSyncIssue.findMany({ where: { connectionId: cb.id, kind: 'conflict' } });
+  const wr1b = await prisma.$queryRawUnsafe(`SELECT name FROM ${W} WHERE customer_id = $1 AND object_id = 'r1'`, cust1.id);
+  check(r.status === 200 && r.body.status === 'conflict' && conflicts.length === 1 && conflicts[0].revision === 2n && /^[0-9a-f]{64}$/.test(conflicts[0].incomingHash) && wr1b[0].name === 'Remote one',
+    'equal revision, different data: a conflict recorded for review (digests only), the domain unchanged', msg(r));
+  r = await B.event(env('r1', 4, 'Remote one v4'));
+  check(r.body.status === 'applied', 'a newer revision is applied', msg(r));
+  r = await B.event(env('r1', 3, 'Remote one v3'));
+  check(r.status === 200 && r.body.status === 'stale' && (await prisma.$queryRawUnsafe(`SELECT name FROM ${W} WHERE object_id = 'r1'`))[0].name === 'Remote one v4', 'an older revision: stale (a no-op)', msg(r));
+  r = await B.event({ ...env('r1', 9, 'Reused'), id: e1.id });
+  check(r.status === 409 && ecode(r) === 'conflict' && (await prisma.connectSyncIssue.count({ where: { connectionId: cb.id, kind: 'quarantined', errorCode: 'event_id_reused' } })) === 1,
+    'an event id reused for different content: 409, quarantined after rollback', msg(r));
+  const receiptsBefore = await prisma.connectSyncReceipt.count();
+  r = await B.event(env('r1', 5, 'FAIL-ROLLBACK'));
+  const cur = await prisma.connectSyncCursor.findMany({ where: { connectionId: cb.id } });
+  check(r.status === 503 && (await prisma.connectSyncReceipt.count()) === receiptsBefore && cur.some((x) => x.revision === 4n) && (await prisma.$queryRawUnsafe(`SELECT name FROM ${W} WHERE object_id = 'r1'`))[0].name === 'Remote one v4'
+    && (await prisma.connectSyncIssue.count({ where: { connectionId: cb.id, kind: 'quarantined', errorCode: 'apply_failed' } })) === 1,
+    'a failure inside the domain write rolls back the write, the receipt and the cursor together: 503, quarantined, nothing applied', msg(r));
+  r = await B.event(env('r1', 5, 'Remote one v5'));
+  check(r.body.status === 'applied', 'the sender\'s retry after the failure is applied', msg(r));
+  r = await B.event(env('r2', 1, 'Not granted', { tenant: 'org-404' }));
+  check(r.status === 403 && ecode(r) === 'tenant_not_granted', 'a tenant this connection has no grant for: 403 tenant_not_granted', msg(r));
+  r = await B.event({ ...B.envelope('alert.raised', { tenant: 'org-1' }), data: {} });
+  check(r.status === 403 && ecode(r) === 'event_type_not_allowed', 'a type this connection did not negotiate is refused as in K1', msg(r));
+  r = await C.event(env('r1', 6, 'From C under B\'s tenant id', { sender: C.installationId, origin: C.installationId }), C.current);
+  check(r.status === 403 && ecode(r) === 'tenant_not_granted', 'another connection cannot use B\'s tenant id (grants are per connection)', msg(r));
+  const rec = await prisma.connectSyncReceipt.findMany({ where: { connectionId: cb.id } });
+  check(rec.length >= 5 && rec.every((x) => x.ownerTenant === T1) && cur.every((x) => x.ownerTenant === T1), 'every receipt and cursor carries its owner and connection');
+  const orphan = await prisma.$executeRawUnsafe(`INSERT INTO connect_sync_receipt (event_key, subject_key, payload_hash, outcome, received_at) VALUES ($1, $1, $1, 'applied', 1)`, 'f'.repeat(64)).then(() => null, (e) => e);
+  check(orphan && /owning connection/.test(String(orphan.message)), 'the database refuses to commit a receipt without its owner', String(orphan?.message).slice(0, 120));
+  const forged = randomUUID();
+  await prisma.$executeRawUnsafe(`INSERT INTO connect_event_queue (event_id, connection_id, seq, event_type, tenant, body, created_at, status, attempts, reached_attempts, next_attempt_at, owner_tenant)
+    VALUES ($1, $2, 999999, 'x', 'x', 'a8cq1.x', 1, 'cancelled', 0, 0, 1, $3)`, forged, cb.id, tenant2.id);
+  check((await qrows(`WHERE event_id = '${forged}'`))[0]?.owner_tenant === T1, 'a queue row\'s owner comes from its connection, whatever a writer says');
+  const plain = await prisma.$executeRawUnsafe(`INSERT INTO connect_event_queue (event_id, connection_id, seq, event_type, tenant, body, created_at, status, attempts, reached_attempts, next_attempt_at, owner_tenant)
+    VALUES ($1, $2, 999998, 'x', 'x', '{"plain":true}', 1, 'cancelled', 0, 0, 1, $3)`, randomUUID(), cb.id, T1).then(() => null, (e) => e);
+  check(!!plain, 'the database refuses an unsealed queue body');
+
+  section('An offline peer, then recovery');
+  await B.down();
+  for (const n of [3, 4, 5]) await write(cust1.id, `w${n}`, `Widget ${n}`);
+  await until(async () => (await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } }))?.circuit === 'open', 15_000);
+  await sleep(1500);
+  let pend = (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`));
+  const st = await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } });
+  check(pend.length === 3 && pend.every((x) => x.reached === 0 && x.attempts === 0) && st.circuit === 'open' && st.nextProbeAt, 'while B is unreachable: its events wait, no attempt is spent, its circuit is open', JSON.stringify(pend.map((x) => x.reached)));
+  check(C.got('w3').length === 1 || !!(await until(() => C.got('w3').length, 10_000)), 'the other connection is not held up');
+  r = await conn(S1, cb.id);
+  check(r.data.sync.queue.pending === 3 && r.data.sync.circuit === 'open' && r.data.status === 'Offline', 'the console shows the queue depth and the connection Offline', `${r.data.sync.queue.pending} ${r.data.sync.circuit} ${r.data.status}`);
+  await B.up();
+  await until(() => B.got('w3').length && B.got('w4').length && B.got('w5').length, 30_000);
+  pend = await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`);
+  const order = B.envs.filter((e) => /^w[345]$/.test(e.data.asset_id)).map((e) => e.data.asset_id).join(',');
+  check(pend.length === 0 && order === 'w3,w4,w5', 'on recovery the queue drains, in creation order', order);
+  r = await conn(S1, cb.id);
+  check(r.data.sync.circuit === 'closed' && r.data.status === 'Connected' && r.data.sync.lastDeliveryAt, 'and the connection is Connected again with its last delivery', `${r.data.sync.circuit} ${r.data.status}`);
+
+  section('A worker restart mid-queue, and the cursors survive it');
+  await B.down();
+  for (const n of [6, 7, 8]) await write(cust1.id, `w${n}`, `Widget ${n}`);
+  await sleep(1500);
+  await stopApi(PORT1);
+  check((await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 3, 'the API stopped with three events queued for B');
+  await B.up();
+  await startApi(PORT1);
+  // A lease held at the moment of the kill expires after LEASE_SECONDS (120); then the next worker takes it.
+  await until(() => B.got('w6').length && B.got('w7').length && B.got('w8').length, 150_000, 500);
+  check(B.got('w8').length === 1 && (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0, 'after the restart every queued event is delivered once');
+  r = await B.event(env('r1', 3, 'Stale after restart'));
+  check(r.body.status === 'stale', 'the inbound cursor survived the restart (an older revision is still stale)', msg(r));
+
+  section('Two API processes on one database: no double delivery');
+  await startApi(PORT2);
+  await B.down();
+  B.delayMs = 40;
+  await prisma.$transaction(async (tx) => {
+    for (let i = 0; i < 60; i++) {
+      await tx.$executeRawUnsafe(`INSERT INTO ${W} (customer_id, object_id, name, origin) VALUES ($1, $2, $3, 'local')`, cust2.id, `m${i}`, `Many ${i}`);
+      await outbox.publish(tx, { tenantId: T1, customerId: cust2.id }, TP.TEST_PROFILE_ID, TP.testWidget({ object_id: `m${i}`, name: `Many ${i}`, state: null, note: null }));
+    }
+  }, { timeout: 60_000 });
+  const ids60 = (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).map((x) => x.event_id);
+  await B.up();
+  await until(() => ids60.every((id) => B.seen.get(id)), 60_000);
+  const dup = ids60.filter((id) => (B.seen.get(id) ?? 0) !== 1);
+  check(ids60.length === 60 && dup.length === 0, 'sixty events, two workers claiming concurrently (SKIP LOCKED leases): each delivered exactly once', `${ids60.length} queued, ${dup.length} seen ≠ 1`);
+  B.delayMs = 0;
+  await stopApi(PORT2);
+
+  section('Rate limits, shared by every API process through the database');
+  await stopApi(PORT1);
+  await startApi(PORT1, { CONNECT_SYNC_RATE_PER_MINUTE: '5', CONNECT_SYNC_INBOUND_PER_MINUTE: '3' });
+  await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0, 30_000);
+  // Start early in a minute window, so the whole test sits inside one budget.
+  if (Math.floor(Date.now() / 1000) % 60 > 30) await sleep((61 - (Math.floor(Date.now() / 1000) % 60)) * 1000);
+  for (let i = 0; i < 8; i++) await write(cust2.id, `rl${i}`, `Rate ${i}`);
+  await sleep(6000);
+  const sentRl = B.envs.filter((e) => /^rl\d$/.test(e.data.asset_id)).length;
+  check(sentRl === 5, 'at most CONNECT_SYNC_RATE_PER_MINUTE (5) sends in a minute; the rest wait', String(sentRl));
+  const inb = [];
+  for (let i = 0; i < 4; i++) inb.push((await B.event(env('rl-in', 10 + i, `In ${i}`))).status);
+  check(inb.slice(0, 3).every((s) => s === 200) && inb[3] === 429, 'the fourth inbound event in a minute (limit 3) is answered 429', inb.join(','));
+  await stopApi(PORT1);
+  await startApi(PORT1);
+  await until(() => B.envs.filter((e) => /^rl\d$/.test(e.data.asset_id)).length === 8, 90_000, 500);
+
+  section('Dead letters and Retry Failed (audited, original id)');
+  B.reject.add('dl1');
+  await write(cust1.id, 'dl1', 'Refused by the hub');
+  const dead = await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'dead'`))[0], 20_000);
+  check(dead && dead.reached === 1 && /invalid_request/.test(dead.last_error ?? ''), 'a permanent refusal (400) is a dead letter at once', JSON.stringify(dead && { r: dead.reached, e: dead.last_error }));
+  B.fail503.set('t503', 2);
+  await write(cust1.id, 't503', 'Fails twice');
+  await until(() => B.got('t503').length, 60_000);
+  const t503id = [...B.seen.keys()].find((id) => B.got('t503').some((e) => e.id === id)) ?? null;
+  const t503 = t503id ? (await qrows(`WHERE event_id = '${t503id}'`))[0] : null;
+  const t503dbg = JSON.stringify((await prisma.$queryRawUnsafe(`SELECT q.status, q.reached_attempts::int AS r, q.last_error FROM connect_event_queue q WHERE q.connection_id = $1 AND q.status <> 'delivered' AND q.status <> 'cancelled'`, cb.id)));
+  check(t503 && t503.status === 'delivered' && t503.reached === 2 && t503.attempts === 2, 'a 503 is retried with backoff, counting attempts that reached the peer, then delivered', `${JSON.stringify(t503 && { s: t503.status, r: t503.reached })} ${t503dbg}`);
+  r = await conn(S1, cb.id);
+  check(r.data.sync.queue.dead === 1 && r.data.sync.failed[0]?.eventId === dead.event_id && r.data.allowedActions.includes('retry_failed'), 'the console lists the failed delivery and offers Retry failed');
+  r = await act(S2, cb.id, 'retry-failed');
+  check(r.status === 404, 'another tenant\'s administrator cannot see or retry it (not found)', msg(r));
+  B.reject.delete('dl1');
+  r = await act(S1, cb.id, 'retry-failed');
+  check(r.status === 200 && r.data.requeued === 1, 'Retry failed requeues it', msg(r));
+  await until(() => B.got('dl1').length, 20_000);
+  const audits = await prisma.activityLog.findMany({ where: { action: 'CONNECT_SYNC', resourceId: cb.id } });
+  check(B.got('dl1')[0]?.id === dead.event_id && audits.some((a) => a.metadata?.op === 'redrive' && a.metadata.count === 1 && a.actorId === admin1.id), 'delivered with its original id; the redrive is in the audit log with who did it');
+  r = await conn(S1, cb.id);
+  check(!r.data.allowedActions.includes('retry_failed'), 'with nothing failed, Retry failed is gone again');
+
+  section('The live grant re-check before every send');
+  await B.down();
+  await write(cust2.id, 'g1', 'Grant revoked while queued');
+  await prisma.connectTenantGrant.update({ where: { id: gB2.id }, data: { status: 'revoked', revokedAt: new Date() } });
+  await B.up();
+  const gDead = await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'dead' AND last_error = 'grant_revoked'`))[0], 30_000);
+  check(gDead && B.got('g1').length === 0, 'a grant revoked after queuing: the event is never sent (dead, grant_revoked)');
+  await prisma.connectTenantGrant.update({ where: { id: gB2.id }, data: { status: 'active', revokedAt: null } });
+
+  section('Backpressure at the queue cap, catch-up from the snapshot');
+  process.env.CONNECT_SYNC_QUEUE_CAP = '25';
+  await stopApi(PORT1);
+  await startApi(PORT1, { CONNECT_SYNC_QUEUE_CAP: '25' });
+  await B.down();
+  const capRes = [];
+  for (let i = 0; i < 40; i++) capRes.push(await write(cust1.id, `cap${i}`, `Capped ${i}`));
+  const local40 = (await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM ${W} WHERE object_id LIKE 'cap%'`))[0].n;
+  const pendB = (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length;
+  const g1 = await prisma.connectTenantGrant.findUnique({ where: { id: gB1.id } });
+  const crev = await prisma.connectSyncCustomerRevision.findUnique({ where: { customerId: cust1.id } });
+  check(local40 === 40 && pendB === 25 && capRes.filter((x) => (x.skipped ?? 0) >= 1).length >= 15 && g1.syncedRevision < crev.revision,
+    'with B unreachable: every local write committed, B\'s queue stopped at its cap (25), the rest left for catch-up', `${local40} local, ${pendB} pending, gap ${g1.syncedRevision}<${crev.revision}`);
+  r = await conn(S1, cb.id);
+  check(!!r.data.sync.overflowAt && r.data.sync.overflowCount >= 15, 'the console says the queue reached its limit');
+  delete process.env.CONNECT_SYNC_QUEUE_CAP;
+  await B.up();
+  const caught = await until(() => Array.from({ length: 40 }, (_, i) => `cap${i}`).every((a) => B.got(a).length >= 1), 60_000, 500);
+  const g1b = await until(async () => { const g = await prisma.connectTenantGrant.findUnique({ where: { id: gB1.id } }); return g.syncedRevision === (await prisma.connectSyncCustomerRevision.findUnique({ where: { customerId: cust1.id } })).revision ? g : null; }, 20_000);
+  check(caught && g1b, 'once B is back and the queue drains, catch-up sends the 15 from the current state and closes the gap');
+  await stopApi(PORT1);
+  await startApi(PORT1);
+
+  section('Sync Now: a full reconciliation from the authoritative snapshot');
+  await prisma.$executeRawUnsafe(`DELETE FROM ${W} WHERE object_id = 'w3'`);
+  const before = B.envs.length;
+  r = await act(S2, cb.id, 'sync-now');
+  check(r.status === 404, 'another tenant cannot ask for it', msg(r));
+  r = await act(S1, cb.id, 'sync-now');
+  check(r.status === 200 && r.data.sync, 'Sync now is accepted', msg(r));
+  const widgets = (await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM ${W} WHERE customer_id IN ($1, $2) AND origin = 'local' AND object_id NOT LIKE 'w-%'`, cust1.id, cust2.id))[0].n;
+  await until(() => B.envs.length - before >= widgets, 60_000, 500);
+  const resent = B.envs.slice(before);
+  check(resent.length >= widgets && !resent.some((e) => e.data.asset_id === 'r1') && !resent.some((e) => e.data.asset_id === 'w3'),
+    'every local object re-sent at its current revision; nothing B gave us is echoed back; nothing absent is treated as deleted', `${resent.length} of ${widgets}`);
+  check((await prisma.connectSyncSource.count({ where: { objectId: 'w3' } })) === 1, 'an object gone from the snapshot keeps its source record (never inferred deleted)');
+  check((await prisma.activityLog.count({ where: { action: 'CONNECT_SYNC', resourceId: cb.id, actorId: admin1.id } })) >= 2, 'Sync now is audited');
+
+  await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0, 30_000);
+  section('Pause stops sending; revocation mid-queue cancels it');
+  r = await act(S1, cb.id, 'pause');
+  check(r.status === 200 && r.data.state === 'suspended', 'paused', msg(r));
+  await write(cust1.id, 'p1', 'While paused');
+  await sleep(2500);
+  check(B.got('p1').length === 0 && (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 1, 'nothing is sent while paused; the change waits');
+  r = await act(S1, cb.id, 'resume');
+  await until(() => B.got('p1').length, 20_000);
+  check(r.data?.connection?.state === 'active' && B.got('p1').length === 1, 'after Resume (a passing test) it is delivered');
+  await B.down();
+  for (const n of [1, 2, 3]) await write(cust1.id, `x${n}`, `Revoked ${n}`);
+  r = await act(S1, cb.id, 'revoke');
+  const after = await qrows(`WHERE connection_id = '${cb.id}' AND event_type = '${TP.TEST_OUT}' AND status IN ('pending', 'cancelled')`);
+  check(r.status === 200 && r.data.state === 'revoked' && after.filter((x) => x.status === 'pending').length === 0 && after.filter((x) => x.status === 'cancelled').length >= 3
+    && (await prisma.connectTenantGrant.count({ where: { connectionId: cb.id, status: 'active' } })) === 0,
+    'revoked: in the same transaction every queued event is cancelled (kept, not deleted) and every grant made inactive', msg(r));
+  await B.up();
+  await sleep(3000);
+  check(['x1', 'x2', 'x3'].every((a) => B.got(a).length === 0), 'nothing queued before the revocation is ever sent');
+  r = await B.event(env('r9', 1, 'After revoke'));
+  check(r.status === 401 || (r.status === 403 && ecode(r) === 'source_not_authorised'), 'and nothing more is accepted from B (its source rules went with the revocation)', msg(r));
+  r = await write(cust1.id, 'x4', 'After revoke');
+  check(r.status === 'queued' && r.queued === 1, 'C, unaffected, still gets new changes');
+
+  section('Cross-tenant, and nothing secret anywhere');
+  r = await conn(S2, cc.id);
+  check(r.status === 404, 'another tenant\'s administrator does not see the connection or its sync section', msg(r));
+  const issue = await prisma.connectSyncIssue.findFirst({ where: { connectionId: cb.id, status: 'open' } });
+  r = await act(S2, cb.id, `sync-issues/${issue.id}/review`);
+  check(r.status === 404, 'nor mark its review items', msg(r));
+  r = await act(S1, cb.id, `sync-issues/${issue.id}/review`);
+  check(r.status === 200 && (await prisma.connectSyncIssue.findUnique({ where: { id: issue.id } })).status === 'reviewed', 'its own administrator marks a review item reviewed', msg(r));
+  check((await prisma.actionJob.count()) === jobs0, 'no action job was created by any of it (directive §10: a received change never starts anything on a computer)', `${jobs0}`);
+  const sa = JSON.stringify(await prisma.activityLog.findMany({ where: { action: 'CONNECT_SYNC' }, select: { metadata: true } }));
+  check(!/Widget|Remote one|Capped|Many /.test(sa) && !sa.includes(MASTER), 'sync audit rows hold codes and counts, never event data');
+  const log = allLogs();
+  check(!log.includes(MASTER) && !/a8cq1\./.test(log) && !/Widget one|Remote one/.test(log) && !/[\w-]{20,}\.[\w-]{20,}\.[\w-]{20,}/.test(log), 'the API logs carry no key, sealed body, event data or token');
+}
+
+try {
+  await all();
+} catch (e) {
+  fail++; failures.push(String(e?.stack ?? e).slice(0, 2000));
+  console.error(e);
+  console.error(allLogs().slice(-4000));
+} finally {
+  for (const p of [...apis.keys()]) await stopApi(p);
+  await Promise.all([B.close().catch(() => {}), C.close().catch(() => {})]);
+  try {
+    await prisma.connectConnection.deleteMany({ where: { tenantId: { in: [T1, ...created.tenants] }, name: { startsWith: 'Sync hub' } } });
+    await prisma.customer.deleteMany({ where: { id: { in: created.customers } } }).catch(() => {});
+    await prisma.membership.deleteMany({ where: { userId: { in: created.users } } });
+    await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch(() => {});
+    await prisma.role.deleteMany({ where: { id: { in: created.roles } } }).catch(() => {});
+    await prisma.tenant.deleteMany({ where: { id: { in: created.tenants } } }).catch(() => {});
+    await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS ${W}`);
+  } catch (e) { console.error('cleanup:', String(e)); }
+  rmSync(tmp, { recursive: true, force: true });
+  await prisma.$disconnect();
+}
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) { for (const f of failures) console.log(`  - ${f}`); process.exit(1); }

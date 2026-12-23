@@ -22274,6 +22274,90 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§274 Agit8or Connect host: off by default, verified kit, sealed keys, source policy first, nothing granted by default, no device authority (0.271)');
 }
 
+{
+  // §275 (0.272): the Agit8or Connect sync engine (K2). The SDK's sync.sql, prepareSync/applySync (postgres),
+  // PostgresEventQueue and PostgresRateLimitStore; a transactional outbox that never blocks local work; tenant
+  // ownership in every row enforced by the database; sealed queue bodies and no secrets; the live re-check before
+  // every send; revocation cancels the queue in its own transaction; loop prevention; a received change never
+  // reaches a device; the synthetic profile only in a test process; the sweep switch listed everywhere.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const mig = read('apps/api/prisma/migrations/0219_connect_sync_engine/migration.sql');
+  const vsql = read(`${D}/vendor/agit8or-connect/sync.sql`);
+  const cols = [...vsql.matchAll(/^\s+(\w+) ([A-Z]+(?:\(\d+\))?)(?: PRIMARY KEY)?(?: NOT NULL)?,?$/gm)].map((m) => `${m[1]} ${m[2]}`);
+  check('§275: integration/sync.sql is migrated column for column (0219), with the host owner columns checked at COMMIT by deferred constraint triggers',
+    cols.length === 8 && cols.every((c) => mig.includes(c)) && /CREATE TABLE connect_sync_receipt \(\n    event_key CHAR\(64\) PRIMARY KEY,/.test(mig) && /CREATE TABLE connect_sync_cursor \(\n    subject_key CHAR\(64\) PRIMARY KEY,/.test(mig)
+      && /CREATE CONSTRAINT TRIGGER connect_sync_receipt_owned AFTER INSERT OR UPDATE ON connect_sync_receipt\s+DEFERRABLE INITIALLY DEFERRED/.test(mig)
+      && /CREATE CONSTRAINT TRIGGER connect_sync_cursor_owned AFTER INSERT OR UPDATE ON connect_sync_cursor\s+DEFERRABLE INITIALLY DEFERRED/.test(mig),
+    `${cols.length} sync.sql columns`);
+  check('§275: the queue is the SDK\'s table; its owner is set by the database from the connection, its identity and body never change, and a body is only a sealed envelope',
+    /SELECT "tenantId" INTO NEW\.owner_tenant FROM "ConnectConnection" WHERE "id" = NEW\.connection_id;/.test(mig) && /CREATE TRIGGER connect_event_queue_owner BEFORE INSERT OR UPDATE ON connect_event_queue/.test(mig)
+      && /NEW\.body <> OLD\.body/.test(mig) && /CHECK \(body LIKE 'a8cq1\.%'\)/.test(mig)
+      && ['"ConnectTenantGrant"', '"ConnectSyncState"', '"ConnectSyncIssue"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_tenant_consistent\\(\\)`).test(mig))
+      && ['"ConnectSyncSource"', '"ConnectSyncCustomerRevision"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_customer_tenant\\(\\)`).test(mig)),
+    'migration 0219');
+  const svc = strip(read(`${D}/connect-sync.service.ts`));
+  const ob = strip(read(`${D}/connect-sync-outbox.ts`));
+  const own = walk(D).filter((f) => !f.includes('/vendor/'));
+  check('§275: built on the SDK: prepareSync and applySync(postgres) in one host transaction, PostgresEventQueue and PostgresRateLimitStore; no host code writes queue rows or receipts itself',
+    inOrder(svc, 'async receive(', 'await this.prisma.$transaction(async (tx) => {', 'FOR SHARE', 'FOR SHARE', 'const change = prepareSync(catalog, binding, env);', "await applySync(txQuery(tx), 'postgres', change, (ch) => handler(tx, ch, ctx));")
+      && /new PostgresEventQueue\(db,/.test(svc) && /new PostgresRateLimitStore\(db\)/.test(svc) && /await queue\.enqueue\(\{ event_id: id, connection_id: g\.connectionId,/.test(ob)
+      && own.every((f) => !/INSERT INTO connect_event_queue|INSERT INTO connect_sync_receipt|INSERT INTO connect_sync_cursor/.test(strip(read(f)))),
+    'connect-sync.service.ts / connect-sync-outbox.ts');
+  check('§275: the outbox runs in the caller\'s transaction inside its own savepoint and never throws Connect\'s failures at it; schema-exact, no secrets, sealed per event and connection',
+    inOrder(ob, "await tx.$executeRawUnsafe('SAVEPOINT a8c_publish');", 'try {', 'await this.publishIn(tx,', "RELEASE SAVEPOINT a8c_publish", '} catch (e) {', "ROLLBACK TO SAVEPOINT a8c_publish", "return { status: 'unavailable'")
+      && inOrder(ob, 'catalog.validateEventData(profileId, item.type,', 'if (secretFindings(base).length) return', "SAVEPOINT a8c_publish")
+      && /seal\(\{ id: keyId, key \}, sealAad\(id, g\.connectionId\), body\)/.test(ob) && /if \(!connectEnabled\(\)\) return \{ status: 'unavailable'/.test(ob),
+    'connect-sync-outbox.ts');
+  const recheck = svc.slice(svc.indexOf('private async recheck('), svc.indexOf('private async release('));
+  check('§275: before every send, the connection, grant, scope and negotiated route are read again, then a fresh signature',
+    inOrder(svc, 'private async deliver(', 'const live = await this.recheck(c.id, c.tenantId, ev);', "if (live.kind === 'stop')", "if (live.kind === 'drop')", 'await this.connect.deliverSyncEvent(live.c, ev.event_id, body)')
+      && /findFirst\(\{ where: \{ id: connectionId, tenantId \} \}\)/.test(recheck) && /c\.state !== 'active'/.test(recheck) && /g\.status !== 'active' \|\| !g\.outboundEvents\.includes\(ev\.event_type\)/.test(recheck)
+      && /outboundScopes\.includes\('events:publish'\)/.test(recheck) && /usableRoutes\(c\.remoteAppType, c\.negotiatedExtensions\)/.test(recheck)
+      && /const headers = signEvent\(key, \{ connectionId: c\.remoteConnectionId, eventId,/.test(read(`${D}/connect.service.ts`)),
+    'connect-sync.service.ts deliver/recheck');
+  const csvc = strip(read(`${D}/connect.service.ts`));
+  check('§275: revocation cancels every queued event (kept) and makes every grant inactive in the revocation\'s own transaction',
+    inOrder(csvc, 'async revokeNow(', 'await this.prisma.$transaction(async (tx) => {', "state: 'revoked'", 'new PostgresEventQueue(new PostgresDatabase(new SavepointPgPool(tx))).cancelConnection(c.id);', "tx.connectTenantGrant.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }, data: { status: 'revoked'"),
+    'connect.service.ts revokeNow');
+  const inb = strip(read(`${D}/connect-inbound.service.ts`));
+  check('§275: an inbound tenant event reaches the engine only on an active connection with a usable route; the binding is built only from rows locked in its transaction; ungranted is refused; a conflict is recorded and the domain left alone',
+    inOrder(inb, 'async events(', 'verifyEvent(flat, body, ring,', 'ignored_loop', "typeof env.tenant === 'string' && env.tenant !== '' && this.sync.accepts(c, type)", 'return this.sync.receive(c, env, eventId);', 'if (!ACCEPTED_EVENTS.includes(type)')
+      && /return c\.state === 'active' && this\.inboundTypes\(c\)\.includes\(type\);/.test(svc)
+      && /if \(!g\) throw cerr\('tenant_not_granted', '', 403\);/.test(svc) && /owner_id: conn\.tenantId, connection_id: conn\.id, peer_installation: conn\.remoteInstallationId, local_tenant: g\.localRef, remote_tenant: g\.remoteTenant,/.test(svc)
+      && inOrder(svc, "if (result === 'conflict') {", "kind: 'conflict'", 'return result;'),
+    'connect-inbound.service.ts / connect-sync.service.ts receive');
+  check('§275: loop prevention: a change caused by an inbound event never goes back to its connection, and reconciliation does not echo it',
+    /publish: \(item: SyncItem\) => this\.outbox\.publish\(tx, \{ tenantId: conn\.tenantId, customerId: g\.customerId \}, change\.profile, item, \{ inboundFrom: conn\.id, causationId: eventId \}\)/.test(svc)
+      && /const to = destinations\(eligible, opts\.inboundFrom\)\.filter\(\(g\) => changed \|\| src\.originConnectionId !== g\.connectionId\);/.test(ob)
+      && /return grants\.filter\(\(g\) => !inboundFrom \|\| g\.connectionId !== inboundFrom\);/.test(read(`${D}/connect-sync-policy.ts`)),
+    'connect-sync.service.ts / connect-sync-outbox.ts / connect-sync-policy.ts');
+  const reg = strip(read(`${D}/connect-sync-registry.ts`));
+  const tp = read(`${D}/connect-sync-test-profile.ts`);
+  check('§275: a profile must be in the trusted catalog and a kit candidate; the synthetic one only under NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on, as an overlay; no domain profile in K2',
+    /return env\.NODE_ENV === 'test' && env\.CONNECT_SYNC_TEST_PROFILE === 'on';/.test(reg) && /if \(!testProfileEnabled\(\)\) throw new Error/.test(reg) && /is not in the trusted catalog/.test(reg) && /is not a kit candidate/.test(reg)
+      && /testOnly: true,/.test(tp) && /if \(!testProfileEnabled\(\)\) return false;/.test(tp)
+      && own.filter((f) => /registerSyncProfile\(/.test(strip(read(f)))).map((f) => f.split('/').pop()).sort().join() === 'connect-sync-registry.ts,connect-sync-test-profile.ts'
+      && own.filter((f) => /connect-sync-test-profile/.test(read(f))).map((f) => f.split('/').pop()).sort().join() === 'connect.module.ts',
+    'connect-sync-registry.ts / connect-sync-test-profile.ts');
+  check('§275 (directive §10): no sync file names a device-action service; the K1 import rule covers every file under src/connect',
+    own.filter((f) => /connect-sync/.test(f)).every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl/.test(strip(read(f)))) && own.filter((f) => /connect-sync/.test(f)).length >= 6,
+    'src/connect/connect-sync*');
+  const policy = strip(read(`${D}/connect-sync-policy.ts`));
+  check('§275: CONNECT_SYNC_SWEEP=off is exact, exported by run-e2e.sh, set by e2e-ui.mjs, listed in OFF_SWITCHES and in CLAUDE.md\'s never-in-production list',
+    /return env\.CONNECT_SYNC_SWEEP !== 'off';/.test(policy) && /^export CONNECT_SYNC_SWEEP=off$/m.test(read('scripts/run-e2e.sh')) && /CONNECT_SYNC_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'CONNECT_SYNC_SWEEP', severity: 'high'/.test(read('apps/api/src/admin/host-security/posture.ts')) && /`CONNECT_SYNC_SWEEP=off` \(§275\)/.test(read('CLAUDE.md')),
+    'policy / run-e2e.sh / e2e-ui.mjs / posture.ts / CLAUDE.md');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§275 (0.272)');
+  check('§275: CI runs unit-connect-sync, run-e2e.sh runs connect-sync, the browser suite has connectSyncUi; the paragraph says no live ClientSt0r has exchanged a change',
+    /run: node apps\/api\/scripts\/unit-connect-sync\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-sync\s/.test(read('scripts/run-e2e.sh')) && /await connectSyncUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged a synchronized change with this host; every test used the synthetic test profile and synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§275 Agit8or Connect sync engine: the SDK\'s sync and queue, a transactional outbox, owned and sealed rows, live re-check, no echo, no device authority (0.272)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

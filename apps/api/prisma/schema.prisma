@@ -190,6 +190,9 @@ enum ActivityAction {
   CONNECT_CONNECTION_CHANGED
   CONNECT_CREDENTIAL
   CONNECT_EVENT_RECEIVED
+  // 0.272 (§275): Agit8or Connect sync engine (K2). resource "connect_connection"; op in metadata
+  // (sync_now, redrive, conflict_recorded, quarantined, issue_reviewed). Never a payload.
+  CONNECT_SYNC
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1102,6 +1105,11 @@ model Customer {
   /// 0.266 (§269): automatic remediation — the customer's switch (off by default) and its rules.
   autoRemediationSetting AutoRemediationSetting?
   autoRemediationRules   AutoRemediationRule[]
+
+  /// 0.272 (§275): Agit8or Connect sync (K2): grants, source revisions, the customer's revision.
+  connectTenantGrants  ConnectTenantGrant[]
+  connectSyncSources   ConnectSyncSource[]          @relation("ConnectSyncSourceCustomer")
+  connectSyncRevision  ConnectSyncCustomerRevision? @relation("ConnectSyncCustomerRev")
 }
 
 model Site {
@@ -8630,6 +8638,14 @@ model ConnectConnection {
   destination   ConnectDestination?
   sourceRules   ConnectSourceRule[]
   inboundEvents ConnectInboundEvent[]
+  // 0.272 (§275, K2): the sync engine
+  tenantGrants  ConnectTenantGrant[]
+  syncState     ConnectSyncState?
+  syncIssues    ConnectSyncIssue[]
+  syncReceipts  ConnectSyncReceipt[]
+  syncCursors   ConnectSyncCursor[]
+  eventQueue    ConnectEventQueue[]
+  eventSeq      ConnectEventSeq?
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -8767,4 +8783,181 @@ model ConnectInboundEvent {
   receivedAt   DateTime          @default(now())
 
   @@id([connectionId, eventId])
+}
+
+// ── 0.272 (§275, K2): the Agit8or Connect sync engine (migration 0219) ───────
+// integration/sync.sql (agit8or-connect 34da998), written by the SDK's applySync. owner/connection are rem0te's
+// host columns, filled in applySync's own transaction; a deferred constraint trigger refuses a COMMIT without them.
+model ConnectSyncReceipt {
+  eventKey     String             @id @map("event_key") @db.Char(64)
+  subjectKey   String             @map("subject_key") @db.Char(64)
+  payloadHash  String             @map("payload_hash") @db.Char(64)
+  outcome      String             @db.VarChar(16)
+  receivedAt   BigInt             @map("received_at")
+  ownerTenant  String?            @map("owner_tenant")
+  connectionId String?            @map("connection_id")
+  connection   ConnectConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([receivedAt], map: "connect_sync_receipt_received")
+  @@index([connectionId], map: "connect_sync_receipt_connection")
+  @@map("connect_sync_receipt")
+}
+
+model ConnectSyncCursor {
+  subjectKey   String             @id @map("subject_key") @db.Char(64)
+  revision     BigInt
+  payloadHash  String             @map("payload_hash") @db.Char(64)
+  ownerTenant  String?            @map("owner_tenant")
+  connectionId String?            @map("connection_id")
+  connection   ConnectConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId], map: "connect_sync_cursor_connection")
+  @@map("connect_sync_cursor")
+}
+
+// The SDK's PostgresEventQueue tables (stores.ts SCHEMA). owner_tenant is set by a trigger from the connection;
+// body is only the a8cq1 sealed envelope (CHECK); id, connection, owner, tenant, type and body never change.
+model ConnectEventQueue {
+  eventId         String            @id @map("event_id")
+  connectionId    String            @map("connection_id")
+  connection      ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  seq             BigInt
+  eventType       String            @map("event_type")
+  tenant          String
+  body            String
+  createdAt       BigInt            @map("created_at")
+  status          String
+  attempts        BigInt
+  reachedAttempts BigInt            @map("reached_attempts")
+  nextAttemptAt   BigInt            @map("next_attempt_at")
+  leaseOwner      String?           @map("lease_owner")
+  leaseUntil      BigInt?           @map("lease_until")
+  lastError       String?           @map("last_error")
+  deliveredAt     BigInt?           @map("delivered_at")
+  requeuedFrom    String?           @map("requeued_from")
+  ownerTenant     String            @map("owner_tenant")
+
+  @@index([connectionId, status, seq], map: "connect_event_queue_due")
+  @@index([ownerTenant, connectionId, status], map: "connect_event_queue_owner")
+  @@map("connect_event_queue")
+}
+
+model ConnectEventSeq {
+  connectionId String            @id @map("connection_id")
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  seq          BigInt
+
+  @@map("connect_event_seq")
+}
+
+model ConnectRateLimit {
+  bucket      String
+  windowStart BigInt @map("window_start")
+  count       BigInt
+  expiresAt   BigInt @map("expires_at")
+
+  @@id([bucket, windowStart])
+  @@index([expiresAt], map: "connect_ratelimit_expiry")
+  @@map("connect_ratelimit")
+}
+
+/// A customer reachable through one connection (PROTOCOL.md §8): the binding's trusted source. K3 creates them.
+model ConnectTenantGrant {
+  id             String            @id
+  tenantId       String
+  connectionId   String
+  connection     ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId     String
+  customer       Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  localRef       String
+  remoteTenant   String
+  inboundEvents  String[]          @default([])
+  outboundEvents String[]          @default([])
+  status         String            @default("active")
+  syncedRevision BigInt            @default(0)
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  revokedAt      DateTime?
+
+  @@unique([connectionId, remoteTenant])
+  @@unique([connectionId, customerId])
+  @@unique([connectionId, localRef])
+  @@index([tenantId, customerId])
+}
+
+model ConnectSyncState {
+  connectionId        String            @id
+  connection          ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  tenantId            String
+  circuit             String            @default("closed")
+  step                Int               @default(0)
+  nextProbeAt         DateTime?
+  consecutiveFailures Int               @default(0)
+  lastDeliveryAt      DateTime?
+  lastReceiptAt       DateTime?
+  lastSyncAt          DateTime?
+  lastReconcileAt     DateTime?
+  nextHealthAt        DateTime?
+  nextInventoryAt     DateTime?
+  nextReconcileAt     DateTime?
+  syncRequestedAt     DateTime?
+  overflowAt          DateTime?
+  overflowCount       Int               @default(0)
+  lastErrorCode       String?
+  updatedAt           DateTime          @default(now())
+
+  @@index([tenantId])
+}
+
+/// One revision sequence per source object and schema across event names (HOST_SYNC.md, sending).
+model ConnectSyncSource {
+  id                 String   @id
+  tenantId           String
+  customerId         String
+  customer           Customer @relation("ConnectSyncSourceCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  profile            String
+  schema             String
+  objectId           String
+  revision           BigInt
+  payloadHash        String   @db.Char(64)
+  lastType           String
+  customerRev        BigInt
+  originConnectionId String?
+  updatedAt          DateTime @default(now())
+
+  @@unique([tenantId, profile, schema, objectId])
+  @@index([tenantId, customerId, customerRev])
+}
+
+model ConnectSyncCustomerRevision {
+  customerId String   @id
+  customer   Customer @relation("ConnectSyncCustomerRev", fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId   String
+  revision   BigInt   @default(0)
+  updatedAt  DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+/// The review list: conflicts (equal revision, different data; domain unchanged) and quarantined events. Digests only.
+model ConnectSyncIssue {
+  id           String            @id
+  tenantId     String
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  kind         String
+  profile      String?
+  eventType    String
+  eventKey     String?           @db.Char(64)
+  subjectKey   String?           @db.Char(64)
+  revision     BigInt?
+  localHash    String?           @db.Char(64)
+  incomingHash String?           @db.Char(64)
+  errorCode    String?
+  status       String            @default("open")
+  createdAt    DateTime          @default(now())
+  reviewedAt   DateTime?
+  reviewedById String?
+
+  @@index([tenantId, connectionId, status])
 }

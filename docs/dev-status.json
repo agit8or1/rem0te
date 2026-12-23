@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.271.0",
+  "version": "0.272.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 649,
+    "items": 658,
     "development": 81,
     "testing": 43,
     "readiness": 8
   },
-  "tracked": 717,
+  "tracked": 726,
   "futureItems": 68,
-  "grades": 665,
+  "grades": 674,
   "levels": {
     "implementation": {
-      "complete": 532,
+      "complete": 539,
       "substantial": 13,
       "partial": 7,
       "early": 1,
-      "not_started": 112
+      "not_started": 114
     },
     "testing": {
       "validated": 67,
-      "automated": 457,
-      "none": 141
+      "automated": 464,
+      "none": 143
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 598
+      "none": 607
     }
   },
   "builtUntested": [
@@ -510,7 +510,14 @@
     "connect.approval-confirmation",
     "connect.tokens-events",
     "connect.lifecycle-controls",
-    "connect.connected-apps-ui"
+    "connect.connected-apps-ui",
+    "connect.k2-sync-engine",
+    "connect.sync-transactional-outbox",
+    "connect.sync-inbound-receipts",
+    "connect.sync-delivery-worker",
+    "connect.sync-reconciliation",
+    "connect.sync-profile-seam",
+    "connect.sync-console"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -640,7 +647,9 @@
     "connect.second-admin-elevated",
     "connect.master-key-rewrap",
     "connect.audit-checkpoints",
-    "connect.k2-sync-engine",
+    "connect.sync-conflict-resolution",
+    "connect.sync-load-soak",
+    "connect.sync-queue-rewrap",
     "connect.k3-customer-directory",
     "connect.k4-rem0te-clientst0r",
     "connect.k5-endpoint-inventory",
@@ -1063,10 +1072,10 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 32,
-      "development": 65,
-      "testing": 34,
-      "readiness": 3
+      "items": 41,
+      "development": 68,
+      "testing": 35,
+      "readiness": 2
     },
     {
       "id": "console",
@@ -6572,6 +6581,78 @@
     },
     {
       "id": "connect.k2-sync-engine",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-transactional-outbox",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-inbound-receipts",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-delivery-worker",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-reconciliation",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-profile-seam",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-console",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-conflict-resolution",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-queue-rewrap",
       "area": "clientst0r-integration",
       "scope": "current",
       "development": 0,

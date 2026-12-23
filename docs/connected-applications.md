@@ -5,9 +5,13 @@ From 0.271 Rem0te can pair with another application over **Agit8or Connect**
 installations gets its own connection, its own Ed25519 keys and its own
 approvals, with no shared secret typed into two screens. This release (K1 of
 the Connect programme) is the **host foundation**: pairing, keys, tokens,
-signed events, revocation and the Connected Applications page. Customer
-directory sync, alerts and ticket status, device inventory and the sync
-engine arrive in later releases (K2–K6) and are not drawn until they work.
+signed events, revocation and the Connected Applications page. From 0.272
+(K2) it has the **sync engine** that later releases build on: a
+transactional outbox, durable receipts, background delivery with retries and
+dead letters, reconciliation, and the Synchronization controls on a
+connection's page. K2 ships **no domain profile**: customer directory sync,
+alerts and ticket status and device inventory arrive in K3–K6, and nothing of
+the engine is drawn until a connection has something it can synchronize.
 
 **It is off by default**, and Rem0te works fully without it. The existing
 ClientSt0r ticket integration (`ticket-rmm-v1`, [integration-clientst0r.md](integration-clientst0r.md))
@@ -131,6 +135,24 @@ connection's state allows:
 | Disconnect | Tells the other side (a signed `connect.connection.revoked`, best effort), then revokes. |
 | Revoke | At once: state revoked, every private key wiped, source rules removed. History is kept. |
 
+From 0.272 a connection that has something to synchronize (a negotiated
+profile that this server implements, and customers granted on it) also shows
+a **Synchronization** card and two more controls; with nothing to
+synchronize, neither is drawn:
+
+| Shown | Meaning |
+|---|---|
+| Last synchronization | When the worker last ran for this connection; also the last delivery to it, the last change received from it and the last full reconciliation. |
+| Delivery | *Delivering*; or *Waiting to retry* when the other side could not be reached, with the next attempt. |
+| Queue depth | Changes waiting to be sent, and the queue's limit. When the limit is reached, work here is never held up: the changes that did not fit are sent later from the current state. |
+| Failed deliveries | Changes the other side refused for good (or that failed 12 times after reaching it, or waited 7 days), with the last error. |
+| Conflicts and changes not applied | A change received at the same revision as one already applied but with different data (*Conflict*: nothing here was changed), or one that could not be applied (*Not applied*: nothing was changed). Each can be marked reviewed. |
+
+| Control | What it does |
+|---|---|
+| Sync now | Asks for a full reconciliation now: every object is read again from this server's own records and sent at its current revision. The other side ignores what it already has. |
+| Retry failed | Queues every failed delivery again with its original id (the other side ignores one it already has). Asks first; recorded in the audit log. |
+
 ## What another application can do here
 
 Very little, on purpose. A connected application can fetch a short-lived
@@ -144,6 +166,49 @@ policy change. Every other event type is refused. Customer directory and
 alert or ticket events arrive with later releases, each behind its own
 explicit grant.
 
+## Synchronization (the sync engine, 0.272)
+
+How changes move once a profile (K3 onwards) uses the engine. The rules are
+upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
+`applySync` (PostgreSQL), PostgreSQL event queue and rate limiter.
+
+- **Sending.** A change to a customer's data, its object's next revision and
+  one queued event per connection that maps that customer and negotiated the
+  event are written in **one database transaction**. Queued bodies are
+  encrypted under `CONNECT_MASTER_KEY`. The same data twice is not sent again.
+  Nothing about Connect can make the local change fail: Connect off, the other
+  side paused or offline, a full queue or an error in the engine, the change
+  still commits.
+- **Delivery.** A background worker in every API process sends queued events
+  in order, each with a fresh signature, after checking **right then** that
+  the connection is active, the customer is still granted, the permission is
+  still there and the profile still negotiated. Two API processes never send
+  the same event (database leases). When the other side cannot be reached
+  nothing is spent: delivery waits on a 10 s → 15 min ladder and drains when
+  it is back. A temporary error is retried with backoff (30 s doubling to
+  1 h, with jitter); a permanent refusal is a failed delivery at once.
+  Pausing stops delivery at once and changes keep queuing; revoking cancels
+  everything queued (kept as history) and makes every grant inactive.
+- **Receiving.** A change from the other side is accepted only for a
+  customer granted on that connection and an event type it negotiated, and is
+  applied in one transaction with its receipt. The same event again, an older
+  revision or the same data again are accepted and change nothing. The same
+  revision with different data is a conflict for review. A change that came
+  from a connection is never sent back to it.
+- **Schedules.** Alerts and customer changes are sent as they happen; health
+  every 5 minutes; inventory every 15 minutes; a full reconciliation every
+  24 hours (and on Sync now). Reconciliation reads this server's own records;
+  something no longer there is never treated as deleted, and silence never
+  means recovered.
+- **Limits.** `CONNECT_SYNC_RATE_PER_MINUTE` (600 sends per connection per
+  minute), `CONNECT_SYNC_INBOUND_PER_MINUTE` (1 200 received; above it the
+  other side is answered 429), `CONNECT_SYNC_QUEUE_CAP` (10 000 waiting per
+  connection), `CONNECT_SYNC_HEALTH_SECONDS` (300), `CONNECT_SYNC_INVENTORY_SECONDS`
+  (900), `CONNECT_SYNC_RECONCILE_SECONDS` (86 400), `CONNECT_SYNC_TICK_SECONDS`
+  (5), `CONNECT_SYNC_BATCH` (20), `CONNECT_SYNC_RETENTION_DAYS` (30). A value
+  out of its range takes the default. `CONNECT_SYNC_SWEEP=off` stops the
+  worker and is for test stacks only: **never set it in production.**
+
 ## Security notes
 
 - Every Connect route, discovery and health included, admits a caller only
@@ -156,6 +221,12 @@ explicit grant.
   event ids) are recorded in the same database transaction as the change they
   authorise; a replay refuses and rolls the change back.
 - Audit rows never hold a token, assertion, proof, code, signature or key.
+- Every queued event, receipt, cursor, grant and review item belongs to the
+  connection's operator tenant, and the database enforces it.
+- A change received from another application is applied as data only; it
+  never starts anything on a computer here (§275).
+- Passwords, agent secrets, private keys, API tokens and remote-session
+  credentials are refused before anything is queued.
 
-The security rules and their checks are §274 of
+The security rules and their checks are §274 and §275 of
 [security-invariants.md](security-invariants.md).

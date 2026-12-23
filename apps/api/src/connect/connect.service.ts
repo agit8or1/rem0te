@@ -19,6 +19,9 @@ import { connectEnabled, displayName, ownEgress, pairingPepper, publicBase, publ
 import { ACCEPTED_EVENTS, OUR_SCOPES, PINNED_CATALOG_SHA256, SDK_VERSION, UPSTREAM_COMMIT, allowedPeers, minimumRevision, trustedCatalog } from './connect-catalog';
 import { OUR_EXTENSIONS, allowedActions, compatibility, discoveryDocument, displayStatus, ourEndpoints, requestableScopes, reviewRequestedScopes } from './connect-protocol';
 import { cerr } from './connect-errors';
+import { PostgresDatabase } from './vendor/agit8or-connect/src/postgres.ts';
+import { PostgresEventQueue } from './vendor/agit8or-connect/src/pg-outbox.ts';
+import { SavepointPgPool } from './connect-sync-pg';
 
 /**
  * The Connect host (0.271, §274, K1): connection management for the console,
@@ -39,7 +42,7 @@ const ATTEMPT_MS = 30 * 60_000;
 const INVITE_MS = 10 * 60_000;
 const QC_RULE_MS = 900_000;
 const RETIRING_MS = 24 * 3600_000;
-const SECURITY_CODES = new Set(['destination_changed', 'certificate_invalid', 'certificate_name_mismatch', 'spki_mismatch', 'identity_changed', 'security_blocked']);
+export const SECURITY_CODES = new Set(['destination_changed', 'certificate_invalid', 'certificate_name_mismatch', 'spki_mismatch', 'identity_changed', 'security_blocked']);
 const NAME_RE = /^[\p{L}\p{N} ._()'&-]{1,80}$/u;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const safeEq = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
@@ -876,15 +879,57 @@ export class ConnectService {
     return this.get(actor, id);
   }
 
-  /** Immediate: state revoked, tokens refused, keys wiped, source rules removed. Records and audit history are kept. */
+  /**
+   * Immediate: state revoked, tokens refused, keys wiped, source rules removed. Records and audit history are kept.
+   * 0.272 (§275, K2; PROTOCOL.md §12): in the same transaction, every queued event of the connection is cancelled
+   * (the SDK's PostgresEventQueue.cancelConnection: rows kept, status cancelled) and its tenant grants made inactive,
+   * so nothing more is sent and nothing more is accepted for any customer.
+   */
   async revokeNow(c: ConnectConnection, actorId: string | null, reason: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.connectConnection.update({ where: { id: c.id }, data: { state: 'revoked', revokedAt: new Date(), revokedById: actorId, revokeReason: reason, tokensNotBefore: new Date(), health: null, version: { increment: 1 } } });
       await this.store.wipeKeys(tx, c.id);
       await tx.connectSourceRule.deleteMany({ where: { connectionId: c.id } });
       await tx.connectPairingRequest.updateMany({ where: { connectionId: c.id, status: 'pending' }, data: { status: 'expired' } });
+      await new PostgresEventQueue(new PostgresDatabase(new SavepointPgPool(tx))).cancelConnection(c.id);
+      await tx.connectTenantGrant.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }, data: { status: 'revoked', revokedAt: new Date() } });
     });
     await this.store.auditLog('CONNECT_CONNECTION_CHANGED', { tenantId: c.tenantId, connectionId: c.id, actorId, op: 'revoked', meta: { reason } });
+  }
+
+  // ── the sync engine's use of this host (0.272, §275, K2) ─────────────────────
+
+  /** The connection, only within the actor's operator tenant (the console's sync routes). */
+  async ownedConnection(actor: ConnectActor, id: string): Promise<ConnectConnection> {
+    this.assertEnabled();
+    return this.owned(actor, id);
+  }
+
+  /**
+   * Deliver one queued event: the body built when it was queued (immutable, its original id), signed now with
+   * the connection's active key (a fresh signature on every attempt, HOST_SYNC.md), through the pinned
+   * destination. Throws on transport and security failures; returns the peer's status otherwise.
+   */
+  async deliverSyncEvent(c: ConnectConnection, eventId: string, body: Buffer): Promise<{ status: number; code: string | null }> {
+    const key = await this.store.activeKey(c.id);
+    const eps = (c.remoteEndpoints ?? {}) as Record<string, string>;
+    if (!eps.events || !c.remoteConnectionId || !c.remoteInstallationId) throw cerr('not_found', 'the peer has no events endpoint', 404);
+    const app = await this.ourApp();
+    const headers = signEvent(key, { connectionId: c.remoteConnectionId, eventId, sender: app.installation_id, receiver: c.remoteInstallationId, body });
+    const res = await this.request(c, 'POST', eps.events, { ...headers, 'Content-Type': 'application/json' }, body.toString('utf8'));
+    return { status: res.status, code: res.status >= 300 ? ConnectService.peerCode(res) : null };
+  }
+
+  /** A security failure seen while delivering blocks the connection exactly as the connection test does; it never retries by itself. */
+  async securityBlock(c: ConnectConnection, code: string, evidence: Record<string, unknown>): Promise<void> {
+    const now = new Date();
+    const n = await this.prisma.connectConnection.updateMany({
+      where: { id: c.id, tenantId: c.tenantId, state: { in: ['active', 'testing', 'suspended'] } },
+      data: { state: 'security_blocked', securityEvidence: json(sanitizeEvidence(evidence)), tokensNotBefore: now, lastErrorCode: code, lastErrorAt: now, version: { increment: 1 } },
+    });
+    if (n.count !== 1) return;
+    if (code === 'destination_changed') await this.blockDestination(c.id, evidence);
+    await this.store.auditLog('CONNECT_CONNECTION_CHANGED', { tenantId: c.tenantId, connectionId: c.id, op: 'security_blocked', meta: { code } });
   }
 
   // ── peer keys (endorsed JWKS, PROTOCOL.md §6.4) ─────────────────────────────

@@ -13,6 +13,7 @@ import { ConnectService } from './connect.service';
 import { pairingPepper } from './connect-env';
 import { ACCEPTED_EVENTS } from './connect-catalog';
 import { cerr } from './connect-errors';
+import { ConnectSyncService } from './connect-sync.service';
 
 /**
  * The inbound half of agit8or-connect/1 and Quick Connect 1.1 (0.271, §274).
@@ -44,7 +45,7 @@ export class ConnectInboundService {
   /** Folded, per-process refusal counts (never a chain-audited row per unauthenticated refusal: §1.6). */
   readonly refusals = new Map<string, number>();
 
-  constructor(private readonly prisma: PrismaService, private readonly store: ConnectStore, private readonly connect: ConnectService) {}
+  constructor(private readonly prisma: PrismaService, private readonly store: ConnectStore, private readonly connect: ConnectService, private readonly sync: ConnectSyncService) {}
 
   private refuse(reason: string): ConnectError {
     this.refusals.set(reason, (this.refusals.get(reason) ?? 0) + 1);
@@ -263,7 +264,7 @@ export class ConnectInboundService {
   async capabilities(source: string | undefined, headers: Record<string, string | string[] | undefined>) {
     const { c, scopes } = await this.resource(source, headers, 'GET', this.connect.endpoints().capabilities);
     if (!scopes.includes('connection:read')) throw cerr('insufficient_scope', '', 403);
-    return { connection_id: c.id, scopes: c.inboundScopes, events: ACCEPTED_EVENTS, tenant_grants: [] };
+    return { connection_id: c.id, scopes: c.inboundScopes, events: [...ACCEPTED_EVENTS, ...this.sync.inboundTypes(c)], tenant_grants: [] };
   }
 
   async test(source: string | undefined, headers: Record<string, string | string[] | undefined>) {
@@ -303,6 +304,13 @@ export class ConnectInboundService {
     if (!env || typeof env !== 'object' || env.id !== eventId || env.sender !== c.remoteInstallationId) throw cerr('invalid_request', 'envelope does not match its headers');
     if (env.origin === app.installation_id || (typeof env.hops === 'number' && env.hops >= 4)) return { status: 'ignored_loop' };
     const type = String(env.type ?? '');
+    // 0.272 (§275, K2): a tenant event on a route this connection negotiated and a registered profile handles goes to
+    // the sync engine (grant, prepareSync, applySync in one transaction). K2 registers no domain profile, so on a real
+    // connection there is none and everything below still applies.
+    if (!ACCEPTED_EVENTS.includes(type) && typeof env.tenant === 'string' && env.tenant !== '' && this.sync.accepts(c, type)) {
+      await this.prisma.connectConnection.update({ where: { id: c.id }, data: { lastInboundAt: new Date() } });
+      return this.sync.receive(c, env, eventId);
+    }
     // K1 accepts connection-level events only. A tenant event (or any other type) is refused and never acted on.
     if (!ACCEPTED_EVENTS.includes(type) || (env.tenant !== '' && env.tenant !== undefined && env.tenant !== null)) {
       await this.store.auditLog('CONNECT_EVENT_RECEIVED', { tenantId: c.tenantId, connectionId: c.id, op: 'event_refused', meta: { type: type.slice(0, 64), error_code: 'event_type_not_allowed' } });

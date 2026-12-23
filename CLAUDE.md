@@ -467,8 +467,10 @@ Rules from those sections that apply to every session, wherever you are working:
 - **Never set these in production**: `STALE_SWEEP=off`, `SNAPSHOT_SWEEP=off`,
   `SSO_SESSION_SWEEP=off` (§72), `TERMINAL_SWEEP=off` (§87),
   `ACTION_RETRY_SWEEP=off` (§110), `SESSION_RECORDING_SWEEP=off` (§265:
-  recordings would never expire) and `NETWORK_MONITOR_SWEEP=off` (§273: no
-  network monitor would ever be checked again). `MSA_GRANTS=on` stays off in
+  recordings would never expire), `NETWORK_MONITOR_SWEEP=off` (§273: no
+  network monitor would ever be checked again) and
+  `CONNECT_SYNC_SWEEP=off` (§275), with which no Agit8or Connect event would
+  be delivered and no scheduled preview run. `MSA_GRANTS=on` stays off in
   production (§81–§83).
 - **Never point a test at a real outside service**: an AI provider, a PSA, a
   warranty vendor, a vulnerability feed, an MDM provider or a real ClientSt0r.

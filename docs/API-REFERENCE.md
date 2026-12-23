@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1050** of them across
+integration, under `/api/integration/v1`). There are **1053** of them across
 **176** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -467,8 +467,11 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/connect/connections/:id/quick-connect` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/reject` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/resume` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/retry-failed` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/revoke` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/rotate-keys` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/sync-issues/:issueId/review` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/sync-now` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/test` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/verify-identity` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/invitations` | Platform Admin, throttled | — |

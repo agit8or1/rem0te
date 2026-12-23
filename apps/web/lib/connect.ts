@@ -34,6 +34,18 @@ export interface ConnectionDetail extends ConnectionSummary {
   sourceRules: { net: string; purpose: string; private: boolean; expiresAt: string | null }[];
   history: { action: string; at: string; actorId: string | null; op: string | null }[];
   allowedActions: string[];
+  /** 0.272 (§275, K2): the sync engine on this connection, or null when it cannot work here (nothing is drawn). */
+  sync: SyncSummary | null;
+}
+export interface SyncSummary {
+  routes: { direction: 'in' | 'out'; type: string; profile: string }[];
+  grants: number;
+  queue: { pending: number; delivered: number; dead: number; cancelled: number };
+  failed: { eventId: string; type: string; attempts: number; lastError: string | null; createdAt: number }[];
+  issues: { id: string; kind: 'conflict' | 'quarantined'; type: string; revision: number | null; errorCode: string | null; createdAt: string }[];
+  lastSyncAt: string | null; lastDeliveryAt: string | null; lastReceiptAt: string | null; lastReconcileAt: string | null; nextReconcileAt: string | null;
+  circuit: 'closed' | 'open' | 'half_open'; nextProbeAt: string | null; overflowAt: string | null; overflowCount: number; queueCap: number;
+  cadence: { healthSeconds: number; inventorySeconds: number; reconcileSeconds: number };
 }
 export interface InvitationReview {
   initiatorBase: string; initiatorOrigin: string; claimedInstallationId: string; claimedApp: { type: string; displayName: string; version: string };
@@ -55,16 +67,19 @@ export const connectApi = {
   decide: (b: { invitation: string; state: string; name: string; approve: boolean }) => api.post<R<{ redirect: string; connectionId?: string }>>('/admin/connect/quick-connect/decide', b),
   invite: (b: { name: string; peerEgress: string[] }) => api.post<R<{ code: string; expiresAt: string; discoveryUrl: string; installationId: string }>>('/admin/connect/invitations', b),
   action: (id: string, action: string, body: Record<string, unknown> = {}) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/${action}`, body),
+  reviewIssue: (id: string, issueId: string) => api.post<R<ConnectionDetail>>(`/admin/connect/connections/${enc(id)}/sync-issues/${enc(issueId)}/review`, {}),
 };
 
 /** The action names the server uses, and the route each posts to. */
 export const ACTION_ROUTE: Record<string, string> = {
   check_status: 'check-status', verify_identity: 'verify-identity', approve: 'grant', reject: 'reject', test: 'test', activate: 'activate',
   pause: 'pause', resume: 'resume', rotate_keys: 'rotate-keys', disconnect: 'disconnect', revoke: 'revoke',
+  sync_now: 'sync-now', retry_failed: 'retry-failed',
 };
 export const ACTION_LABEL: Record<string, string> = {
   check_status: 'Check approval', verify_identity: 'Verify identity', approve: 'Approve', reject: 'Reject', test: 'Test connection',
   activate: 'Test and activate', pause: 'Pause', resume: 'Resume', rotate_keys: 'Rotate keys', disconnect: 'Disconnect', revoke: 'Revoke',
+  sync_now: 'Sync now', retry_failed: 'Retry failed',
 };
 
 export function statusTone(status: string): Tone {
@@ -92,4 +107,13 @@ export const AUDIT_OP: Record<string, string> = {
   activated: 'Activated', activation_refused: 'Activation refused (test failed)', paused: 'Paused', resumed: 'Resumed', rotated: 'Keys rotated',
   rotation_failed: 'Key rotation failed', revoked: 'Revoked', security_blocked: 'Security blocked', token_issued: 'Token issued', token_denied: 'Token refused',
   peer_keys_refreshed: 'Peer keys refreshed', event_accepted: 'Event received', event_refused: 'Event refused',
+  sync_now: 'Sync requested', redrive: 'Failed deliveries retried', conflict_recorded: 'Conflict recorded for review', quarantined: 'Received change not applied (quarantined)',
+  issue_reviewed: 'Review item marked reviewed',
 };
+
+/** Words for a sync review item and a delivery error (the server sends codes, never payloads). */
+export const ISSUE_WORD: Record<string, string> = { conflict: 'Conflict', quarantined: 'Not applied' };
+export const ISSUE_CODE_WORD: Record<string, string> = {
+  event_id_reused: 'The other side reused an event id for different content.', apply_failed: 'Applying the change failed; nothing was changed.',
+};
+export const CIRCUIT_WORD: Record<string, string> = { closed: 'Delivering', open: 'Waiting to retry (the other side was not reached)', half_open: 'Trying again' };

@@ -5,6 +5,77 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.272.0] — 2026-12-22 · *Cadence*
+
+**Agit8or Connect sync engine, release K2 of the Connect programme (§275).** The engine every later Connect release builds on: the kit's `integration/sync.sql` migrated, the SDK's `prepareSync`/`applySync` (PostgreSQL) for every inbound tenant event, the SDK's PostgreSQL event queue and rate limiter, a transactional outbox, durable receipts, a delivery worker in every API process, dead letters with an audited Retry Failed, reconciliation, backpressure and the Synchronization controls on a connection's page. **K2 ships no domain profile** (customer-directory/1 is K3, rem0te-clientst0r/1 is K4): on a real connection nothing is offered, queued or drawn. Everything is proven with a test-only synthetic profile against synthetic loopback hubs; no live ClientSt0r has exchanged a change with it.
+
+**Why.** Directive §9 (2026-12-22): Postgres migrations for `integration/sync.sql`, `prepareSync`/`applySync` with the postgres dialect and the upstream adapters, a transactional outbox, durable receipts, background workers safe across instances, per-customer revisions, per-connection state, idempotency, conflicts, loop prevention, backoff with jitter, dead letters, manual retry, restart recovery, reconciliation, rate limits, backpressure, and standalone operation during a hub outage. K3 and K4 need all of it before they can send a customer or an alert.
+
+**What it is built from (not beside).** Upstream `HOST_SYNC.md` (transaction boundaries), `PROTOCOL.md` §8–§12, `AUTO_RECONNECT.md`, `CONNECTION_HEALTH.md`, at the pinned `34da9982e3990275e0b738a4558086252b5474b1` (a fresh clone, HEAD verified; the vendored `sync.ts`, `outbox.ts`, `pg-outbox.ts`, `postgres.ts`, `stores.ts`, `audit.ts`, `approvals.ts` and `sync.sql` are byte-identical to it). The vendor tree is unchanged.
+
+- `prepareSync`/`applySync(…, 'postgres', …)` on one host transaction for every inbound tenant event.
+- `PostgresEventQueue` (leases with `FOR UPDATE SKIP LOCKED`, creation-order drain, unreached attempts not counted, dead letters, requeue with the original id, cancel without delete) and `PostgresRateLimitStore`.
+- They run over the API's own Prisma connections (`connect-sync-pg.ts`): rem0te has no `pg` driver and adds none. An SDK transaction is a Prisma interactive transaction (READ COMMITTED, as the SDK asks), or a savepoint inside a transaction the caller already holds, which is how the outbox and the revocation share the caller's transaction.
+- Not used, on purpose: the SDK's `PostgresAuditLog` (Connect audit stays on rem0te's sealed ActivityLog through `redactAudit`, K1's decision) and `PostgresActionApprovalStore` (no inbound event may ask for an action, directive §10).
+
+**What it does.**
+
+- **Transactional outbox** (`ConnectSyncOutbox.publish(tx, …)`). The caller's business write, the object's next source revision (one sequence per object and schema across event names), the customer's revision and one queue row per approved destination commit together or not at all. The same data again is `unchanged`: no revision, no event. Sender validation is the catalog's exact check, then a credential refusal (members named like a password, secret, token, key or RustDesk id; values shaped like a JWT, a PEM key or a sealed envelope). Bodies are sealed (`a8cq1`, AES-256-GCM under a key derived from `CONNECT_MASTER_KEY`, bound to the event id and connection). **It never blocks local work:** it runs in its own savepoint and answers `unavailable` instead of throwing; Connect off, a paused or offline hub, a full queue or an engine error leave the business write committed.
+- **Receiving.** A tenant event whose type this connection negotiated and a registered profile handles goes to the engine; everything else is refused as in K1. In one transaction: the connection and the grant are locked `FOR SHARE` and the binding is built from them only; `prepareSync`; `applySync` with the profile's write on the same connection; the receipt and cursor get their owner; a conflict is recorded. Acknowledged only after COMMIT.
+  - Duplicate, stale and unchanged are successful no-ops.
+  - Equal revision with different data is a conflict recorded for review (digests only), with the domain unchanged.
+  - A reused event id is `409`; a handler failure rolls the write, receipt and cursor back together and answers `503`. Both are quarantined after the rollback.
+  - An ungranted tenant is `403 tenant_not_granted`; more than `CONNECT_SYNC_INBOUND_PER_MINUTE` is `429`.
+- **Delivery.** Every API process runs the worker (`CONNECT_SYNC_TICK_SECONDS`, 5). Before every send it re-reads the connection (active), the grant (active, the type granted), `events:publish` and the negotiated route; anything else stops or dead-letters the event unsent. Each attempt gets a fresh signature.
+  - Unreached (DNS, TCP, TLS): nothing is spent; the connection's circuit opens on the 10 s → 15 min ladder with ±20 % CSPRNG jitter and probes with one event.
+  - Reached and failed: backoff 30 s doubling to 1 h with jitter. A permanent status, 12 reached attempts or 7 days makes a dead letter.
+  - A security failure blocks the connection as the connection test does.
+  - Pause stops delivery at once (changes keep queuing). Revocation cancels every queued event (kept) and makes every grant inactive in the revocation's own transaction.
+- **Schedules and reconciliation.** Alerts and customer changes are sent as they happen; health every 5 minutes, inventory every 15 minutes, a full reconciliation every 24 hours and on Sync Now. Each job is a compare-and-set on the connection's `ConnectSyncState`, so one process runs it. Full reconciliation reads the profile's authoritative snapshot, gives a changed object its next revision for every destination and re-sends an unchanged one to this connection at its current revision (the hub answers `unchanged`). Absence is never deletion and silence never recovery.
+- **Backpressure and catch-up.** Each connection's queue stops at `CONNECT_SYNC_QUEUE_CAP` (10 000); the local write still commits. A grant's `syncedRevision` stays behind its customer's revision, and once the queue is under half the cap, catch-up sends what changed since from the snapshot and closes the gap.
+- **Loop prevention.** A change caused by an inbound event is published with its origin connection and never sent back to it. Reconciliation never re-sends an object to the connection that last gave it. K1's envelope guard (`origin`, `hops`) still applies.
+- **Restart recovery.** Queue, leases, cursors, receipts, schedules and circuits are all rows: a restarted or second API process resumes from them.
+- **Tenants.** Every queue row's `owner_tenant` is set by the database from its connection (a writer cannot choose it), and its id, connection, owner, tenant, type and body never change. A receipt or cursor cannot be committed without its owning connection (deferred constraint triggers). Grants, sync state, review items, source and customer revisions must all belong to one operator tenant, enforced by triggers. Every console route goes through K1's tenant-scoped lookup.
+- **Console** (a connection's page). A **Synchronization** card: last synchronization, last delivery, last change received, last full reconciliation, delivery state, queue depth and limit, failed deliveries with their last error, the conflicts and not-applied review list with **Mark reviewed**, and the schedule in words. **Sync now** appears only on an active connection with a route to send and a granted customer; **Retry failed** only when a delivery failed. Retry failed asks first and requeues with the original ids, writing its audit row in the same transaction. With nothing to synchronize (every real connection in K2) none of it is drawn.
+- **The seam for K3/K4.** `registerSyncProfile({ id, outbound: type → cadence, inbound: type → handler(tx, change, ctx), snapshot })`. A real profile must be in the trusted catalog with a kit-candidate extension. A route is usable where the catalog, the negotiated extension, `host.json`'s candidate routes and a handler agree. Grants are `ConnectTenantGrant` rows (customer ↔ the hub's tenant id, events each way), which K3's directory import will create. `ctx.publish` is how a handler publishes its own consequences without echo.
+
+**Directive §10.** A received change is applied as data and never starts anything on a computer. The sync files name no action, script, patch, remote-access, policy or device-control service, and K1's import rule covers every file under `src/connect`.
+
+**Data.** Migration `0219_connect_sync_engine`, additive:
+
+- `connect_sync_receipt` and `connect_sync_cursor` (sync.sql, plus owner columns);
+- `connect_event_queue`, `connect_event_seq` and `connect_ratelimit` (the SDK's tables, plus `owner_tenant`);
+- `ConnectTenantGrant`, `ConnectSyncState`, `ConnectSyncSource`, `ConnectSyncCustomerRevision` and `ConnectSyncIssue`;
+- CHECK constraints and triggers as above, and the audit action `CONNECT_SYNC`.
+
+No backfill, no UPDATE, no DELETE.
+
+**Configuration.** `CONNECT_SYNC_HEALTH_SECONDS` (300), `CONNECT_SYNC_INVENTORY_SECONDS` (900), `CONNECT_SYNC_RECONCILE_SECONDS` (86 400), `CONNECT_SYNC_TICK_SECONDS` (5), `CONNECT_SYNC_RATE_PER_MINUTE` (600), `CONNECT_SYNC_INBOUND_PER_MINUTE` (1 200), `CONNECT_SYNC_QUEUE_CAP` (10 000), `CONNECT_SYNC_BATCH` (20), `CONNECT_SYNC_RETENTION_DAYS` (30; receipts are kept past the 8-day replay window). Each is bounded; out of range takes the default. **`CONNECT_SYNC_SWEEP=off` stops the worker and must never be set in production**: it is in §84's `OFF_SWITCHES` (high) and CLAUDE.md's never-in-production list, exported by `run-e2e.sh` and set by the browser suite. The test seams `CONNECT_SYNC_TEST_PROFILE` and `CONNECT_SYNC_TEST_FAST` are read only under `NODE_ENV=test`.
+
+**Pinned lists changed, disclosed.** No check's logic changed.
+
+- §84's `OFF_SWITCHES` gains `CONNECT_SYNC_SWEEP`.
+- CLAUDE.md's never-in-production list gains it.
+- `run-e2e.sh` exports it and runs `connect-sync`.
+- `e2e-ui.mjs` sets it, and turns on `CONNECT_SYNC_TEST_PROFILE` for its own API (NODE_ENV=test), so `connectSyncUi` can draw the card. K1's `connectUi` still proves that a connection with no route draws nothing.
+- `ConnectService.revokeNow` gains two statements inside its transaction; K1's §274 order check is unchanged and still passes.
+- K1's capabilities answer lists the inbound sync types a connection can use (none on a real one).
+
+**Tests.**
+
+- `unit-connect-sync.mjs` (CI): backoff and ladder bounds, cadences and bounds, the exact sweep switch, rate-limit reservations, idempotent hashing, the credential refusal, sealed bodies, loop prevention, the registration seam and its test gate, the catalog overlay, and `prepareSync`/`applySync` semantics on an in-memory store.
+- `e2e-connect-sync.mjs` (`run-e2e.sh`): two synthetic HTTPS hubs from the vendored SDK, two API processes on one scratch database, two operator tenants. It covers: the outbox committing and rolling back with the business write; unchanged, secret and schema refusals; an offline hub then recovery in order; a restart mid-queue; sixty events across two concurrent workers with no double delivery; the shared send and receive rate limits; applied, duplicate, unchanged, stale, conflict, reused id, rollback, ungranted, cross-connection; loop prevention; a dead letter and its audited redrive; a 503 retried with backoff; the live grant re-check; backpressure at the cap and catch-up; Sync Now; pause; revocation mid-queue; cross-tenant refusal in the console and the database; nothing secret in the log, audit or queue.
+- The browser suite's `connectSyncUi`, with axe.
+- **Results on this host:** `unit-connect-sync.mjs` 54/54; `unit-connect.mjs` 62/62; `unit-host-security.mjs` 145/145; `e2e-connect-sync.mjs` 71/71 and `e2e-connect.mjs` 115/115 (K1 regression; run one build earlier, before the grant-trigger and rate-reservation fixes, which it does not exercise) on scratch databases; the browser suite with `UI_SECTIONS=connect` (connectUi and connectSyncUi in four viewport/theme combinations, axe clean) 202 passed, 3 failed: the two whole-run checks (the page-view count for axe and the MSA_GRANTS route check) and the partial-run marker, which a sectioned run fails by design. **NOT RUN:** the full browser suite, the whole `run-e2e.sh`, upstream's live conformance and `STAGING_CHECKS.md`, the upstream PostgreSQL load job, and any test against a live ClientSt0r.
+
+**Owner decisions (2026-12-23).** Queue bodies stay sealed under `CONNECT_MASTER_KEY` (AES-256-GCM under a key derived from it, event id and connection as associated data; bodies naming `CONNECT_MASTER_KEY_PREVIOUS` still open). A master-key rewrap job for queued bodies is a planned roadmap item, `connect.sync-queue-rewrap` (new, not started), beside K1's `connect.master-key-rewrap` for private keys. The queue cap stays 10 000 and is revisited after the load and soak test (`connect.sync-load-soak`, note updated). `CONNECT_SYNC_SWEEP=off` is on CLAUDE.md's never-in-production list.
+
+**Integration (stack-1234).** Written as 0.271.0 on K1 (then 0.268.0) and replayed onto 0.271.0: the version became 0.272.0, the migration `0208_connect_sync_engine` became `0219_connect_sync_engine`, §271 became §275, and K1's references moved with it (0.268 → 0.271, §270 → §274). CLAUDE.md's never-in-production list kept stack-1233's `SESSION_RECORDING_SWEEP` and `NETWORK_MONITOR_SWEEP` and gained `CONNECT_SYNC_SWEEP`; `run-e2e.sh` runs `connect-sync` after `connect`. One line of the connection page said "computer", which the console's terminology check (`check-terminology.mjs`, CI) refuses; it says "device" now. The queue's `open()` (`connect-sync-policy.ts`) deciphered AES-256-GCM without `authTagLength: 16`, which `unit-security-scans.mjs`'s 0.187 check (Semgrep `gcm-no-tag-length`) refuses: a tag cut short could be accepted. It fixes the length at 16 now, and `unit-connect-sync.mjs` checks that a 4-byte tag is refused.
+
+Roadmap: `connect.k2-sync-engine` (complete, automated), `connect.sync-transactional-outbox` (new, complete, automated), `connect.sync-inbound-receipts` (new, complete, automated), `connect.sync-delivery-worker` (new, complete, automated), `connect.sync-reconciliation` (new, complete, automated), `connect.sync-profile-seam` (new, complete, automated), `connect.sync-console` (new, complete, automated), `connect.sync-conflict-resolution` (new, planned), `connect.sync-load-soak` (new, planned), `connect.sync-queue-rewrap` (new, planned), `connect.scheduled-health-rotation` (note)
+
+---
+
 ## [0.271.0] — 2026-12-22 · *Handshake*
 
 **Agit8or Connect host foundation, release K1 of the Connect programme (§274).** Rem0te can now pair with ClientSt0r over Agit8or Connect (`agit8or-connect/1`, revision 1.1): Quick Connect in both roles, the pairing-code flow in both roles, per-connection Ed25519 keys sealed under a master key from api.env, DPoP-bound tokens, signed events, key rotation, pause, disconnect and immediate revocation, and **Settings → Integrations → Connected applications**. **Off by default** (`AGIT8OR_CONNECT=on` in api.env switches it on); with it off every Connect route answers 404 and the console draws nothing. No live ClientSt0r has paired with it: every test used synthetic loopback peers.

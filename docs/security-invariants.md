@@ -10139,6 +10139,66 @@ database); the upstream SDK's own tests and the conformance suite were run
 against the pinned commit.
 **No live ClientSt0r has paired with or called this host; every test used synthetic peers on loopback.**
 
+§275 (0.272) is the Agit8or Connect sync engine, release K2 of the Connect
+programme (`connect.k2-sync-engine` and the `connect.sync-*` items;
+`docs/connected-applications.md`, Synchronization). It is built on the
+vendored SDK, never beside it: the kit's `integration/sync.sql` is migrated
+column for column (0219), and every inbound tenant event goes through
+`prepareSync` and `applySync(…, 'postgres', …)` on one host transaction;
+the queue is the SDK's `PostgresEventQueue` (leases claimed with `FOR UPDATE
+SKIP LOCKED`, creation-order drain, unreached attempts not counted, dead
+letters, requeue with the original id, cancel without delete) and the
+budgets its `PostgresRateLimitStore`, both over the API's Prisma connections
+(`connect-sync-pg.ts`: a transaction per SDK transaction, or a savepoint of the
+caller's). **Transactional outbox.** `ConnectSyncOutbox.publish` writes the
+object's next source revision, the customer's revision and one queue row per
+approved destination in the caller's business transaction; it runs inside its
+own savepoint and never throws Connect's failures at the caller, so Connect
+off, a paused or offline peer, a full queue or an engine error never block
+local work. **Tenant ownership in every row.** A queue row's `owner_tenant`
+is set by the database from its connection (a writer cannot choose it), and
+its id, connection, owner, tenant, type and body never change; a receipt or
+cursor row without its owner and connection, or with an owner that is not its
+connection's tenant, cannot be committed (deferred constraint triggers); a
+grant's connection and customer, and a sync state, review item, source
+revision or customer revision, must belong to the same operator tenant; every
+host query names the tenant. **No secrets.** A queued body is the `a8cq1`
+AES-256-GCM envelope under a key derived from `CONNECT_MASTER_KEY`, bound to
+its event id and connection (the database refuses anything else); a payload
+with a member named like a credential or a value shaped like one is refused
+before queuing, after the catalog's exact sender validation; receipts,
+cursors and the review list keep digests only; audit rows (`CONNECT_SYNC`)
+hold codes and counts. **Live re-check and revocation.** Before every send the
+worker re-reads the connection (active), the grant (active, the event type
+granted), the scope (`events:publish` granted by the peer) and the negotiated
+route; anything else stops or dead-letters the event unsent. Revocation
+cancels every queued event and makes every grant inactive in the same
+transaction as the revocation itself; pause stops delivery at once.
+**Receiving.** The binding is built only from the connection and grant rows
+locked in the event's own transaction; a tenant not granted on that connection
+is `403 tenant_not_granted`; duplicate, stale and unchanged are successful
+no-ops; an equal revision with different data is recorded for review and the
+domain left unchanged; a reused event id is `409` and quarantined after
+rollback; a handler failure rolls back the write, receipt and cursor together
+(`503`, quarantined). **Loop prevention.** A change caused by an inbound event
+is published with its origin connection and is never sent back to it, and
+reconciliation does not re-send an object to the connection that last gave it.
+**§10 of the owner's directive.** A received change is applied as data; the
+profile seam has no path to actions, scripts, patching, remote access,
+policies or device control (nothing under `src/connect` imports them).
+**Registration.** A profile must be in the trusted catalog with an extension
+the kit lists as a candidate, and a route is usable only where the catalog,
+the negotiated extension, the kit's candidate routes and a registered handler
+agree. K2 registers no domain profile. The synthetic test profile registers
+only when `NODE_ENV=test` and `CONNECT_SYNC_TEST_PROFILE=on`, as an overlay
+that never changes the trusted catalog. **The switch.** `CONNECT_SYNC_SWEEP=off`
+is exact, exported by `run-e2e.sh`, set by `e2e-ui.mjs`, listed in §84's
+`OFF_SWITCHES` and in CLAUDE.md's never-in-production list. Tested by
+`unit-connect-sync.mjs` (CI) and `e2e-connect-sync.mjs` (`run-e2e.sh`: two
+synthetic loopback hubs built from the SDK, two API processes on one scratch
+database), and the browser suite's `connectSyncUi`.
+**No live ClientSt0r has exchanged a synchronized change with this host; every test used the synthetic test profile and synthetic peers on loopback.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

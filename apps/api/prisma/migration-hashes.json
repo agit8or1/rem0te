@@ -749,6 +749,10 @@
     {
       "name": "0218_agit8or_connect_host",
       "sha256": "0bfcea6651e17e006c542393232ad7ed0a4c764e57162453767264f6ea5ceec9"
+    },
+    {
+      "name": "0219_connect_sync_engine",
+      "sha256": "c5b8946faf20aa0d8cd304c386acf7df9857512df7cc91100407bc48e86f9c6f"
     }
   ]
 }

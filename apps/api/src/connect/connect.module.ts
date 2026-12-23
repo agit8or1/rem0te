@@ -6,6 +6,8 @@ import { ConnectService } from './connect.service';
 import { ConnectStore } from './connect-store.service';
 import { trustedCatalog } from './connect-catalog';
 import { connectEnabled, publicBase } from './connect-env';
+import { ConnectSyncService } from './connect-sync.service';
+import { registerTestProfileIfEnabled } from './connect-sync-test-profile';
 
 /**
  * Agit8or Connect host (0.271, §274, K1). Off unless AGIT8OR_CONNECT=on in
@@ -15,12 +17,13 @@ import { connectEnabled, publicBase } from './connect-env';
  */
 @Module({
   controllers: [ConnectAdminController, ConnectPublicController],
-  providers: [ConnectService, ConnectInboundService, ConnectStore],
+  providers: [ConnectService, ConnectInboundService, ConnectStore, ConnectSyncService],
+  exports: [ConnectSyncService],
 })
 export class ConnectModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Connect');
   private timer: NodeJS.Timeout | null = null;
-  constructor(private readonly inbound: ConnectInboundService) {}
+  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService) {}
 
   onModuleInit() {
     if (!connectEnabled()) return;
@@ -31,6 +34,10 @@ export class ConnectModule implements OnModuleInit, OnModuleDestroy {
     // Expired single-use values, temporary pairing rules and Quick Connect grants; only ever removes access.
     this.timer = setInterval(() => { this.inbound.sweep().catch((e: Error) => this.logger.warn(`connect sweep: ${e.name}`)); }, 60_000);
     this.timer.unref();
+    // 0.272 (§275, K2): the sync engine. K2 registers no domain profile; the synthetic one only in a test process
+    // (NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on). The worker stops with CONNECT_SYNC_SWEEP=off (tests only).
+    if (registerTestProfileIfEnabled()) this.logger.warn('Agit8or Connect: the synthetic TEST sync profile is registered (NODE_ENV=test)');
+    this.sync.start();
   }
 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }

@@ -10010,7 +10010,7 @@
       "title": "Scheduled Connect health checks, reconnect ladder and 90-day key rotation",
       "implementation": "not_started",
       "testing": "none",
-      "note": "0.271 records nextRotationAt and health from manual tests only; no scheduler runs health checks every 60 s, the reconnect circuit or scheduled rotation (CONNECTION_HEALTH.md §4, AUTO_RECONNECT.md, PROTOCOL.md §11). With K2's workers."
+      "note": "0.271 records nextRotationAt and health from manual tests only; no scheduler runs health checks every 60 s, the reconnect circuit or scheduled rotation (CONNECTION_HEALTH.md §4, AUTO_RECONNECT.md, PROTOCOL.md §11). With K2's workers. 0.272: the sync worker has a per-connection delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker); scheduled connection health checks every 60 s and scheduled key rotation are still not built."
     },
     {
       "area": "clientst0r-integration",
@@ -10048,9 +10048,139 @@
       "readiness": "none",
       "id": "connect.k2-sync-engine",
       "title": "Connect sync engine (K2): sync.sql, transactional outbox, durable receipts, workers, dead letters, reconciliation",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Built in 0.272 (§275, migration 0219): integration/sync.sql migrated column for column with owner columns checked at COMMIT; the SDK's prepareSync/applySync (postgres) for every inbound tenant event in one host transaction; the SDK's PostgresEventQueue (SKIP LOCKED leases) and PostgresRateLimitStore over the API's Prisma connections; a transactional outbox (ConnectSyncOutbox) in the caller's transaction and savepoint; a worker in every API process with the reconnect ladder, backoff with jitter, dead letters and an audited redrive; schedules (health 5 min, inventory 15 min, reconciliation 24 h) by compare-and-set; catch-up after backpressure; the registration seam for K3/K4 profiles. K2 ships no domain profile; e2e-connect-sync.mjs proves it with the test-only synthetic profile, two synthetic hubs and two API processes on a scratch database. Readiness none: no live ClientSt0r (NOT RUN).",
+      "release": "0.272.0",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "connect.sync-transactional-outbox",
+      "title": "Connect transactional outbox: change, revision and sealed queue rows in one transaction, never blocking local work",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): ConnectSyncOutbox.publish in the caller's transaction, inside its own savepoint; one revision sequence per object and schema, a per-customer revision, unchanged data not re-sent; catalog-exact sender validation and a credential refusal before queuing; bodies sealed (a8cq1, AES-256-GCM under CONNECT_MASTER_KEY, bound to event id and connection; the database refuses anything else); the queue cap applies backpressure without failing the local write. e2e-connect-sync.mjs: commit together, roll back together, unchanged, secret and schema refusals, cap.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-inbound-receipts",
+      "title": "Connect inbound receipts: prepareSync/applySync, no-op duplicates, conflicts for review, quarantine after rollback",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): tenant events on a negotiated, registered route go to the engine; the binding is built from the connection and grant rows locked FOR SHARE in the event's transaction; receipts and cursors carry their owner (deferred constraint triggers); equal revision with different data recorded in ConnectSyncIssue with digests, domain unchanged; a reused id 409 and a handler failure 503, both quarantined; inbound rate limit 429. Cursors survive a restart (e2e).",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-delivery-worker",
+      "title": "Connect delivery worker: multi-instance leases, live grant re-check, backoff, dead letters, audited Retry Failed",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): every API process delivers; the SDK queue's FOR UPDATE SKIP LOCKED leases; before each send the connection, grant, scope and route are re-read; unreached attempts spend nothing (circuit on 10 s–15 min, ±20 % CSPRNG jitter); reached failures back off 30 s doubling to 1 h; permanent statuses, 12 reached attempts or 7 days make a dead letter; Retry Failed requeues with the original id and writes the audit row in the same transaction; pause stops at once; revocation cancels the queue in its own transaction; a security failure blocks the connection. e2e: offline then recovery in order, restart mid-queue, two API processes with no double delivery, shared rate limit.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-reconciliation",
+      "title": "Connect schedules and reconciliation: health 5 min, inventory 15 min, full 24 h and Sync Now from snapshots",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.272 (§275): per-connection jobs claimed by compare-and-set on ConnectSyncState (one process runs each); full reconciliation re-sends every object at its current revision to that connection (the peer answers unchanged) and never to the connection that last gave it; catch-up closes a grant's revision gap after backpressure from the snapshot; absence is never deletion. Cadences configurable within bounds (CONNECT_SYNC_*). Health and inventory snapshots are exercised only through the synthetic profile's inventory cadence; K4/K5 supply the real snapshots.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-profile-seam",
+      "title": "Connect sync profile registration seam for K3/K4, with a test-only synthetic profile",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
+      ],
+      "note": "0.272 (§275): registerSyncProfile({ id, outbound: type → cadence, inbound: type → handler(tx, change, ctx), snapshot }) — a real profile must be in the trusted catalog with a kit-candidate extension; usable routes are catalog ∩ negotiated ∩ host.json candidate routes ∩ handlers. The synthetic profile (rem0te-sync-test/1) registers only under NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on as an overlay; K2 registers no domain profile, so on a real connection nothing is offered.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-console",
+      "title": "Connection page synchronization: queue depth, failed deliveries, conflicts, Sync Now and Retry Failed",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
+      ],
+      "note": "0.272 (§275): drawn only when the server sends a sync section (a usable route, or queue/review history); Sync now only on an active connection with a route to send and a grant; Retry failed only with a dead letter (asks first); Mark reviewed on review items. e2e-ui.mjs connectSyncUi with axe; K1's connectUi still finds nothing drawn on a connection without a route. Mapped businesses and devices arrive with K3/K4.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.272.0"
+    },
+    {
+      "id": "connect.sync-conflict-resolution",
+      "title": "Resolve a Connect sync conflict in the domain (keep local, take remote) per profile",
       "implementation": "not_started",
       "testing": "none",
-      "note": "Directive §9. The kit's sync.sql is vendored (apps/api/src/connect/vendor/agit8or-connect/sync.sql) but not migrated in 0.271."
+      "note": "0.272 records conflicts for review (digests only) and lets an administrator mark them reviewed; choosing a side and applying it is profile-specific and arrives with K3 (customer-directory/1 name authority) and K4.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "title": "Connect sync engine under load: a full queue, thousands of objects and a long soak on PostgreSQL",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.272's e2e drives tens of events (60 concurrent across two workers, a 25-event cap). No load or soak test at the 10 000-event cap or with thousands of objects has run, and the upstream PostgreSQL load job was NOT RUN. The owner's decision (2026-12-23): the queue cap stays 10 000 (CONNECT_SYNC_QUEUE_CAP) and is revisited after this load and soak test.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "id": "connect.sync-queue-rewrap",
+      "title": "Rewrap sealed Connect queue bodies after a master key change",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Planned at the owner's request (2026-12-23). 0.272 seals every queued event body (connect_event_queue.body, a8cq1) under a key derived from CONNECT_MASTER_KEY and opens bodies that name CONNECT_MASTER_KEY_PREVIOUS, but no job re-seals queued bodies under the current key, so the previous key cannot be retired while old events are queued. Separate from connect.master-key-rewrap (the connections' private keys).",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
     },
     {
       "area": "clientst0r-integration",

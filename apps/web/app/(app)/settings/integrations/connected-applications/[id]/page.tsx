@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { useConfirm } from '@/components/providers/confirm-provider';
-import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, STEP_TONE, STEP_WORD, connectApi, sasLabel, statusTone, type ConnectionDetail } from '@/lib/connect';
+import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, ISSUE_WORD, STEP_TONE, STEP_WORD, connectApi, sasLabel, statusTone, type ConnectionDetail, type SyncSummary } from '@/lib/connect';
 
 /**
  * One connected application (0.271, §274): status, last successful
@@ -25,13 +25,19 @@ import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, STEP_TONE, STEP_WORD, connectApi,
  * Connection, Pause, Resume, Rotate Keys, Disconnect, Revoke; pairing and
  * approval while it is being set up). Every fact and every button is the
  * server's; opening this page never contacts the other installation.
+ *
+ * 0.272 (§275, K2): the Synchronization card (last synchronization, queue
+ * depth, failed deliveries, the conflicts review list) and Sync now / Retry
+ * failed, drawn only when the server sends a sync section (a route this
+ * connection can use, or history) and only the controls it allows.
  */
 const DESTRUCTIVE = new Set(['revoke', 'disconnect', 'reject']);
 const CONFIRM_TEXT: Record<string, string> = {
   revoke: 'Revoking stops this connection at once: its keys are wiped and every call from the other side is refused. Its history is kept. It cannot be undone; pairing again creates a new connection.',
   disconnect: 'This server tells the other installation (best effort) and then revokes the connection: its keys are wiped and every call is refused. Its history is kept.',
   reject: 'The pairing request is declined and its keys are wiped.',
-  pause: 'Pausing refuses tokens and calls from the other side, including tokens already issued, until you resume.',
+  pause: 'Pausing refuses tokens and calls from the other side, including tokens already issued, until you resume. Changes keep queuing here and are sent after Resume.',
+  retry_failed: 'Every failed delivery is queued again with its original id (the other side ignores one it already has). The retry is recorded in the audit log.',
   rotate_keys: 'A new key is made and proven with the other installation before it replaces the current one, which stays valid for 24 hours.',
 };
 
@@ -55,16 +61,18 @@ function Detail({ c }: { c: ConnectionDetail }) {
     mutationFn: ({ action, body }: { action: string; body?: Record<string, unknown> }) => connectApi.action(c.id, ACTION_ROUTE[action], body ?? {}).then((r) => r.data.data),
     onSuccess: (d) => {
       setError(null);
-      const res = d as { passed?: boolean; status?: string };
-      setNote(res?.passed === true ? 'The connection test passed.' : res?.passed === false ? 'The connection test did not pass: see the diagnostics below.' : res?.status === 'pending' ? 'The other administrator has not decided yet.' : null);
+      const res = d as { passed?: boolean; status?: string; requeued?: number };
+      setNote(res?.passed === true ? 'The connection test passed.' : res?.passed === false ? 'The connection test did not pass: see the diagnostics below.' : res?.status === 'pending' ? 'The other administrator has not decided yet.'
+        : typeof res?.requeued === 'number' ? `${res.requeued} failed ${res.requeued === 1 ? 'delivery was' : 'deliveries were'} queued again.` : null);
       refresh();
     },
     onError: (e) => { setNote(null); setError(apiError(e).message); refresh(); },
   });
-  const simple = ['check_status', 'test', 'activate', 'pause', 'resume', 'rotate_keys', 'disconnect', 'revoke', 'reject'].filter((a) => c.allowedActions.includes(a));
+  const simple = ['check_status', 'test', 'activate', 'sync_now', 'retry_failed', 'pause', 'resume', 'rotate_keys', 'disconnect', 'revoke', 'reject'].filter((a) => c.allowedActions.includes(a));
   const doAction = async (a: string) => {
     if (CONFIRM_TEXT[a] && !(await ask({ title: `${ACTION_LABEL[a]} “${c.name}”?`, description: CONFIRM_TEXT[a], confirmLabel: ACTION_LABEL[a], destructive: DESTRUCTIVE.has(a) }))) return;
     run.mutate({ action: a });
+    if (a === 'sync_now') setNote('A full synchronization was requested; it runs in the background.');
   };
   const neg = Object.entries(c.negotiatedExtensions ?? {});
   return (
@@ -106,6 +114,8 @@ function Detail({ c }: { c: ConnectionDetail }) {
       )}
       {note && <p className="text-sm" role="status" data-testid="connect-note">{note}</p>}
       {error && <p className="text-sm text-status-critical" role="alert" data-testid="connect-error">{error}</p>}
+
+      {c.sync && <Sync c={c} s={c.sync} onDone={refresh} />}
 
       <Card data-testid="connect-details">
         <CardHeader><CardTitle className="text-sm">Connection</CardTitle></CardHeader>
@@ -161,6 +171,82 @@ function Detail({ c }: { c: ConnectionDetail }) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+const when = (v: string | null) => (v ? new Date(v).toLocaleString() : 'never');
+const every = (s: number) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+
+/** 0.272 (§275): the sync engine on this connection, in words; every number and control is the server's. */
+function Sync({ c, s, onDone }: { c: ConnectionDetail; s: SyncSummary; onDone: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const review = useMutation({
+    mutationFn: (issueId: string) => connectApi.reviewIssue(c.id, issueId),
+    onSuccess: () => { setError(null); onDone(); },
+    onError: (e) => setError(apiError(e).message),
+  });
+  const sends = s.routes.filter((r) => r.direction === 'out').map((r) => r.type);
+  const receives = s.routes.filter((r) => r.direction === 'in').map((r) => r.type);
+  return (
+    <Card data-testid="connect-sync">
+      <CardHeader><CardTitle className="text-sm">Synchronization</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[14rem_1fr]">
+          <Row k="Last synchronization" v={when(s.lastSyncAt)} />
+          <Row k="Last delivery to it" v={when(s.lastDeliveryAt)} />
+          <Row k="Last change received" v={when(s.lastReceiptAt)} />
+          <Row k="Last full reconciliation" v={when(s.lastReconcileAt)} />
+          <Row k="Delivery" v={CIRCUIT_WORD[s.circuit] + (s.circuit !== 'closed' && s.nextProbeAt ? `; next attempt ${new Date(s.nextProbeAt).toLocaleTimeString()}` : '')} />
+          <Row k="Queue depth" v={`${s.queue.pending} waiting (limit ${s.queueCap})`} />
+          <Row k="Failed deliveries" v={String(s.queue.dead)} />
+          <Row k="Customers granted" v={String(s.grants)} />
+          <Row k="Sends" v={sends.join(', ') || 'Nothing'} />
+          <Row k="Receives" v={receives.join(', ') || 'Nothing'} />
+          <Row k="Schedule" v={`health every ${every(s.cadence.healthSeconds)}, inventory every ${every(s.cadence.inventorySeconds)}, full reconciliation every ${every(s.cadence.reconcileSeconds)}; alerts and customer changes as they happen`} />
+        </dl>
+        {s.overflowAt && (
+          <p className="rounded-md border border-status-warning-base bg-status-warning-soft p-2" role="status" data-testid="connect-sync-overflow">
+            The queue reached its limit on {new Date(s.overflowAt).toLocaleString()}. Work here was not held up; the changes not queued are sent from the current state once the queue drains.
+          </p>
+        )}
+        {s.failed.length > 0 && (
+          <div data-testid="connect-sync-failed">
+            <h3 className="mb-1 font-medium">Failed deliveries</h3>
+            <ScrollRegion label="Failed deliveries" className="max-h-60 overflow-y-auto">
+              <ul className="divide-y">
+                {s.failed.map((f) => (
+                  <li key={f.eventId} className="flex flex-wrap gap-3 py-1.5">
+                    <span className="font-mono text-xs">{f.eventId.slice(0, 8)}…</span><span>{f.type}</span>
+                    <span className="text-muted-foreground">{f.attempts} {f.attempts === 1 ? 'attempt' : 'attempts'}{f.lastError ? `, last error ${f.lastError}` : ''}</span>
+                    <span className="text-muted-foreground">queued {new Date(f.createdAt * 1000).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            </ScrollRegion>
+          </div>
+        )}
+        <div data-testid="connect-sync-issues">
+          <h3 className="mb-1 font-medium">Conflicts and changes not applied</h3>
+          {s.issues.length === 0 ? <p className="text-muted-foreground">Nothing to review.</p> : (
+            <ScrollRegion label="Conflicts and changes not applied" className="max-h-60 overflow-y-auto">
+              <ul className="divide-y">
+                {s.issues.map((i) => (
+                  <li key={i.id} className="flex flex-wrap items-center gap-3 py-1.5">
+                    <StatusBadge tone={i.kind === 'conflict' ? 'warning' : 'critical'} label={ISSUE_WORD[i.kind] ?? i.kind} />
+                    <span>{i.type}{i.revision !== null ? `, revision ${i.revision}` : ''}</span>
+                    <span className="text-muted-foreground">{i.kind === 'conflict' ? 'Same revision, different data: nothing here was changed.' : (i.errorCode && ISSUE_CODE_WORD[i.errorCode]) ?? i.errorCode}</span>
+                    <span className="text-muted-foreground">{new Date(i.createdAt).toLocaleString()}</span>
+                    <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate(i.id)} aria-label={`Mark reviewed: ${ISSUE_WORD[i.kind] ?? i.kind} on ${i.type}`} data-testid="connect-sync-review">Mark reviewed</Button>
+                  </li>
+                ))}
+              </ul>
+            </ScrollRegion>
+          )}
+        </div>
+        {error && <p className="text-status-critical" role="alert">{error}</p>}
+        <p className="text-muted-foreground">A change received never starts anything on a device here.</p>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -8,6 +8,7 @@ import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decor
 import { RateLimit } from '../common/throttling';
 import { StepUpService } from '../auth/step-up.service';
 import { ConnectService, type ConnectActor } from './connect.service';
+import { ConnectSyncService } from './connect-sync.service';
 import { adminError } from './connect-errors';
 
 class AddDto {
@@ -39,6 +40,9 @@ class IdentityDto {
   @IsOptional() @IsBoolean() allowPrivate?: boolean;
   @IsOptional() @IsString() @MaxLength(20_000) caPem?: string;
 }
+class RetryDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) eventIds?: string[];
+}
 class ApproveDto {
   @IsBoolean() sasConfirmed!: boolean;
   @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) inboundScopes!: string[];
@@ -59,7 +63,7 @@ class ApproveDto {
 @Controller('admin/connect')
 @UseGuards(PlatformAdminGuard)
 export class ConnectAdminController {
-  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService) {}
+  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService) {}
 
   private static actor(a: ActorContext): ConnectActor { return { userId: a.userId, tenantId: a.tenantId }; }
   private static async run<T>(fn: () => Promise<T>): Promise<{ success: true; data: T }> {
@@ -79,7 +83,15 @@ export class ConnectAdminController {
   @Get('connections/:id')
   @NoStepUp()
   @Header('Cache-Control', 'no-store')
-  get(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.get(ConnectAdminController.actor(a), id)); }
+  get(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.detail(ConnectAdminController.actor(a), id)); }
+
+  /** K1's detail plus, from 0.272 (§275, K2), the sync section and its controls: null and none when sync cannot work here. */
+  private async detail(actor: ConnectActor, id: string) {
+    const d = await this.connect.get(actor, id);
+    const c = await this.connect.ownedConnection(actor, id);
+    const sync = await this.sync.summary(c);
+    return { ...d, sync, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
+  }
 
   @ObjectScope('platform', 'owner')
   @Post('connections')
@@ -202,6 +214,30 @@ export class ConnectAdminController {
   @NoStepUp()
   @HttpCode(200)
   disconnect(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.connect.disconnect(ConnectAdminController.actor(a), id)); }
+
+  // ── 0.272 (§275, K2): the sync engine's controls, offered only when they work (allowedActions) ──
+
+  @Post('connections/:id/sync-now')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  syncNow(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(async () => { await this.sync.syncNow(ConnectAdminController.actor(a), id); return this.detail(ConnectAdminController.actor(a), id); }); }
+
+  @Post('connections/:id/retry-failed')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  retryFailed(@Actor() a: ActorContext, @Param('id') id: string, @Body() b: RetryDto) {
+    return ConnectAdminController.run(async () => { const r = await this.sync.retryFailed(ConnectAdminController.actor(a), id, b.eventIds); return { requeued: r.requeued, connection: await this.detail(ConnectAdminController.actor(a), id) }; });
+  }
+
+  @Post('connections/:id/sync-issues/:issueId/review')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(30)
+  reviewIssue(@Actor() a: ActorContext, @Param('id') id: string, @Param('issueId') issueId: string) {
+    return ConnectAdminController.run(async () => { await this.sync.reviewIssue(ConnectAdminController.actor(a), id, issueId); return this.detail(ConnectAdminController.actor(a), id); });
+  }
 
   @Post('connections/:id/revoke')
   @NoStepUp()
