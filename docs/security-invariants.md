@@ -10322,6 +10322,87 @@ suites, and the browser suite's `connectTicketsUi`.
 **No live ClientSt0r has exchanged an alert, a device health or a ticket status with this host; every test used synthetic peers on loopback.**
 
 
+
+§278 (0.275) is Proxmox VE discovery (`pve.discovery`, `pve.cluster-model`;
+`docs/proxmox.md`). **Proxmox's own tools, fixed argv, their own exec
+site.** The Linux management worker reads a node with `pvesh`, `pvecm`,
+`ha-manager` and `ceph` from internal/pve's compiled-in absolute-path
+allowlist (`/usr/bin/pvesh`, `/usr/bin/pvecm`, `/usr/sbin/ha-manager`,
+`/usr/bin/ceph`, `/usr/sbin/qm`, `/usr/sbin/pct`), never internal/linuxpkg's
+(which §259 keeps free of every command runner, `pct` included). Every argv
+is one of `checkArgv`'s closed shapes, built from validated tokens (a node
+name is a DNS label, a VMID or CTID `^[1-9][0-9]{2,8}$`): `pvesh get` of five
+API paths only, `pvecm status`, `ha-manager status`, `ceph status --format
+json`; nothing that sets expected votes, removes a node, sets a Ceph flag,
+fences or runs a guest agent command can be built. internal/pve has one exec
+site, `ExecRunner.Run`, which checks the argv again first, runs with a forced
+environment that carries no proxy setting from the worker, and never uses a
+shell. **Signed, pinned, newer.** The discovery (`rem0te-pve-discovery/1`) is
+signed with the node's device key under its own prefix
+(`rem0te-device-pve-discovery-v1\n`, in `actions/device-result.ts` only) and
+posted to `POST /proxmox/discovery`, authenticated by the device secret and
+verified under the key the node's first signed Linux scan pinned; it must
+name the device that posts it and be newer than the last one from that node.
+Unknown is null and every safety rule refuses on it. Clusters, nodes and
+guests are stored per customer. Tested by Go unit tests over transcribed
+fixtures (`internal/pve`), `unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs`
+(`run-e2e.sh`, the worker's own code).
+**No real Proxmox VE node has been discovered, maintained or patched through this; every test is simulated.**
+
+§279 (0.275) is rolling Proxmox VE maintenance
+(`pve.rolling-maintenance`, `pve.two-node-refusal`). **One node per
+cluster.** A partial unique index allows one running or halted rollout per
+cluster; a node's step refuses while another node is in HA maintenance mode,
+so a node maintained by hand is seen too; and a Proxmox VE node's
+`linux.packages.install@1` or `download@1` is refused unless its cluster's
+rollout is at that node's install step (`proxmox/pve-gate.ts`), so no person
+starts a second node's maintenance by installing on it. A node is still never
+rebooted through `linux.reboot@1` (§263). **Safety first, twice.** Before
+each step the portal decides from the latest signed discovery, which must be
+newer than the previous step: quorate, quorum with the node's votes gone, no
+two-node cluster without a QDevice (refused with that reason), every other
+node online, HA quorum and no HA resource in error, fence or recovery, Ceph
+`HEALTH_OK` with every placement group active+clean, no migration running,
+no backup on the node, room on the other nodes for what moves; the node
+decides again from its own discovery when the step runs and changes nothing
+if any rule fails. The rules are one list in two languages, held to the same
+answers by `internal/pve/testdata/golden.json`. **Never direct, never
+past a failure.** `linux.pve.node.maintenance@1` and `linux.pve.node.reboot@1`
+are high risk and never signed in direct mode (the catalog's `neverDirect`,
+the worker's precheck). Any step that does not succeed, a plan rejected or
+expired, an unknown outcome or a failed rule halts the rollout and emails the
+customer's confirmed recipients; a person resumes it, which asks for the
+same step of the same node again. Containment and blackouts hold a step.
+Quorum votes, fencing, corosync and Ceph flags are never touched; a running
+container moves only with downtime authorized; a node reboots only in
+maintenance mode with nothing running on it.
+**No real Proxmox VE cluster has been maintained through this; every test is simulated.**
+
+§280 (0.275) is LXC Method B and container identity (`pve.lxc-method-b`,
+`pve.ct-identity`, `pve.lxc-method-dedup`). **pct exec of a package tool,
+never a shell.** The node's worker reaches a container only as `pct exec
+<ctid> -- <path> <args>`, where `<path>` is one of internal/linuxpkg's own
+allowlisted tools (no shell, no command runner, §259), and reads the
+container's files through `/proc/<init pid>/root` with `os.Root`, which
+refuses any path or link that leads out of it, after checking the process's
+cgroup names the container. Owners are translated through the container's
+uid map. **Only a container that may be touched.** A container that is not
+on this node (moved), not running (never started to be patched), a template,
+locked, or on a node in maintenance is refused on the node; the portal
+refuses the same from the latest discovery. **Identity.** A container's
+fingerprint is sha256 over its CTID and its own machine id; an install or
+restart names it and the node refuses another container under the CTID
+(`ct_identity_changed`), and the portal then retires the old identity (a new
+generation with no identity until a signed scan); a partial unique index
+keeps one live identity per VMID. A VM's identity is its SMBIOS UUID and
+creation time. **Never both methods.** A container with Rem0te's worker
+inside it (its unit file, or linked or matched by MAC address to a device
+with a worker) is Method A and Method B is refused, on the node and by the
+portal; a container's own worker is held while its node is maintained or a
+Method B change of it is in flight. One install or restart per container at a
+time (a partial unique index). Never a kernel: a container shares its node's.
+**No real Proxmox VE container has been patched through this; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

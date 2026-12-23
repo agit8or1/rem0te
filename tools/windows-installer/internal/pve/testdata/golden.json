@@ -1,0 +1,4718 @@
+[
+ {
+  "scenario": "cluster3",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "cluster3-maint",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "maintenance mode"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "active"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve2",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": null
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve3",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": null
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "another_node_in_maintenance",
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "another_node_in_maintenance",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "another_node_in_maintenance"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve2",
+      "to": "pve3"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "another_node_in_maintenance",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "another_node_in_maintenance"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve3",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "another_node_in_maintenance",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "another_node_in_maintenance"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve3",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "another_node_in_maintenance",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "cluster2",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 2,
+    "totalVotes": 2,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete",
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve2"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete",
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete",
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve1"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete",
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "quorum_without_node",
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "two_node_no_qdevice"
+    ],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "cluster2-qdevice",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": true
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve2"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve1"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "ceph-warn",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_WARN",
+    "checks": [
+     "OSD_DOWN",
+     "PG_DEGRADED"
+    ],
+    "pgsTotal": 129,
+    "pgsActiveClean": 112
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean",
+     "ct_downtime_not_authorized"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean",
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ceph_not_healthy",
+     "ceph_pgs_not_clean"
+    ],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "not-quorate",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": false,
+    "expectedVotes": 3,
+    "totalVotes": 1,
+    "quorum": 2,
+    "qdevice": null
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": false,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": false,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "insufficient_capacity",
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "insufficient_capacity",
+     "node_offline",
+     "not_quorate",
+     "operator_evacuation_incomplete",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "insufficient_capacity",
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "insufficient_capacity",
+     "node_offline",
+     "not_quorate",
+     "operator_evacuation_incomplete",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "operator_evacuation_incomplete",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve1"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "operator_evacuation_incomplete",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_offline",
+     "not_quorate",
+     "quorum_without_node"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "node_not_back",
+     "not_quorate"
+    ],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "full",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 65498251264,
+     "lrm": "active"
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 63350767616,
+     "lrm": "idle"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "insufficient_capacity"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "insufficient_capacity"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve1"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "ha-error",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active"
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active"
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle"
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     },
+     {
+      "sid": "ct:201",
+      "node": "pve2",
+      "state": "error"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "ha_unresolved"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved",
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "ha_unresolved"
+    ],
+    "moves": []
+   }
+  ]
+ },
+ {
+  "scenario": "standalone",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": null,
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 0,
+     "online": true,
+     "local": true,
+     "votes": null,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": null
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": null,
+    "resources": []
+   },
+   "ceph": null,
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ]
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": []
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ]
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": []
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "standalone_needs_downtime"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "standalone_needs_downtime"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "standalone_needs_downtime"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "standalone_needs_downtime"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ]
+ }
+]

@@ -155,7 +155,8 @@ func TestHeadlessRoundTripReportsTheResultOnTheSamePoll(t *testing.T) {
 		t.Fatalf("first poll %v", first)
 	}
 	acts := first["actions"].([]any)
-	if len(acts) != 7 || acts[0] != "linux.health.check@1" || acts[4] != "linux.packages.install@1" || acts[5] != "linux.services.restart@1" || acts[6] != "linux.reboot@1" {
+	// 0.275: and the six Proxmox VE actions after them.
+	if len(acts) != 13 || acts[0] != "linux.health.check@1" || acts[4] != "linux.packages.install@1" || acts[5] != "linux.services.restart@1" || acts[6] != "linux.reboot@1" || acts[7] != "linux.pve.discover@1" || acts[12] != "linux.pve.ct.restart@1" {
 		t.Fatalf("reported actions %v", acts)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(o.StateDir, "actions", "results")); len(ents) != 0 {

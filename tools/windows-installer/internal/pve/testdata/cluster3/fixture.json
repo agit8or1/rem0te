@@ -1,0 +1,308 @@
+{
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. A three-node cluster (pve1 local, pve2, pve3), Ceph HEALTH_OK, HA quorum OK, one HA VM, one plain VM and one unprivileged container on pve1. Each call of /cluster/resources --type vm after the first answers as after an evacuation (outs), and the second read of container 200's status as after its restart.",
+ "tools": [
+  "/usr/bin/pvesh",
+  "/usr/bin/pvecm",
+  "/usr/sbin/ha-manager",
+  "/usr/bin/ceph",
+  "/usr/sbin/qm",
+  "/usr/sbin/pct",
+  "/usr/bin/pveversion",
+  "/usr/bin/systemctl",
+  "/usr/sbin/shutdown"
+ ],
+ "containers": {
+  "200": "ct200"
+ },
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/pveversion"
+   ],
+   "exit": 0,
+   "out": "out/pveversion.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/status",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/cluster-status.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvecm",
+    "status"
+   ],
+   "exit": 0,
+   "out": "out/pvecm-status.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/resources",
+    "--type",
+    "node",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/node-resources.json"
+  },
+  {
+   "argv": [
+    "/usr/sbin/ha-manager",
+    "status"
+   ],
+   "exit": 0,
+   "out": "out/ha-status.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/ceph",
+    "status",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/ceph.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/resources",
+    "--type",
+    "vm",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "outs": [
+    "out/vms.json",
+    "out/vms-after.json"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/tasks",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/tasks.json"
+  },
+  {
+   "argv": [
+    "/usr/sbin/ha-manager",
+    "crm-command",
+    "node-maintenance",
+    "enable",
+    "pve1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/ha-manager",
+    "crm-command",
+    "node-maintenance",
+    "disable",
+    "pve1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/qm",
+    "migrate",
+    "101",
+    "pve3",
+    "--online",
+    "1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/pct",
+    "migrate",
+    "200",
+    "pve2",
+    "--restart",
+    "1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/qm",
+    "migrate",
+    "101",
+    "pve1",
+    "--online",
+    "1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/pct",
+    "migrate",
+    "200",
+    "pve1",
+    "--restart",
+    "1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/shutdown",
+    "-r",
+    "+5",
+    "Rem0te: this computer restarts in 5 minute(s) for approved maintenance. Save your work and log out."
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/lxc/200/status/current",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "outs": [
+    "out/ct200-status.json",
+    "out/ct200-status-2.json"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/sbin/pct",
+    "reboot",
+    "200",
+    "--timeout",
+    "120"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "pve-cluster.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "pvedaemon.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "pveproxy.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "pvestatd.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "corosync.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/100/config",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/qemu100-config.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/101/config",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/qemu101-config.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/102/config",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/qemu102-config.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/lxc/200/config",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/lxc200-config.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/lxc/202/config",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "out/lxc202-config.json"
+  }
+ ]
+}

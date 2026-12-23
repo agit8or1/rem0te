@@ -417,6 +417,9 @@ else skip linux-reboot 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Local administrator passwords (0.268, §271): policy, rotation with escrow, audited reveal and the schedule's rotation after it, the agent's own code over a simulated computer.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run local-admin node scripts/e2e-local-admin.mjs
 else skip local-admin 'RELEASE_BIN / ACTION_SIM not set'; fi
+# Proxmox VE (0.275, §278–§280): discovery, rolling node maintenance and LXC Method B, the worker's own code over transcribed pvesh/pvecm/ha-manager/ceph fixtures (the simulator's -pve-fixture).
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run proxmox node scripts/e2e-proxmox.mjs
+else skip proxmox 'RELEASE_BIN / ACTION_SIM not set'; fi
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
 else skip posix-verified-install 'RELEASE_BIN not set'; fi

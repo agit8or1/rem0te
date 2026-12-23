@@ -530,6 +530,17 @@ rolls back or restarts anything on its own.
 7. Then **Record recovery** on the failed reboot with what you found and did.
    It is audited, and the computer may be rebooted again.
 
+## Proxmox VE nodes and containers (0.275)
+
+A Proxmox VE node (a device whose worker has discovered itself as a node, or
+whose scan says it runs Proxmox VE) is not installed on from this page or a
+maintenance window: its install and download are refused with
+`PVE_NODE_NEEDS_ROLLOUT` unless its cluster's rolling maintenance is at that
+node's install step, which asks for the install itself. A device enrolled
+inside a container waits (`HOST_IN_MAINTENANCE`) while the container's node is
+under maintenance, and (`MANAGED_FROM_NODE`) while its node is changing the
+same container. See [Proxmox VE](proxmox.md).
+
 ## Routes
 
 | Route | Access |

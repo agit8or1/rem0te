@@ -1,0 +1,6 @@
+quorum OK
+master pve2 (active, Mon Dec 21 10:00:00 2026)
+lrm pve1 (active, Mon Dec 21 10:00:00 2026)
+lrm pve2 (active, Mon Dec 21 10:00:00 2026)
+lrm pve3 (idle, Mon Dec 21 10:00:00 2026)
+service vm:100 (pve1, started)

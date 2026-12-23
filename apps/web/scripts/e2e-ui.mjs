@@ -94,6 +94,8 @@
  * rules with the customer's switch and a rule, no New rule while the approval
  * signer cannot take one, the rule's page with its attempts in words, and the
  * alert detail's Automatic remediation section; axe on each.
+ * 0.275: Patching → Proxmox VE (proxmoxUi): a cluster, its guests, a halted
+ * rolling maintenance and a container, with axe on each.
  * 0.258: the Linux update inventory (linuxUpdatesUi), in a customer of its
  * own: the device's Patches tab (versions, size, repository, severity, CVEs
  * as possible matches, advisories, badges, unknowns in words, no install or
@@ -4896,6 +4898,81 @@ async function autoRemediationUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.275 (§278–§280): Patching → Proxmox VE. A cluster discovered from the
+ * worker's own reading of the transcribed three-node fixture (golden.json),
+ * pve1 linked to the Linux customer's WEB device, its guests, and a halted
+ * rolling maintenance. The cluster card says quorum, QDevice, HA and Ceph in
+ * words and what entering maintenance would meet now; the panel shows the
+ * halt and Resume; a container says its method and what it can do. Nothing
+ * is asked for. Axe on each.
+ */
+async function proxmoxUi(browser, f, vp, theme, label) {
+  const x = f.lx;
+  await prisma.pveCluster.deleteMany({ where: { customerId: x.business.id } });
+  const golden = JSON.parse(readFileSync(path.join(ROOT, 'tools/windows-installer/internal/pve/testdata/golden.json'), 'utf8'));
+  const d = golden.find((g) => g.scenario === 'cluster3').discovery;
+  const now = new Date();
+  const disc = { ...d, endpointId: x.web.id, discoveredAt: now.toISOString() };
+  const c = await prisma.pveCluster.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, key: 'cluster:lab', name: 'lab', standalone: false, discovery: disc, discoveredAt: now, sourceEndpointId: x.web.id } });
+  for (const n of d.nodes) await prisma.pveNode.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, clusterId: c.id, name: n.name, endpointId: n.name === 'pve1' ? x.web.id : null, discoveredAt: n.name === 'pve1' ? now : null } });
+  for (const g of d.guests) {
+    await prisma.pveGuest.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, clusterId: c.id, kind: g.kind, vmid: g.vmid, node: g.node, name: g.name, status: g.status, template: g.template, lock: g.lock, haState: g.haState,
+      unprivileged: g.detail?.unprivileged ?? null, ostype: g.detail?.ostype ?? null, hwaddrs: g.detail?.hwaddrs ?? [], lastSeenAt: now, ...(g.vmid === 200 ? { fingerprint: 'c'.repeat(64) } : {}) } });
+  }
+  await prisma.pveRollout.create({ data: { tenantId: f.tenant.id, customerId: x.business.id, clusterId: c.id, state: 'halted', current: 1, step: 'enter',
+    policy: { schema: 'rem0te-pve-rollout/1', order: ['pve1', 'pve2', 'pve3'], vmPolicy: 'migrate', ctPolicy: 'operator', downtime: false, reboot: 'if_required', graceMinutes: 5, soakMinutes: 30, install: true },
+    haltCode: 'CEPH_NOT_HEALTHY', haltReason: 'Enter maintenance (evacuate) on pve2: refused — Ceph reports HEALTH_WARN (OSD_DOWN)', haltedAt: now, requestedById: f.admin.id, reason: 'December maintenance',
+    events: [{ at: new Date(now - 3_600_000).toISOString(), node: null, step: null, kind: 'created', detail: 'order pve1 → pve2 → pve3' }, { at: now.toISOString(), node: 'pve2', step: 'enter', kind: 'halted', detail: 'CEPH_NOT_HEALTHY: Ceph reports HEALTH_WARN' }] } });
+  const ctx = await newContext(browser, vp, theme);
+  const L = `${label} Proxmox VE`;
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, Proxmox VE)`, theme);
+    const posts = [];
+    page.on('request', (q) => { if (q.method() === 'POST' && /\/api\/v1\/(proxmox|endpoints\/[^/]+\/proxmox)\//.test(q.url())) posts.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    await go(page, '/patching/proxmox');
+    await page.locator('#proxmox-customer').selectOption(x.business.id);
+    await settled(page);
+    const card = page.getByTestId('proxmox-cluster');
+    await card.first().waitFor({ timeout: 20_000 }).catch(() => {});
+    const t = await text(card.first());
+    check(/Cluster lab/.test(t) && /Quorate/.test(t) && /No QDevice/.test(t) && /Ceph healthy/.test(t) && /HA quorum OK/.test(t) && /Halted: needs a person/.test(t), `${L}: the cluster card says quorum, QDevice, Ceph, HA and the halted maintenance in words`, t.slice(0, 400));
+    check(/Every safety rule passes/.test(await text(card.first().getByTestId('proxmox-node-safety').first())) && (await card.first().getByRole('button', { name: 'Discover' }).count()) === 1,
+      `${L}: pve1 could enter maintenance now, and only the node with a worker offers Discover`, await text(card.first()));
+    check(/No worker on this node/.test(t), `${L}: a node without a worker says so, with no button`);
+    check(/transcribed/.test(await text(page.getByTestId('proxmox-unproven'))) && /real PVE lab/.test(await text(page.getByTestId('proxmox-unproven'))), `${L}: the page says it is simulated and what it needs`);
+    await axe('the cluster card');
+    await card.first().getByRole('button', { name: 'Guests and maintenance' }).click();
+    const ro = page.getByTestId('proxmox-rollout');
+    await ro.waitFor({ timeout: 15_000 }).catch(() => {});
+    const rt = await text(ro);
+    check(/Halted/.test(rt) && /ceph not healthy/.test(rt) && /pve1 \(done\) → pve2 \(now\) → pve3/.test(rt) && (await ro.getByRole('button', { name: 'Resume' }).count()) === 1,
+      `${L}: the halted maintenance shows where and why it stopped, and offers Resume`, rt.slice(0, 400));
+    const guests = page.getByTestId('proxmox-guests');
+    const gt = await text(guests);
+    check(/Container 200/.test(gt) && /Method B: from its node/.test(gt) && /Template/.test(gt) && /The worker inside the VM/.test(gt), `${L}: the guests say how each is patched, templates included`, gt.slice(0, 400));
+    await axe('the guests and the halted maintenance');
+    await guests.getByRole('button', { name: 'Open container 200' }).click();
+    const gp = page.getByTestId('proxmox-guest-panel');
+    await gp.waitFor({ timeout: 15_000 }).catch(() => {});
+    const pt = await text(gp);
+    check(/Container 200 dns/.test(pt) && /unprivileged/.test(pt) && /Not scanned from its node yet/.test(pt), `${L}: the container panel says its identity, privilege and that it has no scan`, pt.slice(0, 300));
+    await axe('a container');
+    check(posts.length === 0, `${L}: nothing was asked for`, posts.join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${L} Proxmox VE`);
+    await shot(page, `${label}-proxmox`);
+    await cleanCheck(page, `${L} Proxmox VE`);
+  } finally {
+    await ctx.close();
+    await prisma.pveCluster.deleteMany({ where: { customerId: x.business.id } }).catch(() => {});
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -5576,7 +5653,9 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=notices (debugging, 0.255.1): only the notice fields, the policy page's notice card and the device's Notices and deferrals; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'notices') { await userNoticesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux (debugging, 0.258): only the Linux update inventory, pending Linux approvals and the rule editor; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'linux') { await linuxUpdatesUi(browser, f, vp, theme, label); await linuxPackagesUi(browser, f, vp, theme, label); await linuxRebootsUi(browser, f, vp, theme, label); await proxmoxUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=proxmox (debugging, 0.275): only Patching → Proxmox VE; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'proxmox') { await proxmoxUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=linux-maintenance (debugging, 0.260): only the Linux schedule card, the policy editor and the calendar; the run counts as partial and fails.
   // UI_SECTIONS=network (debugging, 0.270): only the network monitors page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'network') { await networkMonitorsUi(browser, f, vp, theme, label); return; }
@@ -5687,6 +5766,7 @@ async function combo(browser, f, vp, theme) {
     await connectSyncUi(browser, f, vp, theme, label);
     await connectDirectoryUi(browser, f, vp, theme, label);
     await connectTicketsUi(browser, f, vp, theme, label);
+    await proxmoxUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

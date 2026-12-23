@@ -1001,6 +1001,18 @@ const SECTIONS: Section[] = [
           version. Nothing has been updated on a real Windows computer this way yet. More in{' '}
           <Link href="/docs/third-party-patching" className="underline text-foreground">Third-party application patching</Link>.
         </p>
+        <p className="font-medium text-foreground">Proxmox VE (0.275)</p>
+        <p>
+          With the Linux management worker on each Proxmox VE node,{' '}
+          <Link href="/patching/proxmox" className="underline text-foreground">Patching → Proxmox VE</Link> shows each
+          cluster&apos;s quorum, QDevice, HA and Ceph, its nodes and guests, and what entering maintenance would meet now.
+          A rolling maintenance takes one node at a time through evacuation, the node&apos;s approved updates, a reboot,
+          a verified return and a soak; every step is a plan two approvers sign, and any failure halts it for a person,
+          who resumes the same step. A two-node cluster without a QDevice is refused. Containers are patched from their
+          node or by a worker inside them, never both; a reused container ID is a new container. None of it has run on a
+          real Proxmox VE node yet. More in{' '}
+          <Link href="/docs/proxmox" className="underline text-foreground">Proxmox VE</Link>.
+        </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>
           A Platform Admin finds <strong className="text-foreground">Administration → Guided setup</strong> at{' '}

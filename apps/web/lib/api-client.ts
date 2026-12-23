@@ -1877,6 +1877,23 @@ export const linuxRebootsApi = {
   cancel: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/cancel`, { reason }),
 };
 
+/** 0.275 (§278–§280): Proxmox VE clusters, rolling node maintenance and containers (LXC Method B). */
+export const proxmoxApi = {
+  clusters: (businessId: string) => api.get('/proxmox/clusters', { params: { businessId } }),
+  cluster: (id: string) => api.get(`/proxmox/clusters/${encodeURIComponent(id)}`),
+  discover: (endpointId: string, reason: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/proxmox/discover`, { reason }),
+  createRollout: (clusterId: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/clusters/${encodeURIComponent(clusterId)}/rollouts`, body),
+  rollout: (id: string) => api.get(`/proxmox/rollouts/${encodeURIComponent(id)}`),
+  resume: (id: string, note: string) => api.post(`/proxmox/rollouts/${encodeURIComponent(id)}/resume`, { note }),
+  cancel: (id: string, note: string) => api.post(`/proxmox/rollouts/${encodeURIComponent(id)}/cancel`, { note }),
+  guest: (id: string) => api.get(`/proxmox/guests/${encodeURIComponent(id)}`),
+  ctScan: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/scan`, { reason }),
+  ctPreview: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/preview`, { reason }),
+  ctRestart: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/restart`, { reason }),
+  ctInstall: (txnId: string, reason: string) => api.post(`/proxmox/ct-txns/${encodeURIComponent(txnId)}/install`, { reason }),
+  link: (id: string, endpointId: string | null) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/link`, { endpointId }),
+};
+
 export const linuxUpdatesApi = {
   endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates`),
   forgetKey: (endpointId: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates/forget-key`),

@@ -1,0 +1,11 @@
+{
+ "vmid": 200,
+ "name": "dns",
+ "status": "running",
+ "pid": 4242,
+ "lock": "backup",
+ "ha": {
+  "managed": 0
+ },
+ "type": "lxc"
+}

@@ -26,6 +26,12 @@
     { "id": "linux.packages.download", "version": 1, "rollback": "none", "via": "", "repeatable": true },
     { "id": "linux.packages.install", "version": 1, "rollback": "none", "via": "", "repeatable": false },
     { "id": "linux.services.restart", "version": 1, "rollback": "none", "via": "", "repeatable": true },
-    { "id": "linux.reboot", "version": 1, "rollback": "none", "via": "", "repeatable": false }
+    { "id": "linux.reboot", "version": 1, "rollback": "none", "via": "", "repeatable": false },
+    { "id": "linux.pve.discover", "version": 1, "rollback": "read_only", "via": "", "repeatable": true },
+    { "id": "linux.pve.node.maintenance", "version": 1, "rollback": "inverse", "via": "linux.pve.node.maintenance", "repeatable": false },
+    { "id": "linux.pve.node.reboot", "version": 1, "rollback": "none", "via": "", "repeatable": false },
+    { "id": "linux.pve.ct.packages.scan", "version": 1, "rollback": "read_only", "via": "", "repeatable": true },
+    { "id": "linux.pve.ct.packages.install", "version": 1, "rollback": "none", "via": "", "repeatable": false },
+    { "id": "linux.pve.ct.restart", "version": 1, "rollback": "none", "via": "", "repeatable": false }
   ]
 }

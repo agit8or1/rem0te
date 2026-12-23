@@ -16,6 +16,7 @@ import {
   PREVIEW_MAX_AGE_HOURS, PreviewInput, PreviewManyInput, ReasonInput, TxnRequestInput, eligibilityRefusal, manifestProblem, previewPackages, previewSummary,
   progressOf, statusOfOutcome, terminalWithoutResult, unapprovedOps, type LinuxPackagesResult, type RowForEligibility, type TxnKind, type TxnStatus,
 } from './linux-packages';
+import { pveInstallHold } from '../proxmox/pve-gate';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const isLinux = (platform: string | null | undefined) => (platform ?? '').toLowerCase().startsWith('linux');
@@ -152,6 +153,12 @@ export class LinuxPackagesService implements OnModuleInit {
       const held = await this.rings.mayStart(ep.id);
       if (held) throw new ConflictException({ code: 'RING_HOLDS_INSTALL', message: held });
     }
+    // 0.275 (§279, §280): a Proxmox VE node installs only as its rolling maintenance's install step; a container's
+    // own worker waits while its node is maintained or a Method B change of it is in flight (proxmox/pve-gate.ts).
+    if (action.id === LINUX_PACKAGES_INSTALL.id || action.id === LINUX_PACKAGES_DOWNLOAD.id) {
+      const pve = await pveInstallHold(this.prisma, ep.id);
+      if (pve) throw new ConflictException(pve);
+    }
     if (t.manifest) {
       const dup = await this.prisma.linuxPackageTxn.findFirst({ where: { endpointId: ep.id, kind: t.kind, manifestSha256: t.manifest.manifestSha256, status: 'requested' }, select: { id: true } });
       if (dup) throw new ConflictException({ code: 'DUPLICATE_TRANSACTION', message: `This exact transaction already has a ${t.kind} waiting or running on this device. Wait for its result.`, txnId: dup.id });
@@ -260,6 +267,9 @@ export class LinuxPackagesService implements OnModuleInit {
     const b = parseOr(TxnRequestInput.safeParse(raw), 'INVALID_REQUEST');
     const p = await this.txnFor(actor, id);
     const ep = await this.linuxDevice(actor, p.endpointId);
+    // 0.275: the Proxmox holds first, so a node or a container in maintenance says so before anything about its preview.
+    const pve = await pveInstallHold(this.prisma, ep.id);
+    if (pve) throw new ConflictException(pve);
     const why = this.installRefusal(p, kind === 'download', ep, await this.rows(ep.id, ep.customerId, new Date()), new Date());
     if (why) throw new ConflictException(why);
     const manifest = p.manifest as unknown as LinuxTxn;

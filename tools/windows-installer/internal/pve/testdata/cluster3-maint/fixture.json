@@ -1,0 +1,27 @@
+{
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. cluster3 after the enter step: pve1 in HA maintenance mode with nothing running on it.",
+ "base": "../cluster3",
+ "commands": [
+  {
+   "argv": [
+    "/usr/sbin/ha-manager",
+    "status"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/ha-status-maint.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/resources",
+    "--type",
+    "vm",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/vms-after.json"
+  }
+ ]
+}

@@ -246,3 +246,24 @@ export function recordingClaimedKey(blob: unknown): string | null {
   const env = DeviceSigned.safeParse(blob);
   return env.success ? env.data.key : null;
 }
+
+/**
+ * 0.275 (§278, §280): a Proxmox VE node's signed discovery
+ * (`rem0te-pve-discovery/1`) and a container's scan from its node
+ * (`rem0te-pve-ct-scan/1`), each in the Linux scan's envelope under its own
+ * prefix, so neither can be read as a scan, a check or a result. Verified
+ * under `trustedKey` (the key pinned for the node by its first signed scan),
+ * never the key it names.
+ */
+export const PVE_SIGNING_PREFIXES = { discovery: 'rem0te-device-pve-discovery-v1\n', ctScan: 'rem0te-device-pve-ct-scan-v1\n' } as const;
+export type OpenedPve = { ok: true; bytes: Buffer } | { ok: false; code: 'pve_signature_invalid' | 'pve_key_changed'; message: string };
+export function openPveStatement(blob: unknown, trustedKey: string, kind: keyof typeof PVE_SIGNING_PREFIXES): OpenedPve {
+  const env = LinuxScanSigned.safeParse(blob);
+  if (!env.success) return { ok: false, code: 'pve_signature_invalid', message: 'The statement is not a device signature.' };
+  if (env.data.key !== trustedKey) return { ok: false, code: 'pve_key_changed', message: 'The statement is signed by a key other than the one pinned for this device.' };
+  const pub = publicKey(trustedKey);
+  const bytes = Buffer.from(env.data.statement, 'base64');
+  const ok = !!pub && edVerify(null, Buffer.concat([Buffer.from(PVE_SIGNING_PREFIXES[kind], 'utf8'), bytes]), pub, Buffer.from(env.data.sig, 'base64'));
+  if (!ok) return { ok: false, code: 'pve_signature_invalid', message: 'The statement\'s signature does not verify under this device\'s key.' };
+  return { ok: true, bytes };
+}

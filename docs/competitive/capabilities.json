@@ -2647,6 +2647,41 @@
    "blocker": "A real Ubuntu LTS host under systemd as root"
   },
   {
+   "id": "P4-cross-platform-proxmox-ve-node-updates",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Proxmox VE: cluster-aware node updates (rolling, one node at a time)",
+   "status": "partial",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.pve-discovery, pm.pve-cluster-model, pm.pve-safety-rules, pm.pve-two-node-refusal, pm.pve-node-install-gate (complete/automated/none, 0.275); pm.pve-rolling-maintenance (substantial/automated/none)",
+    "tools/windows-installer/internal/pve (0.275, §278, §279): discovery, safety.go, maint.go; testdata/golden.json shared with apps/api/scripts/unit-proxmox.mjs",
+    "apps/api/src/proxmox/ (proxmox.service.ts, pve-rollout.service.ts, pve-gate.ts, pve-model.ts); migration 0222",
+    "apps/api/scripts/e2e-proxmox.mjs (the worker's own code over transcribed fixtures)"
+   ],
+   "notes": "From 0.275: the Linux management worker discovers a Proxmox VE node, its cluster (votes, QDevice, HA, Ceph) and guests with fixed-argv pvesh, pvecm, ha-manager and ceph reads, signed; a rolling maintenance takes one node per cluster through enter (HA maintenance mode, guests moved per policy), install (approved, previewed updates), reboot, exit (back, Ceph recovered, guests moved back) and soak, deciding the safety rules (quorum without the node, a two-node cluster without a QDevice refused, HA, Ceph, tasks, capacity) in the portal and again on the node, never direct, halting on any failure for a person. A node never installs outside its own rollout. Simulated only: transcribed fixtures shaped from Proxmox VE's documented interfaces.",
+   "blocker": "Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-step blackout hold at delivery (pm.pve-blackout-delivery-hold); capacity beyond memory (pm.pve-capacity-beyond-memory)"
+  },
+  {
+   "id": "P4-cross-platform-proxmox-ve-lxc-updates",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Proxmox VE: LXC container updates (from the node or from inside, never both)",
+   "status": "partial",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.pve-ct-identity, pm.pve-lxc-method-dedup (complete/automated/none, 0.275); pm.pve-lxc-method-b (substantial/automated/none)",
+    "tools/windows-installer/internal/pve/ct.go, procroot_linux.go (0.275, §280); internal/linuxworker/pve.go",
+    "apps/api/scripts/e2e-proxmox.mjs, unit-proxmox.mjs"
+   ],
+   "notes": "From 0.275: LXC Method B scans, previews, installs and restarts one container from its node through pct exec of the package library's own tools (never a shell), reading the container's files through os.Root of its own process; only a running, unlocked, non-template container on that node, never a kernel; its identity is a fingerprint (CTID and machine id), so a reused CTID is a new container and a moved one is followed to its new node; a container with Rem0te's worker inside (Method A) is never also patched from its node. Simulated only.",
+   "blocker": "Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-container approval rules and windows (pm.pve-ct-approval-rules); pct exec environment proof (pm.pve-pct-exec-environment)"
+  },
+  {
    "id": "P4-cross-platform-debian-install",
    "phase": "P4",
    "area": "Cross-platform",

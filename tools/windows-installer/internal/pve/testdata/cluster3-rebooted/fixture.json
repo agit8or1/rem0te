@@ -1,0 +1,33 @@
+{
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. cluster3-maint after pve1 rebooted: a new boot id. The second read of ha-manager status and of the guests answers as after the exit step (maintenance mode off, the moved guests back on pve1).",
+ "base": "../cluster3",
+ "commands": [
+  {
+   "argv": [
+    "/usr/sbin/ha-manager",
+    "status"
+   ],
+   "exit": 0,
+   "outs": [
+    "../cluster3/out/ha-status-maint.txt",
+    "../cluster3/out/ha-status.txt"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/cluster/resources",
+    "--type",
+    "vm",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "outs": [
+    "../cluster3/out/vms-after.json",
+    "../cluster3/out/vms.json"
+   ]
+  }
+ ]
+}

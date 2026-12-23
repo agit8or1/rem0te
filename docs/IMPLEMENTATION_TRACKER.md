@@ -146,7 +146,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 4: cross-platform
 
-90 capabilities. Development 77%, automated 90%, real device 20%, production 20%.
+92 capabilities. Development 76%, automated 90%, real device 20%, production 20%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -190,6 +190,8 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Ubuntu LTS: admin operations | Partial | yes | no | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost | No real Linux server enrolled yet; no real reboot or service restart through the worker (pm.linux-reboot-real-machine) |
 | Cross-platform | Ubuntu LTS: agent updates | Planned | no | no | roadmap: dm.agent-update (linux future: 'never asked to update') | Signed POSIX agent |
 | Cross-platform | Ubuntu LTS: agent removal | Simulated only | yes | no | docs/clients.md:167,175 (--uninstall); apps/api/scripts/e2e-linux-agent.mjs | A real Ubuntu LTS host under systemd as root |
+| Cross-platform | Proxmox VE: cluster-aware node updates (rolling, one node at a time) | Partial | yes | no | roadmap: pm.pve-discovery, pm.pve-cluster-model, pm.pve-safety-rules, pm.pve-two-node-refusal, pm.pve-node-install-gate (complete/automated/none, 0.275); pm.pve-rolling-maintenance (substantial/automated/none); tools/windows-installer/internal/pve (0.275, §278, §279): discovery, safety.go, maint.go; testdata/golden.json shared with apps/api/scripts/unit-proxmox.mjs | Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-step blackout hold at delivery (pm.pve-blackout-delivery-hold); capacity beyond memory (pm.pve-capacity-beyond-memory) |
+| Cross-platform | Proxmox VE: LXC container updates (from the node or from inside, never both) | Partial | yes | no | roadmap: pm.pve-ct-identity, pm.pve-lxc-method-dedup (complete/automated/none, 0.275); pm.pve-lxc-method-b (substantial/automated/none); tools/windows-installer/internal/pve/ct.go, procroot_linux.go (0.275, §280); internal/linuxworker/pve.go | Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-container approval rules and windows (pm.pve-ct-approval-rules); pct exec environment proof (pm.pve-pct-exec-environment) |
 | Cross-platform | Debian: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real Debian host under systemd as root |
 | Cross-platform | Debian: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none) | No real Linux server enrolled yet |
 | Cross-platform | Debian: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real Debian host under systemd as root |

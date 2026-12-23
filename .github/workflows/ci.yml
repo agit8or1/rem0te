@@ -476,6 +476,13 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
+      # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
+      # plan against the worker's own answers on the same discoveries
+      # (internal/pve/testdata/golden.json), the statement shapes and
+      # signatures, guest identity, the rollout policy and the six catalog
+      # entries. SIMULATED: transcribed fixtures, no Proxmox VE lab.
+      - name: Proxmox VE tests
+        run: node apps/api/scripts/unit-proxmox.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -2194,6 +2201,14 @@ jobs:
       # too), Windows LAPS and unknown refused before anything, the account
       # rules, the logon check's outcomes, never direct, and an interruption
       # reporting the kept ciphertext (internal/action/localadmin_test.go).
+      # And (0.275, §278–§280) Proxmox VE: discovery, the safety rules and
+      # their golden file, the evacuation plan, the enter, reboot and exit
+      # steps, the closed argv shapes, a container's identity and Method A,
+      # and os.Root never leaving a container's root (internal/pve/pve_test.go,
+      # golden_test.go, argv_internal_test.go), the
+      # closed parameters and never direct (internal/action/pve_test.go), and
+      # the worker's bridge posting the signed statements
+      # (internal/linuxworker/pve_test.go). Transcribed fixtures: SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

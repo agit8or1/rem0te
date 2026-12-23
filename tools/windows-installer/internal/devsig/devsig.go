@@ -69,6 +69,12 @@ const (
 	RecordingStartPrefix   = "rem0te-device-recording-start-v1\n"
 	RecordingSegmentPrefix = "rem0te-device-recording-segment-v1\n"
 	RecordingEndPrefix     = "rem0te-device-recording-end-v1\n"
+
+	// PveDiscoveryPrefix and PveCTScanPrefix (0.275, §278, §280): a Proxmox
+	// VE node's rem0te-pve-discovery/1 and a container's
+	// rem0te-pve-ct-scan/1, each under its own prefix.
+	PveDiscoveryPrefix = "rem0te-device-pve-discovery-v1\n"
+	PveCTScanPrefix    = "rem0te-device-pve-ct-scan-v1\n"
 )
 
 // Signed is one statement and this computer's signature over it.

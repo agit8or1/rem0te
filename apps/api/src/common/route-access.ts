@@ -468,6 +468,25 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       device: 'service',
     },
   },
+  ProxmoxController: {
+    why: '0.275 (§278–§280): ProxmoxService and PveRolloutService check scope on every call: a cluster through the node devices this person sees (endpointVisibilityWhere), a guest through the device of the node it is on (assertEndpointInScope with computers:view), a customer through assertBusinessInScope; every request (discover, a container\'s scan, preview, install or restart) is a plan made by ActionsService.createPlan, which decides access level, containment, worker readiness and one at a time per device; starting, resuming or canceling a rolling maintenance and linking a container need the Linux approvers\' reach over the customer (LinuxUpdatesService.approverRefusal).',
+    routes: {
+      clusters: 'service',
+      cluster: 'service',
+      discover: 'service',
+      createRollout: 'service',
+      rollout: 'service',
+      advance: 'service',
+      resume: 'service',
+      cancel: 'service',
+      guest: 'service',
+      ctScan: 'service',
+      ctPreview: 'service',
+      ctRestart: 'service',
+      link: 'service',
+      ctInstall: 'service',
+    },
+  },
   // 0.261's controller was named LinuxMaintenanceController too; renamed LinuxRolloutController at integration
   // (two keys of one name in this object: the later silently replaced 0.260's entry).
   LinuxRolloutController: {
@@ -1116,6 +1135,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
   LinuxRebootDeviceController: {
     why: '0.261 (§263): the Linux management worker\'s signed check after a reboot it scheduled; the device secret authenticates the computer, and the check must name it and verify under the key pinned for its enrolment identity (the scan\'s).',
     routes: { rebootCheck: 'device' },
+  },
+  ProxmoxDeviceController: {
+    why: '0.275 (§278, §280): a Proxmox VE node\'s signed discovery and a container\'s signed scan from its node; the device secret authenticates the computer and the statement must name it and verify under the key pinned for its enrolment identity (its first signed Linux scan\'s), under its own prefix.',
+    routes: { discovery: 'device', ctScan: 'device' },
   },
   TrayDeviceController: {
     why: 'The tray: pairing needs the device secret, every other route the tray key (§55); 0.253 (§254) notice is the person\'s answer to a patch notice, decided by the API.',

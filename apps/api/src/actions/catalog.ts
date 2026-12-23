@@ -11,7 +11,7 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Twenty-five actions. Starting the Print Spooler on one computer (0.26); installing
+ * Thirty-one actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -32,7 +32,9 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * an AppLocker policy composed from closed rule rows in audit mode, and
  * enforcing chosen collections of that same policy; and (0.256) the Linux
  * worker's read-only health check, and (0.261) restarting Linux services that
- * need it and rebooting a Linux computer. Nothing here can carry a
+ * need it and rebooting a Linux computer; and (0.275) the worker's Proxmox VE
+ * discovery, a node's maintenance step and reboot, and a container's package
+ * scan, install and restart (LXC Method B). Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -1454,7 +1456,186 @@ export const LINUX_REBOOT: CatalogAction = {
   repeat: { safe: false, why: 'A second run reboots the computer again.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
+// ── Proxmox VE (0.275, §278, §279, §280) ────────────────────────────────────
+// Keep in step with tools/windows-installer/internal/action/pve.go and
+// catalog.go. The ids start with "linux." because the worker's poll is handed
+// exactly the actions whose id does (§258); the programme brief's "pve.*" ids
+// are these. Requested only through their own workflow
+// (proxmox/proxmox.service.ts and proxmox/pve-rollout.service.ts).
+
+/** Said wherever a Proxmox action is offered or described. */
+export const LINUX_PVE_UNPROVEN = 'Proxmox VE discovery, node maintenance and container patching have been tested against transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE\'s documented interfaces and a simulated worker only; none of it has run against a real Proxmox VE node or cluster.';
+/** A node name is a DNS label: letters, digits and hyphens, 1 to 63, not starting or ending with a hyphen (internal/pve nodeRE). */
+const PVE_NODE_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/;
+const PveNode = z.string().regex(PVE_NODE_RE).refine((s) => !s.endsWith('-'), 'a node name does not end with a hyphen');
+const PveCluster = z.union([z.literal(''), PveNode]);
+const PveCtid = z.string().regex(/^[1-9][0-9]{2,8}$/);
+const PveFingerprint = z.string().regex(/^[0-9a-f]{64}$/);
+const PveVmid = z.number().int().min(100).max(999_999_999);
+const PVE_WORKER_NEEDED = 'This needs the Linux management worker on the Proxmox VE node (installed with the installer\'s --worker option).';
+
+export const LINUX_PVE_DISCOVER: CatalogAction = {
+  id: 'linux.pve.discover',
+  version: 1,
+  title: 'Discover a Proxmox VE node',
+  description: 'Reads this Proxmox VE node, its cluster and its guests and sends the signed discovery (rem0te-pve-discovery/1): cluster membership, quorum, votes and QDevice (pvesh, pvecm), the HA manager\'s state (ha-manager status), Ceph\'s health (ceph status), every VM and container with its node, state, lock and HA state, and running migrations and backups. Nothing is changed.',
+  params: z.object({}).strict(),
+  warnings: [PVE_WORKER_NEEDED, 'A fact the node cannot read is reported as unknown, and every safety rule refuses on unknown.', LINUX_PVE_UNPROVEN],
+  verification: 'The worker signs the discovery with its device key; the portal verifies it under the key pinned for this node by its first signed scan.',
+  doesNotProve: ['anything about the cluster after the moment it was read', 'that a guest\'s own services are healthy', 'that backups can be restored'],
+  risk: () => 'low',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Discover is offered on Patching → Proxmox, for each node whose worker reports it.',
+  integration: false,
+  acknowledge: 'I understand that this reads the node and its cluster and changes nothing.',
+  rollback: { kind: 'read_only', how: 'Nothing to undo: the discovery only reads.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'It only reads, so a second run changes nothing the first did not.' },
+};
+
+export const LINUX_PVE_NODE_MAINTENANCE: CatalogAction = {
+  id: 'linux.pve.node.maintenance',
+  version: 1,
+  title: 'Proxmox VE node maintenance step',
+  description: 'One step of a rolling maintenance, one node at a time. "enter": the node discovers its cluster again and refuses on any failed safety rule (quorum and quorum without this node, a two-node cluster without a QDevice, offline nodes, HA, Ceph, running migrations and backups, room on the other nodes); then HA maintenance mode on (ha-manager crm-command node-maintenance enable), each running guest the HA manager does not manage moved as the plan says (qm migrate --online; pct migrate --restart only with downtime authorized), and a bounded wait until nothing runs on the node. "exit": the node is back (online, a new boot id, the expected kernel, its cluster services active), Ceph has recovered, quorum and HA are sound; then maintenance mode off and the guests it moved moved back. Quorum votes, fencing and corosync are never touched.',
+  params: z.object({
+    step: z.enum(['enter', 'exit']),
+    cluster: PveCluster,
+    node: PveNode,
+    vmPolicy: z.enum(['migrate', 'operator']),
+    ctPolicy: z.enum(['migrate_restart', 'operator']),
+    downtime: z.boolean(),
+    expectedKernel: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+~-]{0,63}$/).nullable(),
+    bootIdBefore: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).nullable(),
+    restore: z.array(z.object({ kind: z.enum(['qemu', 'lxc']), vmid: PveVmid, from: PveNode, to: PveNode }).strict()).max(200),
+  }).strict()
+    .refine((p) => new Set(p.restore.map((r) => `${r.kind}:${r.vmid}`)).size === p.restore.length, { message: 'each guest once' })
+    .refine((p) => p.step === 'exit' || (p.expectedKernel === null && p.bootIdBefore === null && p.restore.length === 0), { message: 'entering names nothing to verify or restore' }),
+  warnings: [
+    'Guests on the node are moved to other nodes while it is maintained. A container cannot move while running without a restart: that is downtime, and it moves only when people authorized downtime.',
+    'If any safety rule fails, or a guest cannot be moved, the step stops and the node is left as it is (possibly in maintenance mode) for a person; the rolling maintenance halts and never goes on to another node.',
+    PVE_WORKER_NEEDED,
+    LINUX_PVE_UNPROVEN,
+  ],
+  verification: 'The node makes its own discovery before the step and after it, signed, and the portal decides the next step only from that.',
+  doesNotProve: ['that guests work after moving', 'that the node\'s hardware is sound', 'anything about the cluster after the step'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 180,
+  direct: false,
+  indirectVia: 'Steps are requested by a rolling maintenance on Patching → Proxmox, one node at a time.',
+  integration: false,
+  neverDirect: true,
+  acknowledge: 'I understand that this node enters or leaves maintenance, that its guests move, and that a failed step halts the rolling maintenance for a person.',
+  rollback: { kind: 'inverse', via: 'linux.pve.node.maintenance', how: 'Entering is undone by the exit step, and the exit by entering again: both are this action with the other step.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A step moves guests; it is asked for again by the rolling maintenance (Resume), never re-run from the old plan.' },
+};
+
+export const LINUX_PVE_NODE_REBOOT: CatalogAction = {
+  id: 'linux.pve.node.reboot',
+  version: 1,
+  title: 'Reboot a Proxmox VE node in maintenance',
+  description: 'Reboots a node only while it is in HA maintenance mode with nothing running on it, quorum holds without it and Ceph is healthy (a standalone host only with downtime authorized), after a warning: `shutdown -r +N` with a fixed message. The exit step checks it came back.',
+  params: z.object({ cluster: PveCluster, node: PveNode, downtime: z.boolean(), graceMinutes: z.number().int().min(1).max(60) }).strict(),
+  warnings: [
+    'The node restarts. On a standalone host every guest stops until it is back.',
+    'A node that does not come back is left for a person: the rolling maintenance halts.',
+    LINUX_PVE_UNPROVEN,
+  ],
+  verification: 'The worker records the boot id before; the exit step requires a new one, the expected kernel and the cluster services active.',
+  doesNotProve: ['that the node will come back', 'that its hardware is sound'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Requested by a rolling maintenance on Patching → Proxmox, between the install and the exit step.',
+  integration: false,
+  maxWindowHours: 4,
+  neverDirect: true,
+  acknowledge: 'I understand that this node restarts and that a node that does not come back halts the maintenance for a person.',
+  rollback: { kind: 'none', how: 'A reboot cannot be undone. One still in its warning can be cancelled on the node with `shutdown -c`.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A second run reboots the node again.' },
+};
+
+/** A container's packages (Method B): the same manifest as linux.packages.*, re-simulated inside the container. */
+const PveCtPkgRefs = z.array(LinuxPkgRef).min(1).max(MAX_LINUX_TXN_OPS).refine((a) => new Set(a.map((p) => `${p.name}\u0000${p.arch}`)).size === a.length, 'a package is named twice');
+
+export const LINUX_PVE_CT_PACKAGES_SCAN: CatalogAction = {
+  id: 'linux.pve.ct.packages.scan',
+  version: 1,
+  title: 'Scan a container\'s packages (from its node)',
+  description: 'LXC Method B. The node\'s worker reads one container it hosts through `pct exec <ctid> -- <package tool>` (never a shell) and sends the container\'s signed scan; "preview" also simulates installing the named versions inside it and returns the exact transaction, "verify" reads their installed versions. Only a running, unlocked container that is not a template, whose fingerprint matches, with no Rem0te worker inside it (Method A).',
+  params: z.discriminatedUnion('mode', [
+    z.object({ ctid: PveCtid, fingerprint: PveFingerprint.nullable(), mode: z.literal('scan') }).strict(),
+    z.object({ ctid: PveCtid, fingerprint: PveFingerprint, mode: z.literal('preview'), downloadOnly: z.literal(false), packages: PveCtPkgRefs }).strict(),
+    z.object({ ctid: PveCtid, fingerprint: PveFingerprint, mode: z.literal('verify'), packages: PveCtPkgRefs }).strict(),
+  ]),
+  warnings: ['A stopped container is never started to be scanned.', PVE_WORKER_NEEDED, LINUX_PVE_UNPROVEN],
+  verification: 'The node signs the container\'s scan with its device key; a preview returns the manifest and its SHA-256, which the portal recomputes.',
+  doesNotProve: ['that the container\'s repositories are current', 'anything about the container afterwards'],
+  risk: () => 'low',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Requested from a container on Patching → Proxmox.',
+  integration: false,
+  acknowledge: 'I understand that this reads the container\'s packages from its node and changes nothing.',
+  rollback: { kind: 'read_only', how: 'Nothing to undo: it only reads and simulates.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'It only reads and simulates, so a second run changes nothing the first did not.' },
+};
+
+export const LINUX_PVE_CT_PACKAGES_INSTALL: CatalogAction = {
+  id: 'linux.pve.ct.packages.install',
+  version: 1,
+  title: 'Install a container\'s updates (from its node)',
+  description: 'LXC Method B. Installs exactly one previewed transaction inside one container through `pct exec` of its package manager, after the same checks as a computer\'s install and a new simulation inside the container that must match (transaction_changed otherwise). Never a transaction that names a kernel: a container shares its node\'s kernel. Success only when the container\'s package database shows every approved version.',
+  params: z.object({ ctid: PveCtid, fingerprint: PveFingerprint, manifest: LinuxTxn.refine((m) => !m.downloadOnly && !m.kernel, 'a container installs, never a kernel'), bandwidthKBps: Bandwidth }).strict(),
+  warnings: [...LINUX_TXN_WARNINGS, 'The container is not restarted; restart it on its own (Restart container) if its services need it.'],
+  verification: 'The node reads every package\'s installed version from the container\'s package database after the install and sends a fresh signed scan of the container.',
+  doesNotProve: ['that the container\'s applications still work', 'that the update fixed a vulnerability'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 240,
+  direct: false,
+  indirectVia: 'Requested from a container\'s preview on Patching → Proxmox.',
+  integration: false,
+  acknowledge: 'I understand that this installs exactly the previewed transaction in this container and that a changed transaction is refused.',
+  rollback: { kind: 'none', how: 'Package managers have no safe automatic downgrade; follow the recovery procedure for the container\'s package manager (docs/linux-updates.md, Recovery).' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A second install is previewed and approved again, never re-run from the old plan.' },
+};
+
+export const LINUX_PVE_CT_RESTART: CatalogAction = {
+  id: 'linux.pve.ct.restart',
+  version: 1,
+  title: 'Restart a container (from its node)',
+  description: 'Restarts one running container with `pct reboot <ctid> --timeout 120`, never its node and never a stopped container, then checks it is running again with a new init process.',
+  params: z.object({ ctid: PveCtid, fingerprint: PveFingerprint }).strict(),
+  warnings: ['Everything in the container stops and starts again.', LINUX_PVE_UNPROVEN],
+  verification: 'The node reads the container\'s state until it runs with a new init process, for up to five minutes.',
+  doesNotProve: ['that the container\'s services work afterwards'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Requested from a container on Patching → Proxmox.',
+  integration: false,
+  maxWindowHours: 4,
+  acknowledge: 'I understand that this container restarts and that everything in it stops for a moment.',
+  rollback: { kind: 'none', how: 'A restart cannot be undone.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A second run restarts the container again.' },
+};
+
+/** The six Proxmox actions, in catalog order. */
+export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART] as const;
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -103,7 +104,9 @@ func TestOnlyRestartScriptAndAgentRemovalAreNotRepeatable(t *testing.T) {
 			not = append(not, a.ID)
 		}
 	}
-	if len(not) != 5 || not[0] != "windows.reboot.schedule" || not[1] != "windows.script.run" || not[2] != "windows.agent.remove" || not[3] != "linux.packages.install" || not[4] != "linux.reboot" {
+	// 0.275: a node's maintenance step and reboot, a container's install and restart.
+	want := []string{"windows.reboot.schedule", "windows.script.run", "windows.agent.remove", "linux.packages.install", "linux.reboot", "linux.pve.node.maintenance", "linux.pve.node.reboot", "linux.pve.ct.packages.install", "linux.pve.ct.restart"}
+	if strings.Join(not, ",") != strings.Join(want, ",") {
 		t.Fatalf("not repeatable: %v", not)
 	}
 }
